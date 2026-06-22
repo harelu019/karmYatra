@@ -17,9 +17,30 @@ function EntryCard({
   index: number;
 }) {
   const fields = [
-    { icon: "⚠️", text: entry.wrong,   colorClass: "text-rose-600 dark:text-rose-400",   bg: "bg-rose-50/60 dark:bg-rose-950/30",   border: "border-rose-200/50 dark:border-rose-800/40" },
-    { icon: "✨", text: entry.good,    colorClass: "text-amber-600 dark:text-amber-400",  bg: "bg-amber-50/60 dark:bg-amber-950/30",  border: "border-amber-200/50 dark:border-amber-800/40" },
-    { icon: "🚀", text: entry.improve, colorClass: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-50/60 dark:bg-emerald-950/30", border: "border-emerald-200/50 dark:border-emerald-800/40" },
+    {
+      emoji: "💭",
+      text: entry.wrong,
+      label: "Fell short",
+      bg: "bg-rose-50/70 dark:bg-rose-950/30",
+      border: "border-rose-200/50 dark:border-rose-800/40",
+      textColor: "text-rose-700/80 dark:text-rose-300/80",
+    },
+    {
+      emoji: "⭐",
+      text: entry.good,
+      label: "Proud of",
+      bg: "bg-amber-50/70 dark:bg-amber-950/30",
+      border: "border-amber-200/50 dark:border-amber-800/40",
+      textColor: "text-amber-700/80 dark:text-amber-300/80",
+    },
+    {
+      emoji: "🌱",
+      text: entry.improve,
+      label: "Intentions",
+      bg: "bg-emerald-50/70 dark:bg-emerald-950/30",
+      border: "border-emerald-200/50 dark:border-emerald-800/40",
+      textColor: "text-emerald-700/80 dark:text-emerald-300/80",
+    },
   ];
 
   const filledCount = fields.filter((f) => f.text).length;
@@ -28,43 +49,45 @@ function EntryCard({
     <motion.button
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.4), ease: [0.22, 1, 0.36, 1] }}
+      transition={{duration: 0.35, delay: Math.min(index * 0.055, 0.35), ease: [0.22, 1, 0.36, 1] }}
       onClick={onClick}
       data-testid={`card-accomplishment-${entry.date}`}
       className="w-full text-left group"
     >
-      <div className="h-full rounded-2xl border border-border/50 bg-card hover:border-primary/30 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
+      <div className="h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
 
         {/* Card header */}
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/40 bg-muted/20">
           <div>
-            <p className="font-bold text-sm sm:text-base text-foreground leading-tight">
+            <p className="font-bold text-sm text-foreground leading-tight">
               {format(parseISO(entry.date), "EEE, MMM d")}
             </p>
             <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-              {format(parseISO(entry.date), "yyyy")} · {filledCount}/3 fields
+              {format(parseISO(entry.date), "yyyy")} · {filledCount}/3 filled
             </p>
           </div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all" />
+          <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all flex-shrink-0" />
         </div>
 
         {/* Field pills */}
-        <div className="flex flex-col gap-2 p-4 flex-1">
+        <div className="flex flex-col gap-2 p-3.5 flex-1">
           {fields.map((f, i) => (
             <div
               key={i}
-              className={`flex items-start gap-2.5 rounded-xl px-3 py-2.5 border ${f.bg} ${f.border}`}
+              className={`flex items-start gap-2 rounded-xl px-3 py-2 border ${f.bg} ${f.border}`}
             >
-              <span className="text-sm flex-shrink-0 mt-px">{f.icon}</span>
-              <p className={`text-xs sm:text-sm leading-snug line-clamp-2 ${f.text ? "text-foreground/80" : "text-muted-foreground/40 italic"}`}>
+              <span className="text-xs flex-shrink-0 mt-px">{f.emoji}</span>
+              <p className={`text-xs leading-snug line-clamp-2 ${
+                f.text ? f.textColor : "text-muted-foreground/35 italic"
+              }`}>
                 {f.text || "Nothing logged"}
               </p>
             </div>
           ))}
         </div>
 
-        {/* Footer hint */}
-        <div className="px-4 py-2.5 border-t border-border/30 text-[11px] font-medium text-primary opacity-0 group-hover:opacity-100 transition-opacity">
+        {/* Hover footer */}
+        <div className="px-4 py-2.5 border-t border-border/30 text-[11px] font-bold text-primary opacity-0 group-hover:opacity-100 transition-opacity tracking-wide">
           Tap to read full entry →
         </div>
       </div>
@@ -75,13 +98,14 @@ function EntryCard({
 export default function Accomplishments() {
   const { reflections, isLoaded } = useReflections();
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(null);
-  const [searchQuery, setSearchQuery] = useState("");
-  const [monthFilter, setMonthFilter] = useState("all");
+  const [searchQuery,   setSearchQuery]   = useState("");
+  const [monthFilter,   setMonthFilter]   = useState("all");
 
   const filteredEntries = useMemo(() => {
     return reflections.filter((entry) => {
       const q = searchQuery.toLowerCase();
-      const matchesSearch = !q ||
+      const matchesSearch =
+        !q ||
         entry.wrong.toLowerCase().includes(q) ||
         entry.good.toLowerCase().includes(q) ||
         entry.improve.toLowerCase().includes(q);
@@ -100,33 +124,35 @@ export default function Accomplishments() {
   if (!isLoaded) return null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="flex-1 w-full max-w-5xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col gap-8">
+      <main className="relative z-10 flex-1 w-full max-w-none md:max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-7 sm:py-10 flex flex-col gap-6">
 
-        {/* ── Header ── */}
+        {/* ── Page Header ── */}
         <motion.div
           initial={{ opacity: 0, y: -8 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="space-y-1"
+          transition={{ duration: 0.45 }}
         >
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <span>📚</span> History
-          </p>
-          <h1 className="text-[1.75rem] sm:text-4xl font-bold tracking-tight text-foreground">
-            Accomplishments
+          <div className="flex items-center gap-2 mb-3">
+            <div className="w-5 h-px bg-primary/40 rounded-full" />
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+              Journal Archive
+            </p>
+          </div>
+          <h1 className="text-[2.1rem] sm:text-4xl font-bold tracking-tight text-foreground font-serif">
+            Past Reflections
           </h1>
-          <p className="text-sm text-muted-foreground">
+          <p className="text-sm text-muted-foreground mt-1.5">
             {reflections.length === 0
               ? "No entries yet — start reflecting on the Today tab."
-              : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} total`}
+              : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} in total`}
           </p>
-          <div className="h-0.5 w-16 bg-gradient-to-r from-primary to-primary/20 rounded-full mt-3" />
+          <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
         </motion.div>
 
-        {/* ── Filters — stacked on mobile ── */}
+        {/* ── Filters ── */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
@@ -138,10 +164,12 @@ export default function Accomplishments() {
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
             <input
               type="text"
-              placeholder="Search entries..."
+              placeholder="Search your reflections..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-11 pl-10 pr-4 rounded-xl border border-border bg-background text-sm placeholder:text-muted-foreground/60 focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/40 transition-all"
+              className="w-full h-11 pl-10 pr-4 rounded-2xl border border-border/70 bg-card text-sm placeholder:text-muted-foreground/55
+                         focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
+                         transition-all duration-200 shadow-sm"
             />
           </div>
 
@@ -149,7 +177,9 @@ export default function Accomplishments() {
           <select
             value={monthFilter}
             onChange={(e) => setMonthFilter(e.target.value)}
-            className="h-11 px-4 rounded-xl border border-border bg-background text-sm text-foreground focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/40 transition-all sm:w-44 cursor-pointer"
+            className="h-11 px-4 rounded-2xl border border-border/70 bg-card text-sm text-foreground
+                       focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
+                       transition-all duration-200 sm:w-44 cursor-pointer shadow-sm"
           >
             <option value="all">All time</option>
             {uniqueMonths.map((m) => (
@@ -160,24 +190,24 @@ export default function Accomplishments() {
           </select>
         </motion.div>
 
-        {/* ── Entry grid / empty state ── */}
+        {/* ── Grid or empty state ── */}
         {filteredEntries.length === 0 ? (
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="flex flex-col items-center justify-center py-24 gap-4 text-center"
+            className="flex flex-col items-center justify-center py-20 gap-5 text-center"
           >
-            <div className="w-16 h-16 rounded-2xl bg-muted flex items-center justify-center">
-              <CalendarDays className="w-7 h-7 text-muted-foreground" />
+            <div className="w-16 h-16 rounded-2xl bg-muted/80 border border-border/50 flex items-center justify-center">
+              <CalendarDays className="w-7 h-7 text-muted-foreground/60" />
             </div>
             <div className="space-y-1.5">
-              <h3 className="font-semibold text-foreground">
-                {reflections.length === 0 ? "No entries yet" : "No results found"}
+              <h3 className="font-bold text-base text-foreground">
+                {reflections.length === 0 ? "No reflections yet" : "No results found"}
               </h3>
-              <p className="text-sm text-muted-foreground max-w-xs">
+              <p className="text-sm text-muted-foreground max-w-[260px] leading-relaxed">
                 {reflections.length === 0
-                  ? "Go to Today to write your first reflection."
-                  : "Try a different search or change the month filter."}
+                  ? "Head to Today to write your first reflection."
+                  : "Try a different search term or change the month filter."}
               </p>
             </div>
           </motion.div>

@@ -7,7 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { ReflectionCard } from "@/components/ReflectionCard";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
-import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2 } from "lucide-react";
+import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, Sparkles } from "lucide-react";
 
 const ITEMS_PER_PAGE = 5;
 
@@ -20,53 +20,54 @@ function HistoryEntryRow({
   onClick: () => void;
   index: number;
 }) {
-  const hasWrong = !!entry.wrong;
-  const hasGood = !!entry.good;
+  const hasWrong   = !!entry.wrong;
+  const hasGood    = !!entry.good;
   const hasImprove = !!entry.improve;
+
+  const fields = [
+    { emoji: "💭", has: hasWrong,   text: entry.wrong,   label: "Fell short" },
+    { emoji: "⭐", has: hasGood,    text: entry.good,    label: "Proud of"   },
+    { emoji: "🌱", has: hasImprove, text: entry.improve, label: "Intentions" },
+  ];
 
   return (
     <motion.button
-      initial={{ opacity: 0, y: 12 }}
+      initial={{ opacity: 0, y: 10 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.3, delay: Math.min(index * 0.06, 0.3) }}
       onClick={onClick}
       data-testid={`card-entry-${entry.date}`}
       className="w-full text-left group"
     >
-      <div className="rounded-2xl border border-border/50 bg-card hover:border-primary/30 hover:shadow-md transition-all duration-200 overflow-hidden">
-        {/* Date header */}
-        <div className="flex items-center justify-between px-4 sm:px-5 py-3.5 border-b border-border/40 bg-muted/30">
-          <div className="flex items-center gap-2.5">
-            <span className="text-base">📅</span>
-            <span className="font-semibold text-sm sm:text-base text-foreground">
+      <div className="rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-md transition-all duration-250 overflow-hidden">
+
+        {/* Date strip */}
+        <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-muted/30">
+          <div className="flex items-center gap-2">
+            <span className="text-sm">📅</span>
+            <span className="font-semibold text-sm text-foreground">
               {format(parseISO(entry.date), "EEE, MMM d, yyyy")}
             </span>
           </div>
-          <span className="text-xs font-medium text-primary opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+          <span className="text-xs font-semibold text-primary opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
             View <ChevronRight className="w-3 h-3" />
           </span>
         </div>
 
-        {/* Field previews — stacked on mobile, row on sm+ */}
-        <div className="flex flex-col sm:flex-row divide-y sm:divide-y-0 sm:divide-x divide-border/40">
-          <div className="flex-1 px-4 sm:px-5 py-3 flex items-start gap-2.5 min-w-0">
-            <span className="text-sm flex-shrink-0 mt-0.5">⚠️</span>
-            <p className={`text-sm leading-snug line-clamp-2 ${hasWrong ? "text-muted-foreground group-hover:text-foreground" : "text-muted-foreground/40 italic"} transition-colors`}>
-              {hasWrong ? entry.wrong : "—"}
-            </p>
-          </div>
-          <div className="flex-1 px-4 sm:px-5 py-3 flex items-start gap-2.5 min-w-0">
-            <span className="text-sm flex-shrink-0 mt-0.5">✨</span>
-            <p className={`text-sm leading-snug line-clamp-2 ${hasGood ? "text-muted-foreground group-hover:text-foreground" : "text-muted-foreground/40 italic"} transition-colors`}>
-              {hasGood ? entry.good : "—"}
-            </p>
-          </div>
-          <div className="flex-1 px-4 sm:px-5 py-3 flex items-start gap-2.5 min-w-0">
-            <span className="text-sm flex-shrink-0 mt-0.5">🚀</span>
-            <p className={`text-sm leading-snug line-clamp-2 ${hasImprove ? "text-muted-foreground group-hover:text-foreground" : "text-muted-foreground/40 italic"} transition-colors`}>
-              {hasImprove ? entry.improve : "—"}
-            </p>
-          </div>
+        {/* Field previews */}
+        <div className="flex flex-col sm:flex-row sm:divide-x divide-y sm:divide-y-0 divide-border/30">
+          {fields.map((f, i) => (
+            <div key={i} className="flex-1 px-4 py-2.5 flex items-start gap-2 min-w-0">
+              <span className="text-xs flex-shrink-0 mt-0.5">{f.emoji}</span>
+              <p className={`text-xs leading-snug line-clamp-2 transition-colors ${
+                f.has
+                  ? "text-muted-foreground group-hover:text-foreground"
+                  : "text-muted-foreground/35 italic"
+              }`}>
+                {f.has ? f.text : `Nothing logged`}
+              </p>
+            </div>
+          ))}
         </div>
       </div>
     </motion.button>
@@ -78,11 +79,11 @@ export default function Home() {
 
   const today = format(new Date(), "yyyy-MM-dd");
 
-  const [wrong, setWrong] = useState("");
-  const [good, setGood] = useState("");
+  const [wrong,   setWrong]   = useState("");
+  const [good,    setGood]    = useState("");
   const [improve, setImprove] = useState("");
   const [hasInitialized, setHasInitialized] = useState(false);
-  const [isEditMode, setIsEditMode] = useState(false);
+  const [isEditMode,      setIsEditMode]      = useState(false);
 
   React.useEffect(() => {
     if (isLoaded && !hasInitialized) {
@@ -100,14 +101,26 @@ export default function Home() {
   const canSave = wrong.trim().length > 0 || good.trim().length > 0 || improve.trim().length > 0;
 
   const handleSave = () => {
-    saveReflection({ date: today, wrong: wrong.trim(), good: good.trim(), improve: improve.trim(), createdAt: new Date().toISOString() });
+    saveReflection({
+      date: today,
+      wrong: wrong.trim(),
+      good: good.trim(),
+      improve: improve.trim(),
+      createdAt: new Date().toISOString(),
+    });
     setIsEditMode(true);
-    toast.success(isEditMode ? "Journal updated!" : "Journal saved!", { icon: "🎉", duration: 3000 });
+    toast.success(isEditMode ? "Reflection updated!" : "Reflection saved!", {
+      icon: "✨",
+      duration: 3000,
+    });
   };
 
   const [page, setPage] = useState(1);
-  const previousEntries = useMemo(() => reflections.filter((e) => e.date !== today), [reflections, today]);
-  const totalPages = Math.max(1, Math.ceil(previousEntries.length / ITEMS_PER_PAGE));
+  const previousEntries = useMemo(
+    () => reflections.filter((e) => e.date !== today),
+    [reflections, today]
+  );
+  const totalPages    = Math.max(1, Math.ceil(previousEntries.length / ITEMS_PER_PAGE));
   const currentEntries = previousEntries.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
 
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(null);
@@ -115,97 +128,110 @@ export default function Home() {
   if (!isLoaded) return null;
 
   return (
-    <div className="min-h-screen flex flex-col bg-background">
+    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="flex-1 w-full max-w-2xl mx-auto px-4 sm:px-6 py-8 sm:py-12 flex flex-col gap-8">
+      <main className="relative z-10 flex-1 w-full max-w-none md:max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-7 sm:py-10 flex flex-col gap-6 sm:gap-7">
 
         {/* ── Hero ── */}
         <motion.div
-          initial={{ opacity: 0, y: -8 }}
+          initial={{ opacity: 0, y: -10 }}
           animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.4 }}
-          className="space-y-1"
+          transition={{ duration: 0.5 }}
         >
-          <p className="text-xs font-semibold uppercase tracking-widest text-muted-foreground flex items-center gap-1.5">
-            <span>🌙</span> Daily Journal
+          {/* Label */}
+          <div className="flex items-center gap-2 mb-3">
+            <div className="w-5 h-px bg-primary/40 rounded-full" />
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+              Daily Reflection
+            </p>
+          </div>
+
+          {/* Date — large serif display */}
+          <div className="flex items-end gap-3 flex-wrap">
+            <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
+              {format(new Date(), "EEEE")}
+            </h1>
+          </div>
+          <p className="text-base sm:text-lg text-muted-foreground mt-1.5 font-normal">
+            {format(new Date(), "MMMM d, yyyy")}
           </p>
-          <h1 className="text-[1.75rem] sm:text-4xl font-bold tracking-tight text-foreground leading-tight">
-            {format(new Date(), "EEEE, MMMM d")}
-          </h1>
-          <p className="text-sm text-muted-foreground">
-            {format(new Date(), "yyyy")} · Reflect on your day
-          </p>
-          <div className="h-0.5 w-16 bg-gradient-to-r from-primary to-primary/20 rounded-full mt-3" />
+
+          {/* Accent underline */}
+          <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
         </motion.div>
 
-        {/* ── Today's entry status pill ── */}
+        {/* ── Saved indicator ── */}
         <AnimatePresence>
           {isEditMode && (
             <motion.div
-              initial={{ opacity: 0, scale: 0.95 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.95 }}
-              className="flex items-center gap-2 px-4 py-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/30 border border-emerald-200/60 dark:border-emerald-900/40"
+              initial={{ opacity: 0, scale: 0.96, y: -4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96 }}
+              transition={{ duration: 0.25 }}
+              className="flex items-center gap-2.5 px-4 py-3 rounded-2xl bg-emerald-50 dark:bg-emerald-950/35 border border-emerald-200/70 dark:border-emerald-900/50"
             >
               <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
               <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                Today's entry saved — you can still update it below.
+                Today's reflection is saved — you can still update it below.
               </span>
             </motion.div>
           )}
         </AnimatePresence>
 
-        {/* ── Reflection cards — single column on mobile ── */}
-        <div className="flex flex-col gap-4">
+        {/* ── Reflection cards — stacked on mobile, 3-col row on md+ ── */}
+        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           <ReflectionCard type="wrong"   value={wrong}   onChange={setWrong}   index={0} />
           <ReflectionCard type="good"    value={good}    onChange={setGood}    index={1} />
           <ReflectionCard type="improve" value={improve} onChange={setImprove} index={2} />
         </div>
 
-        {/* ── Save button — always full-width, prominent ── */}
+        {/* ── Save button ── */}
         <motion.div
           initial={{ opacity: 0 }}
           animate={{ opacity: 1 }}
-          transition={{ delay: 0.5 }}
+          transition={{ delay: 0.45 }}
+          className="md:max-w-sm md:mx-auto w-full"
         >
           <button
             onClick={handleSave}
             disabled={!canSave}
             data-testid="button-save-journal"
-            className="w-full h-14 rounded-2xl font-semibold text-base text-white
-                       bg-gradient-to-r from-indigo-600 to-violet-600
-                       shadow-lg shadow-indigo-500/25
-                       hover:from-indigo-500 hover:to-violet-500
-                       hover:shadow-indigo-500/40
-                       disabled:opacity-40 disabled:cursor-not-allowed
-                       transition-all duration-200 active:scale-[0.98]"
+            className="w-full h-14 rounded-2xl font-bold text-[15px] text-white tracking-wide
+                       bg-primary hover:bg-primary/90
+                       shadow-lg shadow-primary/30
+                       hover:shadow-primary/45 hover:shadow-xl
+                       disabled:opacity-35 disabled:cursor-not-allowed
+                       transition-all duration-200 active:scale-[0.985]
+                       flex items-center justify-center gap-2.5
+                       focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2"
           >
-            {isEditMode ? "Update Journal ✓" : "Save Journal"}
+            <Sparkles className="w-4 h-4 opacity-80" />
+            {isEditMode ? "Update Reflection" : "Save Reflection"}
           </button>
         </motion.div>
 
-        {/* ── Previous journals ── */}
+        {/* ── Past reflections ── */}
         {previousEntries.length > 0 && (
           <motion.section
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            transition={{ delay: 0.6 }}
-            className="flex flex-col gap-5 pb-8"
+            transition={{ delay: 0.55 }}
+            className="flex flex-col gap-4 pb-8"
           >
             {/* Section header */}
-            <div className="flex items-center gap-2.5 pt-2 border-t border-border/40">
+            <div className="flex items-center gap-2.5 pt-3 border-t border-border/50">
               <BookOpen className="w-4 h-4 text-muted-foreground" />
-              <h2 className="text-base font-semibold text-foreground tracking-tight">
-                Previous Journals
+              <h2 className="text-sm font-bold text-foreground tracking-tight">
+                Past Reflections
               </h2>
-              <span className="ml-auto text-xs font-medium text-muted-foreground bg-muted px-2 py-0.5 rounded-full">
+              <span className="ml-auto text-xs font-semibold text-muted-foreground bg-muted px-2.5 py-1 rounded-full">
                 {previousEntries.length}
               </span>
             </div>
 
             {/* Entry list */}
-            <div className="flex flex-col gap-3">
+            <div className="flex flex-col gap-2.5">
               {currentEntries.map((entry, i) => (
                 <HistoryEntryRow
                   key={entry.date}
@@ -218,21 +244,21 @@ export default function Home() {
 
             {/* Pagination */}
             {totalPages > 1 && (
-              <div className="flex items-center justify-center gap-4 pt-2">
+              <div className="flex items-center justify-center gap-4 pt-1">
                 <button
                   onClick={() => setPage((p) => Math.max(1, p - 1))}
                   disabled={page === 1}
-                  className="w-9 h-9 rounded-xl border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
+                  className="w-9 h-9 rounded-xl border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-35 transition-colors"
                 >
                   <ChevronLeft className="w-4 h-4" />
                 </button>
-                <span className="text-sm font-medium text-muted-foreground tabular-nums">
+                <span className="text-sm font-semibold text-muted-foreground tabular-nums">
                   {page} / {totalPages}
                 </span>
                 <button
                   onClick={() => setPage((p) => Math.min(totalPages, p + 1))}
                   disabled={page === totalPages}
-                  className="w-9 h-9 rounded-xl border border-border flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-40 transition-colors"
+                  className="w-9 h-9 rounded-xl border border-border bg-card flex items-center justify-center text-muted-foreground hover:text-foreground hover:bg-muted disabled:opacity-35 transition-colors"
                 >
                   <ChevronRight className="w-4 h-4" />
                 </button>

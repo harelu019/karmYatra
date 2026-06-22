@@ -13,6 +13,24 @@ import {
 } from "@/components/ui/dropdown-menu";
 import { LogOut, User } from "lucide-react";
 
+function LuminaLogo() {
+  return (
+    <svg
+      width="22"
+      height="22"
+      viewBox="0 0 22 22"
+      fill="none"
+      xmlns="http://www.w3.org/2000/svg"
+    >
+      <path
+        d="M11 1.5 L12.8 8 L19.5 6.5 L14.8 11.2 L17.8 18 L11.5 14.8 L8 20 L7.7 13 L1 12.8 L6.2 8.8 L3.8 2.5 L9.8 6.2 Z"
+        fill="currentColor"
+        fillOpacity="0.9"
+      />
+    </svg>
+  );
+}
+
 export function Navbar() {
   const [location] = useLocation();
   const { user, signOut } = useAuth();
@@ -27,48 +45,53 @@ export function Navbar() {
   };
 
   return (
-    <header className="sticky top-0 z-40 w-full backdrop-blur-lg bg-background/80 border-b border-border/40">
-      <div className="container mx-auto px-4 h-16 flex items-center justify-between">
-        <div className="flex items-center gap-6">
-          <Link href="/" className="font-bold text-xl tracking-tight text-primary flex items-center gap-2">
-            OWED{" "}
-            <span className="text-muted-foreground font-normal text-sm tracking-normal hidden sm:inline-block">
-              Journal
+    <header className="sticky top-0 z-40 w-full backdrop-blur-xl bg-background/85 border-b border-border/50">
+      <div className="max-w-none md:max-w-7xl mx-auto px-4 sm:px-6 md:px-10 h-14 sm:h-16 flex items-center justify-between">
+        {/* Brand + Nav */}
+        <div className="flex items-center gap-4 sm:gap-6">
+          {/* Logo */}
+          <Link href="/" className="flex items-center gap-2.5 group">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] bg-primary text-primary-foreground flex items-center justify-center shadow-sm shadow-primary/30 group-hover:shadow-md group-hover:shadow-primary/40 transition-shadow duration-200">
+              <LuminaLogo />
+            </div>
+            <span className="font-bold text-base sm:text-lg tracking-tight text-foreground font-serif">
+              Lumina
             </span>
           </Link>
 
-          <nav className="flex items-center gap-1 sm:gap-2">
+          {/* Pill navigation */}
+          <nav className="flex items-center gap-1 bg-muted/70 rounded-full p-1">
             <Link
               href="/"
-              className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+              className={`px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 ${
                 location === "/"
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
               Today
             </Link>
             <Link
               href="/accomplishments"
-              className={`px-3 py-2 rounded-md text-sm font-medium transition-colors ${
+              className={`px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 ${
                 location === "/accomplishments"
-                  ? "bg-primary/10 text-primary"
-                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+                  ? "bg-card text-foreground shadow-sm"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              History
+              Archive
             </Link>
           </nav>
         </div>
 
-        <div className="flex items-center gap-2">
+        {/* Right actions */}
+        <div className="flex items-center gap-1.5">
           <ThemeToggle />
 
-          {/* User avatar dropdown */}
           {user && (
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
-                <button className="w-8 h-8 rounded-full overflow-hidden ring-2 ring-border hover:ring-primary/50 transition-all duration-200 focus:outline-none focus-visible:ring-primary">
+                <button className="w-8 h-8 sm:w-9 sm:h-9 rounded-full overflow-hidden ring-2 ring-transparent hover:ring-primary/40 transition-all duration-200 focus:outline-none focus-visible:ring-primary/60 ml-1">
                   {user.photoURL ? (
                     <img
                       src={user.photoURL}
@@ -77,20 +100,20 @@ export function Navbar() {
                       referrerPolicy="no-referrer"
                     />
                   ) : (
-                    <div className="w-full h-full bg-gradient-to-br from-indigo-500 to-violet-600 flex items-center justify-center">
+                    <div className="w-full h-full bg-gradient-to-br from-violet-500 to-violet-700 flex items-center justify-center">
                       <User className="w-4 h-4 text-white" />
                     </div>
                   )}
                 </button>
               </DropdownMenuTrigger>
 
-              <DropdownMenuContent align="end" className="w-56">
-                <DropdownMenuLabel className="font-normal">
+              <DropdownMenuContent align="end" className="w-56 rounded-2xl">
+                <DropdownMenuLabel className="font-normal px-3 py-2.5">
                   <div className="flex flex-col gap-0.5">
-                    <span className="text-sm font-medium leading-none truncate">
+                    <span className="text-sm font-semibold leading-none truncate">
                       {user.displayName ?? "User"}
                     </span>
-                    <span className="text-xs text-muted-foreground truncate">
+                    <span className="text-xs text-muted-foreground truncate mt-1">
                       {user.email}
                     </span>
                   </div>
@@ -98,7 +121,7 @@ export function Navbar() {
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={handleSignOut}
-                  className="text-destructive focus:text-destructive cursor-pointer"
+                  className="text-destructive focus:text-destructive cursor-pointer mx-1 rounded-xl"
                 >
                   <LogOut className="w-4 h-4 mr-2" />
                   Sign out

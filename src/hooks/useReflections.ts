@@ -1,18 +1,16 @@
 import { useState, useEffect, useCallback } from "react";
+import {
+  collection, doc, getDocs, setDoc, query, orderBy
+} from "firebase/firestore";
+import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 
 export interface ReflectionEntry {
-  date: string; // ISO date string "YYYY-MM-DD"
+  date: string;
   wrong: string;
   good: string;
   improve: string;
   createdAt: string;
-}
-
-// Each user's data is namespaced by their UID so multiple accounts on
-// the same device never share or overwrite each other's entries.
-function storageKey(uid: string) {
-  return `owed_reflections_${uid}`;
 }
 
 export function useReflections() {
@@ -22,30 +20,33 @@ export function useReflections() {
   const [reflections, setReflections] = useState<ReflectionEntry[]>([]);
   const [isLoaded, setIsLoaded] = useState(false);
 
-  // Re-load whenever the signed-in user changes
   useEffect(() => {
     if (!uid) {
       setReflections([]);
       setIsLoaded(false);
       return;
     }
-    try {
-      const stored = localStorage.getItem(storageKey(uid));
-      if (stored) {
-        setReflections(JSON.parse(stored));
-      } else {
-        setReflections([]);
-      }
-    } catch (e) {
-      console.error("Failed to load reflections", e);
-    } finally {
-      setIsLoaded(true);
-    }
+
+    const reflectionsRef = collection(db, "users", uid, "reflections");
+    const q = query(reflectionsRef, orderBy("date", "desc"));
+
+    getDocs(q)
+      .then((snapshot) => {
+        const entries: ReflectionEntry[] = snapshot.docs.map(
+          (d) => d.data() as ReflectionEntry
+        );
+        setReflections(entries);
+      })
+      .catch((e) => console.error("Failed to load reflections", e))
+      .finally(() => setIsLoaded(true));
   }, [uid]);
 
   const saveReflection = useCallback(
-    (entry: ReflectionEntry) => {
+    async (entry: ReflectionEntry) => {
       if (!uid) return;
+      // date string is the document ID — natural upsert behaviour
+      const docRef = doc(db, "users", uid, "reflections", entry.date);
+      await setDoc(docRef, entry);
       setReflections((prev) => {
         const index = prev.findIndex((e) => e.date === entry.date);
         let updated;
@@ -55,28 +56,16 @@ export function useReflections() {
         } else {
           updated = [...prev, entry];
         }
-
-        // Sort newest first
-        updated.sort((a, b) => b.date.localeCompare(a.date));
-
-        localStorage.setItem(storageKey(uid), JSON.stringify(updated));
-        return updated;
+        return updated.sort((a, b) => b.date.localeCompare(a.date));
       });
     },
-    [uid],
+    [uid]
   );
 
   const getReflectionByDate = useCallback(
-    (date: string) => {
-      return reflections.find((e) => e.date === date);
-    },
-    [reflections],
+    (date: string) => reflections.find((e) => e.date === date),
+    [reflections]
   );
 
-  return {
-    reflections,
-    isLoaded,
-    saveReflection,
-    getReflectionByDate,
-  };
+  return { reflections, isLoaded, saveReflection, getReflectionByDate };
 }

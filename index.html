@@ -3,22 +3,67 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
-    <title>OWED Daily Journal</title>
-    <meta name="description" content="OWED Daily Journal — built on Replit. Update this description to reflect the app." />
+
+    <!-- ── Primary Meta ── -->
+    <title>Lumina — Daily Reflection Journal</title>
+    <meta name="description" content="Lumina — Your private daily reflection journal. Capture what held you back, what you're proud of, and how you'll grow tomorrow." />
     <meta name="robots" content="index, follow" />
-    <meta property="og:title" content="OWED Daily Journal" />
-    <meta property="og:description" content="OWED Daily Journal — built on Replit. Update this description to reflect the app." />
-    <meta property="og:type" content="website" />
-    <meta name="twitter:card" content="summary_large_image" />
-    <meta name="twitter:title" content="OWED Daily Journal" />
-    <meta name="twitter:description" content="OWED Daily Journal — built on Replit. Update this description to reflect the app." />
+
+    <!-- ── PWA Manifest ── -->
+    <link rel="manifest" href="/manifest.json" />
+
+    <!-- ── Theme color (browser chrome, Android) ── -->
+    <meta name="theme-color" content="#7c3aed" media="(prefers-color-scheme: light)" />
+    <meta name="theme-color" content="#4c1d95" media="(prefers-color-scheme: dark)" />
+
+    <!-- ── iOS / Safari PWA ── -->
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <meta name="apple-mobile-web-app-title" content="Lumina" />
+    <link rel="apple-touch-icon" href="/icon-192.png" />
+    <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png" />
+
+    <!-- ── Microsoft / Windows ── -->
+    <meta name="msapplication-TileImage" content="/icon-192.png" />
+    <meta name="msapplication-TileColor" content="#7c3aed" />
+
+    <!-- ── Favicon ── -->
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+    <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
+
+    <!-- ── Open Graph ── -->
+    <meta property="og:title" content="Lumina — Daily Reflection Journal" />
+    <meta property="og:description" content="Lumina — Your private daily reflection journal. Grow every day." />
+    <meta property="og:type" content="website" />
+    <meta property="og:image" content="/opengraph.jpg" />
+
+    <!-- ── Twitter Card ── -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Lumina — Daily Reflection Journal" />
+    <meta name="twitter:description" content="Lumina — Your private daily reflection journal. Grow every day." />
+
+    <!-- ── Fonts ── -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&display=swap" rel="stylesheet">
   </head>
   <body>
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
+
+    <!-- ── Service Worker Registration ── -->
+    <script>
+      if ('serviceWorker' in navigator) {
+        window.addEventListener('load', () => {
+          navigator.serviceWorker.register('/sw.js')
+            .then((reg) => {
+              console.log('[Lumina] SW registered, scope:', reg.scope);
+            })
+            .catch((err) => {
+              console.warn('[Lumina] SW registration failed:', err);
+            });
+        });
+      }
+    </script>
   </body>
 </html>
