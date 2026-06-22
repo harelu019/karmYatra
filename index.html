@@ -51,19 +51,6 @@
     <div id="root"></div>
     <script type="module" src="/src/main.tsx"></script>
 
-    <!-- ── Service Worker Registration ── -->
-    <script>
-      if ('serviceWorker' in navigator) {
-        window.addEventListener('load', () => {
-          navigator.serviceWorker.register('/sw.js')
-            .then((reg) => {
-              console.log('[Lumina] SW registered, scope:', reg.scope);
-            })
-            .catch((err) => {
-              console.warn('[Lumina] SW registration failed:', err);
-            });
-        });
-      }
-    </script>
+    <!-- SW registration is handled automatically by vite-plugin-pwa -->
   </body>
 </html>
