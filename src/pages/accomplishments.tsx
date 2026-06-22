@@ -49,13 +49,16 @@ function EntryCard({
     <motion.button
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{duration: 0.35, delay: Math.min(index * 0.055, 0.35), ease: [0.22, 1, 0.36, 1] }}
+      transition={{
+        duration: 0.35,
+        delay: Math.min(index * 0.055, 0.35),
+        ease: [0.22, 1, 0.36, 1],
+      }}
       onClick={onClick}
       data-testid={`card-accomplishment-${entry.date}`}
       className="w-full text-left group"
     >
       <div className="h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
-
         {/* Card header */}
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/40 bg-muted/20">
           <div>
@@ -77,9 +80,11 @@ function EntryCard({
               className={`flex items-start gap-2 rounded-xl px-3 py-2 border ${f.bg} ${f.border}`}
             >
               <span className="text-xs flex-shrink-0 mt-px">{f.emoji}</span>
-              <p className={`text-xs leading-snug line-clamp-2 ${
-                f.text ? f.textColor : "text-muted-foreground/35 italic"
-              }`}>
+              <p
+                className={`text-xs leading-snug line-clamp-2 ${
+                  f.text ? f.textColor : "text-muted-foreground/35 italic"
+                }`}
+              >
                 {f.text || "Nothing logged"}
               </p>
             </div>
@@ -95,11 +100,13 @@ function EntryCard({
   );
 }
 
-export default function Accomplishments() {
+export default function accomplishments() {
   const { reflections, isLoaded } = useReflections();
-  const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(null);
-  const [searchQuery,   setSearchQuery]   = useState("");
-  const [monthFilter,   setMonthFilter]   = useState("all");
+  const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(
+    null,
+  );
+  const [searchQuery, setSearchQuery] = useState("");
+  const [monthFilter, setMonthFilter] = useState("all");
 
   const filteredEntries = useMemo(() => {
     return reflections.filter((entry) => {
@@ -110,7 +117,8 @@ export default function Accomplishments() {
         entry.good.toLowerCase().includes(q) ||
         entry.improve.toLowerCase().includes(q);
 
-      const matchesMonth = monthFilter === "all" || entry.date.startsWith(monthFilter);
+      const matchesMonth =
+        monthFilter === "all" || entry.date.startsWith(monthFilter);
       return matchesSearch && matchesMonth;
     });
   }, [reflections, searchQuery, monthFilter]);
@@ -127,102 +135,105 @@ export default function Accomplishments() {
     <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="relative z-10 flex-1 w-full max-w-none md:max-w-7xl mx-auto px-4 sm:px-6 md:px-10 py-7 sm:py-10 flex flex-col gap-6">
-
-        {/* ── Page Header ── */}
-        <motion.div
-          initial={{ opacity: 0, y: -8 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ duration: 0.45 }}
-        >
-          <div className="flex items-center gap-2 mb-3">
-            <div className="w-5 h-px bg-primary/40 rounded-full" />
-            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-              Journal Archive
-            </p>
-          </div>
-          <h1 className="text-[2.1rem] sm:text-4xl font-bold tracking-tight text-foreground font-serif">
-            Past Reflections
-          </h1>
-          <p className="text-sm text-muted-foreground mt-1.5">
-            {reflections.length === 0
-              ? "No entries yet — start reflecting on the Today tab."
-              : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} in total`}
-          </p>
-          <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
-        </motion.div>
-
-        {/* ── Filters ── */}
-        <motion.div
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          transition={{ delay: 0.15 }}
-          className="flex flex-col sm:flex-row gap-3"
-        >
-          {/* Search */}
-          <div className="relative flex-1">
-            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-            <input
-              type="text"
-              placeholder="Search your reflections..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full h-11 pl-10 pr-4 rounded-2xl border border-border/70 bg-card text-sm placeholder:text-muted-foreground/55
-                         focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
-                         transition-all duration-200 shadow-sm"
-            />
-          </div>
-
-          {/* Month filter */}
-          <select
-            value={monthFilter}
-            onChange={(e) => setMonthFilter(e.target.value)}
-            className="h-11 px-4 rounded-2xl border border-border/70 bg-card text-sm text-foreground
-                       focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
-                       transition-all duration-200 sm:w-44 cursor-pointer shadow-sm"
+      <main className="relative z-10 flex-1 w-full px-4 sm:px-6 md:px-10 py-7 sm:py-10">
+        <div className="max-w-2xl mx-auto flex flex-col gap-6">
+          {/* ── Page Header ── */}
+          <motion.div
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.45 }}
           >
-            <option value="all">All time</option>
-            {uniqueMonths.map((m) => (
-              <option key={m} value={m}>
-                {format(parseISO(`${m}-01`), "MMMM yyyy")}
-              </option>
-            ))}
-          </select>
-        </motion.div>
+            <div className="flex items-center gap-2 mb-3">
+              <div className="w-5 h-px bg-primary/40 rounded-full" />
+              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+                Journal Archive
+              </p>
+            </div>
+            <h1 className="text-[2.1rem] sm:text-4xl font-bold tracking-tight text-foreground font-serif">
+              Past Reflections
+            </h1>
+            <p className="text-sm text-muted-foreground mt-1.5">
+              {reflections.length === 0
+                ? "No entries yet — start reflecting on the Today tab."
+                : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} in total`}
+            </p>
+            <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
+          </motion.div>
 
-        {/* ── Grid or empty state ── */}
-        {filteredEntries.length === 0 ? (
+          {/* ── Filters ── */}
           <motion.div
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
-            className="flex flex-col items-center justify-center py-20 gap-5 text-center"
+            transition={{ delay: 0.15 }}
+            className="flex flex-col sm:flex-row gap-3"
           >
-            <div className="w-16 h-16 rounded-2xl bg-muted/80 border border-border/50 flex items-center justify-center">
-              <CalendarDays className="w-7 h-7 text-muted-foreground/60" />
-            </div>
-            <div className="space-y-1.5">
-              <h3 className="font-bold text-base text-foreground">
-                {reflections.length === 0 ? "No reflections yet" : "No results found"}
-              </h3>
-              <p className="text-sm text-muted-foreground max-w-[260px] leading-relaxed">
-                {reflections.length === 0
-                  ? "Head to Today to write your first reflection."
-                  : "Try a different search term or change the month filter."}
-              </p>
-            </div>
-          </motion.div>
-        ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-10">
-            {filteredEntries.map((entry, i) => (
-              <EntryCard
-                key={entry.date}
-                entry={entry}
-                onClick={() => setSelectedEntry(entry)}
-                index={i}
+            {/* Search */}
+            <div className="relative flex-1">
+              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
+              <input
+                type="text"
+                placeholder="Search your reflections..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full h-11 pl-10 pr-4 rounded-2xl border border-border/70 bg-card text-sm placeholder:text-muted-foreground/55
+                         focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
+                         transition-all duration-200 shadow-sm"
               />
-            ))}
-          </div>
-        )}
+            </div>
+
+            {/* Month filter */}
+            <select
+              value={monthFilter}
+              onChange={(e) => setMonthFilter(e.target.value)}
+              className="h-11 px-4 rounded-2xl border border-border/70 bg-card text-sm text-foreground
+                       focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
+                       transition-all duration-200 sm:w-44 cursor-pointer shadow-sm"
+            >
+              <option value="all">All time</option>
+              {uniqueMonths.map((m) => (
+                <option key={m} value={m}>
+                  {format(parseISO(`${m}-01`), "MMMM yyyy")}
+                </option>
+              ))}
+            </select>
+          </motion.div>
+
+          {/* ── Grid or empty state ── */}
+          {filteredEntries.length === 0 ? (
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              className="flex flex-col items-center justify-center py-20 gap-5 text-center"
+            >
+              <div className="w-16 h-16 rounded-2xl bg-muted/80 border border-border/50 flex items-center justify-center">
+                <CalendarDays className="w-7 h-7 text-muted-foreground/60" />
+              </div>
+              <div className="space-y-1.5">
+                <h3 className="font-bold text-base text-foreground">
+                  {reflections.length === 0
+                    ? "No reflections yet"
+                    : "No results found"}
+                </h3>
+                <p className="text-sm text-muted-foreground max-w-[260px] leading-relaxed">
+                  {reflections.length === 0
+                    ? "Head to Today to write your first reflection."
+                    : "Try a different search term or change the month filter."}
+                </p>
+              </div>
+            </motion.div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-10">
+              {filteredEntries.map((entry, i) => (
+                <EntryCard
+                  key={entry.date}
+                  entry={entry}
+                  onClick={() => setSelectedEntry(entry)}
+                  index={i}
+                />
+              ))}
+            </div>
+          )}
+        </div>
       </main>
 
       <EntryDetailModal

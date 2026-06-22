@@ -31,6 +31,13 @@ function LuminaLogo() {
   );
 }
 
+const NAV_LINKS = [
+  { href: "/", label: "Today" },
+  { href: "/accomplishments", label: "Archive" },
+  { href: "/goals", label: "Goals" },
+  { href: "/analysis", label: "Analysis" },
+] as const;
+
 export function Navbar() {
   const [location] = useLocation();
   const { user, signOut } = useAuth();
@@ -48,44 +55,37 @@ export function Navbar() {
     <header className="sticky top-0 z-40 w-full backdrop-blur-xl bg-background/85 border-b border-border/50">
       <div className="max-w-none md:max-w-7xl mx-auto px-4 sm:px-6 md:px-10 h-14 sm:h-16 flex items-center justify-between">
         {/* Brand + Nav */}
-        <div className="flex items-center gap-4 sm:gap-6">
+        <div className="flex items-center gap-3 sm:gap-5 min-w-0">
           {/* Logo */}
-          <Link href="/" className="flex items-center gap-2.5 group">
+          <Link href="/" className="flex items-center gap-2 group shrink-0">
             <div className="w-7 h-7 sm:w-8 sm:h-8 rounded-[9px] bg-primary text-primary-foreground flex items-center justify-center shadow-sm shadow-primary/30 group-hover:shadow-md group-hover:shadow-primary/40 transition-shadow duration-200">
               <LuminaLogo />
             </div>
-            <span className="font-bold text-base sm:text-lg tracking-tight text-foreground font-serif">
+            <span className="font-bold text-base sm:text-lg tracking-tight text-foreground font-serif hidden sm:block">
               Lumina
             </span>
           </Link>
 
-          {/* Pill navigation */}
-          <nav className="flex items-center gap-1 bg-muted/70 rounded-full p-1">
-            <Link
-              href="/"
-              className={`px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 ${
-                location === "/"
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Today
-            </Link>
-            <Link
-              href="/accomplishments"
-              className={`px-3 sm:px-4 py-1.5 rounded-full text-xs sm:text-sm font-medium transition-all duration-200 ${
-                location === "/accomplishments"
-                  ? "bg-card text-foreground shadow-sm"
-                  : "text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              Archive
-            </Link>
+          {/* Pill navigation — scrollable on mobile */}
+          <nav className="flex items-center gap-0.5 bg-muted/70 rounded-full p-1 overflow-x-auto scrollbar-none">
+            {NAV_LINKS.map(({ href, label }) => (
+              <Link
+                key={href}
+                href={href}
+                className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-medium whitespace-nowrap transition-all duration-200 ${
+                  location === href
+                    ? "bg-card text-foreground shadow-sm"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                {label}
+              </Link>
+            ))}
           </nav>
         </div>
 
         {/* Right actions */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex items-center gap-1.5 shrink-0">
           <ThemeToggle />
 
           {user && (
