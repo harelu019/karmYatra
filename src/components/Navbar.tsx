@@ -36,6 +36,8 @@ const NAV_LINKS = [
   { href: "/accomplishments", label: "Archive" },
   { href: "/goals", label: "Goals" },
   { href: "/analysis", label: "Analysis" },
+  { href: "/flashback", label: "Flashback" },
+  { href: "/trophies", label: "Trophies" },
 ] as const;
 
 export function Navbar() {

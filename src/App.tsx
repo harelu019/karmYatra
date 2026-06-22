@@ -9,6 +9,8 @@ import Home from "@/pages/home";
 import accomplishments from "@/pages/accomplishments";
 import Goals from "@/pages/goals";
 import Analysis from "@/pages/analysis";
+import Flashback from "@/pages/flashback";
+import Trophies from "@/pages/trophies";
 import Login from "@/pages/login";
 
 const queryClient = new QueryClient();
@@ -20,6 +22,8 @@ function Router() {
       <Route path="/accomplishments" component={accomplishments} />
       <Route path="/goals" component={Goals} />
       <Route path="/analysis" component={Analysis} />
+      <Route path="/flashback" component={Flashback} />
+      <Route path="/trophies" component={Trophies} />
       <Route component={NotFound} />
     </Switch>
   );
