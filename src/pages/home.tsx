@@ -7,6 +7,7 @@ import { Navbar } from "@/components/Navbar";
 import { ReflectionCard } from "@/components/ReflectionCard";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
+import { HistoryRowSkeleton } from "@/components/SkeletonCard";
 import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, Sparkles } from "lucide-react";
 
 const ITEMS_PER_PAGE = 5;
@@ -40,8 +41,6 @@ function HistoryEntryRow({
       className="w-full text-left group"
     >
       <div className="rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-md transition-all duration-250 overflow-hidden">
-
-        {/* Date strip */}
         <div className="flex items-center justify-between px-4 py-3 border-b border-border/40 bg-muted/30">
           <div className="flex items-center gap-2">
             <span className="text-sm">📅</span>
@@ -53,8 +52,6 @@ function HistoryEntryRow({
             View <ChevronRight className="w-3 h-3" />
           </span>
         </div>
-
-        {/* Field previews */}
         <div className="flex flex-col sm:flex-row sm:divide-x divide-y sm:divide-y-0 divide-border/30">
           {fields.map((f, i) => (
             <div key={i} className="flex-1 px-4 py-2.5 flex items-start gap-2 min-w-0">
@@ -75,7 +72,7 @@ function HistoryEntryRow({
 }
 
 export default function Home() {
-  const { reflections, isLoaded, saveReflection, getReflectionByDate } = useReflections();
+  const { reflections, isLoaded, isFetching, saveReflection, getReflectionByDate } = useReflections();
 
   const today = format(new Date(), "yyyy-MM-dd");
 
@@ -120,12 +117,62 @@ export default function Home() {
     () => reflections.filter((e) => e.date !== today),
     [reflections, today]
   );
-  const totalPages    = Math.max(1, Math.ceil(previousEntries.length / ITEMS_PER_PAGE));
+  const totalPages     = Math.max(1, Math.ceil(previousEntries.length / ITEMS_PER_PAGE));
   const currentEntries = previousEntries.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
 
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(null);
 
-  if (!isLoaded) return null;
+  // First-ever load (no cache): show skeleton until Firebase responds
+  if (!isLoaded) {
+    return (
+      <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
+        <Navbar />
+        <main className="relative z-10 flex-1 w-full py-7 sm:py-10">
+          <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+            {/* Hero always visible */}
+            <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
+              <div className="flex items-center gap-2 mb-3">
+                <div className="w-5 h-px bg-primary/40 rounded-full" />
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">Daily Reflection</p>
+              </div>
+              <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
+                {format(new Date(), "EEEE")}
+              </h1>
+              <p className="text-base sm:text-lg text-muted-foreground mt-1.5 font-normal">
+                {format(new Date(), "MMMM d, yyyy")}
+              </p>
+              <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
+            </motion.div>
+
+            {/* Skeleton cards */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.3, delay: 0.1 }}
+              className="grid grid-cols-1 md:grid-cols-3 gap-4"
+            >
+              {[0, 1, 2].map((i) => (
+                <div key={i} className="rounded-2xl border border-border/60 bg-card p-4 flex flex-col gap-3 min-h-[140px]">
+                  <div className="h-4 w-24 rounded-md bg-muted animate-pulse" />
+                  <div className="h-3 w-full rounded-md bg-muted animate-pulse" />
+                  <div className="h-3 w-4/5 rounded-md bg-muted animate-pulse" />
+                  <div className="h-3 w-3/5 rounded-md bg-muted animate-pulse" />
+                </div>
+              ))}
+            </motion.div>
+
+            {/* Save button skeleton */}
+            <div className="h-14 w-full rounded-2xl bg-muted animate-pulse" />
+
+            {/* History skeleton */}
+            <div className="flex flex-col gap-2.5">
+              {[0, 1, 2].map((i) => <HistoryRowSkeleton key={i} index={i} />)}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
@@ -140,15 +187,12 @@ export default function Home() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
           >
-            {/* Label */}
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
                 Daily Reflection
               </p>
             </div>
-
-            {/* Date — large serif display */}
             <div className="flex items-end gap-3 flex-wrap">
               <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
                 {format(new Date(), "EEEE")}
@@ -157,12 +201,10 @@ export default function Home() {
             <p className="text-base sm:text-lg text-muted-foreground mt-1.5 font-normal">
               {format(new Date(), "MMMM d, yyyy")}
             </p>
-
-            {/* Accent underline */}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
 
-          {/* ── Saved indicator — aligned to match save button width ── */}
+          {/* ── Saved indicator ── */}
           <AnimatePresence>
             {isEditMode && (
               <motion.div
@@ -180,7 +222,7 @@ export default function Home() {
             )}
           </AnimatePresence>
 
-          {/* ── Reflection cards — stacked on mobile, 3-col row on md+ ── */}
+          {/* ── Reflection cards ── */}
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <ReflectionCard type="wrong"   value={wrong}   onChange={setWrong}   index={0} />
             <ReflectionCard type="good"    value={good}    onChange={setGood}    index={1} />
@@ -213,14 +255,33 @@ export default function Home() {
           </motion.div>
 
           {/* ── Past reflections ── */}
+          {/* While background-fetching, show skeletons below real cached data */}
+          <AnimatePresence>
+            {isFetching && previousEntries.length === 0 && (
+              <motion.div
+                key="history-skeletons"
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
+                transition={{ duration: 0.2 }}
+                className="flex flex-col gap-2.5"
+              >
+                <div className="flex items-center gap-2.5 pt-3 border-t border-border/50">
+                  <div className="h-4 w-4 rounded bg-muted animate-pulse" />
+                  <div className="h-4 w-32 rounded-md bg-muted animate-pulse" />
+                </div>
+                {[0, 1, 2].map((i) => <HistoryRowSkeleton key={i} index={i} />)}
+              </motion.div>
+            )}
+          </AnimatePresence>
+
           {previousEntries.length > 0 && (
             <motion.section
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: 0.55 }}
+              transition={{ delay: 0.15 }}
               className="flex flex-col gap-4 pb-8"
             >
-              {/* Section header */}
               <div className="flex items-center gap-2.5 pt-3 border-t border-border/50">
                 <BookOpen className="w-4 h-4 text-muted-foreground" />
                 <h2 className="text-sm font-bold text-foreground tracking-tight">
@@ -231,7 +292,6 @@ export default function Home() {
                 </span>
               </div>
 
-              {/* Entry list */}
               <div className="flex flex-col gap-2.5">
                 {currentEntries.map((entry, i) => (
                   <HistoryEntryRow
@@ -243,7 +303,6 @@ export default function Home() {
                 ))}
               </div>
 
-              {/* Pagination */}
               {totalPages > 1 && (
                 <div className="flex items-center justify-center gap-4 pt-1">
                   <button

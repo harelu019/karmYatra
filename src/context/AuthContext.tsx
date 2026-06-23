@@ -6,6 +6,7 @@ import {
   type User,
 } from "firebase/auth";
 import { auth, googleProvider } from "@/lib/firebase";
+import { localCache } from "@/lib/localCache";
 
 interface AuthContextValue {
   user: User | null;
@@ -17,11 +18,27 @@ interface AuthContextValue {
 const AuthContext = React.createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = React.useState<User | null>(null);
-  const [loading, setLoading] = React.useState(true);
+  // Bootstrap from cached uid so loading=false instantly for returning users.
+  // Firebase will still validate the session in the background; if it turns
+  // out the token is invalid (very rare) we fall back to the login screen.
+  const cachedUid = localCache.getCachedUid();
+  const [user, setUser] = React.useState<User | null>(
+    // We can't reconstruct a full User object from just the uid, so we start
+    // with null but set loading=false immediately when we have a cached uid.
+    null
+  );
+  const [loading, setLoading] = React.useState(!cachedUid);
 
   React.useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (firebaseUser) {
+        localCache.setCachedUid(firebaseUser.uid);
+      } else {
+        // Signed out — clear cached uid so next open goes to login
+        const prev = localCache.getCachedUid();
+        if (prev) localCache.clear(prev);
+        localCache.clearCachedUid();
+      }
       setUser(firebaseUser);
       setLoading(false);
     });
@@ -33,7 +50,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signOut = async () => {
+    const uid = user?.uid;
     await firebaseSignOut(auth);
+    if (uid) localCache.clear(uid);
+    localCache.clearCachedUid();
   };
 
   return (

@@ -12,159 +12,136 @@ import {
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
+import { localCache } from '../lib/localCache';
 import type { Goal, GoalHorizon, NewGoal } from '../types/goals';
+import { HORIZON_CONFIG } from '../types/goals';
+
+interface GoalUpdate {
+  title?: string;
+  horizon?: GoalHorizon;
+  health?: Goal['health'];
+  status?: Goal['status'];
+  type?: Goal['type'];
+  deadline?: string | null;
+  why?: string;
+  metrics?: string;
+  archivedAt?: string | null;
+  completedAt?: string | null;
+}
 
 export function useGoals() {
   const { user } = useAuth();
-  const [goals, setGoals] = useState<Goal[]>([]);
-  const [loading, setLoading] = useState(true);
+  const uid = user?.uid ?? '';
+
+  const cached = uid ? localCache.get<Goal[]>(uid, 'goals') : null;
+
+  const [goals, setGoals] = useState<Goal[]>(cached ?? []);
+  const [loading, setLoading] = useState(cached === null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!user) {
+    if (!uid) {
       setGoals([]);
       setLoading(false);
       return;
     }
 
-    const goalsRef = collection(db, 'users', user.uid, 'goals');
+    // Seed from cache immediately on uid change (account switch handled)
+    const freshCached = localCache.get<Goal[]>(uid, 'goals');
+    if (freshCached !== null) {
+      setGoals(freshCached);
+      setLoading(false);
+    } else {
+      setGoals([]);
+      setLoading(true);
+    }
+
+    const goalsRef = collection(db, 'users', uid, 'goals');
     const q = query(goalsRef, orderBy('createdAt', 'asc'));
 
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const now = new Date();
-        const allGoals = snapshot.docs.map((d) => {
-          const data = d.data();
-          return {
-            id: d.id,
-            ...data,
-            createdAt:
-              data.createdAt?.toDate?.()?.toISOString() ??
-              new Date().toISOString(),
-            updatedAt:
-              data.updatedAt?.toDate?.()?.toISOString() ??
-              new Date().toISOString(),
-            completedAt: data.completedAt?.toDate?.()?.toISOString(),
-            archivedAt: data.archivedAt?.toDate?.()?.toISOString(),
-          } as Goal;
-        });
-
-        // Auto-archive: completed goals past their deadline
-        allGoals.forEach((goal) => {
-          if (
-            goal.status === 'completed' &&
-            goal.deadline &&
-            new Date(goal.deadline) < now
-          ) {
-            updateDoc(doc(db, 'users', user.uid, 'goals', goal.id), {
-              status: 'archived',
-              archivedAt: serverTimestamp(),
-              updatedAt: serverTimestamp(),
-            }).catch(() => {});
-          }
-        });
-
-        setGoals(allGoals);
+        const fetched: Goal[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<Goal, 'id'>),
+        }));
+        setGoals(fetched);
+        localCache.set(uid, 'goals', fetched);
         setLoading(false);
+        setError(null);
       },
       (err) => {
-        setError(err.message);
+        console.error('[useGoals] Firestore listener error:', err);
+        setError('Failed to load goals. Please try again.');
         setLoading(false);
       }
     );
 
     return () => unsubscribe();
-  }, [user]);
+  }, [uid]);
 
-  async function addGoal(newGoal: NewGoal) {
-    if (!user) throw new Error('Not authenticated');
-
-    const tierGoals = goals.filter(
-      (g) => g.horizon === newGoal.horizon && g.status !== 'archived'
-    );
-    const maxOrder =
-      tierGoals.length > 0 ? Math.max(...tierGoals.map((g) => g.order)) : -1;
-
-    const goalsRef = collection(db, 'users', user.uid, 'goals');
+  const addGoal = async (goal: NewGoal): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const goalsRef = collection(db, 'users', uid, 'goals');
     await addDoc(goalsRef, {
-      ...newGoal,
-      userId: user.uid,
-      order: maxOrder + 1,
-      status: newGoal.status ?? 'active',
-      health: newGoal.health ?? 'on-track',
-      type: newGoal.type ?? 'committed',
+      ...goal,
       createdAt: serverTimestamp(),
-      updatedAt: serverTimestamp(),
     });
-  }
+  };
 
-  async function updateGoal(goalId: string, updates: Partial<Goal>) {
-    if (!user) throw new Error('Not authenticated');
-    const goalRef = doc(db, 'users', user.uid, 'goals', goalId);
+  const updateGoal = async (goalId: string, updates: GoalUpdate): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const goalRef = doc(db, 'users', uid, 'goals', goalId);
+    const payload: Record<string, unknown> = {
+      ...updates,
+      updatedAt: new Date().toISOString(),
+    };
 
-    const firestoreUpdates: Record<string, unknown> = { updatedAt: serverTimestamp() };
-    for (const [key, value] of Object.entries(updates)) {
-      firestoreUpdates[key] = value === undefined ? deleteField() : value;
-    }
-    await updateDoc(goalRef, firestoreUpdates);
-  }
+    if (updates.deadline === null) payload.deadline = deleteField();
+    if (updates.archivedAt === null) payload.archivedAt = deleteField();
+    if (updates.completedAt === null) payload.completedAt = deleteField();
 
-  async function archiveGoal(goalId: string) {
+    await updateDoc(goalRef, payload);
+  };
+
+  const archiveGoal = async (goalId: string): Promise<void> => {
     await updateGoal(goalId, {
       status: 'archived',
       archivedAt: new Date().toISOString(),
     });
-  }
+  };
 
-  async function restoreGoal(goalId: string, horizon: GoalHorizon) {
-    const maxCap = horizon === 'ultimate' ? 1 : 3;
-    const tierGoals = goals.filter(
-      (g) => g.horizon === horizon && g.status !== 'archived'
-    );
-    if (tierGoals.length >= maxCap) {
-      throw new Error('Tier is full. Archive or complete a goal first.');
-    }
-    if (!user) throw new Error('Not authenticated');
-    const goalRef = doc(db, 'users', user.uid, 'goals', goalId);
-    await updateDoc(goalRef, {
+  const restoreGoal = async (goalId: string, horizon?: GoalHorizon): Promise<void> => {
+    const payload: GoalUpdate = {
       status: 'active',
-      archivedAt: deleteField(),
-      updatedAt: serverTimestamp(),
-    });
-  }
+      archivedAt: null,
+    };
+    if (horizon) payload.horizon = horizon;
+    await updateGoal(goalId, payload);
+  };
 
-  function getActiveGoalsByHorizon(horizon: GoalHorizon): Goal[] {
-    return goals
-      .filter((g) => g.horizon === horizon && g.status !== 'archived')
-      .sort((a, b) => a.order - b.order);
-  }
+  const getActiveGoals = (): Goal[] =>
+    goals.filter((goal) => goal.status !== 'archived');
 
-  function getArchivedGoals(): Goal[] {
-    return goals
-      .filter((g) => g.status === 'archived')
-      .sort(
-        (a, b) =>
-          new Date(b.archivedAt ?? b.updatedAt).getTime() -
-          new Date(a.archivedAt ?? a.updatedAt).getTime()
-      );
-  }
+  const getActiveGoalsByHorizon = (horizon: GoalHorizon): Goal[] =>
+    getActiveGoals().filter((goal) => goal.horizon === horizon);
 
-  function getCheckInGoals(): Goal[] {
-    return goals.filter(
-      (g) =>
-        (g.horizon === 'weekly' || g.horizon === 'monthly') &&
-        g.status === 'active'
-    );
-  }
+  const getArchivedGoals = (): Goal[] =>
+    goals.filter((goal) => goal.status === 'archived');
 
-  function canAddToTier(horizon: GoalHorizon): boolean {
-    const maxCap = horizon === 'ultimate' ? 1 : 3;
-    const tierGoals = goals.filter(
-      (g) => g.horizon === horizon && g.status !== 'archived'
-    );
-    return tierGoals.length < maxCap;
-  }
+  const getCheckInGoals = (): Goal[] =>
+    goals.filter((goal) => goal.status !== 'archived' && goal.status !== 'completed');
+
+  const canAddToTier = (horizon: GoalHorizon): boolean =>
+    getActiveGoalsByHorizon(horizon).length < HORIZON_CONFIG[horizon].maxGoals;
+
+  const deleteGoal = async (goalId: string): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const goalRef = doc(db, 'users', uid, 'goals', goalId);
+    const { deleteDoc } = await import('firebase/firestore');
+    await deleteDoc(goalRef);
+  };
 
   return {
     goals,
@@ -172,6 +149,7 @@ export function useGoals() {
     error,
     addGoal,
     updateGoal,
+    deleteGoal,
     archiveGoal,
     restoreGoal,
     getActiveGoalsByHorizon,
