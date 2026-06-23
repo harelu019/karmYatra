@@ -1,0 +1,761 @@
+import { useState, useRef } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  Plus,
+  MoreVertical,
+  Star,
+  Clock,
+  AlertTriangle,
+  ChevronDown,
+  Loader2,
+  X,
+  CheckCircle2,
+  RotateCcw,
+  CalendarDays,
+} from 'lucide-react';
+import { toast } from 'sonner';
+import { useGoals } from '../hooks/useGoals';
+import { useCheckIns } from '../hooks/useCheckIns';
+import { GoalEditModal } from './GoalEditModal';
+import { WeeklyCheckInModal } from './WeeklyCheckInModal';
+import type { Goal, GoalHorizon, CheckInEntry } from '../types/goals';
+import { HORIZONS, HORIZON_CONFIG, HEALTH_CONFIG } from '../types/goals';
+
+// ── Helpers ────────────────────────────────────────────────────────
+
+function getDaysRemaining(deadline: string): number {
+  const target = new Date(deadline);
+  const today = new Date();
+  today.setHours(0, 0, 0, 0);
+  target.setHours(0, 0, 0, 0);
+  return Math.ceil((target.getTime() - today.getTime()) / 86400000);
+}
+
+function deadlineChip(days: number): { text: string; color: string; bg: string } {
+  if (days < 0) return { text: 'Overdue', color: 'text-red-500', bg: 'bg-red-500/10' };
+  if (days === 0) return { text: 'Today', color: 'text-red-500', bg: 'bg-red-500/10' };
+  if (days === 1) return { text: '1 day', color: 'text-amber-500', bg: 'bg-amber-500/10' };
+  if (days <= 7) return { text: `${days}d`, color: 'text-amber-500', bg: 'bg-amber-500/10' };
+  return { text: `${days}d`, color: 'text-emerald-500', bg: 'bg-emerald-500/10' };
+}
+
+// ── Tier tab accent colours ────────────────────────────────────────
+
+const TIER_ACCENT: Record<GoalHorizon, { active: string; dot: string; tab: string }> = {
+  ultimate: {
+    active: 'border-violet-500 text-violet-400',
+    dot: 'bg-violet-400',
+    tab: 'text-violet-400',
+  },
+  yearly: {
+    active: 'border-blue-500 text-blue-400',
+    dot: 'bg-blue-400',
+    tab: 'text-blue-400',
+  },
+  halfYearly: {
+    active: 'border-sky-500 text-sky-400',
+    dot: 'bg-sky-400',
+    tab: 'text-sky-400',
+  },
+  quarterly: {
+    active: 'border-teal-500 text-teal-400',
+    dot: 'bg-teal-400',
+    tab: 'text-teal-400',
+  },
+  monthly: {
+    active: 'border-emerald-500 text-emerald-400',
+    dot: 'bg-emerald-400',
+    tab: 'text-emerald-400',
+  },
+  weekly: {
+    active: 'border-amber-500 text-amber-400',
+    dot: 'bg-amber-400',
+    tab: 'text-amber-400',
+  },
+};
+
+// ── Health left-border colours (used instead of overflow-hidden bar) ─
+
+const HEALTH_LEFT_BORDER: Record<string, string> = {
+  'on-track': 'border-l-emerald-500',
+  'medium':   'border-l-amber-500',
+  'at-risk':  'border-l-red-500',
+  'off-track':'border-l-slate-500',
+  'completed':'border-l-violet-500',
+};
+
+// ── Goal card 3-dot menu ───────────────────────────────────────────
+
+interface GoalMenuProps {
+  onEdit: () => void;
+  onArchive: () => void;
+}
+
+function GoalMenu({ onEdit, onArchive }: GoalMenuProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={(e) => { e.stopPropagation(); setOpen((v) => !v); }}
+        aria-label="Goal options"
+        className="
+          w-7 h-7 flex items-center justify-center rounded-lg
+          text-[hsl(var(--muted-foreground))]
+          hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))]
+          transition-colors
+        "
+      >
+        <MoreVertical className="w-3.5 h-3.5" />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: -4 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: -4 }}
+              transition={{ duration: 0.1 }}
+              className="
+                absolute right-0 top-8 z-50
+                bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
+                rounded-xl shadow-xl w-32 overflow-hidden
+              "
+            >
+              <button
+                type="button"
+                onClick={() => { setOpen(false); onEdit(); }}
+                className="w-full text-left px-3.5 py-2.5 text-sm text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))] transition-colors"
+              >
+                Edit
+              </button>
+              <button
+                type="button"
+                onClick={() => { setOpen(false); onArchive(); }}
+                className="w-full text-left px-3.5 py-2.5 text-sm text-[hsl(var(--muted-foreground))] hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))] transition-colors"
+              >
+                Archive
+              </button>
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ── Compact goal card ──────────────────────────────────────────────
+
+interface GoalCardProps {
+  goal: Goal;
+  onEdit: (goal: Goal) => void;
+  onArchive: (goal: Goal) => void;
+  index: number;
+}
+
+function GoalCard({ goal, onEdit, onArchive, index }: GoalCardProps) {
+  const health = HEALTH_CONFIG[goal.health];
+  const isCompleted = goal.status === 'completed';
+  const days = goal.deadline ? getDaysRemaining(goal.deadline) : null;
+  const chip = days !== null ? deadlineChip(days) : null;
+
+  return (
+    <motion.div
+      initial={{ opacity: 0, x: -10 }}
+      animate={{ opacity: isCompleted ? 0.6 : 1, x: 0 }}
+      exit={{ opacity: 0, x: 10, scale: 0.97 }}
+      transition={{ duration: 0.16, delay: index * 0.04 }}
+      className={`
+        relative rounded-xl border border-l-[3px]
+        ${health.bg} ${health.border} ${HEALTH_LEFT_BORDER[goal.health]}
+      `}
+    >
+      <div className="flex items-center gap-2.5 pl-4 pr-2 py-3">
+        {/* Title + meta */}
+        <div className="flex-1 min-w-0">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span
+              className={`
+                text-[13px] font-semibold text-[hsl(var(--foreground))] leading-snug
+                ${isCompleted ? 'line-through opacity-60' : ''}
+              `}
+            >
+              {goal.title}
+            </span>
+            {goal.type === 'stretch' && (
+              <Star className="w-3 h-3 text-amber-400 fill-amber-400 shrink-0" />
+            )}
+          </div>
+
+          {/* Chips row */}
+          <div className="flex items-center gap-1.5 mt-1 flex-wrap">
+            {/* Health label (small) */}
+            <span className={`text-[10px] font-medium ${health.color}`}>
+              {health.label}
+            </span>
+
+            {/* Deadline chip */}
+            {chip && (
+              <>
+                <span className="text-[hsl(var(--muted-foreground))] opacity-40 text-[10px]">·</span>
+                <div className={`flex items-center gap-0.5 px-1.5 py-0.5 rounded-md ${chip.bg}`}>
+                  {days! <= 1 ? (
+                    <AlertTriangle className={`w-2.5 h-2.5 ${chip.color}`} />
+                  ) : (
+                    <Clock className={`w-2.5 h-2.5 ${chip.color}`} />
+                  )}
+                  <span className={`text-[10px] font-semibold ${chip.color}`}>{chip.text}</span>
+                </div>
+              </>
+            )}
+
+            {/* Description preview */}
+            {goal.description && (
+              <>
+                <span className="text-[hsl(var(--muted-foreground))] opacity-40 text-[10px]">·</span>
+                <span className="text-[10px] text-[hsl(var(--muted-foreground))] truncate max-w-[120px]">
+                  {goal.description}
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* 3-dot menu */}
+        <GoalMenu onEdit={() => onEdit(goal)} onArchive={() => onArchive(goal)} />
+      </div>
+    </motion.div>
+  );
+}
+
+// ── Empty slot ─────────────────────────────────────────────────────
+
+function EmptySlot({ onAdd, label }: { onAdd: () => void; label: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onAdd}
+      className="
+        w-full flex items-center gap-2.5 pl-4 pr-3 py-3 rounded-xl
+        border border-dashed border-[hsl(var(--border))]
+        text-[hsl(var(--muted-foreground))]
+        hover:border-[hsl(var(--muted-foreground))/50] hover:text-[hsl(var(--foreground))]
+        transition-colors group
+      "
+    >
+      <Plus className="w-3.5 h-3.5 shrink-0 group-hover:text-violet-400 transition-colors" />
+      <span className="text-xs">{label}</span>
+    </button>
+  );
+}
+
+// ── Tier tabs ─────────────────────────────────────────────────────
+
+interface TierTabsProps {
+  active: GoalHorizon;
+  goalCounts: Record<GoalHorizon, number>;
+  onChange: (h: GoalHorizon) => void;
+}
+
+function TierTabs({ active, goalCounts, onChange }: TierTabsProps) {
+  const scrollRef = useRef<HTMLDivElement>(null);
+
+  return (
+    <div
+      ref={scrollRef}
+      className="flex gap-1.5 overflow-x-auto no-scrollbar pb-0.5"
+      style={{ scrollbarWidth: 'none' }}
+    >
+      {HORIZONS.map((horizon) => {
+        const cfg = HORIZON_CONFIG[horizon];
+        const accent = TIER_ACCENT[horizon];
+        const isActive = active === horizon;
+        const count = goalCounts[horizon];
+
+        return (
+          <button
+            key={horizon}
+            type="button"
+            onClick={() => onChange(horizon)}
+            className={`
+              shrink-0 flex items-center gap-1.5 px-3 py-1.5 rounded-xl
+              text-xs font-semibold border
+              transition-all duration-150 whitespace-nowrap
+              ${
+                isActive
+                  ? `${accent.active} bg-[hsl(var(--muted))]`
+                  : 'border-transparent text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))/50]'
+              }
+            `}
+          >
+            {/* Active tier dot */}
+            {isActive && (
+              <span className={`w-1.5 h-1.5 rounded-full shrink-0 ${accent.dot}`} />
+            )}
+            {cfg.shortLabel}
+            {count > 0 && (
+              <span
+                className={`
+                  text-[10px] font-bold px-1 py-0 rounded-full
+                  ${isActive ? 'bg-[hsl(var(--foreground))/10]' : 'bg-[hsl(var(--muted))]'}
+                `}
+              >
+                {count}
+              </span>
+            )}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
+// ── Active tier panel ─────────────────────────────────────────────
+
+interface TierPanelProps {
+  horizon: GoalHorizon;
+  goals: Goal[];
+  canAdd: boolean;
+  onAdd: () => void;
+  onEdit: (goal: Goal) => void;
+  onArchive: (goal: Goal) => void;
+}
+
+function TierPanel({ horizon, goals, canAdd, onAdd, onEdit, onArchive }: TierPanelProps) {
+  const cfg = HORIZON_CONFIG[horizon];
+  const accent = TIER_ACCENT[horizon];
+
+  // Show either actual goals or empty slots up to max
+  const slots = Array.from({ length: cfg.maxGoals });
+
+  return (
+    <motion.div
+      key={horizon}
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, y: -6 }}
+      transition={{ duration: 0.16 }}
+      className="space-y-2"
+    >
+      {/* Tier description row */}
+      <div className="flex items-center justify-between px-0.5">
+        <p className="text-[11px] text-[hsl(var(--muted-foreground))]">
+          {cfg.description}
+        </p>
+        <span className={`text-[10px] font-semibold ${accent.tab}`}>
+          {goals.length}/{cfg.maxGoals}
+        </span>
+      </div>
+
+      {/* Slots */}
+      <div className="space-y-2">
+        <AnimatePresence>
+          {goals.map((goal, i) => (
+            <GoalCard
+              key={goal.id}
+              goal={goal}
+              index={i}
+              onEdit={onEdit}
+              onArchive={onArchive}
+            />
+          ))}
+        </AnimatePresence>
+
+        {/* Empty slot placeholders */}
+        {canAdd && goals.length < cfg.maxGoals && (
+          <AnimatePresence>
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+            >
+              <EmptySlot
+                onAdd={onAdd}
+                label={
+                  goals.length === 0
+                    ? `Add your first ${cfg.shortLabel.toLowerCase()} goal`
+                    : 'Add another goal'
+                }
+              />
+            </motion.div>
+          </AnimatePresence>
+        )}
+
+        {!canAdd && (
+          <div className="w-full text-center py-2 text-[10px] text-[hsl(var(--muted-foreground))] opacity-60">
+            Tier full · edit or archive a goal to add more
+          </div>
+        )}
+      </div>
+    </motion.div>
+  );
+}
+
+// ── Archive Section ────────────────────────────────────────────────
+
+interface ArchiveSectionProps {
+  archivedGoals: Goal[];
+  onRestore: (goalId: string, horizon: GoalHorizon) => Promise<void>;
+}
+
+function ArchiveSection({ archivedGoals, onRestore }: ArchiveSectionProps) {
+  const [expanded, setExpanded] = useState(false);
+  const [restoringId, setRestoringId] = useState<string | null>(null);
+
+  async function handleRestore(goal: Goal) {
+    setRestoringId(goal.id);
+    try {
+      await onRestore(goal.id, goal.horizon);
+      toast.success('Restored to ' + HORIZON_CONFIG[goal.horizon].shortLabel);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not restore.');
+    } finally {
+      setRestoringId(null);
+    }
+  }
+
+  if (archivedGoals.length === 0) return null;
+
+  return (
+    <div className="rounded-xl border border-[hsl(var(--border))] overflow-hidden">
+      <button
+        type="button"
+        onClick={() => setExpanded((v) => !v)}
+        className="
+          w-full flex items-center justify-between px-4 py-3
+          text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]
+          hover:bg-[hsl(var(--muted))/30]
+          transition-colors
+        "
+      >
+        <div className="flex items-center gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-widest">Archive</span>
+          <span className="text-[10px] bg-[hsl(var(--muted))] px-1.5 py-0.5 rounded-full font-medium">
+            {archivedGoals.length}
+          </span>
+        </div>
+        <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+          <ChevronDown className="w-4 h-4" />
+        </motion.div>
+      </button>
+
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0 }}
+            animate={{ height: 'auto' }}
+            exit={{ height: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            <div className="border-t border-[hsl(var(--border))] divide-y divide-[hsl(var(--border))/50]">
+              {archivedGoals.map((goal) => (
+                <div key={goal.id} className="flex items-center gap-3 px-4 py-2.5">
+                  <div className="flex-1 min-w-0">
+                    <p className="text-[12px] text-[hsl(var(--muted-foreground))] line-through truncate">
+                      {goal.title}
+                    </p>
+                    <div className="flex items-center gap-1.5 mt-0.5">
+                      <span className="text-[10px] text-[hsl(var(--muted-foreground))] opacity-60">
+                        {HORIZON_CONFIG[goal.horizon]?.shortLabel}
+                      </span>
+                      {goal.archivedAt && (
+                        <>
+                          <span className="opacity-30 text-[9px]">·</span>
+                          <span className="text-[10px] text-[hsl(var(--muted-foreground))] opacity-60">
+                            {new Date(goal.archivedAt).toLocaleDateString('en-US', {
+                              month: 'short', day: 'numeric',
+                            })}
+                          </span>
+                        </>
+                      )}
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleRestore(goal)}
+                    disabled={restoringId === goal.id}
+                    aria-label={`Restore ${goal.title}`}
+                    className="
+                      flex items-center gap-1 px-2 py-1.5 rounded-lg
+                      text-[11px] font-medium text-violet-400
+                      hover:bg-violet-500/10
+                      disabled:opacity-50 disabled:cursor-not-allowed
+                      transition-colors shrink-0
+                    "
+                  >
+                    {restoringId === goal.id ? (
+                      <Loader2 className="w-3 h-3 animate-spin" />
+                    ) : (
+                      <RotateCcw className="w-3 h-3" />
+                    )}
+                    Restore
+                  </button>
+                </div>
+              ))}
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ── Check-in summary bar ───────────────────────────────────────────
+
+interface SummaryBarProps {
+  onTrack: number;
+  medium: number;
+  atRisk: number;
+  offTrack: number;
+  total: number;
+  onReopen: () => void;
+  onDismiss: () => void;
+}
+
+function SummaryBar({ onTrack, medium, atRisk, offTrack, total, onReopen, onDismiss }: SummaryBarProps) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, height: 0 }}
+      animate={{ opacity: 1, height: 'auto' }}
+      exit={{ opacity: 0, height: 0 }}
+      className="overflow-hidden"
+    >
+      <button
+        type="button"
+        onClick={onReopen}
+        className="
+          w-full flex items-center gap-2 px-3.5 py-2.5 rounded-xl
+          bg-[hsl(var(--card))] border border-[hsl(var(--border))]
+          hover:bg-[hsl(var(--muted))/40]
+          transition-colors text-left
+        "
+      >
+        <CheckCircle2 className="w-4 h-4 text-violet-400 shrink-0" />
+        <div className="flex items-center gap-2 flex-wrap flex-1 min-w-0">
+          {onTrack > 0 && <span className="text-[11px] font-bold text-emerald-500">{onTrack} on-track</span>}
+          {medium > 0 && <span className="text-[11px] font-bold text-amber-500">{medium} medium</span>}
+          {atRisk > 0 && <span className="text-[11px] font-bold text-red-500">{atRisk} at-risk</span>}
+          {offTrack > 0 && <span className="text-[11px] font-bold text-slate-500">{offTrack} off-track</span>}
+          <span className="text-[10px] text-[hsl(var(--muted-foreground))]">/ {total} this week</span>
+        </div>
+        <button
+          type="button"
+          onClick={(e) => { e.stopPropagation(); onDismiss(); }}
+          aria-label="Dismiss"
+          className="
+            shrink-0 w-6 h-6 flex items-center justify-center rounded-md
+            text-[hsl(var(--muted-foreground))]
+            hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))]
+            transition-colors
+          "
+        >
+          <X className="w-3 h-3" />
+        </button>
+      </button>
+    </motion.div>
+  );
+}
+
+// ── Main GoalPyramid ───────────────────────────────────────────────
+
+export function GoalPyramid() {
+  const {
+    loading,
+    error,
+    addGoal,
+    updateGoal,
+    archiveGoal,
+    restoreGoal,
+    getActiveGoalsByHorizon,
+    getArchivedGoals,
+    getCheckInGoals,
+    canAddToTier,
+  } = useGoals();
+
+  const { saving: checkInSaving, lastSummary, saveCheckIn, clearSummary } = useCheckIns();
+
+  const [activeTab, setActiveTab] = useState<GoalHorizon>('weekly');
+  const [modalOpen, setModalOpen] = useState(false);
+  const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
+  const [addingHorizon, setAddingHorizon] = useState<GoalHorizon | null>(null);
+  const [checkInOpen, setCheckInOpen] = useState(false);
+
+  function openAdd(horizon: GoalHorizon) {
+    setEditingGoal(null);
+    setAddingHorizon(horizon);
+    setModalOpen(true);
+  }
+
+  function openEdit(goal: Goal) {
+    setEditingGoal(goal);
+    setAddingHorizon(null);
+    setModalOpen(true);
+  }
+
+  function handleClose() {
+    setModalOpen(false);
+    setEditingGoal(null);
+    setAddingHorizon(null);
+  }
+
+  async function handleArchive(goal: Goal) {
+    try {
+      await archiveGoal(goal.id);
+      toast('Goal archived.', {
+        action: {
+          label: 'Undo',
+          onClick: async () => {
+            try {
+              await restoreGoal(goal.id, goal.horizon);
+              toast.success('Goal restored.');
+            } catch {
+              toast.error('Could not undo.');
+            }
+          },
+        },
+        duration: 5000,
+      });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not archive.');
+    }
+  }
+
+  async function handleCheckInSave(checkIns: CheckInEntry[]) {
+    await saveCheckIn(checkIns, (goalId, health) =>
+      updateGoal(goalId, { health })
+    );
+    setCheckInOpen(false);
+    toast.success('Check-in saved!');
+  }
+
+  // Build goal count per tier for tab badges
+  const goalCounts = HORIZONS.reduce<Record<GoalHorizon, number>>((acc, h) => {
+    acc[h] = getActiveGoalsByHorizon(h).length;
+    return acc;
+  }, {} as Record<GoalHorizon, number>);
+
+  const activeGoals = getActiveGoalsByHorizon(activeTab);
+  const archivedGoals = getArchivedGoals();
+
+  if (loading) {
+    return (
+      <div className="flex items-center justify-center py-12">
+        <Loader2 className="w-5 h-5 text-violet-400 animate-spin" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return (
+      <div className="flex items-center gap-2 px-4 py-3 rounded-xl bg-red-500/10 text-red-400 text-sm">
+        <AlertTriangle className="w-4 h-4 shrink-0" />
+        {error}
+      </div>
+    );
+  }
+
+  return (
+    <>
+      <div className="w-full space-y-3">
+
+        {/* ── Header ─────────────────────────────────────────────── */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2">
+            <div className="w-6 h-6 rounded-lg bg-violet-500/15 flex items-center justify-center">
+              <svg className="w-3.5 h-3.5 text-violet-400" viewBox="0 0 16 16" fill="none">
+                <path d="M8 2L14 13H2L8 2Z" fill="currentColor" fillOpacity="0.85" />
+              </svg>
+            </div>
+            <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">
+              Goal Pyramid
+            </h2>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setCheckInOpen(true)}
+            className="
+              flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium
+              bg-violet-600 hover:bg-violet-500 text-white
+              transition-colors
+            "
+          >
+            <CalendarDays className="w-3.5 h-3.5" />
+            Check-In
+          </button>
+        </div>
+
+        {/* ── Summary bar (post check-in) ─────────────────────────── */}
+        <AnimatePresence>
+          {lastSummary && (
+            <SummaryBar
+              key="summary"
+              onTrack={lastSummary.onTrack}
+              medium={lastSummary.medium}
+              atRisk={lastSummary.atRisk}
+              offTrack={lastSummary.offTrack}
+              total={lastSummary.total}
+              onReopen={() => setCheckInOpen(true)}
+              onDismiss={clearSummary}
+            />
+          )}
+        </AnimatePresence>
+
+        {/* ── Tier tabs ────────────────────────────────────────────── */}
+        <TierTabs
+          active={activeTab}
+          goalCounts={goalCounts}
+          onChange={setActiveTab}
+        />
+
+        {/* ── Active tier goals ─────────────────────────────────────── */}
+        <AnimatePresence>
+          <TierPanel
+            key={activeTab}
+            horizon={activeTab}
+            goals={activeGoals}
+            canAdd={canAddToTier(activeTab)}
+            onAdd={() => openAdd(activeTab)}
+            onEdit={openEdit}
+            onArchive={handleArchive}
+          />
+        </AnimatePresence>
+
+        {/* ── Archive ───────────────────────────────────────────────── */}
+        <ArchiveSection
+          archivedGoals={archivedGoals}
+          onRestore={restoreGoal}
+        />
+      </div>
+
+      {/* ── Modals ──────────────────────────────────────────────────── */}
+      <GoalEditModal
+        isOpen={modalOpen}
+        goal={editingGoal}
+        presetHorizon={addingHorizon ?? undefined}
+        onSave={async (newGoal) => {
+          await addGoal(newGoal);
+          toast.success('Goal added.');
+        }}
+        onUpdate={async (id, updates) => {
+          await updateGoal(id, updates);
+          toast.success('Goal updated.');
+        }}
+        onArchive={handleArchive}
+        onClose={handleClose}
+      />
+
+      <WeeklyCheckInModal
+        isOpen={checkInOpen}
+        goals={getCheckInGoals()}
+        onSave={handleCheckInSave}
+        onClose={() => setCheckInOpen(false)}
+        saving={checkInSaving}
+      />
+    </>
+  );
+}

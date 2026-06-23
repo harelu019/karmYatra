@@ -8,8 +8,8 @@ export default function Analysis() {
     <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="relative z-10 flex-1 w-full px-4 sm:px-6 md:px-10 py-7 sm:py-10">
-        <div className="max-w-2xl mx-auto flex flex-col gap-6 sm:gap-7">
+      <main className="relative z-10 flex-1 w-full py-7 sm:py-10">
+        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
 
           {/* ── Hero ── */}
           <motion.div

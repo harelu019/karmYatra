@@ -1,93 +1,67 @@
-// ─── GoalEditModal ──────────────────────────────────────────────────
-// Modal for creating, editing and deleting goals.
-//
-// FIX NOTES
-// • Goal type is now locked in edit mode — changing type would leave
-//   stale Firestore fields (targetDate / targetValue / completed) behind
-//   since updateDoc merges rather than replaces. Safer UX: delete & re-add.
-// • Backdrop blur raised to backdrop-blur-2xl for readability.
-
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import {
-  X,
-  Target,
-  Calendar,
-  BookOpen,
-  Trash2,
-  Save,
-  Loader2,
-  Lock,
-} from 'lucide-react';
-import type { Goal, GoalType, NewGoal } from '../types/goals';
+import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
+import type {
+  Goal,
+  NewGoal,
+  GoalHorizon,
+  GoalCommitmentType,
+  GoalStatus,
+} from '../types/goals';
+import { HORIZON_CONFIG } from '../types/goals';
 
 interface GoalEditModalProps {
   isOpen: boolean;
-  goal?: Goal | null;         // null/undefined = create mode, Goal = edit mode
+  goal?: Goal | null;
+  presetHorizon?: GoalHorizon;
   onSave: (goal: NewGoal) => Promise<void>;
   onUpdate: (goalId: string, updates: Partial<Goal>) => Promise<void>;
-  onDelete: (goalId: string) => Promise<void>;
+  onArchive: (goalId: string) => Promise<void>;
   onClose: () => void;
 }
-
-const GOAL_TYPES: { value: GoalType; label: string; icon: React.ReactNode; desc: string }[] = [
-  {
-    value: 'examDate',
-    label: 'Exam Date',
-    icon: <Calendar className="w-4 h-4" />,
-    desc: 'Countdown to a key date',
-  },
-  {
-    value: 'rankTarget',
-    label: 'Rank Target',
-    icon: <Target className="w-4 h-4" />,
-    desc: 'AIR or score milestone',
-  },
-  {
-    value: 'dailyTarget',
-    label: 'Daily Task',
-    icon: <BookOpen className="w-4 h-4" />,
-    desc: 'A specific task for today',
-  },
-];
 
 export function GoalEditModal({
   isOpen,
   goal,
+  presetHorizon,
   onSave,
   onUpdate,
-  onDelete,
+  onArchive,
   onClose,
 }: GoalEditModalProps) {
   const isEditMode = Boolean(goal);
 
-  const [type, setType] = useState<GoalType>('dailyTarget');
   const [title, setTitle] = useState('');
-  const [targetDate, setTargetDate] = useState('');
-  const [targetValue, setTargetValue] = useState('');
+  const [description, setDescription] = useState('');
+  const [type, setType] = useState<GoalCommitmentType>('committed');
+  const [deadline, setDeadline] = useState('');
+  const [status, setStatus] = useState<GoalStatus>('active');
   const [saving, setSaving] = useState(false);
-  const [deleting, setDeleting] = useState(false);
+  const [archiving, setArchiving] = useState(false);
   const [error, setError] = useState('');
 
-  // ── Populate form when editing ──────────────────────────────────
+  const horizon = goal?.horizon ?? presetHorizon ?? 'weekly';
+  const horizonLabel = HORIZON_CONFIG[horizon]?.label ?? horizon;
+
   useEffect(() => {
     if (isOpen) {
       if (goal) {
-        setType(goal.type);
         setTitle(goal.title);
-        setTargetDate(goal.targetDate ?? '');
-        setTargetValue(goal.targetValue?.toString() ?? '');
+        setDescription(goal.description ?? '');
+        setType(goal.type);
+        setDeadline(goal.deadline ?? '');
+        setStatus(goal.status);
       } else {
-        setType('dailyTarget');
         setTitle('');
-        setTargetDate('');
-        setTargetValue('');
+        setDescription('');
+        setType('committed');
+        setDeadline('');
+        setStatus('active');
       }
       setError('');
     }
   }, [goal, isOpen]);
 
-  // ── Close on Escape ─────────────────────────────────────────────
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
@@ -96,19 +70,13 @@ export function GoalEditModal({
     return () => document.removeEventListener('keydown', handleKey);
   }, [isOpen, onClose]);
 
-  // ── Validation ──────────────────────────────────────────────────
   function validate(): string | null {
-    if (!title.trim()) return 'Goal name is required.';
-    if (type === 'examDate' && !targetDate) return 'Please pick the exam date.';
-    if (type === 'rankTarget') {
-      const val = parseInt(targetValue, 10);
-      if (!targetValue || isNaN(val) || val < 1)
-        return 'Please enter a valid AIR target (e.g. 500).';
-    }
+    if (!title.trim()) return 'Goal title is required.';
+    if (title.trim().length > 80) return 'Title must be 80 characters or less.';
+    if (description.length > 200) return 'Description must be 200 characters or less.';
     return null;
   }
 
-  // ── Submit ──────────────────────────────────────────────────────
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     const validationError = validate();
@@ -121,18 +89,31 @@ export function GoalEditModal({
     setError('');
 
     try {
-      const payload: NewGoal = {
-        type,
+      const payload: Partial<NewGoal> = {
         title: title.trim(),
-        ...(type === 'examDate' && { targetDate }),
-        ...(type === 'rankTarget' && { targetValue: parseInt(targetValue, 10) }),
-        ...(type === 'dailyTarget' && { completed: goal?.completed ?? false }),
+        description: description.trim() || undefined,
+        type,
+        status,
+        health: 'on-track',
+        deadline: deadline || undefined,
       };
 
       if (isEditMode && goal) {
-        await onUpdate(goal.id, payload);
+        await onUpdate(goal.id, {
+          ...payload,
+          completedAt:
+            status === 'completed' && goal.status !== 'completed'
+              ? new Date().toISOString()
+              : goal.completedAt,
+        });
       } else {
-        await onSave(payload);
+        await onSave({
+          ...payload,
+          horizon,
+          status: 'active',
+          health: 'on-track',
+          type,
+        } as NewGoal);
       }
       onClose();
     } catch (err) {
@@ -142,28 +123,25 @@ export function GoalEditModal({
     }
   }
 
-  // ── Delete ──────────────────────────────────────────────────────
-  async function handleDelete() {
+  async function handleArchive() {
     if (!goal) return;
-    setDeleting(true);
+    setArchiving(true);
     try {
-      await onDelete(goal.id);
+      await onArchive(goal.id);
       onClose();
     } catch (err) {
-      setError(err instanceof Error ? err.message : 'Could not delete goal.');
+      setError(err instanceof Error ? err.message : 'Could not archive goal.');
     } finally {
-      setDeleting(false);
+      setArchiving(false);
     }
   }
 
-  // ── Today's date as minimum for date input ───────────────────────
   const todayISO = new Date().toISOString().split('T')[0];
 
   return (
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop — heavy blur for readability */}
           <motion.div
             key="backdrop"
             className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl"
@@ -173,18 +151,18 @@ export function GoalEditModal({
             onClick={onClose}
           />
 
-          {/* Modal panel */}
           <motion.div
             key="modal"
             role="dialog"
             aria-modal="true"
-            aria-label={isEditMode ? 'Edit goal' : 'Add new goal'}
+            aria-label={isEditMode ? 'Edit goal' : 'Add goal'}
             className="
-              fixed z-50 inset-x-4 bottom-4 sm:inset-auto sm:top-1/2 sm:left-1/2
+              fixed z-50 inset-x-0 bottom-0
+              sm:inset-auto sm:top-1/2 sm:left-1/2
               sm:-translate-x-1/2 sm:-translate-y-1/2
-              w-auto sm:w-full sm:max-w-md
-              bg-[hsl(var(--popover))] border border-[hsl(var(--popover-border))]
-              ring-1 ring-black/5 rounded-2xl shadow-2xl overflow-hidden
+              sm:w-full sm:max-w-md
+              bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
+              rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden
             "
             initial={{ opacity: 0, y: 40, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -193,9 +171,18 @@ export function GoalEditModal({
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))]">
-              <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
-                {isEditMode ? 'Edit Goal' : 'Add New Goal'}
-              </h2>
+              <div>
+                <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
+                  {isEditMode ? 'Edit Goal' : 'Add Goal'}
+                </h2>
+                {/* Horizon badge — locked */}
+                <div className="flex items-center gap-1 mt-0.5">
+                  <Lock className="w-2.5 h-2.5 text-[hsl(var(--muted-foreground))]" />
+                  <span className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                    {horizonLabel}
+                  </span>
+                </div>
+              </div>
               <button
                 onClick={onClose}
                 aria-label="Close modal"
@@ -213,72 +200,56 @@ export function GoalEditModal({
             {/* Form */}
             <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4">
 
-              {/* Goal type selector */}
+              {/* Committed / Stretch toggle */}
               <div>
-                <div className="flex items-center justify-between mb-2">
-                  <label className="text-xs font-medium text-[hsl(var(--muted-foreground))] uppercase tracking-wide">
-                    Goal Type
-                  </label>
-                  {isEditMode && (
-                    <span className="flex items-center gap-1 text-[10px] font-medium text-[hsl(var(--muted-foreground))] bg-[hsl(var(--muted))] px-2 py-0.5 rounded-full">
-                      <Lock className="w-2.5 h-2.5" />
-                      Locked — delete &amp; re-add to change
-                    </span>
-                  )}
-                </div>
-                <div className="grid grid-cols-3 gap-2">
-                  {GOAL_TYPES.map((gt) => (
+                <label className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide">
+                  Type
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  {(
+                    [
+                      { value: 'committed', label: 'Committed', icon: null },
+                      { value: 'stretch', label: 'Stretch', icon: <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" /> },
+                    ] as const
+                  ).map((opt) => (
                     <button
-                      key={gt.value}
+                      key={opt.value}
                       type="button"
-                      onClick={() => !isEditMode && setType(gt.value)}
-                      disabled={isEditMode}
-                      aria-pressed={type === gt.value}
+                      onClick={() => setType(opt.value as GoalCommitmentType)}
+                      aria-pressed={type === opt.value}
                       className={`
-                        flex flex-col items-center gap-1.5 p-2.5 rounded-xl border text-center
-                        transition-all duration-150 focus-visible:outline-none focus-visible:ring-2
-                        focus-visible:ring-violet-500
-                        ${isEditMode ? 'cursor-default' : ''}
+                        flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border
+                        text-sm font-medium transition-all duration-150
+                        focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500
                         ${
-                          type === gt.value
+                          type === opt.value
                             ? 'border-violet-500 bg-violet-500/10 text-violet-400'
-                            : isEditMode
-                            ? 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] opacity-40'
-                            : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/50 hover:text-[hsl(var(--foreground))]'
+                            : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/40 hover:text-[hsl(var(--foreground))]'
                         }
                       `}
                     >
-                      {gt.icon}
-                      <span className="text-[11px] font-medium leading-tight">{gt.label}</span>
+                      {opt.icon}
+                      {opt.label}
                     </button>
                   ))}
                 </div>
-                <p className="mt-1.5 text-xs text-[hsl(var(--muted-foreground))]">
-                  {GOAL_TYPES.find((g) => g.value === type)?.desc}
-                </p>
               </div>
 
-              {/* Goal title */}
+              {/* Title */}
               <div>
                 <label
                   htmlFor="goal-title"
                   className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide"
                 >
-                  {type === 'examDate' ? 'Exam Name' : type === 'rankTarget' ? 'Goal Name' : 'Task'}
+                  Title <span className="text-red-400">*</span>
                 </label>
                 <input
                   id="goal-title"
                   type="text"
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  placeholder={
-                    type === 'examDate'
-                      ? 'e.g. JEE Main Session 2'
-                      : type === 'rankTarget'
-                      ? 'e.g. Reach AIR 500'
-                      : 'e.g. Complete Physics Ch 4'
-                  }
-                  maxLength={60}
+                  placeholder="What do you want to achieve?"
+                  maxLength={80}
                   className="
                     w-full px-3 py-2.5 rounded-lg text-sm
                     bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
@@ -287,64 +258,89 @@ export function GoalEditModal({
                     transition-colors
                   "
                 />
+                <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1 text-right">
+                  {title.length}/80
+                </p>
               </div>
 
-              {/* Exam date picker */}
-              {type === 'examDate' && (
-                <div>
-                  <label
-                    htmlFor="goal-date"
-                    className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide"
-                  >
-                    Exam Date
-                  </label>
-                  <input
-                    id="goal-date"
-                    type="date"
-                    value={targetDate}
-                    min={todayISO}
-                    onChange={(e) => setTargetDate(e.target.value)}
-                    className="
-                      w-full px-3 py-2.5 rounded-lg text-sm
-                      bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
-                      text-[hsl(var(--foreground))]
-                      focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
-                      transition-colors
-                    "
-                  />
-                </div>
-              )}
+              {/* Description */}
+              <div>
+                <label
+                  htmlFor="goal-desc"
+                  className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide"
+                >
+                  Notes <span className="text-[hsl(var(--muted-foreground))]">(optional)</span>
+                </label>
+                <textarea
+                  id="goal-desc"
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  placeholder="Context, why it matters…"
+                  maxLength={200}
+                  rows={2}
+                  className="
+                    w-full px-3 py-2.5 rounded-lg text-sm resize-none
+                    bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
+                    text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))]
+                    focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
+                    transition-colors
+                  "
+                />
+                <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1 text-right">
+                  {description.length}/200
+                </p>
+              </div>
 
-              {/* Rank target input */}
-              {type === 'rankTarget' && (
+              {/* Deadline */}
+              <div>
+                <label
+                  htmlFor="goal-deadline"
+                  className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide"
+                >
+                  Deadline <span className="text-[hsl(var(--muted-foreground))]">(optional)</span>
+                </label>
+                <input
+                  id="goal-deadline"
+                  type="date"
+                  value={deadline}
+                  min={todayISO}
+                  onChange={(e) => setDeadline(e.target.value)}
+                  className="
+                    w-full px-3 py-2.5 rounded-lg text-sm
+                    bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
+                    text-[hsl(var(--foreground))]
+                    focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
+                    transition-colors
+                  "
+                />
+              </div>
+
+              {/* Status toggle (edit mode only) */}
+              {isEditMode && goal?.status !== 'archived' && (
                 <div>
-                  <label
-                    htmlFor="goal-rank"
-                    className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide"
-                  >
-                    Target AIR
+                  <label className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide">
+                    Status
                   </label>
-                  <div className="relative">
-                    <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs text-[hsl(var(--muted-foreground))] select-none">
-                      AIR
-                    </span>
-                    <input
-                      id="goal-rank"
-                      type="number"
-                      min="1"
-                      max="999999"
-                      value={targetValue}
-                      onChange={(e) => setTargetValue(e.target.value)}
-                      placeholder="e.g. 500"
-                      className="
-                        w-full pl-10 pr-3 py-2.5 rounded-lg text-sm
-                        bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
-                        text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))]
-                        focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
-                        transition-colors
-                      "
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setStatus((s) => (s === 'active' ? 'completed' : 'active'))
+                    }
+                    className={`
+                      flex items-center gap-2 px-3 py-2.5 rounded-xl border w-full text-sm font-medium
+                      transition-all duration-150
+                      ${
+                        status === 'completed'
+                          ? 'border-violet-500 bg-violet-500/10 text-violet-400'
+                          : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/40'
+                      }
+                    `}
+                  >
+                    <CheckCircle2
+                      className={`w-4 h-4 ${status === 'completed' ? 'text-violet-400' : 'text-[hsl(var(--muted-foreground))]'}`}
                     />
-                  </div>
+                    {status === 'completed' ? 'Completed' : 'Mark as Completed'}
+                  </button>
                 </div>
               )}
 
@@ -363,23 +359,22 @@ export function GoalEditModal({
               </AnimatePresence>
 
               {/* Actions */}
-              <div className="flex items-center gap-2 pt-1">
-                {/* Delete button (edit mode only) */}
+              <div className="flex items-center gap-2 pt-1 pb-1">
                 {isEditMode && (
                   <button
                     type="button"
-                    onClick={handleDelete}
-                    disabled={deleting || saving}
-                    aria-label="Delete goal"
+                    onClick={handleArchive}
+                    disabled={archiving || saving}
+                    aria-label="Archive goal"
                     className="
                       flex items-center justify-center w-9 h-9 rounded-lg shrink-0
-                      border border-red-500/30 text-red-400
-                      hover:bg-red-500/10 hover:border-red-400
+                      border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))]
+                      hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))]
                       disabled:opacity-50 disabled:cursor-not-allowed
                       transition-colors
                     "
                   >
-                    {deleting ? (
+                    {archiving ? (
                       <Loader2 className="w-4 h-4 animate-spin" />
                     ) : (
                       <Trash2 className="w-4 h-4" />
@@ -390,7 +385,7 @@ export function GoalEditModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  disabled={saving || deleting}
+                  disabled={saving || archiving}
                   className="
                     flex-1 py-2.5 rounded-xl text-sm font-medium
                     border border-[hsl(var(--border))]
@@ -405,7 +400,7 @@ export function GoalEditModal({
 
                 <button
                   type="submit"
-                  disabled={saving || deleting}
+                  disabled={saving || archiving}
                   className="
                     flex-1 py-2.5 rounded-xl text-sm font-medium
                     bg-violet-600 hover:bg-violet-500 text-white

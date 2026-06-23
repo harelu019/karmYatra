@@ -1,31 +1,47 @@
+import { Suspense, lazy } from "react";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
-import NotFound from "@/pages/not-found";
-import Home from "@/pages/home";
-import accomplishments from "@/pages/accomplishments";
-import Goals from "@/pages/goals";
-import Analysis from "@/pages/analysis";
-import Flashback from "@/pages/flashback";
-import Trophies from "@/pages/trophies";
 import Login from "@/pages/login";
 
 const queryClient = new QueryClient();
 
+// Lazy-load every page so each route is its own JS chunk.
+// The browser only downloads a page's code the first time it's visited.
+const Home          = lazy(() => import("@/pages/home"));
+const Accomplishments = lazy(() => import("@/pages/accomplishments"));
+const Goals         = lazy(() => import("@/pages/goals"));
+const Analysis      = lazy(() => import("@/pages/analysis"));
+const Flashback     = lazy(() => import("@/pages/flashback"));
+const Trophies      = lazy(() => import("@/pages/trophies"));
+const NotFound      = lazy(() => import("@/pages/not-found"));
+
+// Minimal full-screen spinner shown while a lazy chunk loads.
+// Keeps the Lumina aesthetic without importing any heavy UI library.
+function PageLoader() {
+  return (
+    <div className="min-h-screen flex items-center justify-center bg-background">
+      <div className="w-5 h-5 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
+    </div>
+  );
+}
+
 function Router() {
   return (
-    <Switch>
-      <Route path="/" component={Home} />
-      <Route path="/accomplishments" component={accomplishments} />
-      <Route path="/goals" component={Goals} />
-      <Route path="/analysis" component={Analysis} />
-      <Route path="/flashback" component={Flashback} />
-      <Route path="/trophies" component={Trophies} />
-      <Route component={NotFound} />
-    </Switch>
+    <Suspense fallback={<PageLoader />}>
+      <Switch>
+        <Route path="/"                component={Home} />
+        <Route path="/accomplishments" component={Accomplishments} />
+        <Route path="/goals"           component={Goals} />
+        <Route path="/analysis"        component={Analysis} />
+        <Route path="/flashback"       component={Flashback} />
+        <Route path="/trophies"        component={Trophies} />
+        <Route                         component={NotFound} />
+      </Switch>
+    </Suspense>
   );
 }
 
@@ -58,7 +74,7 @@ function AppShell() {
   const { user, loading } = useAuth();
 
   if (loading) return <LuminaLoadingSpinner />;
-  if (!user) return <Login />;
+  if (!user)   return <Login />;
 
   return (
     <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>

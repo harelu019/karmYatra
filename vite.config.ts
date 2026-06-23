@@ -9,13 +9,14 @@ export default defineConfig({
     react(),
     tailwindcss(),
     VitePWA({
-      // Auto-updates the SW in the background; users get fresh content on next visit
       registerType: "autoUpdate",
-
-      // Use the existing public/manifest.json — don't let the plugin overwrite it
       manifest: false,
 
-      // Extra static assets to include in the pre-cache (beyond JS/CSS build output)
+      // Disable SW in dev — prevents it intercepting navigations and causing pauses
+      devOptions: {
+        enabled: false,
+      },
+
       includeAssets: [
         "favicon.svg",
         "icon-192.png",
@@ -27,18 +28,12 @@ export default defineConfig({
       ],
 
       workbox: {
-        // Pre-cache every build artifact Vite emits
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2}"],
-
-        // Fallback for client-side navigation (SPA)
         navigateFallback: "/index.html",
-
-        // Take control immediately without waiting for old SW to die
         skipWaiting: true,
         clientsClaim: true,
 
         runtimeCaching: [
-          // Google Fonts — cache-first, long TTL (they're immutable)
           {
             urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
             handler: "CacheFirst",
@@ -46,12 +41,11 @@ export default defineConfig({
               cacheName: "google-fonts",
               expiration: {
                 maxEntries: 20,
-                maxAgeSeconds: 60 * 60 * 24 * 365, // 1 year
+                maxAgeSeconds: 60 * 60 * 24 * 365,
               },
               cacheableResponse: { statuses: [0, 200] },
             },
           },
-          // Firebase Firestore — network-first (data must be fresh)
           {
             urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
             handler: "NetworkFirst",
@@ -60,15 +54,13 @@ export default defineConfig({
               networkTimeoutSeconds: 5,
               expiration: {
                 maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24, // 1 day fallback
+                maxAgeSeconds: 60 * 60 * 24,
               },
               cacheableResponse: { statuses: [0, 200] },
             },
           },
-          // Firebase Auth — network-first
           {
-            urlPattern:
-              /^https:\/\/identitytoolkit\.googleapis\.com\/.*/i,
+            urlPattern: /^https:\/\/identitytoolkit\.googleapis\.com\/.*/i,
             handler: "NetworkFirst",
             options: {
               cacheName: "firebase-auth",
@@ -91,10 +83,27 @@ export default defineConfig({
   server: {
     port: 5173,
     host: "0.0.0.0",
+    // Fix HMR WebSocket — explicitly tell the browser where to connect
+    hmr: {
+      protocol: "ws",
+      host: "localhost",
+      port: 5173,
+    },
   },
 
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // Split heavy vendors so each page only loads what it needs
+    rollupOptions: {
+      output: {
+        manualChunks: {
+          "vendor-react":    ["react", "react-dom"],
+          "vendor-firebase": ["firebase"],
+          "vendor-motion":   ["framer-motion"],
+          "vendor-ui":       ["lucide-react", "sonner"],
+        },
+      },
+    },
   },
 });
