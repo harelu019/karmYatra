@@ -1,146 +1,491 @@
-// ─── BadgesDisplay ───────────────────────────────────────────────────
-// Feature 5: Renders the stats summary + badge grid.
-// Pure presentation — all data comes from useBadges().
-
-import type { ComponentType } from "react";
-import { motion } from "framer-motion";
+import { useState, useMemo, useEffect } from "react";
+import { motion, AnimatePresence } from "framer-motion";
 import { format, parseISO } from "date-fns";
 import {
-  Sprout,
-  Flame,
-  Dumbbell,
   Trophy,
   Star,
+  Search,
+  Award,
+  Sparkles,
+  CheckCircle2,
+  Lock,
+  ArrowRight,
   TrendingUp,
-  Moon,
+  Flame,
+  Calendar,
+  BookOpen,
   Target,
+  FileText,
   Loader2,
+  X
 } from "lucide-react";
 import { useBadges } from "@/hooks/useBadges";
-import type { BadgeId, BadgeState } from "@/types/badges";
+import type { BadgeState, BadgeCategory, BadgeTier } from "@/types/badges";
 
-const BADGE_ICONS: Record<BadgeId, ComponentType<{ className?: string }>> = {
-  firstReflection: Sprout,
-  sevenDayStreak: Flame,
-  thirtyDayMaster: Dumbbell,
-  centuryClub: Trophy,
-  perfectWeek: Star,
-  comebackKing: TrendingUp,
-  nightOwl: Moon,
-  goalCrusher: Target,
+const CATEGORY_LABELS: Record<BadgeCategory, string> = {
+  consistency: "Consistency 🔥",
+  performance: "Performance 💪",
+  goals_promises: "Goals & Promises 🎯",
+  discipline_score: "Discipline 📊",
+  reflection_growth: "Reflection & Growth 🧠",
+  special: "Special Trophies 🌟",
 };
 
-const RARITY_STYLES: Record<string, string> = {
-  Common: "text-emerald-600 dark:text-emerald-400 bg-emerald-500/10",
-  Uncommon: "text-orange-600 dark:text-orange-400 bg-orange-500/10",
-  Rare: "text-sky-600 dark:text-sky-400 bg-sky-500/10",
-  Epic: "text-violet-600 dark:text-violet-400 bg-violet-500/10",
-  Special: "text-amber-600 dark:text-amber-400 bg-amber-500/10",
-  Unique: "text-indigo-600 dark:text-indigo-400 bg-indigo-500/10",
-  Varies: "text-rose-600 dark:text-rose-400 bg-rose-500/10",
+const TIER_COLORS: Record<BadgeTier, { bg: string; text: string; border: string; glow: string }> = {
+  bronze: {
+    bg: "bg-amber-600/10 dark:bg-amber-500/5",
+    text: "text-amber-700 dark:text-amber-400",
+    border: "border-amber-500/20 dark:border-amber-500/15",
+    glow: "shadow-amber-500/5",
+  },
+  silver: {
+    bg: "bg-slate-400/10 dark:bg-slate-400/5",
+    text: "text-slate-700 dark:text-slate-300",
+    border: "border-slate-400/20 dark:border-slate-400/15",
+    glow: "shadow-slate-400/5",
+  },
+  gold: {
+    bg: "bg-yellow-500/10 dark:bg-yellow-500/5",
+    text: "text-yellow-700 dark:text-yellow-400",
+    border: "border-yellow-500/25 dark:border-yellow-500/15",
+    glow: "shadow-yellow-500/10",
+  },
+  platinum: {
+    bg: "bg-cyan-500/10 dark:bg-cyan-500/5",
+    text: "text-cyan-700 dark:text-cyan-400",
+    border: "border-cyan-500/25 dark:border-cyan-500/15",
+    glow: "shadow-cyan-500/15",
+  },
+  special: {
+    bg: "bg-violet-500/10 dark:bg-violet-500/5",
+    text: "text-violet-700 dark:text-violet-400",
+    border: "border-violet-500/25 dark:border-violet-500/15",
+    glow: "shadow-violet-500/15",
+  },
 };
 
-function StatPill({ label, value }: { label: string; value: string | number }) {
+const CATEGORY_ICONS: Record<BadgeCategory, any> = {
+  consistency: Flame,
+  performance: BookOpen,
+  goals_promises: Target,
+  discipline_score: TrendingUp,
+  reflection_growth: FileText,
+  special: Star,
+};
+
+function StatPill({ label, value, icon: Icon }: { label: string; value: string | number; icon?: any }) {
   return (
-    <div className="flex-1 min-w-[100px] rounded-2xl border border-border/60 bg-card px-4 py-3.5 flex flex-col gap-0.5">
-      <span className="text-2xl font-bold text-foreground tabular-nums tracking-tight">{value}</span>
-      <span className="text-[11px] font-medium text-muted-foreground uppercase tracking-[0.08em]">{label}</span>
+    <div className="flex-1 min-w-[140px] rounded-2xl border border-border/60 bg-card px-4 py-4 flex items-center gap-3.5 shadow-sm">
+      {Icon && (
+        <div className="w-9 h-9 rounded-xl bg-primary/5 flex items-center justify-center text-primary shrink-0">
+          <Icon className="w-4.5 h-4.5" />
+        </div>
+      )}
+      <div className="flex flex-col gap-0.5 min-w-0">
+        <span className="text-xl font-bold text-foreground tabular-nums tracking-tight leading-none">{value}</span>
+        <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-[0.08em] mt-1 truncate">{label}</span>
+      </div>
     </div>
   );
 }
 
-function BadgeCard({ badge, index }: { badge: BadgeState; index: number }) {
-  const Icon = BADGE_ICONS[badge.id];
-  const rarityClass = RARITY_STYLES[badge.rarity] ?? RARITY_STYLES.Common;
+function TrophyCard({ badge, index, onClick }: { badge: BadgeState; index: number; onClick: () => void }) {
+  const tierStyle = TIER_COLORS[badge.tier];
 
   return (
-    <motion.div
+    <motion.button
       initial={{ opacity: 0, y: 14 }}
       animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: Math.min(index * 0.06, 0.3) }}
-      className={`rounded-2xl border p-4 flex flex-col gap-3 transition-all duration-200 ${
+      transition={{ duration: 0.35, delay: Math.min(index * 0.015, 0.2) }}
+      onClick={onClick}
+      className={`text-left rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all duration-300 hover:scale-[1.015] hover:shadow-md ${
         badge.earned
-          ? "border-primary/35 bg-card shadow-sm"
-          : "border-border/50 bg-muted/25"
+          ? `${tierStyle.border} bg-card ${tierStyle.glow} hover:border-primary/45`
+          : "border-border/40 bg-muted/15 opacity-75 hover:opacity-100 hover:border-border/80"
       }`}
     >
-      <div className="flex items-start justify-between gap-2">
+      {/* Icon + Rarity Tag */}
+      <div className="flex items-start justify-between w-full gap-2">
         <div
-          className={`w-11 h-11 rounded-xl flex items-center justify-center text-xl shrink-0 ${
-            badge.earned ? rarityClass : "bg-muted text-muted-foreground/40"
+          className={`w-11 h-11 rounded-xl flex items-center justify-center text-2xl shrink-0 ${
+            badge.earned ? tierStyle.bg : "bg-muted text-muted-foreground/30"
           }`}
         >
-          <span className={badge.earned ? "" : "opacity-40"}>{badge.emoji}</span>
+          <span className={badge.earned ? "" : "grayscale opacity-40"}>{badge.emoji}</span>
         </div>
         <span
-          className={`text-[10px] font-bold uppercase tracking-[0.08em] px-2 py-1 rounded-full shrink-0 ${
-            badge.earned ? rarityClass : "bg-muted text-muted-foreground/50"
+          className={`text-[9px] font-bold uppercase tracking-[0.1em] px-2 py-0.5 rounded-full shrink-0 ${
+            badge.earned ? `${tierStyle.bg} ${tierStyle.text}` : "bg-muted text-muted-foreground/50 border border-border/30"
           }`}
         >
-          {badge.rarity}
+          {badge.tier}
         </span>
       </div>
 
-      <div className="min-w-0">
-        <p className={`text-sm font-bold leading-tight ${badge.earned ? "text-foreground" : "text-muted-foreground"}`}>
+      {/* Name + Description */}
+      <div className="min-w-0 flex-1 flex flex-col justify-center">
+        <p className={`text-xs sm:text-sm font-bold leading-tight truncate ${badge.earned ? "text-foreground" : "text-muted-foreground"}`}>
           {badge.name}
         </p>
-        <p className="text-xs text-muted-foreground/80 mt-1 leading-snug">{badge.description}</p>
+        <p className="text-[11px] text-muted-foreground/80 mt-1 leading-snug line-clamp-2 min-h-[32px]">
+          {badge.description}
+        </p>
       </div>
 
-      {badge.earned ? (
-        <div className="flex items-center gap-1.5 text-xs font-semibold text-primary">
-          <Icon className="w-3.5 h-3.5" />
-          <span>
-            Earned{badge.earnedAt ? ` · ${format(parseISO(badge.earnedAt.slice(0, 10)), "MMM d, yyyy")}` : ""}
-            {badge.count && badge.count > 1 ? ` · x${badge.count}` : ""}
-          </span>
-        </div>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
-            <div
-              className="h-full bg-primary/60 rounded-full transition-all duration-300"
-              style={{ width: `${Math.min(100, (badge.progress / badge.target) * 100)}%` }}
-            />
+      {/* Progress / Earned Date */}
+      <div className="w-full shrink-0 pt-1">
+        {badge.earned ? (
+          <div className="flex items-center gap-1.5 text-[10px] font-bold text-primary">
+            <CheckCircle2 className="w-3.5 h-3.5" />
+            <span>Unlocked</span>
           </div>
-          <span className="text-[11px] font-medium text-muted-foreground tabular-nums">
-            {badge.progress}/{badge.target}
-          </span>
-        </div>
-      )}
-    </motion.div>
+        ) : (
+          <div className="flex flex-col gap-1.5 w-full">
+            <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full bg-primary/50 rounded-full transition-all duration-300"
+                style={{ width: `${Math.min(100, (badge.progress / badge.target) * 100)}%` }}
+              />
+            </div>
+            <div className="flex items-center justify-between text-[9px] font-semibold text-muted-foreground tabular-nums">
+              <span>{Math.round((badge.progress / badge.target) * 100)}%</span>
+              <span>
+                {badge.progress}/{badge.target}
+              </span>
+            </div>
+          </div>
+        )}
+      </div>
+    </motion.button>
   );
 }
 
+// Next trophy helper chain
+const TROPHY_CHAINS: string[][] = [
+  ["weekWarrior", "thirtyDayGrind", "unstoppableForce", "oneYearWonder"],
+  ["earlyBirdJournal", "consistentWriter", "centuryClub"],
+  ["deepThinker", "reflectionMaster", "lifeWriter", "legacyWriter"],
+  ["goalGetter", "goalMaster", "fiftyGoalClub", "centuryAchiever"],
+  ["promiseKeeperFirst", "promiseKeeperPro", "promiseLegend", "eternalPromiseKeeper"],
+  ["firstSession", "fiftyHourClub", "twoHundredHours", "thousandHourLegend"],
+  ["focusBeginner", "focusMaster", "perfectFocus", "flowStateMaster"],
+  ["goodWeek", "greatMonth", "goldenMonth", "diamondMonths", "yearOfDiscipline"],
+  ["selfAware", "introspective", "theIntrospector", "thePhilosopher"],
+];
+
 export function BadgesDisplay() {
   const { badges, stats, loading } = useBadges();
+  
+  // Filters state
+  const [activeCategory, setActiveCategory] = useState<string>("all");
+  const [activeTier, setActiveTier] = useState<string>("all");
+  const [activeStatus, setActiveStatus] = useState<string>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  
+  // Details modal state
+  const [selectedTrophy, setSelectedTrophy] = useState<BadgeState | null>(null);
+
+  // Pagination state — start with 10, each load-more adds 20
+  const [visibleCount, setVisibleCount] = useState(10);
+
+  // Reset to 10 whenever the filtered list changes (filter/search tweak)
+  useEffect(() => {
+    setVisibleCount(10);
+  }, [activeCategory, activeTier, activeStatus, searchQuery]);
+
+  const filteredBadges = useMemo(() => {
+    return badges.filter((b) => {
+      const matchesCategory = activeCategory === "all" || b.category === activeCategory;
+      const matchesTier = activeTier === "all" || b.tier === activeTier;
+      const matchesStatus =
+        activeStatus === "all" ||
+        (activeStatus === "unlocked" && b.earned) ||
+        (activeStatus === "locked" && !b.earned);
+      const matchesQuery =
+        b.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
+        b.description.toLowerCase().includes(searchQuery.toLowerCase());
+      
+      return matchesCategory && matchesTier && matchesStatus && matchesQuery;
+    });
+  }, [badges, activeCategory, activeTier, activeStatus, searchQuery]);
+
+  // Find next related trophy
+  const nextTrophyInChain = useMemo(() => {
+    if (!selectedTrophy) return null;
+    for (const chain of TROPHY_CHAINS) {
+      const idx = chain.indexOf(selectedTrophy.id);
+      if (idx !== -1 && idx < chain.length - 1) {
+        const nextId = chain[idx + 1];
+        return badges.find((b) => b.id === nextId) || null;
+      }
+    }
+    return null;
+  }, [selectedTrophy, badges]);
 
   if (loading) {
     return (
-      <div className="flex items-center justify-center gap-2 py-16 text-muted-foreground">
-        <Loader2 className="w-4 h-4 animate-spin" />
-        <span className="text-sm">Crunching your streaks…</span>
+      <div className="flex items-center justify-center gap-2.5 py-24 text-muted-foreground">
+        <Loader2 className="w-5 h-5 animate-spin" />
+        <span className="text-sm font-medium">Syncing accomplishments & calculating streaks…</span>
       </div>
     );
   }
 
   return (
     <div className="flex flex-col gap-6">
-      {/* ── Stats summary ── */}
-      <div className="flex flex-wrap gap-3">
-        <StatPill label="Total Entries" value={stats.totalEntries} />
-        <StatPill label="Current Streak" value={`${stats.currentStreak}d`} />
-        <StatPill label="Longest Streak" value={`${stats.longestStreak}d`} />
-        <StatPill label="Badges Earned" value={`${stats.totalBadgesEarned}/${badges.length}`} />
+      
+      {/* ── Stats Summary Panel ── */}
+      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+        <StatPill label="Trophy Score" value={`${stats.totalPoints} pts`} icon={Trophy} />
+        <StatPill label="Unlocked Trophies" value={`${stats.totalBadgesEarned}/${badges.length}`} icon={Award} />
+        <StatPill label="Journal Streak" value={`${stats.currentStreak} days`} icon={Flame} />
+        <StatPill label="Longest Streak" value={`${stats.longestStreak} days`} icon={Sparkles} />
       </div>
 
-      {/* ── Badge grid ── */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-        {badges.map((badge, i) => (
-          <BadgeCard key={badge.id} badge={badge} index={i} />
-        ))}
+      {/* ── Filters & Search Control ── */}
+      <div className="flex flex-col gap-4 rounded-2xl border border-border/50 bg-card/40 p-4">
+        {/* Search Bar */}
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
+          <input
+            type="text"
+            placeholder="Search trophies by name or criteria..."
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            className="w-full pl-10 pr-4 h-10 rounded-xl border border-border bg-background/50 text-sm focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary placeholder:text-muted-foreground/60 transition-all"
+          />
+        </div>
+
+        {/* Filter categories scrollable bar */}
+        <div className="flex flex-col gap-2">
+          <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Category</label>
+          <div className="flex gap-1.5 overflow-x-auto pb-1 shrink-0 scrollbar-none">
+            <button
+              onClick={() => setActiveCategory("all")}
+              className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                activeCategory === "all" ? "bg-primary text-white" : "bg-muted/65 hover:bg-muted text-muted-foreground"
+              }`}
+            >
+              All Categories
+            </button>
+            {Object.entries(CATEGORY_LABELS).map(([key, val]) => (
+              <button
+                key={key}
+                onClick={() => setActiveCategory(key)}
+                className={`px-3 py-1.5 rounded-full text-xs font-semibold whitespace-nowrap transition-colors ${
+                  activeCategory === key ? "bg-primary text-white" : "bg-muted/65 hover:bg-muted text-muted-foreground"
+                }`}
+              >
+                {val}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        {/* Tier and Status Selectors */}
+        <div className="grid grid-cols-2 gap-3">
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Tier</label>
+            <select
+              value={activeTier}
+              onChange={(e) => setActiveTier(e.target.value)}
+              className="h-9.5 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="all">All Tiers (Bronze, Silver, Gold, Platinum, Special)</option>
+              <option value="bronze">Bronze (Bronze Tier - Easy)</option>
+              <option value="silver">Silver (Silver Tier - Medium)</option>
+              <option value="gold">Gold (Gold Tier - Hard)</option>
+              <option value="platinum">Platinum (Platinum Tier - Legend)</option>
+              <option value="special">Special (Special Celebrations / Rare)</option>
+            </select>
+          </div>
+
+          <div className="flex flex-col gap-1.5">
+            <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Status</label>
+            <select
+              value={activeStatus}
+              onChange={(e) => setActiveStatus(e.target.value)}
+              className="h-9.5 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            >
+              <option value="all">All Statuses (Unlocked + Locked)</option>
+              <option value="unlocked">Unlocked Only</option>
+              <option value="locked">Locked / In Progress</option>
+            </select>
+          </div>
+        </div>
       </div>
+
+      {/* ── Trophy Grid Display ── */}
+      {filteredBadges.length === 0 ? (
+        <div className="text-center py-16 rounded-2xl border border-dashed border-border/60 bg-muted/5 flex flex-col items-center gap-2">
+          <Trophy className="w-10 h-10 text-muted-foreground/30 stroke-1" />
+          <p className="text-sm font-semibold text-muted-foreground">No matching trophies found</p>
+          <p className="text-xs text-muted-foreground/70">Try adjusting your filters or search terms</p>
+        </div>
+      ) : (
+        <div className="flex flex-col gap-4">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
+            {filteredBadges.slice(0, visibleCount).map((badge, i) => (
+              <TrophyCard
+                key={badge.id}
+                badge={badge}
+                index={i}
+                onClick={() => setSelectedTrophy(badge)}
+              />
+            ))}
+          </div>
+
+          {/* ── Load More / Progress counter ── */}
+          <div className="flex flex-col items-center gap-3 py-2">
+            <p className="text-[11px] font-semibold text-muted-foreground tabular-nums">
+              Showing {Math.min(visibleCount, filteredBadges.length)} of {filteredBadges.length} trophies
+            </p>
+            {visibleCount < filteredBadges.length && (
+              <button
+                onClick={() => setVisibleCount((c) => c + 20)}
+                className="h-10 px-6 rounded-xl border border-primary/25 hover:border-primary/50 bg-primary/5 hover:bg-primary/10 text-primary text-xs font-bold transition-all duration-200 flex items-center gap-2 group"
+              >
+                <span>Load More</span>
+                <span className="text-muted-foreground font-normal group-hover:text-primary transition-colors">
+                  ({filteredBadges.length - visibleCount} remaining)
+                </span>
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* ── Trophy Details Overlay Modal ── */}
+      <AnimatePresence>
+        {selectedTrophy && (
+          <>
+            {/* Backdrop */}
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              onClick={() => setSelectedTrophy(null)}
+              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md"
+            />
+            {/* Modal Sheet */}
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 30 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 30 }}
+              transition={{ type: "spring", stiffness: 350, damping: 28 }}
+              className="fixed z-50 inset-x-4 bottom-8 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-md bg-popover border border-border rounded-2xl shadow-2xl p-6 flex flex-col gap-5 max-h-[85vh] overflow-y-auto"
+            >
+              {/* Header: Close button, Icon */}
+              <div className="flex items-start justify-between w-full">
+                <div
+                  className={`w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shrink-0 ${
+                    selectedTrophy.earned
+                      ? TIER_COLORS[selectedTrophy.tier].bg
+                      : "bg-muted text-muted-foreground/30"
+                  }`}
+                >
+                  <span className={selectedTrophy.earned ? "" : "grayscale opacity-35"}>
+                    {selectedTrophy.emoji}
+                  </span>
+                </div>
+                <button
+                  onClick={() => setSelectedTrophy(null)}
+                  className="w-8 h-8 rounded-full flex items-center justify-center bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Title & Metadata */}
+              <div>
+                <h2 className="text-xl font-extrabold text-foreground tracking-tight flex items-center gap-2">
+                  {selectedTrophy.name}
+                  {selectedTrophy.earned && (
+                    <CheckCircle2 className="w-5 h-5 text-emerald-500 fill-emerald-500/10 shrink-0" />
+                  )}
+                </h2>
+                <div className="flex flex-wrap items-center gap-2 mt-2">
+                  <span
+                    className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                      TIER_COLORS[selectedTrophy.tier].bg
+                    } ${TIER_COLORS[selectedTrophy.tier].text}`}
+                  >
+                    {selectedTrophy.tier} Tier
+                  </span>
+                  <span className="text-[10px] font-semibold text-muted-foreground bg-muted border border-border/50 px-2 py-0.5 rounded-full">
+                    {CATEGORY_LABELS[selectedTrophy.category]}
+                  </span>
+                  <span className="text-[10px] font-semibold text-muted-foreground bg-muted border border-border/50 px-2 py-0.5 rounded-full">
+                    +{selectedTrophy.points} pts
+                  </span>
+                </div>
+              </div>
+
+              {/* Description */}
+              <div className="rounded-xl bg-muted/30 p-4 border border-border/30">
+                <p className="text-sm font-semibold text-foreground">Unlock criteria:</p>
+                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                  "{selectedTrophy.description}"
+                </p>
+              </div>
+
+              {/* Status Info */}
+              <div className="flex flex-col gap-2">
+                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Status</p>
+                {selectedTrophy.earned ? (
+                  <div className="flex flex-col gap-1.5 p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5">
+                    <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">✅ UNLOCKED</p>
+                    {selectedTrophy.earnedAt && (
+                      <p className="text-[11px] text-muted-foreground">
+                        Earned on {format(parseISO(selectedTrophy.earnedAt), "MMMM d, yyyy")}
+                      </p>
+                    )}
+                  </div>
+                ) : (
+                  <div className="flex flex-col gap-3 p-4 rounded-xl border border-border bg-muted/20">
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="font-bold text-muted-foreground flex items-center gap-1.5">
+                        <Lock className="w-3.5 h-3.5" /> LOCKED
+                      </span>
+                      <span className="font-bold text-foreground">
+                        {selectedTrophy.progress} / {selectedTrophy.target} ({Math.round((selectedTrophy.progress / selectedTrophy.target) * 100)}%)
+                      </span>
+                    </div>
+                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className="h-full bg-primary/70 rounded-full transition-all duration-300"
+                        style={{ width: `${(selectedTrophy.progress / selectedTrophy.target) * 100}%` }}
+                      />
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Next Related Trophy */}
+              {nextTrophyInChain && (
+                <div className="flex flex-col gap-2.5 border-t border-border/50 pt-4 mt-1">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Next Tier Achievement</p>
+                  <button
+                    onClick={() => setSelectedTrophy(nextTrophyInChain)}
+                    className="flex items-center justify-between w-full p-3 rounded-xl border border-border/80 bg-card hover:bg-muted/40 transition-colors text-left"
+                  >
+                    <div className="flex items-center gap-3">
+                      <span className="text-2xl">{nextTrophyInChain.emoji}</span>
+                      <div>
+                        <p className="text-xs font-bold text-foreground">{nextTrophyInChain.name}</p>
+                        <p className="text-[10px] text-muted-foreground mt-0.5">{nextTrophyInChain.tier} Tier · {nextTrophyInChain.points} pts</p>
+                      </div>
+                    </div>
+                    <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                  </button>
+                </div>
+              )}
+
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+      
     </div>
   );
 }

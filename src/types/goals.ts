@@ -6,7 +6,7 @@ export type GoalHorizon =
   | 'monthly'
   | 'weekly';
 
-export type GoalStatus = 'active' | 'completed' | 'archived';
+export type GoalStatus = 'active' | 'completed' | 'archived' | 'wishlist';
 
 export type GoalHealth =
   | 'on-track'

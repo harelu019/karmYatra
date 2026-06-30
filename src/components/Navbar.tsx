@@ -11,7 +11,8 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LogOut, User } from "lucide-react";
+import { LogOut, User, Menu, X } from "lucide-react";
+import { motion, AnimatePresence } from "framer-motion";
 
 function LuminaLogo() {
   return (
@@ -35,6 +36,7 @@ const NAV_LINKS = [
   { href: "/", label: "Today" },
   { href: "/accomplishments", label: "Archive" },
   { href: "/goals", label: "Goals" },
+  { href: "/promises", label: "Promises" },
   { href: "/analysis", label: "Analysis" },
   { href: "/flashback", label: "Flashback" },
   { href: "/trophies", label: "Trophies" },
@@ -43,6 +45,7 @@ const NAV_LINKS = [
 export function Navbar() {
   const [location] = useLocation();
   const { user, signOut } = useAuth();
+  const [isOpen, setIsOpen] = React.useState(false);
 
   const handleSignOut = async () => {
     try {
@@ -68,13 +71,13 @@ export function Navbar() {
             </span>
           </Link>
 
-          {/* Pill navigation — scrollable on mobile */}
-          <nav className="flex items-center gap-0.5 bg-muted/70 rounded-full p-1 overflow-x-auto scrollbar-none">
+          {/* Desktop Pill navigation */}
+          <nav className="hidden md:flex items-center gap-0.5 bg-muted/70 rounded-full p-1">
             {NAV_LINKS.map(({ href, label }) => (
               <Link
                 key={href}
                 href={href}
-                className={`px-2.5 sm:px-3.5 py-1.5 rounded-full text-[11px] sm:text-xs font-medium whitespace-nowrap transition-all duration-200 ${
+                className={`px-3.5 py-1.5 rounded-full text-xs font-medium whitespace-nowrap transition-all duration-200 ${
                   location === href
                     ? "bg-card text-foreground shadow-sm"
                     : "text-muted-foreground hover:text-foreground"
@@ -131,8 +134,48 @@ export function Navbar() {
               </DropdownMenuContent>
             </DropdownMenu>
           )}
+
+          {/* Mobile hamburger menu trigger */}
+          <button
+            onClick={() => setIsOpen(!isOpen)}
+            className="flex md:hidden p-2 rounded-xl bg-muted/70 hover:bg-muted text-muted-foreground hover:text-foreground transition-all shrink-0 ml-1.5"
+            aria-label="Toggle Menu"
+            aria-expanded={isOpen}
+          >
+            {isOpen ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+          </button>
         </div>
       </div>
+
+      {/* Mobile navigation overlay */}
+      <AnimatePresence>
+        {isOpen && (
+          <motion.div
+            initial={{ opacity: 0, height: 0 }}
+            animate={{ opacity: 1, height: "auto" }}
+            exit={{ opacity: 0, height: 0 }}
+            transition={{ duration: 0.2, ease: "easeInOut" }}
+            className="md:hidden w-full border-t border-border bg-background/95 backdrop-blur-xl overflow-hidden"
+          >
+            <nav className="px-4 py-3 flex flex-col gap-1.5">
+              {NAV_LINKS.map(({ href, label }) => (
+                <Link
+                  key={href}
+                  href={href}
+                  onClick={() => setIsOpen(false)}
+                  className={`w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition-all ${
+                    location === href
+                      ? "bg-primary/10 text-primary"
+                      : "hover:bg-muted text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  {label}
+                </Link>
+              ))}
+            </nav>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </header>
   );
 }

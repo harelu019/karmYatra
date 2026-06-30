@@ -5,7 +5,7 @@ import { motion } from "framer-motion";
 import { Navbar } from "@/components/Navbar";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
-import { Search, CalendarDays, ChevronRight } from "lucide-react";
+import { Search, CalendarDays, ChevronRight, Star } from "lucide-react";
 
 function EntryCard({
   entry,
@@ -24,6 +24,7 @@ function EntryCard({
       bg: "bg-rose-50/70 dark:bg-rose-950/30",
       border: "border-rose-200/50 dark:border-rose-800/40",
       textColor: "text-rose-700/80 dark:text-rose-300/80",
+      isFav: !!entry.favoriteWrong,
     },
     {
       emoji: "⭐",
@@ -32,6 +33,7 @@ function EntryCard({
       bg: "bg-amber-50/70 dark:bg-amber-950/30",
       border: "border-amber-200/50 dark:border-amber-800/40",
       textColor: "text-amber-700/80 dark:text-amber-300/80",
+      isFav: !!entry.favoriteGood,
     },
     {
       emoji: "🌱",
@@ -40,6 +42,7 @@ function EntryCard({
       bg: "bg-emerald-50/70 dark:bg-emerald-950/30",
       border: "border-emerald-200/50 dark:border-emerald-800/40",
       textColor: "text-emerald-700/80 dark:text-emerald-300/80",
+      isFav: !!entry.favoriteImprove,
     },
   ];
 
@@ -61,13 +64,18 @@ function EntryCard({
       <div className="h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
         {/* Card header */}
         <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/40 bg-muted/20">
-          <div>
-            <p className="font-bold text-sm text-foreground leading-tight">
-              {format(parseISO(entry.date), "EEE, MMM d")}
-            </p>
-            <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-              {format(parseISO(entry.date), "yyyy")} · {filledCount}/3 filled
-            </p>
+          <div className="flex items-center gap-2">
+            <div>
+              <p className="font-bold text-sm text-foreground leading-tight flex items-center gap-1.5">
+                {format(parseISO(entry.date), "EEE, MMM d")}
+                {entry.favorite && (
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-500 shrink-0" />
+                )}
+              </p>
+              <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
+                {format(parseISO(entry.date), "yyyy")} · {filledCount}/3 filled
+              </p>
+            </div>
           </div>
           <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all flex-shrink-0" />
         </div>
@@ -77,16 +85,21 @@ function EntryCard({
           {fields.map((f, i) => (
             <div
               key={i}
-              className={`flex items-start gap-2 rounded-xl px-3 py-2 border ${f.bg} ${f.border}`}
+              className={`flex items-start justify-between gap-2 rounded-xl px-3 py-2 border ${f.bg} ${f.border}`}
             >
-              <span className="text-xs flex-shrink-0 mt-px">{f.emoji}</span>
-              <p
-                className={`text-xs leading-snug line-clamp-2 ${
-                  f.text ? f.textColor : "text-muted-foreground/35 italic"
-                }`}
-              >
-                {f.text || "Nothing logged"}
-              </p>
+              <div className="flex items-start gap-2 min-w-0">
+                <span className="text-xs flex-shrink-0 mt-px">{f.emoji}</span>
+                <p
+                  className={`text-xs leading-snug line-clamp-2 ${
+                    f.text ? f.textColor : "text-muted-foreground/35 italic"
+                  }`}
+                >
+                  {f.text || "Nothing logged"}
+                </p>
+              </div>
+              {f.isFav && (
+                <Star className="w-3 h-3 fill-amber-400 text-amber-500 shrink-0 mt-0.5" />
+              )}
             </div>
           ))}
         </div>
@@ -101,12 +114,13 @@ function EntryCard({
 }
 
 export default function accomplishments() {
-  const { reflections, isLoaded } = useReflections();
+  const { reflections, isLoaded, saveReflection } = useReflections();
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(
     null,
   );
   const [searchQuery, setSearchQuery] = useState("");
   const [monthFilter, setMonthFilter] = useState("all");
+  const [showFavOnly, setShowFavOnly] = useState(false);
 
   const filteredEntries = useMemo(() => {
     return reflections.filter((entry) => {
@@ -119,9 +133,12 @@ export default function accomplishments() {
 
       const matchesMonth =
         monthFilter === "all" || entry.date.startsWith(monthFilter);
-      return matchesSearch && matchesMonth;
+
+      const matchesFav = !showFavOnly || entry.favorite || entry.favoriteWrong || entry.favoriteGood || entry.favoriteImprove;
+
+      return matchesSearch && matchesMonth && matchesFav;
     });
-  }, [reflections, searchQuery, monthFilter]);
+  }, [reflections, searchQuery, monthFilter, showFavOnly]);
 
   const uniqueMonths = useMemo(() => {
     const months = new Set<string>();
@@ -129,14 +146,19 @@ export default function accomplishments() {
     return Array.from(months).sort().reverse();
   }, [reflections]);
 
+  const favCount = useMemo(() =>
+    reflections.filter((e) => e.favorite || e.favoriteWrong || e.favoriteGood || e.favoriteImprove).length,
+    [reflections]
+  );
+
   if (!isLoaded) return null;
 
   return (
     <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="relative z-10 flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 px-3 sm:px-4 md:px-6">
+      <main className="relative flex-1 w-full py-7 sm:py-10">
+        <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 px-3 sm:px-4 md:px-6">
           {/* ── Page Header ── */}
           <motion.div
             initial={{ opacity: 0, y: -8 }}
@@ -165,7 +187,7 @@ export default function accomplishments() {
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             transition={{ delay: 0.15 }}
-            className="flex flex-col sm:flex-row gap-3"
+            className="flex flex-col gap-3"
           >
             {/* Search */}
             <div className="relative flex-1">
@@ -181,21 +203,44 @@ export default function accomplishments() {
               />
             </div>
 
-            {/* Month filter */}
-            <select
-              value={monthFilter}
-              onChange={(e) => setMonthFilter(e.target.value)}
-              className="h-11 px-4 rounded-2xl border border-border/70 bg-card text-sm text-foreground
-                       focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
-                       transition-all duration-200 sm:w-44 cursor-pointer shadow-sm"
-            >
-              <option value="all">All time</option>
-              {uniqueMonths.map((m) => (
-                <option key={m} value={m}>
-                  {format(parseISO(`${m}-01`), "MMMM yyyy")}
-                </option>
-              ))}
-            </select>
+            {/* Month filter + Favourites — single row */}
+            <div className="flex items-center gap-2">
+              <select
+                value={monthFilter}
+                onChange={(e) => setMonthFilter(e.target.value)}
+                className="flex-1 h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
+                         focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
+                         transition-all duration-200 cursor-pointer shadow-sm"
+              >
+                <option value="all">All time</option>
+                {uniqueMonths.map((m) => (
+                  <option key={m} value={m}>
+                    {format(parseISO(`${m}-01`), "MMMM yyyy")}
+                  </option>
+                ))}
+              </select>
+
+              <button
+                onClick={() => setShowFavOnly(!showFavOnly)}
+                className={`flex items-center gap-2 px-4 py-2 h-10 rounded-2xl border text-sm font-medium transition-all duration-200 shrink-0 ${
+                  showFavOnly
+                    ? "bg-amber-500/10 border-amber-500/40 text-amber-600 dark:text-amber-400 shadow-sm"
+                    : "bg-card border-border/70 text-muted-foreground hover:text-foreground hover:border-border"
+                }`}
+              >
+                <Star className={`w-4 h-4 transition-all ${showFavOnly ? "fill-amber-400 text-amber-500" : ""}`} />
+                Favourites
+                {favCount > 0 && (
+                  <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${
+                    showFavOnly
+                      ? "bg-amber-500/20 text-amber-600 dark:text-amber-400"
+                      : "bg-muted text-muted-foreground"
+                  }`}>
+                    {favCount}
+                  </span>
+                )}
+              </button>
+            </div>
           </motion.div>
 
           {/* ── Grid or empty state ── */}
@@ -206,17 +251,25 @@ export default function accomplishments() {
               className="flex flex-col items-center justify-center py-20 gap-5 text-center"
             >
               <div className="w-16 h-16 rounded-2xl bg-muted/80 border border-border/50 flex items-center justify-center">
-                <CalendarDays className="w-7 h-7 text-muted-foreground/60" />
+                {showFavOnly ? (
+                  <Star className="w-7 h-7 text-muted-foreground/60" />
+                ) : (
+                  <CalendarDays className="w-7 h-7 text-muted-foreground/60" />
+                )}
               </div>
               <div className="space-y-1.5">
                 <h3 className="font-bold text-base text-foreground">
                   {reflections.length === 0
                     ? "No reflections yet"
+                    : showFavOnly
+                    ? "No favourites yet"
                     : "No results found"}
                 </h3>
                 <p className="text-sm text-muted-foreground max-w-[260px] leading-relaxed">
                   {reflections.length === 0
                     ? "Head to Today to write your first reflection."
+                    : showFavOnly
+                    ? "Open any journal entry and tap the ⭐ to favourite it."
                     : "Try a different search term or change the month filter."}
                 </p>
               </div>
@@ -240,6 +293,10 @@ export default function accomplishments() {
         entry={selectedEntry}
         isOpen={!!selectedEntry}
         onClose={() => setSelectedEntry(null)}
+        onUpdateEntry={async (updated) => {
+          await saveReflection(updated);
+          setSelectedEntry(updated);
+        }}
       />
     </div>
   );

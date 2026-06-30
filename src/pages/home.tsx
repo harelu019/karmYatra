@@ -8,6 +8,9 @@ import { ReflectionCard } from "@/components/ReflectionCard";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
 import { HistoryRowSkeleton } from "@/components/SkeletonCard";
+import { useDraftJournal } from "@/hooks/useDraftJournal";
+import { DraftIndicator } from "@/components/DraftIndicator";
+import { useAuth } from "@/context/AuthContext";
 import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, Sparkles } from "lucide-react";
 
 const ITEMS_PER_PAGE = 5;
@@ -73,6 +76,10 @@ function HistoryEntryRow({
 
 export default function Home() {
   const { reflections, isLoaded, isFetching, saveReflection, getReflectionByDate } = useReflections();
+  const { user } = useAuth();
+  const uid = user?.uid ?? "";
+
+  const { draft, setDraft, savingState, clearDraft } = useDraftJournal(uid);
 
   const today = format(new Date(), "yyyy-MM-dd");
 
@@ -90,10 +97,32 @@ export default function Home() {
         setGood(existing.good);
         setImprove(existing.improve);
         setIsEditMode(true);
+      } else {
+        // Try loading draft if there is no saved reflection
+        try {
+          if (draft) {
+            const parsed = JSON.parse(draft);
+            if (parsed && typeof parsed === 'object') {
+              if (parsed.wrong) setWrong(parsed.wrong);
+              if (parsed.good) setGood(parsed.good);
+              if (parsed.improve) setImprove(parsed.improve);
+            }
+          }
+        } catch {
+          // ignore
+        }
       }
       setHasInitialized(true);
     }
-  }, [isLoaded, hasInitialized, getReflectionByDate, today]);
+  }, [isLoaded, hasInitialized, getReflectionByDate, today, draft]);
+
+  // Sync draft edits to local storage
+  React.useEffect(() => {
+    if (hasInitialized && !isEditMode) {
+      const payload = JSON.stringify({ wrong, good, improve });
+      setDraft(payload);
+    }
+  }, [wrong, good, improve, hasInitialized, isEditMode, setDraft]);
 
   const canSave = wrong.trim().length > 0 || good.trim().length > 0 || improve.trim().length > 0;
 
@@ -106,6 +135,7 @@ export default function Home() {
       createdAt: new Date().toISOString(),
     });
     setIsEditMode(true);
+    clearDraft();
     toast.success(isEditMode ? "Reflection updated!" : "Reflection saved!", {
       icon: "✨",
       duration: 3000,
@@ -127,7 +157,7 @@ export default function Home() {
     return (
       <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
         <Navbar />
-        <main className="relative z-10 flex-1 w-full py-7 sm:py-10">
+        <main className="relative flex-1 w-full py-7 sm:py-10">
           <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
             {/* Hero always visible */}
             <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.4 }}>
@@ -178,7 +208,7 @@ export default function Home() {
     <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="relative z-10 flex-1 w-full py-7 sm:py-10">
+      <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
 
           {/* ── Hero ── */}
@@ -187,11 +217,14 @@ export default function Home() {
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.5 }}
           >
-            <div className="flex items-center gap-2 mb-3">
-              <div className="w-5 h-px bg-primary/40 rounded-full" />
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                Daily Reflection
-              </p>
+            <div className="flex items-center justify-between mb-3">
+              <div className="flex items-center gap-2">
+                <div className="w-5 h-px bg-primary/40 rounded-full" />
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+                  Daily Reflection
+                </p>
+              </div>
+              <DraftIndicator savingState={savingState} />
             </div>
             <div className="flex items-end gap-3 flex-wrap">
               <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
@@ -334,6 +367,10 @@ export default function Home() {
         entry={selectedEntry}
         isOpen={!!selectedEntry}
         onClose={() => setSelectedEntry(null)}
+        onUpdateEntry={async (updated) => {
+          await saveReflection(updated);
+          setSelectedEntry(updated);
+        }}
       />
     </div>
   );

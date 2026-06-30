@@ -4,6 +4,7 @@
 // any AI (Claude.ai, ChatGPT, Gemini, etc.)
 
 import { useState, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   X,
@@ -16,11 +17,14 @@ import {
   Save,
   Loader2,
 } from 'lucide-react';
-import { collection, addDoc } from 'firebase/firestore';
+import { collection, addDoc, doc, getDoc } from 'firebase/firestore';
 import { getAuth } from 'firebase/auth';
 import { db } from '@/lib/firebase'; // 👈 adjust to your firebase init path
+import { useAuth } from '../context/AuthContext';
+import { useGoals } from '../hooks/useGoals';
+import { usePromises } from '../hooks/usePromises';
+import { useReflections } from '../hooks/useReflections';
 import { generateAnalysisPrompt } from '../utils/generateAnalysisPrompt';
-import type { Reflection } from '../hooks/useWeeklyEntries';
 
 // ── AI service links ──────────────────────────────────────────────
 
@@ -60,8 +64,6 @@ const AI_SERVICES = [
 interface AnalysisPromptModalProps {
   isOpen: boolean;
   onClose: () => void;
-  entries: Reflection[];
-  weekRange: string; // e.g. "Jun 15–21"
 }
 
 // ── Component ─────────────────────────────────────────────────────
@@ -69,8 +71,6 @@ interface AnalysisPromptModalProps {
 export function AnalysisPromptModal({
   isOpen,
   onClose,
-  entries,
-  weekRange,
 }: AnalysisPromptModalProps) {
   const [copied, setCopied] = useState(false);
   const [showPasteBack, setShowPasteBack] = useState(false);
@@ -79,7 +79,80 @@ export function AnalysisPromptModal({
   const [savedResponse, setSavedResponse] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
-  const prompt = generateAnalysisPrompt(entries);
+  const { user, isPINVerified } = useAuth();
+  const { goals } = useGoals();
+  const { promises } = usePromises();
+  const { reflections, isLoaded: reflectionsLoaded } = useReflections();
+
+  const [timeframe, setTimeframe] = useState<'week' | 'month' | 'all'>('week');
+  const [includeGoals, setIncludeGoals] = useState(true);
+  const [includePromises, setIncludePromises] = useState(true);
+  const [hasPIN, setHasPIN] = useState<boolean | null>(null);
+
+  const uid = user?.uid ?? '';
+
+  // Check if PIN settings exist in database
+  useEffect(() => {
+    if (!uid || !isOpen) return;
+    const securityRef = doc(db, 'users', uid, 'userSettings', 'security');
+    getDoc(securityRef).then((snap) => {
+      if (snap.exists() && snap.data().pinHash) {
+        setHasPIN(true);
+      } else {
+        setHasPIN(false);
+      }
+    }).catch(err => {
+      console.error('[AnalysisPromptModal] Error checking security PIN:', err);
+      setHasPIN(false);
+    });
+  }, [uid, isOpen]);
+
+  // Filter reflections based on timeframe
+  const now = new Date();
+  const filteredEntries = reflections.filter((entry) => {
+    try {
+      const entryDate = new Date(entry.date);
+      if (isNaN(entryDate.getTime())) return false;
+
+      if (timeframe === 'week') {
+        const weekAgo = new Date();
+        weekAgo.setDate(now.getDate() - 7);
+        return entryDate >= weekAgo;
+      }
+      if (timeframe === 'month') {
+        const monthAgo = new Date();
+        monthAgo.setDate(now.getDate() - 30);
+        return entryDate >= monthAgo;
+      }
+      return true; // all-time
+    } catch {
+      return false;
+    }
+  });
+
+  // Sort chronologically (oldest -> newest) for prompt presentation
+  const sortedEntries = [...filteredEntries].sort((a, b) => a.date.localeCompare(b.date));
+  const hasEnoughEntries = sortedEntries.length >= 2;
+
+  // Determine if goals and promises should be shown/filtered
+  const activeGoals = goals.filter(g => g.status === 'active');
+  const activePromises = promises.filter(p => p.status === 'active');
+  const promisesLocked = hasPIN === true && !isPINVerified;
+
+  const finalGoals = includeGoals ? activeGoals : [];
+  const finalPromises = (includePromises && !promisesLocked) ? activePromises : [];
+
+  const timeframeLabel = timeframe === 'week' ? 'past week' : timeframe === 'month' ? 'past month' : 'all-time';
+  const prompt = generateAnalysisPrompt(sortedEntries, finalGoals, finalPromises, timeframeLabel);
+
+  const dateRangeStr = (() => {
+    if (sortedEntries.length === 0) return 'No entries';
+    const first = new Date(sortedEntries[0].date);
+    const last = new Date(sortedEntries[sortedEntries.length - 1].date);
+    const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
+    if (isNaN(first.getTime()) || isNaN(last.getTime())) return '';
+    return `${first.toLocaleDateString(undefined, options)} – ${last.toLocaleDateString(undefined, options)}`;
+  })();
 
   // Close on Escape
   useEffect(() => {
@@ -97,37 +170,36 @@ export function AnalysisPromptModal({
       setShowPasteBack(false);
       setAiResponse('');
       setSavedResponse(false);
+      setIncludeGoals(true);
+      setIncludePromises(true);
+      setTimeframe('week');
     }
   }, [isOpen]);
 
   // ── Copy to clipboard ──────────────────────────────────────────
   async function handleCopy() {
+    if (!hasEnoughEntries) return;
     try {
       await navigator.clipboard.writeText(prompt);
       setCopied(true);
       setTimeout(() => setCopied(false), 2500);
     } catch {
-      // Fallback: select textarea text
       promptRef.current?.select();
     }
   }
 
   // ── Save AI response to Firebase ──────────────────────────────
   async function handleSaveResponse() {
-    if (!aiResponse.trim()) return;
-
-    const auth = getAuth();
-    const user = auth.currentUser;
-    if (!user) return;
+    if (!aiResponse.trim() || !uid) return;
 
     setSavingResponse(true);
     try {
-      const weekId = `week-${new Date().toISOString().split('T')[0]}`;
-      const historyRef = collection(db, 'users', user.uid, 'analysisHistory');
+      const weekId = `${timeframe}-${new Date().toISOString().split('T')[0]}`;
+      const historyRef = collection(db, 'users', uid, 'analysisHistory');
       await addDoc(historyRef, {
         weekId,
-        weekRange,
-        entryCount: entries.length,
+        weekRange: timeframe === 'all' ? 'All-Time' : dateRangeStr,
+        entryCount: sortedEntries.length,
         generatedPrompt: prompt,
         aiResponse: aiResponse.trim(),
         createdAt: new Date().toISOString(),
@@ -140,7 +212,9 @@ export function AnalysisPromptModal({
     }
   }
 
-  return (
+  if (typeof document === 'undefined') return null;
+
+  return createPortal(
     <AnimatePresence>
       {isOpen && (
         <>
@@ -180,14 +254,14 @@ export function AnalysisPromptModal({
                 <div className="flex items-center gap-2 mb-0.5">
                   <Sparkles className="w-4 h-4 text-violet-400" />
                   <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
-                    Analysis Prompt
+                    AI Analysis Prompt Generator
                   </h2>
-                  <span className="text-xs text-[hsl(var(--muted-foreground))] bg-[hsl(var(--muted))] px-2 py-0.5 rounded-full">
-                    {weekRange}
+                  <span className="text-xs text-[hsl(var(--muted-foreground))] bg-[hsl(var(--muted))] px-2.5 py-0.5 rounded-full font-medium">
+                    {timeframe === 'all' ? 'All-Time' : dateRangeStr}
                   </span>
                 </div>
                 <p className="text-xs text-[hsl(var(--muted-foreground))]">
-                  Copy and paste into any AI — Claude, ChatGPT, Gemini, or Perplexity.
+                  Select timeframe, adjust options, and paste the prompt into any AI.
                 </p>
               </div>
               <button
@@ -205,41 +279,134 @@ export function AnalysisPromptModal({
             </div>
 
             {/* ── Scrollable body ─────────────────────────────── */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 min-h-0">
+            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 min-h-0 scrollbar-thin">
 
-              {/* Prompt textarea */}
-              <div className="relative">
-                <textarea
-                  ref={promptRef}
-                  readOnly
-                  value={prompt}
-                  aria-label="Generated analysis prompt"
-                  className="
-                    w-full h-56 sm:h-72 px-3 py-3 rounded-xl text-xs leading-relaxed
-                    font-mono resize-none
-                    bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
-                    text-[hsl(var(--foreground))]
-                    focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
-                    scrollbar-thin
-                  "
-                />
-                {/* Entry count badge */}
-                <div className="absolute top-2.5 right-2.5">
-                  <span className="text-[10px] text-[hsl(var(--muted-foreground))] bg-[hsl(var(--card))] border border-[hsl(var(--border))] px-2 py-0.5 rounded-full">
-                    {entries.length} {entries.length === 1 ? 'entry' : 'entries'}
-                  </span>
+              {/* Timeframe Selector */}
+              <div className="flex flex-col gap-2 bg-[hsl(var(--muted))]/30 border border-[hsl(var(--border))] p-3.5 rounded-xl">
+                <p className="text-xs font-semibold text-[hsl(var(--foreground))]">
+                  Select Timeframe:
+                </p>
+                <div className="grid grid-cols-3 gap-2">
+                  {(['week', 'month', 'all'] as const).map((t) => (
+                    <button
+                      key={t}
+                      type="button"
+                      onClick={() => setTimeframe(t)}
+                      className={`
+                        py-2 rounded-lg text-xs font-semibold transition-all border capitalize cursor-pointer
+                        ${
+                          timeframe === t
+                            ? 'bg-violet-600 border-violet-500 text-white shadow-sm shadow-violet-500/20'
+                            : 'bg-[hsl(var(--card))] border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]/50'
+                        }
+                      `}
+                    >
+                      {t === 'week' ? 'Past Week' : t === 'month' ? 'Past Month' : 'All-Time'}
+                    </button>
+                  ))}
                 </div>
+              </div>
+
+              {/* Toggles */}
+              <div className="flex flex-wrap items-center gap-3 bg-[hsl(var(--muted))]/30 border border-[hsl(var(--border))] p-3.5 rounded-xl">
+                <p className="text-xs font-semibold text-[hsl(var(--foreground))] w-full">
+                  Include in AI Analysis:
+                </p>
+                
+                {/* Goals Toggle */}
+                <label className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeGoals}
+                    onChange={(e) => setIncludeGoals(e.target.checked)}
+                    className="
+                      rounded border-[hsl(var(--border))] bg-[hsl(var(--muted))] text-violet-600
+                      focus:ring-violet-500/20 focus:ring-offset-0 focus:outline-none cursor-pointer w-4 h-4
+                    "
+                  />
+                  <span>Active Goals</span>
+                  <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))]">
+                    {activeGoals.length}
+                  </span>
+                </label>
+
+                {/* Promises Toggle */}
+                <div className="flex items-center gap-2">
+                  <label className={`flex items-center gap-2 text-xs select-none ${promisesLocked ? 'text-[hsl(var(--muted-foreground))]/40 cursor-not-allowed' : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer'}`}>
+                    <input
+                      type="checkbox"
+                      disabled={promisesLocked}
+                      checked={!promisesLocked && includePromises}
+                      onChange={(e) => setIncludePromises(e.target.checked)}
+                      className="
+                        rounded border-[hsl(var(--border))] bg-[hsl(var(--muted))] text-violet-600
+                        focus:ring-violet-500/20 focus:ring-offset-0 focus:outline-none cursor-pointer w-4 h-4
+                        disabled:opacity-40 disabled:cursor-not-allowed
+                      "
+                    />
+                    <span>Active Promises</span>
+                    <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))] shrink-0">
+                      {activePromises.length}
+                    </span>
+                  </label>
+                  {promisesLocked && (
+                    <span className="text-[10px] text-amber-500/80 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded flex items-center gap-1 shrink-0">
+                      🔒 PIN Locked (verify in Promises tab)
+                    </span>
+                  )}
+                </div>
+              </div>
+
+              {/* Prompt textarea or warning nudge */}
+              <div className="relative">
+                {reflectionsLoaded && !hasEnoughEntries ? (
+                  <div className="flex flex-col items-center justify-center text-center p-8 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 min-h-[220px]">
+                    <Sparkles className="w-8 h-8 text-amber-500/80 mb-2 animate-pulse" />
+                    <p className="text-sm font-semibold text-[hsl(var(--foreground))]">
+                      Not Enough Reflections
+                    </p>
+                    <p className="text-xs text-[hsl(var(--muted-foreground))] mt-1 max-w-[320px] leading-relaxed">
+                      You need at least 2 reflections logged during this timeframe to generate an AI analysis prompt. Currently found: <span className="font-bold text-amber-500">{sortedEntries.length} entries</span>.
+                    </p>
+                  </div>
+                ) : (
+                  <textarea
+                    ref={promptRef}
+                    readOnly
+                    value={prompt}
+                    aria-label="Generated analysis prompt"
+                    className="
+                      w-full h-56 sm:h-72 px-3 py-3 rounded-xl text-xs leading-relaxed
+                      font-mono resize-none
+                      bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
+                      text-[hsl(var(--foreground))]
+                      focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
+                      scrollbar-thin
+                    "
+                  />
+                )}
+                {/* Entry count badge */}
+                {hasEnoughEntries && (
+                  <div className="absolute top-2.5 right-2.5">
+                    <span className="text-[10px] text-[hsl(var(--muted-foreground))] bg-[hsl(var(--card))] border border-[hsl(var(--border))] px-2 py-0.5 rounded-full font-medium">
+                      {sortedEntries.length} {sortedEntries.length === 1 ? 'entry' : 'entries'}
+                    </span>
+                  </div>
+                )}
               </div>
 
               {/* Copy button */}
               <motion.button
                 onClick={handleCopy}
-                whileTap={{ scale: 0.98 }}
-                className="
+                disabled={!hasEnoughEntries}
+                whileTap={hasEnoughEntries ? { scale: 0.98 } : undefined}
+                className={`
                   w-full flex items-center justify-center gap-2 py-3 rounded-xl
                   font-medium text-sm transition-all
-                  bg-violet-600 hover:bg-violet-500 text-white
-                "
+                  ${hasEnoughEntries 
+                    ? 'bg-violet-600 hover:bg-violet-500 text-white cursor-pointer' 
+                    : 'bg-[hsl(var(--muted))] border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] cursor-not-allowed opacity-50'}
+                `}
               >
                 <AnimatePresence mode="wait">
                   {copied ? (
@@ -374,6 +541,7 @@ export function AnalysisPromptModal({
           </motion.div>
         </>
       )}
-    </AnimatePresence>
+    </AnimatePresence>,
+    document.body
   );
 }

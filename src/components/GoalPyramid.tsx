@@ -12,6 +12,7 @@ import {
   CheckCircle2,
   RotateCcw,
   CalendarDays,
+  Trash2,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useGoals } from '../hooks/useGoals';
@@ -399,11 +400,13 @@ function TierPanel({ horizon, goals, canAdd, onAdd, onEdit, onArchive }: TierPan
 interface ArchiveSectionProps {
   archivedGoals: Goal[];
   onRestore: (goalId: string, horizon: GoalHorizon) => Promise<void>;
+  onDelete: (goalId: string) => Promise<void>;
 }
 
-function ArchiveSection({ archivedGoals, onRestore }: ArchiveSectionProps) {
+function ArchiveSection({ archivedGoals, onRestore, onDelete }: ArchiveSectionProps) {
   const [expanded, setExpanded] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function handleRestore(goal: Goal) {
     setRestoringId(goal.id);
@@ -417,7 +420,23 @@ function ArchiveSection({ archivedGoals, onRestore }: ArchiveSectionProps) {
     }
   }
 
+  async function handleDelete(goal: Goal) {
+    if (!window.confirm(`Permanently delete "${goal.title}"? This action cannot be undone.`)) return;
+    setDeletingId(goal.id);
+    try {
+      await onDelete(goal.id);
+      toast.success('Goal permanently deleted.');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete.');
+    } finally {
+      setDeletingId(null);
+    }
+  }
+
   if (archivedGoals.length === 0) return null;
+
+  const completedCount = archivedGoals.filter(g => g.status === 'completed').length;
+  const archivedCount  = archivedGoals.filter(g => g.status === 'archived').length;
 
   return (
     <div className="rounded-xl border border-[hsl(var(--border))] overflow-hidden">
@@ -432,10 +451,17 @@ function ArchiveSection({ archivedGoals, onRestore }: ArchiveSectionProps) {
         "
       >
         <div className="flex items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-widest">Archive</span>
-          <span className="text-[10px] bg-[hsl(var(--muted))] px-1.5 py-0.5 rounded-full font-medium">
-            {archivedGoals.length}
-          </span>
+          <span className="text-[11px] font-semibold uppercase tracking-widest">Archive & Completed</span>
+          {completedCount > 0 && (
+            <span className="text-[10px] bg-emerald-500/15 text-emerald-500 px-1.5 py-0.5 rounded-full font-bold">
+              ✓ {completedCount}
+            </span>
+          )}
+          {archivedCount > 0 && (
+            <span className="text-[10px] bg-[hsl(var(--muted))] px-1.5 py-0.5 rounded-full font-medium">
+              {archivedCount}
+            </span>
+          )}
         </div>
         <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
           <ChevronDown className="w-4 h-4" />
@@ -452,51 +478,196 @@ function ArchiveSection({ archivedGoals, onRestore }: ArchiveSectionProps) {
             className="overflow-hidden"
           >
             <div className="border-t border-[hsl(var(--border))] divide-y divide-[hsl(var(--border))/50]">
-              {archivedGoals.map((goal) => (
-                <div key={goal.id} className="flex items-center gap-3 px-4 py-2.5">
-                  <div className="flex-1 min-w-0">
-                    <p className="text-[12px] text-[hsl(var(--muted-foreground))] line-through truncate">
-                      {goal.title}
-                    </p>
-                    <div className="flex items-center gap-1.5 mt-0.5">
-                      <span className="text-[10px] text-[hsl(var(--muted-foreground))] opacity-60">
-                        {HORIZON_CONFIG[goal.horizon]?.shortLabel}
-                      </span>
-                      {goal.archivedAt && (
-                        <>
-                          <span className="opacity-30 text-[9px]">·</span>
-                          <span className="text-[10px] text-[hsl(var(--muted-foreground))] opacity-60">
-                            {new Date(goal.archivedAt).toLocaleDateString('en-US', {
-                              month: 'short', day: 'numeric',
-                            })}
+              {archivedGoals.map((goal) => {
+                const isCompleted = goal.status === 'completed';
+                const dateLabel = isCompleted
+                  ? goal.completedAt
+                    ? new Date(goal.completedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                    : null
+                  : goal.archivedAt
+                    ? new Date(goal.archivedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })
+                    : null;
+
+                return (
+                  <div key={goal.id} className="flex items-center gap-3 px-4 py-2.5">
+                    {/* Status icon */}
+                    {isCompleted ? (
+                      <CheckCircle2 className="w-3.5 h-3.5 text-emerald-500 shrink-0" />
+                    ) : (
+                      <div className="w-3.5 h-3.5 rounded-full border border-[hsl(var(--border))] shrink-0 opacity-40" />
+                    )}
+
+                    <div className="flex-1 min-w-0">
+                      <p className={`text-[12px] truncate ${
+                        isCompleted
+                          ? 'text-emerald-500/80 font-medium'
+                          : 'text-[hsl(var(--muted-foreground))] line-through'
+                      }`}>
+                        {goal.title}
+                      </p>
+                      <div className="flex items-center gap-1.5 mt-0.5">
+                        <span className={`text-[10px] ${isCompleted ? 'text-emerald-500/60' : 'text-[hsl(var(--muted-foreground))] opacity-60'}`}>
+                          {HORIZON_CONFIG[goal.horizon]?.shortLabel}
+                        </span>
+                        {isCompleted && (
+                          <span className="text-[9px] font-bold bg-emerald-500/10 text-emerald-500 px-1.5 py-0.5 rounded">
+                            Completed
                           </span>
-                        </>
-                      )}
+                        )}
+                        {dateLabel && (
+                          <>
+                            <span className="opacity-30 text-[9px]">·</span>
+                            <span className="text-[10px] text-[hsl(var(--muted-foreground))] opacity-60">
+                              {dateLabel}
+                            </span>
+                          </>
+                        )}
+                      </div>
+                    </div>
+                    
+                    <div className="flex items-center gap-1 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() => handleRestore(goal)}
+                        disabled={restoringId === goal.id || deletingId === goal.id}
+                        aria-label={`Restore ${goal.title}`}
+                        className="
+                          flex items-center gap-1 px-2 py-1.5 rounded-lg
+                          text-[11px] font-semibold text-violet-400
+                          hover:bg-violet-500/10
+                          disabled:opacity-50 disabled:cursor-not-allowed
+                          transition-colors
+                        "
+                      >
+                        {restoringId === goal.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <RotateCcw className="w-3.5 h-3.5" />
+                        )}
+                        Restore
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => handleDelete(goal)}
+                        disabled={restoringId === goal.id || deletingId === goal.id}
+                        aria-label={`Delete ${goal.title}`}
+                        className="
+                          flex items-center justify-center p-1.5 rounded-lg
+                          text-red-400 hover:bg-red-500/10
+                          disabled:opacity-50 disabled:cursor-not-allowed
+                          transition-colors
+                        "
+                      >
+                        {deletingId === goal.id ? (
+                          <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                        ) : (
+                          <Trash2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
                     </div>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleRestore(goal)}
-                    disabled={restoringId === goal.id}
-                    aria-label={`Restore ${goal.title}`}
-                    className="
-                      flex items-center gap-1 px-2 py-1.5 rounded-lg
-                      text-[11px] font-medium text-violet-400
-                      hover:bg-violet-500/10
-                      disabled:opacity-50 disabled:cursor-not-allowed
-                      transition-colors shrink-0
-                    "
-                  >
-                    {restoringId === goal.id ? (
-                      <Loader2 className="w-3 h-3 animate-spin" />
-                    ) : (
-                      <RotateCcw className="w-3 h-3" />
-                    )}
-                    Restore
-                  </button>
-                </div>
-              ))}
+                );
+              })}
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
+// ── Wishlist Section ───────────────────────────────────────────────
+
+interface WishlistSectionProps {
+  wishlistGoals: Goal[];
+  onEdit: (goal: Goal) => void;
+  onAddWishlist: () => void;
+}
+
+function WishlistSection({ wishlistGoals, onEdit, onAddWishlist }: WishlistSectionProps) {
+  const [expanded, setExpanded] = useState(false);
+
+  return (
+    <div className="rounded-xl border border-[hsl(var(--border))] overflow-hidden bg-card/5">
+      <div className="flex items-center justify-between px-4 py-2 border-b border-[hsl(var(--border))/40] bg-muted/20">
+        <button
+          type="button"
+          onClick={() => setExpanded((v) => !v)}
+          className="
+            flex-1 flex items-center justify-between py-1.5 text-left
+            text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))]
+            transition-colors
+          "
+        >
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-widest">Wishlist Goals</span>
+            {wishlistGoals.length > 0 && (
+              <span className="text-[10px] bg-violet-500/15 text-violet-400 px-1.5 py-0.5 rounded-full font-bold">
+                {wishlistGoals.length}
+              </span>
+            )}
+          </div>
+          <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+            <ChevronDown className="w-4 h-4" />
+          </motion.div>
+        </button>
+
+        <button
+          type="button"
+          onClick={onAddWishlist}
+          className="
+            flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-semibold
+            text-violet-400 hover:bg-violet-500/10 transition-colors shrink-0
+          "
+        >
+          <Plus className="w-3.5 h-3.5" />
+          Add Idea
+        </button>
+      </div>
+
+      <AnimatePresence>
+        {expanded && (
+          <motion.div
+            initial={{ height: 0 }}
+            animate={{ height: 'auto' }}
+            exit={{ height: 0 }}
+            transition={{ duration: 0.2 }}
+            className="overflow-hidden"
+          >
+            {wishlistGoals.length === 0 ? (
+              <div className="text-center py-6 text-xs text-[hsl(var(--muted-foreground))] opacity-60">
+                No ideas in wishlist yet. Add goals to work on later.
+              </div>
+            ) : (
+              <div className="border-t border-[hsl(var(--border))] divide-y divide-[hsl(var(--border))/50]">
+                {wishlistGoals.map((goal) => (
+                  <div key={goal.id} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/15 transition-colors">
+                    <div className="flex-1 min-w-0">
+                      <p className="text-[12px] font-medium text-[hsl(var(--foreground))] truncate">
+                        {goal.title}
+                      </p>
+                      {goal.description && (
+                        <p className="text-[10px] text-[hsl(var(--muted-foreground))] truncate mt-0.5">
+                          {goal.description}
+                        </p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => onEdit(goal)}
+                      className="
+                        flex items-center gap-1 px-2.5 py-1.5 rounded-lg
+                        text-[11px] font-semibold text-violet-400
+                        hover:bg-violet-500/10 transition-colors shrink-0
+                      "
+                    >
+                      View / Activate
+                    </button>
+                  </div>
+                ))}
+              </div>
+            )}
           </motion.div>
         )}
       </AnimatePresence>
@@ -560,8 +731,6 @@ function SummaryBar({ onTrack, medium, atRisk, offTrack, total, onReopen, onDism
   );
 }
 
-// ── Main GoalPyramid ───────────────────────────────────────────────
-
 export function GoalPyramid() {
   const {
     loading,
@@ -573,7 +742,9 @@ export function GoalPyramid() {
     getActiveGoalsByHorizon,
     getArchivedGoals,
     getCheckInGoals,
+    getWishlistGoals,
     canAddToTier,
+    deleteGoal,
   } = useGoals();
 
   const { saving: checkInSaving, lastSummary, saveCheckIn, clearSummary } = useCheckIns();
@@ -582,17 +753,27 @@ export function GoalPyramid() {
   const [modalOpen, setModalOpen] = useState(false);
   const [editingGoal, setEditingGoal] = useState<Goal | null>(null);
   const [addingHorizon, setAddingHorizon] = useState<GoalHorizon | null>(null);
+  const [addingStatus, setAddingStatus] = useState<Goal['status']>('active');
   const [checkInOpen, setCheckInOpen] = useState(false);
 
   function openAdd(horizon: GoalHorizon) {
     setEditingGoal(null);
     setAddingHorizon(horizon);
+    setAddingStatus('active');
+    setModalOpen(true);
+  }
+
+  function openAddWishlist() {
+    setEditingGoal(null);
+    setAddingHorizon('weekly');
+    setAddingStatus('wishlist');
     setModalOpen(true);
   }
 
   function openEdit(goal: Goal) {
     setEditingGoal(goal);
     setAddingHorizon(null);
+    setAddingStatus(goal.status);
     setModalOpen(true);
   }
 
@@ -600,6 +781,7 @@ export function GoalPyramid() {
     setModalOpen(false);
     setEditingGoal(null);
     setAddingHorizon(null);
+    setAddingStatus('active');
   }
 
   async function handleArchive(goal: Goal) {
@@ -640,6 +822,7 @@ export function GoalPyramid() {
 
   const activeGoals = getActiveGoalsByHorizon(activeTab);
   const archivedGoals = getArchivedGoals();
+  const wishlistGoals = getWishlistGoals();
 
   if (loading) {
     return (
@@ -729,6 +912,14 @@ export function GoalPyramid() {
         <ArchiveSection
           archivedGoals={archivedGoals}
           onRestore={restoreGoal}
+          onDelete={deleteGoal}
+        />
+
+        {/* ── Wishlist ──────────────────────────────────────────────── */}
+        <WishlistSection
+          wishlistGoals={wishlistGoals}
+          onEdit={openEdit}
+          onAddWishlist={openAddWishlist}
         />
       </div>
 
@@ -737,15 +928,19 @@ export function GoalPyramid() {
         isOpen={modalOpen}
         goal={editingGoal}
         presetHorizon={addingHorizon ?? undefined}
+        presetStatus={addingStatus}
         onSave={async (newGoal) => {
           await addGoal(newGoal);
-          toast.success('Goal added.');
+          toast.success(newGoal.status === 'wishlist' ? 'Idea saved to wishlist.' : 'Goal added.');
         }}
         onUpdate={async (id, updates) => {
           await updateGoal(id, updates);
           toast.success('Goal updated.');
         }}
-        onArchive={handleArchive}
+        onArchive={async (id) => {
+          await archiveGoal(id);
+          toast.success('Goal archived.');
+        }}
         onClose={handleClose}
       />
 

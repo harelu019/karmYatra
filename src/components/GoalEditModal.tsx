@@ -14,6 +14,7 @@ interface GoalEditModalProps {
   isOpen: boolean;
   goal?: Goal | null;
   presetHorizon?: GoalHorizon;
+  presetStatus?: GoalStatus;
   onSave: (goal: NewGoal) => Promise<void>;
   onUpdate: (goalId: string, updates: Partial<Goal>) => Promise<void>;
   onArchive: (goalId: string) => Promise<void>;
@@ -24,6 +25,7 @@ export function GoalEditModal({
   isOpen,
   goal,
   presetHorizon,
+  presetStatus,
   onSave,
   onUpdate,
   onArchive,
@@ -36,12 +38,12 @@ export function GoalEditModal({
   const [type, setType] = useState<GoalCommitmentType>('committed');
   const [deadline, setDeadline] = useState('');
   const [status, setStatus] = useState<GoalStatus>('active');
+  const [selectedHorizon, setSelectedHorizon] = useState<GoalHorizon>('weekly');
   const [saving, setSaving] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [error, setError] = useState('');
 
-  const horizon = goal?.horizon ?? presetHorizon ?? 'weekly';
-  const horizonLabel = HORIZON_CONFIG[horizon]?.label ?? horizon;
+  const horizonLabel = HORIZON_CONFIG[selectedHorizon]?.label ?? selectedHorizon;
 
   useEffect(() => {
     if (isOpen) {
@@ -51,16 +53,18 @@ export function GoalEditModal({
         setType(goal.type);
         setDeadline(goal.deadline ?? '');
         setStatus(goal.status);
+        setSelectedHorizon(goal.horizon);
       } else {
         setTitle('');
         setDescription('');
         setType('committed');
         setDeadline('');
-        setStatus('active');
+        setStatus(presetStatus ?? 'active');
+        setSelectedHorizon(presetHorizon ?? 'weekly');
       }
       setError('');
     }
-  }, [goal, isOpen]);
+  }, [goal, isOpen, presetHorizon, presetStatus]);
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -89,31 +93,57 @@ export function GoalEditModal({
     setError('');
 
     try {
-      const payload: Partial<NewGoal> = {
-        title: title.trim(),
-        description: description.trim() || undefined,
-        type,
-        status,
-        health: 'on-track',
-        deadline: deadline || undefined,
-      };
-
       if (isEditMode && goal) {
-        await onUpdate(goal.id, {
-          ...payload,
-          completedAt:
-            status === 'completed' && goal.status !== 'completed'
-              ? new Date().toISOString()
-              : goal.completedAt,
-        });
+        const updates: Partial<Goal> = {};
+        
+        if (title.trim() !== goal.title) {
+          updates.title = title.trim();
+        }
+        
+        const currentDesc = description.trim();
+        const initialDesc = goal.description ?? '';
+        if (currentDesc !== initialDesc) {
+          updates.description = currentDesc; // will be "" to delete field
+        }
+        
+        if (type !== goal.type) {
+          updates.type = type;
+        }
+        
+        const currentDeadline = deadline;
+        const initialDeadline = goal.deadline ?? '';
+        if (currentDeadline !== initialDeadline) {
+          updates.deadline = currentDeadline; // will be "" to delete field
+        }
+        
+        if (status !== goal.status) {
+          updates.status = status;
+          if (status === 'completed' && goal.status !== 'completed') {
+            updates.completedAt = new Date().toISOString();
+          } else if (status !== 'completed' && goal.status === 'completed') {
+            updates.completedAt = undefined;
+          }
+        }
+
+        if (selectedHorizon !== goal.horizon) {
+          updates.horizon = selectedHorizon;
+        }
+
+        // Only execute update if there are actual changes
+        if (Object.keys(updates).length > 0) {
+          await onUpdate(goal.id, updates);
+        }
       } else {
-        await onSave({
-          ...payload,
-          horizon,
-          status: 'active',
-          health: 'on-track',
+        const payload: NewGoal = {
+          title: title.trim(),
+          description: description.trim() || undefined,
           type,
-        } as NewGoal);
+          status,
+          health: 'on-track',
+          deadline: deadline || undefined,
+          horizon: selectedHorizon,
+        } as NewGoal;
+        await onSave(payload);
       }
       onClose();
     } catch (err) {
@@ -176,12 +206,14 @@ export function GoalEditModal({
                   {isEditMode ? 'Edit Goal' : 'Add Goal'}
                 </h2>
                 {/* Horizon badge — locked */}
-                <div className="flex items-center gap-1 mt-0.5">
-                  <Lock className="w-2.5 h-2.5 text-[hsl(var(--muted-foreground))]" />
-                  <span className="text-[11px] text-[hsl(var(--muted-foreground))]">
-                    {horizonLabel}
-                  </span>
-                </div>
+                {status !== 'wishlist' && (
+                  <div className="flex items-center gap-1 mt-0.5">
+                    <Lock className="w-2.5 h-2.5 text-[hsl(var(--muted-foreground))]" />
+                    <span className="text-[11px] text-[hsl(var(--muted-foreground))]">
+                      {horizonLabel}
+                    </span>
+                  </div>
+                )}
               </div>
               <button
                 onClick={onClose}
@@ -263,6 +295,34 @@ export function GoalEditModal({
                 </p>
               </div>
 
+              {/* Horizon / Category Selection (only visible for wishlist goals) */}
+              {(status === 'wishlist' || (goal && goal.status === 'wishlist')) && (
+                <div>
+                  <label htmlFor="goal-horizon" className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide">
+                    Goal Tier / Horizon
+                  </label>
+                  <select
+                    id="goal-horizon"
+                    value={selectedHorizon}
+                    onChange={(e) => setSelectedHorizon(e.target.value as GoalHorizon)}
+                    className="
+                      w-full px-3 py-2.5 rounded-lg text-sm
+                      bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
+                      text-[hsl(var(--foreground))]
+                      focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
+                      transition-colors
+                    "
+                  >
+                    <option value="weekly">Weekly Goal (Max 3)</option>
+                    <option value="monthly">Monthly Goal (Max 3)</option>
+                    <option value="quarterly">Quarterly Goal (Max 3)</option>
+                    <option value="halfYearly">6-Month Goal (Max 3)</option>
+                    <option value="yearly">Yearly Goal (Max 3)</option>
+                    <option value="ultimate">Ultimate Destination (Max 1)</option>
+                  </select>
+                </div>
+              )}
+
               {/* Description */}
               <div>
                 <label
@@ -321,26 +381,61 @@ export function GoalEditModal({
                   <label className="block text-xs font-medium text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide">
                     Status
                   </label>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStatus((s) => (s === 'active' ? 'completed' : 'active'))
-                    }
-                    className={`
-                      flex items-center gap-2 px-3 py-2.5 rounded-xl border w-full text-sm font-medium
-                      transition-all duration-150
-                      ${
-                        status === 'completed'
-                          ? 'border-violet-500 bg-violet-500/10 text-violet-400'
-                          : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/40'
+                  {goal?.status === 'wishlist' ? (
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => setStatus('wishlist')}
+                        className={`
+                          flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-semibold
+                          transition-all duration-150
+                          ${
+                            status === 'wishlist'
+                              ? 'border-violet-500 bg-violet-500/10 text-violet-400 font-bold'
+                              : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/40'
+                          }
+                        `}
+                      >
+                        Wishlist
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => setStatus('active')}
+                        className={`
+                          flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-sm font-semibold
+                          transition-all duration-150
+                          ${
+                            status === 'active'
+                              ? 'border-violet-500 bg-violet-600 text-white font-bold'
+                              : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/40'
+                          }
+                        `}
+                      >
+                        Activate Goal
+                      </button>
+                    </div>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setStatus((s) => (s === 'active' ? 'completed' : 'active'))
                       }
-                    `}
-                  >
-                    <CheckCircle2
-                      className={`w-4 h-4 ${status === 'completed' ? 'text-violet-400' : 'text-[hsl(var(--muted-foreground))]'}`}
-                    />
-                    {status === 'completed' ? 'Completed' : 'Mark as Completed'}
-                  </button>
+                      className={`
+                        flex items-center gap-2 px-3 py-2.5 rounded-xl border w-full text-sm font-medium
+                        transition-all duration-150
+                        ${
+                          status === 'completed'
+                            ? 'border-violet-500 bg-violet-500/10 text-violet-400'
+                            : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/40'
+                        }
+                      `}
+                    >
+                      <CheckCircle2
+                        className={`w-4 h-4 ${status === 'completed' ? 'text-violet-400' : 'text-[hsl(var(--muted-foreground))]'}`}
+                      />
+                      {status === 'completed' ? 'Completed' : 'Mark as Completed'}
+                    </button>
+                  )}
                 </div>
               )}
 

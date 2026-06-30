@@ -8,7 +8,7 @@
 //   localCache.get(uid, 'reflections')   // returns [] if empty/missing
 //   localCache.clear(uid)                // called on sign-out
 
-export type CacheKey = 'reflections' | 'goals';
+export type CacheKey = 'reflections' | 'goals' | 'promises' | 'analysisReports' | 'checkIns' | 'userPreferences' | 'activityLogs';
 
 interface CacheEnvelope<T> {
   uid: string;
@@ -16,14 +16,40 @@ interface CacheEnvelope<T> {
   savedAt: number;
 }
 
+const ALL_KEYS: CacheKey[] = ['reflections', 'goals', 'promises', 'analysisReports', 'checkIns', 'userPreferences', 'activityLogs'];
+const QUOTA_LIMIT = 5 * 1024 * 1024; // 5MB in characters/bytes
+
 function storageKey(uid: string, key: CacheKey): string {
   return `lumina:${uid}:${key}`;
+}
+
+function getCacheSize(uid: string): number {
+  let totalSize = 0;
+  try {
+    ALL_KEYS.forEach((key) => {
+      const item = localStorage.getItem(storageKey(uid, key));
+      if (item) {
+        totalSize += item.length;
+      }
+    });
+  } catch {
+    // Ignore
+  }
+  return totalSize;
 }
 
 function set<T>(uid: string, key: CacheKey, data: T): void {
   try {
     const envelope: CacheEnvelope<T> = { uid, data, savedAt: Date.now() };
     localStorage.setItem(storageKey(uid, key), JSON.stringify(envelope));
+
+    // Warn if user cache size exceeds 5MB
+    const currentSize = getCacheSize(uid);
+    if (currentSize > QUOTA_LIMIT) {
+      console.warn(
+        `[Lumina Cache Warning] Cache size for user ${uid} exceeds 5MB quota limit (${(currentSize / (1024 * 1024)).toFixed(2)}MB).`
+      );
+    }
   } catch {
     // Storage full or private-browsing — silently ignore
   }
@@ -44,10 +70,22 @@ function get<T>(uid: string, key: CacheKey): T | null {
 
 // Clear all cache keys for a specific user (called on sign-out)
 function clear(uid: string): void {
-  const keys: CacheKey[] = ['reflections', 'goals'];
-  keys.forEach((k) => {
+  ALL_KEYS.forEach((k) => {
     try { localStorage.removeItem(storageKey(uid, k)); } catch { /* ignore */ }
   });
+}
+
+// Clear all cache keys for all users
+function clearAllCache(): void {
+  try {
+    Object.keys(localStorage).forEach((key) => {
+      if (key.startsWith('lumina:')) {
+        localStorage.removeItem(key);
+      }
+    });
+  } catch {
+    // Ignore
+  }
 }
 
 // Read the cached uid stored separately so AuthContext can bootstrap
@@ -66,4 +104,4 @@ function clearCachedUid(): void {
   try { localStorage.removeItem(AUTH_KEY); } catch { /* ignore */ }
 }
 
-export const localCache = { set, get, clear, getCachedUid, setCachedUid, clearCachedUid };
+export const localCache = { set, get, clear, clearAllCache, getCacheSize, getCachedUid, setCachedUid, clearCachedUid };

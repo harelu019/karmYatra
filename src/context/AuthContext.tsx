@@ -13,6 +13,8 @@ interface AuthContextValue {
   loading: boolean;
   signInWithGoogle: () => Promise<void>;
   signOut: () => Promise<void>;
+  isPINVerified: boolean;
+  setPINVerified: (v: boolean) => void;
 }
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
@@ -27,7 +29,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     // with null but set loading=false immediately when we have a cached uid.
     null
   );
-  const [loading, setLoading] = React.useState(!cachedUid);
+  const [loading, setLoading] = React.useState(true);
+  const [isPINVerified, setPINVerified] = React.useState(false);
 
   React.useEffect(() => {
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
@@ -40,6 +43,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         localCache.clearCachedUid();
       }
       setUser(firebaseUser);
+      setPINVerified(false);
       setLoading(false);
     });
     return unsubscribe;
@@ -54,10 +58,11 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await firebaseSignOut(auth);
     if (uid) localCache.clear(uid);
     localCache.clearCachedUid();
+    setPINVerified(false);
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, signInWithGoogle, signOut }}>
+    <AuthContext.Provider value={{ user, loading, signInWithGoogle, signOut, isPINVerified, setPINVerified }}>
       {children}
     </AuthContext.Provider>
   );

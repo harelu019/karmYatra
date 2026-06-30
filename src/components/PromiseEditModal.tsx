@@ -1,0 +1,345 @@
+import { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
+import type { Promise as UserPromise, NewPromise } from '../types/promises';
+
+interface PromiseEditModalProps {
+  isOpen: boolean;
+  promise?: UserPromise | null;
+  onSave: (promise: NewPromise) => Promise<void>;
+  onUpdate: (promiseId: string, updates: Partial<UserPromise>) => Promise<void>;
+  onDelete?: (promiseId: string) => Promise<void>;
+  onClose: () => void;
+}
+
+export function PromiseEditModal({
+  isOpen,
+  promise,
+  onSave,
+  onUpdate,
+  onDelete,
+  onClose,
+}: PromiseEditModalProps) {
+  const isEditMode = Boolean(promise);
+
+  const [title, setTitle] = useState('');
+  const [description, setDescription] = useState('');
+  const [type, setType] = useState<'committed' | 'stretch'>('committed');
+  const [deadline, setDeadline] = useState('');
+  const [status, setStatus] = useState<UserPromise['status']>('active');
+  const [health, setHealth] = useState<UserPromise['health']>('on-track');
+  const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    if (isOpen) {
+      if (promise) {
+        setTitle(promise.title);
+        setDescription(promise.description ?? '');
+        setType(promise.type);
+        setDeadline(promise.deadline ?? '');
+        setStatus(promise.status);
+        setHealth(promise.health);
+      } else {
+        setTitle('');
+        setDescription('');
+        setType('committed');
+        setDeadline('');
+        setStatus('active');
+        setHealth('on-track');
+      }
+      setError('');
+    }
+  }, [promise, isOpen]);
+
+  useEffect(() => {
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    if (isOpen) document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
+
+  function validate(): string | null {
+    if (!title.trim()) return 'Promise title is required.';
+    if (title.trim().length > 80) return 'Title must be 80 characters or less.';
+    if (description.length > 200) return 'Description must be 200 characters or less.';
+    return null;
+  }
+
+  async function handleSubmit(e: React.FormEvent) {
+    e.preventDefault();
+    const validationError = validate();
+    if (validationError) {
+      setError(validationError);
+      return;
+    }
+
+    setSaving(true);
+    setError('');
+
+    try {
+      if (isEditMode && promise) {
+        const updates: Partial<UserPromise> = {};
+        
+        if (title.trim() !== promise.title) updates.title = title.trim();
+        
+        const currentDesc = description.trim();
+        const initialDesc = promise.description ?? '';
+        if (currentDesc !== initialDesc) updates.description = currentDesc;
+        
+        if (type !== promise.type) updates.type = type;
+        
+        const currentDeadline = deadline;
+        const initialDeadline = promise.deadline ?? '';
+        if (currentDeadline !== initialDeadline) updates.deadline = currentDeadline;
+        
+        if (status !== promise.status) {
+          updates.status = status;
+          if (status === 'completed') {
+            updates.completedAt = new Date().toISOString();
+            updates.health = 'completed';
+          } else {
+            updates.completedAt = undefined;
+          }
+        }
+        
+        if (status !== 'completed' && health !== promise.health) {
+          updates.health = health;
+        }
+
+        if (Object.keys(updates).length > 0) {
+          await onUpdate(promise.id, updates);
+        }
+      } else {
+        const payload: NewPromise = {
+          title: title.trim(),
+          description: description.trim() || undefined,
+          type,
+          status: 'active',
+          health,
+          deadline: deadline || undefined,
+        };
+        await onSave(payload);
+      }
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Something went wrong.');
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function handleDelete() {
+    if (!promise || !onDelete) return;
+    if (!confirm('Are you sure you want to delete this promise?')) return;
+    
+    setDeleting(true);
+    try {
+      await onDelete(promise.id);
+      onClose();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Could not delete promise.');
+    } finally {
+      setDeleting(false);
+    }
+  }
+
+  const todayISO = new Date().toISOString().split('T')[0];
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <>
+          {/* Backdrop */}
+          <motion.div
+            key="backdrop"
+            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+          />
+
+          {/* Modal content */}
+          <motion.div
+            key="modal"
+            role="dialog"
+            aria-modal="true"
+            aria-label={isEditMode ? 'Edit Promise' : 'Add Promise'}
+            className="
+              fixed z-50 inset-x-0 bottom-0
+              sm:inset-auto sm:top-1/2 sm:left-1/2
+              sm:-translate-x-1/2 sm:-translate-y-1/2
+              sm:w-full sm:max-w-md
+              bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
+              rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden
+            "
+            initial={{ opacity: 0, y: 40, scale: 0.97 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 20, scale: 0.97 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+          >
+            {/* Header */}
+            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))]">
+              <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
+                {isEditMode ? 'Edit Promise' : 'New Promise'}
+              </h2>
+              <button onClick={onClose} className="p-1 text-muted-foreground hover:text-foreground">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Form */}
+            <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4">
+              {error && (
+                <div className="px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs font-semibold rounded-xl">
+                  {error}
+                </div>
+              )}
+
+              {/* Title */}
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Title</label>
+                <input
+                  type="text"
+                  required
+                  placeholder="I promise to..."
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  className="h-11 px-4.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground"
+                />
+              </div>
+
+              {/* Description */}
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Description (Optional)</label>
+                <textarea
+                  placeholder="Details, parameters, or rules..."
+                  value={description}
+                  onChange={(e) => setDescription(e.target.value)}
+                  rows={2}
+                  className="p-4 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground resize-none"
+                />
+              </div>
+
+              {/* Type Grid */}
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={() => setType('committed')}
+                  className={`h-11 rounded-xl font-semibold text-xs border transition-all flex items-center justify-center gap-1.5 ${
+                    type === 'committed'
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <Lock className="w-3.5 h-3.5" />
+                  Committed
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setType('stretch')}
+                  className={`h-11 rounded-xl font-semibold text-xs border transition-all flex items-center justify-center gap-1.5 ${
+                    type === 'stretch'
+                      ? 'border-primary bg-primary/10 text-primary'
+                      : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
+                  }`}
+                >
+                  <Star className="w-3.5 h-3.5" />
+                  Stretch Goal
+                </button>
+              </div>
+
+              {/* Health Tracker (Only if not completed) */}
+              {status !== 'completed' && (
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Current Health</label>
+                  <div className="grid grid-cols-4 gap-1.5">
+                    {[
+                      { val: 'on-track', label: 'On Track', color: 'bg-emerald-500 text-emerald-500' },
+                      { val: 'medium', label: 'Medium', color: 'bg-amber-500 text-amber-500' },
+                      { val: 'at-risk', label: 'At Risk', color: 'bg-rose-500 text-rose-500' },
+                      { val: 'off-track', label: 'Off Track', color: 'bg-purple-500 text-purple-500' },
+                    ].map((item) => (
+                      <button
+                        key={item.val}
+                        type="button"
+                        onClick={() => setHealth(item.val as any)}
+                        className={`h-10 rounded-lg text-[10px] font-bold border transition-all flex flex-col items-center justify-center gap-1 ${
+                          health === item.val
+                            ? 'border-primary bg-primary/10 text-foreground'
+                            : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
+                        }`}
+                      >
+                        <span className={`w-2 h-2 rounded-full ${item.color}`} />
+                        {item.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              )}
+
+              {/* Deadline */}
+              <div className="flex flex-col gap-1">
+                <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Deadline (Optional)</label>
+                <input
+                  type="date"
+                  min={todayISO}
+                  value={deadline}
+                  onChange={(e) => setDeadline(e.target.value)}
+                  className="h-11 px-4.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground"
+                />
+              </div>
+
+              {/* Edit Status Row */}
+              {isEditMode && (
+                <div className="flex flex-col gap-1">
+                  <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Status</label>
+                  <select
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value as any)}
+                    className="h-11 px-3.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary text-foreground"
+                  >
+                    <option value="active" className="bg-popover text-foreground">Active</option>
+                    <option value="completed" className="bg-popover text-foreground">Completed</option>
+                    <option value="archived" className="bg-popover text-foreground">Archived</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Action Buttons */}
+              <div className="flex items-center gap-3 mt-2">
+                {isEditMode && onDelete && (
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    disabled={saving || deleting}
+                    className="w-12 h-12 rounded-xl border border-rose-500/30 bg-rose-500/5 hover:bg-rose-500/10 text-rose-500 transition-colors flex items-center justify-center shrink-0"
+                  >
+                    {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                  </button>
+                )}
+                <button
+                  type="submit"
+                  disabled={saving || deleting}
+                  className="flex-1 h-12 rounded-xl bg-primary hover:bg-primary/95 disabled:opacity-40 font-bold text-xs text-white shadow-lg shadow-primary/25 transition-all flex items-center justify-center gap-1.5"
+                >
+                  {saving ? (
+                    <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                  ) : isEditMode ? (
+                    <CheckCircle2 className="w-3.5 h-3.5" />
+                  ) : (
+                    <Save className="w-3.5 h-3.5" />
+                  )}
+                  {isEditMode ? 'Update Promise' : 'Create Promise'}
+                </button>
+              </div>
+            </form>
+          </motion.div>
+        </>
+      )}
+    </AnimatePresence>
+  );
+}

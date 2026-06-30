@@ -1,0 +1,352 @@
+import { useState, useEffect } from 'react';
+import { motion } from 'framer-motion';
+import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
+import { doc, getDoc } from 'firebase/firestore';
+import { db } from '../lib/firebase';
+import { Navbar } from '../components/Navbar';
+import { useAuth } from '../context/AuthContext';
+import { usePromises } from '../hooks/usePromises';
+import { PromiseStack } from '../components/PromiseStack';
+import { PromiseEditModal } from '../components/PromiseEditModal';
+import { PINModal } from '../components/PINModal';
+import type { Promise as UserPromise, NewPromise } from '../types/promises';
+import { toast } from 'sonner';
+
+export default function PromisesPage() {
+  const { user, isPINVerified, setPINVerified } = useAuth();
+  const uid = user?.uid ?? '';
+
+  const {
+    promises,
+    loading: promisesLoading,
+    addPromise,
+    updatePromise,
+    deletePromise,
+    archivePromise,
+    restorePromise,
+    getActivePromises,
+    getArchivedPromises,
+  } = usePromises();
+
+  const [hasPIN, setHasPIN] = useState<boolean | null>(null);
+  const [checkingPIN, setCheckingPIN] = useState(true);
+  const [pinModalOpen, setPinModalOpen] = useState(false);
+  const [pinModalMode, setPinModalMode] = useState<'verify' | 'setup' | 'change'>('verify');
+
+  // Promise edit modal state
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [selectedPromise, setSelectedPromise] = useState<UserPromise | null>(null);
+
+  // Tab state: 'active' | 'archived'
+  const [tab, setTab] = useState<'active' | 'archived'>('active');
+
+  const securityRef = doc(db, 'users', uid, 'userSettings', 'security');
+
+  const checkPinConfig = async () => {
+    if (!uid) return;
+    setCheckingPIN(true);
+    try {
+      const snap = await getDoc(securityRef);
+      if (snap.exists() && snap.data().pinHash) {
+        setHasPIN(true);
+        if (!isPINVerified) {
+          setPinModalMode('verify');
+          setPinModalOpen(true);
+        }
+      } else {
+        setHasPIN(false);
+      }
+    } catch (err) {
+      console.error(err);
+      toast.error('Failed to load security settings.');
+    } finally {
+      setCheckingPIN(false);
+    }
+  };
+
+  useEffect(() => {
+    checkPinConfig();
+  }, [uid, isPINVerified]);
+
+  const handlePINSuccess = () => {
+    setPinModalOpen(false);
+    setPINVerified(true);
+    setHasPIN(true);
+    toast.success('Access Granted!', { icon: '🔑' });
+  };
+
+  const handleCreatePromise = async (newPromise: NewPromise) => {
+    try {
+      await addPromise(newPromise);
+      toast.success('Promise added to stack!');
+    } catch (err) {
+      toast.error('Failed to add promise.');
+    }
+  };
+
+  const handleUpdatePromise = async (id: string, updates: Partial<UserPromise>) => {
+    try {
+      await updatePromise(id, updates);
+      toast.success('Promise updated!');
+    } catch (err) {
+      toast.error('Failed to update promise.');
+    }
+  };
+
+  const handleCheckIn = async (id: string, health: UserPromise['health']) => {
+    try {
+      const updates: Partial<UserPromise> = { health };
+      if (health === 'completed') {
+        updates.status = 'completed';
+        updates.completedAt = new Date().toISOString();
+      }
+      await updatePromise(id, updates);
+      toast.success(health === 'completed' ? 'Promise completed! Great work!' : 'Check-in saved!', { icon: '✨' });
+    } catch (err) {
+      toast.error('Failed to check in.');
+    }
+  };
+
+  const handleArchivePromise = async (id: string) => {
+    try {
+      await archivePromise(id);
+      toast.success('Promise moved to archive.');
+    } catch (err) {
+      toast.error('Failed to archive.');
+    }
+  };
+
+  const handleRestorePromise = async (id: string) => {
+    try {
+      await restorePromise(id);
+      toast.success('Promise restored to active.');
+    } catch (err) {
+      toast.error('Failed to restore.');
+    }
+  };
+
+  const handleDeletePromise = async (id: string) => {
+    try {
+      await deletePromise(id);
+      toast.success('Promise deleted permanently.');
+    } catch (err) {
+      toast.error('Failed to delete promise.');
+    }
+  };
+
+  return (
+    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
+      <Navbar />
+
+      <main className="relative flex-1 w-full py-7 sm:py-10">
+        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+          
+          {/* Header Hero */}
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+          >
+            <div className="flex items-center justify-between">
+              <div>
+                <div className="flex items-center gap-2 mb-3">
+                  <div className="w-5 h-px bg-primary/40 rounded-full" />
+                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+                    Commitments
+                  </p>
+                </div>
+                <h1 className="text-[2.2rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
+                  Promises
+                </h1>
+              </div>
+
+              {/* Settings button to change PIN */}
+              {isPINVerified && hasPIN && (
+                <button
+                  onClick={() => {
+                    setPinModalMode('change');
+                    setPinModalOpen(true);
+                  }}
+                  className="p-2 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 text-xs font-semibold"
+                  title="Change PIN"
+                >
+                  <Settings className="w-3.5 h-3.5" />
+                  <span className="hidden sm:inline">Change PIN</span>
+                </button>
+              )}
+            </div>
+            <p className="text-sm text-muted-foreground mt-2 font-normal leading-relaxed">
+              Promises and commitments you make to yourself. Kept separate and locked for your eyes only.
+            </p>
+            <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
+          </motion.div>
+
+          {checkingPIN ? (
+            <div className="flex flex-col items-center justify-center py-20 gap-3">
+              <div className="w-6 h-6 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
+              <p className="text-xs text-muted-foreground">Checking security preferences...</p>
+            </div>
+          ) : !hasPIN ? (
+            /* PIN SETUP SCREEN */
+            <motion.div
+              initial={{ opacity: 0, y: 15 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="rounded-3xl border border-border bg-card p-6 sm:p-8 flex flex-col items-center text-center gap-5 mt-2 shadow-sm"
+            >
+              <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
+                <Lock className="w-7 h-7" />
+              </div>
+              <div className="flex flex-col gap-1.5 max-w-sm">
+                <h3 className="font-bold text-lg text-foreground">Secure Your Promises</h3>
+                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
+                  Promises are private commitments. Set a secure 4 to 6 digit security PIN to lock access to this tab.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setPinModalMode('setup');
+                  setPinModalOpen(true);
+                }}
+                className="h-12 w-full max-w-[240px] rounded-2xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-lg shadow-primary/20 hover:shadow-primary/35 transition-all flex items-center justify-center gap-1.5"
+              >
+                <Key className="w-3.5 h-3.5" />
+                Setup Secure PIN
+              </button>
+            </motion.div>
+          ) : !isPINVerified ? (
+            /* PIN LOCKED STATE */
+            <motion.div
+              initial={{ opacity: 0, y: 10 }}
+              animate={{ opacity: 1, y: 0 }}
+              className="rounded-3xl border border-border bg-card p-10 flex flex-col items-center text-center gap-5 mt-2"
+            >
+              <div className="w-14 h-14 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
+                <Lock className="w-7 h-7" />
+              </div>
+              <div>
+                <h3 className="font-bold text-base text-foreground">Locked Section</h3>
+                <p className="text-xs text-muted-foreground mt-1 max-w-xs leading-relaxed">
+                  Enter your security PIN to view and manage your promises.
+                </p>
+              </div>
+              <button
+                onClick={() => {
+                  setPinModalMode('verify');
+                  setPinModalOpen(true);
+                }}
+                className="h-11 w-full max-w-[180px] rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-1.5"
+              >
+                <Key className="w-3.5 h-3.5" />
+                Unlock with PIN
+              </button>
+            </motion.div>
+          ) : (
+            /* ACTIVE PROMISES MAIN DASHBOARD */
+            <motion.div
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              transition={{ duration: 0.3 }}
+              className="flex flex-col gap-6"
+            >
+              {/* Tab Selector & Add button */}
+              <div className="flex items-center justify-between gap-3 flex-wrap">
+                <div className="flex items-center gap-1.5 bg-muted/50 border border-border/40 p-1 rounded-xl">
+                  <button
+                    onClick={() => setTab('active')}
+                    className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-all ${
+                      tab === 'active' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Active
+                  </button>
+                  <button
+                    onClick={() => setTab('archived')}
+                    className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-all flex items-center gap-1 ${
+                      tab === 'archived' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Archive className="w-3 h-3" />
+                    Archived
+                  </button>
+                </div>
+
+                <button
+                  onClick={() => {
+                    setSelectedPromise(null);
+                    setEditModalOpen(true);
+                  }}
+                  className="h-9.5 px-4 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5"
+                >
+                  <Plus className="w-4 h-4" />
+                  Add Promise
+                </button>
+              </div>
+
+              {/* Stack List */}
+              {promisesLoading ? (
+                <div className="flex flex-col gap-3">
+                  {[1, 2, 3].map((i) => (
+                    <div key={i} className="h-24 rounded-2xl bg-card border border-border/60 p-4.5 animate-pulse flex flex-col gap-2.5">
+                      <div className="h-4 w-1/3 rounded bg-muted" />
+                      <div className="h-3 w-2/3 rounded bg-muted" />
+                      <div className="h-3 w-1/4 rounded bg-muted mt-2" />
+                    </div>
+                  ))}
+                </div>
+              ) : tab === 'active' ? (
+                <PromiseStack
+                  promises={getActivePromises()}
+                  onEdit={(promise) => {
+                    setSelectedPromise(promise);
+                    setEditModalOpen(true);
+                  }}
+                  onArchive={handleArchivePromise}
+                  onCheckIn={handleCheckIn}
+                />
+              ) : (
+                <PromiseStack
+                  promises={getArchivedPromises()}
+                  onEdit={(promise) => {
+                    setSelectedPromise(promise);
+                    setEditModalOpen(true);
+                  }}
+                  onArchive={handleArchivePromise}
+                  onRestore={handleRestorePromise}
+                  onCheckIn={handleCheckIn}
+                />
+              )}
+            </motion.div>
+          )}
+
+        </div>
+      </main>
+
+      {/* PIN Security Modal */}
+      <PINModal
+        isOpen={pinModalOpen}
+        mode={pinModalMode}
+        onSuccess={handlePINSuccess}
+        onClose={() => {
+          setPinModalOpen(false);
+          // If user hasn't verified yet, navigate them away from the protected page
+          if (hasPIN && !isPINVerified) {
+            window.history.back();
+          }
+        }}
+      />
+
+      {/* Promise Edit/Add Modal */}
+      <PromiseEditModal
+        isOpen={editModalOpen}
+        promise={selectedPromise}
+        onSave={handleCreatePromise}
+        onUpdate={handleUpdatePromise}
+        onDelete={handleDeletePromise}
+        onClose={() => {
+          setEditModalOpen(false);
+          setSelectedPromise(null);
+        }}
+      />
+    </div>
+  );
+}

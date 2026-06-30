@@ -12,6 +12,10 @@ export interface ReflectionEntry {
   good: string;
   improve: string;
   createdAt: string;
+  favorite?: boolean;
+  favoriteWrong?: boolean;
+  favoriteGood?: boolean;
+  favoriteImprove?: boolean;
 }
 
 export function useReflections() {

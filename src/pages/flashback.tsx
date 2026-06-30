@@ -26,7 +26,7 @@ export default function Flashback() {
     <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="relative z-10 flex-1 w-full py-7 sm:py-10">
+      <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-3xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
 
           {/* ── Hero ── */}
