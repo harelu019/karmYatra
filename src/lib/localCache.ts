@@ -8,7 +8,7 @@
 //   localCache.get(uid, 'reflections')   // returns [] if empty/missing
 //   localCache.clear(uid)                // called on sign-out
 
-export type CacheKey = 'reflections' | 'goals' | 'promises' | 'analysisReports' | 'checkIns' | 'userPreferences' | 'activityLogs';
+export type CacheKey = 'reflections' | 'goals' | 'promises' | 'analysisReports' | 'checkIns' | 'userPreferences';
 
 interface CacheEnvelope<T> {
   uid: string;
@@ -16,7 +16,7 @@ interface CacheEnvelope<T> {
   savedAt: number;
 }
 
-const ALL_KEYS: CacheKey[] = ['reflections', 'goals', 'promises', 'analysisReports', 'checkIns', 'userPreferences', 'activityLogs'];
+const ALL_KEYS: CacheKey[] = ['reflections', 'goals', 'promises', 'analysisReports', 'checkIns', 'userPreferences'];
 const QUOTA_LIMIT = 5 * 1024 * 1024; // 5MB in characters/bytes
 
 function storageKey(uid: string, key: CacheKey): string {

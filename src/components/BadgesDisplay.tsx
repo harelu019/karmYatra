@@ -24,9 +24,7 @@ import type { BadgeState, BadgeCategory, BadgeTier } from "@/types/badges";
 
 const CATEGORY_LABELS: Record<BadgeCategory, string> = {
   consistency: "Consistency 🔥",
-  performance: "Performance 💪",
   goals_promises: "Goals & Promises 🎯",
-  discipline_score: "Discipline 📊",
   reflection_growth: "Reflection & Growth 🧠",
   special: "Special Trophies 🌟",
 };
@@ -66,9 +64,7 @@ const TIER_COLORS: Record<BadgeTier, { bg: string; text: string; border: string;
 
 const CATEGORY_ICONS: Record<BadgeCategory, any> = {
   consistency: Flame,
-  performance: BookOpen,
   goals_promises: Target,
-  discipline_score: TrendingUp,
   reflection_growth: FileText,
   special: Star,
 };
@@ -162,15 +158,14 @@ function TrophyCard({ badge, index, onClick }: { badge: BadgeState; index: numbe
 
 // Next trophy helper chain
 const TROPHY_CHAINS: string[][] = [
-  ["weekWarrior", "thirtyDayGrind", "unstoppableForce", "oneYearWonder"],
+  ["weekWarrior", "thirtyDayGrind", "unstoppableForce"],
   ["earlyBirdJournal", "consistentWriter", "centuryClub"],
-  ["deepThinker", "reflectionMaster", "lifeWriter", "legacyWriter"],
-  ["goalGetter", "goalMaster", "fiftyGoalClub", "centuryAchiever"],
-  ["promiseKeeperFirst", "promiseKeeperPro", "promiseLegend", "eternalPromiseKeeper"],
-  ["firstSession", "fiftyHourClub", "twoHundredHours", "thousandHourLegend"],
-  ["focusBeginner", "focusMaster", "perfectFocus", "flowStateMaster"],
-  ["goodWeek", "greatMonth", "goldenMonth", "diamondMonths", "yearOfDiscipline"],
-  ["selfAware", "introspective", "theIntrospector", "thePhilosopher"],
+  ["deepThinker", "reflectionMaster"],
+  ["firstVictory", "goalMaster", "goalCrusher"],
+  ["promiseMaker", "promiseKeeper", "promiseLegend"],
+  ["selfAware", "introspective", "thePhilosopher"],
+  ["honestReflection", "resilient"],
+  ["first100Days", "halfYearClub", "yearOne"],
 ];
 
 export function BadgesDisplay() {

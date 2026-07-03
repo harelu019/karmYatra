@@ -1,6 +1,5 @@
 import { Navbar } from "@/components/Navbar";
 import { BadgesDisplay } from "@/components/BadgesDisplay";
-import { ActivityLogger } from "@/components/ActivityLogger";
 import { motion } from "framer-motion";
 
 export default function Trophies() {
@@ -32,14 +31,6 @@ export default function Trophies() {
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
 
-          {/* ── Activity Simulator/Logger ── */}
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.1 }}
-          >
-            <ActivityLogger />
-          </motion.div>
 
           {/* ── Badges widget ── */}
           <motion.div
