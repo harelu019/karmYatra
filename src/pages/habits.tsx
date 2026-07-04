@@ -4,17 +4,21 @@ import { toast } from 'sonner';
 import { Navbar } from '@/components/Navbar';
 import { HabitsTimeline } from '@/components/HabitsTimeline';
 import { SegmentModal } from '@/components/SegmentModal';
+import { WishlistHabits } from '@/components/WishlistHabits';
 import { useHabits } from '@/hooks/useHabits';
 import type { NewTimeSegment, TimeSegment } from '@/types/habits';
 
 export default function Habits() {
   const {
     segments,
+    wishlistHabits,
     loading,
     error,
     createSegment,
     updateSegment,
     deleteSegment,
+    addWishlistHabit,
+    removeWishlistHabit,
   } = useHabits();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -74,7 +78,13 @@ export default function Habits() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, delay: 0.1 }}
+            className="flex flex-col gap-4"
           >
+            <WishlistHabits
+              habits={wishlistHabits}
+              onAdd={addWishlistHabit}
+              onRemove={removeWishlistHabit}
+            />
             <HabitsTimeline
               segments={segments}
               loading={loading}
@@ -106,4 +116,3 @@ export default function Habits() {
     </div>
   );
 }
-

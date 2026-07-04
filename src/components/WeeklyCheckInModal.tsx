@@ -83,6 +83,7 @@ export function WeeklyCheckInModal({
   async function handleSave() {
     const checkIns: CheckInEntry[] = goals.map((g) => ({
       goalId: g.id,
+      goalTitle: g.title,
       health: selections[g.id] ?? 'on-track',
       notes: notes[g.id]?.trim() || undefined,
     }));
@@ -90,9 +91,11 @@ export function WeeklyCheckInModal({
   }
 
   const today = new Date();
-  const startOfWeek = new Date(today);
-  startOfWeek.setDate(today.getDate() - today.getDay());
-  const weekLabel = `${startOfWeek.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })} – ${today.toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}`;
+  const dayLabel = today.toLocaleDateString('en-US', {
+    weekday: 'long',
+    month: 'short',
+    day: 'numeric',
+  });
 
   return (
     <AnimatePresence>
@@ -111,7 +114,7 @@ export function WeeklyCheckInModal({
             key="sheet"
             role="dialog"
             aria-modal="true"
-            aria-label="Weekly Check-In"
+            aria-label="Daily Checkup"
             className="
               fixed z-50 inset-x-0 bottom-0
               sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2
@@ -129,10 +132,10 @@ export function WeeklyCheckInModal({
             <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
               <div>
                 <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
-                  Weekly Check-In
+                  Daily Checkup
                 </h2>
                 <p className="text-xs text-[hsl(var(--muted-foreground))] mt-0.5">
-                  {weekLabel}
+                  {dayLabel}
                 </p>
               </div>
               <button
@@ -153,7 +156,7 @@ export function WeeklyCheckInModal({
             <div className="flex-1 overflow-y-auto px-5 py-4 space-y-5">
               {goals.length === 0 ? (
                 <p className="text-sm text-center text-[hsl(var(--muted-foreground))] py-8">
-                  No active weekly or monthly goals to check in on.
+                  No active goals to check in on.
                 </p>
               ) : (
                 goals.map((goal) => (
@@ -205,7 +208,7 @@ export function WeeklyCheckInModal({
                     {/* Notes */}
                     <input
                       type="text"
-                      placeholder="Notes (optional)…"
+                      placeholder="Notes for tomorrow's intentions..."
                       value={notes[goal.id] ?? ''}
                       onChange={(e) =>
                         setNotes((prev) => ({
@@ -258,7 +261,7 @@ export function WeeklyCheckInModal({
                 {saving ? (
                   <Loader2 className="w-4 h-4 animate-spin" />
                 ) : null}
-                Save Check-In
+                Save Checkup
               </button>
             </div>
           </motion.div>

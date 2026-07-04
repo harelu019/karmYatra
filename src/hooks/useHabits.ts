@@ -7,6 +7,7 @@ import type { DailyHabits, NewTimeSegment, TimeSegment } from '../types/habits';
 
 interface UseHabitsReturn {
   segments: TimeSegment[];
+  wishlistHabits: string[];
   loading: boolean;
   error: string | null;
   createSegment: (segment: NewTimeSegment) => Promise<void>;
@@ -14,6 +15,8 @@ interface UseHabitsReturn {
   deleteSegment: (id: string) => Promise<void>;
   addHabit: (segmentId: string, habit: string) => Promise<void>;
   removeHabit: (segmentId: string, habitIndex: number) => Promise<void>;
+  addWishlistHabit: (habit: string) => Promise<void>;
+  removeWishlistHabit: (habitIndex: number) => Promise<void>;
 }
 
 function getTodayId(): string {
@@ -46,6 +49,7 @@ export function useHabits(): UseHabitsReturn {
   const cached = uid ? localCache.get<TimeSegment[]>(uid, cacheKey) : null;
 
   const [segments, setSegments] = useState<TimeSegment[]>(cached ?? []);
+  const [wishlistHabits, setWishlistHabits] = useState<string[]>([]);
   const [loading, setLoading] = useState(cached === null);
   const [error, setError] = useState<string | null>(null);
 
@@ -72,6 +76,7 @@ export function useHabits(): UseHabitsReturn {
         const data = snapshot.data() as DailyHabits | undefined;
         const fetched = sortSegments(data?.segments ?? []);
         setSegments(fetched);
+        setWishlistHabits(data?.wishlistHabits ?? []);
         localCache.set(uid, cacheKey, fetched);
         setLoading(false);
         setError(null);
@@ -86,7 +91,10 @@ export function useHabits(): UseHabitsReturn {
     return () => unsubscribe();
   }, [uid, todayId, cacheKey]);
 
-  const persistSegments = async (nextSegments: TimeSegment[]): Promise<void> => {
+  const persistDailyHabits = async (
+    nextSegments: TimeSegment[],
+    nextWishlistHabits = wishlistHabits
+  ): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
 
     const sorted = sortSegments(nextSegments);
@@ -96,6 +104,7 @@ export function useHabits(): UseHabitsReturn {
       {
         date: todayId,
         segments: sorted,
+        wishlistHabits: nextWishlistHabits,
         updatedAt: Timestamp.now(),
       },
       { merge: true }
@@ -109,7 +118,7 @@ export function useHabits(): UseHabitsReturn {
       habits: segment.habits.map((habit) => habit.trim()).filter(Boolean),
       createdAt: Timestamp.now(),
     };
-    await persistSegments([...segments, nextSegment]);
+    await persistDailyHabits([...segments, nextSegment]);
   };
 
   const updateSegment = async (id: string, updates: Partial<TimeSegment>): Promise<void> => {
@@ -124,11 +133,11 @@ export function useHabits(): UseHabitsReturn {
           }
         : segment
     );
-    await persistSegments(nextSegments);
+    await persistDailyHabits(nextSegments);
   };
 
   const deleteSegment = async (id: string): Promise<void> => {
-    await persistSegments(segments.filter((segment) => segment.id !== id));
+    await persistDailyHabits(segments.filter((segment) => segment.id !== id));
   };
 
   const addHabit = async (segmentId: string, habit: string): Promise<void> => {
@@ -139,7 +148,7 @@ export function useHabits(): UseHabitsReturn {
         ? { ...segment, habits: [...segment.habits, trimmed] }
         : segment
     );
-    await persistSegments(nextSegments);
+    await persistDailyHabits(nextSegments);
   };
 
   const removeHabit = async (segmentId: string, habitIndex: number): Promise<void> => {
@@ -148,11 +157,25 @@ export function useHabits(): UseHabitsReturn {
         ? { ...segment, habits: segment.habits.filter((_, index) => index !== habitIndex) }
         : segment
     );
-    await persistSegments(nextSegments);
+    await persistDailyHabits(nextSegments);
+  };
+
+  const addWishlistHabit = async (habit: string): Promise<void> => {
+    const trimmed = habit.trim();
+    if (!trimmed) return;
+    await persistDailyHabits(segments, [...wishlistHabits, trimmed]);
+  };
+
+  const removeWishlistHabit = async (habitIndex: number): Promise<void> => {
+    await persistDailyHabits(
+      segments,
+      wishlistHabits.filter((_, index) => index !== habitIndex)
+    );
   };
 
   return {
     segments,
+    wishlistHabits,
     loading,
     error,
     createSegment,
@@ -160,6 +183,7 @@ export function useHabits(): UseHabitsReturn {
     deleteSegment,
     addHabit,
     removeHabit,
+    addWishlistHabit,
+    removeWishlistHabit,
   };
 }
-

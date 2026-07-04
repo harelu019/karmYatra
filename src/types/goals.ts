@@ -30,6 +30,7 @@ export interface Goal {
   order: number;
   completedAt?: string;
   archivedAt?: string;
+  checkInNotes?: GoalCheckInNote[];
   createdAt: string;
   updatedAt: string;
 }
@@ -38,8 +39,17 @@ export type NewGoal = Omit<Goal, 'id' | 'userId' | 'createdAt' | 'updatedAt' | '
 
 export interface CheckInEntry {
   goalId: string;
+  goalTitle?: string;
   health: Exclude<GoalHealth, 'completed'>;
   notes?: string;
+}
+
+export interface GoalCheckInNote {
+  id: string;
+  date: string;
+  note: string;
+  health: Exclude<GoalHealth, 'completed'>;
+  createdAt: string;
 }
 
 export interface WeeklyCheckIn {

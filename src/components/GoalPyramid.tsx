@@ -228,6 +228,29 @@ function GoalCard({ goal, onEdit, onArchive, index }: GoalCardProps) {
         {/* 3-dot menu */}
         <GoalMenu onEdit={() => onEdit(goal)} onArchive={() => onArchive(goal)} />
       </div>
+
+      {goal.checkInNotes && goal.checkInNotes.length > 0 && (
+        <div className="mx-3 mb-3 rounded-xl border border-[hsl(var(--border))/60] bg-[hsl(var(--background))/45] px-3 py-2">
+          <p className="mb-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-[hsl(var(--muted-foreground))]">
+            Checkup Notes
+          </p>
+          <div className="space-y-1.5">
+            {[...goal.checkInNotes].slice(-3).reverse().map((entry) => (
+              <div key={entry.id} className="flex items-start gap-2">
+                <span className="mt-1 h-1.5 w-1.5 shrink-0 rounded-full bg-violet-400" />
+                <div className="min-w-0 flex-1">
+                  <p className="line-clamp-2 text-[11px] font-medium leading-snug text-[hsl(var(--foreground))]">
+                    {entry.note}
+                  </p>
+                  <p className="mt-0.5 text-[10px] text-[hsl(var(--muted-foreground))]">
+                    {new Date(entry.date).toLocaleDateString('en-US', { month: 'short', day: 'numeric' })}
+                  </p>
+                </div>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </motion.div>
   );
 }
@@ -711,7 +734,7 @@ function SummaryBar({ onTrack, medium, atRisk, offTrack, total, onReopen, onDism
           {medium > 0 && <span className="text-[11px] font-bold text-amber-500">{medium} medium</span>}
           {atRisk > 0 && <span className="text-[11px] font-bold text-red-500">{atRisk} at-risk</span>}
           {offTrack > 0 && <span className="text-[11px] font-bold text-slate-500">{offTrack} off-track</span>}
-          <span className="text-[10px] text-[hsl(var(--muted-foreground))]">/ {total} this week</span>
+          <span className="text-[10px] text-[hsl(var(--muted-foreground))]">/ {total} today</span>
         </div>
         <button
           type="button"
@@ -811,7 +834,7 @@ export function GoalPyramid() {
       updateGoal(goalId, { health })
     );
     setCheckInOpen(false);
-    toast.success('Check-in saved!');
+    toast.success('Daily checkup saved!');
   }
 
   // Build goal count per tier for tab badges
@@ -868,7 +891,7 @@ export function GoalPyramid() {
             "
           >
             <CalendarDays className="w-3.5 h-3.5" />
-            Check-In
+            Daily Checkup
           </button>
         </div>
 

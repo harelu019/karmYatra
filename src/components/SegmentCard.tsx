@@ -31,6 +31,15 @@ export const SegmentCard = React.memo(function SegmentCard({
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.2 }}
       onClick={() => onEdit(segment)}
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          onEdit(segment);
+        }
+      }}
+      role="button"
+      tabIndex={0}
+      aria-label={`Edit ${segment.name}`}
       className="group h-full min-h-[58px] overflow-hidden rounded-2xl border border-white/20 bg-card/70 backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer"
     >
       <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass}`} />

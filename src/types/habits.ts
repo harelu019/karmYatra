@@ -12,8 +12,8 @@ export interface TimeSegment {
 export interface DailyHabits {
   date: string;
   segments: TimeSegment[];
+  wishlistHabits?: string[];
   updatedAt?: Timestamp | string;
 }
 
 export type NewTimeSegment = Omit<TimeSegment, 'id' | 'createdAt'>;
-
