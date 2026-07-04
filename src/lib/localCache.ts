@@ -8,7 +8,14 @@
 //   localCache.get(uid, 'reflections')   // returns [] if empty/missing
 //   localCache.clear(uid)                // called on sign-out
 
-export type CacheKey = 'reflections' | 'goals' | 'promises' | 'analysisReports' | 'checkIns' | 'userPreferences';
+export type CacheKey =
+  | 'reflections'
+  | 'goals'
+  | 'promises'
+  | 'analysisReports'
+  | 'checkIns'
+  | 'userPreferences'
+  | `habits:${string}`;
 
 interface CacheEnvelope<T> {
   uid: string;

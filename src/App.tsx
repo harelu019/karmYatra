@@ -15,6 +15,7 @@ const Home            = lazy(() => import("@/pages/home"));
 const Accomplishments = lazy(() => import("@/pages/accomplishments"));
 const Goals           = lazy(() => import("@/pages/goals"));
 const Promises        = lazy(() => import("@/pages/promises"));
+const Habits          = lazy(() => import("@/pages/habits"));
 const Analysis        = lazy(() => import("@/pages/analysis"));
 const Flashback       = lazy(() => import("@/pages/flashback"));
 const Trophies        = lazy(() => import("@/pages/trophies"));
@@ -36,6 +37,7 @@ function Router() {
         <Route path="/accomplishments" component={Accomplishments} />
         <Route path="/goals"           component={Goals} />
         <Route path="/promises"        component={Promises} />
+        <Route path="/habits"          component={Habits} />
         <Route path="/analysis"        component={Analysis} />
         <Route path="/flashback"       component={Flashback} />
         <Route path="/trophies"        component={Trophies} />

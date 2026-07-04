@@ -37,6 +37,7 @@ const NAV_LINKS = [
   { href: "/accomplishments", label: "Archive" },
   { href: "/goals", label: "Goals" },
   { href: "/promises", label: "Promises" },
+  { href: "/habits", label: "Habits" },
   { href: "/analysis", label: "Analysis" },
   { href: "/flashback", label: "Flashback" },
   { href: "/trophies", label: "Trophies" },
