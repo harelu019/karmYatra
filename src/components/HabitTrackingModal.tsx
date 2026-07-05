@@ -1,25 +1,33 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Hash, Minus, SkipForward, X } from 'lucide-react';
-import type { HabitDefinition, HabitState } from '../types/habits';
+import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
+import { getTodayId } from '../hooks/useHabits';
+import { isScheduledOnDate } from '../utils/habitSchedule';
 
 interface HabitTrackingModalProps {
   isOpen: boolean;
   title: string;
   subtitle?: string;
   habits: HabitDefinition[];
+  historyLogs?: HabitHistory;
+  dateId?: string;
   onUpdateState: (habitId: string, state: HabitState) => Promise<void>;
   onClose: () => void;
 }
 
-function getProgressTone(habit: HabitDefinition): string {
-  if (habit.state.status === 'skipped') return 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300';
+function getHabitState(habit: HabitDefinition, historyLogs: HabitHistory | undefined, dateId: string): HabitState {
+  return historyLogs?.[habit.id]?.[dateId] ?? { status: 'pending' };
+}
+
+function getProgressTone(habit: HabitDefinition, state: HabitState): string {
+  if (state.status === 'skipped') return 'border-amber-500/30 bg-amber-500/10 text-amber-600 dark:text-amber-300';
   if (habit.type === 'checkmark') {
-    return habit.state.status === 'finished'
+    return state.status === 'finished'
       ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300'
       : 'border-border bg-background/45 text-muted-foreground';
   }
 
-  const value = habit.state.value ?? 0;
+  const value = state.value ?? 0;
   const atleast = habit.targetAtLeast ?? 0;
   const atmost = habit.targetAtMost;
   if (value >= atleast && (atmost === undefined || value <= atmost)) {
@@ -43,9 +51,16 @@ export function HabitTrackingModal({
   title,
   subtitle,
   habits,
+  historyLogs,
+  dateId = getTodayId(),
   onUpdateState,
   onClose,
 }: HabitTrackingModalProps) {
+  const activeHabits = habits.filter((habit) => !habit.archivedAt);
+  const scheduleDate = new Date(`${dateId}T00:00:00`);
+  const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));
+  const unscheduledHabits = activeHabits.filter((habit) => !isScheduledOnDate(habit, scheduleDate));
+
   return (
     <AnimatePresence>
       {isOpen && (
@@ -83,105 +98,151 @@ export function HabitTrackingModal({
             </div>
 
             <div className="max-h-[calc(86vh-73px)] overflow-y-auto px-4 py-4">
-              {habits.length === 0 ? (
+              {activeHabits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
                   No habits assigned here yet.
                 </p>
               ) : (
-                <div className="flex flex-col gap-3">
-                  {habits.map((habit) => {
-                    const isDone = habit.state.status === 'finished';
-                    const isSkipped = habit.state.status === 'skipped';
-                    const currentValue = habit.state.value ?? 0;
+                <>
+                  {scheduledHabits.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
+                      Nothing scheduled for today.
+                    </p>
+                  ) : (
+                    <div className="flex flex-col gap-3">
+                      {scheduledHabits.map((habit) => {
+                        const state = getHabitState(habit, historyLogs, dateId);
+                        const isDone = state.status === 'finished';
+                        const isSkipped = state.status === 'skipped';
+                        const currentValue = state.value ?? 0;
+                        const unit = habit.unit || 'units';
 
-                    return (
-                      <article
-                        key={habit.id}
-                        className={`rounded-2xl border p-3 transition-colors ${getProgressTone(habit)}`}
-                      >
-                        <div className="flex items-start justify-between gap-3">
-                          <div className="min-w-0">
-                            <h3 className="truncate text-sm font-bold text-foreground">{habit.name}</h3>
-                            <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold">
-                              {habit.type === 'numerical' ? <Hash className="h-3 w-3" /> : <Check className="h-3 w-3" />}
-                              {habit.type === 'numerical'
-                                ? `Atleast ${habit.targetAtLeast ?? 0}${habit.targetAtMost !== undefined ? `, atmost ${habit.targetAtMost}` : ''}`
-                                : isDone
-                                  ? 'Finished'
-                                  : 'Pending'}
-                            </p>
-                          </div>
-                          {habit.allowSkipDays && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                onUpdateState(
-                                  habit.id,
-                                  isSkipped
-                                    ? { status: 'pending', value: habit.type === 'numerical' ? currentValue : undefined }
-                                    : { status: 'skipped', value: habit.type === 'numerical' ? currentValue : undefined }
-                                )
-                              }
-                              className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-                                isSkipped
-                                  ? 'border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-300'
-                                  : 'border-border bg-background/55 text-muted-foreground hover:text-foreground'
-                              }`}
-                              aria-label="Toggle skipped"
-                            >
-                              <SkipForward className="h-4 w-4" />
-                            </button>
-                          )}
-                        </div>
+                        return (
+                          <article
+                            key={habit.id}
+                            className={`rounded-2xl border p-3 transition-colors ${getProgressTone(habit, state)}`}
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <h3 className="truncate text-sm font-bold text-foreground">{habit.name}</h3>
+                                <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold">
+                                  {habit.type === 'numerical' ? <Hash className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                                  {habit.type === 'numerical'
+                                    ? `At least ${habit.targetAtLeast ?? 0} ${unit}${habit.targetAtMost !== undefined ? `, at most ${habit.targetAtMost} ${unit}` : ''}`
+                                    : isDone
+                                      ? 'Finished'
+                                      : 'Pending'}
+                                </p>
+                              </div>
+                              {habit.allowSkipDays && (
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    onUpdateState(
+                                      habit.id,
+                                      isSkipped
+                                        ? { status: 'pending', value: habit.type === 'numerical' ? currentValue : undefined }
+                                        : { status: 'skipped', value: habit.type === 'numerical' ? currentValue : undefined }
+                                    )
+                                  }
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                                    isSkipped
+                                      ? 'border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-300'
+                                      : 'border-border bg-background/55 text-muted-foreground hover:text-foreground'
+                                  }`}
+                                  aria-label="Toggle skipped"
+                                >
+                                  <SkipForward className="h-4 w-4" />
+                                </button>
+                              )}
+                            </div>
 
-                        {habit.type === 'checkmark' ? (
-                          <div className="mt-3 grid grid-cols-2 gap-2">
-                            <button
-                              type="button"
-                              onClick={() => onUpdateState(habit.id, { status: isDone ? 'pending' : 'finished' })}
-                              className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
-                                isDone
-                                  ? 'bg-emerald-500 text-white'
-                                  : 'bg-primary text-primary-foreground'
-                              }`}
-                            >
-                              <Check className="h-3.5 w-3.5" />
-                              {isDone ? 'Done' : 'Mark Done'}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => onUpdateState(habit.id, { status: 'pending' })}
-                              className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/55 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
-                            >
-                              <Minus className="h-3.5 w-3.5" />
-                              Pending
-                            </button>
-                          </div>
-                        ) : (
-                          <div className="mt-3 flex items-center gap-2">
-                            <input
-                              type="number"
-                              min={0}
-                              value={currentValue}
-                              onChange={(event) =>
-                                onUpdateState(habit.id, getNumericalStatus(habit, Number(event.target.value)))
-                              }
-                              className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-background/70 px-3 text-sm font-bold text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => onUpdateState(habit.id, getNumericalStatus(habit, currentValue + 1))}
-                              className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"
-                              aria-label="Increase numerical habit"
-                            >
-                              <Hash className="h-4 w-4" />
-                            </button>
-                          </div>
-                        )}
-                      </article>
-                    );
-                  })}
-                </div>
+                            {habit.type === 'checkmark' ? (
+                              <div className="mt-3 grid grid-cols-2 gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateState(habit.id, { status: isDone ? 'pending' : 'finished' })}
+                                  className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+                                    isDone
+                                      ? 'bg-emerald-500 text-white'
+                                      : 'bg-primary text-primary-foreground'
+                                  }`}
+                                >
+                                  <Check className="h-3.5 w-3.5" />
+                                  {isDone ? 'Done' : 'Mark Done'}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateState(habit.id, { status: 'pending' })}
+                                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/55 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
+                                >
+                                  <Minus className="h-3.5 w-3.5" />
+                                  Pending
+                                </button>
+                              </div>
+                            ) : (
+                              <div className="mt-3 flex items-center gap-2">
+                                <input
+                                  type="number"
+                                  min={0}
+                                  value={currentValue}
+                                  onChange={(event) =>
+                                    onUpdateState(habit.id, getNumericalStatus(habit, Number(event.target.value)))
+                                  }
+                                  className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-background/70 px-3 text-sm font-bold text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                                />
+                                <button
+                                  type="button"
+                                  onClick={() => onUpdateState(habit.id, getNumericalStatus(habit, currentValue + 1))}
+                                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"
+                                  aria-label="Increase numerical habit"
+                                >
+                                  <Hash className="h-4 w-4" />
+                                </button>
+                              </div>
+                            )}
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {unscheduledHabits.length > 0 && (
+                    <div className="mt-4 flex flex-col gap-3">
+                      <div className="flex items-center gap-2 px-0.5">
+                        <div className="h-px flex-1 bg-border/50" />
+                        <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                          Not scheduled today
+                        </span>
+                        <div className="h-px flex-1 bg-border/50" />
+                      </div>
+                      {unscheduledHabits.map((habit) => {
+                        const unit = habit.unit || 'units';
+                        return (
+                          <article
+                            key={habit.id}
+                            className="rounded-2xl border border-border/40 bg-background/25 p-3 opacity-55"
+                          >
+                            <div className="flex items-start justify-between gap-3">
+                              <div className="min-w-0">
+                                <h3 className="truncate text-sm font-bold text-muted-foreground">{habit.name}</h3>
+                                <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
+                                  {habit.type === 'numerical' ? <Hash className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+                                  {habit.type === 'numerical'
+                                    ? `At least ${habit.targetAtLeast ?? 0} ${unit}${habit.targetAtMost !== undefined ? `, at most ${habit.targetAtMost} ${unit}` : ''}`
+                                    : 'Checkmark'}
+                                </p>
+                              </div>
+                              <span className="shrink-0 rounded-full border border-border/50 bg-muted/40 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
+                                Not for today
+                              </span>
+                            </div>
+                          </article>
+                        );
+                      })}
+                    </div>
+                  )}
+                </>
               )}
             </div>
           </motion.div>

@@ -1,19 +1,21 @@
 import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { addDays, format, startOfWeek } from 'date-fns';
-import { AlertTriangle, Check, Download, Flame, Hash, LineChart, Minus, Upload, X } from 'lucide-react';
+import { AlertTriangle, Archive, Check, Download, Flame, Hash, LineChart, Minus, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { HabitDefinition, HabitHistory, HabitState, HabitTrackerBackup } from '../types/habits';
 import {
   calculateScheduledStreak,
   getHabitStreakStats,
   getWeeklyTargetStatus,
+  isScheduledOnDate,
 } from '../utils/habitSchedule';
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
   historyLogs: HabitHistory;
   onUpdateHistory: (habitId: string, date: string, state: HabitState) => Promise<void>;
+  onArchive?: (habitId: string) => Promise<void>;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
 }
@@ -28,7 +30,7 @@ function dateIdFromOffset(offset: number): string {
 }
 
 function getState(habit: HabitDefinition, historyLogs: HabitHistory, date: string): HabitState {
-  return historyLogs[habit.id]?.[date] ?? habit.state ?? { status: 'pending' };
+  return historyLogs[habit.id]?.[date] ?? { status: 'pending' };
 }
 
 function getIntensity(habit: HabitDefinition, state: HabitState): number {
@@ -99,6 +101,7 @@ export function LoopHabitTracker({
   habits,
   historyLogs,
   onUpdateHistory,
+  onArchive,
   exportBackup,
   restoreBackup,
 }: LoopHabitTrackerProps) {
@@ -121,6 +124,7 @@ export function LoopHabitTracker({
   const orderedHabits = useMemo(() => {
     const seen = new Set<string>();
     return habits.filter((habit) => {
+      if (habit.archivedAt) return false;
       const key = typeof habit.name === 'string' ? habit.name.trim().toLowerCase() : '';
       if (!key || seen.has(key)) return false;
       seen.add(key);
@@ -129,6 +133,7 @@ export function LoopHabitTracker({
   }, [habits]);
 
   async function handleCellClick(habit: HabitDefinition, date: string) {
+    if (!isScheduledOnDate(habit, new Date(`${date}T00:00:00`))) return;
     const state = getState(habit, historyLogs, date);
     if (habit.type === 'numerical') {
       if (state.status === 'finished') {
@@ -278,6 +283,7 @@ export function LoopHabitTracker({
                     <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{habit.name}</span>
                   </button>
                   {dates.map((date) => {
+                    const scheduled = isScheduledOnDate(habit, new Date(`${date}T00:00:00`));
                     const state = getState(habit, historyLogs, date);
                     const intensity = getIntensity(habit, state);
 
@@ -285,17 +291,22 @@ export function LoopHabitTracker({
                       <div key={`${habit.id}-${date}`} className="border-b border-border p-1">
                         <button
                           type="button"
+                          disabled={!scheduled}
                           onClick={() => handleCellClick(habit, date)}
-                          className={`flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${heatColor(intensity)}`}
-                          aria-label={`Edit ${habit.name} on ${date}`}
+                          className={`flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${
+                            scheduled ? heatColor(intensity) : 'bg-transparent opacity-35'
+                          }`}
+                          aria-label={scheduled ? `Edit ${habit.name} on ${date}` : `${habit.name} is not scheduled on ${date}`}
                         >
-                          {habit.type === 'numerical' ? (
-                            state.status === 'skipped' ? <Minus className="h-4 w-4" /> : state.value ?? ''
-                          ) : state.status === 'finished' ? (
-                            <Check className="h-4 w-4" />
-                          ) : state.status === 'skipped' ? (
-                            <Minus className="h-4 w-4" />
-                          ) : null}
+                          {scheduled
+                            ? habit.type === 'numerical'
+                              ? state.status === 'skipped' ? <Minus className="h-4 w-4" /> : state.value ?? ''
+                              : state.status === 'finished'
+                                ? <Check className="h-4 w-4" />
+                                : state.status === 'skipped'
+                                  ? <Minus className="h-4 w-4" />
+                                  : null
+                            : null}
                         </button>
                       </div>
                     );
@@ -317,7 +328,10 @@ export function LoopHabitTracker({
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">Numerical Habit</p>
                 <h3 className="truncate text-lg font-bold text-foreground">{numericEditor.habit.name}</h3>
-                <p className="text-xs font-semibold text-muted-foreground">{numericEditor.date}</p>
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {numericEditor.date}
+                  {numericEditor.habit.unit ? ` - ${numericEditor.habit.unit}` : ''}
+                </p>
               </div>
               <button
                 type="button"
@@ -389,15 +403,38 @@ export function LoopHabitTracker({
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Analytics</p>
                 <h2 className="truncate text-lg font-bold text-foreground">{selectedHabit.name}</h2>
+                {selectedHabit.type === 'numerical' && (
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    Target {selectedHabit.targetAtLeast ?? 0}{selectedHabit.unit ? ` ${selectedHabit.unit}` : ''}
+                    {selectedHabit.targetAtMost !== undefined
+                      ? ` to ${selectedHabit.targetAtMost}${selectedHabit.unit ? ` ${selectedHabit.unit}` : ''}`
+                      : ''}
+                  </p>
+                )}
               </div>
-              <button
-                type="button"
-                onClick={() => setSelectedHabit(null)}
-                className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                aria-label="Close analytics"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {onArchive && (
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      await onArchive(selectedHabit.id);
+                      setSelectedHabit(null);
+                    }}
+                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-amber-500/10 hover:text-amber-600"
+                    aria-label="Archive habit"
+                  >
+                    <Archive className="h-4 w-4" />
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setSelectedHabit(null)}
+                  className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  aria-label="Close analytics"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             <div className="space-y-4 px-4 py-4">

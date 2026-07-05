@@ -33,6 +33,9 @@ interface UseHabitsReturn {
   removeHabit: (segmentId: string, habitIndex: number) => Promise<void>;
   addAllDayHabit: (habit: HabitDefinition) => Promise<void>;
   removeAllDayHabit: (habitId: string) => Promise<void>;
+  editHabit: (habitId: string, updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>) => Promise<void>;
+  archiveHabit: (habitId: string) => Promise<void>;
+  unarchiveHabit: (habitId: string) => Promise<void>;
   updateHabitState: (segmentId: string, habitId: string, state: HabitState) => Promise<void>;
   updateAllDayHabitState: (habitId: string, state: HabitState) => Promise<void>;
   updateHistoryState: (habitId: string, date: string, state: HabitState) => Promise<void>;
@@ -79,7 +82,8 @@ function createHabitFromName(name: string): HabitDefinition {
     allowSkipDays: false,
     skipDays: [],
     schedule: { type: 'daily' },
-    state: { status: 'pending' },
+    archivedAt: null,
+    createdAt: Timestamp.now(),
   };
 }
 
@@ -95,18 +99,12 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
   if (!name) return null;
 
   const type = source.type === 'numerical' ? 'numerical' : 'checkmark';
-  const rawState: Partial<HabitState> =
-    source.state && typeof source.state === 'object' ? source.state : {};
-  const status =
-    rawState.status === 'finished' || rawState.status === 'skipped'
-      ? rawState.status
-      : 'pending';
-  const value = typeof rawState.value === 'number' ? rawState.value : undefined;
 
   return {
     id: typeof source.id === 'string' ? source.id : createHabitId(),
     name,
     type,
+    unit: typeof source.unit === 'string' && source.unit.trim() ? source.unit.trim() : undefined,
     targetAtLeast: typeof source.targetAtLeast === 'number' ? source.targetAtLeast : undefined,
     targetAtMost: typeof source.targetAtMost === 'number' ? source.targetAtMost : undefined,
     allowSkipDays: Boolean(source.allowSkipDays),
@@ -139,7 +137,9 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
                 : undefined,
           }
         : { type: 'daily' },
-    state: type === 'numerical' ? { status, value: value ?? 0 } : { status },
+    archivedAt: source.archivedAt === undefined ? null : source.archivedAt,
+    createdAt: source.createdAt,
+    updatedAt: source.updatedAt,
   };
 }
 
@@ -181,8 +181,11 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
     type: habit.type,
     allowSkipDays: Boolean(habit.allowSkipDays),
     skipDays: Array.isArray(habit.skipDays) ? habit.skipDays.filter((day): day is number => typeof day === 'number') : [],
-    state: cleanHabitState(habit.state),
+    archivedAt: habit.archivedAt ?? null,
   };
+  if (typeof habit.unit === 'string' && habit.unit.trim()) nextHabit.unit = habit.unit.trim();
+  if (habit.createdAt) nextHabit.createdAt = habit.createdAt;
+  if (habit.updatedAt) nextHabit.updatedAt = habit.updatedAt;
 
   const schedule = habit.schedule ?? { type: 'daily' as const };
   const nextSchedule: Record<string, unknown> = { type: schedule.type };
@@ -197,10 +200,6 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
   if (habit.type === 'numerical') {
     if (typeof habit.targetAtLeast === 'number') nextHabit.targetAtLeast = habit.targetAtLeast;
     if (typeof habit.targetAtMost === 'number') nextHabit.targetAtMost = habit.targetAtMost;
-    nextHabit.state = {
-      status: habit.state.status,
-      value: typeof habit.state.value === 'number' ? habit.state.value : 0,
-    };
   }
 
   return nextHabit;
@@ -216,6 +215,29 @@ function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown>
       .filter((habit): habit is HabitDefinition => Boolean(habit))
       .map(cleanHabitDefinitionForFirestore),
     createdAt: segment.createdAt,
+    ...(segment.isLogged ? { isLogged: true } : {}),
+  };
+}
+
+function cleanSegmentTemplateForFirestore(template: SegmentTemplate): Record<string, unknown> {
+  return {
+    id: template.id,
+    name: template.name,
+    startTime: template.startTime,
+    endTime: template.endTime,
+    habits: normalizeHabits(template.habits).map(cleanHabitDefinitionForFirestore),
+    createdAt: template.createdAt,
+  };
+}
+
+function cleanDayTemplateForFirestore(template: DayTemplate): Record<string, unknown> {
+  return {
+    id: template.id,
+    name: template.name,
+    segments: template.segments.map((segment) => cleanSegmentTemplateForFirestore(segment)),
+    allDayHabits: normalizeHabits(template.allDayHabits).map(cleanHabitDefinitionForFirestore),
+    wishlistHabits: (template.wishlistHabits ?? []).filter((habit): habit is string => typeof habit === 'string'),
+    createdAt: template.createdAt,
   };
 }
 
@@ -252,8 +274,7 @@ function normalizeHabits(habits: unknown): HabitDefinition[] {
 function resetHabitState(habit: HabitDefinition): HabitDefinition {
   return {
     ...habit,
-    id: createHabitId(),
-    state: habit.type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
+    archivedAt: null,
   };
 }
 
@@ -269,6 +290,7 @@ function normalizeSegment(segment: unknown): TimeSegment | null {
     endTime: source.endTime,
     habits: normalizeHabits(source.habits),
     createdAt: source.createdAt ?? Timestamp.now(),
+    ...(source.isLogged === true ? { isLogged: true } : {}),
   };
 }
 
@@ -452,7 +474,12 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     const templatesRef = doc(db, 'users', uid, 'habitTemplates', 'main');
     await setDoc(
       templatesRef,
-      nextTemplates,
+      {
+        segmentTemplates: nextSegmentTemplates.map(cleanSegmentTemplateForFirestore),
+        dayTemplates: nextDayTemplates.map(cleanDayTemplateForFirestore),
+        historyLogs: cleanedHistoryLogs,
+        updatedAt: nextTemplates.updatedAt,
+      },
       { merge: true }
     );
   };
@@ -509,7 +536,14 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
   const addAllDayHabit = async (habit: HabitDefinition): Promise<void> => {
     const normalizedHabit = normalizeHabit(habit);
     if (!normalizedHabit) return;
-    await persistDailyHabits(segments, wishlistHabits, [...allDayHabits, normalizedHabit]);
+    await persistDailyHabits(segments, wishlistHabits, [
+      ...allDayHabits,
+      {
+        ...normalizedHabit,
+        archivedAt: normalizedHabit.archivedAt ?? null,
+        createdAt: normalizedHabit.createdAt ?? Timestamp.now(),
+      },
+    ]);
   };
 
   const removeAllDayHabit = async (habitId: string): Promise<void> => {
@@ -520,22 +554,71 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     );
   };
 
+  const updateHabitEverywhere = async (
+    habitId: string,
+    updater: (habit: HabitDefinition) => HabitDefinition
+  ): Promise<void> => {
+    const updateHabits = (habits: HabitDefinition[] | undefined): HabitDefinition[] =>
+      normalizeHabits(habits).map((habit) => (habit.id === habitId ? updater(habit) : habit));
+
+    const nextSegments = segments.map((segment) => ({
+      ...segment,
+      habits: updateHabits(segment.habits),
+    }));
+    const nextAllDayHabits = updateHabits(allDayHabits);
+    const nextSegmentTemplates = segmentTemplates.map((template) => ({
+      ...template,
+      habits: updateHabits(template.habits),
+    }));
+    const nextDayTemplates = dayTemplates.map((template) => ({
+      ...template,
+      allDayHabits: updateHabits(template.allDayHabits),
+      segments: template.segments.map((segment) => ({
+        ...segment,
+        habits: updateHabits(segment.habits),
+      })),
+    }));
+
+    await persistDailyHabits(nextSegments, wishlistHabits, nextAllDayHabits);
+    await persistTemplates(nextSegmentTemplates, nextDayTemplates);
+  };
+
+  const editHabit = async (
+    habitId: string,
+    updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>
+  ): Promise<void> => {
+    await updateHabitEverywhere(habitId, (habit) => ({
+      ...habit,
+      ...updates,
+      id: habit.id,
+      type: habit.type,
+      name: typeof updates.name === 'string' ? updates.name.trim() : habit.name,
+      unit: typeof updates.unit === 'string' && updates.unit.trim() ? updates.unit.trim() : undefined,
+      updatedAt: Timestamp.now(),
+    }));
+  };
+
+  const archiveHabit = async (habitId: string): Promise<void> => {
+    await updateHabitEverywhere(habitId, (habit) => ({
+      ...habit,
+      archivedAt: Timestamp.now(),
+      updatedAt: Timestamp.now(),
+    }));
+  };
+
+  const unarchiveHabit = async (habitId: string): Promise<void> => {
+    await updateHabitEverywhere(habitId, (habit) => ({
+      ...habit,
+      archivedAt: null,
+      updatedAt: Timestamp.now(),
+    }));
+  };
+
   const updateHabitState = async (
-    segmentId: string,
+    _segmentId: string,
     habitId: string,
     state: HabitState
   ): Promise<void> => {
-    const nextSegments = segments.map((segment) =>
-      segment.id === segmentId
-        ? {
-            ...segment,
-            habits: segment.habits.map((habit) =>
-              habit.id === habitId ? { ...habit, state } : habit
-            ),
-          }
-        : segment
-    );
-    await persistDailyHabits(nextSegments);
     await persistTemplates(segmentTemplates, dayTemplates, {
       ...historyLogs,
       [habitId]: {
@@ -549,11 +632,6 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     habitId: string,
     state: HabitState
   ): Promise<void> => {
-    await persistDailyHabits(
-      segments,
-      wishlistHabits,
-      allDayHabits.map((habit) => (habit.id === habitId ? { ...habit, state } : habit))
-    );
     await persistTemplates(segmentTemplates, dayTemplates, {
       ...historyLogs,
       [habitId]: {
@@ -599,10 +677,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       name: templateName.trim() || segment.name.trim(),
       startTime: segment.startTime,
       endTime: segment.endTime,
-      habits: normalizeHabits(segment.habits).map((habit) => ({
-        ...habit,
-        state: habit.type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
-      })),
+      habits: normalizeHabits(segment.habits),
       createdAt: Timestamp.now(),
     };
     await persistTemplates([nextTemplate, ...segmentTemplates], dayTemplates);
@@ -623,16 +698,10 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
         name: segment.name,
         startTime: segment.startTime,
         endTime: segment.endTime,
-        habits: segment.habits.map((habit) => ({
-          ...habit,
-          state: habit.type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
-        })),
+        habits: normalizeHabits(segment.habits),
         createdAt: Timestamp.now(),
       })),
-      allDayHabits: allDayHabits.map((habit) => ({
-        ...habit,
-        state: habit.type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
-      })),
+      allDayHabits: normalizeHabits(allDayHabits),
       wishlistHabits: [...wishlistHabits],
       createdAt: Timestamp.now(),
     };
@@ -667,6 +736,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     const map = new Map<string, HabitDefinition>();
 
     const addHabit = (habit: HabitDefinition) => {
+      if (habit.archivedAt) return;
       const key = habit.id || `${habit.name.toLowerCase()}-${habit.type}`;
       if (!map.has(key)) map.set(key, habit);
     };
@@ -732,6 +802,9 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     removeHabit,
     addAllDayHabit,
     removeAllDayHabit,
+    editHabit,
+    archiveHabit,
+    unarchiveHabit,
     updateHabitState,
     updateAllDayHabitState,
     updateHistoryState,

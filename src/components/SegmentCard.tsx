@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Edit3, Trash2 } from 'lucide-react';
+import { Clock, Edit3, History, Hourglass, Save, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 
@@ -9,6 +9,7 @@ interface SegmentCardProps {
   onEdit: (segment: TimeSegment) => void;
   onTrack: (segment: TimeSegment) => void;
   onDelete: (id: string) => void;
+  onSaveTemplate?: (segment: TimeSegment) => void;
 }
 
 function formatTime(time: string): string {
@@ -18,13 +19,29 @@ function formatTime(time: string): string {
   return `${hour}:${String(minuteValue).padStart(2, '0')} ${ampm}`;
 }
 
+function formatDuration(startTime: string, endTime: string): string {
+  const [startHour, startMinute] = startTime.split(':').map(Number);
+  const [endHour, endMinute] = endTime.split(':').map(Number);
+  let totalMinutes = (endHour * 60 + endMinute) - (startHour * 60 + startMinute);
+  if (totalMinutes <= 0) totalMinutes += 24 * 60;
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes}m`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
+
 export const SegmentCard = React.memo(function SegmentCard({
   segment,
   colorClass,
   onEdit,
   onTrack,
   onDelete,
+  onSaveTemplate,
 }: SegmentCardProps) {
+  const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
+  const isLogged = Boolean(segment.isLogged);
+
   return (
     <motion.article
       layout
@@ -42,24 +59,57 @@ export const SegmentCard = React.memo(function SegmentCard({
       role="button"
       tabIndex={0}
       aria-label={`Track ${segment.name}`}
-      className="group h-full min-h-[58px] overflow-hidden rounded-2xl border border-white/20 bg-card/70 backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer"
+      className={`group h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer ${
+        isLogged
+          ? 'border border-dashed border-muted-foreground/40 bg-muted/40'
+          : 'border border-white/20 bg-card/70'
+      }`}
     >
-      <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass}`} />
+      {isLogged ? (
+        <div className="h-1.5 w-full bg-muted-foreground/30" />
+      ) : (
+        <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass}`} />
+      )}
       <div className="flex h-[calc(100%-0.375rem)] flex-col gap-1.5 p-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
-            <h3 className="truncate text-sm font-bold leading-tight text-foreground">
-              {segment.name}
-            </h3>
-            <div className="mt-1 flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
-              <Clock className="h-3 w-3" />
-              <span>
+            <div className="flex items-center gap-1.5">
+              {isLogged && (
+                <span className="flex shrink-0 items-center gap-1 rounded-full bg-muted-foreground/15 px-1.5 py-0.5 text-[9px] font-bold uppercase tracking-wide text-muted-foreground">
+                  <History className="h-2.5 w-2.5" />
+                  Logged
+                </span>
+              )}
+              <h3 className="truncate text-sm font-bold leading-tight text-foreground">
+                {segment.name}
+              </h3>
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium text-muted-foreground">
+              <span className="flex items-center gap-1">
+                <Clock className="h-3 w-3" />
                 {formatTime(segment.startTime)} - {formatTime(segment.endTime)}
+              </span>
+              <span className="flex items-center gap-1">
+                <Hourglass className="h-3 w-3" />
+                {formatDuration(segment.startTime, segment.endTime)}
               </span>
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            {onSaveTemplate && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onSaveTemplate(segment);
+                }}
+                aria-label="Save segment as template"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+              >
+                <Save className="h-3.5 w-3.5" />
+              </button>
+            )}
             <button
               type="button"
               onClick={(event) => {
@@ -85,19 +135,20 @@ export const SegmentCard = React.memo(function SegmentCard({
           </div>
         </div>
 
-        {segment.habits.length > 0 && (
+        {visibleHabits.length > 0 && (
           <div className="flex flex-wrap gap-1.5 overflow-hidden">
-            {segment.habits.slice(0, 4).map((habit, index) => (
+            {visibleHabits.slice(0, 4).map((habit, index) => (
               <span
                 key={`${habit.id}-${index}`}
                 className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
               >
                 {habit.name}
+                {habit.type === 'numerical' && habit.unit ? ` · ${habit.unit}` : ''}
               </span>
             ))}
-            {segment.habits.length > 4 && (
+            {visibleHabits.length > 4 && (
               <span className="rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                +{segment.habits.length - 4}
+                +{visibleHabits.length - 4}
               </span>
             )}
           </div>

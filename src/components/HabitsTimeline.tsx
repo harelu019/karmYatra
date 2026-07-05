@@ -1,11 +1,14 @@
+import { useState, type MouseEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarPlus, CheckCircle2, Plus, Sparkles } from 'lucide-react';
+import { ArrowUpDown, CalendarPlus, CheckCircle2, Plus, Sparkles, X } from 'lucide-react';
 import { SegmentCard } from './SegmentCard';
-import type { HabitDefinition, TimeSegment } from '../types/habits';
+import type { HabitDefinition, HabitHistory, TimeSegment } from '../types/habits';
 
 interface HabitsTimelineProps {
   segments: TimeSegment[];
   allDayHabits: HabitDefinition[];
+  historyLogs?: HabitHistory;
+  dateId?: string;
   loading: boolean;
   dateLabel?: string;
   onAdd: () => void;
@@ -13,6 +16,9 @@ interface HabitsTimelineProps {
   onTrack?: (segment: TimeSegment) => void;
   onTrackAllDay?: () => void;
   onDelete: (id: string) => void;
+  onSaveTemplate?: (segment: TimeSegment) => void;
+  /** Quick-log a simple "what I did" event for an empty slot. */
+  onQuickLog?: (startTime: string, endTime: string, name: string) => void;
 }
 
 const HOUR_HEIGHT = 92;
@@ -38,6 +44,12 @@ function timeToHours(time: string): number {
   return hour + minute / 60;
 }
 
+function hourToTime(hour: number): string {
+  const clamped = Math.max(0, Math.min(24, hour));
+  if (clamped >= 24) return '23:59';
+  return `${String(Math.floor(clamped)).padStart(2, '0')}:00`;
+}
+
 function segmentStyle(segment: TimeSegment, index: number) {
   const start = timeToHours(segment.startTime);
   const end = timeToHours(segment.endTime);
@@ -54,9 +66,75 @@ function segmentStyle(segment: TimeSegment, index: number) {
   };
 }
 
+function formatGapDuration(totalMinutes: number): string {
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) return `${minutes}m`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
+
+interface TimelineGap {
+  top: number;
+  height: number;
+  minutes: number;
+  startHour: number;
+  endHour: number;
+}
+
+function makeGap(startHour: number, endHour: number): TimelineGap | null {
+  const gapHours = endHour - startHour;
+  if (gapHours <= 0.05) return null;
+  return {
+    top: startHour * HOUR_HEIGHT,
+    height: gapHours * HOUR_HEIGHT,
+    minutes: Math.round(gapHours * 60),
+    startHour,
+    endHour,
+  };
+}
+
+/** Empty (unallocated) stretches of the day, including before the first and after the last segment. */
+function getTimelineGaps(segments: TimeSegment[]): TimelineGap[] {
+  const sorted = [...segments].sort(
+    (a, b) => timeToHours(a.startTime) - timeToHours(b.startTime),
+  );
+  const gaps: TimelineGap[] = [];
+
+  if (sorted.length === 0) {
+    const fullDay = makeGap(0, 24);
+    if (fullDay) gaps.push(fullDay);
+    return gaps;
+  }
+
+  const leading = makeGap(0, timeToHours(sorted[0].startTime));
+  if (leading) gaps.push(leading);
+
+  for (let i = 0; i < sorted.length - 1; i++) {
+    const middle = makeGap(timeToHours(sorted[i].endTime), timeToHours(sorted[i + 1].startTime));
+    if (middle) gaps.push(middle);
+  }
+
+  const trailing = makeGap(timeToHours(sorted[sorted.length - 1].endTime), 24);
+  if (trailing) gaps.push(trailing);
+
+  return gaps;
+}
+
+/** Snap a click's vertical offset (within the gap) to the nearest hour, clamped to the gap's bounds. */
+function snapClickToHour(gap: TimelineGap, offsetY: number): { startHour: number; endHour: number } {
+  const rawHour = gap.startHour + offsetY / HOUR_HEIGHT;
+  const snapped = Math.min(23, Math.max(0, Math.round(rawHour)));
+  const startHour = Math.max(gap.startHour, Math.min(snapped, gap.endHour - 0.01));
+  const endHour = Math.min(24, startHour + 1);
+  return { startHour: Math.floor(startHour), endHour };
+}
+
 export function HabitsTimeline({
   segments,
   allDayHabits,
+  historyLogs,
+  dateId,
   loading,
   dateLabel = 'today',
   onAdd,
@@ -64,7 +142,33 @@ export function HabitsTimeline({
   onTrack,
   onTrackAllDay,
   onDelete,
+  onSaveTemplate,
+  onQuickLog,
 }: HabitsTimelineProps) {
+  const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
+  const [quickLog, setQuickLog] = useState<{ top: number; startHour: number; endHour: number } | null>(null);
+  const [quickLogText, setQuickLogText] = useState('');
+
+  function handleGapClick(gap: TimelineGap, event: MouseEvent<HTMLDivElement>) {
+    if (!onQuickLog) return;
+    const rect = event.currentTarget.getBoundingClientRect();
+    const offsetY = event.clientY - rect.top;
+    const { startHour, endHour } = snapClickToHour(gap, offsetY);
+    setQuickLogText('');
+    setQuickLog({ top: startHour * HOUR_HEIGHT, startHour, endHour });
+  }
+
+  function submitQuickLog() {
+    const name = quickLogText.trim();
+    if (!name || !quickLog || !onQuickLog) {
+      setQuickLog(null);
+      return;
+    }
+    onQuickLog(hourToTime(quickLog.startHour), hourToTime(quickLog.endHour), name);
+    setQuickLog(null);
+    setQuickLogText('');
+  }
+
   return (
     <section className="relative -mx-3 sm:mx-0">
       <div className="sticky top-14 z-20 flex items-center justify-between gap-3 border-y border-border/50 bg-background/85 px-3 py-3 backdrop-blur-xl sm:top-16 sm:rounded-2xl sm:border">
@@ -107,20 +211,23 @@ export function HabitsTimeline({
                   </div>
                   <Sparkles className="h-4 w-4 shrink-0 text-primary" />
                 </div>
-                {allDayHabits.length > 0 ? (
+                {activeAllDayHabits.length > 0 ? (
                   <div className="mt-2 flex max-w-full flex-wrap gap-1.5 overflow-hidden">
-                    {allDayHabits.slice(0, 4).map((habit) => (
-                      <span
-                        key={habit.id}
-                        className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
-                      >
-                        {habit.state.status === 'finished' && <CheckCircle2 className="mr-1 inline h-3 w-3 text-emerald-500" />}
-                        {habit.name}
-                      </span>
-                    ))}
-                    {allDayHabits.length > 4 && (
+                    {activeAllDayHabits.slice(0, 4).map((habit) => {
+                      const state = dateId ? historyLogs?.[habit.id]?.[dateId] : undefined;
+                      return (
+                        <span
+                          key={habit.id}
+                          className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                        >
+                          {state?.status === 'finished' && <CheckCircle2 className="mr-1 inline h-3 w-3 text-emerald-500" />}
+                          {habit.name}
+                        </span>
+                      );
+                    })}
+                    {activeAllDayHabits.length > 4 && (
                       <span className="rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                        +{allDayHabits.length - 4}
+                        +{activeAllDayHabits.length - 4}
                       </span>
                     )}
                   </div>
@@ -154,45 +261,122 @@ export function HabitsTimeline({
                 ))}
               </div>
             ) : segments.length === 0 ? (
-              <motion.div
-                initial={{ opacity: 0, y: 8 }}
-                animate={{ opacity: 1, y: 0 }}
-                className="absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center backdrop-blur-xl"
-              >
-                <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                  <CalendarPlus className="h-5 w-5" />
-                </div>
-                <h3 className="text-sm font-bold text-foreground">No segments yet</h3>
-                <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                  Add a named block and list the habits that belong there.
-                </p>
-                <button
-                  type="button"
-                  onClick={onAdd}
-                  className="mt-4 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
-                >
-                  <Plus className="h-3.5 w-3.5" />
-                  New Segment
-                </button>
-              </motion.div>
-            ) : (
-              <AnimatePresence>
-                {segments.map((segment, index) => (
+              <>
+                {getTimelineGaps(segments).map((gap, index) => (
                   <div
-                    key={segment.id}
-                    className="absolute"
-                    style={segmentStyle(segment, index)}
+                    key={`gap-${index}`}
+                    onClick={onQuickLog ? (event) => handleGapClick(gap, event) : undefined}
+                    className={`absolute left-0 right-0 z-[2] ${onQuickLog ? 'cursor-pointer' : ''}`}
+                    style={{ top: gap.top, height: gap.height }}
+                  />
+                ))}
+                <motion.div
+                  initial={{ opacity: 0, y: 8 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  className="pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center backdrop-blur-xl"
+                >
+                  <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                    <CalendarPlus className="h-5 w-5" />
+                  </div>
+                  <h3 className="text-sm font-bold text-foreground">No segments yet</h3>
+                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                    Add a named block, or tap anywhere on the timeline to log what you did.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={onAdd}
+                    className="pointer-events-auto mt-4 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
                   >
-                    <SegmentCard
-                      segment={segment}
-                      colorClass={SEGMENT_COLORS[index % SEGMENT_COLORS.length]}
-                      onEdit={onEdit}
-                      onTrack={onTrack ?? onEdit}
-                      onDelete={onDelete}
-                    />
+                    <Plus className="h-3.5 w-3.5" />
+                    New Segment
+                  </button>
+                </motion.div>
+              </>
+            ) : (
+              <>
+                <AnimatePresence>
+                  {segments.map((segment, index) => (
+                    <div
+                      key={segment.id}
+                      className="absolute"
+                      style={segmentStyle(segment, index)}
+                    >
+                      <SegmentCard
+                        segment={segment}
+                        colorClass={SEGMENT_COLORS[index % SEGMENT_COLORS.length]}
+                        onEdit={onEdit}
+                        onTrack={onTrack ?? onEdit}
+                        onDelete={onDelete}
+                        onSaveTemplate={onSaveTemplate}
+                      />
+                    </div>
+                  ))}
+                </AnimatePresence>
+
+                {getTimelineGaps(segments).map((gap, index) => (
+                  <div
+                    key={`gap-${index}`}
+                    onClick={onQuickLog ? (event) => handleGapClick(gap, event) : undefined}
+                    className={`group absolute left-0 right-0 z-[5] flex items-center justify-center px-2 ${onQuickLog ? 'cursor-pointer' : 'pointer-events-none'}`}
+                    style={{ top: gap.top, height: gap.height }}
+                  >
+                    <span className="flex max-w-full items-center gap-1 rounded-full border border-dashed border-border/60 bg-background/70 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground backdrop-blur-sm transition-colors group-hover:border-primary/40 group-hover:text-primary">
+                      <ArrowUpDown className="h-3 w-3 shrink-0" />
+                      <span className="truncate">{formatGapDuration(gap.minutes)} free · tap to log</span>
+                    </span>
                   </div>
                 ))}
-              </AnimatePresence>
+              </>
+            )}
+
+            {quickLog && onQuickLog && (
+              <>
+                <div
+                  className="absolute inset-0 z-30"
+                  onClick={() => setQuickLog(null)}
+                />
+                <div
+                  className="absolute left-2 right-2 z-40 rounded-2xl border border-primary/40 bg-card/95 p-2.5 shadow-xl shadow-black/10 backdrop-blur-xl"
+                  style={{ top: Math.min(quickLog.top, HOUR_HEIGHT * 24 - 110) }}
+                >
+                  <div className="mb-1.5 flex items-center justify-between gap-2">
+                    <p className="text-[10px] font-bold uppercase tracking-wide text-primary/80">
+                      {formatHour(quickLog.startHour)} – {formatHour(quickLog.endHour % 24)}
+                    </p>
+                    <button
+                      type="button"
+                      onClick={() => setQuickLog(null)}
+                      aria-label="Cancel"
+                      className="flex h-5 w-5 items-center justify-center rounded-full text-muted-foreground hover:bg-muted"
+                    >
+                      <X className="h-3 w-3" />
+                    </button>
+                  </div>
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      submitQuickLog();
+                    }}
+                    className="flex items-center gap-1.5"
+                  >
+                    <input
+                      autoFocus
+                      type="text"
+                      value={quickLogText}
+                      onChange={(event) => setQuickLogText(event.target.value)}
+                      placeholder="What did you spend time on?"
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!quickLogText.trim()}
+                      className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground disabled:opacity-45"
+                    >
+                      Save
+                    </button>
+                  </form>
+                </div>
+              </>
             )}
           </div>
         </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Trash2 } from 'lucide-react';
+import { ChevronDown, Star, Trash2 } from 'lucide-react';
 
 interface WishlistHabitsProps {
   habits: string[];
@@ -8,7 +8,7 @@ interface WishlistHabitsProps {
 }
 
 export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
-  const [expanded, setExpanded] = useState(habits.length > 0);
+  const [expanded, setExpanded] = useState(false);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
@@ -18,13 +18,18 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
           onClick={() => setExpanded((current) => !current)}
           className="flex min-w-0 flex-1 items-center justify-between gap-3 text-left"
         >
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
-              Wishlist Habits
-            </p>
-            <p className="truncate text-xs text-muted-foreground">
-              Overall habits to remember for the day
-            </p>
+          <div className="flex min-w-0 items-center gap-3">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+              <Star className="h-4 w-4" />
+            </div>
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                Wishlist Habits
+              </p>
+              <p className="truncate text-xs text-muted-foreground">
+                Overall habits to remember for the day
+              </p>
+            </div>
           </div>
           <div className="flex shrink-0 items-center gap-2">
             {habits.length > 0 && (

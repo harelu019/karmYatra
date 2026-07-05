@@ -1,23 +1,25 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import { addDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Navbar } from '@/components/Navbar';
 import { AllDayHabits } from '@/components/AllDayHabits';
 import { HabitCreator } from '@/components/HabitCreator';
+import { HabitEditor } from '@/components/HabitEditor';
+import { HabitTrackingModal } from '@/components/HabitTrackingModal';
 import { HabitsTimeline } from '@/components/HabitsTimeline';
+import { SegmentHabits } from '@/components/SegmentHabits';
 import { SegmentModal } from '@/components/SegmentModal';
 import { WishlistHabits } from '@/components/WishlistHabits';
 import { useHabits } from '@/hooks/useHabits';
 import type {
   DayTemplate,
   HabitDefinition,
-  HabitState,
   NewTimeSegment,
   SegmentTemplate,
   TimeSegment,
 } from '@/types/habits';
-import { CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Plus, Save, Trash2 } from 'lucide-react';
+import { Archive, CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 
 function dateIdFromOffset(offset: number): string {
   return format(addDays(new Date(), offset), 'yyyy-MM-dd');
@@ -35,7 +37,7 @@ function wishlistHabitDefinition(name: string): HabitDefinition {
     allowSkipDays: false,
     skipDays: [],
     schedule: { type: 'daily' },
-    state: { status: 'pending' },
+    archivedAt: null,
   };
 }
 
@@ -50,6 +52,7 @@ export default function Habits() {
     wishlistHabits,
     segmentTemplates,
     dayTemplates,
+    historyLogs,
     loading,
     templatesLoading,
     error,
@@ -58,6 +61,11 @@ export default function Habits() {
     deleteSegment,
     addAllDayHabit,
     removeAllDayHabit,
+    editHabit,
+    archiveHabit,
+    unarchiveHabit,
+    updateHabitState,
+    updateAllDayHabitState,
     addWishlistHabit,
     removeWishlistHabit,
     saveSegmentTemplate,
@@ -71,19 +79,18 @@ export default function Habits() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
+  const [editingHabit, setEditingHabit] = useState<HabitDefinition | null>(null);
+  const [trackingSegment, setTrackingSegment] = useState<TimeSegment | null>(null);
+  const [trackingAllDay, setTrackingAllDay] = useState(false);
   const [dayTemplateName, setDayTemplateName] = useState('');
   const [templatesExpanded, setTemplatesExpanded] = useState(false);
-
-  useEffect(() => {
-    if (segmentTemplates.length > 0 || dayTemplates.length > 0) {
-      setTemplatesExpanded(true);
-    }
-  }, [segmentTemplates.length, dayTemplates.length]);
+  const [archivedExpanded, setArchivedExpanded] = useState(false);
 
   const savedHabits = useMemo(() => {
     const map = new Map<string, HabitDefinition>();
     const addHabit = (habit: HabitDefinition | null) => {
       if (!habit?.name.trim()) return;
+      if (habit.archivedAt) return;
       const key = habit.name.trim().toLowerCase();
       if (!map.has(key)) map.set(key, habit);
     };
@@ -99,6 +106,45 @@ export default function Habits() {
 
     return Array.from(map.values());
   }, [allDayHabits, dayTemplates, segmentTemplates, segments, wishlistHabits]);
+
+  const segmentHabitEntries = useMemo(() => {
+    const map = new Map<string, { habit: HabitDefinition; segmentNames: string[] }>();
+
+    segments.forEach((segment) => {
+      segment.habits.forEach((habit) => {
+        if (habit.archivedAt) return;
+        const existing = map.get(habit.id);
+        if (existing) {
+          if (!existing.segmentNames.includes(segment.name)) {
+            existing.segmentNames.push(segment.name);
+          }
+        } else {
+          map.set(habit.id, { habit, segmentNames: [segment.name] });
+        }
+      });
+    });
+
+    return Array.from(map.values());
+  }, [segments]);
+
+  const archivedHabits = useMemo(() => {
+    const map = new Map<string, HabitDefinition>();
+    const addHabit = (habit: HabitDefinition | null | undefined) => {
+      if (!habit?.archivedAt) return;
+      const key = habit.id || `${habit.name.trim().toLowerCase()}-${habit.type}`;
+      if (!map.has(key)) map.set(key, habit);
+    };
+
+    allDayHabits.forEach(addHabit);
+    segments.forEach((segment) => segment.habits.forEach(addHabit));
+    segmentTemplates.forEach((template) => template.habits.forEach(addHabit));
+    dayTemplates.forEach((template) => {
+      template.allDayHabits?.forEach(addHabit);
+      template.segments.forEach((segment) => segment.habits.forEach(addHabit));
+    });
+
+    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
+  }, [allDayHabits, dayTemplates, segmentTemplates, segments]);
 
   async function handleCreateSegment(segment: NewTimeSegment) {
     await createSegment(segment);
@@ -119,9 +165,27 @@ export default function Habits() {
     toast.success('Segment deleted');
   }
 
+  async function handleQuickLog(startTime: string, endTime: string, name: string) {
+    try {
+      await createSegment({ name, startTime, endTime, habits: [], isLogged: true });
+      toast.success('Logged');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not log this event');
+    }
+  }
+
   async function handleCreateSegmentTemplate(segment: NewTimeSegment) {
     await saveSegmentTemplate(segment);
     toast.success('Segment template saved');
+  }
+
+  async function handleSaveSegmentAsTemplate(segment: TimeSegment) {
+    try {
+      await saveSegmentTemplate(segment, segment.name);
+      toast.success(`Saved "${segment.name}" as template`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save segment template');
+    }
   }
 
   async function handleAddAllDayHabit(habit: HabitDefinition) {
@@ -260,6 +324,8 @@ export default function Habits() {
           <HabitsTimeline
             segments={segments}
             allDayHabits={allDayHabits}
+            historyLogs={historyLogs}
+            dateId={selectedDateId}
             loading={loading}
             dateLabel={dayOffset === 0 ? 'today' : 'tomorrow'}
             onAdd={() => {
@@ -270,7 +336,11 @@ export default function Habits() {
               setEditingSegment(segment);
               setIsModalOpen(true);
             }}
+            onTrack={setTrackingSegment}
+            onTrackAllDay={() => setTrackingAllDay(true)}
             onDelete={handleDeleteSegment}
+            onSaveTemplate={handleSaveSegmentAsTemplate}
+            onQuickLog={handleQuickLog}
           />
 
           {error && (
@@ -301,7 +371,102 @@ export default function Habits() {
             <AllDayHabits
               habits={allDayHabits}
               onRemove={handleRemoveAllDayHabit}
+              onEdit={setEditingHabit}
             />
+
+            <SegmentHabits
+              entries={segmentHabitEntries}
+              onEdit={setEditingHabit}
+            />
+
+            <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => setArchivedExpanded((current) => !current)}
+                className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+                    <Archive className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                      Archived Habits
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      Restore hidden habits without losing history
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  {archivedHabits.length > 0 && (
+                    <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                      {archivedHabits.length}
+                    </span>
+                  )}
+                  <motion.div animate={{ rotate: archivedExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                  </motion.div>
+                </div>
+              </button>
+
+              <AnimatePresence initial={false}>
+                {archivedExpanded && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="space-y-3 px-4 py-4">
+                      {archivedHabits.length === 0 ? (
+                        <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                          No archived habits.
+                        </p>
+                      ) : (
+                        <div className="flex flex-col gap-2">
+                          {archivedHabits.map((habit) => (
+                            <div
+                              key={habit.id}
+                              className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
+                            >
+                              <div className="min-w-0 flex-1">
+                                <p className="truncate text-sm font-semibold text-foreground">{habit.name}</p>
+                                <p className="text-[11px] font-semibold capitalize text-muted-foreground">
+                                  {habit.type === 'numerical'
+                                    ? `Numerical - at least ${habit.targetAtLeast ?? 0}${habit.unit ? ` ${habit.unit}` : ''}`
+                                    : 'Checkmark'}
+                                </p>
+                              </div>
+                              <button
+                                type="button"
+                                onClick={() => setEditingHabit(habit)}
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                                aria-label="Edit archived habit"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                              </button>
+                              <button
+                                type="button"
+                                onClick={async () => {
+                                  await unarchiveHabit(habit.id);
+                                  toast.success('Habit restored');
+                                }}
+                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-emerald-500/10 hover:text-emerald-600"
+                                aria-label="Restore archived habit"
+                              >
+                                <RotateCcw className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
 
             <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
               <button
@@ -309,13 +474,18 @@ export default function Habits() {
                 onClick={() => setTemplatesExpanded((current) => !current)}
                 className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
               >
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
-                    Templates
-                  </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    Save blocks or apply a complete day
-                  </p>
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+                    <LayoutTemplate className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                      Templates
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      Save blocks or apply a complete day
+                    </p>
+                  </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
                   <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
@@ -475,6 +645,53 @@ export default function Habits() {
         title="New Segment Template"
         description="Save a reusable block with its default habits."
         createLabel="Save Template"
+      />
+
+      {editingHabit && (
+        <HabitEditor
+          habit={editingHabit}
+          onSave={async (updates) => {
+            await editHabit(editingHabit.id, updates);
+            setEditingHabit(null);
+            toast.success('Habit updated');
+          }}
+          onArchive={async () => {
+            if (editingHabit.archivedAt) {
+              await unarchiveHabit(editingHabit.id);
+              toast.success('Habit unarchived');
+            } else {
+              await archiveHabit(editingHabit.id);
+              toast.success('Habit archived');
+            }
+            setEditingHabit(null);
+          }}
+          onCancel={() => setEditingHabit(null)}
+        />
+      )}
+
+      <HabitTrackingModal
+        isOpen={Boolean(trackingSegment)}
+        title={trackingSegment?.name ?? 'Track Habits'}
+        subtitle={trackingSegment ? `${trackingSegment.startTime} - ${trackingSegment.endTime}` : undefined}
+        habits={trackingSegment?.habits ?? []}
+        historyLogs={historyLogs}
+        dateId={selectedDateId}
+        onUpdateState={async (habitId, state) => {
+          if (!trackingSegment) return;
+          await updateHabitState(trackingSegment.id, habitId, state);
+        }}
+        onClose={() => setTrackingSegment(null)}
+      />
+
+      <HabitTrackingModal
+        isOpen={trackingAllDay}
+        title="All-Day Habits"
+        subtitle={format(selectedDate, 'EEEE, MMM d')}
+        habits={allDayHabits}
+        historyLogs={historyLogs}
+        dateId={selectedDateId}
+        onUpdateState={updateAllDayHabitState}
+        onClose={() => setTrackingAllDay(false)}
       />
 
     </div>

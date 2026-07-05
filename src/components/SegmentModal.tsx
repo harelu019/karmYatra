@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Hash, Loader2, Save, Trash2, X } from 'lucide-react';
-import type { HabitDefinition, NewTimeSegment, TimeSegment } from '../types/habits';
+import { CheckCircle2, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
+import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
+import { SchedulePicker } from './SchedulePicker';
 
 interface SegmentModalProps {
   isOpen: boolean;
@@ -25,6 +26,13 @@ function timeToMinutes(time: string): number {
   return hours * 60 + minutes;
 }
 
+function createHabitId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return `habit_${crypto.randomUUID()}`;
+  }
+  return `habit_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
 function cleanHabit(habit: HabitDefinition): HabitDefinition | null {
   const name = habit.name.trim();
   if (!name) return null;
@@ -34,7 +42,6 @@ function cleanHabit(habit: HabitDefinition): HabitDefinition | null {
     targetAtLeast: habit.type === 'numerical' ? Math.max(0, habit.targetAtLeast ?? 1) : undefined,
     targetAtMost: habit.type === 'numerical' ? Math.max(habit.targetAtLeast ?? 1, habit.targetAtMost ?? habit.targetAtLeast ?? 1) : undefined,
     skipDays: habit.allowSkipDays ? habit.skipDays ?? [] : [],
-    state: habit.type === 'numerical' ? { status: 'pending', value: habit.state.value ?? 0 } : { status: 'pending' },
   };
 }
 
@@ -55,6 +62,13 @@ export function SegmentModal({
   const [startTime, setStartTime] = useState('06:00');
   const [endTime, setEndTime] = useState('07:00');
   const [habits, setHabits] = useState<HabitDefinition[]>([]);
+  const [newHabitName, setNewHabitName] = useState('');
+  const [newHabitType, setNewHabitType] = useState<HabitType>('checkmark');
+  const [newHabitUnit, setNewHabitUnit] = useState('');
+  const [newHabitTargetAtLeast, setNewHabitTargetAtLeast] = useState(1);
+  const [newHabitTargetAtMost, setNewHabitTargetAtMost] = useState(1);
+  const [newHabitSchedule, setNewHabitSchedule] = useState<HabitSchedule>({ type: 'daily' });
+  const [newHabitAllowSkipDays, setNewHabitAllowSkipDays] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -73,6 +87,13 @@ export function SegmentModal({
       setEndTime('07:00');
       setHabits([]);
     }
+    setNewHabitName('');
+    setNewHabitType('checkmark');
+    setNewHabitUnit('');
+    setNewHabitTargetAtLeast(1);
+    setNewHabitTargetAtMost(1);
+    setNewHabitSchedule({ type: 'daily' });
+    setNewHabitAllowSkipDays(false);
     setError('');
   }, [isOpen, segment]);
 
@@ -102,12 +123,40 @@ export function SegmentModal({
       if (exists) return current.filter((item) => item.id !== habit.id);
       return [
         ...current,
-        {
-          ...habit,
-          state: habit.type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
-        },
+        habit,
       ];
     });
+  }
+
+  function addSegmentOnlyHabit() {
+    const habitName = newHabitName.trim();
+    if (!habitName) return;
+
+    const nextHabit: HabitDefinition = {
+      id: createHabitId(),
+      name: habitName,
+      type: newHabitType,
+      unit: newHabitType === 'numerical' ? newHabitUnit.trim() || undefined : undefined,
+      targetAtLeast: newHabitType === 'numerical' ? Math.max(0, newHabitTargetAtLeast) : undefined,
+      targetAtMost:
+        newHabitType === 'numerical'
+          ? Math.max(newHabitTargetAtLeast, newHabitTargetAtMost)
+          : undefined,
+      allowSkipDays: newHabitAllowSkipDays,
+      skipDays: [],
+      schedule: newHabitSchedule,
+      archivedAt: null,
+      createdAt: new Date().toISOString(),
+    };
+
+    setHabits((current) => [...current, nextHabit]);
+    setNewHabitName('');
+    setNewHabitType('checkmark');
+    setNewHabitUnit('');
+    setNewHabitTargetAtLeast(1);
+    setNewHabitTargetAtMost(1);
+    setNewHabitSchedule({ type: 'daily' });
+    setNewHabitAllowSkipDays(false);
   }
 
   async function handleSubmit(event: React.FormEvent) {
@@ -182,18 +231,18 @@ export function SegmentModal({
             role="dialog"
             aria-modal="true"
             aria-label={isEditMode ? 'Edit habit segment' : 'Add habit segment'}
-            className="fixed inset-x-0 bottom-0 z-50 max-h-[92vh] overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
+            className="fixed inset-x-0 bottom-0 z-50 max-h-[92vh] overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-4xl lg:shadow-[0_30px_90px_-25px_rgba(15,23,42,0.55)] xl:max-w-5xl"
             initial={{ opacity: 0, y: 40, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           >
-            <div className="flex items-center justify-between border-b border-border px-5 pb-4 pt-5">
+            <div className="flex items-center justify-between border-b border-border px-5 pb-4 pt-5 lg:px-10 lg:pb-6 lg:pt-7">
               <div>
-                <h2 className="text-base font-semibold text-foreground">
+                <h2 className="text-base font-semibold text-foreground lg:text-xl">
                   {title ?? (isEditMode ? 'Edit Segment' : 'New Segment')}
                 </h2>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
                   {description}
                 </p>
               </div>
@@ -201,20 +250,21 @@ export function SegmentModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Close modal"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:h-9 lg:w-9"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <form onSubmit={handleSubmit} className="max-h-[calc(92vh-73px)] overflow-y-auto px-5 py-4">
-              <div className="flex flex-col gap-4">
+            <form onSubmit={handleSubmit} className="max-h-[calc(92vh-73px)] overflow-y-auto px-5 py-4 lg:max-h-[calc(90vh-96px)] lg:px-10 lg:py-9">
+              <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:items-start lg:gap-x-12 lg:gap-y-7 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)] xl:gap-x-14">
                 {error && (
-                  <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-500">
+                  <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-500 lg:col-span-2">
                     {error}
                   </div>
                 )}
 
+                <div className="flex flex-col gap-4 lg:gap-5 lg:border-r lg:border-border/40 lg:pr-10 xl:pr-12">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="segment-name" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Segment Name
@@ -256,6 +306,7 @@ export function SegmentModal({
                     />
                   </div>
                 </div>
+                </div>
 
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-3">
@@ -267,13 +318,124 @@ export function SegmentModal({
                     </span>
                   </div>
 
+                  <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 lg:p-5">
+                    <div className="flex flex-col gap-2.5">
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="text"
+                          value={newHabitName}
+                          onChange={(event) => setNewHabitName(event.target.value)}
+                          placeholder="Add a habit only for this block"
+                          className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+                        />
+                        <button
+                          type="button"
+                          onClick={addSegmentOnlyHabit}
+                          disabled={!newHabitName.trim()}
+                          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+                          aria-label="Add segment-only habit"
+                        >
+                          <Plus className="h-4 w-4" />
+                        </button>
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-2">
+                        {(['checkmark', 'numerical'] as HabitType[]).map((item) => (
+                          <button
+                            key={item}
+                            type="button"
+                            onClick={() => setNewHabitType(item)}
+                            className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold capitalize transition-colors ${
+                              newHabitType === item
+                                ? 'bg-primary text-primary-foreground'
+                                : 'bg-background/65 text-muted-foreground hover:text-foreground'
+                            }`}
+                          >
+                            {item === 'numerical' && <Hash className="h-3 w-3" />}
+                            {item}
+                          </button>
+                        ))}
+                      </div>
+
+                      {newHabitType === 'numerical' && (
+                        <div className="grid grid-cols-2 gap-2">
+                          <input
+                            type="number"
+                            min={0}
+                            value={newHabitTargetAtLeast}
+                            onChange={(event) => setNewHabitTargetAtLeast(Number(event.target.value))}
+                            aria-label="Segment habit at least target"
+                            className="h-9 rounded-lg border border-border bg-background/70 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                          <input
+                            type="number"
+                            min={0}
+                            value={newHabitTargetAtMost}
+                            onChange={(event) => setNewHabitTargetAtMost(Number(event.target.value))}
+                            aria-label="Segment habit at most target"
+                            className="h-9 rounded-lg border border-border bg-background/70 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                          <input
+                            type="text"
+                            value={newHabitUnit}
+                            onChange={(event) => setNewHabitUnit(event.target.value)}
+                            placeholder="Unit, e.g. pages"
+                            className="col-span-2 h-9 rounded-lg border border-border bg-background/70 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+                          />
+                        </div>
+                      )}
+
+                      <div className="rounded-lg border border-border/50 bg-background/45 p-2.5">
+                        <SchedulePicker schedule={newHabitSchedule} onChange={setNewHabitSchedule} />
+                      </div>
+
+                      <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/45 px-3 py-2">
+                        <span className="text-xs font-bold text-foreground">Allow skip days</span>
+                        <input
+                          type="checkbox"
+                          checked={newHabitAllowSkipDays}
+                          onChange={(event) => setNewHabitAllowSkipDays(event.target.checked)}
+                          className="h-4 w-4 accent-primary"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {habits.length > 0 && (
+                    <div className="rounded-xl border border-border/60 bg-background/35 p-2.5">
+                      <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                        Selected in this block
+                      </p>
+                      <div className="flex flex-wrap gap-1.5">
+                        {habits.map((habit) => (
+                          <button
+                            key={habit.id}
+                            type="button"
+                            onClick={() => setHabits((current) => current.filter((item) => item.id !== habit.id))}
+                            className="group inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/60 bg-background/70 px-2.5 py-1 text-[11px] font-bold text-foreground transition-colors hover:border-rose-500/35 hover:bg-rose-500/10 hover:text-rose-500"
+                            aria-label={`Remove ${habit.name} from this block`}
+                          >
+                            {habit.type === 'numerical' && <Hash className="h-3 w-3 shrink-0" />}
+                            <span className="truncate">{habit.name}</span>
+                            {habit.type === 'numerical' && habit.unit && (
+                              <span className="shrink-0 text-muted-foreground group-hover:text-rose-500">
+                                {habit.unit}
+                              </span>
+                            )}
+                            <X className="h-3 w-3 shrink-0 opacity-60" />
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+
                   {availableHabits.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                      Create habits from Habit Creator first.
+                      No reusable habits yet. Create one above for this block, or add reusable habits from Habit Creator.
                     </p>
                   ) : (
-                    <div className="grid gap-2">
-                      {availableHabits.map((habit) => {
+                    <div className="grid gap-2 lg:grid-cols-2 lg:gap-3 xl:grid-cols-3">
+                      {availableHabits.filter((habit) => !habit.archivedAt).map((habit) => {
                         const selected = habits.some((item) => item.id === habit.id);
                         return (
                           <button
@@ -298,7 +460,7 @@ export function SegmentModal({
                               <span className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold capitalize text-muted-foreground">
                                 {habit.type === 'numerical' && <Hash className="h-3 w-3" />}
                                 {habit.type === 'numerical'
-                                  ? `Numerical - atleast ${habit.targetAtLeast ?? 0}, atmost ${habit.targetAtMost ?? 0}`
+                                  ? `Numerical - at least ${habit.targetAtLeast ?? 0}${habit.unit ? ` ${habit.unit}` : ''}, at most ${habit.targetAtMost ?? 0}${habit.unit ? ` ${habit.unit}` : ''}`
                                   : 'Checkmark'}
                               </span>
                             </span>
@@ -309,14 +471,14 @@ export function SegmentModal({
                   )}
                 </div>
 
-                <div className="flex items-center gap-3 pb-1 pt-2">
+                <div className="flex items-center gap-3 pb-1 pt-2 lg:col-span-2 lg:justify-end lg:gap-4 lg:border-t lg:border-border/40 lg:pt-6">
                   {isEditMode && onDelete && (
                     <button
                       type="button"
                       onClick={handleDelete}
                       disabled={saving || deleting}
                       aria-label="Delete segment"
-                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-500 transition-colors hover:bg-rose-500/10 disabled:opacity-50"
+                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-500 transition-colors hover:bg-rose-500/10 disabled:opacity-50 lg:mr-auto"
                     >
                       {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
                     </button>
@@ -325,14 +487,14 @@ export function SegmentModal({
                     type="button"
                     onClick={onClose}
                     disabled={saving || deleting}
-                    className="h-12 flex-1 rounded-xl border border-border text-xs font-bold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+                    className="h-12 flex-1 rounded-xl border border-border text-xs font-bold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 lg:h-11 lg:flex-none lg:px-6"
                   >
                     Cancel
                   </button>
                   <button
                     type="submit"
                     disabled={saving || deleting}
-                    className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-colors hover:bg-primary/95 disabled:opacity-50"
+                    className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-colors hover:bg-primary/95 disabled:opacity-50 lg:h-11 lg:flex-none lg:px-8"
                   >
                     {saving ? (
                       <Loader2 className="h-3.5 w-3.5 animate-spin" />

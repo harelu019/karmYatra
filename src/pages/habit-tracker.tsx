@@ -14,6 +14,7 @@ export default function HabitTrackerPage() {
     dayTemplates,
     historyLogs,
     updateHistoryState,
+    archiveHabit,
     exportBackup,
     restoreBackup,
   } = useHabits();
@@ -23,6 +24,7 @@ export default function HabitTrackerPage() {
     const addHabit = (rawHabit: unknown) => {
       const habit = coerceHabitDefinition(rawHabit);
       if (!habit) return;
+      if (habit.archivedAt) return;
       const key = habit.name.trim().toLowerCase();
       if (!key || map.has(key)) return;
       map.set(key, habit);
@@ -72,6 +74,7 @@ export default function HabitTrackerPage() {
             habits={masterHabits}
             historyLogs={historyLogs}
             onUpdateHistory={updateHistoryState}
+            onArchive={archiveHabit}
             exportBackup={exportBackup}
             restoreBackup={restoreBackup}
           />

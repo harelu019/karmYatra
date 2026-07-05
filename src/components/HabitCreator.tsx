@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { Hash, Plus } from 'lucide-react';
-import type { HabitDefinition, HabitType } from '../types/habits';
+import type { HabitDefinition, HabitSchedule, HabitType } from '../types/habits';
+import { SchedulePicker } from './SchedulePicker';
 
 interface HabitCreatorProps {
   onAddWishlist: (habit: string) => Promise<void>;
@@ -20,6 +21,9 @@ export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) 
   const [destination, setDestination] = useState<HabitDestination>('wishlist');
   const [name, setName] = useState('');
   const [type, setType] = useState<HabitType>('checkmark');
+  const [unit, setUnit] = useState('');
+  const [schedule, setSchedule] = useState<HabitSchedule>({ type: 'daily' });
+  const [allowSkipDays, setAllowSkipDays] = useState(false);
   const [targetAtLeast, setTargetAtLeast] = useState(1);
   const [targetAtMost, setTargetAtMost] = useState(1);
   const [saving, setSaving] = useState(false);
@@ -38,17 +42,22 @@ export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) 
           id: createHabitId(),
           name: trimmed,
           type,
+          unit: type === 'numerical' ? unit.trim() || undefined : undefined,
           targetAtLeast: type === 'numerical' ? targetAtLeast : undefined,
           targetAtMost: type === 'numerical' ? Math.max(targetAtLeast, targetAtMost) : undefined,
-          allowSkipDays: true,
+          allowSkipDays,
           skipDays: [],
-          schedule: { type: 'daily' },
-          state: type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
+          schedule,
+          archivedAt: null,
+          createdAt: new Date().toISOString(),
         });
       }
 
       setName('');
       setType('checkmark');
+      setUnit('');
+      setSchedule({ type: 'daily' });
+      setAllowSkipDays(false);
       setTargetAtLeast(1);
       setTargetAtMost(1);
     } finally {
@@ -145,8 +154,29 @@ export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) 
                   aria-label="All-day atmost target"
                   className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                 />
+                <input
+                  type="text"
+                  value={unit}
+                  onChange={(event) => setUnit(event.target.value)}
+                  placeholder="Unit, e.g. glasses"
+                  className="col-span-2 h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+                />
               </div>
             )}
+
+            <div className="mt-3 rounded-xl border border-border/50 bg-background/35 p-2.5">
+              <SchedulePicker schedule={schedule} onChange={setSchedule} />
+            </div>
+
+            <label className="mt-3 flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/50 bg-background/35 px-3 py-2.5">
+              <span className="text-xs font-bold text-foreground">Allow skip days</span>
+              <input
+                type="checkbox"
+                checked={allowSkipDays}
+                onChange={(event) => setAllowSkipDays(event.target.checked)}
+                className="h-4 w-4 accent-primary"
+              />
+            </label>
           </div>
         )}
       </form>

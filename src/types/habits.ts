@@ -21,12 +21,15 @@ export interface HabitDefinition {
   id: string;
   name: string;
   type: HabitType;
+  unit?: string;
   targetAtLeast?: number;
   targetAtMost?: number;
   allowSkipDays?: boolean;
   skipDays?: number[];
   schedule?: HabitSchedule;
-  state: HabitState;
+  archivedAt?: Timestamp | string | null;
+  createdAt?: Timestamp | string;
+  updatedAt?: Timestamp | string;
 }
 
 export type HabitHistory = Record<string, Record<string, HabitState>>;
@@ -48,6 +51,8 @@ export interface TimeSegment {
   endTime: string;
   habits: HabitDefinition[];
   createdAt: Timestamp | string;
+  /** True for quick-logged past events created by tapping an empty timeline slot. */
+  isLogged?: boolean;
 }
 
 export interface DailyHabits {

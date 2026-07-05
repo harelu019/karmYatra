@@ -7,12 +7,12 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
     return {
       id: `legacy_${name.toLowerCase().replace(/\s+/g, '_')}`,
       name,
-      type: 'checkmark',
-      allowSkipDays: false,
-      skipDays: [],
-      schedule: { type: 'daily' },
-      state: { status: 'pending' },
-    };
+    type: 'checkmark',
+    allowSkipDays: false,
+    skipDays: [],
+    schedule: { type: 'daily' },
+    archivedAt: null,
+  };
   }
 
   if (!habit || typeof habit !== 'object') return null;
@@ -24,6 +24,7 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
     id: typeof candidate.id === 'string' ? candidate.id : `legacy_${name.toLowerCase().replace(/\s+/g, '_')}`,
     name,
     type: candidate.type === 'numerical' ? 'numerical' : 'checkmark',
+    unit: typeof candidate.unit === 'string' && candidate.unit.trim() ? candidate.unit.trim() : undefined,
     targetAtLeast: typeof candidate.targetAtLeast === 'number' ? candidate.targetAtLeast : undefined,
     targetAtMost: typeof candidate.targetAtMost === 'number' ? candidate.targetAtMost : undefined,
     allowSkipDays: Boolean(candidate.allowSkipDays),
@@ -31,6 +32,8 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
       ? candidate.skipDays.filter((day): day is number => typeof day === 'number')
       : [],
     schedule: candidate.schedule ?? { type: 'daily' },
-    state: candidate.state ?? { status: 'pending' },
+    archivedAt: candidate.archivedAt === undefined ? null : candidate.archivedAt,
+    createdAt: candidate.createdAt,
+    updatedAt: candidate.updatedAt,
   };
 }
