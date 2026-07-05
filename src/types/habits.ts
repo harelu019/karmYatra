@@ -1,19 +1,86 @@
 import type { Timestamp } from 'firebase/firestore';
 
+export type HabitType = 'checkmark' | 'numerical';
+export type HabitStatus = 'pending' | 'finished' | 'skipped';
+export type HabitScheduleType = 'daily' | 'weekly_frequency' | 'specific_days' | 'interval';
+
+export interface HabitSchedule {
+  type: HabitScheduleType;
+  targetCount?: number;
+  daysOfWeek?: number[];
+  intervalPeriod?: number;
+  anchorDate?: string;
+}
+
+export interface HabitState {
+  status: HabitStatus;
+  value?: number;
+}
+
+export interface HabitDefinition {
+  id: string;
+  name: string;
+  type: HabitType;
+  targetAtLeast?: number;
+  targetAtMost?: number;
+  allowSkipDays?: boolean;
+  skipDays?: number[];
+  schedule?: HabitSchedule;
+  state: HabitState;
+}
+
+export type HabitHistory = Record<string, Record<string, HabitState>>;
+
+export interface HabitTrackerBackup {
+  version: 1;
+  exportedAt: string;
+  habits: HabitDefinition[];
+  history: HabitHistory;
+  settings: {
+    source: 'journalsAbhiTak';
+  };
+}
+
 export interface TimeSegment {
   id: string;
   name: string;
   startTime: string;
   endTime: string;
-  habits: string[];
+  habits: HabitDefinition[];
   createdAt: Timestamp | string;
 }
 
 export interface DailyHabits {
   date: string;
   segments: TimeSegment[];
+  allDayHabits?: HabitDefinition[];
   wishlistHabits?: string[];
   updatedAt?: Timestamp | string;
 }
 
 export type NewTimeSegment = Omit<TimeSegment, 'id' | 'createdAt'>;
+
+export interface SegmentTemplate {
+  id: string;
+  name: string;
+  startTime: string;
+  endTime: string;
+  habits: HabitDefinition[];
+  createdAt: Timestamp | string;
+}
+
+export interface DayTemplate {
+  id: string;
+  name: string;
+  segments: SegmentTemplate[];
+  allDayHabits?: HabitDefinition[];
+  wishlistHabits?: string[];
+  createdAt: Timestamp | string;
+}
+
+export interface HabitTemplates {
+  segmentTemplates: SegmentTemplate[];
+  dayTemplates: DayTemplate[];
+  historyLogs?: HabitHistory;
+  updatedAt?: Timestamp | string;
+}

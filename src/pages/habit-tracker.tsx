@@ -1,0 +1,82 @@
+import { useMemo } from 'react';
+import { motion } from 'framer-motion';
+import { Navbar } from '@/components/Navbar';
+import { LoopHabitTracker } from '@/components/LoopHabitTracker';
+import { useHabits } from '@/hooks/useHabits';
+import { coerceHabitDefinition } from '@/utils/habitNormalization';
+import type { HabitDefinition } from '@/types/habits';
+
+export default function HabitTrackerPage() {
+  const {
+    segments,
+    allDayHabits,
+    segmentTemplates,
+    dayTemplates,
+    historyLogs,
+    updateHistoryState,
+    exportBackup,
+    restoreBackup,
+  } = useHabits();
+
+  const masterHabits = useMemo(() => {
+    const map = new Map<string, HabitDefinition>();
+    const addHabit = (rawHabit: unknown) => {
+      const habit = coerceHabitDefinition(rawHabit);
+      if (!habit) return;
+      const key = habit.name.trim().toLowerCase();
+      if (!key || map.has(key)) return;
+      map.set(key, habit);
+    };
+
+    allDayHabits.forEach(addHabit);
+    segments.forEach((segment) => segment.habits.forEach(addHabit));
+    segmentTemplates.forEach((template) => template.habits.forEach(addHabit));
+    dayTemplates.forEach((template) => {
+      template.allDayHabits?.forEach(addHabit);
+      template.segments.forEach((segment) => segment.habits.forEach(addHabit));
+    });
+
+    return Array.from(map.values());
+  }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
+      <Navbar />
+
+      <main className="relative flex flex-1 py-5 sm:py-8">
+        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6">
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
+          >
+            <div className="min-w-0">
+              <div className="mb-3 flex items-center gap-2">
+                <div className="h-px w-5 rounded-full bg-primary/40" />
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+                  Habit Tracker
+                </p>
+              </div>
+              <h1 className="font-serif text-[2.2rem] font-bold italic leading-none tracking-tight text-foreground sm:text-5xl">
+                Tracker
+              </h1>
+              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Review history, edit prior logs, inspect analytics, and export or restore a JSON backup.
+              </p>
+              <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
+            </div>
+          </motion.div>
+
+          <LoopHabitTracker
+            habits={masterHabits}
+            historyLogs={historyLogs}
+            onUpdateHistory={updateHistoryState}
+            exportBackup={exportBackup}
+            restoreBackup={restoreBackup}
+          />
+        </div>
+      </main>
+    </div>
+  );
+}

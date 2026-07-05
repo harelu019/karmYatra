@@ -1,19 +1,24 @@
 import { useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CalendarPlus, Plus } from 'lucide-react';
+import { CalendarPlus, CheckCircle2, Plus, Sparkles } from 'lucide-react';
 import { SegmentCard } from './SegmentCard';
-import type { TimeSegment } from '../types/habits';
+import type { HabitDefinition, TimeSegment } from '../types/habits';
 
 interface HabitsTimelineProps {
   segments: TimeSegment[];
+  allDayHabits: HabitDefinition[];
   loading: boolean;
+  dateLabel?: string;
   onAdd: () => void;
   onEdit: (segment: TimeSegment) => void;
+  onTrack?: (segment: TimeSegment) => void;
+  onTrackAllDay?: () => void;
   onDelete: (id: string) => void;
 }
 
 const HOUR_HEIGHT = 92;
-const TIMELINE_HEIGHT = HOUR_HEIGHT * 24;
+const ALL_DAY_HEIGHT = 112;
+const TIMELINE_HEIGHT = HOUR_HEIGHT * 24 + ALL_DAY_HEIGHT;
 const SEGMENT_COLORS = [
   'from-cyan-400 via-sky-500 to-indigo-500',
   'from-emerald-400 via-teal-500 to-cyan-500',
@@ -52,9 +57,13 @@ function segmentStyle(segment: TimeSegment, index: number) {
 
 export function HabitsTimeline({
   segments,
+  allDayHabits,
   loading,
+  dateLabel = 'today',
   onAdd,
   onEdit,
+  onTrack,
+  onTrackAllDay,
   onDelete,
 }: HabitsTimelineProps) {
   const handleDelete = useCallback(
@@ -74,7 +83,7 @@ export function HabitsTimeline({
             Daily Timeline
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            Custom blocks for the next 24 hours
+            Custom blocks for {dateLabel}
           </p>
         </div>
         <button
@@ -89,11 +98,54 @@ export function HabitsTimeline({
 
       <div className="h-[calc(100vh-14rem)] min-h-[560px] overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 backdrop-blur-sm sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border">
         <div className="relative" style={{ height: TIMELINE_HEIGHT }}>
+          <div className="absolute left-0 right-0 top-0 border-b border-border/50 bg-background/40">
+            <div className="flex min-h-[112px] gap-3">
+              <div className="sticky left-0 z-[1] flex w-16 shrink-0 items-start bg-background/75 px-3 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-sm sm:w-20 sm:px-4">
+                All Day
+              </div>
+              <button
+                type="button"
+                onClick={onTrackAllDay ?? (() => {})}
+                className="my-3 mr-3 flex min-w-0 flex-1 flex-col items-start justify-center rounded-2xl border border-border/60 bg-card/70 px-4 py-3 text-left shadow-lg shadow-black/5 backdrop-blur-xl transition-colors hover:border-primary/35"
+              >
+                <div className="flex w-full items-center justify-between gap-3">
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold text-foreground">All-Day Habits</p>
+                    <p className="mt-0.5 text-[11px] font-semibold text-muted-foreground">
+                      Habits tracked throughout {dateLabel}
+                    </p>
+                  </div>
+                  <Sparkles className="h-4 w-4 shrink-0 text-primary" />
+                </div>
+                {allDayHabits.length > 0 ? (
+                  <div className="mt-2 flex max-w-full flex-wrap gap-1.5 overflow-hidden">
+                    {allDayHabits.slice(0, 4).map((habit) => (
+                      <span
+                        key={habit.id}
+                        className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                      >
+                        {habit.state.status === 'finished' && <CheckCircle2 className="mr-1 inline h-3 w-3 text-emerald-500" />}
+                        {habit.name}
+                      </span>
+                    ))}
+                    {allDayHabits.length > 4 && (
+                      <span className="rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                        +{allDayHabits.length - 4}
+                      </span>
+                    )}
+                  </div>
+                ) : (
+                  <p className="mt-2 text-xs text-muted-foreground">Tap to track once all-day habits are added.</p>
+                )}
+              </button>
+            </div>
+          </div>
+
           {Array.from({ length: 24 }, (_, hour) => (
             <div
               key={hour}
               className="absolute left-0 right-0 border-t border-border/45"
-              style={{ top: hour * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+              style={{ top: ALL_DAY_HEIGHT + hour * HOUR_HEIGHT, height: HOUR_HEIGHT }}
             >
               <div className="sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-sm sm:w-20 sm:px-4">
                 {formatHour(hour)}
@@ -101,7 +153,7 @@ export function HabitsTimeline({
             </div>
           ))}
 
-          <div className="absolute inset-y-0 left-16 right-0 border-l border-border/50 sm:left-20">
+          <div className="absolute bottom-0 left-16 right-0 top-[112px] border-l border-border/50 sm:left-20">
             {loading ? (
               <div className="absolute left-4 right-4 top-20 flex flex-col gap-3">
                 {[0, 1, 2].map((item) => (
@@ -145,6 +197,7 @@ export function HabitsTimeline({
                       segment={segment}
                       colorClass={SEGMENT_COLORS[index % SEGMENT_COLORS.length]}
                       onEdit={onEdit}
+                      onTrack={onTrack ?? onEdit}
                       onDelete={handleDelete}
                     />
                   </div>
@@ -157,4 +210,3 @@ export function HabitsTimeline({
     </section>
   );
 }
-

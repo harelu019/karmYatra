@@ -7,6 +7,7 @@ interface SegmentCardProps {
   segment: TimeSegment;
   colorClass: string;
   onEdit: (segment: TimeSegment) => void;
+  onTrack: (segment: TimeSegment) => void;
   onDelete: (id: string) => void;
 }
 
@@ -21,6 +22,7 @@ export const SegmentCard = React.memo(function SegmentCard({
   segment,
   colorClass,
   onEdit,
+  onTrack,
   onDelete,
 }: SegmentCardProps) {
   return (
@@ -30,16 +32,16 @@ export const SegmentCard = React.memo(function SegmentCard({
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.2 }}
-      onClick={() => onEdit(segment)}
+      onClick={() => onTrack(segment)}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          onEdit(segment);
+          onTrack(segment);
         }
       }}
       role="button"
       tabIndex={0}
-      aria-label={`Edit ${segment.name}`}
+      aria-label={`Track ${segment.name}`}
       className="group h-full min-h-[58px] overflow-hidden rounded-2xl border border-white/20 bg-card/70 backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer"
     >
       <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass}`} />
@@ -87,10 +89,10 @@ export const SegmentCard = React.memo(function SegmentCard({
           <div className="flex flex-wrap gap-1.5 overflow-hidden">
             {segment.habits.slice(0, 4).map((habit, index) => (
               <span
-                key={`${habit}-${index}`}
+                key={`${habit.id}-${index}`}
                 className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
               >
-                {habit}
+                {habit.name}
               </span>
             ))}
             {segment.habits.length > 4 && (
