@@ -12,6 +12,8 @@ interface SegmentCardProps {
   onTrack: (segment: TimeSegment) => void;
   onDelete: (id: string) => void;
   onSaveTemplate?: (segment: TimeSegment) => void;
+  /** Starts a drag-to-move gesture from the card body (mousedown/touchstart). Omit to disable dragging. */
+  onMoveStart?: (event: React.MouseEvent<HTMLElement> | React.TouchEvent<HTMLElement>) => void;
 }
 
 function formatTime(time: string): string {
@@ -41,6 +43,7 @@ export const SegmentCard = React.memo(function SegmentCard({
   onTrack,
   onDelete,
   onSaveTemplate,
+  onMoveStart,
 }: SegmentCardProps) {
   const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
   const isLogged = Boolean(segment.isLogged);
@@ -54,6 +57,8 @@ export const SegmentCard = React.memo(function SegmentCard({
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.2 }}
       onClick={() => onTrack(segment)}
+      onMouseDown={onMoveStart}
+      onTouchStart={onMoveStart}
       onKeyDown={(event) => {
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
@@ -64,6 +69,8 @@ export const SegmentCard = React.memo(function SegmentCard({
       tabIndex={0}
       aria-label={`Track ${segment.name}`}
       className={`group h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer transition-opacity ${
+        onMoveStart ? 'active:cursor-grabbing' : ''
+      } ${
         isLogged
           ? 'border border-dashed border-muted-foreground/40 bg-muted/40'
           : 'border border-white/20 bg-card/70'

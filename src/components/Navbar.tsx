@@ -1,6 +1,7 @@
 import * as React from "react";
 import { Link, useLocation } from "wouter";
 import { ThemeToggle } from "./ThemeToggle";
+import { DayProgressBar } from "./DayProgressBar";
 import { useAuth } from "@/context/AuthContext";
 import { toast } from "sonner";
 import {
@@ -60,6 +61,7 @@ export function Navbar() {
 
   return (
     <header className="sticky top-0 z-40 w-full backdrop-blur-xl bg-background/85 border-b border-border/50">
+      <DayProgressBar />
       <div className="max-w-none md:max-w-7xl mx-auto px-4 sm:px-6 md:px-10 h-14 sm:h-16 flex items-center justify-between">
         {/* Brand + Nav */}
         <div className="flex items-center gap-3 sm:gap-5 min-w-0">
