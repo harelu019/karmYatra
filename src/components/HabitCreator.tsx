@@ -1,0 +1,155 @@
+import { useState } from 'react';
+import { Hash, Plus } from 'lucide-react';
+import type { HabitDefinition, HabitType } from '../types/habits';
+
+interface HabitCreatorProps {
+  onAddWishlist: (habit: string) => Promise<void>;
+  onAddAllDay: (habit: HabitDefinition) => Promise<void>;
+}
+
+type HabitDestination = 'wishlist' | 'all_day';
+
+function createHabitId(): string {
+  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
+    return `habit_${crypto.randomUUID()}`;
+  }
+  return `habit_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
+}
+
+export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) {
+  const [destination, setDestination] = useState<HabitDestination>('wishlist');
+  const [name, setName] = useState('');
+  const [type, setType] = useState<HabitType>('checkmark');
+  const [targetAtLeast, setTargetAtLeast] = useState(1);
+  const [targetAtMost, setTargetAtMost] = useState(1);
+  const [saving, setSaving] = useState(false);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = name.trim();
+    if (!trimmed) return;
+
+    setSaving(true);
+    try {
+      if (destination === 'wishlist') {
+        await onAddWishlist(trimmed);
+      } else {
+        await onAddAllDay({
+          id: createHabitId(),
+          name: trimmed,
+          type,
+          targetAtLeast: type === 'numerical' ? targetAtLeast : undefined,
+          targetAtMost: type === 'numerical' ? Math.max(targetAtLeast, targetAtMost) : undefined,
+          allowSkipDays: true,
+          skipDays: [],
+          schedule: { type: 'daily' },
+          state: type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
+        });
+      }
+
+      setName('');
+      setType('checkmark');
+      setTargetAtLeast(1);
+      setTargetAtMost(1);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <section className="overflow-hidden rounded-2xl border border-border bg-card/55 p-4 shadow-sm backdrop-blur-xl">
+      <form onSubmit={handleSubmit} className="flex flex-col gap-3">
+        <div className="flex items-start justify-between gap-3">
+          <div className="min-w-0">
+            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+              Habit Creator
+            </p>
+            <p className="truncate text-xs text-muted-foreground">
+              Create once, then reuse in lists and time blocks
+            </p>
+          </div>
+          <div className="grid shrink-0 grid-cols-2 rounded-xl border border-border bg-background/55 p-1">
+            {[
+              ['wishlist', 'Wishlist'],
+              ['all_day', 'All Day'],
+            ].map(([value, label]) => (
+              <button
+                key={value}
+                type="button"
+                onClick={() => setDestination(value as HabitDestination)}
+                className={`h-8 rounded-lg px-2.5 text-[11px] font-bold transition-colors ${
+                  destination === value
+                    ? 'bg-primary text-primary-foreground'
+                    : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                }`}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <div className="flex gap-2">
+          <input
+            type="text"
+            value={name}
+            onChange={(event) => setName(event.target.value)}
+            placeholder={destination === 'wishlist' ? 'Read, stretch, meditate...' : 'Water, posture, steps...'}
+            className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+          />
+          <button
+            type="submit"
+            disabled={saving || name.trim().length === 0}
+            className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+            aria-label="Create habit"
+          >
+            <Plus className="h-4 w-4" />
+          </button>
+        </div>
+
+        {destination === 'all_day' && (
+          <div className="rounded-xl border border-border/60 bg-background/35 p-2.5">
+            <div className="grid grid-cols-2 gap-2">
+              {(['checkmark', 'numerical'] as HabitType[]).map((item) => (
+                <button
+                  key={item}
+                  type="button"
+                  onClick={() => setType(item)}
+                  className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold capitalize transition-colors ${
+                    type === item
+                      ? 'bg-primary text-primary-foreground'
+                      : 'bg-muted/60 text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  {item === 'numerical' && <Hash className="h-3 w-3" />}
+                  {item}
+                </button>
+              ))}
+            </div>
+
+            {type === 'numerical' && (
+              <div className="mt-2 grid grid-cols-2 gap-2">
+                <input
+                  type="number"
+                  min={0}
+                  value={targetAtLeast}
+                  onChange={(event) => setTargetAtLeast(Number(event.target.value))}
+                  aria-label="All-day atleast target"
+                  className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+                <input
+                  type="number"
+                  min={0}
+                  value={targetAtMost}
+                  onChange={(event) => setTargetAtMost(Number(event.target.value))}
+                  aria-label="All-day atmost target"
+                  className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            )}
+          </div>
+        )}
+      </form>
+    </section>
+  );
+}

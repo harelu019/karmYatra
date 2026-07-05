@@ -174,6 +174,66 @@ function cleanHabitState(state: HabitState): HabitState {
   return typeof state.value === 'number' ? { status: state.status, value: state.value } : { status: state.status };
 }
 
+function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string, unknown> {
+  const nextHabit: Record<string, unknown> = {
+    id: habit.id,
+    name: habit.name,
+    type: habit.type,
+    allowSkipDays: Boolean(habit.allowSkipDays),
+    skipDays: Array.isArray(habit.skipDays) ? habit.skipDays.filter((day): day is number => typeof day === 'number') : [],
+    state: cleanHabitState(habit.state),
+  };
+
+  const schedule = habit.schedule ?? { type: 'daily' as const };
+  const nextSchedule: Record<string, unknown> = { type: schedule.type };
+  if (typeof schedule.targetCount === 'number') nextSchedule.targetCount = schedule.targetCount;
+  if (Array.isArray(schedule.daysOfWeek)) {
+    nextSchedule.daysOfWeek = schedule.daysOfWeek.filter((day): day is number => typeof day === 'number');
+  }
+  if (typeof schedule.intervalPeriod === 'number') nextSchedule.intervalPeriod = schedule.intervalPeriod;
+  if (typeof schedule.anchorDate === 'string') nextSchedule.anchorDate = schedule.anchorDate;
+  nextHabit.schedule = nextSchedule;
+
+  if (habit.type === 'numerical') {
+    if (typeof habit.targetAtLeast === 'number') nextHabit.targetAtLeast = habit.targetAtLeast;
+    if (typeof habit.targetAtMost === 'number') nextHabit.targetAtMost = habit.targetAtMost;
+    nextHabit.state = {
+      status: habit.state.status,
+      value: typeof habit.state.value === 'number' ? habit.state.value : 0,
+    };
+  }
+
+  return nextHabit;
+}
+
+function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown> {
+  return {
+    id: segment.id,
+    name: segment.name,
+    startTime: segment.startTime,
+    endTime: segment.endTime,
+    habits: segment.habits
+      .filter((habit): habit is HabitDefinition => Boolean(habit))
+      .map(cleanHabitDefinitionForFirestore),
+    createdAt: segment.createdAt,
+  };
+}
+
+function cleanDailyHabitsPayload(
+  date: string,
+  nextSegments: TimeSegment[],
+  nextWishlistHabits: string[],
+  nextAllDayHabits: HabitDefinition[]
+): Record<string, unknown> {
+  return {
+    date,
+    segments: nextSegments.map(cleanSegmentForFirestore),
+    allDayHabits: nextAllDayHabits.map(cleanHabitDefinitionForFirestore),
+    wishlistHabits: nextWishlistHabits.filter((habit): habit is string => typeof habit === 'string'),
+    updatedAt: Timestamp.now(),
+  };
+}
+
 function cleanHistoryLogs(history: HabitHistory): HabitHistory {
   return Object.entries(history).reduce<HabitHistory>((acc, [habitId, entries]) => {
     acc[habitId] = Object.entries(entries ?? {}).reduce<Record<string, HabitState>>((dateAcc, [date, state]) => {
@@ -362,15 +422,10 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
 
     const sorted = sortSegments(nextSegments);
     const habitsRef = doc(db, 'users', uid, 'dailyHabits', dateId);
+    const payload = cleanDailyHabitsPayload(dateId, sorted, nextWishlistHabits, nextAllDayHabits);
     await setDoc(
       habitsRef,
-      {
-        date: dateId,
-        segments: sorted,
-        allDayHabits: nextAllDayHabits,
-        wishlistHabits: nextWishlistHabits,
-        updatedAt: Timestamp.now(),
-      },
+      payload,
       { merge: true }
     );
   };

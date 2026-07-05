@@ -59,10 +59,12 @@ export function ReflectionCard({ type, value, onChange, index }: ReflectionCardP
 
   const autoResize = () => {
     const el = textareaRef.current;
-    if (el) {
+    if (!el) return;
+
+    requestAnimationFrame(() => {
       el.style.height = "auto";
       el.style.height = `${Math.max(el.scrollHeight, 120)}px`;
-    }
+    });
   };
 
   React.useEffect(() => {

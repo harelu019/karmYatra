@@ -1,10 +1,14 @@
 import { useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { addDays, format, startOfWeek } from 'date-fns';
-import { Check, Download, Flame, Hash, LineChart, Minus, Upload, X } from 'lucide-react';
+import { AlertTriangle, Check, Download, Flame, Hash, LineChart, Minus, Upload, X } from 'lucide-react';
 import { toast } from 'sonner';
 import type { HabitDefinition, HabitHistory, HabitState, HabitTrackerBackup } from '../types/habits';
-import { calculateScheduledStreak } from '../utils/habitSchedule';
+import {
+  calculateScheduledStreak,
+  getHabitStreakStats,
+  getWeeklyTargetStatus,
+} from '../utils/habitSchedule';
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
@@ -111,6 +115,8 @@ export function LoopHabitTracker({
   const monthDates = useMemo(() => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index)), []);
   const previousMonthDates = useMemo(() => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index + 30)), []);
   const yearDates = useMemo(() => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index)), []);
+  const selectedHabitStats = selectedHabit ? getHabitStreakStats(selectedHabit, historyLogs) : null;
+  const selectedHabitWeeklyStatus = selectedHabit ? getWeeklyTargetStatus(selectedHabit, historyLogs) : 'not_applicable';
 
   const orderedHabits = useMemo(() => {
     const seen = new Set<string>();
@@ -233,54 +239,70 @@ export function LoopHabitTracker({
               Add habits to segments or all-day habits to populate the tracker.
             </div>
           ) : (
-            orderedHabits.map((habit) => (
-              <div key={habit.id} className="contents">
-                <button
-                  type="button"
-                  onClick={() => setSelectedHabit(habit)}
-                  className="sticky left-0 z-10 flex min-h-11 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left backdrop-blur transition-colors hover:bg-muted"
-                >
-                  {habit.type === 'numerical' ? <Hash className="h-3.5 w-3.5 text-primary" /> : <Flame className="h-3.5 w-3.5 text-primary" />}
-                  {(() => {
-                    const streak = calculateScheduledStreak(habit, historyLogs);
-                    return (
-                      <span
-                        className="flex h-7 min-w-12 shrink-0 items-center justify-center gap-1 rounded-lg border border-border bg-background/55 px-1.5 text-[11px] font-bold text-foreground"
-                        title={`${streak} day streak`}
-                        aria-label={`${habit.name} streak ${streak} days`}
-                      >
-                        <span aria-hidden="true">{streakEmoji(streak)}</span>
-                        <span>{streak}</span>
-                      </span>
-                    );
-                  })()}
-                  <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{habit.name}</span>
-                </button>
-                {dates.map((date) => {
-                  const state = getState(habit, historyLogs, date);
-                  const intensity = getIntensity(habit, state);
+            orderedHabits.map((habit) => {
+              const streakStats = getHabitStreakStats(habit, historyLogs);
+              const weeklyStatus = getWeeklyTargetStatus(habit, historyLogs);
+              const isWeeklyAtRisk = weeklyStatus === 'at_risk';
+              const isWeeklyBroken = weeklyStatus === 'broken';
 
-                  return (
-                    <div key={`${habit.id}-${date}`} className="border-b border-border p-1">
-                      <button
-                        type="button"
-                        onClick={() => handleCellClick(habit, date)}
-                        className={`flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${heatColor(intensity)}`}
-                        aria-label={`Edit ${habit.name} on ${date}`}
+              return (
+                <div key={habit.id} className="contents">
+                  <button
+                    type="button"
+                    onClick={() => setSelectedHabit(habit)}
+                    className={`sticky left-0 z-10 flex min-h-11 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left backdrop-blur transition-colors hover:bg-muted ${
+                      isWeeklyBroken ? 'ring-1 ring-red-400/70' : isWeeklyAtRisk ? 'ring-1 ring-amber-400/70' : ''
+                    }`}
+                  >
+                    {habit.type === 'numerical' ? <Hash className="h-3.5 w-3.5 text-primary" /> : <Flame className="h-3.5 w-3.5 text-primary" />}
+                    <span
+                      className="flex h-7 min-w-12 shrink-0 items-center justify-center gap-1 rounded-lg border border-border bg-background/55 px-1.5 text-[11px] font-bold text-foreground"
+                      title={`${streakStats.current} day streak`}
+                      aria-label={`${habit.name} streak ${streakStats.current} days`}
+                    >
+                      <span aria-hidden="true">{streakEmoji(streakStats.current)}</span>
+                      <span>{streakStats.current}</span>
+                    </span>
+                    {isWeeklyBroken || isWeeklyAtRisk ? (
+                      <span
+                        className={`flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-bold uppercase tracking-[0.12em] ${
+                          isWeeklyBroken
+                            ? 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-200'
+                            : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-200'
+                        }`}
                       >
-                        {habit.type === 'numerical' ? (
-                          state.status === 'skipped' ? <Minus className="h-4 w-4" /> : state.value ?? ''
-                        ) : state.status === 'finished' ? (
-                          <Check className="h-4 w-4" />
-                        ) : state.status === 'skipped' ? (
-                          <Minus className="h-4 w-4" />
-                        ) : null}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            ))
+                        <AlertTriangle className="h-3 w-3" />
+                        {isWeeklyBroken ? 'Broken' : 'At risk'}
+                      </span>
+                    ) : null}
+                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{habit.name}</span>
+                  </button>
+                  {dates.map((date) => {
+                    const state = getState(habit, historyLogs, date);
+                    const intensity = getIntensity(habit, state);
+
+                    return (
+                      <div key={`${habit.id}-${date}`} className="border-b border-border p-1">
+                        <button
+                          type="button"
+                          onClick={() => handleCellClick(habit, date)}
+                          className={`flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${heatColor(intensity)}`}
+                          aria-label={`Edit ${habit.name} on ${date}`}
+                        >
+                          {habit.type === 'numerical' ? (
+                            state.status === 'skipped' ? <Minus className="h-4 w-4" /> : state.value ?? ''
+                          ) : state.status === 'finished' ? (
+                            <Check className="h-4 w-4" />
+                          ) : state.status === 'skipped' ? (
+                            <Minus className="h-4 w-4" />
+                          ) : null}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              );
+            })
           )}
         </div>
       </div>
@@ -379,6 +401,36 @@ export function LoopHabitTracker({
             </div>
 
             <div className="space-y-4 px-4 py-4">
+              {selectedHabitWeeklyStatus !== 'not_applicable' && (
+                <div
+                  className={`rounded-xl border p-3 text-xs font-semibold ${
+                    selectedHabitWeeklyStatus === 'broken'
+                      ? 'border-red-500/30 bg-red-500/10 text-red-200'
+                      : selectedHabitWeeklyStatus === 'at_risk'
+                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
+                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                  }`}
+                >
+                  <div className="flex items-start gap-2">
+                    <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
+                    <div className="min-w-0">
+                      <p className="font-bold">
+                        {selectedHabitWeeklyStatus === 'broken'
+                          ? 'Weekly target broken'
+                          : selectedHabitWeeklyStatus === 'at_risk'
+                            ? 'Weekly target at risk'
+                            : 'Weekly target met'}
+                      </p>
+                      <p className="mt-0.5 text-[11px] leading-relaxed opacity-90">
+                        {selectedHabitWeeklyStatus === 'broken'
+                          ? 'Not enough remaining time this week to meet the target.'
+                          : 'This week has no slack left. One missed completion will break the target.'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              )}
+
               <div className="grid grid-cols-2 gap-2">
                 {[
                   ['Score', `${completionPercent(selectedHabit, historyLogs, monthDates)}%`],
@@ -395,11 +447,28 @@ export function LoopHabitTracker({
 
               <div className="rounded-xl border border-border bg-background/45 p-3">
                 <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                  Flexible Schedule Streak
+                  Streak History
                 </p>
-                <p className="mt-1 text-2xl font-bold text-foreground">
-                  {calculateScheduledStreak(selectedHabit, historyLogs)}
-                </p>
+                <div className="mt-2 grid grid-cols-3 gap-2">
+                  <div className="rounded-lg border border-border bg-background/45 p-2">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Current</p>
+                    <p className="mt-1 text-xl font-bold text-foreground">
+                      {selectedHabitStats?.current ?? calculateScheduledStreak(selectedHabit, historyLogs)}
+                    </p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background/45 p-2">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Best</p>
+                    <p className="mt-1 text-xl font-bold text-foreground">{selectedHabitStats?.best ?? 0}</p>
+                  </div>
+                  <div className="rounded-lg border border-border bg-background/45 p-2">
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Last break</p>
+                    <p className="mt-1 text-[11px] font-bold text-foreground">
+                      {selectedHabitStats?.lastBrokenDate
+                        ? format(new Date(`${selectedHabitStats.lastBrokenDate}T00:00:00`), 'dd MMM')
+                        : 'Never'}
+                    </p>
+                  </div>
+                </div>
               </div>
 
               <section className="rounded-xl border border-border bg-background/45 p-3">

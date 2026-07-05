@@ -1,32 +1,14 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Plus, Trash2 } from 'lucide-react';
+import { ChevronDown, Trash2 } from 'lucide-react';
 
 interface WishlistHabitsProps {
   habits: string[];
-  onAdd: (habit: string) => Promise<void>;
   onRemove: (index: number) => Promise<void>;
 }
 
-export function WishlistHabits({ habits, onAdd, onRemove }: WishlistHabitsProps) {
+export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
   const [expanded, setExpanded] = useState(habits.length > 0);
-  const [habit, setHabit] = useState('');
-  const [saving, setSaving] = useState(false);
-
-  async function handleAdd(event: React.FormEvent) {
-    event.preventDefault();
-    const trimmed = habit.trim();
-    if (!trimmed) return;
-
-    setSaving(true);
-    try {
-      await onAdd(trimmed);
-      setHabit('');
-      setExpanded(true);
-    } finally {
-      setSaving(false);
-    }
-  }
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
@@ -67,27 +49,9 @@ export function WishlistHabits({ habits, onAdd, onRemove }: WishlistHabitsProps)
             className="overflow-hidden"
           >
             <div className="space-y-3 px-4 py-4">
-              <form onSubmit={handleAdd} className="flex gap-2">
-                <input
-                  type="text"
-                  value={habit}
-                  onChange={(event) => setHabit(event.target.value)}
-                  placeholder="Read 10 pages, meditate, stretch..."
-                  className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
-                />
-                <button
-                  type="submit"
-                  disabled={saving || habit.trim().length === 0}
-                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
-                  aria-label="Add wishlist habit"
-                >
-                  <Plus className="h-4 w-4" />
-                </button>
-              </form>
-
               {habits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                  No wishlist habits yet.
+                  No wishlist habits yet. Create one from Habit Creator.
                 </p>
               ) : (
                 <div className="flex flex-col gap-2">
@@ -101,7 +65,11 @@ export function WishlistHabits({ habits, onAdd, onRemove }: WishlistHabitsProps)
                       </span>
                       <button
                         type="button"
-                        onClick={() => onRemove(index)}
+                        onClick={() => {
+                          if (confirm(`Delete wishlist habit "${item}"?`)) {
+                            onRemove(index);
+                          }
+                        }}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
                         aria-label="Remove wishlist habit"
                       >
@@ -118,4 +86,3 @@ export function WishlistHabits({ habits, onAdd, onRemove }: WishlistHabitsProps)
     </section>
   );
 }
-

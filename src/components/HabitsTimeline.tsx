@@ -1,4 +1,3 @@
-import { useCallback } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CalendarPlus, CheckCircle2, Plus, Sparkles } from 'lucide-react';
 import { SegmentCard } from './SegmentCard';
@@ -66,15 +65,6 @@ export function HabitsTimeline({
   onTrackAllDay,
   onDelete,
 }: HabitsTimelineProps) {
-  const handleDelete = useCallback(
-    (id: string) => {
-      if (confirm('Delete this time segment?')) {
-        onDelete(id);
-      }
-    },
-    [onDelete]
-  );
-
   return (
     <section className="relative -mx-3 sm:mx-0">
       <div className="sticky top-14 z-20 flex items-center justify-between gap-3 border-y border-border/50 bg-background/85 px-3 py-3 backdrop-blur-xl sm:top-16 sm:rounded-2xl sm:border">
@@ -198,7 +188,7 @@ export function HabitsTimeline({
                       colorClass={SEGMENT_COLORS[index % SEGMENT_COLORS.length]}
                       onEdit={onEdit}
                       onTrack={onTrack ?? onEdit}
-                      onDelete={handleDelete}
+                      onDelete={onDelete}
                     />
                   </div>
                 ))}

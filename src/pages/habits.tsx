@@ -4,6 +4,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import { Navbar } from '@/components/Navbar';
 import { AllDayHabits } from '@/components/AllDayHabits';
+import { HabitCreator } from '@/components/HabitCreator';
 import { HabitsTimeline } from '@/components/HabitsTimeline';
 import { SegmentModal } from '@/components/SegmentModal';
 import { WishlistHabits } from '@/components/WishlistHabits';
@@ -24,6 +25,18 @@ function dateIdFromOffset(offset: number): string {
 
 function formatTemplateTime(template: SegmentTemplate): string {
   return `${template.startTime} - ${template.endTime}`;
+}
+
+function wishlistHabitDefinition(name: string): HabitDefinition {
+  return {
+    id: `wishlist_${name.trim().toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+    name: name.trim(),
+    type: 'checkmark',
+    allowSkipDays: false,
+    skipDays: [],
+    schedule: { type: 'daily' },
+    state: { status: 'pending' },
+  };
 }
 
 export default function Habits() {
@@ -67,6 +80,26 @@ export default function Habits() {
     }
   }, [segmentTemplates.length, dayTemplates.length]);
 
+  const savedHabits = useMemo(() => {
+    const map = new Map<string, HabitDefinition>();
+    const addHabit = (habit: HabitDefinition | null) => {
+      if (!habit?.name.trim()) return;
+      const key = habit.name.trim().toLowerCase();
+      if (!map.has(key)) map.set(key, habit);
+    };
+
+    allDayHabits.forEach(addHabit);
+    segments.forEach((segment) => segment.habits.forEach(addHabit));
+    segmentTemplates.forEach((template) => template.habits.forEach(addHabit));
+    dayTemplates.forEach((template) => {
+      template.allDayHabits?.forEach(addHabit);
+      template.segments.forEach((segment) => segment.habits.forEach(addHabit));
+    });
+    wishlistHabits.forEach((name) => addHabit(wishlistHabitDefinition(name)));
+
+    return Array.from(map.values());
+  }, [allDayHabits, dayTemplates, segmentTemplates, segments, wishlistHabits]);
+
   async function handleCreateSegment(segment: NewTimeSegment) {
     await createSegment(segment);
     toast.success('Segment added');
@@ -78,6 +111,10 @@ export default function Habits() {
   }
 
   async function handleDeleteSegment(id: string) {
+    const segment = segments.find((item) => item.id === id);
+    if (!confirm(`Delete the segment "${segment?.name ?? 'this segment'}"?`)) {
+      return;
+    }
     await deleteSegment(id);
     toast.success('Segment deleted');
   }
@@ -131,6 +168,10 @@ export default function Habits() {
 
   async function handleDeleteSegmentTemplate(id: string) {
     try {
+      const template = segmentTemplates.find((item) => item.id === id);
+      if (!confirm(`Delete the segment template "${template?.name ?? 'this template'}"?`)) {
+        return;
+      }
       await deleteSegmentTemplate(id);
       toast.success('Segment template deleted');
     } catch (err) {
@@ -140,6 +181,10 @@ export default function Habits() {
 
   async function handleDeleteDayTemplate(id: string) {
     try {
+      const template = dayTemplates.find((item) => item.id === id);
+      if (!confirm(`Delete the day template "${template?.name ?? 'this template'}"?`)) {
+        return;
+      }
       await deleteDayTemplate(id);
       toast.success('Day template deleted');
     } catch (err) {
@@ -240,15 +285,21 @@ export default function Habits() {
             transition={{ duration: 0.35, delay: 0.1 }}
             className="flex flex-col gap-4"
           >
+            <HabitCreator
+              onAddWishlist={async (habit) => {
+                await addWishlistHabit(habit);
+                toast.success('Wishlist habit added');
+              }}
+              onAddAllDay={handleAddAllDayHabit}
+            />
+
             <WishlistHabits
               habits={wishlistHabits}
-              onAdd={addWishlistHabit}
               onRemove={removeWishlistHabit}
             />
 
             <AllDayHabits
               habits={allDayHabits}
-              onAdd={handleAddAllDayHabit}
               onRemove={handleRemoveAllDayHabit}
             />
 
@@ -408,6 +459,7 @@ export default function Habits() {
         onSave={handleCreateSegment}
         onUpdate={handleUpdateSegment}
         onDelete={handleDeleteSegment}
+        availableHabits={savedHabits}
         onClose={() => {
           setIsModalOpen(false);
           setEditingSegment(null);
@@ -418,6 +470,7 @@ export default function Habits() {
         isOpen={isTemplateModalOpen}
         segment={null}
         onSave={handleCreateSegmentTemplate}
+        availableHabits={savedHabits}
         onClose={() => setIsTemplateModalOpen(false)}
         title="New Segment Template"
         description="Save a reusable block with its default habits."

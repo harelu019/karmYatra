@@ -18,10 +18,10 @@
   <meta name="theme-color" content="#7c3aed" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#4c1d95" media="(prefers-color-scheme: dark)" />
 
-  <!-- ── iOS / Safari PWA ── -->
+  <!-- ── PWA install (Chrome/Android) + iOS Safari ── -->
   <meta name="mobile-web-app-capable" content="yes" />
-  <meta name="mobile-web-app-status-bar-style" content="black-translucent" />
-  <meta name="mobile-web-app-title" content="Lumina" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <meta name="apple-mobile-web-app-title" content="Lumina" />
   <link rel="apple-touch-icon" href="/icon-192.png" />
   <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png" />
 
@@ -54,6 +54,19 @@
 
 <body>
   <div id="root"></div>
+  <script>
+    // Dev-only: remove legacy service workers before Vite HMR connects
+    if (location.hostname === "localhost" && "serviceWorker" in navigator) {
+      navigator.serviceWorker.getRegistrations().then(function (regs) {
+        regs.forEach(function (reg) { reg.unregister(); });
+      });
+      if ("caches" in window) {
+        caches.keys().then(function (keys) {
+          keys.forEach(function (key) { caches.delete(key); });
+        });
+      }
+    }
+  </script>
   <script type="module" src="/src/main.tsx"></script>
 
   <!-- SW registration is handled automatically by vite-plugin-pwa -->

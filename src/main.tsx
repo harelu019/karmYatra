@@ -1,5 +1,11 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
+import { cleanupDevServiceWorkers } from "./lib/devPwaCleanup";
 import "./index.css";
 
-createRoot(document.getElementById("root")!).render(<App />);
+async function bootstrap() {
+  await cleanupDevServiceWorkers();
+  createRoot(document.getElementById("root")!).render(<App />);
+}
+
+bootstrap();

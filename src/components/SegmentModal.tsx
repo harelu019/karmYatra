@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
-import type { HabitDefinition, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
+import { CheckCircle2, Hash, Loader2, Save, Trash2, X } from 'lucide-react';
+import type { HabitDefinition, NewTimeSegment, TimeSegment } from '../types/habits';
 
 interface SegmentModalProps {
   isOpen: boolean;
@@ -9,6 +9,7 @@ interface SegmentModalProps {
   onSave: (segment: NewTimeSegment) => Promise<void>;
   onUpdate?: (id: string, updates: Partial<TimeSegment>) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
+  availableHabits?: HabitDefinition[];
   onClose: () => void;
   title?: string;
   description?: string;
@@ -22,25 +23,6 @@ function isValidTime(time: string): boolean {
 function timeToMinutes(time: string): number {
   const [hours, minutes] = time.split(':').map(Number);
   return hours * 60 + minutes;
-}
-
-function createHabitId(): string {
-  if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) {
-    return `habit_${crypto.randomUUID()}`;
-  }
-  return `habit_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
-}
-
-function createEmptyHabit(): HabitDefinition {
-  return {
-    id: createHabitId(),
-    name: '',
-    type: 'checkmark',
-    allowSkipDays: false,
-    skipDays: [],
-    schedule: { type: 'daily' },
-    state: { status: 'pending' },
-  };
 }
 
 function cleanHabit(habit: HabitDefinition): HabitDefinition | null {
@@ -62,6 +44,7 @@ export function SegmentModal({
   onSave,
   onUpdate,
   onDelete,
+  availableHabits = [],
   onClose,
   title,
   description = 'Name a time block and attach simple habits.',
@@ -71,7 +54,7 @@ export function SegmentModal({
   const [name, setName] = useState('');
   const [startTime, setStartTime] = useState('06:00');
   const [endTime, setEndTime] = useState('07:00');
-  const [habits, setHabits] = useState<HabitDefinition[]>([createEmptyHabit()]);
+  const [habits, setHabits] = useState<HabitDefinition[]>([]);
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
@@ -83,12 +66,12 @@ export function SegmentModal({
       setName(segment.name);
       setStartTime(segment.startTime);
       setEndTime(segment.endTime);
-      setHabits(segment.habits.length > 0 ? segment.habits : [createEmptyHabit()]);
+      setHabits(segment.habits);
     } else {
       setName('');
       setStartTime('06:00');
       setEndTime('07:00');
-      setHabits([createEmptyHabit()]);
+      setHabits([]);
     }
     setError('');
   }, [isOpen, segment]);
@@ -113,25 +96,17 @@ export function SegmentModal({
     return null;
   }
 
-  function updateHabit(index: number, updates: Partial<HabitDefinition>) {
-    setHabits((current) =>
-      current.map((habit, i) => {
-        if (i !== index) return habit;
-        const type = updates.type ?? habit.type;
-        return {
-          ...habit,
-          ...updates,
-          type,
-          state: type === 'numerical' ? { status: 'pending', value: habit.state.value ?? 0 } : { status: 'pending' },
-        };
-      })
-    );
-  }
-
-  function removeHabit(index: number) {
+  function toggleHabit(habit: HabitDefinition) {
     setHabits((current) => {
-      const next = current.filter((_, i) => i !== index);
-      return next.length > 0 ? next : [createEmptyHabit()];
+      const exists = current.some((item) => item.id === habit.id);
+      if (exists) return current.filter((item) => item.id !== habit.id);
+      return [
+        ...current,
+        {
+          ...habit,
+          state: habit.type === 'numerical' ? { status: 'pending', value: 0 } : { status: 'pending' },
+        },
+      ];
     });
   }
 
@@ -176,7 +151,6 @@ export function SegmentModal({
 
   async function handleDelete() {
     if (!segment || !onDelete) return;
-    if (!confirm('Delete this time segment?')) return;
 
     setDeleting(true);
     setError('');
@@ -288,116 +262,51 @@ export function SegmentModal({
                     <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Habits
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => setHabits((current) => [...current, createEmptyHabit()])}
-                      className="flex h-8 items-center justify-center gap-1 rounded-lg px-2 text-xs font-bold text-primary transition-colors hover:bg-primary/10"
-                    >
-                      <Plus className="h-3.5 w-3.5" />
-                      Add
-                    </button>
+                    <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                      {habits.length} selected
+                    </span>
                   </div>
 
-                  <div className="flex flex-col gap-2">
-                    {habits.map((habit, index) => (
-                      <div key={habit.id} className="flex flex-col gap-2">
-                        <div className="flex items-center gap-2">
-                          <input
-                            type="text"
-                            value={habit.name}
-                            onChange={(event) => updateHabit(index, { name: event.target.value })}
-                            placeholder={index === 0 ? 'Workout, shower, breakfast...' : 'Another habit'}
-                            className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
-                          />
+                  {availableHabits.length === 0 ? (
+                    <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                      Create habits from Habit Creator first.
+                    </p>
+                  ) : (
+                    <div className="grid gap-2">
+                      {availableHabits.map((habit) => {
+                        const selected = habits.some((item) => item.id === habit.id);
+                        return (
                           <button
+                            key={habit.id}
                             type="button"
-                            onClick={() => removeHabit(index)}
-                            aria-label="Remove habit"
-                            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+                            onClick={() => toggleHabit(habit)}
+                            className={`flex items-center gap-2 rounded-xl border px-3 py-2.5 text-left transition-colors ${
+                              selected
+                                ? 'border-primary/45 bg-primary/10'
+                                : 'border-border/60 bg-background/45 hover:bg-muted/60'
+                            }`}
                           >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                        <div className="-mt-1 mb-1 rounded-xl border border-border/60 bg-background/35 p-2.5">
-                        <div className="grid grid-cols-2 gap-2">
-                          {(['checkmark', 'numerical'] as HabitType[]).map((type) => (
-                            <button
-                              key={type}
-                              type="button"
-                              onClick={() => updateHabit(index, { type })}
-                              className={`flex h-9 items-center justify-center gap-1.5 rounded-lg text-[11px] font-bold capitalize transition-colors ${
-                                habit.type === type
-                                  ? 'bg-primary text-primary-foreground'
-                                  : 'bg-muted/60 text-muted-foreground hover:text-foreground'
+                            <span
+                              className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${
+                                selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border'
                               }`}
                             >
-                              {type === 'numerical' && <Hash className="h-3 w-3" />}
-                              {type}
-                            </button>
-                          ))}
-                        </div>
-
-                        {habit.type === 'numerical' && (
-                          <div className="mt-2 grid grid-cols-2 gap-2">
-                            <input
-                              type="number"
-                              min={0}
-                              value={habit.targetAtLeast ?? 1}
-                              onChange={(event) => updateHabit(index, { targetAtLeast: Number(event.target.value) })}
-                              aria-label="At least target"
-                              className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                            <input
-                              type="number"
-                              min={0}
-                              value={habit.targetAtMost ?? habit.targetAtLeast ?? 1}
-                              onChange={(event) => updateHabit(index, { targetAtMost: Number(event.target.value) })}
-                              aria-label="At most target"
-                              className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                            />
-                            <span className="col-span-2 text-[10px] font-semibold text-muted-foreground">
-                              First value is atleast, second value is atmost.
+                              {selected && <CheckCircle2 className="h-3.5 w-3.5" />}
                             </span>
-                          </div>
-                        )}
-
-                        <label className="mt-2 flex items-center gap-2 text-[11px] font-semibold text-muted-foreground">
-                          <input
-                            type="checkbox"
-                            checked={habit.allowSkipDays}
-                            onChange={(event) => updateHabit(index, { allowSkipDays: event.target.checked })}
-                            className="h-4 w-4 rounded border-border accent-primary"
-                          />
-                          Allow configured skip days without breaking streaks
-                        </label>
-
-                        {habit.allowSkipDays && (
-                          <div className="mt-2 grid grid-cols-7 gap-1">
-                            {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((day, dayIndex) => {
-                              const active = habit.skipDays?.includes(dayIndex) ?? false;
-                              return (
-                                <button
-                                  key={`${day}-${dayIndex}`}
-                                  type="button"
-                                  onClick={() => updateHabit(index, {
-                                    skipDays: active
-                                      ? habit.skipDays?.filter((item) => item !== dayIndex)
-                                      : [...(habit.skipDays ?? []), dayIndex],
-                                  })}
-                                  className={`h-8 rounded-lg text-[10px] font-bold ${
-                                    active ? 'bg-primary text-primary-foreground' : 'bg-muted/60 text-muted-foreground'
-                                  }`}
-                                >
-                                  {day}
-                                </button>
-                              );
-                            })}
-                          </div>
-                        )}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
+                            <span className="min-w-0 flex-1">
+                              <span className="block truncate text-sm font-semibold text-foreground">{habit.name}</span>
+                              <span className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold capitalize text-muted-foreground">
+                                {habit.type === 'numerical' && <Hash className="h-3 w-3" />}
+                                {habit.type === 'numerical'
+                                  ? `Numerical - atleast ${habit.targetAtLeast ?? 0}, atmost ${habit.targetAtMost ?? 0}`
+                                  : 'Checkmark'}
+                              </span>
+                            </span>
+                          </button>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3 pb-1 pt-2">
