@@ -1,6 +1,6 @@
-import { useState, type MouseEvent } from 'react';
+import { useEffect, useState, type MouseEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpDown, CalendarPlus, CheckCircle2, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowUpDown, CalendarPlus, CheckCircle2, Hourglass, Plus, Sparkles, X } from 'lucide-react';
 import { SegmentCard } from './SegmentCard';
 import type { HabitDefinition, HabitHistory, TimeSegment } from '../types/habits';
 
@@ -11,6 +11,8 @@ interface HabitsTimelineProps {
   dateId?: string;
   loading: boolean;
   dateLabel?: string;
+  /** Whether the rendered date is the actual current day (enables the live "now" line + past greying). */
+  isToday?: boolean;
   onAdd: () => void;
   onEdit: (segment: TimeSegment) => void;
   onTrack?: (segment: TimeSegment) => void;
@@ -74,6 +76,16 @@ function formatGapDuration(totalMinutes: number): string {
   return `${hours}h ${minutes}m`;
 }
 
+/** "2h 15m" / "45m" / "0m" phrasing for the end-of-day untracked-time summary. */
+function formatHoursMinutes(totalMinutes: number): string {
+  const rounded = Math.max(0, Math.round(totalMinutes));
+  const hours = Math.floor(rounded / 60);
+  const minutes = rounded % 60;
+  if (hours === 0) return `${minutes}m`;
+  if (minutes === 0) return `${hours}h`;
+  return `${hours}h ${minutes}m`;
+}
+
 interface TimelineGap {
   top: number;
   height: number;
@@ -130,6 +142,27 @@ function snapClickToHour(gap: TimelineGap, offsetY: number): { startHour: number
   return { startHour: Math.floor(startHour), endHour };
 }
 
+/** Tracks the current time-of-day as decimal hours, refreshing every 30s so the "now" line stays live. */
+function useNowHour(enabled: boolean): number {
+  const [nowHour, setNowHour] = useState(() => {
+    const now = new Date();
+    return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
+  });
+
+  useEffect(() => {
+    if (!enabled) return;
+    const tick = () => {
+      const now = new Date();
+      setNowHour(now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600);
+    };
+    tick();
+    const id = setInterval(tick, 30_000);
+    return () => clearInterval(id);
+  }, [enabled]);
+
+  return nowHour;
+}
+
 export function HabitsTimeline({
   segments,
   allDayHabits,
@@ -137,6 +170,7 @@ export function HabitsTimeline({
   dateId,
   loading,
   dateLabel = 'today',
+  isToday = false,
   onAdd,
   onEdit,
   onTrack,
@@ -148,6 +182,9 @@ export function HabitsTimeline({
   const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
   const [quickLog, setQuickLog] = useState<{ top: number; startHour: number; endHour: number } | null>(null);
   const [quickLogText, setQuickLogText] = useState('');
+  const nowHour = useNowHour(isToday);
+  const nowTop = ALL_DAY_HEIGHT + nowHour * HOUR_HEIGHT;
+  const untrackedMinutes = getTimelineGaps(segments).reduce((sum, gap) => sum + gap.minutes, 0);
 
   function handleGapClick(gap: TimelineGap, event: MouseEvent<HTMLDivElement>) {
     if (!onQuickLog) return;
@@ -238,17 +275,34 @@ export function HabitsTimeline({
             </div>
           </div>
 
-          {Array.from({ length: 24 }, (_, hour) => (
-            <div
-              key={hour}
-              className="absolute left-0 right-0 border-t border-border/45"
-              style={{ top: ALL_DAY_HEIGHT + hour * HOUR_HEIGHT, height: HOUR_HEIGHT }}
-            >
-              <div className="sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-sm sm:w-20 sm:px-4">
-                {formatHour(hour)}
+          {Array.from({ length: 24 }, (_, hour) => {
+            const hourIsPast = isToday && hour + 1 <= nowHour;
+            return (
+              <div
+                key={hour}
+                className={`absolute left-0 right-0 border-t border-border/45 ${hourIsPast ? 'bg-muted-foreground/[0.03]' : ''}`}
+                style={{ top: ALL_DAY_HEIGHT + hour * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+              >
+                <div
+                  className={`sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide backdrop-blur-sm sm:w-20 sm:px-4 ${
+                    hourIsPast ? 'text-muted-foreground/40' : 'text-muted-foreground'
+                  }`}
+                >
+                  {formatHour(hour)}
+                </div>
               </div>
+            );
+          })}
+
+          {isToday && (
+            <div
+              className="pointer-events-none absolute left-0 right-0 z-20 flex items-center"
+              style={{ top: nowTop }}
+            >
+              <span className="ml-[52px] h-2.5 w-2.5 shrink-0 rounded-full bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)] sm:ml-[68px]" />
+              <span className="h-[2px] flex-1 bg-gradient-to-r from-rose-500 via-rose-500 to-rose-500/40" />
             </div>
-          ))}
+          )}
 
           <div className="absolute bottom-0 left-16 right-0 top-[112px] border-l border-border/50 sm:left-20">
             {loading ? (
@@ -304,6 +358,7 @@ export function HabitsTimeline({
                       <SegmentCard
                         segment={segment}
                         colorClass={SEGMENT_COLORS[index % SEGMENT_COLORS.length]}
+                        isPast={isToday && timeToHours(segment.endTime) <= nowHour}
                         onEdit={onEdit}
                         onTrack={onTrack ?? onEdit}
                         onDelete={onDelete}
@@ -313,19 +368,22 @@ export function HabitsTimeline({
                   ))}
                 </AnimatePresence>
 
-                {getTimelineGaps(segments).map((gap, index) => (
-                  <div
-                    key={`gap-${index}`}
-                    onClick={onQuickLog ? (event) => handleGapClick(gap, event) : undefined}
-                    className={`group absolute left-0 right-0 z-[5] flex items-center justify-center px-2 ${onQuickLog ? 'cursor-pointer' : 'pointer-events-none'}`}
-                    style={{ top: gap.top, height: gap.height }}
-                  >
-                    <span className="flex max-w-full items-center gap-1 rounded-full border border-dashed border-border/60 bg-background/70 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground backdrop-blur-sm transition-colors group-hover:border-primary/40 group-hover:text-primary">
-                      <ArrowUpDown className="h-3 w-3 shrink-0" />
-                      <span className="truncate">{formatGapDuration(gap.minutes)} free · tap to log</span>
-                    </span>
-                  </div>
-                ))}
+                {getTimelineGaps(segments).map((gap, index) => {
+                  const gapIsPast = isToday && gap.endHour <= nowHour;
+                  return (
+                    <div
+                      key={`gap-${index}`}
+                      onClick={onQuickLog ? (event) => handleGapClick(gap, event) : undefined}
+                      className={`group absolute left-0 right-0 z-[5] flex items-center justify-center px-2 ${onQuickLog ? 'cursor-pointer' : 'pointer-events-none'} ${gapIsPast ? 'opacity-40 grayscale' : ''}`}
+                      style={{ top: gap.top, height: gap.height }}
+                    >
+                      <span className="flex max-w-full items-center gap-1 rounded-full border border-dashed border-border/60 bg-background/70 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground backdrop-blur-sm transition-colors group-hover:border-primary/40 group-hover:text-primary">
+                        <ArrowUpDown className="h-3 w-3 shrink-0" />
+                        <span className="truncate">{formatGapDuration(gap.minutes)} free · tap to log</span>
+                      </span>
+                    </div>
+                  );
+                })}
               </>
             )}
 
@@ -381,6 +439,16 @@ export function HabitsTimeline({
           </div>
         </div>
       </div>
+
+      {!loading && (
+        <div className="mt-3 flex items-center justify-center gap-2 px-3 sm:px-0">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-sm">
+            <Hourglass className="h-3 w-3 shrink-0 text-muted-foreground/70" />
+            <span className="font-bold text-foreground">{formatHoursMinutes(untrackedMinutes)}</span>
+            untracked {dateLabel}
+          </span>
+        </div>
+      )}
     </section>
   );
 }

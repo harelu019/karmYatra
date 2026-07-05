@@ -6,6 +6,8 @@ import type { TimeSegment } from '../types/habits';
 interface SegmentCardProps {
   segment: TimeSegment;
   colorClass: string;
+  /** True once this segment's end time is behind the live clock (today's view only). */
+  isPast?: boolean;
   onEdit: (segment: TimeSegment) => void;
   onTrack: (segment: TimeSegment) => void;
   onDelete: (id: string) => void;
@@ -34,6 +36,7 @@ function formatDuration(startTime: string, endTime: string): string {
 export const SegmentCard = React.memo(function SegmentCard({
   segment,
   colorClass,
+  isPast = false,
   onEdit,
   onTrack,
   onDelete,
@@ -41,6 +44,7 @@ export const SegmentCard = React.memo(function SegmentCard({
 }: SegmentCardProps) {
   const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
   const isLogged = Boolean(segment.isLogged);
+  const isFadedPast = isPast && !isLogged;
 
   return (
     <motion.article
@@ -59,16 +63,16 @@ export const SegmentCard = React.memo(function SegmentCard({
       role="button"
       tabIndex={0}
       aria-label={`Track ${segment.name}`}
-      className={`group h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer ${
+      className={`group h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer transition-opacity ${
         isLogged
           ? 'border border-dashed border-muted-foreground/40 bg-muted/40'
           : 'border border-white/20 bg-card/70'
-      }`}
+      } ${isFadedPast ? 'opacity-55 grayscale-[35%]' : ''}`}
     >
       {isLogged ? (
         <div className="h-1.5 w-full bg-muted-foreground/30" />
       ) : (
-        <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass}`} />
+        <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass} ${isFadedPast ? 'opacity-60' : ''}`} />
       )}
       <div className="flex h-[calc(100%-0.375rem)] flex-col gap-1.5 p-3">
         <div className="flex items-start justify-between gap-2">

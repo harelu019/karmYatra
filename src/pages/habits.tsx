@@ -328,6 +328,7 @@ export default function Habits() {
             dateId={selectedDateId}
             loading={loading}
             dateLabel={dayOffset === 0 ? 'today' : 'tomorrow'}
+            isToday={dayOffset === 0}
             onAdd={() => {
               setEditingSegment(null);
               setIsModalOpen(true);
