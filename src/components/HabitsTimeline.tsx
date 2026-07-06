@@ -222,12 +222,15 @@ export function HabitsTimeline({
     originalStart: number;
     originalEnd: number;
     moved: boolean;
+    armed: boolean;
   } | null>(null);
   const dragCleanup = useRef<(() => void) | null>(null);
+  const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Guards against a leaked window listener if the component unmounts (e.g. route change) mid-drag.
   useEffect(() => {
     return () => {
+      if (armTimer.current) clearTimeout(armTimer.current);
       dragCleanup.current?.();
       dragCleanup.current = null;
       dragState.current = null;
@@ -241,8 +244,16 @@ export function HabitsTimeline({
   ) {
     if (!onResize) return;
     if ('button' in event && event.button !== 0) return;
-    event.stopPropagation();
-    const clientY = 'touches' in event ? event.touches[0].clientY : event.clientY;
+    const isTouch = 'touches' in event;
+    // Touch needs a brief "hold to arm" delay so a fast scroll swipe starting on a
+    // segment/handle isn't mistaken for a drag or resize. Mouse arms instantly since
+    // there's no scroll-gesture ambiguity with a pointer device.
+    const ARM_DELAY_MS = 180;
+    const SCROLL_CANCEL_TOLERANCE = 6;
+
+    if (!isTouch) event.stopPropagation();
+    const clientY = isTouch ? event.touches[0].clientY : event.clientY;
+
     dragState.current = {
       id: segment.id,
       mode,
@@ -250,14 +261,33 @@ export function HabitsTimeline({
       originalStart: timeToHours(segment.startTime),
       originalEnd: timeToHours(segment.endTime),
       moved: false,
+      armed: !isTouch,
     };
-    setDragPreview({ id: segment.id, startHour: dragState.current.originalStart, endHour: dragState.current.originalEnd });
+
+    if (!isTouch) {
+      setDragPreview({ id: segment.id, startHour: dragState.current.originalStart, endHour: dragState.current.originalEnd });
+    }
 
     const handlePointerMove = (moveEvent: globalThis.MouseEvent | globalThis.TouchEvent) => {
       const drag = dragState.current;
       if (!drag) return;
-      if ('touches' in moveEvent) moveEvent.preventDefault();
       const currentY = 'touches' in moveEvent ? moveEvent.touches[0].clientY : moveEvent.clientY;
+
+      if (!drag.armed) {
+        // Not armed yet: if the finger has already moved past the tolerance, this is a
+        // scroll gesture, not a drag attempt — bail out entirely and let the page scroll.
+        if (Math.abs(currentY - drag.startClientY) > SCROLL_CANCEL_TOLERANCE) {
+          if (armTimer.current) {
+            clearTimeout(armTimer.current);
+            armTimer.current = null;
+          }
+          cleanupListeners();
+          dragState.current = null;
+        }
+        return;
+      }
+
+      if ('touches' in moveEvent) moveEvent.preventDefault();
       const deltaHours = (currentY - drag.startClientY) / HOUR_HEIGHT;
       if (Math.abs(currentY - drag.startClientY) > 3) drag.moved = true;
 
@@ -282,9 +312,13 @@ export function HabitsTimeline({
 
     const handlePointerUp = () => {
       const drag = dragState.current;
+      if (armTimer.current) {
+        clearTimeout(armTimer.current);
+        armTimer.current = null;
+      }
       cleanupListeners();
 
-      if (drag && drag.moved) {
+      if (drag && drag.armed && drag.moved) {
         setDragPreview((current) => {
           if (current && current.id === drag.id) {
             const startTime = hourToTimeSnapped(current.startHour);
@@ -310,8 +344,20 @@ export function HabitsTimeline({
     dragCleanup.current = cleanupListeners;
     window.addEventListener('mousemove', handlePointerMove);
     window.addEventListener('mouseup', handlePointerUp);
+    // Must be non-passive so preventDefault can run once armed; while unarmed the
+    // handler never calls preventDefault, so native scrolling isn't blocked.
     window.addEventListener('touchmove', handlePointerMove, { passive: false });
     window.addEventListener('touchend', handlePointerUp);
+
+    if (isTouch) {
+      armTimer.current = setTimeout(() => {
+        armTimer.current = null;
+        const drag = dragState.current;
+        if (!drag || drag.id !== segment.id) return;
+        drag.armed = true;
+        setDragPreview({ id: drag.id, startHour: drag.originalStart, endHour: drag.originalEnd });
+      }, ARM_DELAY_MS);
+    }
   }
 
   function handleGapClick(gap: TimelineGap, event: ReactMouseEvent<HTMLDivElement>) {
