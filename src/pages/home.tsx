@@ -179,7 +179,7 @@ export default function Home() {
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               transition={{ duration: 0.3, delay: 0.1 }}
-              className="grid grid-cols-1 md:grid-cols-3 gap-4"
+              className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch"
             >
               {[0, 1, 2].map((i) => (
                 <div key={i} className="rounded-2xl border border-border/60 bg-card p-4 flex flex-col gap-3 min-h-[140px]">
@@ -256,7 +256,7 @@ export default function Home() {
           </AnimatePresence>
 
           {/* ── Reflection cards ── */}
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4 items-stretch">
             <ReflectionCard type="wrong"   value={wrong}   onChange={setWrong}   index={0} />
             <ReflectionCard type="good"    value={good}    onChange={setGood}    index={1} />
             <ReflectionCard type="improve" value={improve} onChange={setImprove} index={2} />

@@ -77,14 +77,14 @@ export function ReflectionCard({ type, value, onChange, index }: ReflectionCardP
       animate={{ opacity: 1, y: 0 }}
       transition={{ duration: 0.5, delay: index * 0.1, ease: [0.22, 1, 0.36, 1] }}
       className={cn(
-        "relative rounded-2xl border border-l-[5px] overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300",
+        "relative rounded-2xl border border-l-[5px] overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300 h-full flex flex-col",
         c.bgClass,
         c.borderClass,
         c.borderAccent
       )}
     >
       {/* Header */}
-      <div className="flex items-start gap-3.5 px-5 pt-5 pb-3.5">
+      <div className="flex items-start gap-3.5 px-5 pt-5 pb-3.5 flex-shrink-0">
         <div className={cn(
           "w-10 h-10 rounded-xl flex items-center justify-center text-xl flex-shrink-0 shadow-sm",
           c.iconBg
@@ -102,10 +102,10 @@ export function ReflectionCard({ type, value, onChange, index }: ReflectionCardP
       </div>
 
       {/* Divider */}
-      <div className="h-px mx-5 bg-border/40" />
+      <div className="h-px mx-5 bg-border/40 flex-shrink-0" />
 
       {/* Textarea */}
-      <div className="relative px-5 pt-4 pb-5">
+      <div className="relative px-5 pt-4 pb-5 flex-1 flex flex-col">
         <textarea
           ref={textareaRef}
           value={value}
@@ -114,7 +114,7 @@ export function ReflectionCard({ type, value, onChange, index }: ReflectionCardP
           data-testid={`textarea-${type}`}
           rows={4}
           className={cn(
-            "w-full resize-none bg-transparent text-[15px] leading-relaxed",
+            "w-full resize-none bg-transparent text-[15px] leading-relaxed flex-1",
             "text-foreground placeholder:text-muted-foreground/45",
             "outline-none focus:outline-none border-none ring-0 focus:ring-0",
             "font-normal min-h-[120px]"
