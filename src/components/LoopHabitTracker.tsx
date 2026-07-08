@@ -1,6 +1,6 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { addDays, format, startOfWeek, subMonths } from 'date-fns';
+import { useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
+import { addDays, format, startOfWeek, subMonths } from "date-fns";
 import {
   AlertTriangle,
   Archive,
@@ -8,29 +8,36 @@ import {
   Check,
   ChevronDown,
   Download,
-  Flame,
-  Hash,
   LineChart,
   Minus,
   Trophy,
   Upload,
   X,
-} from 'lucide-react';
-import { toast } from 'sonner';
-import type { HabitDefinition, HabitHistory, HabitState, HabitTrackerBackup } from '../types/habits';
+} from "lucide-react";
+import { toast } from "sonner";
+import type {
+  HabitDefinition,
+  HabitHistory,
+  HabitState,
+  HabitTrackerBackup,
+} from "../types/habits";
 import {
   calculateScheduledStreak,
   getHabitStreakStats,
   getWeeklyTargetStatus,
   isScheduledOnDate,
-} from '../utils/habitSchedule';
+} from "../utils/habitSchedule";
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
   /** Habit name-keys (lowercased) in the order they appear in today's day-plan; drives the default sort. */
   plannedHabitOrder?: string[];
   historyLogs: HabitHistory;
-  onUpdateHistory: (habitId: string, date: string, state: HabitState) => Promise<void>;
+  onUpdateHistory: (
+    habitId: string,
+    date: string,
+    state: HabitState,
+  ) => Promise<void>;
   onArchive?: (habitId: string) => Promise<void>;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
@@ -42,16 +49,20 @@ interface NumericEditor {
 }
 
 function dateIdFromOffset(offset: number): string {
-  return format(addDays(new Date(), -offset), 'yyyy-MM-dd');
+  return format(addDays(new Date(), -offset), "yyyy-MM-dd");
 }
 
-function getState(habit: HabitDefinition, historyLogs: HabitHistory, date: string): HabitState {
-  return historyLogs[habit.id]?.[date] ?? { status: 'pending' };
+function getState(
+  habit: HabitDefinition,
+  historyLogs: HabitHistory,
+  date: string,
+): HabitState {
+  return historyLogs[habit.id]?.[date] ?? { status: "pending" };
 }
 
 function getIntensity(habit: HabitDefinition, state: HabitState): number {
-  if (state.status === 'skipped') return 0.25;
-  if (habit.type === 'checkmark') return state.status === 'finished' ? 1 : 0;
+  if (state.status === "skipped") return 0.25;
+  if (habit.type === "checkmark") return state.status === "finished" ? 1 : 0;
 
   const value = state.value ?? 0;
   const target = habit.targetAtLeast ?? 1;
@@ -60,45 +71,61 @@ function getIntensity(habit: HabitDefinition, state: HabitState): number {
 }
 
 function nextCheckState(state: HabitState): HabitState {
-  if (state.status === 'finished') return { status: 'skipped' };
-  if (state.status === 'skipped') return { status: 'pending' };
-  return { status: 'finished' };
+  if (state.status === "finished") return { status: "skipped" };
+  if (state.status === "skipped") return { status: "pending" };
+  return { status: "finished" };
 }
 
 function numericState(habit: HabitDefinition, value: number): HabitState {
   const targetAtLeast = habit.targetAtLeast ?? 0;
   const targetAtMost = habit.targetAtMost;
-  const finished = value >= targetAtLeast && (targetAtMost === undefined || value <= targetAtMost);
-  return { status: finished ? 'finished' : 'pending', value };
+  const finished =
+    value >= targetAtLeast &&
+    (targetAtMost === undefined || value <= targetAtMost);
+  return { status: finished ? "finished" : "pending", value };
 }
 
-function completionPercent(habit: HabitDefinition, historyLogs: HabitHistory, dates: string[]): number {
+function completionPercent(
+  habit: HabitDefinition,
+  historyLogs: HabitHistory,
+  dates: string[],
+): number {
   if (dates.length === 0) return 0;
-  const done = dates.filter((date) => getIntensity(habit, getState(habit, historyLogs, date)) >= 1).length;
+  const done = dates.filter(
+    (date) => getIntensity(habit, getState(habit, historyLogs, date)) >= 1,
+  ).length;
   return Math.round((done / dates.length) * 100);
 }
 
-function scoreDelta(habit: HabitDefinition, historyLogs: HabitHistory, current: string[], previous: string[]): number {
-  return completionPercent(habit, historyLogs, current) - completionPercent(habit, historyLogs, previous);
+function scoreDelta(
+  habit: HabitDefinition,
+  historyLogs: HabitHistory,
+  current: string[],
+  previous: string[],
+): number {
+  return (
+    completionPercent(habit, historyLogs, current) -
+    completionPercent(habit, historyLogs, previous)
+  );
 }
 
 function heatColor(intensity: number): string {
-  if (intensity >= 1) return 'bg-emerald-500';
-  if (intensity >= 0.66) return 'bg-emerald-400/80';
-  if (intensity >= 0.33) return 'bg-primary/55';
-  if (intensity > 0) return 'bg-amber-400/65';
-  return 'bg-muted';
+  if (intensity >= 1) return "bg-emerald-500";
+  if (intensity >= 0.66) return "bg-emerald-400/80";
+  if (intensity >= 0.33) return "bg-primary/55";
+  if (intensity > 0) return "bg-amber-400/65";
+  return "bg-muted";
 }
 
 function streakEmoji(streak: number): string {
-  if (streak >= 100) return '\u{1F48E}';
-  if (streak >= 30) return '\u{1F3C6}';
-  if (streak >= 14) return '\u26A1';
-  if (streak >= 1) return '\u{1F525}';
-  return '\u25CB';
+  if (streak >= 100) return "\u{1F48E}";
+  if (streak >= 30) return "\u{1F3C6}";
+  if (streak >= 14) return "\u26A1";
+  if (streak >= 1) return "\u{1F525}";
+  return "\u25CB";
 }
 
-type AnalysisRange = 'week' | 'month' | 'year';
+type AnalysisRange = "week" | "month" | "year";
 
 interface SeriesPoint {
   label: string;
@@ -111,17 +138,19 @@ function buildRangeSeries(
   historyLogs: HabitHistory,
   range: AnalysisRange,
 ): SeriesPoint[] {
-  const days = range === 'week' ? 7 : range === 'month' ? 30 : 365;
-  const chronological = Array.from({ length: days }, (_, index) => dateIdFromOffset(days - 1 - index));
+  const days = range === "week" ? 7 : range === "month" ? 30 : 365;
+  const chronological = Array.from({ length: days }, (_, index) =>
+    dateIdFromOffset(days - 1 - index),
+  );
 
-  if (range === 'week') {
+  if (range === "week") {
     return chronological.map((date) => ({
-      label: format(new Date(`${date}T00:00:00`), 'EEEEE'),
+      label: format(new Date(`${date}T00:00:00`), "EEEEE"),
       value: getIntensity(habit, getState(habit, historyLogs, date)) * 100,
     }));
   }
 
-  const bucketCount = range === 'month' ? 6 : 12;
+  const bucketCount = range === "month" ? 6 : 12;
   const bucketSize = Math.ceil(chronological.length / bucketCount);
   const points: SeriesPoint[] = [];
   for (let start = 0; start < chronological.length; start += bucketSize) {
@@ -129,7 +158,7 @@ function buildRangeSeries(
     if (chunk.length === 0) continue;
     const anchor = new Date(`${chunk[chunk.length - 1]}T00:00:00`);
     points.push({
-      label: format(anchor, range === 'month' ? 'd MMM' : 'MMM'),
+      label: format(anchor, range === "month" ? "d MMM" : "MMM"),
       value: completionPercent(habit, historyLogs, chunk),
     });
   }
@@ -137,12 +166,18 @@ function buildRangeSeries(
 }
 
 function formatDelta(delta: number): string {
-  return `${delta >= 0 ? '+' : ''}${delta}%`;
+  return `${delta >= 0 ? "+" : ""}${delta}%`;
 }
 
-function RangeDropdown({ value, onChange }: { value: AnalysisRange; onChange: (range: AnalysisRange) => void }) {
+function RangeDropdown({
+  value,
+  onChange,
+}: {
+  value: AnalysisRange;
+  onChange: (range: AnalysisRange) => void;
+}) {
   const [open, setOpen] = useState(false);
-  const options: AnalysisRange[] = ['week', 'month', 'year'];
+  const options: AnalysisRange[] = ["week", "month", "year"];
 
   return (
     <div className="relative shrink-0">
@@ -156,7 +191,10 @@ function RangeDropdown({ value, onChange }: { value: AnalysisRange; onChange: (r
       </button>
       {open && (
         <>
-          <div className="fixed inset-0 z-[55]" onClick={() => setOpen(false)} />
+          <div
+            className="fixed inset-0 z-[55]"
+            onClick={() => setOpen(false)}
+          />
           <div className="absolute right-0 z-[56] mt-1 w-24 overflow-hidden rounded-lg border border-border bg-popover shadow-2xl">
             {options.map((option) => (
               <button
@@ -167,7 +205,7 @@ function RangeDropdown({ value, onChange }: { value: AnalysisRange; onChange: (r
                   setOpen(false);
                 }}
                 className={`block w-full px-3 py-1.5 text-left text-[11px] font-semibold capitalize hover:bg-muted ${
-                  option === value ? 'text-primary' : 'text-foreground'
+                  option === value ? "text-primary" : "text-foreground"
                 }`}
               >
                 {option}
@@ -189,7 +227,14 @@ function ScoreRing({ percent }: { percent: number }) {
   return (
     <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
       <svg viewBox="0 0 100 100" className="h-24 w-24 -rotate-90">
-        <circle cx="50" cy="50" r={radius} strokeWidth="9" fill="none" className="stroke-border" />
+        <circle
+          cx="50"
+          cy="50"
+          r={radius}
+          strokeWidth="9"
+          fill="none"
+          className="stroke-border"
+        />
         <circle
           cx="50"
           cy="50"
@@ -202,7 +247,9 @@ function ScoreRing({ percent }: { percent: number }) {
           className="stroke-primary transition-[stroke-dashoffset] duration-500"
         />
       </svg>
-      <span className="absolute text-base font-bold text-foreground">{clamped}%</span>
+      <span className="absolute text-base font-bold text-foreground">
+        {clamped}%
+      </span>
     </div>
   );
 }
@@ -211,11 +258,13 @@ function ScoreLineChart({ series }: { series: SeriesPoint[] }) {
   const width = 280;
   const height = 96;
   const points = series.map((point, index) => {
-    const x = series.length > 1 ? (index / (series.length - 1)) * width : width / 2;
-    const y = (1 - Math.max(0, Math.min(100, point.value)) / 100) * (height - 8);
+    const x =
+      series.length > 1 ? (index / (series.length - 1)) * width : width / 2;
+    const y =
+      (1 - Math.max(0, Math.min(100, point.value)) / 100) * (height - 8);
     return { ...point, x, y };
   });
-  const path = points.map((point) => `${point.x},${point.y}`).join(' ');
+  const path = points.map((point) => `${point.x},${point.y}`).join(" ");
   const last = points[points.length - 1];
 
   return (
@@ -228,10 +277,23 @@ function ScoreLineChart({ series }: { series: SeriesPoint[] }) {
         <span>20%</span>
       </div>
       <div>
-        <svg viewBox={`0 0 ${width} ${height}`} className="h-24 w-full overflow-visible">
+        <svg
+          viewBox={`0 0 ${width} ${height}`}
+          className="h-24 w-full overflow-visible"
+        >
           {[0, 20, 40, 60, 80, 100].map((tick) => {
             const y = (1 - tick / 100) * (height - 8);
-            return <line key={tick} x1="0" x2={width} y1={y} y2={y} className="stroke-border" strokeWidth="1" />;
+            return (
+              <line
+                key={tick}
+                x1="0"
+                x2={width}
+                y1={y}
+                y2={y}
+                className="stroke-border"
+                strokeWidth="1"
+              />
+            );
           })}
           {points.length > 1 && (
             <polyline
@@ -243,9 +305,15 @@ function ScoreLineChart({ series }: { series: SeriesPoint[] }) {
               className="stroke-primary"
             />
           )}
-          {last && <circle cx={last.x} cy={last.y} r="4" className="fill-primary" />}
+          {last && (
+            <circle cx={last.x} cy={last.y} r="4" className="fill-primary" />
+          )}
         </svg>
-        {last && <p className="mt-1 text-right text-[10px] font-bold text-muted-foreground">{last.label}</p>}
+        {last && (
+          <p className="mt-1 text-right text-[10px] font-bold text-muted-foreground">
+            {last.label}
+          </p>
+        )}
       </div>
     </div>
   );
@@ -255,10 +323,15 @@ function BarSeriesChart({ series }: { series: SeriesPoint[] }) {
   return (
     <div className="flex items-end gap-1.5" style={{ height: 104 }}>
       {series.map((point, index) => (
-        <div key={index} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+        <div
+          key={index}
+          className="flex min-w-0 flex-1 flex-col items-center gap-1"
+        >
           <div
             className="w-full rounded-t-md bg-primary/70"
-            style={{ height: 6 + (Math.max(0, Math.min(100, point.value)) / 100) * 80 }}
+            style={{
+              height: 6 + (Math.max(0, Math.min(100, point.value)) / 100) * 80,
+            }}
           />
           <span className="w-full truncate text-center text-[8px] font-bold text-muted-foreground">
             {point.label}
@@ -268,7 +341,6 @@ function BarSeriesChart({ series }: { series: SeriesPoint[] }) {
     </div>
   );
 }
-
 
 export function LoopHabitTracker({
   habits,
@@ -281,30 +353,57 @@ export function LoopHabitTracker({
 }: LoopHabitTrackerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dayCount, setDayCount] = useState(45);
-  const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(null);
-  const [numericEditor, setNumericEditor] = useState<NumericEditor | null>(null);
-  const [overrideEditor, setOverrideEditor] = useState<NumericEditor | null>(null);
-  const [scoreRange, setScoreRange] = useState<AnalysisRange>('week');
-  const [historyRange, setHistoryRange] = useState<AnalysisRange>('week');
+  const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(
+    null,
+  );
+  const [numericEditor, setNumericEditor] = useState<NumericEditor | null>(
+    null,
+  );
+  const [overrideEditor, setOverrideEditor] = useState<NumericEditor | null>(
+    null,
+  );
+  const [scoreRange, setScoreRange] = useState<AnalysisRange>("week");
+  const [historyRange, setHistoryRange] = useState<AnalysisRange>("week");
   const [frequencySinceMonths, setFrequencySinceMonths] = useState(12);
 
   const dates = useMemo(
-    () => Array.from({ length: dayCount }, (_, index) => dateIdFromOffset(index)),
-    [dayCount]
+    () =>
+      Array.from({ length: dayCount }, (_, index) => dateIdFromOffset(index)),
+    [dayCount],
   );
-  const monthDates = useMemo(() => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index)), []);
-  const previousMonthDates = useMemo(() => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index + 30)), []);
-  const yearDates = useMemo(() => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index)), []);
-  const selectedHabitStats = selectedHabit ? getHabitStreakStats(selectedHabit, historyLogs) : null;
-  const selectedHabitWeeklyStatus = selectedHabit ? getWeeklyTargetStatus(selectedHabit, historyLogs) : 'not_applicable';
+  const monthDates = useMemo(
+    () => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index)),
+    [],
+  );
+  const previousMonthDates = useMemo(
+    () =>
+      Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index + 30)),
+    [],
+  );
+  const yearDates = useMemo(
+    () => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index)),
+    [],
+  );
+  const selectedHabitStats = selectedHabit
+    ? getHabitStreakStats(selectedHabit, historyLogs)
+    : null;
+  const selectedHabitWeeklyStatus = selectedHabit
+    ? getWeeklyTargetStatus(selectedHabit, historyLogs)
+    : "not_applicable";
 
   const scoreSeries = useMemo(
-    () => (selectedHabit ? buildRangeSeries(selectedHabit, historyLogs, scoreRange) : []),
-    [selectedHabit, historyLogs, scoreRange]
+    () =>
+      selectedHabit
+        ? buildRangeSeries(selectedHabit, historyLogs, scoreRange)
+        : [],
+    [selectedHabit, historyLogs, scoreRange],
   );
   const historySeries = useMemo(
-    () => (selectedHabit ? buildRangeSeries(selectedHabit, historyLogs, historyRange) : []),
-    [selectedHabit, historyLogs, historyRange]
+    () =>
+      selectedHabit
+        ? buildRangeSeries(selectedHabit, historyLogs, historyRange)
+        : [],
+    [selectedHabit, historyLogs, historyRange],
   );
 
   const todayId = dateIdFromOffset(0);
@@ -322,7 +421,7 @@ export function LoopHabitTracker({
       const cells: (string | null)[] = [];
       for (let row = 0; row < 7; row += 1) {
         const cellDate = addDays(paddedStart, column * 7 + row);
-        cells.push(cellDate > today ? null : format(cellDate, 'yyyy-MM-dd'));
+        cells.push(cellDate > today ? null : format(cellDate, "yyyy-MM-dd"));
       }
       columns.push(cells);
     }
@@ -331,17 +430,18 @@ export function LoopHabitTracker({
 
   useEffect(() => {
     if (selectedHabit && calendarScrollRef.current) {
-      calendarScrollRef.current.scrollLeft = calendarScrollRef.current.scrollWidth;
+      calendarScrollRef.current.scrollLeft =
+        calendarScrollRef.current.scrollWidth;
     }
   }, [selectedHabit, calendarWeeks]);
 
   const calendarMonthLabels = useMemo(() => {
     const labels: { columnIndex: number; label: string }[] = [];
-    let lastMonth = '';
+    let lastMonth = "";
     calendarWeeks.forEach((column, columnIndex) => {
       const firstDate = column.find((cell) => cell);
       if (!firstDate) return;
-      const month = format(new Date(`${firstDate}T00:00:00`), 'MMM');
+      const month = format(new Date(`${firstDate}T00:00:00`), "MMM");
       if (month !== lastMonth) {
         labels.push({ columnIndex, label: month });
         lastMonth = month;
@@ -355,21 +455,27 @@ export function LoopHabitTracker({
       Array.from({ length: 13 }, (_, index) => {
         const monthsBack = 12 - index;
         const anchor = subMonths(new Date(`${todayId}T00:00:00`), monthsBack);
-        return { monthsBack, label: format(anchor, monthsBack === 0 ? "'now'" : 'MMM') };
+        return {
+          monthsBack,
+          label: format(anchor, monthsBack === 0 ? "'now'" : "MMM"),
+        };
       }),
-    [todayId]
+    [todayId],
   );
   const frequencyDates = useMemo(() => {
-    const cutoff = subMonths(new Date(`${todayId}T00:00:00`), frequencySinceMonths);
+    const cutoff = subMonths(
+      new Date(`${todayId}T00:00:00`),
+      frequencySinceMonths,
+    );
     return yearDates.filter((date) => new Date(`${date}T00:00:00`) >= cutoff);
   }, [yearDates, frequencySinceMonths, todayId]);
-
 
   const orderedHabits = useMemo(() => {
     const seen = new Set<string>();
     const deduped = habits.filter((habit) => {
       if (habit.archivedAt) return false;
-      const key = typeof habit.name === 'string' ? habit.name.trim().toLowerCase() : '';
+      const key =
+        typeof habit.name === "string" ? habit.name.trim().toLowerCase() : "";
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
@@ -377,7 +483,9 @@ export function LoopHabitTracker({
 
     if (plannedHabitOrder.length === 0) return deduped;
 
-    const planIndex = new Map(plannedHabitOrder.map((key, index) => [key, index]));
+    const planIndex = new Map(
+      plannedHabitOrder.map((key, index) => [key, index]),
+    );
     return [...deduped].sort((a, b) => {
       const aKey = a.name.trim().toLowerCase();
       const bKey = b.name.trim().toLowerCase();
@@ -393,13 +501,13 @@ export function LoopHabitTracker({
   async function handleCellClick(habit: HabitDefinition, date: string) {
     if (!isScheduledOnDate(habit, new Date(`${date}T00:00:00`))) return;
     const state = getState(habit, historyLogs, date);
-    if (habit.type === 'numerical') {
-      if (state.status === 'finished') {
-        await onUpdateHistory(habit.id, date, { status: 'skipped' });
+    if (habit.type === "numerical") {
+      if (state.status === "finished") {
+        await onUpdateHistory(habit.id, date, { status: "skipped" });
         return;
       }
-      if (state.status === 'skipped') {
-        await onUpdateHistory(habit.id, date, { status: 'pending' });
+      if (state.status === "skipped") {
+        await onUpdateHistory(habit.id, date, { status: "pending" });
         return;
       }
       setNumericEditor({ habit, date });
@@ -411,11 +519,13 @@ export function LoopHabitTracker({
 
   function handleExport() {
     const payload = exportBackup();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const blob = new Blob([JSON.stringify(payload, null, 2)], {
+      type: "application/json",
+    });
     const url = URL.createObjectURL(blob);
-    const anchor = document.createElement('a');
+    const anchor = document.createElement("a");
     anchor.href = url;
-    anchor.download = `loop_backup_${format(new Date(), 'yyyy-MM-dd')}.json`;
+    anchor.download = `loop_backup_${format(new Date(), "yyyy-MM-dd")}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
   }
@@ -426,15 +536,19 @@ export function LoopHabitTracker({
     try {
       const text = await file.text();
       await restoreBackup(JSON.parse(text));
-      toast.success('Backup Restored Successfully');
+      toast.success("Backup Restored Successfully");
     } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not restore backup');
+      toast.error(
+        err instanceof Error ? err.message : "Could not restore backup",
+      );
     } finally {
-      if (fileInputRef.current) fileInputRef.current.value = '';
+      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
-  const numericEditorState = numericEditor ? getState(numericEditor.habit, historyLogs, numericEditor.date) : null;
+  const numericEditorState = numericEditor
+    ? getState(numericEditor.habit, historyLogs, numericEditor.date)
+    : null;
 
   return (
     <section className="flex min-h-[calc(100svh-15rem)] flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
@@ -478,22 +592,37 @@ export function LoopHabitTracker({
         className="flex-1 overflow-auto overscroll-x-contain"
         onScroll={(event) => {
           const target = event.currentTarget;
-          if (target.scrollLeft + target.clientWidth > target.scrollWidth - 240) {
+          if (
+            target.scrollLeft + target.clientWidth >
+            target.scrollWidth - 240
+          ) {
             setDayCount((current) => Math.min(current + 30, 720));
           }
         }}
       >
         <div
           className="min-w-max"
-          style={{ display: 'grid', gridTemplateColumns: `minmax(172px, 220px) repeat(${dates.length}, 44px)` }}
+          style={{
+            display: "grid",
+            gridTemplateColumns: `minmax(172px, 220px) repeat(${dates.length}, 44px)`,
+          }}
         >
           <div className="sticky left-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground backdrop-blur">
             Habit
           </div>
           {dates.map((date, index) => (
-            <div key={date} className="border-b border-border px-1 py-2 text-center">
-              <p className="text-[10px] font-bold text-foreground">{index === 0 ? 'Today' : format(new Date(`${date}T00:00:00`), 'd')}</p>
-              <p className="text-[9px] font-semibold text-muted-foreground">{format(new Date(`${date}T00:00:00`), 'EEE')}</p>
+            <div
+              key={date}
+              className="border-b border-border px-1 py-2 text-center"
+            >
+              <p className="text-[10px] font-bold text-foreground">
+                {index === 0
+                  ? "Today"
+                  : format(new Date(`${date}T00:00:00`), "d")}
+              </p>
+              <p className="text-[9px] font-semibold text-muted-foreground">
+                {format(new Date(`${date}T00:00:00`), "EEE")}
+              </p>
             </div>
           ))}
 
@@ -505,8 +634,8 @@ export function LoopHabitTracker({
             orderedHabits.map((habit) => {
               const streakStats = getHabitStreakStats(habit, historyLogs);
               const weeklyStatus = getWeeklyTargetStatus(habit, historyLogs);
-              const isWeeklyAtRisk = weeklyStatus === 'at_risk';
-              const isWeeklyBroken = weeklyStatus === 'broken';
+              const isWeeklyAtRisk = weeklyStatus === "at_risk";
+              const isWeeklyBroken = weeklyStatus === "broken";
 
               return (
                 <div key={habit.id} className="contents">
@@ -514,57 +643,80 @@ export function LoopHabitTracker({
                     type="button"
                     onClick={() => setSelectedHabit(habit)}
                     className={`sticky left-0 z-10 flex min-h-11 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left backdrop-blur transition-colors hover:bg-muted ${
-                      isWeeklyBroken ? 'ring-1 ring-red-400/70' : isWeeklyAtRisk ? 'ring-1 ring-amber-400/70' : ''
+                      isWeeklyBroken
+                        ? "ring-1 ring-red-400/70"
+                        : isWeeklyAtRisk
+                          ? "ring-1 ring-amber-400/70"
+                          : ""
                     }`}
                   >
-                    {habit.type === 'numerical' ? <Hash className="h-3.5 w-3.5 text-primary" /> : <Flame className="h-3.5 w-3.5 text-primary" />}
                     <span
                       className="flex h-7 min-w-12 shrink-0 items-center justify-center gap-1 rounded-lg border border-border bg-background/55 px-1.5 text-[11px] font-bold text-foreground"
                       title={`${streakStats.current} day streak`}
                       aria-label={`${habit.name} streak ${streakStats.current} days`}
                     >
-                      <span aria-hidden="true">{streakEmoji(streakStats.current)}</span>
+                      <span aria-hidden="true">
+                        {streakEmoji(streakStats.current)}
+                      </span>
                       <span>{streakStats.current}</span>
                     </span>
                     {isWeeklyBroken || isWeeklyAtRisk ? (
                       <span
                         className={`flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-bold uppercase tracking-[0.12em] ${
                           isWeeklyBroken
-                            ? 'border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-200'
-                            : 'border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-200'
+                            ? "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-200"
+                            : "border-amber-500/30 bg-amber-500/10 text-amber-700 dark:text-amber-200"
                         }`}
                       >
                         <AlertTriangle className="h-3 w-3" />
-                        {isWeeklyBroken ? 'Broken' : 'At risk'}
+                        {isWeeklyBroken ? "Broken" : "At risk"}
                       </span>
                     ) : null}
-                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">{habit.name}</span>
+                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">
+                      {habit.name}
+                    </span>
                   </button>
                   {dates.map((date) => {
-                    const scheduled = isScheduledOnDate(habit, new Date(`${date}T00:00:00`));
+                    const scheduled = isScheduledOnDate(
+                      habit,
+                      new Date(`${date}T00:00:00`),
+                    );
                     const state = getState(habit, historyLogs, date);
                     const intensity = getIntensity(habit, state);
 
                     return (
-                      <div key={`${habit.id}-${date}`} className="border-b border-border p-1">
+                      <div
+                        key={`${habit.id}-${date}`}
+                        className="border-b border-border p-1"
+                      >
                         <button
                           type="button"
                           disabled={!scheduled}
                           onClick={() => handleCellClick(habit, date)}
                           className={`flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${
-                            scheduled ? heatColor(intensity) : 'bg-transparent opacity-35'
+                            scheduled
+                              ? heatColor(intensity)
+                              : "bg-transparent opacity-35"
                           }`}
-                          aria-label={scheduled ? `Edit ${habit.name} on ${date}` : `${habit.name} is not scheduled on ${date}`}
+                          aria-label={
+                            scheduled
+                              ? `Edit ${habit.name} on ${date}`
+                              : `${habit.name} is not scheduled on ${date}`
+                          }
                         >
-                          {scheduled
-                            ? habit.type === 'numerical'
-                              ? state.status === 'skipped' ? <Minus className="h-4 w-4" /> : state.value ?? ''
-                              : state.status === 'finished'
-                                ? <Check className="h-4 w-4" />
-                                : state.status === 'skipped'
-                                  ? <Minus className="h-4 w-4" />
-                                  : null
-                            : null}
+                          {scheduled ? (
+                            habit.type === "numerical" ? (
+                              state.status === "skipped" ? (
+                                <Minus className="h-4 w-4" />
+                              ) : (
+                                (state.value ?? "")
+                              )
+                            ) : state.status === "finished" ? (
+                              <Check className="h-4 w-4" />
+                            ) : state.status === "skipped" ? (
+                              <Minus className="h-4 w-4" />
+                            ) : null
+                          ) : null}
                         </button>
                       </div>
                     );
@@ -576,97 +728,148 @@ export function LoopHabitTracker({
         </div>
       </div>
 
-      {numericEditor && numericEditorState && createPortal((
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 backdrop-blur-lg" onClick={() => setNumericEditor(null)}>
+      {numericEditor &&
+        numericEditorState &&
+        createPortal(
           <div
-            className="flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 backdrop-blur-lg"
+            onClick={() => setNumericEditor(null)}
           >
-            <div className="mb-4 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">Numerical Habit</p>
-                <h3 className="truncate text-lg font-bold text-foreground">{numericEditor.habit.name}</h3>
-                <p className="text-xs font-semibold text-muted-foreground">
-                  {numericEditor.date}
-                  {numericEditor.habit.unit ? ` - ${numericEditor.habit.unit}` : ''}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setNumericEditor(null)}
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label="Close numerical habit editor"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            <div className="flex flex-1 flex-col justify-center gap-4">
-              <div className="flex items-center gap-2">
-                <button
-                  type="button"
-                  onClick={() => onUpdateHistory(numericEditor.habit.id, numericEditor.date, numericState(numericEditor.habit, Math.max(0, (numericEditorState.value ?? 0) - 1)))}
-                  className="h-12 w-12 rounded-xl border border-border text-base font-bold"
-                >
-                  -
-                </button>
-                <input
-                  type="number"
-                  min={0}
-                  value={numericEditorState.value ?? 0}
-                  onChange={(event) => onUpdateHistory(numericEditor.habit.id, numericEditor.date, numericState(numericEditor.habit, Number(event.target.value)))}
-                  className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-center text-lg font-bold outline-none"
-                  autoFocus
-                />
-                <button
-                  type="button"
-                  onClick={() => onUpdateHistory(numericEditor.habit.id, numericEditor.date, numericState(numericEditor.habit, (numericEditorState.value ?? 0) + 1))}
-                  className="h-12 w-12 rounded-xl bg-primary text-base font-bold text-primary-foreground"
-                >
-                  +
-                </button>
-              </div>
-
-              <div className="grid grid-cols-2 gap-2">
-                <button
-                  type="button"
-                  onClick={() => {
-                    onUpdateHistory(numericEditor.habit.id, numericEditor.date, { status: 'skipped' });
-                    setNumericEditor(null);
-                  }}
-                  className="h-11 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  Skip Day
-                </button>
+            <div
+              className="flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="mb-4 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
+                    Numerical Habit
+                  </p>
+                  <h3 className="truncate text-lg font-bold text-foreground">
+                    {numericEditor.habit.name}
+                  </h3>
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    {numericEditor.date}
+                    {numericEditor.habit.unit
+                      ? ` - ${numericEditor.habit.unit}`
+                      : ""}
+                  </p>
+                </div>
                 <button
                   type="button"
                   onClick={() => setNumericEditor(null)}
-                  className="h-11 rounded-xl bg-primary text-xs font-bold text-primary-foreground"
+                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="Close numerical habit editor"
                 >
-                  Done
+                  <X className="h-4 w-4" />
                 </button>
               </div>
+
+              <div className="flex flex-1 flex-col justify-center gap-4">
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateHistory(
+                        numericEditor.habit.id,
+                        numericEditor.date,
+                        numericState(
+                          numericEditor.habit,
+                          Math.max(0, (numericEditorState.value ?? 0) - 1),
+                        ),
+                      )
+                    }
+                    className="h-12 w-12 rounded-xl border border-border text-base font-bold"
+                  >
+                    -
+                  </button>
+                  <input
+                    type="number"
+                    min={0}
+                    value={numericEditorState.value ?? 0}
+                    onChange={(event) =>
+                      onUpdateHistory(
+                        numericEditor.habit.id,
+                        numericEditor.date,
+                        numericState(
+                          numericEditor.habit,
+                          Number(event.target.value),
+                        ),
+                      )
+                    }
+                    className="h-12 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-center text-lg font-bold outline-none"
+                    autoFocus
+                  />
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateHistory(
+                        numericEditor.habit.id,
+                        numericEditor.date,
+                        numericState(
+                          numericEditor.habit,
+                          (numericEditorState.value ?? 0) + 1,
+                        ),
+                      )
+                    }
+                    className="h-12 w-12 rounded-xl bg-primary text-base font-bold text-primary-foreground"
+                  >
+                    +
+                  </button>
+                </div>
+
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onUpdateHistory(
+                        numericEditor.habit.id,
+                        numericEditor.date,
+                        { status: "skipped" },
+                      );
+                      setNumericEditor(null);
+                    }}
+                    className="h-11 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  >
+                    Skip Day
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setNumericEditor(null)}
+                    className="h-11 rounded-xl bg-primary text-xs font-bold text-primary-foreground"
+                  >
+                    Done
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
-        </div>
-      ), document.body)}
+          </div>,
+          document.body,
+        )}
 
       {selectedHabit && (
-        <div className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xl" onClick={() => setSelectedHabit(null)}>
+        <div
+          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xl"
+          onClick={() => setSelectedHabit(null)}
+        >
           <aside
             className="ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 backdrop-blur">
               <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Analytics</p>
-                <h2 className="truncate text-lg font-bold text-foreground">{selectedHabit.name}</h2>
-                {selectedHabit.type === 'numerical' && (
+                <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                  Analytics
+                </p>
+                <h2 className="truncate text-lg font-bold text-foreground">
+                  {selectedHabit.name}
+                </h2>
+                {selectedHabit.type === "numerical" && (
                   <p className="text-xs font-semibold text-muted-foreground">
-                    Target {selectedHabit.targetAtLeast ?? 0}{selectedHabit.unit ? ` ${selectedHabit.unit}` : ''}
+                    Target {selectedHabit.targetAtLeast ?? 0}
+                    {selectedHabit.unit ? ` ${selectedHabit.unit}` : ""}
                     {selectedHabit.targetAtMost !== undefined
-                      ? ` to ${selectedHabit.targetAtMost}${selectedHabit.unit ? ` ${selectedHabit.unit}` : ''}`
-                      : ''}
+                      ? ` to ${selectedHabit.targetAtMost}${selectedHabit.unit ? ` ${selectedHabit.unit}` : ""}`
+                      : ""}
                   </p>
                 )}
               </div>
@@ -696,30 +899,30 @@ export function LoopHabitTracker({
             </div>
 
             <div className="space-y-4 px-4 py-4">
-              {selectedHabitWeeklyStatus !== 'not_applicable' && (
+              {selectedHabitWeeklyStatus !== "not_applicable" && (
                 <div
                   className={`rounded-xl border p-3 text-xs font-semibold ${
-                    selectedHabitWeeklyStatus === 'broken'
-                      ? 'border-red-500/30 bg-red-500/10 text-red-200'
-                      : selectedHabitWeeklyStatus === 'at_risk'
-                        ? 'border-amber-500/30 bg-amber-500/10 text-amber-200'
-                        : 'border-emerald-500/30 bg-emerald-500/10 text-emerald-200'
+                    selectedHabitWeeklyStatus === "broken"
+                      ? "border-red-500/30 bg-red-500/10 text-red-200"
+                      : selectedHabitWeeklyStatus === "at_risk"
+                        ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+                        : "border-emerald-500/30 bg-emerald-500/10 text-emerald-200"
                   }`}
                 >
                   <div className="flex items-start gap-2">
                     <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" />
                     <div className="min-w-0">
                       <p className="font-bold">
-                        {selectedHabitWeeklyStatus === 'broken'
-                          ? 'Weekly target broken'
-                          : selectedHabitWeeklyStatus === 'at_risk'
-                            ? 'Weekly target at risk'
-                            : 'Weekly target met'}
+                        {selectedHabitWeeklyStatus === "broken"
+                          ? "Weekly target broken"
+                          : selectedHabitWeeklyStatus === "at_risk"
+                            ? "Weekly target at risk"
+                            : "Weekly target met"}
                       </p>
                       <p className="mt-0.5 text-[11px] leading-relaxed opacity-90">
-                        {selectedHabitWeeklyStatus === 'broken'
-                          ? 'Not enough remaining time this week to meet the target.'
-                          : 'This week has no slack left. One missed completion will break the target.'}
+                        {selectedHabitWeeklyStatus === "broken"
+                          ? "Not enough remaining time this week to meet the target."
+                          : "This week has no slack left. One missed completion will break the target."}
                       </p>
                     </div>
                   </div>
@@ -727,32 +930,73 @@ export function LoopHabitTracker({
               )}
 
               <section className="rounded-xl border border-border bg-background/45 p-3">
-                <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary/80">Overview</p>
+                <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                  Overview
+                </p>
                 <div className="flex items-center gap-4">
-                  <ScoreRing percent={completionPercent(selectedHabit, historyLogs, monthDates)} />
+                  <ScoreRing
+                    percent={completionPercent(
+                      selectedHabit,
+                      historyLogs,
+                      monthDates,
+                    )}
+                  />
                   <div className="grid flex-1 grid-cols-2 gap-y-3">
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Score</p>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                        Score
+                      </p>
                       <p className="text-sm font-bold text-foreground">
-                        {completionPercent(selectedHabit, historyLogs, monthDates)}%
+                        {completionPercent(
+                          selectedHabit,
+                          historyLogs,
+                          monthDates,
+                        )}
+                        %
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Month</p>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                        Month
+                      </p>
                       <p className="text-sm font-bold text-foreground">
-                        {formatDelta(scoreDelta(selectedHabit, historyLogs, monthDates, previousMonthDates))}
+                        {formatDelta(
+                          scoreDelta(
+                            selectedHabit,
+                            historyLogs,
+                            monthDates,
+                            previousMonthDates,
+                          ),
+                        )}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Year</p>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                        Year
+                      </p>
                       <p className="text-sm font-bold text-foreground">
-                        {formatDelta(scoreDelta(selectedHabit, historyLogs, yearDates.slice(0, 90), yearDates.slice(90, 180)))}
+                        {formatDelta(
+                          scoreDelta(
+                            selectedHabit,
+                            historyLogs,
+                            yearDates.slice(0, 90),
+                            yearDates.slice(90, 180),
+                          ),
+                        )}
                       </p>
                     </div>
                     <div>
-                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Total</p>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                        Total
+                      </p>
                       <p className="text-sm font-bold text-foreground">
-                        {Object.values(historyLogs[selectedHabit.id] ?? {}).filter((state) => getIntensity(selectedHabit, state) >= 1).length}
+                        {
+                          Object.values(
+                            historyLogs[selectedHabit.id] ?? {},
+                          ).filter(
+                            (state) => getIntensity(selectedHabit, state) >= 1,
+                          ).length
+                        }
                       </p>
                     </div>
                   </div>
@@ -766,21 +1010,35 @@ export function LoopHabitTracker({
                 </div>
                 <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-lg border border-border bg-background/45 p-2">
-                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Current</p>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                      Current
+                    </p>
                     <p className="mt-1 text-xl font-bold text-foreground">
-                      {selectedHabitStats?.current ?? calculateScheduledStreak(selectedHabit, historyLogs)}
+                      {selectedHabitStats?.current ??
+                        calculateScheduledStreak(selectedHabit, historyLogs)}
                     </p>
                   </div>
                   <div className="rounded-lg border border-border bg-background/45 p-2">
-                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Best</p>
-                    <p className="mt-1 text-xl font-bold text-foreground">{selectedHabitStats?.best ?? 0}</p>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                      Best
+                    </p>
+                    <p className="mt-1 text-xl font-bold text-foreground">
+                      {selectedHabitStats?.best ?? 0}
+                    </p>
                   </div>
                   <div className="rounded-lg border border-border bg-background/45 p-2">
-                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Last break</p>
+                    <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                      Last break
+                    </p>
                     <p className="mt-1 text-[11px] font-bold text-foreground">
                       {selectedHabitStats?.lastBrokenDate
-                        ? format(new Date(`${selectedHabitStats.lastBrokenDate}T00:00:00`), 'dd MMM')
-                        : 'Never'}
+                        ? format(
+                            new Date(
+                              `${selectedHabitStats.lastBrokenDate}T00:00:00`,
+                            ),
+                            "dd MMM",
+                          )
+                        : "Never"}
                     </p>
                   </div>
                 </div>
@@ -800,7 +1058,10 @@ export function LoopHabitTracker({
               <section className="rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <p className="text-xs font-bold text-foreground">History</p>
-                  <RangeDropdown value={historyRange} onChange={setHistoryRange} />
+                  <RangeDropdown
+                    value={historyRange}
+                    onChange={setHistoryRange}
+                  />
                 </div>
                 <BarSeriesChart series={historySeries} />
               </section>
@@ -812,14 +1073,20 @@ export function LoopHabitTracker({
                 </div>
                 <div className="flex gap-2">
                   <div className="flex shrink-0 flex-col justify-between gap-1.5 pt-5">
-                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => (
-                      <span key={index} className="flex h-6 items-center text-[9px] font-bold text-muted-foreground">
+                    {["S", "M", "T", "W", "T", "F", "S"].map((label, index) => (
+                      <span
+                        key={index}
+                        className="flex h-6 items-center text-[9px] font-bold text-muted-foreground"
+                      >
                         {label}
                       </span>
                     ))}
                   </div>
                   <div ref={calendarScrollRef} className="overflow-x-auto pb-2">
-                    <div className="relative mb-1 h-4" style={{ width: calendarWeeks.length * 30 }}>
+                    <div
+                      className="relative mb-1 h-4"
+                      style={{ width: calendarWeeks.length * 30 }}
+                    >
                       {calendarMonthLabels.map(({ columnIndex, label }) => (
                         <span
                           key={columnIndex}
@@ -837,24 +1104,40 @@ export function LoopHabitTracker({
                       {calendarWeeks.flatMap((column, columnIndex) =>
                         column.map((date, rowIndex) => {
                           if (!date) {
-                            return <div key={`${columnIndex}-${rowIndex}`} className="h-6 w-6" />;
+                            return (
+                              <div
+                                key={`${columnIndex}-${rowIndex}`}
+                                className="h-6 w-6"
+                              />
+                            );
                           }
-                          const state = getState(selectedHabit, historyLogs, date);
+                          const state = getState(
+                            selectedHabit,
+                            historyLogs,
+                            date,
+                          );
                           const intensity = getIntensity(selectedHabit, state);
                           return (
                             <button
                               key={date}
                               type="button"
-                              onClick={() => setOverrideEditor({ habit: selectedHabit, date })}
+                              onClick={() =>
+                                setOverrideEditor({
+                                  habit: selectedHabit,
+                                  date,
+                                })
+                              }
                               className={`flex h-6 w-6 items-center justify-center rounded-md text-[10px] font-bold leading-none ${heatColor(intensity)} ${
-                                intensity >= 0.66 ? 'text-white' : 'text-foreground/70'
+                                intensity >= 0.66
+                                  ? "text-white"
+                                  : "text-foreground/70"
                               }`}
                               aria-label={`Edit ${selectedHabit.name} on ${date}`}
                             >
-                              {format(new Date(`${date}T00:00:00`), 'd')}
+                              {format(new Date(`${date}T00:00:00`), "d")}
                             </button>
                           );
-                        })
+                        }),
                       )}
                     </div>
                   </div>
@@ -862,23 +1145,41 @@ export function LoopHabitTracker({
               </section>
 
               <section className="rounded-xl border border-border bg-background/45 p-3">
-                <p className="mb-3 text-xs font-bold text-foreground">Frequency</p>
+                <p className="mb-3 text-xs font-bold text-foreground">
+                  Frequency
+                </p>
                 <div className="grid grid-cols-7 items-end gap-1">
                   {Array.from({ length: 7 }, (_, day) => {
-                    const dayDates = frequencyDates.filter((date) => new Date(`${date}T00:00:00`).getDay() === day);
-                    const value = completionPercent(selectedHabit, historyLogs, dayDates) / 100;
+                    const dayDates = frequencyDates.filter(
+                      (date) => new Date(`${date}T00:00:00`).getDay() === day,
+                    );
+                    const value =
+                      completionPercent(selectedHabit, historyLogs, dayDates) /
+                      100;
                     return (
-                      <div key={day} className="flex flex-col items-center gap-1">
-                        <div className="w-full rounded-t-lg bg-primary/70" style={{ height: 12 + value * 72 }} />
+                      <div
+                        key={day}
+                        className="flex flex-col items-center gap-1"
+                      >
+                        <div
+                          className="w-full rounded-t-lg bg-primary/70"
+                          style={{ height: 12 + value * 72 }}
+                        />
                         <span className="text-[9px] font-bold text-muted-foreground">
-                          {format(addDays(startOfWeek(new Date()), day), 'EEEEE')}
+                          {format(
+                            addDays(startOfWeek(new Date()), day),
+                            "EEEEE",
+                          )}
                         </span>
                       </div>
                     );
                   })}
                 </div>
                 <p className="mb-1.5 mt-4 text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-                  Since {frequencySinceMonths === 0 ? 'this month' : `${frequencySinceMonths}mo ago`}
+                  Since{" "}
+                  {frequencySinceMonths === 0
+                    ? "this month"
+                    : `${frequencySinceMonths}mo ago`}
                 </p>
                 <div className="flex gap-1 overflow-x-auto pb-1">
                   {frequencyMonthChips.map(({ monthsBack, label }) => (
@@ -888,8 +1189,8 @@ export function LoopHabitTracker({
                       onClick={() => setFrequencySinceMonths(monthsBack)}
                       className={`shrink-0 rounded-full px-2.5 py-1 text-[9px] font-bold ${
                         monthsBack === frequencySinceMonths
-                          ? 'bg-primary text-primary-foreground'
-                          : 'bg-background/60 text-muted-foreground'
+                          ? "bg-primary text-primary-foreground"
+                          : "bg-background/60 text-muted-foreground"
                       }`}
                     >
                       {label}
@@ -903,7 +1204,10 @@ export function LoopHabitTracker({
       )}
 
       {overrideEditor && (
-        <div className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 backdrop-blur-lg" onClick={() => setOverrideEditor(null)}>
+        <div
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 backdrop-blur-lg"
+          onClick={() => setOverrideEditor(null)}
+        >
           <div
             className="w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
@@ -913,8 +1217,12 @@ export function LoopHabitTracker({
                 <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
                   Override
                 </p>
-                <h3 className="truncate text-sm font-bold text-foreground">{overrideEditor.habit.name}</h3>
-                <p className="text-xs font-semibold text-muted-foreground">{overrideEditor.date}</p>
+                <h3 className="truncate text-sm font-bold text-foreground">
+                  {overrideEditor.habit.name}
+                </h3>
+                <p className="text-xs font-semibold text-muted-foreground">
+                  {overrideEditor.date}
+                </p>
               </div>
               <button
                 type="button"
@@ -926,25 +1234,43 @@ export function LoopHabitTracker({
               </button>
             </div>
 
-            {overrideEditor.habit.type === 'checkmark' ? (
+            {overrideEditor.habit.type === "checkmark" ? (
               <div className="grid grid-cols-3 gap-2">
                 <button
                   type="button"
-                  onClick={() => onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, { status: 'finished' })}
+                  onClick={() =>
+                    onUpdateHistory(
+                      overrideEditor.habit.id,
+                      overrideEditor.date,
+                      { status: "finished" },
+                    )
+                  }
                   className="h-10 rounded-xl bg-primary text-xs font-bold text-primary-foreground"
                 >
                   Check
                 </button>
                 <button
                   type="button"
-                  onClick={() => onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, { status: 'skipped' })}
+                  onClick={() =>
+                    onUpdateHistory(
+                      overrideEditor.habit.id,
+                      overrideEditor.date,
+                      { status: "skipped" },
+                    )
+                  }
                   className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   Skip
                 </button>
                 <button
                   type="button"
-                  onClick={() => onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, { status: 'pending' })}
+                  onClick={() =>
+                    onUpdateHistory(
+                      overrideEditor.habit.id,
+                      overrideEditor.date,
+                      { status: "pending" },
+                    )
+                  }
                   className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   Uncheck
@@ -956,8 +1282,19 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => {
-                      const state = getState(overrideEditor.habit, historyLogs, overrideEditor.date);
-                      onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, numericState(overrideEditor.habit, Math.max(0, (state.value ?? 0) - 1)));
+                      const state = getState(
+                        overrideEditor.habit,
+                        historyLogs,
+                        overrideEditor.date,
+                      );
+                      onUpdateHistory(
+                        overrideEditor.habit.id,
+                        overrideEditor.date,
+                        numericState(
+                          overrideEditor.habit,
+                          Math.max(0, (state.value ?? 0) - 1),
+                        ),
+                      );
                     }}
                     className="h-10 w-10 rounded-xl border border-border text-sm font-bold"
                   >
@@ -966,15 +1303,41 @@ export function LoopHabitTracker({
                   <input
                     type="number"
                     min={0}
-                    value={getState(overrideEditor.habit, historyLogs, overrideEditor.date).value ?? 0}
-                    onChange={(event) => onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, numericState(overrideEditor.habit, Number(event.target.value)))}
+                    value={
+                      getState(
+                        overrideEditor.habit,
+                        historyLogs,
+                        overrideEditor.date,
+                      ).value ?? 0
+                    }
+                    onChange={(event) =>
+                      onUpdateHistory(
+                        overrideEditor.habit.id,
+                        overrideEditor.date,
+                        numericState(
+                          overrideEditor.habit,
+                          Number(event.target.value),
+                        ),
+                      )
+                    }
                     className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-center text-sm font-bold outline-none"
                   />
                   <button
                     type="button"
                     onClick={() => {
-                      const state = getState(overrideEditor.habit, historyLogs, overrideEditor.date);
-                      onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, numericState(overrideEditor.habit, (state.value ?? 0) + 1));
+                      const state = getState(
+                        overrideEditor.habit,
+                        historyLogs,
+                        overrideEditor.date,
+                      );
+                      onUpdateHistory(
+                        overrideEditor.habit.id,
+                        overrideEditor.date,
+                        numericState(
+                          overrideEditor.habit,
+                          (state.value ?? 0) + 1,
+                        ),
+                      );
                     }}
                     className="h-10 w-10 rounded-xl bg-primary text-sm font-bold text-primary-foreground"
                   >
@@ -984,14 +1347,26 @@ export function LoopHabitTracker({
                 <div className="grid grid-cols-2 gap-2">
                   <button
                     type="button"
-                    onClick={() => onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, { status: 'skipped' })}
+                    onClick={() =>
+                      onUpdateHistory(
+                        overrideEditor.habit.id,
+                        overrideEditor.date,
+                        { status: "skipped" },
+                      )
+                    }
                     className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     Skip
                   </button>
                   <button
                     type="button"
-                    onClick={() => onUpdateHistory(overrideEditor.habit.id, overrideEditor.date, { status: 'pending' })}
+                    onClick={() =>
+                      onUpdateHistory(
+                        overrideEditor.habit.id,
+                        overrideEditor.date,
+                        { status: "pending" },
+                      )
+                    }
                     className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     Clear
