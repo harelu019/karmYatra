@@ -236,7 +236,7 @@ function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown>
     createdAt: segment.createdAt,
     ...(segment.isLogged ? { isLogged: true } : {}),
     ...(segment.isDefaultSleep ? { isDefaultSleep: true } : {}),
-    ...(segment.description ? { description: segment.description } : {}),
+    ...(segment.isLogged ? { description: segment.description ?? '' } : {}),
   };
 }
 

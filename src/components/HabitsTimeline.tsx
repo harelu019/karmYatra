@@ -743,9 +743,10 @@ export function HabitsTimeline({
                     </div>
                     <textarea
                       value={quickLogDescription}
-                      onChange={(event) => setQuickLogDescription(event.target.value)}
+                      onChange={(event) => setQuickLogDescription(event.target.value.slice(0, 240))}
                       placeholder="Short description (optional)"
                       rows={2}
+                      maxLength={240}
                       className="min-w-0 resize-none rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
                     />
                   </form>

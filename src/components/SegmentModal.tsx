@@ -184,7 +184,7 @@ export function SegmentModal({
           name: name.trim(),
           startTime,
           endTime,
-          habits: cleanedHabits,
+          habits: isLoggedEvent ? [] : cleanedHabits,
           ...(isLoggedEvent ? { description: eventDescription.trim() } : {}),
         });
       } else {
@@ -321,14 +321,20 @@ export function SegmentModal({
                     <textarea
                       id="segment-description"
                       value={eventDescription}
-                      onChange={(event) => setEventDescription(event.target.value)}
+                      onChange={(event) => setEventDescription(event.target.value.slice(0, 240))}
                       placeholder="Short note for reference (optional)"
                       rows={4}
+                      maxLength={240}
                       className="resize-none rounded-xl border border-dashed border-border bg-muted/40 px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
                     />
-                    <p className="text-[11px] text-muted-foreground">
-                      Logged events don't track habits — this note is just for your own reference.
-                    </p>
+                    <div className="flex items-center justify-between gap-2">
+                      <p className="text-[11px] text-muted-foreground">
+                        Logged events don't track habits — this note is just for your own reference.
+                      </p>
+                      <span className="shrink-0 text-[10px] font-semibold tabular-nums text-muted-foreground/70">
+                        {eventDescription.length}/240
+                      </span>
+                    </div>
                   </div>
                 ) : (
                 <div className="flex flex-col gap-2">

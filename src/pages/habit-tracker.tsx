@@ -41,6 +41,25 @@ export default function HabitTrackerPage() {
     return Array.from(map.values());
   }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
 
+  // Order habits appear in today's actual day-plan: segments first (already time-sorted by
+  // useHabits), in the sequence they're scheduled, then any remaining all-day habits. Used as
+  // the tracker's default sort so the list mirrors how the day was actually planned.
+  const plannedHabitOrder = useMemo(() => {
+    const order: string[] = [];
+    const seen = new Set<string>();
+    const addKey = (rawName: string) => {
+      const key = rawName.trim().toLowerCase();
+      if (!key || seen.has(key)) return;
+      seen.add(key);
+      order.push(key);
+    };
+
+    segments.forEach((segment) => segment.habits.forEach((habit) => addKey(habit.name)));
+    allDayHabits.forEach((habit) => addKey(habit.name));
+
+    return order;
+  }, [segments, allDayHabits]);
+
   return (
     <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
       <Navbar />
@@ -72,6 +91,7 @@ export default function HabitTrackerPage() {
 
           <LoopHabitTracker
             habits={masterHabits}
+            plannedHabitOrder={plannedHabitOrder}
             historyLogs={historyLogs}
             onUpdateHistory={updateHistoryState}
             onArchive={archiveHabit}

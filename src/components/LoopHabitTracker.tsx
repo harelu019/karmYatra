@@ -13,6 +13,8 @@ import {
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
+  /** Habit name-keys (lowercased) in the order they appear in today's day-plan; drives the default sort. */
+  plannedHabitOrder?: string[];
   historyLogs: HabitHistory;
   onUpdateHistory: (habitId: string, date: string, state: HabitState) => Promise<void>;
   onArchive?: (habitId: string) => Promise<void>;
@@ -99,6 +101,7 @@ function MiniTrend({ values }: { values: number[] }) {
 
 export function LoopHabitTracker({
   habits,
+  plannedHabitOrder = [],
   historyLogs,
   onUpdateHistory,
   onArchive,
@@ -123,14 +126,28 @@ export function LoopHabitTracker({
 
   const orderedHabits = useMemo(() => {
     const seen = new Set<string>();
-    return habits.filter((habit) => {
+    const deduped = habits.filter((habit) => {
       if (habit.archivedAt) return false;
       const key = typeof habit.name === 'string' ? habit.name.trim().toLowerCase() : '';
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;
     });
-  }, [habits]);
+
+    if (plannedHabitOrder.length === 0) return deduped;
+
+    const planIndex = new Map(plannedHabitOrder.map((key, index) => [key, index]));
+    return [...deduped].sort((a, b) => {
+      const aKey = a.name.trim().toLowerCase();
+      const bKey = b.name.trim().toLowerCase();
+      const aIndex = planIndex.get(aKey);
+      const bIndex = planIndex.get(bKey);
+      if (aIndex === undefined && bIndex === undefined) return 0;
+      if (aIndex === undefined) return 1;
+      if (bIndex === undefined) return -1;
+      return aIndex - bIndex;
+    });
+  }, [habits, plannedHabitOrder]);
 
   async function handleCellClick(habit: HabitDefinition, date: string) {
     if (!isScheduledOnDate(habit, new Date(`${date}T00:00:00`))) return;
