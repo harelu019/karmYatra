@@ -1,7 +1,21 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { addDays, format, startOfWeek } from 'date-fns';
-import { AlertTriangle, Archive, Check, Download, Flame, Hash, LineChart, Minus, Upload, X } from 'lucide-react';
+import { addDays, format, startOfWeek, subMonths } from 'date-fns';
+import {
+  AlertTriangle,
+  Archive,
+  CalendarDays,
+  Check,
+  ChevronDown,
+  Download,
+  Flame,
+  Hash,
+  LineChart,
+  Minus,
+  Trophy,
+  Upload,
+  X,
+} from 'lucide-react';
 import { toast } from 'sonner';
 import type { HabitDefinition, HabitHistory, HabitState, HabitTrackerBackup } from '../types/habits';
 import {
@@ -84,20 +98,177 @@ function streakEmoji(streak: number): string {
   return '\u25CB';
 }
 
-function MiniTrend({ values }: { values: number[] }) {
-  const points = values.map((value, index) => {
-    const x = (index / Math.max(1, values.length - 1)) * 240;
-    const y = 72 - value * 62;
-    return `${x},${y}`;
-  }).join(' ');
+type AnalysisRange = 'week' | 'month' | 'year';
+
+interface SeriesPoint {
+  label: string;
+  value: number;
+}
+
+/** Buckets the trailing 7/30/365 days into readable points for the Score & History widgets. */
+function buildRangeSeries(
+  habit: HabitDefinition,
+  historyLogs: HabitHistory,
+  range: AnalysisRange,
+): SeriesPoint[] {
+  const days = range === 'week' ? 7 : range === 'month' ? 30 : 365;
+  const chronological = Array.from({ length: days }, (_, index) => dateIdFromOffset(days - 1 - index));
+
+  if (range === 'week') {
+    return chronological.map((date) => ({
+      label: format(new Date(`${date}T00:00:00`), 'EEEEE'),
+      value: getIntensity(habit, getState(habit, historyLogs, date)) * 100,
+    }));
+  }
+
+  const bucketCount = range === 'month' ? 6 : 12;
+  const bucketSize = Math.ceil(chronological.length / bucketCount);
+  const points: SeriesPoint[] = [];
+  for (let start = 0; start < chronological.length; start += bucketSize) {
+    const chunk = chronological.slice(start, start + bucketSize);
+    if (chunk.length === 0) continue;
+    const anchor = new Date(`${chunk[chunk.length - 1]}T00:00:00`);
+    points.push({
+      label: format(anchor, range === 'month' ? 'd MMM' : 'MMM'),
+      value: completionPercent(habit, historyLogs, chunk),
+    });
+  }
+  return points;
+}
+
+function formatDelta(delta: number): string {
+  return `${delta >= 0 ? '+' : ''}${delta}%`;
+}
+
+function RangeDropdown({ value, onChange }: { value: AnalysisRange; onChange: (range: AnalysisRange) => void }) {
+  const [open, setOpen] = useState(false);
+  const options: AnalysisRange[] = ['week', 'month', 'year'];
 
   return (
-    <svg viewBox="0 0 240 80" className="h-24 w-full overflow-visible">
-      <polyline points={points} fill="none" stroke="currentColor" strokeWidth="3" className="text-primary" />
-      <line x1="0" x2="240" y1="72" y2="72" className="stroke-border" strokeWidth="1" />
-    </svg>
+    <div className="relative shrink-0">
+      <button
+        type="button"
+        onClick={() => setOpen((current) => !current)}
+        className="flex items-center gap-1 rounded-lg border border-border bg-background/60 px-2.5 py-1 text-[11px] font-bold capitalize text-foreground"
+      >
+        {value}
+        <ChevronDown className="h-3 w-3" />
+      </button>
+      {open && (
+        <>
+          <div className="fixed inset-0 z-[55]" onClick={() => setOpen(false)} />
+          <div className="absolute right-0 z-[56] mt-1 w-24 overflow-hidden rounded-lg border border-border bg-popover shadow-2xl">
+            {options.map((option) => (
+              <button
+                key={option}
+                type="button"
+                onClick={() => {
+                  onChange(option);
+                  setOpen(false);
+                }}
+                className={`block w-full px-3 py-1.5 text-left text-[11px] font-semibold capitalize hover:bg-muted ${
+                  option === value ? 'text-primary' : 'text-foreground'
+                }`}
+              >
+                {option}
+              </button>
+            ))}
+          </div>
+        </>
+      )}
+    </div>
   );
 }
+
+function ScoreRing({ percent }: { percent: number }) {
+  const radius = 40;
+  const circumference = 2 * Math.PI * radius;
+  const clamped = Math.max(0, Math.min(100, percent));
+  const offset = circumference * (1 - clamped / 100);
+
+  return (
+    <div className="relative flex h-24 w-24 shrink-0 items-center justify-center">
+      <svg viewBox="0 0 100 100" className="h-24 w-24 -rotate-90">
+        <circle cx="50" cy="50" r={radius} strokeWidth="9" fill="none" className="stroke-border" />
+        <circle
+          cx="50"
+          cy="50"
+          r={radius}
+          strokeWidth="9"
+          fill="none"
+          strokeLinecap="round"
+          strokeDasharray={circumference}
+          strokeDashoffset={offset}
+          className="stroke-primary transition-[stroke-dashoffset] duration-500"
+        />
+      </svg>
+      <span className="absolute text-base font-bold text-foreground">{clamped}%</span>
+    </div>
+  );
+}
+
+function ScoreLineChart({ series }: { series: SeriesPoint[] }) {
+  const width = 280;
+  const height = 96;
+  const points = series.map((point, index) => {
+    const x = series.length > 1 ? (index / (series.length - 1)) * width : width / 2;
+    const y = (1 - Math.max(0, Math.min(100, point.value)) / 100) * (height - 8);
+    return { ...point, x, y };
+  });
+  const path = points.map((point) => `${point.x},${point.y}`).join(' ');
+  const last = points[points.length - 1];
+
+  return (
+    <div className="grid grid-cols-[26px_1fr] gap-2">
+      <div className="flex flex-col justify-between py-0.5 text-[9px] font-semibold text-muted-foreground">
+        <span>100%</span>
+        <span>80%</span>
+        <span>60%</span>
+        <span>40%</span>
+        <span>20%</span>
+      </div>
+      <div>
+        <svg viewBox={`0 0 ${width} ${height}`} className="h-24 w-full overflow-visible">
+          {[0, 20, 40, 60, 80, 100].map((tick) => {
+            const y = (1 - tick / 100) * (height - 8);
+            return <line key={tick} x1="0" x2={width} y1={y} y2={y} className="stroke-border" strokeWidth="1" />;
+          })}
+          {points.length > 1 && (
+            <polyline
+              points={path}
+              fill="none"
+              strokeWidth="2.5"
+              strokeLinejoin="round"
+              strokeLinecap="round"
+              className="stroke-primary"
+            />
+          )}
+          {last && <circle cx={last.x} cy={last.y} r="4" className="fill-primary" />}
+        </svg>
+        {last && <p className="mt-1 text-right text-[10px] font-bold text-muted-foreground">{last.label}</p>}
+      </div>
+    </div>
+  );
+}
+
+function BarSeriesChart({ series }: { series: SeriesPoint[] }) {
+  return (
+    <div className="flex items-end gap-1.5" style={{ height: 104 }}>
+      {series.map((point, index) => (
+        <div key={index} className="flex min-w-0 flex-1 flex-col items-center gap-1">
+          <div
+            className="w-full rounded-t-md bg-primary/70"
+            style={{ height: 6 + (Math.max(0, Math.min(100, point.value)) / 100) * 80 }}
+          />
+          <span className="w-full truncate text-center text-[8px] font-bold text-muted-foreground">
+            {point.label}
+          </span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
 
 export function LoopHabitTracker({
   habits,
@@ -113,6 +284,9 @@ export function LoopHabitTracker({
   const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(null);
   const [numericEditor, setNumericEditor] = useState<NumericEditor | null>(null);
   const [overrideEditor, setOverrideEditor] = useState<NumericEditor | null>(null);
+  const [scoreRange, setScoreRange] = useState<AnalysisRange>('week');
+  const [historyRange, setHistoryRange] = useState<AnalysisRange>('week');
+  const [frequencySinceMonths, setFrequencySinceMonths] = useState(12);
 
   const dates = useMemo(
     () => Array.from({ length: dayCount }, (_, index) => dateIdFromOffset(index)),
@@ -123,6 +297,73 @@ export function LoopHabitTracker({
   const yearDates = useMemo(() => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index)), []);
   const selectedHabitStats = selectedHabit ? getHabitStreakStats(selectedHabit, historyLogs) : null;
   const selectedHabitWeeklyStatus = selectedHabit ? getWeeklyTargetStatus(selectedHabit, historyLogs) : 'not_applicable';
+
+  const scoreSeries = useMemo(
+    () => (selectedHabit ? buildRangeSeries(selectedHabit, historyLogs, scoreRange) : []),
+    [selectedHabit, historyLogs, scoreRange]
+  );
+  const historySeries = useMemo(
+    () => (selectedHabit ? buildRangeSeries(selectedHabit, historyLogs, historyRange) : []),
+    [selectedHabit, historyLogs, historyRange]
+  );
+
+  const todayId = dateIdFromOffset(0);
+  const calendarScrollRef = useRef<HTMLDivElement | null>(null);
+
+  const calendarWeeks = useMemo(() => {
+    const daysBack = 174; // ~25 weeks, mirrors the Loop Habit Tracker calendar span
+    const today = new Date(`${todayId}T00:00:00`);
+    const start = addDays(today, -daysBack);
+    const paddedStart = addDays(start, -start.getDay());
+    const totalCells = daysBack + start.getDay() + 1;
+    const columnCount = Math.ceil(totalCells / 7);
+    const columns: (string | null)[][] = [];
+    for (let column = 0; column < columnCount; column += 1) {
+      const cells: (string | null)[] = [];
+      for (let row = 0; row < 7; row += 1) {
+        const cellDate = addDays(paddedStart, column * 7 + row);
+        cells.push(cellDate > today ? null : format(cellDate, 'yyyy-MM-dd'));
+      }
+      columns.push(cells);
+    }
+    return columns;
+  }, [todayId]);
+
+  useEffect(() => {
+    if (selectedHabit && calendarScrollRef.current) {
+      calendarScrollRef.current.scrollLeft = calendarScrollRef.current.scrollWidth;
+    }
+  }, [selectedHabit, calendarWeeks]);
+
+  const calendarMonthLabels = useMemo(() => {
+    const labels: { columnIndex: number; label: string }[] = [];
+    let lastMonth = '';
+    calendarWeeks.forEach((column, columnIndex) => {
+      const firstDate = column.find((cell) => cell);
+      if (!firstDate) return;
+      const month = format(new Date(`${firstDate}T00:00:00`), 'MMM');
+      if (month !== lastMonth) {
+        labels.push({ columnIndex, label: month });
+        lastMonth = month;
+      }
+    });
+    return labels;
+  }, [calendarWeeks]);
+
+  const frequencyMonthChips = useMemo(
+    () =>
+      Array.from({ length: 13 }, (_, index) => {
+        const monthsBack = 12 - index;
+        const anchor = subMonths(new Date(`${todayId}T00:00:00`), monthsBack);
+        return { monthsBack, label: format(anchor, monthsBack === 0 ? "'now'" : 'MMM') };
+      }),
+    [todayId]
+  );
+  const frequencyDates = useMemo(() => {
+    const cutoff = subMonths(new Date(`${todayId}T00:00:00`), frequencySinceMonths);
+    return yearDates.filter((date) => new Date(`${date}T00:00:00`) >= cutoff);
+  }, [yearDates, frequencySinceMonths, todayId]);
+
 
   const orderedHabits = useMemo(() => {
     const seen = new Set<string>();
@@ -485,25 +726,45 @@ export function LoopHabitTracker({
                 </div>
               )}
 
-              <div className="grid grid-cols-2 gap-2">
-                {[
-                  ['Score', `${completionPercent(selectedHabit, historyLogs, monthDates)}%`],
-                  ['MoM', `${scoreDelta(selectedHabit, historyLogs, monthDates, previousMonthDates)}%`],
-                  ['YoY', `${scoreDelta(selectedHabit, historyLogs, yearDates.slice(0, 90), yearDates.slice(90, 180))}%`],
-                  ['Logs', `${Object.keys(historyLogs[selectedHabit.id] ?? {}).length}`],
-                ].map(([label, value]) => (
-                  <div key={label} className="rounded-xl border border-border bg-background/45 p-3">
-                    <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">{label}</p>
-                    <p className="mt-1 text-2xl font-bold text-foreground">{value}</p>
+              <section className="rounded-xl border border-border bg-background/45 p-3">
+                <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary/80">Overview</p>
+                <div className="flex items-center gap-4">
+                  <ScoreRing percent={completionPercent(selectedHabit, historyLogs, monthDates)} />
+                  <div className="grid flex-1 grid-cols-2 gap-y-3">
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Score</p>
+                      <p className="text-sm font-bold text-foreground">
+                        {completionPercent(selectedHabit, historyLogs, monthDates)}%
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Month</p>
+                      <p className="text-sm font-bold text-foreground">
+                        {formatDelta(scoreDelta(selectedHabit, historyLogs, monthDates, previousMonthDates))}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Year</p>
+                      <p className="text-sm font-bold text-foreground">
+                        {formatDelta(scoreDelta(selectedHabit, historyLogs, yearDates.slice(0, 90), yearDates.slice(90, 180)))}
+                      </p>
+                    </div>
+                    <div>
+                      <p className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Total</p>
+                      <p className="text-sm font-bold text-foreground">
+                        {Object.values(historyLogs[selectedHabit.id] ?? {}).filter((state) => getIntensity(selectedHabit, state) >= 1).length}
+                      </p>
+                    </div>
                   </div>
-                ))}
-              </div>
+                </div>
+              </section>
 
-              <div className="rounded-xl border border-border bg-background/45 p-3">
-                <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                  Streak History
-                </p>
-                <div className="mt-2 grid grid-cols-3 gap-2">
+              <section className="rounded-xl border border-border bg-background/45 p-3">
+                <div className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
+                  <Trophy className="h-4 w-4 text-primary" />
+                  Best streaks
+                </div>
+                <div className="grid grid-cols-3 gap-2">
                   <div className="rounded-lg border border-border bg-background/45 p-2">
                     <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">Current</p>
                     <p className="mt-1 text-xl font-bold text-foreground">
@@ -523,21 +784,88 @@ export function LoopHabitTracker({
                     </p>
                   </div>
                 </div>
-              </div>
+              </section>
 
               <section className="rounded-xl border border-border bg-background/45 p-3">
-                <div className="mb-2 flex items-center gap-2 text-xs font-bold text-foreground">
-                  <LineChart className="h-4 w-4 text-primary" />
-                  Trend
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+                    <LineChart className="h-4 w-4 text-primary" />
+                    Score
+                  </div>
+                  <RangeDropdown value={scoreRange} onChange={setScoreRange} />
                 </div>
-                <MiniTrend values={monthDates.slice().reverse().map((date) => getIntensity(selectedHabit, getState(selectedHabit, historyLogs, date)))} />
+                <ScoreLineChart series={scoreSeries} />
+              </section>
+
+              <section className="rounded-xl border border-border bg-background/45 p-3">
+                <div className="mb-3 flex items-center justify-between gap-2">
+                  <p className="text-xs font-bold text-foreground">History</p>
+                  <RangeDropdown value={historyRange} onChange={setHistoryRange} />
+                </div>
+                <BarSeriesChart series={historySeries} />
+              </section>
+
+              <section className="rounded-xl border border-border bg-background/45 p-3">
+                <div className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
+                  <CalendarDays className="h-4 w-4 text-primary" />
+                  Calendar
+                </div>
+                <div className="flex gap-2">
+                  <div className="flex shrink-0 flex-col justify-between gap-1.5 pt-5">
+                    {['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((label, index) => (
+                      <span key={index} className="flex h-6 items-center text-[9px] font-bold text-muted-foreground">
+                        {label}
+                      </span>
+                    ))}
+                  </div>
+                  <div ref={calendarScrollRef} className="overflow-x-auto pb-2">
+                    <div className="relative mb-1 h-4" style={{ width: calendarWeeks.length * 30 }}>
+                      {calendarMonthLabels.map(({ columnIndex, label }) => (
+                        <span
+                          key={columnIndex}
+                          className="absolute text-[9px] font-bold text-muted-foreground"
+                          style={{ left: columnIndex * 30 }}
+                        >
+                          {label}
+                        </span>
+                      ))}
+                    </div>
+                    <div
+                      className="grid grid-flow-col grid-rows-7 gap-1.5"
+                      style={{ width: calendarWeeks.length * 30 }}
+                    >
+                      {calendarWeeks.flatMap((column, columnIndex) =>
+                        column.map((date, rowIndex) => {
+                          if (!date) {
+                            return <div key={`${columnIndex}-${rowIndex}`} className="h-6 w-6" />;
+                          }
+                          const state = getState(selectedHabit, historyLogs, date);
+                          const intensity = getIntensity(selectedHabit, state);
+                          return (
+                            <button
+                              key={date}
+                              type="button"
+                              onClick={() => setOverrideEditor({ habit: selectedHabit, date })}
+                              className={`flex h-6 w-6 items-center justify-center rounded-md text-[10px] font-bold leading-none ${heatColor(intensity)} ${
+                                intensity >= 0.66 ? 'text-white' : 'text-foreground/70'
+                              }`}
+                              aria-label={`Edit ${selectedHabit.name} on ${date}`}
+                            >
+                              {format(new Date(`${date}T00:00:00`), 'd')}
+                            </button>
+                          );
+                        })
+                      )}
+                    </div>
+                  </div>
+                </div>
               </section>
 
               <section className="rounded-xl border border-border bg-background/45 p-3">
                 <p className="mb-3 text-xs font-bold text-foreground">Frequency</p>
                 <div className="grid grid-cols-7 items-end gap-1">
                   {Array.from({ length: 7 }, (_, day) => {
-                    const dayDates = yearDates.filter((date) => new Date(`${date}T00:00:00`).getDay() === day);
+                    const dayDates = frequencyDates.filter((date) => new Date(`${date}T00:00:00`).getDay() === day);
                     const value = completionPercent(selectedHabit, historyLogs, dayDates) / 100;
                     return (
                       <div key={day} className="flex flex-col items-center gap-1">
@@ -549,26 +877,24 @@ export function LoopHabitTracker({
                     );
                   })}
                 </div>
-              </section>
-
-              <section className="rounded-xl border border-border bg-background/45 p-3">
-                <p className="mb-3 text-xs font-bold text-foreground">Year Heatmap</p>
-                <div className="grid grid-flow-col grid-rows-7 gap-1 overflow-x-auto pb-2">
-                  {yearDates.slice().reverse().map((date) => {
-                    const state = getState(selectedHabit, historyLogs, date);
-                    const intensity = getIntensity(selectedHabit, state);
-                    return (
-                      <button
-                        key={date}
-                        type="button"
-                        onClick={() => {
-                          setOverrideEditor({ habit: selectedHabit, date });
-                        }}
-                        className={`h-3 w-3 rounded-[3px] ${heatColor(intensity)}`}
-                        aria-label={`Edit ${selectedHabit.name} on ${date}`}
-                      />
-                    );
-                  })}
+                <p className="mb-1.5 mt-4 text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                  Since {frequencySinceMonths === 0 ? 'this month' : `${frequencySinceMonths}mo ago`}
+                </p>
+                <div className="flex gap-1 overflow-x-auto pb-1">
+                  {frequencyMonthChips.map(({ monthsBack, label }) => (
+                    <button
+                      key={monthsBack}
+                      type="button"
+                      onClick={() => setFrequencySinceMonths(monthsBack)}
+                      className={`shrink-0 rounded-full px-2.5 py-1 text-[9px] font-bold ${
+                        monthsBack === frequencySinceMonths
+                          ? 'bg-primary text-primary-foreground'
+                          : 'bg-background/60 text-muted-foreground'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  ))}
                 </div>
               </section>
             </div>
