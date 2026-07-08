@@ -58,10 +58,12 @@ export function SegmentModal({
   createLabel = 'Create',
 }: SegmentModalProps) {
   const isEditMode = Boolean(segment);
+  const isLoggedEvent = Boolean(segment?.isLogged);
   const [name, setName] = useState('');
   const [startTime, setStartTime] = useState('06:00');
   const [endTime, setEndTime] = useState('07:00');
   const [habits, setHabits] = useState<HabitDefinition[]>([]);
+  const [eventDescription, setEventDescription] = useState('');
   const [newHabitName, setNewHabitName] = useState('');
   const [newHabitType, setNewHabitType] = useState<HabitType>('checkmark');
   const [newHabitUnit, setNewHabitUnit] = useState('');
@@ -81,11 +83,13 @@ export function SegmentModal({
       setStartTime(segment.startTime);
       setEndTime(segment.endTime);
       setHabits(segment.habits);
+      setEventDescription(segment.description ?? '');
     } else {
       setName('');
       setStartTime('06:00');
       setEndTime('07:00');
       setHabits([]);
+      setEventDescription('');
     }
     setNewHabitName('');
     setNewHabitType('checkmark');
@@ -181,6 +185,7 @@ export function SegmentModal({
           startTime,
           endTime,
           habits: cleanedHabits,
+          ...(isLoggedEvent ? { description: eventDescription.trim() } : {}),
         });
       } else {
         await onSave({
@@ -240,10 +245,10 @@ export function SegmentModal({
             <div className="flex items-center justify-between border-b border-border px-5 pb-4 pt-5 lg:px-10 lg:pb-6 lg:pt-7">
               <div>
                 <h2 className="text-base font-semibold text-foreground lg:text-xl">
-                  {title ?? (isEditMode ? 'Edit Segment' : 'New Segment')}
+                  {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit Segment' : 'New Segment')}
                 </h2>
                 <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
-                  {description}
+                  {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : description}
                 </p>
               </div>
               <button
@@ -308,6 +313,24 @@ export function SegmentModal({
                 </div>
                 </div>
 
+                {isLoggedEvent ? (
+                  <div className="flex flex-col gap-2">
+                    <label htmlFor="segment-description" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Description
+                    </label>
+                    <textarea
+                      id="segment-description"
+                      value={eventDescription}
+                      onChange={(event) => setEventDescription(event.target.value)}
+                      placeholder="Short note for reference (optional)"
+                      rows={4}
+                      className="resize-none rounded-xl border border-dashed border-border bg-muted/40 px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+                    />
+                    <p className="text-[11px] text-muted-foreground">
+                      Logged events don't track habits — this note is just for your own reference.
+                    </p>
+                  </div>
+                ) : (
                 <div className="flex flex-col gap-2">
                   <div className="flex items-center justify-between gap-3">
                     <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
@@ -470,6 +493,7 @@ export function SegmentModal({
                     </div>
                   )}
                 </div>
+                )}
 
                 <div className="flex items-center gap-3 pb-1 pt-2 lg:col-span-2 lg:justify-end lg:gap-4 lg:border-t lg:border-border/40 lg:pt-6">
                   {isEditMode && onDelete && (

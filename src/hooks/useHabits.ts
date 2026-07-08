@@ -6,6 +6,7 @@ import { localCache } from '../lib/localCache';
 import type {
   DailyHabits,
   DayTemplate,
+  DefaultSleepSettings,
   HabitDefinition,
   HabitHistory,
   HabitState,
@@ -16,6 +17,22 @@ import type {
   TimeSegment,
 } from '../types/habits';
 
+const DEFAULT_SLEEP_SETTINGS: DefaultSleepSettings = {
+  enabled: true,
+  startTime: '22:30',
+  endTime: '06:30',
+};
+
+function normalizeDefaultSleep(raw: unknown): DefaultSleepSettings {
+  if (!raw || typeof raw !== 'object') return DEFAULT_SLEEP_SETTINGS;
+  const source = raw as Partial<DefaultSleepSettings>;
+  return {
+    enabled: typeof source.enabled === 'boolean' ? source.enabled : DEFAULT_SLEEP_SETTINGS.enabled,
+    startTime: typeof source.startTime === 'string' && source.startTime ? source.startTime : DEFAULT_SLEEP_SETTINGS.startTime,
+    endTime: typeof source.endTime === 'string' && source.endTime ? source.endTime : DEFAULT_SLEEP_SETTINGS.endTime,
+  };
+}
+
 interface UseHabitsReturn {
   segments: TimeSegment[];
   allDayHabits: HabitDefinition[];
@@ -23,6 +40,7 @@ interface UseHabitsReturn {
   segmentTemplates: SegmentTemplate[];
   dayTemplates: DayTemplate[];
   historyLogs: HabitHistory;
+  defaultSleep: DefaultSleepSettings;
   loading: boolean;
   templatesLoading: boolean;
   error: string | null;
@@ -47,6 +65,7 @@ interface UseHabitsReturn {
   applyDayTemplate: (template: DayTemplate) => Promise<void>;
   deleteSegmentTemplate: (id: string) => Promise<void>;
   deleteDayTemplate: (id: string) => Promise<void>;
+  updateDefaultSleepSettings: (updates: Partial<DefaultSleepSettings>) => Promise<void>;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
 }
@@ -216,6 +235,8 @@ function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown>
       .map(cleanHabitDefinitionForFirestore),
     createdAt: segment.createdAt,
     ...(segment.isLogged ? { isLogged: true } : {}),
+    ...(segment.isDefaultSleep ? { isDefaultSleep: true } : {}),
+    ...(segment.description ? { description: segment.description } : {}),
   };
 }
 
@@ -291,6 +312,8 @@ function normalizeSegment(segment: unknown): TimeSegment | null {
     habits: normalizeHabits(source.habits),
     createdAt: source.createdAt ?? Timestamp.now(),
     ...(source.isLogged === true ? { isLogged: true } : {}),
+    ...(source.isDefaultSleep === true ? { isDefaultSleep: true } : {}),
+    ...(typeof source.description === 'string' && source.description ? { description: source.description } : {}),
   };
 }
 
@@ -332,17 +355,22 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
   const [segmentTemplates, setSegmentTemplates] = useState<SegmentTemplate[]>(cachedTemplates?.segmentTemplates ?? []);
   const [dayTemplates, setDayTemplates] = useState<DayTemplate[]>(cachedTemplates?.dayTemplates ?? []);
   const [historyLogs, setHistoryLogs] = useState<HabitHistory>(normalizeHistory(cachedTemplates?.historyLogs));
+  const [defaultSleep, setDefaultSleep] = useState<DefaultSleepSettings>(normalizeDefaultSleep(cachedTemplates?.defaultSleep));
   const [loading, setLoading] = useState(cached === null);
   const [templatesLoading, setTemplatesLoading] = useState(cachedTemplates === null);
   const [error, setError] = useState<string | null>(null);
+  /** null = not yet confirmed by Firestore; false = this day's doc has never been created (safe to seed defaults). */
+  const [dayDocExists, setDayDocExists] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!uid) {
       setSegments([]);
       setLoading(false);
+      setDayDocExists(null);
       return;
     }
 
+    setDayDocExists(null);
     const freshCached = localCache.get<TimeSegment[]>(uid, cacheKey);
     const freshCachedDaily = localCache.get<DailyHabits>(uid, `${cacheKey}:daily`);
     if (freshCached !== null) {
@@ -367,6 +395,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
         setSegments(fetched);
         setAllDayHabits(fetchedAllDayHabits);
         setWishlistHabits(data?.wishlistHabits ?? []);
+        setDayDocExists(snapshot.exists());
         localCache.set(uid, cacheKey, fetched);
         localCache.set(uid, `${cacheKey}:daily`, {
           date: dateId,
@@ -393,6 +422,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       setSegmentTemplates([]);
       setDayTemplates([]);
       setHistoryLogs({});
+      setDefaultSleep(DEFAULT_SLEEP_SETTINGS);
       setTemplatesLoading(false);
       return;
     }
@@ -402,6 +432,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       setSegmentTemplates(freshCached.segmentTemplates ?? []);
       setDayTemplates(freshCached.dayTemplates ?? []);
       setHistoryLogs(normalizeHistory(freshCached.historyLogs));
+      setDefaultSleep(normalizeDefaultSleep(freshCached.defaultSleep));
       setTemplatesLoading(false);
     } else {
       setTemplatesLoading(true);
@@ -416,11 +447,13 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
           segmentTemplates: data?.segmentTemplates ?? [],
           dayTemplates: data?.dayTemplates ?? [],
           historyLogs: normalizeHistory(data?.historyLogs),
+          defaultSleep: normalizeDefaultSleep(data?.defaultSleep),
           updatedAt: data?.updatedAt,
         };
         setSegmentTemplates(nextTemplates.segmentTemplates);
         setDayTemplates(nextTemplates.dayTemplates);
         setHistoryLogs(nextTemplates.historyLogs);
+        setDefaultSleep(nextTemplates.defaultSleep);
         localCache.set(uid, 'habitTemplates', nextTemplates);
         setTemplatesLoading(false);
         setError(null);
@@ -434,6 +467,32 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
 
     return () => unsubscribe();
   }, [uid]);
+
+  // Seed a default "Sleep" block the first time a day is ever visited (never before persisted),
+  // as long as the user hasn't turned the default off. Runs only once dayDocExists is confirmed
+  // false by the listener above, so it never resurrects a segment the user deleted on purpose.
+  useEffect(() => {
+    if (!uid || loading || templatesLoading) return;
+    if (dayDocExists !== false) return;
+    if (!defaultSleep.enabled) return;
+
+    const sleepSegment: TimeSegment = {
+      id: createSegmentId(),
+      name: 'Sleep',
+      startTime: defaultSleep.startTime,
+      endTime: defaultSleep.endTime,
+      habits: [],
+      createdAt: Timestamp.now(),
+      isDefaultSleep: true,
+    };
+
+    const habitsRef = doc(db, 'users', uid, 'dailyHabits', dateId);
+    setDoc(
+      habitsRef,
+      cleanDailyHabitsPayload(dateId, [sleepSegment], wishlistHabits, allDayHabits),
+      { merge: true }
+    ).catch((err) => console.error('[useHabits] Failed to seed default sleep block:', err));
+  }, [uid, dateId, loading, templatesLoading, dayDocExists, defaultSleep, wishlistHabits, allDayHabits]);
 
   const persistDailyHabits = async (
     nextSegments: TimeSegment[],
@@ -455,7 +514,8 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
   const persistTemplates = async (
     nextSegmentTemplates = segmentTemplates,
     nextDayTemplates = dayTemplates,
-    nextHistoryLogs = historyLogs
+    nextHistoryLogs = historyLogs,
+    nextDefaultSleep = defaultSleep
   ): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
 
@@ -464,11 +524,13 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       segmentTemplates: nextSegmentTemplates,
       dayTemplates: nextDayTemplates,
       historyLogs: cleanedHistoryLogs,
+      defaultSleep: nextDefaultSleep,
       updatedAt: Timestamp.now(),
     };
     setSegmentTemplates(nextSegmentTemplates);
     setDayTemplates(nextDayTemplates);
     setHistoryLogs(cleanedHistoryLogs);
+    setDefaultSleep(nextDefaultSleep);
     localCache.set(uid, 'habitTemplates', nextTemplates);
 
     const templatesRef = doc(db, 'users', uid, 'habitTemplates', 'main');
@@ -478,6 +540,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
         segmentTemplates: nextSegmentTemplates.map(cleanSegmentTemplateForFirestore),
         dayTemplates: nextDayTemplates.map(cleanDayTemplateForFirestore),
         historyLogs: cleanedHistoryLogs,
+        defaultSleep: nextDefaultSleep,
         updatedAt: nextTemplates.updatedAt,
       },
       { merge: true }
@@ -732,6 +795,11 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     );
   };
 
+  const updateDefaultSleepSettings = async (updates: Partial<DefaultSleepSettings>): Promise<void> => {
+    const nextDefaultSleep = normalizeDefaultSleep({ ...defaultSleep, ...updates });
+    await persistTemplates(segmentTemplates, dayTemplates, historyLogs, nextDefaultSleep);
+  };
+
   const getMasterHabits = (): HabitDefinition[] => {
     const map = new Map<string, HabitDefinition>();
 
@@ -792,6 +860,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     segmentTemplates,
     dayTemplates,
     historyLogs,
+    defaultSleep,
     loading,
     templatesLoading,
     error,
@@ -816,6 +885,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     applyDayTemplate,
     deleteSegmentTemplate,
     deleteDayTemplate,
+    updateDefaultSleepSettings,
     exportBackup,
     restoreBackup,
   };

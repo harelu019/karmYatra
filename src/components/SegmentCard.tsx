@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Edit3, History, Hourglass, Save, Trash2 } from 'lucide-react';
+import { Clock, Edit3, History, Hourglass, Moon, Save, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 
@@ -56,25 +56,39 @@ export const SegmentCard = React.memo(function SegmentCard({
       animate={{ opacity: 1, scale: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.96 }}
       transition={{ duration: 0.2 }}
-      onClick={() => onTrack(segment)}
+      onClick={isLogged ? undefined : () => onTrack(segment)}
       onMouseDown={onMoveStart}
       onTouchStart={onMoveStart}
-      onKeyDown={(event) => {
-        if (event.key === 'Enter' || event.key === ' ') {
-          event.preventDefault();
-          onTrack(segment);
-        }
-      }}
-      role="button"
-      tabIndex={0}
-      aria-label={`Track ${segment.name}`}
-      className={`group h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 cursor-pointer transition-opacity ${
+      onKeyDown={
+        isLogged
+          ? undefined
+          : (event) => {
+              if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                onTrack(segment);
+              }
+            }
+      }
+      role={isLogged ? undefined : 'button'}
+      tabIndex={isLogged ? undefined : 0}
+      aria-label={isLogged ? undefined : `Track ${segment.name}`}
+      className={`group h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 transition-opacity ${
+        isLogged ? '' : 'cursor-pointer'
+      } ${
         onMoveStart ? 'active:cursor-grabbing' : ''
       } ${
         isLogged
           ? 'border border-dashed border-muted-foreground/40 bg-muted/40'
           : 'border border-white/20 bg-card/70'
       } ${isFadedPast ? 'opacity-55 grayscale-[35%]' : ''}`}
+      style={
+        isLogged
+          ? {
+              backgroundImage:
+                'repeating-linear-gradient(135deg, rgba(148,163,184,0.14) 0px, rgba(148,163,184,0.14) 1px, transparent 1px, transparent 7px)',
+            }
+          : undefined
+      }
     >
       {isLogged ? (
         <div className="h-1.5 w-full bg-muted-foreground/30" />
@@ -90,6 +104,9 @@ export const SegmentCard = React.memo(function SegmentCard({
                   <History className="h-2.5 w-2.5" />
                   Logged
                 </span>
+              )}
+              {segment.isDefaultSleep && (
+                <Moon className="h-3.5 w-3.5 shrink-0 text-indigo-400" aria-hidden="true" />
               )}
               <h3 className="truncate text-sm font-bold leading-tight text-foreground">
                 {segment.name}
@@ -146,23 +163,31 @@ export const SegmentCard = React.memo(function SegmentCard({
           </div>
         </div>
 
-        {visibleHabits.length > 0 && (
-          <div className="flex flex-wrap gap-1.5 overflow-hidden">
-            {visibleHabits.slice(0, 4).map((habit, index) => (
-              <span
-                key={`${habit.id}-${index}`}
-                className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
-              >
-                {habit.name}
-                {habit.type === 'numerical' && habit.unit ? ` · ${habit.unit}` : ''}
-              </span>
-            ))}
-            {visibleHabits.length > 4 && (
-              <span className="rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
-                +{visibleHabits.length - 4}
-              </span>
-            )}
-          </div>
+        {isLogged ? (
+          segment.description && (
+            <p className="line-clamp-2 text-[11px] italic leading-snug text-muted-foreground">
+              {segment.description}
+            </p>
+          )
+        ) : (
+          visibleHabits.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 overflow-hidden">
+              {visibleHabits.slice(0, 4).map((habit, index) => (
+                <span
+                  key={`${habit.id}-${index}`}
+                  className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
+                >
+                  {habit.name}
+                  {habit.type === 'numerical' && habit.unit ? ` · ${habit.unit}` : ''}
+                </span>
+              ))}
+              {visibleHabits.length > 4 && (
+                <span className="rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
+                  +{visibleHabits.length - 4}
+                </span>
+              )}
+            </div>
+          )
         )}
       </div>
     </motion.article>

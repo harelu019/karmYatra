@@ -6,7 +6,7 @@ import {
   type TouchEvent as ReactTouchEvent,
 } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpDown, CalendarPlus, CheckCircle2, Hourglass, Plus, Sparkles, X } from 'lucide-react';
+import { ArrowUpDown, CalendarPlus, CheckCircle2, Hourglass, Moon, Plus, Sparkles, X } from 'lucide-react';
 import { SegmentCard } from './SegmentCard';
 import type { HabitDefinition, HabitHistory, TimeSegment } from '../types/habits';
 
@@ -19,6 +19,8 @@ interface HabitsTimelineProps {
   dateLabel?: string;
   /** Whether the rendered date is the actual current day (enables the live "now" line + past greying). */
   isToday?: boolean;
+  /** User's configured sleep window (from Settings). Shades the corresponding stretch(es) of this day's grid. */
+  sleepWindow?: { startTime: string; endTime: string } | null;
   onAdd: () => void;
   onEdit: (segment: TimeSegment) => void;
   onTrack?: (segment: TimeSegment) => void;
@@ -28,7 +30,7 @@ interface HabitsTimelineProps {
   /** Commit a drag-to-move or drag-to-resize change (new start/end time) for a segment. */
   onResize?: (id: string, startTime: string, endTime: string) => void;
   /** Quick-log a simple "what I did" event for an empty slot. */
-  onQuickLog?: (startTime: string, endTime: string, name: string) => void;
+  onQuickLog?: (startTime: string, endTime: string, name: string, description?: string) => void;
 }
 
 const HOUR_HEIGHT = 92;
@@ -159,6 +161,57 @@ function getTimelineGaps(segments: TimeSegment[]): TimelineGap[] {
   return gaps;
 }
 
+/**
+ * Converts a (possibly midnight-wrapping) sleep window into 0-2 shaded bands within a single
+ * 24h day grid. E.g. 23:00-07:00 becomes [23-24] (tonight's bedtime) and [0-7] (this morning's
+ * wake-up), so every day's timeline shows both halves of the user's sleep schedule.
+ */
+function getSleepBands(sleepWindow: { startTime: string; endTime: string } | null | undefined) {
+  if (!sleepWindow) return [];
+  const start = timeToHours(sleepWindow.startTime);
+  const end = timeToHours(sleepWindow.endTime);
+  if (start === end) return [];
+
+  if (start < end) {
+    return [{ top: start * HOUR_HEIGHT, height: (end - start) * HOUR_HEIGHT }];
+  }
+  // Wraps midnight: shade start→24 and 0→end.
+  return [
+    { top: start * HOUR_HEIGHT, height: (24 - start) * HOUR_HEIGHT },
+    { top: 0, height: end * HOUR_HEIGHT },
+  ];
+}
+
+/** Same bands as getSleepBands but in raw [startHour, endHour) form, for overlap math (untracked time, hours-left). */
+function getSleepHourRanges(
+  sleepWindow: { startTime: string; endTime: string } | null | undefined,
+): Array<{ start: number; end: number }> {
+  if (!sleepWindow) return [];
+  const start = timeToHours(sleepWindow.startTime);
+  const end = timeToHours(sleepWindow.endTime);
+  if (start === end) return [];
+  if (start < end) return [{ start, end }];
+  return [
+    { start, end: 24 },
+    { start: 0, end },
+  ];
+}
+
+/** Minutes of overlap between an [startHour, endHour) range and the sleep window(s). */
+function sleepOverlapMinutes(
+  startHour: number,
+  endHour: number,
+  sleepRanges: Array<{ start: number; end: number }>,
+): number {
+  let minutes = 0;
+  for (const range of sleepRanges) {
+    const overlapStart = Math.max(startHour, range.start);
+    const overlapEnd = Math.min(endHour, range.end);
+    if (overlapEnd > overlapStart) minutes += (overlapEnd - overlapStart) * 60;
+  }
+  return minutes;
+}
+
 /** Snap a click's vertical offset (within the gap) to the nearest hour, clamped to the gap's bounds. */
 function snapClickToHour(gap: TimelineGap, offsetY: number): { startHour: number; endHour: number } {
   const rawHour = gap.startHour + offsetY / HOUR_HEIGHT;
@@ -197,6 +250,7 @@ export function HabitsTimeline({
   loading,
   dateLabel = 'today',
   isToday = false,
+  sleepWindow,
   onAdd,
   onEdit,
   onTrack,
@@ -209,9 +263,20 @@ export function HabitsTimeline({
   const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
   const [quickLog, setQuickLog] = useState<{ top: number; startHour: number; endHour: number } | null>(null);
   const [quickLogText, setQuickLogText] = useState('');
+  const [quickLogDescription, setQuickLogDescription] = useState('');
   const nowHour = useNowHour(isToday);
   const nowTop = ALL_DAY_HEIGHT + nowHour * HOUR_HEIGHT;
-  const untrackedMinutes = getTimelineGaps(segments).reduce((sum, gap) => sum + gap.minutes, 0);
+  const sleepBands = getSleepBands(sleepWindow);
+  const sleepHourRanges = getSleepHourRanges(sleepWindow);
+  const totalSleepMinutes = sleepHourRanges.reduce((sum, range) => sum + (range.end - range.start) * 60, 0);
+  const untrackedMinutes = getTimelineGaps(segments).reduce((sum, gap) => {
+    const asleep = sleepOverlapMinutes(gap.startHour, gap.endHour, sleepHourRanges);
+    return sum + Math.max(0, gap.minutes - asleep);
+  }, 0);
+  const minutesLeftToday = Math.max(
+    0,
+    (24 - nowHour) * 60 - sleepOverlapMinutes(nowHour, 24, sleepHourRanges),
+  );
 
   /** Live preview (start/end hours) while a segment is being dragged; committed to onResize on release. */
   const [dragPreview, setDragPreview] = useState<{ id: string; startHour: number; endHour: number } | null>(null);
@@ -366,6 +431,7 @@ export function HabitsTimeline({
     const offsetY = event.clientY - rect.top;
     const { startHour, endHour } = snapClickToHour(gap, offsetY);
     setQuickLogText('');
+    setQuickLogDescription('');
     setQuickLog({ top: startHour * HOUR_HEIGHT, startHour, endHour });
   }
 
@@ -375,9 +441,10 @@ export function HabitsTimeline({
       setQuickLog(null);
       return;
     }
-    onQuickLog(hourToTime(quickLog.startHour), hourToTime(quickLog.endHour), name);
+    onQuickLog(hourToTime(quickLog.startHour), hourToTime(quickLog.endHour), name, quickLogDescription.trim() || undefined);
     setQuickLog(null);
     setQuickLogText('');
+    setQuickLogDescription('');
   }
 
   return (
@@ -468,6 +535,29 @@ export function HabitsTimeline({
             );
           })}
 
+          {sleepBands.map((band, index) => {
+            const isPrimaryBand = band.height === Math.max(...sleepBands.map((b) => b.height));
+            return (
+              <div
+                key={`sleep-${index}`}
+                className="pointer-events-none absolute left-16 right-0 z-[3] flex items-start justify-end overflow-hidden border-y border-indigo-400/25 pr-3 pt-1.5 sm:left-20"
+                style={{
+                  top: ALL_DAY_HEIGHT + band.top,
+                  height: band.height,
+                  backgroundImage:
+                    'repeating-linear-gradient(135deg, rgba(129,140,248,0.16) 0px, rgba(129,140,248,0.16) 1px, transparent 1px, transparent 7px)',
+                }}
+              >
+                {band.height >= 28 && (
+                  <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-400/70 backdrop-blur-sm">
+                    <Moon className="h-2.5 w-2.5" />
+                    {isPrimaryBand && totalSleepMinutes > 0 ? `Sleep · ${formatHoursMinutes(totalSleepMinutes)}` : 'Sleep'}
+                  </span>
+                )}
+              </div>
+            );
+          })}
+
           {isToday && (
             <div
               className="pointer-events-none absolute left-0 right-0 z-20 flex items-center"
@@ -547,7 +637,7 @@ export function HabitsTimeline({
                             onEdit={onEdit}
                             onTrack={onTrack ?? onEdit}
                             onDelete={onDelete}
-                            onSaveTemplate={onSaveTemplate}
+                            onSaveTemplate={segment.isLogged ? undefined : onSaveTemplate}
                             onMoveStart={onResize ? (event) => beginDrag(event, segment, 'move') : undefined}
                           />
                           {onResize && (
@@ -612,7 +702,7 @@ export function HabitsTimeline({
                 />
                 <div
                   className="absolute left-2 right-2 z-40 rounded-2xl border border-primary/40 bg-card/95 p-2.5 shadow-xl shadow-black/10 backdrop-blur-xl"
-                  style={{ top: Math.min(quickLog.top, HOUR_HEIGHT * 24 - 110) }}
+                  style={{ top: Math.min(quickLog.top, HOUR_HEIGHT * 24 - 170) }}
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-primary/80">
@@ -632,23 +722,32 @@ export function HabitsTimeline({
                       event.preventDefault();
                       submitQuickLog();
                     }}
-                    className="flex items-center gap-1.5"
+                    className="flex flex-col gap-1.5"
                   >
-                    <input
-                      autoFocus
-                      type="text"
-                      value={quickLogText}
-                      onChange={(event) => setQuickLogText(event.target.value)}
-                      placeholder="What did you spend time on?"
-                      className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+                    <div className="flex items-center gap-1.5">
+                      <input
+                        autoFocus
+                        type="text"
+                        value={quickLogText}
+                        onChange={(event) => setQuickLogText(event.target.value)}
+                        placeholder="What did you spend time on?"
+                        className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+                      />
+                      <button
+                        type="submit"
+                        disabled={!quickLogText.trim()}
+                        className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground disabled:opacity-45"
+                      >
+                        Save
+                      </button>
+                    </div>
+                    <textarea
+                      value={quickLogDescription}
+                      onChange={(event) => setQuickLogDescription(event.target.value)}
+                      placeholder="Short description (optional)"
+                      rows={2}
+                      className="min-w-0 resize-none rounded-xl border border-dashed border-border bg-muted/30 px-3 py-2 text-xs text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
                     />
-                    <button
-                      type="submit"
-                      disabled={!quickLogText.trim()}
-                      className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground disabled:opacity-45"
-                    >
-                      Save
-                    </button>
                   </form>
                 </div>
               </>
@@ -667,7 +766,7 @@ export function HabitsTimeline({
           {isToday && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-sm">
               <Hourglass className="h-3 w-3 shrink-0 text-muted-foreground/70" />
-              <span className="font-bold text-foreground">{formatHoursMinutes(Math.max(0, (24 - nowHour) * 60))}</span>
+              <span className="font-bold text-foreground">{formatHoursMinutes(minutesLeftToday)}</span>
               left {dateLabel}
             </span>
           )}

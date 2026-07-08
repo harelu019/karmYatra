@@ -53,6 +53,17 @@ export interface TimeSegment {
   createdAt: Timestamp | string;
   /** True for quick-logged past events created by tapping an empty timeline slot. */
   isLogged?: boolean;
+  /** Short reference note for a quick-logged event (no habits attached to these). */
+  description?: string;
+  /** True for the auto-seeded default Sleep block (still fully user-editable/deletable). */
+  isDefaultSleep?: boolean;
+}
+
+/** User-level preference controlling the auto-seeded daily Sleep block. */
+export interface DefaultSleepSettings {
+  enabled: boolean;
+  startTime: string;
+  endTime: string;
 }
 
 export interface DailyHabits {
@@ -87,5 +98,6 @@ export interface HabitTemplates {
   segmentTemplates: SegmentTemplate[];
   dayTemplates: DayTemplate[];
   historyLogs?: HabitHistory;
+  defaultSleep?: DefaultSleepSettings;
   updatedAt?: Timestamp | string;
 }

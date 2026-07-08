@@ -11,6 +11,7 @@ import { HabitsTimeline } from '@/components/HabitsTimeline';
 import { SegmentHabits } from '@/components/SegmentHabits';
 import { SegmentModal } from '@/components/SegmentModal';
 import { WishlistHabits } from '@/components/WishlistHabits';
+import { Switch } from '@/components/ui/switch';
 import { useHabits } from '@/hooks/useHabits';
 import type {
   DayTemplate,
@@ -19,7 +20,7 @@ import type {
   SegmentTemplate,
   TimeSegment,
 } from '@/types/habits';
-import { Archive, CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { Archive, CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Moon, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
 
 function dateIdFromOffset(offset: number): string {
   return format(addDays(new Date(), offset), 'yyyy-MM-dd');
@@ -63,6 +64,7 @@ export default function Habits() {
     segmentTemplates,
     dayTemplates,
     historyLogs,
+    defaultSleep,
     loading,
     templatesLoading,
     error,
@@ -84,6 +86,7 @@ export default function Habits() {
     applyDayTemplate,
     deleteSegmentTemplate,
     deleteDayTemplate,
+    updateDefaultSleepSettings,
   } = useHabits(selectedDateId);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -95,6 +98,7 @@ export default function Habits() {
   const [dayTemplateName, setDayTemplateName] = useState('');
   const [templatesExpanded, setTemplatesExpanded] = useState(false);
   const [archivedExpanded, setArchivedExpanded] = useState(false);
+  const [sleepSettingsExpanded, setSleepSettingsExpanded] = useState(false);
 
   const savedHabits = useMemo(() => {
     const map = new Map<string, HabitDefinition>();
@@ -175,9 +179,9 @@ export default function Habits() {
     toast.success('Segment deleted');
   }
 
-  async function handleQuickLog(startTime: string, endTime: string, name: string) {
+  async function handleQuickLog(startTime: string, endTime: string, name: string, description?: string) {
     try {
-      await createSegment({ name, startTime, endTime, habits: [], isLogged: true });
+      await createSegment({ name, startTime, endTime, habits: [], isLogged: true, ...(description ? { description } : {}) });
       toast.success('Logged');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not log this event');
@@ -271,6 +275,24 @@ export default function Habits() {
       toast.success('Day template deleted');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete day template');
+    }
+  }
+
+  async function handleToggleDefaultSleep(enabled: boolean) {
+    try {
+      await updateDefaultSleepSettings({ enabled });
+      toast.success(enabled ? 'Default sleep block enabled' : 'Default sleep block disabled');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update default sleep settings');
+    }
+  }
+
+  async function handleDefaultSleepTimeChange(field: 'startTime' | 'endTime', value: string) {
+    if (!value) return;
+    try {
+      await updateDefaultSleepSettings({ [field]: value });
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update default sleep timing');
     }
   }
 
@@ -376,6 +398,104 @@ export default function Habits() {
                   entries={segmentHabitEntries}
                   onEdit={setEditingHabit}
                 />
+
+            <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+              <button
+                type="button"
+                onClick={() => setSleepSettingsExpanded((current) => !current)}
+                className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
+              >
+                <div className="flex min-w-0 items-center gap-3">
+                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-400/15 text-indigo-400">
+                    <Moon className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                      Default Sleep Block
+                    </p>
+                    <p className="truncate text-xs text-muted-foreground">
+                      {defaultSleep.enabled
+                        ? `Auto-added daily · ${defaultSleep.startTime} - ${defaultSleep.endTime}`
+                        : 'Turned off for new days'}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex shrink-0 items-center gap-2">
+                  <span
+                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
+                      defaultSleep.enabled ? 'bg-primary/12 text-primary' : 'bg-muted text-muted-foreground'
+                    }`}
+                  >
+                    {defaultSleep.enabled ? 'On' : 'Off'}
+                  </span>
+                  <motion.div animate={{ rotate: sleepSettingsExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                  </motion.div>
+                </div>
+              </button>
+
+              <AnimatePresence initial={false}>
+                {sleepSettingsExpanded && (
+                  <motion.div
+                    initial={{ height: 0, opacity: 0 }}
+                    animate={{ height: 'auto', opacity: 1 }}
+                    exit={{ height: 0, opacity: 0 }}
+                    transition={{ duration: 0.2 }}
+                    className="overflow-hidden"
+                  >
+                    <div className="flex flex-col gap-4 px-4 py-4">
+                      <p className="text-xs leading-relaxed text-muted-foreground">
+                        A "Sleep" block is added automatically to every new day. Adjust its default
+                        timing below, or turn it off if you'd rather add sleep manually.
+                      </p>
+
+                      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/45 px-3.5 py-3">
+                        <div className="min-w-0">
+                          <p className="text-sm font-bold text-foreground">Add automatically</p>
+                          <p className="text-[11px] text-muted-foreground">Applies to days that don't have it yet</p>
+                        </div>
+                        <Switch
+                          checked={defaultSleep.enabled}
+                          onCheckedChange={handleToggleDefaultSleep}
+                          aria-label="Toggle default sleep block"
+                        />
+                      </div>
+
+                      <div className="grid grid-cols-2 gap-3">
+                        <div className="flex flex-col gap-1.5">
+                          <label htmlFor="default-sleep-start" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                            Start
+                          </label>
+                          <input
+                            id="default-sleep-start"
+                            type="time"
+                            value={defaultSleep.startTime}
+                            onChange={(event) => handleDefaultSleepTimeChange('startTime', event.target.value)}
+                            className="h-11 rounded-xl border border-border bg-muted/50 px-3 text-[15px] text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </div>
+                        <div className="flex flex-col gap-1.5">
+                          <label htmlFor="default-sleep-end" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                            End
+                          </label>
+                          <input
+                            id="default-sleep-end"
+                            type="time"
+                            value={defaultSleep.endTime}
+                            onChange={(event) => handleDefaultSleepTimeChange('endTime', event.target.value)}
+                            className="h-11 rounded-xl border border-border bg-muted/50 px-3 text-[15px] text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+                          />
+                        </div>
+                      </div>
+                      <p className="text-[11px] text-muted-foreground">
+                        This only changes the default for new days — edit or delete today's Sleep
+                        block from the timeline like any other segment.
+                      </p>
+                    </div>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+            </section>
 
             <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
               <button
@@ -629,6 +749,7 @@ export default function Habits() {
                 loading={loading}
                 dateLabel={dayOffset === 0 ? 'today' : 'tomorrow'}
                 isToday={dayOffset === 0}
+                sleepWindow={defaultSleep.enabled ? defaultSleep : null}
                 onAdd={() => {
                   setEditingSegment(null);
                   setIsModalOpen(true);
