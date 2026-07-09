@@ -1,5 +1,5 @@
 import React from 'react';
-import { Clock, Edit3, History, Hourglass, Moon, Save, Trash2 } from 'lucide-react';
+import { ArrowRightToLine, Clock, Edit3, History, Hourglass, Moon, Save, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 
@@ -14,6 +14,10 @@ interface SegmentCardProps {
   onSaveTemplate?: (segment: TimeSegment) => void;
   /** Starts a drag-to-move gesture from the card body (mousedown/touchstart). Omit to disable dragging. */
   onMoveStart?: (event: React.MouseEvent<HTMLElement> | React.TouchEvent<HTMLElement>) => void;
+  /** Shows a "move to tomorrow" button; provided only for the day's last eligible segment. */
+  onMoveToTomorrow?: (id: string) => void;
+  /** Backward-compatible alias for older callers. */
+  onExtendToNextDay?: (id: string) => void;
 }
 
 function formatTime(time: string): string {
@@ -44,6 +48,8 @@ export const SegmentCard = React.memo(function SegmentCard({
   onDelete,
   onSaveTemplate,
   onMoveStart,
+  onMoveToTomorrow,
+  onExtendToNextDay,
 }: SegmentCardProps) {
   const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
   const isLogged = Boolean(segment.isLogged);
@@ -121,10 +127,30 @@ export const SegmentCard = React.memo(function SegmentCard({
                 <Hourglass className="h-3 w-3" />
                 {formatDuration(segment.startTime, segment.endTime)}
               </span>
+              {segment.endsNextDay && (
+                <span className="flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
+                  <ArrowRightToLine className="h-2.5 w-2.5" />
+                  Tomorrow
+                </span>
+              )}
             </div>
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            {(onMoveToTomorrow ?? onExtendToNextDay) && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  (onMoveToTomorrow ?? onExtendToNextDay)?.(segment.id);
+                }}
+                aria-label="Move to tomorrow"
+                title="Move to tomorrow"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+              >
+                <ArrowRightToLine className="h-3.5 w-3.5" />
+              </button>
+            )}
             {onSaveTemplate && (
               <button
                 type="button"

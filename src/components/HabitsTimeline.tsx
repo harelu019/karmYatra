@@ -25,6 +25,8 @@ import type {
 
 interface HabitsTimelineProps {
   segments: TimeSegment[];
+  /** Read-only overnight overflow segments carried over from the previous day (endsNextDay: true there). */
+  incomingSegments?: TimeSegment[];
   allDayHabits: HabitDefinition[];
   historyLogs?: HabitHistory;
   dateId?: string;
@@ -41,7 +43,11 @@ interface HabitsTimelineProps {
   onDelete: (id: string) => void;
   onSaveTemplate?: (segment: TimeSegment) => void;
   /** Commit a drag-to-move or drag-to-resize change (new start/end time) for a segment. */
-  onResize?: (id: string, startTime: string, endTime: string) => void;
+  onResize?: (id: string, startTime: string, endTime: string, endsNextDay: boolean) => void;
+  /** Moves a segment to tomorrow using the card action button. */
+  onMoveToTomorrow?: (id: string) => void;
+  /** Backward-compatible alias for older callers. */
+  onExtendToNextDay?: (id: string) => void;
   /** Quick-log a simple "what I did" event for an empty slot. */
   onQuickLog?: (
     startTime: string,
@@ -101,7 +107,9 @@ function hourToTimeSnapped(hour: number): string {
 
 function segmentStyle(segment: TimeSegment, index: number) {
   const start = timeToHours(segment.startTime);
-  const end = timeToHours(segment.endTime);
+  // Overnight segments are clipped at midnight on today's grid; the overflow renders
+  // separately (as a read-only incoming block) at the top of tomorrow's grid.
+  const end = effectiveEndHours(segment);
   const top = Math.max(0, start * HOUR_HEIGHT);
   const height = Math.max(
     58,
@@ -156,31 +164,53 @@ function makeGap(startHour: number, endHour: number): TimelineGap | null {
   };
 }
 
-/** Empty (unallocated) stretches of the day, including before the first and after the last segment. */
-function getTimelineGaps(segments: TimeSegment[]): TimelineGap[] {
-  const sorted = [...segments].sort(
-    (a, b) => timeToHours(a.startTime) - timeToHours(b.startTime),
-  );
+/** A segment's end hour as it should be treated on today's grid: clipped to midnight when it overflows into tomorrow. */
+function effectiveEndHours(segment: TimeSegment): number {
+  return segment.endsNextDay ? 24 : timeToHours(segment.endTime);
+}
+
+/**
+ * Empty (unallocated) stretches of the day, including before the first and after the last
+ * segment. `incomingSegments` (yesterday's overnight overflow, occupying 0 -> their endTime)
+ * are folded in as occupied time too, so quick-log gaps never overlap a carried-over block.
+ */
+function getTimelineGaps(segments: TimeSegment[], incomingSegments: TimeSegment[] = []): TimelineGap[] {
+  const occupied = [
+    ...segments.map((segment) => [timeToHours(segment.startTime), effectiveEndHours(segment)] as const),
+    ...incomingSegments.map((segment) => [0, Math.min(24, Math.max(0, timeToHours(segment.endTime)))] as const),
+  ]
+    .filter(([start, end]) => end > start)
+    .sort((a, b) => a[0] - b[0]);
+
   const gaps: TimelineGap[] = [];
 
-  if (sorted.length === 0) {
+  if (occupied.length === 0) {
     const fullDay = makeGap(0, 24);
     if (fullDay) gaps.push(fullDay);
     return gaps;
   }
 
-  const leading = makeGap(0, timeToHours(sorted[0].startTime));
+  // Merge overlapping/adjacent occupied ranges first, so overlapping incoming + same-day
+  // blocks don't produce a false gap between them.
+  const merged: (readonly [number, number])[] = [];
+  for (const [start, end] of occupied) {
+    const last = merged[merged.length - 1];
+    if (last && start <= last[1]) {
+      merged[merged.length - 1] = [last[0], Math.max(last[1], end)];
+    } else {
+      merged.push([start, end]);
+    }
+  }
+
+  const leading = makeGap(0, merged[0][0]);
   if (leading) gaps.push(leading);
 
-  for (let i = 0; i < sorted.length - 1; i++) {
-    const middle = makeGap(
-      timeToHours(sorted[i].endTime),
-      timeToHours(sorted[i + 1].startTime),
-    );
+  for (let i = 0; i < merged.length - 1; i++) {
+    const middle = makeGap(merged[i][1], merged[i + 1][0]);
     if (middle) gaps.push(middle);
   }
 
-  const trailing = makeGap(timeToHours(sorted[sorted.length - 1].endTime), 24);
+  const trailing = makeGap(merged[merged.length - 1][1], 24);
   if (trailing) gaps.push(trailing);
 
   return gaps;
@@ -279,6 +309,7 @@ function useNowHour(enabled: boolean): number {
 
 export function HabitsTimeline({
   segments,
+  incomingSegments = [],
   allDayHabits,
   historyLogs,
   dateId,
@@ -294,8 +325,18 @@ export function HabitsTimeline({
   onSaveTemplate,
   onQuickLog,
   onResize,
+  onMoveToTomorrow,
+  onExtendToNextDay,
 }: HabitsTimelineProps) {
   const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
+  // The single latest-ending, non-logged segment is the only one eligible to be
+  // moved to tomorrow (button, not a drag gesture).
+  const moveToTomorrow = onMoveToTomorrow ?? onExtendToNextDay;
+  const moveCandidateId = moveToTomorrow
+    ? [...segments]
+        .filter((segment) => !segment.isLogged && !segment.endsNextDay)
+        .sort((a, b) => timeToHours(b.endTime) - timeToHours(a.endTime))[0]?.id
+    : undefined;
   const [quickLog, setQuickLog] = useState<{
     top: number;
     startHour: number;
@@ -311,7 +352,7 @@ export function HabitsTimeline({
     (sum, range) => sum + (range.end - range.start) * 60,
     0,
   );
-  const untrackedMinutes = getTimelineGaps(segments).reduce((sum, gap) => {
+  const untrackedMinutes = getTimelineGaps(segments, incomingSegments).reduce((sum, gap) => {
     const asleep = sleepOverlapMinutes(
       gap.startHour,
       gap.endHour,
@@ -378,7 +419,9 @@ export function HabitsTimeline({
       mode,
       startClientY: clientY,
       originalStart: timeToHours(segment.startTime),
-      originalEnd: timeToHours(segment.endTime),
+      // Use the clipped (same-day) end for the drag model — dragging never extends
+      // past midnight; that's the dedicated "move to tomorrow" button's job.
+      originalEnd: effectiveEndHours(segment),
       moved: false,
       armed: !isTouch,
     };
@@ -476,7 +519,10 @@ export function HabitsTimeline({
           if (current && current.id === drag.id) {
             const startTime = hourToTimeSnapped(current.startHour);
             const endTime = hourToTimeSnapped(current.endHour);
-            onResize?.(drag.id, startTime, endTime);
+            // Dragging is always clamped to the same day (see originalEnd above), so any
+            // drag-committed change resolves endsNextDay to false — extending past midnight
+            // is only ever done via the dedicated button.
+            onResize?.(drag.id, startTime, endTime, false);
           }
           return null;
         });
@@ -685,6 +731,35 @@ export function HabitsTimeline({
           )}
 
           <div className="absolute bottom-0 left-16 right-0 top-[112px] border-l border-border/50 sm:left-20">
+            {!loading &&
+              incomingSegments.map((segment, index) => {
+                const endHour = Math.min(24, Math.max(0, timeToHours(segment.endTime)));
+                if (endHour <= 0) return null;
+                // Multiple overnight carry-overs are rare but possible (e.g. two habits both
+                // spanning midnight) — offset each into its own lane like same-day segments do,
+                // so they don't fully occlude one another.
+                const laneOffset = (index % 3) * 6;
+                return (
+                  <div
+                    key={`incoming-${segment.id}`}
+                    className="pointer-events-none absolute z-[8] overflow-hidden rounded-2xl border border-dashed border-primary/30 bg-primary/[0.06] backdrop-blur-sm"
+                    style={{
+                      top: 0,
+                      height: Math.max(28, endHour * HOUR_HEIGHT),
+                      left: `${laneOffset + 4}px`,
+                      right: `${Math.max(10, 18 - laneOffset)}px`,
+                    }}
+                  >
+                    <div className="flex items-center gap-1.5 px-3 py-1.5 text-[10px] font-bold uppercase tracking-wide text-primary/70">
+                      <ArrowUpDown className="h-2.5 w-2.5 rotate-90" />
+                      <span className="truncate">
+                        {segment.name} · from yesterday · until{" "}
+                        {formatHour(Math.floor(endHour))}
+                      </span>
+                    </div>
+                  </div>
+                );
+              })}
             {loading ? (
               <div className="absolute left-4 right-4 top-20 flex flex-col gap-3">
                 {[0, 1, 2].map((item) => (
@@ -696,7 +771,7 @@ export function HabitsTimeline({
               </div>
             ) : segments.length === 0 ? (
               <>
-                {getTimelineGaps(segments).map((gap, index) => (
+                {getTimelineGaps(segments, incomingSegments).map((gap, index) => (
                   <div
                     key={`gap-${index}`}
                     onClick={
@@ -708,30 +783,32 @@ export function HabitsTimeline({
                     style={{ top: gap.top, height: gap.height }}
                   />
                 ))}
-                <motion.div
-                  initial={{ opacity: 0, y: 8 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  className="pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center backdrop-blur-xl"
-                >
-                  <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
-                    <CalendarPlus className="h-5 w-5" />
-                  </div>
-                  <h3 className="text-sm font-bold text-foreground">
-                    No segments yet
-                  </h3>
-                  <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Add a named block, or tap anywhere on the timeline to log
-                    what you did.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={onAdd}
-                    className="pointer-events-auto mt-4 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
+                {incomingSegments.length === 0 && (
+                  <motion.div
+                    initial={{ opacity: 0, y: 8 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    className="pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center backdrop-blur-xl"
                   >
-                    <Plus className="h-3.5 w-3.5" />
-                    New Segment
-                  </button>
-                </motion.div>
+                    <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
+                      <CalendarPlus className="h-5 w-5" />
+                    </div>
+                    <h3 className="text-sm font-bold text-foreground">
+                      No segments yet
+                    </h3>
+                    <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
+                      Add a named block, or tap anywhere on the timeline to log
+                      what you did.
+                    </p>
+                    <button
+                      type="button"
+                      onClick={onAdd}
+                      className="pointer-events-auto mt-4 inline-flex h-10 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      New Segment
+                    </button>
+                  </motion.div>
+                )}
               </>
             ) : (
               <>
@@ -763,7 +840,7 @@ export function HabitsTimeline({
                               SEGMENT_COLORS[index % SEGMENT_COLORS.length]
                             }
                             isPast={
-                              isToday && timeToHours(segment.endTime) <= nowHour
+                              isToday && effectiveEndHours(segment) <= nowHour
                             }
                             onEdit={onEdit}
                             onTrack={(target) => {
@@ -780,6 +857,11 @@ export function HabitsTimeline({
                             onMoveStart={
                               onResize
                                 ? (event) => beginDrag(event, segment, "move")
+                                : undefined
+                            }
+                            onMoveToTomorrow={
+                              moveToTomorrow && segment.id === moveCandidateId
+                                ? moveToTomorrow
                                 : undefined
                             }
                           />
@@ -830,7 +912,7 @@ export function HabitsTimeline({
                   </div>
                 )}
 
-                {getTimelineGaps(segments).map((gap, index) => {
+                {getTimelineGaps(segments, incomingSegments).map((gap, index) => {
                   const gapIsPast = isToday && gap.endHour <= nowHour;
                   return (
                     <div

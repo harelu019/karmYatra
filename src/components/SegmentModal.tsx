@@ -115,11 +115,15 @@ export function SegmentModal({
     if (!isValidTime(startTime) || !isValidTime(endTime)) {
       return 'Use a valid start and end time.';
     }
-    if (timeToMinutes(endTime) <= timeToMinutes(startTime)) {
-      return 'End time must be later than start time.';
+    if (timeToMinutes(endTime) === timeToMinutes(startTime)) {
+      return 'Start and end time cannot be the same.';
     }
     return null;
   }
+
+  // An end time earlier than the start time means the block runs past midnight —
+  // treated automatically as "ends tomorrow", no separate toggle needed.
+  const endsNextDay = isValidTime(startTime) && isValidTime(endTime) && timeToMinutes(endTime) < timeToMinutes(startTime);
 
   function toggleHabit(habit: HabitDefinition) {
     setHabits((current) => {
@@ -184,6 +188,7 @@ export function SegmentModal({
           name: name.trim(),
           startTime,
           endTime,
+          endsNextDay,
           habits: isLoggedEvent ? [] : cleanedHabits,
           ...(isLoggedEvent ? { description: eventDescription.trim() } : {}),
         });
@@ -192,6 +197,7 @@ export function SegmentModal({
           name: name.trim(),
           startTime,
           endTime,
+          ...(endsNextDay ? { endsNextDay: true } : {}),
           habits: cleanedHabits,
         });
       }
@@ -311,6 +317,11 @@ export function SegmentModal({
                     />
                   </div>
                 </div>
+                {endsNextDay && (
+                  <p className="-mt-1 text-[11px] font-semibold text-primary">
+                    Ends tomorrow — this block runs past midnight.
+                  </p>
+                )}
                 </div>
 
                 {isLoggedEvent ? (

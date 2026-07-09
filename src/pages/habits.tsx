@@ -59,6 +59,7 @@ export default function Habits() {
 
   const {
     segments,
+    previousDaySegments,
     allDayHabits,
     wishlistHabits,
     segmentTemplates,
@@ -87,6 +88,7 @@ export default function Habits() {
     deleteSegmentTemplate,
     deleteDayTemplate,
     updateDefaultSleepSettings,
+    moveSegmentToTomorrow,
   } = useHabits(selectedDateId);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -188,11 +190,20 @@ export default function Habits() {
     }
   }
 
-  async function handleResizeSegment(id: string, startTime: string, endTime: string) {
+  async function handleResizeSegment(id: string, startTime: string, endTime: string, endsNextDay: boolean) {
     try {
-      await updateSegment(id, { startTime, endTime });
+      await updateSegment(id, { startTime, endTime, endsNextDay });
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not update segment time');
+    }
+  }
+
+  async function handleMoveSegmentToTomorrow(id: string) {
+    try {
+      await moveSegmentToTomorrow(id);
+      toast.success('Segment moved to tomorrow');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not move segment to tomorrow');
     }
   }
 
@@ -743,6 +754,7 @@ export default function Habits() {
             <div className="lg:sticky lg:top-20 lg:order-2 lg:self-start">
               <HabitsTimeline
                 segments={segments}
+                incomingSegments={previousDaySegments}
                 allDayHabits={allDayHabits}
                 historyLogs={historyLogs}
                 dateId={selectedDateId}
@@ -764,6 +776,7 @@ export default function Habits() {
                 onSaveTemplate={handleSaveSegmentAsTemplate}
                 onQuickLog={handleQuickLog}
                 onResize={handleResizeSegment}
+                onMoveToTomorrow={handleMoveSegmentToTomorrow}
               />
             </div>
           </div>
@@ -796,6 +809,7 @@ export default function Habits() {
 
       {editingHabit && (
         <HabitEditor
+          key={editingHabit.id}
           habit={editingHabit}
           onSave={async (updates) => {
             await editHabit(editingHabit.id, updates);

@@ -1,8 +1,10 @@
-import { useMemo } from 'react';
+import { useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import { Navbar } from '@/components/Navbar';
 import { LoopHabitTracker } from '@/components/LoopHabitTracker';
+import { HabitEditor } from '@/components/HabitEditor';
 import { useHabits } from '@/hooks/useHabits';
+import { toast } from 'sonner';
 import { coerceHabitDefinition } from '@/utils/habitNormalization';
 import type { HabitDefinition } from '@/types/habits';
 
@@ -14,10 +16,14 @@ export default function HabitTrackerPage() {
     dayTemplates,
     historyLogs,
     updateHistoryState,
+    editHabit,
     archiveHabit,
+    unarchiveHabit,
     exportBackup,
     restoreBackup,
   } = useHabits();
+
+  const [editingHabit, setEditingHabit] = useState<HabitDefinition | null>(null);
 
   const masterHabits = useMemo(() => {
     const map = new Map<string, HabitDefinition>();
@@ -95,9 +101,33 @@ export default function HabitTrackerPage() {
             historyLogs={historyLogs}
             onUpdateHistory={updateHistoryState}
             onArchive={archiveHabit}
+            onEdit={setEditingHabit}
             exportBackup={exportBackup}
             restoreBackup={restoreBackup}
           />
+
+          {editingHabit && (
+            <HabitEditor
+              key={editingHabit.id}
+              habit={editingHabit}
+              onSave={async (updates) => {
+                await editHabit(editingHabit.id, updates);
+                setEditingHabit(null);
+                toast.success('Habit updated');
+              }}
+              onArchive={async () => {
+                if (editingHabit.archivedAt) {
+                  await unarchiveHabit(editingHabit.id);
+                  toast.success('Habit unarchived');
+                } else {
+                  await archiveHabit(editingHabit.id);
+                  toast.success('Habit archived');
+                }
+                setEditingHabit(null);
+              }}
+              onCancel={() => setEditingHabit(null)}
+            />
+          )}
         </div>
       </main>
     </div>

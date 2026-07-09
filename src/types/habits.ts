@@ -57,6 +57,8 @@ export interface TimeSegment {
   description?: string;
   /** True for the auto-seeded default Sleep block (still fully user-editable/deletable). */
   isDefaultSleep?: boolean;
+  /** True when this segment's end time is on the next calendar day (overnight block). */
+  endsNextDay?: boolean;
 }
 
 /** User-level preference controlling the auto-seeded daily Sleep block. */
@@ -81,6 +83,8 @@ export interface SegmentTemplate {
   name: string;
   startTime: string;
   endTime: string;
+  /** True when this template's end time is on the next calendar day (overnight block). */
+  endsNextDay?: boolean;
   habits: HabitDefinition[];
   createdAt: Timestamp | string;
 }

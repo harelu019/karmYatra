@@ -4,6 +4,7 @@ import { addDays, format, startOfWeek, subMonths } from "date-fns";
 import {
   AlertTriangle,
   Archive,
+  PencilLine,
   CalendarDays,
   Check,
   ChevronDown,
@@ -39,6 +40,7 @@ interface LoopHabitTrackerProps {
     state: HabitState,
   ) => Promise<void>;
   onArchive?: (habitId: string) => Promise<void>;
+  onEdit?: (habit: HabitDefinition) => void;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
 }
@@ -348,6 +350,7 @@ export function LoopHabitTracker({
   historyLogs,
   onUpdateHistory,
   onArchive,
+  onEdit,
   exportBackup,
   restoreBackup,
 }: LoopHabitTrackerProps) {
@@ -874,6 +877,19 @@ export function LoopHabitTracker({
                 )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
+                {onEdit && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onEdit(selectedHabit);
+                      setSelectedHabit(null);
+                    }}
+                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                    aria-label="Edit habit"
+                  >
+                    <PencilLine className="h-4 w-4" />
+                  </button>
+                )}
                 {onArchive && (
                   <button
                     type="button"

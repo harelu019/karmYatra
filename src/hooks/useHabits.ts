@@ -35,6 +35,8 @@ function normalizeDefaultSleep(raw: unknown): DefaultSleepSettings {
 
 interface UseHabitsReturn {
   segments: TimeSegment[];
+  /** Read-only overflow segments from the previous day whose `endsNextDay` overnight portion lands on this day. */
+  previousDaySegments: TimeSegment[];
   allDayHabits: HabitDefinition[];
   wishlistHabits: string[];
   segmentTemplates: SegmentTemplate[];
@@ -66,8 +68,28 @@ interface UseHabitsReturn {
   deleteSegmentTemplate: (id: string) => Promise<void>;
   deleteDayTemplate: (id: string) => Promise<void>;
   updateDefaultSleepSettings: (updates: Partial<DefaultSleepSettings>) => Promise<void>;
+  moveSegmentToTomorrow: (id: string) => Promise<void>;
+  extendSegmentToNextDay: (id: string) => Promise<void>;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
+}
+
+/** Parses "HH:MM" into minutes since midnight; falls back to 0 for malformed input. */
+function timeToMinutesSafe(time: string): number {
+  const [hour, minute] = (time ?? '').split(':').map(Number);
+  if (Number.isNaN(hour) || Number.isNaN(minute)) return 0;
+  return hour * 60 + minute;
+}
+
+/** Shifts a "yyyy-MM-dd" date id by a number of days (negative to go back). */
+function shiftDateId(dateId: string, days: number): string {
+  const [year, month, day] = dateId.split('-').map(Number);
+  const date = new Date(year, (month || 1) - 1, day || 1);
+  date.setDate(date.getDate() + days);
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, '0');
+  const d = String(date.getDate()).padStart(2, '0');
+  return `${y}-${m}-${d}`;
 }
 
 export function getTodayId(): string {
@@ -236,6 +258,7 @@ function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown>
     createdAt: segment.createdAt,
     ...(segment.isLogged ? { isLogged: true } : {}),
     ...(segment.isDefaultSleep ? { isDefaultSleep: true } : {}),
+    ...(segment.endsNextDay ? { endsNextDay: true } : {}),
     ...(segment.isLogged ? { description: segment.description ?? '' } : {}),
   };
 }
@@ -246,6 +269,7 @@ function cleanSegmentTemplateForFirestore(template: SegmentTemplate): Record<str
     name: template.name,
     startTime: template.startTime,
     endTime: template.endTime,
+    ...(template.endsNextDay ? { endsNextDay: true } : {}),
     habits: normalizeHabits(template.habits).map(cleanHabitDefinitionForFirestore),
     createdAt: template.createdAt,
   };
@@ -313,6 +337,7 @@ function normalizeSegment(segment: unknown): TimeSegment | null {
     createdAt: source.createdAt ?? Timestamp.now(),
     ...(source.isLogged === true ? { isLogged: true } : {}),
     ...(source.isDefaultSleep === true ? { isDefaultSleep: true } : {}),
+    ...(source.endsNextDay === true ? { endsNextDay: true } : {}),
     ...(typeof source.description === 'string' && source.description ? { description: source.description } : {}),
   };
 }
@@ -337,6 +362,7 @@ function templateToSegment(template: SegmentTemplate): TimeSegment {
     name: template.name,
     startTime: template.startTime,
     endTime: template.endTime,
+    ...(template.endsNextDay ? { endsNextDay: true } : {}),
     habits: normalizeHabits(template.habits).map(resetHabitState),
     createdAt: Timestamp.now(),
   };
@@ -350,6 +376,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
   const cachedTemplates = uid ? localCache.get<HabitTemplates>(uid, 'habitTemplates') : null;
 
   const [segments, setSegments] = useState<TimeSegment[]>(sortSegments(normalizeSegments(cached)));
+  const [previousDaySegments, setPreviousDaySegments] = useState<TimeSegment[]>([]);
   const [allDayHabits, setAllDayHabits] = useState<HabitDefinition[]>([]);
   const [wishlistHabits, setWishlistHabits] = useState<string[]>([]);
   const [segmentTemplates, setSegmentTemplates] = useState<SegmentTemplate[]>(cachedTemplates?.segmentTemplates ?? []);
@@ -416,6 +443,33 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
 
     return () => unsubscribe();
   }, [uid, dateId, cacheKey]);
+
+  // Read-only listener on the previous day's doc, surfacing only its overnight-overflow
+  // segments (endsNextDay: true) so today's grid can render the tail end of an overnight block.
+  useEffect(() => {
+    if (!uid) {
+      setPreviousDaySegments([]);
+      return;
+    }
+
+    const previousDayId = shiftDateId(dateId, -1);
+    const previousRef = doc(db, 'users', uid, 'dailyHabits', previousDayId);
+    const unsubscribe = onSnapshot(
+      previousRef,
+      (snapshot) => {
+        const data = snapshot.data() as DailyHabits | undefined;
+        const overflow = sortSegments(normalizeSegments(data?.segments)).filter(
+          (segment) => segment.endsNextDay
+        );
+        setPreviousDaySegments(overflow);
+      },
+      (err) => {
+        console.error('[useHabits] Previous-day listener error:', err);
+      }
+    );
+
+    return () => unsubscribe();
+  }, [uid, dateId]);
 
   useEffect(() => {
     if (!uid) {
@@ -484,6 +538,9 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       habits: [],
       createdAt: Timestamp.now(),
       isDefaultSleep: true,
+      ...(timeToMinutesSafe(defaultSleep.endTime) < timeToMinutesSafe(defaultSleep.startTime)
+        ? { endsNextDay: true }
+        : {}),
     };
 
     const habitsRef = doc(db, 'users', uid, 'dailyHabits', dateId);
@@ -619,7 +676,8 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
 
   const updateHabitEverywhere = async (
     habitId: string,
-    updater: (habit: HabitDefinition) => HabitDefinition
+    updater: (habit: HabitDefinition) => HabitDefinition,
+    nextWishlistHabits: string[] = wishlistHabits
   ): Promise<void> => {
     const updateHabits = (habits: HabitDefinition[] | undefined): HabitDefinition[] =>
       normalizeHabits(habits).map((habit) => (habit.id === habitId ? updater(habit) : habit));
@@ -642,7 +700,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       })),
     }));
 
-    await persistDailyHabits(nextSegments, wishlistHabits, nextAllDayHabits);
+    await persistDailyHabits(nextSegments, nextWishlistHabits, nextAllDayHabits);
     await persistTemplates(nextSegmentTemplates, nextDayTemplates);
   };
 
@@ -650,15 +708,32 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     habitId: string,
     updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>
   ): Promise<void> => {
-    await updateHabitEverywhere(habitId, (habit) => ({
-      ...habit,
-      ...updates,
-      id: habit.id,
-      type: habit.type,
-      name: typeof updates.name === 'string' ? updates.name.trim() : habit.name,
-      unit: typeof updates.unit === 'string' && updates.unit.trim() ? updates.unit.trim() : undefined,
-      updatedAt: Timestamp.now(),
-    }));
+    const currentHabit = [...allDayHabits, ...segments.flatMap((segment) => segment.habits), ...segmentTemplates.flatMap((template) => template.habits), ...dayTemplates.flatMap((template) => [
+      ...(template.allDayHabits ?? []),
+      ...template.segments.flatMap((segment) => segment.habits),
+    ])].find((habit) => habit.id === habitId);
+
+    const nextName = typeof updates.name === 'string' ? updates.name.trim() : currentHabit?.name;
+    const nextWishlistHabits =
+      currentHabit && nextName && currentHabit.name.trim().toLowerCase() !== nextName.trim().toLowerCase()
+        ? wishlistHabits.map((entry) =>
+            entry.trim().toLowerCase() === currentHabit.name.trim().toLowerCase() ? nextName.trim() : entry
+          )
+        : wishlistHabits;
+
+    await updateHabitEverywhere(
+      habitId,
+      (habit) => ({
+        ...habit,
+        ...updates,
+        id: habit.id,
+        type: habit.type,
+        name: typeof updates.name === 'string' ? updates.name.trim() : habit.name,
+        unit: typeof updates.unit === 'string' && updates.unit.trim() ? updates.unit.trim() : undefined,
+        updatedAt: Timestamp.now(),
+      }),
+      nextWishlistHabits
+    );
   };
 
   const archiveHabit = async (habitId: string): Promise<void> => {
@@ -740,6 +815,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       name: templateName.trim() || segment.name.trim(),
       startTime: segment.startTime,
       endTime: segment.endTime,
+      ...(segment.endsNextDay ? { endsNextDay: true } : {}),
       habits: normalizeHabits(segment.habits),
       createdAt: Timestamp.now(),
     };
@@ -761,6 +837,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
         name: segment.name,
         startTime: segment.startTime,
         endTime: segment.endTime,
+        ...(segment.endsNextDay ? { endsNextDay: true } : {}),
         habits: normalizeHabits(segment.habits),
         createdAt: Timestamp.now(),
       })),
@@ -799,6 +876,12 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     const nextDefaultSleep = normalizeDefaultSleep({ ...defaultSleep, ...updates });
     await persistTemplates(segmentTemplates, dayTemplates, historyLogs, nextDefaultSleep);
   };
+
+  const moveSegmentToTomorrow = async (id: string): Promise<void> => {
+    await updateSegment(id, { endsNextDay: true });
+  };
+
+  const extendSegmentToNextDay = moveSegmentToTomorrow;
 
   const getMasterHabits = (): HabitDefinition[] => {
     const map = new Map<string, HabitDefinition>();
@@ -855,6 +938,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
 
   return {
     segments,
+    previousDaySegments,
     allDayHabits,
     wishlistHabits,
     segmentTemplates,
@@ -886,6 +970,8 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     deleteSegmentTemplate,
     deleteDayTemplate,
     updateDefaultSleepSettings,
+    moveSegmentToTomorrow,
+    extendSegmentToNextDay,
     exportBackup,
     restoreBackup,
   };
