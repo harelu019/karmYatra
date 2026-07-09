@@ -4,11 +4,24 @@ import {
   useState,
   type MouseEvent as ReactMouseEvent,
   type TouchEvent as ReactTouchEvent,
-} from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowUpDown, CalendarPlus, CheckCircle2, Hourglass, Moon, Plus, Sparkles, X } from 'lucide-react';
-import { SegmentCard } from './SegmentCard';
-import type { HabitDefinition, HabitHistory, TimeSegment } from '../types/habits';
+} from "react";
+import { AnimatePresence, motion } from "framer-motion";
+import {
+  ArrowUpDown,
+  CalendarPlus,
+  CheckCircle2,
+  Hourglass,
+  Moon,
+  Plus,
+  Sparkles,
+  X,
+} from "lucide-react";
+import { SegmentCard } from "./SegmentCard";
+import type {
+  HabitDefinition,
+  HabitHistory,
+  TimeSegment,
+} from "../types/habits";
 
 interface HabitsTimelineProps {
   segments: TimeSegment[];
@@ -30,24 +43,29 @@ interface HabitsTimelineProps {
   /** Commit a drag-to-move or drag-to-resize change (new start/end time) for a segment. */
   onResize?: (id: string, startTime: string, endTime: string) => void;
   /** Quick-log a simple "what I did" event for an empty slot. */
-  onQuickLog?: (startTime: string, endTime: string, name: string, description?: string) => void;
+  onQuickLog?: (
+    startTime: string,
+    endTime: string,
+    name: string,
+    description?: string,
+  ) => void;
 }
 
 const HOUR_HEIGHT = 92;
 const ALL_DAY_HEIGHT = 112;
 const TIMELINE_HEIGHT = HOUR_HEIGHT * 24 + ALL_DAY_HEIGHT;
 const SEGMENT_COLORS = [
-  'from-cyan-400 via-sky-500 to-indigo-500',
-  'from-emerald-400 via-teal-500 to-cyan-500',
-  'from-amber-300 via-orange-400 to-rose-400',
-  'from-fuchsia-400 via-pink-500 to-rose-500',
-  'from-lime-300 via-emerald-400 to-teal-500',
-  'from-blue-400 via-violet-500 to-fuchsia-500',
+  "from-cyan-400 via-sky-500 to-indigo-500",
+  "from-emerald-400 via-teal-500 to-cyan-500",
+  "from-amber-300 via-orange-400 to-rose-400",
+  "from-fuchsia-400 via-pink-500 to-rose-500",
+  "from-lime-300 via-emerald-400 to-teal-500",
+  "from-blue-400 via-violet-500 to-fuchsia-500",
 ];
 
 function formatHour(hour: number): string {
-  if (hour === 0) return '12 AM';
-  if (hour === 12) return '12 PM';
+  if (hour === 0) return "12 AM";
+  if (hour === 12) return "12 PM";
   return hour > 12 ? `${hour - 12} PM` : `${hour} AM`;
 }
 
@@ -56,35 +74,39 @@ function formatHourMinute(hour: number): string {
   const normalized = ((hour % 24) + 24) % 24;
   const h = Math.floor(normalized);
   const m = Math.round((normalized - h) * 60);
-  const ampm = h >= 12 ? 'PM' : 'AM';
+  const ampm = h >= 12 ? "PM" : "AM";
   const displayHour = h % 12 || 12;
-  return `${displayHour}:${String(m).padStart(2, '0')} ${ampm}`;
+  return `${displayHour}:${String(m).padStart(2, "0")} ${ampm}`;
 }
 
 function timeToHours(time: string): number {
-  const [hour = 0, minute = 0] = time.split(':').map(Number);
+  const [hour = 0, minute = 0] = time.split(":").map(Number);
   return hour + minute / 60;
 }
 
 function hourToTime(hour: number): string {
   const clamped = Math.max(0, Math.min(24, hour));
-  if (clamped >= 24) return '23:59';
-  return `${String(Math.floor(clamped)).padStart(2, '0')}:00`;
+  if (clamped >= 24) return "23:59";
+  return `${String(Math.floor(clamped)).padStart(2, "0")}:00`;
 }
 
 /** Converts decimal hours to "HH:MM", snapped to 5-minute increments. Used for drag interactions. */
 function hourToTimeSnapped(hour: number): string {
-  const totalMinutes = Math.round(Math.max(0, Math.min(24 * 60 - 5, hour * 60)) / 5) * 5;
+  const totalMinutes =
+    Math.round(Math.max(0, Math.min(24 * 60 - 5, hour * 60)) / 5) * 5;
   const h = Math.floor(totalMinutes / 60);
   const m = totalMinutes % 60;
-  return `${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`;
+  return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
 function segmentStyle(segment: TimeSegment, index: number) {
   const start = timeToHours(segment.startTime);
   const end = timeToHours(segment.endTime);
   const top = Math.max(0, start * HOUR_HEIGHT);
-  const height = Math.max(58, Math.min(TIMELINE_HEIGHT - top, (end - start) * HOUR_HEIGHT));
+  const height = Math.max(
+    58,
+    Math.min(TIMELINE_HEIGHT - top, (end - start) * HOUR_HEIGHT),
+  );
   const laneOffset = (index % 3) * 6;
 
   return {
@@ -151,7 +173,10 @@ function getTimelineGaps(segments: TimeSegment[]): TimelineGap[] {
   if (leading) gaps.push(leading);
 
   for (let i = 0; i < sorted.length - 1; i++) {
-    const middle = makeGap(timeToHours(sorted[i].endTime), timeToHours(sorted[i + 1].startTime));
+    const middle = makeGap(
+      timeToHours(sorted[i].endTime),
+      timeToHours(sorted[i + 1].startTime),
+    );
     if (middle) gaps.push(middle);
   }
 
@@ -166,7 +191,9 @@ function getTimelineGaps(segments: TimeSegment[]): TimelineGap[] {
  * 24h day grid. E.g. 23:00-07:00 becomes [23-24] (tonight's bedtime) and [0-7] (this morning's
  * wake-up), so every day's timeline shows both halves of the user's sleep schedule.
  */
-function getSleepBands(sleepWindow: { startTime: string; endTime: string } | null | undefined) {
+function getSleepBands(
+  sleepWindow: { startTime: string; endTime: string } | null | undefined,
+) {
   if (!sleepWindow) return [];
   const start = timeToHours(sleepWindow.startTime);
   const end = timeToHours(sleepWindow.endTime);
@@ -213,10 +240,16 @@ function sleepOverlapMinutes(
 }
 
 /** Snap a click's vertical offset (within the gap) to the nearest hour, clamped to the gap's bounds. */
-function snapClickToHour(gap: TimelineGap, offsetY: number): { startHour: number; endHour: number } {
+function snapClickToHour(
+  gap: TimelineGap,
+  offsetY: number,
+): { startHour: number; endHour: number } {
   const rawHour = gap.startHour + offsetY / HOUR_HEIGHT;
   const snapped = Math.min(23, Math.max(0, Math.round(rawHour)));
-  const startHour = Math.max(gap.startHour, Math.min(snapped, gap.endHour - 0.01));
+  const startHour = Math.max(
+    gap.startHour,
+    Math.min(snapped, gap.endHour - 0.01),
+  );
   const endHour = Math.min(24, startHour + 1);
   return { startHour: Math.floor(startHour), endHour };
 }
@@ -232,7 +265,9 @@ function useNowHour(enabled: boolean): number {
     if (!enabled) return;
     const tick = () => {
       const now = new Date();
-      setNowHour(now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600);
+      setNowHour(
+        now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600,
+      );
     };
     tick();
     const id = setInterval(tick, 30_000);
@@ -248,7 +283,7 @@ export function HabitsTimeline({
   historyLogs,
   dateId,
   loading,
-  dateLabel = 'today',
+  dateLabel = "today",
   isToday = false,
   sleepWindow,
   onAdd,
@@ -261,16 +296,27 @@ export function HabitsTimeline({
   onResize,
 }: HabitsTimelineProps) {
   const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
-  const [quickLog, setQuickLog] = useState<{ top: number; startHour: number; endHour: number } | null>(null);
-  const [quickLogText, setQuickLogText] = useState('');
-  const [quickLogDescription, setQuickLogDescription] = useState('');
+  const [quickLog, setQuickLog] = useState<{
+    top: number;
+    startHour: number;
+    endHour: number;
+  } | null>(null);
+  const [quickLogText, setQuickLogText] = useState("");
+  const [quickLogDescription, setQuickLogDescription] = useState("");
   const nowHour = useNowHour(isToday);
   const nowTop = ALL_DAY_HEIGHT + nowHour * HOUR_HEIGHT;
   const sleepBands = getSleepBands(sleepWindow);
   const sleepHourRanges = getSleepHourRanges(sleepWindow);
-  const totalSleepMinutes = sleepHourRanges.reduce((sum, range) => sum + (range.end - range.start) * 60, 0);
+  const totalSleepMinutes = sleepHourRanges.reduce(
+    (sum, range) => sum + (range.end - range.start) * 60,
+    0,
+  );
   const untrackedMinutes = getTimelineGaps(segments).reduce((sum, gap) => {
-    const asleep = sleepOverlapMinutes(gap.startHour, gap.endHour, sleepHourRanges);
+    const asleep = sleepOverlapMinutes(
+      gap.startHour,
+      gap.endHour,
+      sleepHourRanges,
+    );
     return sum + Math.max(0, gap.minutes - asleep);
   }, 0);
   const minutesLeftToday = Math.max(
@@ -279,10 +325,14 @@ export function HabitsTimeline({
   );
 
   /** Live preview (start/end hours) while a segment is being dragged; committed to onResize on release. */
-  const [dragPreview, setDragPreview] = useState<{ id: string; startHour: number; endHour: number } | null>(null);
+  const [dragPreview, setDragPreview] = useState<{
+    id: string;
+    startHour: number;
+    endHour: number;
+  } | null>(null);
   const dragState = useRef<{
     id: string;
-    mode: 'move' | 'resize-top' | 'resize-bottom';
+    mode: "move" | "resize-top" | "resize-bottom";
     startClientY: number;
     originalStart: number;
     originalEnd: number;
@@ -291,6 +341,10 @@ export function HabitsTimeline({
   } | null>(null);
   const dragCleanup = useRef<(() => void) | null>(null);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  // Set right before a drag/resize ends when real movement occurred, so the browser's
+  // synthetic click that follows mouseup/touchend on the same element can be swallowed
+  // instead of firing onTrack. Cleared once consumed by that click.
+  const justDraggedId = useRef<string | null>(null);
 
   // Guards against a leaked window listener if the component unmounts (e.g. route change) mid-drag.
   useEffect(() => {
@@ -305,11 +359,11 @@ export function HabitsTimeline({
   function beginDrag(
     event: ReactMouseEvent<HTMLDivElement> | ReactTouchEvent<HTMLDivElement>,
     segment: TimeSegment,
-    mode: 'move' | 'resize-top' | 'resize-bottom',
+    mode: "move" | "resize-top" | "resize-bottom",
   ) {
     if (!onResize) return;
-    if ('button' in event && event.button !== 0) return;
-    const isTouch = 'touches' in event;
+    if ("button" in event && event.button !== 0) return;
+    const isTouch = "touches" in event;
     // Touch needs a brief "hold to arm" delay so a fast scroll swipe starting on a
     // segment/handle isn't mistaken for a drag or resize. Mouse arms instantly since
     // there's no scroll-gesture ambiguity with a pointer device.
@@ -330,13 +384,22 @@ export function HabitsTimeline({
     };
 
     if (!isTouch) {
-      setDragPreview({ id: segment.id, startHour: dragState.current.originalStart, endHour: dragState.current.originalEnd });
+      setDragPreview({
+        id: segment.id,
+        startHour: dragState.current.originalStart,
+        endHour: dragState.current.originalEnd,
+      });
     }
 
-    const handlePointerMove = (moveEvent: globalThis.MouseEvent | globalThis.TouchEvent) => {
+    const handlePointerMove = (
+      moveEvent: globalThis.MouseEvent | globalThis.TouchEvent,
+    ) => {
       const drag = dragState.current;
       if (!drag) return;
-      const currentY = 'touches' in moveEvent ? moveEvent.touches[0].clientY : moveEvent.clientY;
+      const currentY =
+        "touches" in moveEvent
+          ? moveEvent.touches[0].clientY
+          : moveEvent.clientY;
 
       if (!drag.armed) {
         // Not armed yet: if the finger has already moved past the tolerance, this is a
@@ -352,7 +415,7 @@ export function HabitsTimeline({
         return;
       }
 
-      if ('touches' in moveEvent) moveEvent.preventDefault();
+      if ("touches" in moveEvent) moveEvent.preventDefault();
       const deltaHours = (currentY - drag.startClientY) / HOUR_HEIGHT;
       if (Math.abs(currentY - drag.startClientY) > 3) drag.moved = true;
 
@@ -361,14 +424,29 @@ export function HabitsTimeline({
       const duration = drag.originalEnd - drag.originalStart;
       const MIN_DURATION = 5 / 60;
 
-      if (drag.mode === 'move') {
-        nextStart = Math.max(0, Math.min(24 - duration, drag.originalStart + deltaHours));
+      if (drag.mode === "move") {
+        nextStart = Math.max(
+          0,
+          Math.min(24 - duration, drag.originalStart + deltaHours),
+        );
         nextEnd = nextStart + duration;
-      } else if (drag.mode === 'resize-top') {
-        nextStart = Math.max(0, Math.min(drag.originalEnd - MIN_DURATION, drag.originalStart + deltaHours));
+      } else if (drag.mode === "resize-top") {
+        nextStart = Math.max(
+          0,
+          Math.min(
+            drag.originalEnd - MIN_DURATION,
+            drag.originalStart + deltaHours,
+          ),
+        );
         nextEnd = drag.originalEnd;
       } else {
-        nextEnd = Math.min(24, Math.max(drag.originalStart + MIN_DURATION, drag.originalEnd + deltaHours));
+        nextEnd = Math.min(
+          24,
+          Math.max(
+            drag.originalStart + MIN_DURATION,
+            drag.originalEnd + deltaHours,
+          ),
+        );
         nextStart = drag.originalStart;
       }
 
@@ -384,6 +462,16 @@ export function HabitsTimeline({
       cleanupListeners();
 
       if (drag && drag.armed && drag.moved) {
+        if (drag.mode === "move") {
+          justDraggedId.current = drag.id;
+          // Safety net: if the browser never dispatches the expected synthetic click
+          // (e.g. iOS Safari suppresses it after touchmove's preventDefault), this
+          // clears the flag on the next tick so a later, unrelated tap on the same
+          // segment is never incorrectly swallowed.
+          setTimeout(() => {
+            if (justDraggedId.current === drag.id) justDraggedId.current = null;
+          }, 0);
+        }
         setDragPreview((current) => {
           if (current && current.id === drag.id) {
             const startTime = hourToTimeSnapped(current.startHour);
@@ -399,20 +487,20 @@ export function HabitsTimeline({
     };
 
     function cleanupListeners() {
-      window.removeEventListener('mousemove', handlePointerMove);
-      window.removeEventListener('mouseup', handlePointerUp);
-      window.removeEventListener('touchmove', handlePointerMove);
-      window.removeEventListener('touchend', handlePointerUp);
+      window.removeEventListener("mousemove", handlePointerMove);
+      window.removeEventListener("mouseup", handlePointerUp);
+      window.removeEventListener("touchmove", handlePointerMove);
+      window.removeEventListener("touchend", handlePointerUp);
       dragCleanup.current = null;
     }
 
     dragCleanup.current = cleanupListeners;
-    window.addEventListener('mousemove', handlePointerMove);
-    window.addEventListener('mouseup', handlePointerUp);
+    window.addEventListener("mousemove", handlePointerMove);
+    window.addEventListener("mouseup", handlePointerUp);
     // Must be non-passive so preventDefault can run once armed; while unarmed the
     // handler never calls preventDefault, so native scrolling isn't blocked.
-    window.addEventListener('touchmove', handlePointerMove, { passive: false });
-    window.addEventListener('touchend', handlePointerUp);
+    window.addEventListener("touchmove", handlePointerMove, { passive: false });
+    window.addEventListener("touchend", handlePointerUp);
 
     if (isTouch) {
       armTimer.current = setTimeout(() => {
@@ -420,18 +508,25 @@ export function HabitsTimeline({
         const drag = dragState.current;
         if (!drag || drag.id !== segment.id) return;
         drag.armed = true;
-        setDragPreview({ id: drag.id, startHour: drag.originalStart, endHour: drag.originalEnd });
+        setDragPreview({
+          id: drag.id,
+          startHour: drag.originalStart,
+          endHour: drag.originalEnd,
+        });
       }, ARM_DELAY_MS);
     }
   }
 
-  function handleGapClick(gap: TimelineGap, event: ReactMouseEvent<HTMLDivElement>) {
+  function handleGapClick(
+    gap: TimelineGap,
+    event: ReactMouseEvent<HTMLDivElement>,
+  ) {
     if (!onQuickLog) return;
     const rect = event.currentTarget.getBoundingClientRect();
     const offsetY = event.clientY - rect.top;
     const { startHour, endHour } = snapClickToHour(gap, offsetY);
-    setQuickLogText('');
-    setQuickLogDescription('');
+    setQuickLogText("");
+    setQuickLogDescription("");
     setQuickLog({ top: startHour * HOUR_HEIGHT, startHour, endHour });
   }
 
@@ -441,10 +536,15 @@ export function HabitsTimeline({
       setQuickLog(null);
       return;
     }
-    onQuickLog(hourToTime(quickLog.startHour), hourToTime(quickLog.endHour), name, quickLogDescription.trim() || undefined);
+    onQuickLog(
+      hourToTime(quickLog.startHour),
+      hourToTime(quickLog.endHour),
+      name,
+      quickLogDescription.trim() || undefined,
+    );
     setQuickLog(null);
-    setQuickLogText('');
-    setQuickLogDescription('');
+    setQuickLogText("");
+    setQuickLogDescription("");
   }
 
   return (
@@ -468,7 +568,7 @@ export function HabitsTimeline({
         </button>
       </div>
 
-      <div className="h-[calc(100vh-14rem)] min-h-[560px] overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 backdrop-blur-sm sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border">
+      <div className="h-[calc(100vh-14rem)] min-h-[560px] select-none overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 backdrop-blur-sm sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border">
         <div className="relative" style={{ height: TIMELINE_HEIGHT }}>
           <div className="absolute left-0 right-0 top-0 border-b border-border/50 bg-background/40">
             <div className="flex min-h-[112px] gap-3">
@@ -482,7 +582,9 @@ export function HabitsTimeline({
               >
                 <div className="flex w-full items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <p className="text-sm font-bold text-foreground">All-Day Habits</p>
+                    <p className="text-sm font-bold text-foreground">
+                      All-Day Habits
+                    </p>
                     <p className="mt-0.5 text-[11px] font-semibold text-muted-foreground">
                       Habits tracked throughout {dateLabel}
                     </p>
@@ -492,13 +594,17 @@ export function HabitsTimeline({
                 {activeAllDayHabits.length > 0 ? (
                   <div className="mt-2 flex max-w-full flex-wrap gap-1.5 overflow-hidden">
                     {activeAllDayHabits.slice(0, 4).map((habit) => {
-                      const state = dateId ? historyLogs?.[habit.id]?.[dateId] : undefined;
+                      const state = dateId
+                        ? historyLogs?.[habit.id]?.[dateId]
+                        : undefined;
                       return (
                         <span
                           key={habit.id}
                           className="max-w-full truncate rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground"
                         >
-                          {state?.status === 'finished' && <CheckCircle2 className="mr-1 inline h-3 w-3 text-emerald-500" />}
+                          {state?.status === "finished" && (
+                            <CheckCircle2 className="mr-1 inline h-3 w-3 text-emerald-500" />
+                          )}
                           {habit.name}
                         </span>
                       );
@@ -510,7 +616,9 @@ export function HabitsTimeline({
                     )}
                   </div>
                 ) : (
-                  <p className="mt-2 text-xs text-muted-foreground">Tap to track once all-day habits are added.</p>
+                  <p className="mt-2 text-xs text-muted-foreground">
+                    Tap to track once all-day habits are added.
+                  </p>
                 )}
               </button>
             </div>
@@ -521,12 +629,17 @@ export function HabitsTimeline({
             return (
               <div
                 key={hour}
-                className={`absolute left-0 right-0 border-t border-border/45 ${hourIsPast ? 'bg-muted-foreground/[0.03]' : ''}`}
-                style={{ top: ALL_DAY_HEIGHT + hour * HOUR_HEIGHT, height: HOUR_HEIGHT }}
+                className={`absolute left-0 right-0 border-t border-border/45 ${hourIsPast ? "bg-muted-foreground/[0.03]" : ""}`}
+                style={{
+                  top: ALL_DAY_HEIGHT + hour * HOUR_HEIGHT,
+                  height: HOUR_HEIGHT,
+                }}
               >
                 <div
                   className={`sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide backdrop-blur-sm sm:w-20 sm:px-4 ${
-                    hourIsPast ? 'text-muted-foreground/40' : 'text-muted-foreground'
+                    hourIsPast
+                      ? "text-muted-foreground/40"
+                      : "text-muted-foreground"
                   }`}
                 >
                   {formatHour(hour)}
@@ -536,7 +649,8 @@ export function HabitsTimeline({
           })}
 
           {sleepBands.map((band, index) => {
-            const isPrimaryBand = band.height === Math.max(...sleepBands.map((b) => b.height));
+            const isPrimaryBand =
+              band.height === Math.max(...sleepBands.map((b) => b.height));
             return (
               <div
                 key={`sleep-${index}`}
@@ -545,13 +659,15 @@ export function HabitsTimeline({
                   top: ALL_DAY_HEIGHT + band.top,
                   height: band.height,
                   backgroundImage:
-                    'repeating-linear-gradient(135deg, rgba(129,140,248,0.16) 0px, rgba(129,140,248,0.16) 1px, transparent 1px, transparent 7px)',
+                    "repeating-linear-gradient(135deg, rgba(129,140,248,0.16) 0px, rgba(129,140,248,0.16) 1px, transparent 1px, transparent 7px)",
                 }}
               >
                 {band.height >= 28 && (
                   <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-400/70 backdrop-blur-sm">
                     <Moon className="h-2.5 w-2.5" />
-                    {isPrimaryBand && totalSleepMinutes > 0 ? `Sleep · ${formatHoursMinutes(totalSleepMinutes)}` : 'Sleep'}
+                    {isPrimaryBand && totalSleepMinutes > 0
+                      ? `Sleep · ${formatHoursMinutes(totalSleepMinutes)}`
+                      : "Sleep"}
                   </span>
                 )}
               </div>
@@ -583,8 +699,12 @@ export function HabitsTimeline({
                 {getTimelineGaps(segments).map((gap, index) => (
                   <div
                     key={`gap-${index}`}
-                    onClick={onQuickLog ? (event) => handleGapClick(gap, event) : undefined}
-                    className={`absolute left-0 right-0 z-[2] ${onQuickLog ? 'cursor-pointer' : ''}`}
+                    onClick={
+                      onQuickLog
+                        ? (event) => handleGapClick(gap, event)
+                        : undefined
+                    }
+                    className={`absolute left-0 right-0 z-[2] ${onQuickLog ? "cursor-pointer" : ""}`}
                     style={{ top: gap.top, height: gap.height }}
                   />
                 ))}
@@ -596,9 +716,12 @@ export function HabitsTimeline({
                   <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                     <CalendarPlus className="h-5 w-5" />
                   </div>
-                  <h3 className="text-sm font-bold text-foreground">No segments yet</h3>
+                  <h3 className="text-sm font-bold text-foreground">
+                    No segments yet
+                  </h3>
                   <p className="mt-1 text-xs leading-relaxed text-muted-foreground">
-                    Add a named block, or tap anywhere on the timeline to log what you did.
+                    Add a named block, or tap anywhere on the timeline to log
+                    what you did.
                   </p>
                   <button
                     type="button"
@@ -619,40 +742,68 @@ export function HabitsTimeline({
                       ? {
                           ...segmentStyle(segment, index),
                           top: Math.max(0, dragPreview.startHour * HOUR_HEIGHT),
-                          height: Math.max(58, (dragPreview.endHour - dragPreview.startHour) * HOUR_HEIGHT),
+                          height: Math.max(
+                            58,
+                            (dragPreview.endHour - dragPreview.startHour) *
+                              HOUR_HEIGHT,
+                          ),
                         }
                       : segmentStyle(segment, index);
 
                     return (
                       <div
                         key={segment.id}
-                        className={`absolute ${isDragging ? 'z-40 transition-none' : 'transition-[top,height] duration-150'}`}
+                        className={`absolute ${isDragging ? "z-40 transition-none" : "transition-[top,height] duration-150"}`}
                         style={style}
                       >
                         <div className="relative h-full">
                           <SegmentCard
                             segment={segment}
-                            colorClass={SEGMENT_COLORS[index % SEGMENT_COLORS.length]}
-                            isPast={isToday && timeToHours(segment.endTime) <= nowHour}
+                            colorClass={
+                              SEGMENT_COLORS[index % SEGMENT_COLORS.length]
+                            }
+                            isPast={
+                              isToday && timeToHours(segment.endTime) <= nowHour
+                            }
                             onEdit={onEdit}
-                            onTrack={onTrack ?? onEdit}
+                            onTrack={(target) => {
+                              if (justDraggedId.current === target.id) {
+                                justDraggedId.current = null;
+                                return;
+                              }
+                              (onTrack ?? onEdit)(target);
+                            }}
                             onDelete={onDelete}
-                            onSaveTemplate={segment.isLogged ? undefined : onSaveTemplate}
-                            onMoveStart={onResize ? (event) => beginDrag(event, segment, 'move') : undefined}
+                            onSaveTemplate={
+                              segment.isLogged ? undefined : onSaveTemplate
+                            }
+                            onMoveStart={
+                              onResize
+                                ? (event) => beginDrag(event, segment, "move")
+                                : undefined
+                            }
                           />
                           {onResize && (
                             <>
                               <div
-                                onMouseDown={(event) => beginDrag(event, segment, 'resize-top')}
-                                onTouchStart={(event) => beginDrag(event, segment, 'resize-top')}
+                                onMouseDown={(event) =>
+                                  beginDrag(event, segment, "resize-top")
+                                }
+                                onTouchStart={(event) =>
+                                  beginDrag(event, segment, "resize-top")
+                                }
                                 className="group/handle absolute inset-x-0 top-0 z-20 flex h-3 cursor-ns-resize touch-none items-start justify-center"
                                 aria-hidden="true"
                               >
                                 <span className="mt-0.5 h-1 w-8 rounded-full bg-foreground/0 transition-colors group-hover/handle:bg-foreground/25" />
                               </div>
                               <div
-                                onMouseDown={(event) => beginDrag(event, segment, 'resize-bottom')}
-                                onTouchStart={(event) => beginDrag(event, segment, 'resize-bottom')}
+                                onMouseDown={(event) =>
+                                  beginDrag(event, segment, "resize-bottom")
+                                }
+                                onTouchStart={(event) =>
+                                  beginDrag(event, segment, "resize-bottom")
+                                }
                                 className="group/handle absolute inset-x-0 bottom-0 z-20 flex h-3 cursor-ns-resize touch-none items-end justify-center"
                                 aria-hidden="true"
                               >
@@ -669,9 +820,13 @@ export function HabitsTimeline({
                 {dragPreview && (
                   <div
                     className="pointer-events-none absolute left-16 right-2 z-30 flex items-center rounded-lg border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary backdrop-blur-sm sm:left-20"
-                    style={{ top: Math.max(0, dragPreview.startHour * HOUR_HEIGHT) - 20 }}
+                    style={{
+                      top:
+                        Math.max(0, dragPreview.startHour * HOUR_HEIGHT) - 20,
+                    }}
                   >
-                    {formatHourMinute(dragPreview.startHour)} – {formatHourMinute(dragPreview.endHour)}
+                    {formatHourMinute(dragPreview.startHour)} –{" "}
+                    {formatHourMinute(dragPreview.endHour)}
                   </div>
                 )}
 
@@ -680,13 +835,19 @@ export function HabitsTimeline({
                   return (
                     <div
                       key={`gap-${index}`}
-                      onClick={onQuickLog ? (event) => handleGapClick(gap, event) : undefined}
-                      className={`group absolute left-0 right-0 z-[5] flex items-center justify-center px-2 ${onQuickLog ? 'cursor-pointer' : 'pointer-events-none'} ${gapIsPast ? 'opacity-40 grayscale' : ''}`}
+                      onClick={
+                        onQuickLog
+                          ? (event) => handleGapClick(gap, event)
+                          : undefined
+                      }
+                      className={`group absolute left-0 right-0 z-[5] flex items-center justify-center px-2 ${onQuickLog ? "cursor-pointer" : "pointer-events-none"} ${gapIsPast ? "opacity-40 grayscale" : ""}`}
                       style={{ top: gap.top, height: gap.height }}
                     >
                       <span className="flex max-w-full items-center gap-1 rounded-full border border-dashed border-border/60 bg-background/70 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground backdrop-blur-sm transition-colors group-hover:border-primary/40 group-hover:text-primary">
                         <ArrowUpDown className="h-3 w-3 shrink-0" />
-                        <span className="truncate">{formatGapDuration(gap.minutes)} free · tap to log</span>
+                        <span className="truncate">
+                          {formatGapDuration(gap.minutes)} free · tap to log
+                        </span>
                       </span>
                     </div>
                   );
@@ -702,11 +863,14 @@ export function HabitsTimeline({
                 />
                 <div
                   className="absolute left-2 right-2 z-40 rounded-2xl border border-primary/40 bg-card/95 p-2.5 shadow-xl shadow-black/10 backdrop-blur-xl"
-                  style={{ top: Math.min(quickLog.top, HOUR_HEIGHT * 24 - 170) }}
+                  style={{
+                    top: Math.min(quickLog.top, HOUR_HEIGHT * 24 - 170),
+                  }}
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-primary/80">
-                      {formatHour(quickLog.startHour)} – {formatHour(quickLog.endHour % 24)}
+                      {formatHour(quickLog.startHour)} –{" "}
+                      {formatHour(quickLog.endHour % 24)}
                     </p>
                     <button
                       type="button"
@@ -729,7 +893,9 @@ export function HabitsTimeline({
                         autoFocus
                         type="text"
                         value={quickLogText}
-                        onChange={(event) => setQuickLogText(event.target.value)}
+                        onChange={(event) =>
+                          setQuickLogText(event.target.value)
+                        }
                         placeholder="What did you spend time on?"
                         className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
                       />
@@ -743,7 +909,9 @@ export function HabitsTimeline({
                     </div>
                     <textarea
                       value={quickLogDescription}
-                      onChange={(event) => setQuickLogDescription(event.target.value.slice(0, 240))}
+                      onChange={(event) =>
+                        setQuickLogDescription(event.target.value.slice(0, 240))
+                      }
                       placeholder="Short description (optional)"
                       rows={2}
                       maxLength={240}
@@ -761,13 +929,17 @@ export function HabitsTimeline({
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2 px-3 sm:px-0">
           <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-sm">
             <Hourglass className="h-3 w-3 shrink-0 text-muted-foreground/70" />
-            <span className="font-bold text-foreground">{formatHoursMinutes(untrackedMinutes)}</span>
+            <span className="font-bold text-foreground">
+              {formatHoursMinutes(untrackedMinutes)}
+            </span>
             untracked {dateLabel}
           </span>
           {isToday && (
             <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-sm">
               <Hourglass className="h-3 w-3 shrink-0 text-muted-foreground/70" />
-              <span className="font-bold text-foreground">{formatHoursMinutes(minutesLeftToday)}</span>
+              <span className="font-bold text-foreground">
+                {formatHoursMinutes(minutesLeftToday)}
+              </span>
               left {dateLabel}
             </span>
           )}
