@@ -7,7 +7,7 @@ export interface HabitStreakStats {
   lastBrokenDate: string | null;
 }
 
-export type WeeklyTargetStatus = 'met' | 'at_risk' | 'broken' | 'not_applicable';
+export type WeeklyTargetStatus = 'met' | 'on_track' | 'at_risk' | 'broken' | 'not_applicable';
 
 function dateId(date: Date): string {
   return format(date, 'yyyy-MM-dd');
@@ -96,7 +96,7 @@ export function getWeeklyTargetStatus(
   if (completed >= target) return 'met';
   if (completed + remaining < target) return 'broken';
   if (completed + remaining === target) return 'at_risk';
-  return 'met';
+  return 'on_track';
 }
 
 export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistory, today = new Date()): HabitStreakStats {

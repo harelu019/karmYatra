@@ -90,12 +90,6 @@ function timeToHours(time: string): number {
   return hour + minute / 60;
 }
 
-function hourToTime(hour: number): string {
-  const clamped = Math.max(0, Math.min(24, hour));
-  if (clamped >= 24) return "23:59";
-  return `${String(Math.floor(clamped)).padStart(2, "0")}:00`;
-}
-
 /** Converts decimal hours to "HH:MM", snapped to 5-minute increments. Used for drag interactions. */
 function hourToTimeSnapped(hour: number): string {
   const totalMinutes =
@@ -269,19 +263,22 @@ function sleepOverlapMinutes(
   return minutes;
 }
 
-/** Snap a click's vertical offset (within the gap) to the nearest hour, clamped to the gap's bounds. */
+/**
+ * Snap a click's vertical offset (within the gap) to the nearest hour, clamped to the gap's
+ * actual bounds. Gaps that are shorter than an hour, or don't start on the hour, can't fit a
+ * whole snapped hour without spilling into the adjacent occupied segment — so in that case the
+ * result is clamped to the gap's real edges instead of being forced onto an hour boundary.
+ */
 function snapClickToHour(
   gap: TimelineGap,
   offsetY: number,
 ): { startHour: number; endHour: number } {
   const rawHour = gap.startHour + offsetY / HOUR_HEIGHT;
-  const snapped = Math.min(23, Math.max(0, Math.round(rawHour)));
-  const startHour = Math.max(
-    gap.startHour,
-    Math.min(snapped, gap.endHour - 0.01),
-  );
-  const endHour = Math.min(24, startHour + 1);
-  return { startHour: Math.floor(startHour), endHour };
+  const snapped = Math.round(rawHour);
+  const latestStart = Math.max(gap.startHour, gap.endHour - 1);
+  const startHour = Math.min(Math.max(gap.startHour, snapped), latestStart);
+  const endHour = Math.min(gap.endHour, startHour + 1);
+  return { startHour, endHour };
 }
 
 /** Tracks the current time-of-day as decimal hours, refreshing every 30s so the "now" line stays live. */
@@ -583,8 +580,8 @@ export function HabitsTimeline({
       return;
     }
     onQuickLog(
-      hourToTime(quickLog.startHour),
-      hourToTime(quickLog.endHour),
+      hourToTimeSnapped(quickLog.startHour),
+      hourToTimeSnapped(quickLog.endHour),
       name,
       quickLogDescription.trim() || undefined,
     );
@@ -951,8 +948,8 @@ export function HabitsTimeline({
                 >
                   <div className="mb-1.5 flex items-center justify-between gap-2">
                     <p className="text-[10px] font-bold uppercase tracking-wide text-primary/80">
-                      {formatHour(quickLog.startHour)} –{" "}
-                      {formatHour(quickLog.endHour % 24)}
+                      {formatHourMinute(quickLog.startHour)} –{" "}
+                      {formatHourMinute(quickLog.endHour % 24)}
                     </p>
                     <button
                       type="button"

@@ -933,7 +933,9 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     }
 
     await persistDailyHabits([], [], habits);
-    await persistTemplates([], [], history);
+    // Only habits + history come from a backup — segment/day templates are unrelated,
+    // so keep the user's existing templates instead of wiping them.
+    await persistTemplates(segmentTemplates, dayTemplates, history);
   };
 
   return {

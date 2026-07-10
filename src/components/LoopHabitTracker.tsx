@@ -571,7 +571,7 @@ export function LoopHabitTracker({
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Export habit backup"
           >
-            <Upload className="h-4 w-4" />
+            <Download className="h-4 w-4" />
           </button>
           <button
             type="button"
@@ -579,7 +579,7 @@ export function LoopHabitTracker({
             className="flex h-10 w-10 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Import habit backup"
           >
-            <Download className="h-4 w-4" />
+            <Upload className="h-4 w-4" />
           </button>
           <input
             ref={fileInputRef}
@@ -915,7 +915,9 @@ export function LoopHabitTracker({
             </div>
 
             <div className="space-y-4 px-4 py-4">
-              {selectedHabitWeeklyStatus !== "not_applicable" && (
+              {(selectedHabitWeeklyStatus === "broken" ||
+                selectedHabitWeeklyStatus === "at_risk" ||
+                selectedHabitWeeklyStatus === "met") && (
                 <div
                   className={`rounded-xl border p-3 text-xs font-semibold ${
                     selectedHabitWeeklyStatus === "broken"
@@ -938,7 +940,9 @@ export function LoopHabitTracker({
                       <p className="mt-0.5 text-[11px] leading-relaxed opacity-90">
                         {selectedHabitWeeklyStatus === "broken"
                           ? "Not enough remaining time this week to meet the target."
-                          : "This week has no slack left. One missed completion will break the target."}
+                          : selectedHabitWeeklyStatus === "at_risk"
+                            ? "This week has no slack left. One missed completion will break the target."
+                            : "You've already hit this week's target."}
                       </p>
                     </div>
                   </div>

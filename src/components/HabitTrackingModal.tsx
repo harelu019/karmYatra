@@ -106,7 +106,7 @@ export function HabitTrackingModal({
                 <>
                   {scheduledHabits.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
-                      Nothing scheduled for today.
+                      Nothing scheduled for this day.
                     </p>
                   ) : (
                     <div className="flex flex-col gap-3">
@@ -212,7 +212,7 @@ export function HabitTrackingModal({
                       <div className="flex items-center gap-2 px-0.5">
                         <div className="h-px flex-1 bg-border/50" />
                         <span className="shrink-0 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                          Not scheduled today
+                          Not scheduled this day
                         </span>
                         <div className="h-px flex-1 bg-border/50" />
                       </div>
@@ -234,7 +234,7 @@ export function HabitTrackingModal({
                                 </p>
                               </div>
                               <span className="shrink-0 rounded-full border border-border/50 bg-muted/40 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">
-                                Not for today
+                                Not this day
                               </span>
                             </div>
                           </article>

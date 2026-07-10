@@ -34,11 +34,11 @@ function storageKey(uid: string, key: CacheKey): string {
 function getCacheSize(uid: string): number {
   let totalSize = 0;
   try {
-    ALL_KEYS.forEach((key) => {
-      const item = localStorage.getItem(storageKey(uid, key));
-      if (item) {
-        totalSize += item.length;
-      }
+    const prefix = `lumina:${uid}:`;
+    Object.keys(localStorage).forEach((key) => {
+      if (!key.startsWith(prefix)) return;
+      const item = localStorage.getItem(key);
+      if (item) totalSize += item.length;
     });
   } catch {
     // Ignore
@@ -81,6 +81,18 @@ function clear(uid: string): void {
   ALL_KEYS.forEach((k) => {
     try { localStorage.removeItem(storageKey(uid, k)); } catch { /* ignore */ }
   });
+  // Per-day `habits:${dateId}` keys are dynamic and not part of ALL_KEYS — sweep them
+  // separately so they don't linger in localStorage indefinitely after sign-out.
+  try {
+    const prefix = `lumina:${uid}:habits:`;
+    Object.keys(localStorage)
+      .filter((key) => key.startsWith(prefix))
+      .forEach((key) => {
+        try { localStorage.removeItem(key); } catch { /* ignore */ }
+      });
+  } catch {
+    // Ignore
+  }
 }
 
 // Clear all cache keys for all users
