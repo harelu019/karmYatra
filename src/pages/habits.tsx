@@ -13,6 +13,7 @@ import { SegmentModal } from '@/components/SegmentModal';
 import { WishlistHabits } from '@/components/WishlistHabits';
 import { Switch } from '@/components/ui/switch';
 import { useHabits } from '@/hooks/useHabits';
+import { useTasks } from '@/hooks/useTasks';
 import type {
   DayTemplate,
   HabitDefinition,
@@ -90,6 +91,14 @@ export default function Habits() {
     updateDefaultSleepSettings,
     moveSegmentToTomorrow,
   } = useHabits(selectedDateId);
+
+  const {
+    getTasksForSegment,
+    addTask,
+    editTask,
+    toggleTaskStatus,
+    deleteTask,
+  } = useTasks();
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
@@ -204,6 +213,23 @@ export default function Habits() {
       toast.success('Segment moved to tomorrow');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not move segment to tomorrow');
+    }
+  }
+
+  async function handleAddTask(segmentId: string, segmentName: string, title: string) {
+    try {
+      await addTask({ segmentId, segmentName, dateId: selectedDateId, title });
+      toast.success('Task added');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add task');
+    }
+  }
+
+  async function handleDeleteTask(id: string) {
+    try {
+      await deleteTask(id);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete task');
     }
   }
 
@@ -841,6 +867,11 @@ export default function Habits() {
           if (!trackingSegment) return;
           await updateHabitState(trackingSegment.id, habitId, state);
         }}
+        tasks={trackingSegment ? getTasksForSegment(trackingSegment.id).filter((task) => task.dateId === selectedDateId) : undefined}
+        onAddTask={trackingSegment ? (title) => handleAddTask(trackingSegment.id, trackingSegment.name, title) : undefined}
+        onEditTask={editTask}
+        onToggleTask={toggleTaskStatus}
+        onDeleteTask={handleDeleteTask}
         onClose={() => setTrackingSegment(null)}
       />
 

@@ -1,6 +1,8 @@
+import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Hash, Minus, SkipForward, X } from 'lucide-react';
+import { Check, Hash, ListChecks, Loader2, Minus, Pencil, Plus, SkipForward, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
+import type { SegmentTask } from '../types/tasks';
 import { getTodayId } from '../hooks/useHabits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
 
@@ -13,6 +15,12 @@ interface HabitTrackingModalProps {
   dateId?: string;
   onUpdateState: (habitId: string, state: HabitState) => Promise<void>;
   onClose: () => void;
+  /** One-time tasks tied to this segment. Omit entirely (e.g. for all-day tracking) to hide the Tasks section. */
+  tasks?: SegmentTask[];
+  onAddTask?: (title: string) => Promise<void>;
+  onEditTask?: (taskId: string, title: string) => Promise<void>;
+  onToggleTask?: (taskId: string) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
 }
 
 function getHabitState(habit: HabitDefinition, historyLogs: HabitHistory | undefined, dateId: string): HabitState {
@@ -46,6 +54,195 @@ function getNumericalStatus(habit: HabitDefinition, value: number): HabitState {
   return { status: inRange ? 'finished' : 'pending', value };
 }
 
+function TaskRow({
+  task,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  task: SegmentTask;
+  onToggle: () => void | Promise<void>;
+  onEdit: (title: string) => void;
+  onDelete: () => void;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState(task.title);
+  const [isToggling, setIsToggling] = useState(false);
+  const isDone = task.status === 'finished';
+
+  function commitEdit() {
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== task.title) onEdit(trimmed);
+    else setDraft(task.title);
+    setIsEditing(false);
+  }
+
+  async function handleToggleClick() {
+    if (isToggling) return;
+    setIsToggling(true);
+    try {
+      await onToggle();
+    } finally {
+      setIsToggling(false);
+    }
+  }
+
+  function handleDeleteClick() {
+    if (!confirm(`Delete the task "${task.title}"?`)) return;
+    onDelete();
+  }
+
+  return (
+    <div
+      className={`flex items-center gap-2 rounded-xl border p-2.5 transition-colors ${
+        isDone
+          ? 'border-emerald-500/25 bg-emerald-500/5'
+          : 'border-border bg-background/45'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={handleToggleClick}
+        disabled={isToggling}
+        aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
+        className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors disabled:opacity-60 ${
+          isDone
+            ? 'border-emerald-500/40 bg-emerald-500 text-white'
+            : 'border-border bg-background/60 text-transparent hover:border-primary/50'
+        }`}
+      >
+        {isToggling ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Check className="h-3.5 w-3.5" />}
+      </button>
+
+      {isEditing ? (
+        <input
+          autoFocus
+          type="text"
+          value={draft}
+          onChange={(event) => setDraft(event.target.value)}
+          onBlur={commitEdit}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              commitEdit();
+            }
+            if (event.key === 'Escape') {
+              setDraft(task.title);
+              setIsEditing(false);
+            }
+          }}
+          className="h-8 min-w-0 flex-1 rounded-lg border border-primary/40 bg-background/80 px-2 text-sm font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary"
+        />
+      ) : (
+        <p
+          className={`min-w-0 flex-1 truncate text-sm font-semibold ${
+            isDone ? 'text-muted-foreground line-through' : 'text-foreground'
+          }`}
+        >
+          {task.title}
+        </p>
+      )}
+
+      {!isDone && !isEditing && (
+        <button
+          type="button"
+          onClick={() => setIsEditing(true)}
+          aria-label="Edit task"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={handleDeleteClick}
+        aria-label="Delete task"
+        className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </div>
+  );
+}
+
+function TasksSection({
+  tasks,
+  onAddTask,
+  onEditTask,
+  onToggleTask,
+  onDeleteTask,
+}: {
+  tasks: SegmentTask[];
+  onAddTask: (title: string) => Promise<void>;
+  onEditTask?: (taskId: string, title: string) => Promise<void>;
+  onToggleTask?: (taskId: string) => Promise<void>;
+  onDeleteTask?: (taskId: string) => Promise<void>;
+}) {
+  const [newTaskTitle, setNewTaskTitle] = useState('');
+  const [adding, setAdding] = useState(false);
+
+  async function handleAdd(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = newTaskTitle.trim();
+    if (!trimmed || adding) return;
+    setAdding(true);
+    try {
+      await onAddTask(trimmed);
+      setNewTaskTitle('');
+    } finally {
+      setAdding(false);
+    }
+  }
+
+  const pendingTasks = tasks.filter((task) => task.status !== 'finished');
+  const finishedTasks = tasks.filter((task) => task.status === 'finished');
+
+  return (
+    <div className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-border/60 bg-background/30 p-3">
+      <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-primary/80">
+        <ListChecks className="h-3.5 w-3.5" />
+        Tasks for this block
+      </div>
+
+      <form onSubmit={handleAdd} className="flex gap-2">
+        <input
+          type="text"
+          value={newTaskTitle}
+          onChange={(event) => setNewTaskTitle(event.target.value)}
+          placeholder="Add a one-time task..."
+          className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+        />
+        <button
+          type="submit"
+          disabled={!newTaskTitle.trim() || adding}
+          className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+          aria-label="Add task"
+        >
+          {adding ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+        </button>
+      </form>
+
+      {tasks.length === 0 ? (
+        <p className="rounded-xl border border-dashed border-border/70 px-3 py-3 text-center text-[11px] text-muted-foreground">
+          No tasks added to this block yet.
+        </p>
+      ) : (
+        <div className="flex flex-col gap-1.5">
+          {[...pendingTasks, ...finishedTasks].map((task) => (
+            <TaskRow
+              key={task.id}
+              task={task}
+              onToggle={() => onToggleTask?.(task.id)}
+              onEdit={(title) => onEditTask?.(task.id, title)}
+              onDelete={() => onDeleteTask?.(task.id)}
+            />
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
+
 export function HabitTrackingModal({
   isOpen,
   title,
@@ -55,11 +252,17 @@ export function HabitTrackingModal({
   dateId = getTodayId(),
   onUpdateState,
   onClose,
+  tasks,
+  onAddTask,
+  onEditTask,
+  onToggleTask,
+  onDeleteTask,
 }: HabitTrackingModalProps) {
   const activeHabits = habits.filter((habit) => !habit.archivedAt);
   const scheduleDate = new Date(`${dateId}T00:00:00`);
   const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));
   const unscheduledHabits = activeHabits.filter((habit) => !isScheduledOnDate(habit, scheduleDate));
+  const showTasksSection = Boolean(tasks) && Boolean(onAddTask);
 
   return (
     <AnimatePresence>
@@ -98,6 +301,16 @@ export function HabitTrackingModal({
             </div>
 
             <div className="max-h-[calc(86vh-73px)] overflow-y-auto px-4 py-4">
+              {showTasksSection && (
+                <TasksSection
+                  tasks={tasks ?? []}
+                  onAddTask={onAddTask!}
+                  onEditTask={onEditTask}
+                  onToggleTask={onToggleTask}
+                  onDeleteTask={onDeleteTask}
+                />
+              )}
+
               {activeHabits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">
                   No habits assigned here yet.

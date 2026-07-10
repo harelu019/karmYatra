@@ -1,0 +1,372 @@
+import { useState } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
+import {
+  Check,
+  CheckCircle2,
+  ChevronDown,
+  Clock3,
+  History,
+  ListChecks,
+  Loader2,
+  Pencil,
+  Trash2,
+} from 'lucide-react';
+import { Navbar } from '@/components/Navbar';
+import { useTasks } from '@/hooks/useTasks';
+import type { SegmentTask } from '@/types/tasks';
+
+function formatTaskDate(dateId: string): string {
+  const [year, month, day] = dateId.split('-').map(Number);
+  const date = new Date(year, (month || 1) - 1, day || 1);
+  return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+}
+
+function formatCompletedAt(value: SegmentTask['completedAt']): string {
+  if (!value) return '';
+  const date = typeof value === 'string' ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return '';
+  return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function TaskItem({
+  task,
+  showDate,
+  onToggle,
+  onEdit,
+  onDelete,
+}: {
+  task: SegmentTask;
+  showDate?: boolean;
+  onToggle: () => void;
+  onEdit: (title: string) => void;
+  onDelete: () => void;
+}) {
+  const [isEditing, setIsEditing] = useState(false);
+  const [draft, setDraft] = useState(task.title);
+  const isDone = task.status === 'finished';
+
+  function commitEdit() {
+    const trimmed = draft.trim();
+    if (trimmed && trimmed !== task.title) onEdit(trimmed);
+    else setDraft(task.title);
+    setIsEditing(false);
+  }
+
+  return (
+    <motion.div
+      layout
+      initial={{ opacity: 0, y: 6 }}
+      animate={{ opacity: 1, y: 0 }}
+      exit={{ opacity: 0, scale: 0.97 }}
+      transition={{ duration: 0.18 }}
+      className={`flex items-center gap-2.5 rounded-2xl border p-3 shadow-sm backdrop-blur-xl transition-colors ${
+        isDone ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-border bg-card/55'
+      }`}
+    >
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
+        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+          isDone
+            ? 'border-emerald-500/40 bg-emerald-500 text-white'
+            : 'border-border bg-background/60 text-transparent hover:border-primary/50'
+        }`}
+      >
+        <Check className="h-4 w-4" />
+      </button>
+
+      <div className="min-w-0 flex-1">
+        {isEditing ? (
+          <input
+            autoFocus
+            type="text"
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+            onBlur={commitEdit}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') {
+                event.preventDefault();
+                commitEdit();
+              }
+              if (event.key === 'Escape') {
+                setDraft(task.title);
+                setIsEditing(false);
+              }
+            }}
+            className="h-9 w-full rounded-lg border border-primary/40 bg-background/80 px-2 text-sm font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary"
+          />
+        ) : (
+          <p
+            className={`truncate text-sm font-bold ${
+              isDone ? 'text-muted-foreground line-through' : 'text-foreground'
+            }`}
+          >
+            {task.title}
+          </p>
+        )}
+        <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">
+          {task.segmentName}
+          {showDate ? ` · ${formatTaskDate(task.dateId)}` : ''}
+        </p>
+      </div>
+
+      {!isEditing && !isDone && (
+        <button
+          type="button"
+          onClick={() => setIsEditing(true)}
+          aria-label="Edit task"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Pencil className="h-3.5 w-3.5" />
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={onDelete}
+        aria-label="Delete task"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+      >
+        <Trash2 className="h-3.5 w-3.5" />
+      </button>
+    </motion.div>
+  );
+}
+
+export default function TasksPage() {
+  const {
+    todayTasks,
+    pastTasks,
+    recentFinishedTasks,
+    loading,
+    error,
+    editTask,
+    toggleTaskStatus,
+    deleteTask,
+  } = useTasks();
+
+  const [section, setSection] = useState<'today' | 'past'>('today');
+  const [finishedExpanded, setFinishedExpanded] = useState(false);
+  const [pendingId, setPendingId] = useState<string | null>(null);
+
+  async function handleToggle(task: SegmentTask) {
+    setPendingId(task.id);
+    try {
+      await toggleTaskStatus(task.id);
+      toast.success(task.status === 'finished' ? 'Task marked pending' : 'Task finished');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update task');
+    } finally {
+      setPendingId(null);
+    }
+  }
+
+  async function handleEdit(id: string, title: string) {
+    try {
+      await editTask(id, title);
+      toast.success('Task updated');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update task');
+    }
+  }
+
+  async function handleDelete(id: string, title: string) {
+    if (!confirm(`Delete the task "${title}"?`)) return;
+    try {
+      await deleteTask(id);
+      toast.success('Task deleted');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete task');
+    }
+  }
+
+  const activeTasks = section === 'today' ? todayTasks : pastTasks;
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
+      <Navbar />
+
+      <main className="relative flex-1 py-5 sm:py-8">
+        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6 lg:max-w-[1440px] lg:px-10 xl:px-16">
+          <motion.div
+            initial={{ opacity: 0, y: -10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.5 }}
+            className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
+          >
+            <div className="min-w-0">
+              <div className="mb-3 flex items-center gap-2">
+                <div className="h-px w-5 rounded-full bg-primary/40" />
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+                  One-Time Targets
+                </p>
+              </div>
+              <h1 className="font-serif text-[2.2rem] font-bold italic leading-none tracking-tight text-foreground sm:text-5xl">
+                Tasks
+              </h1>
+              <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
+                Tasks added to today's time blocks. Add them from a block in the Habits tab.
+              </p>
+              <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
+            </div>
+
+            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl sm:w-[260px]">
+              {[
+                { label: 'Today', value: 'today' as const, count: todayTasks.length },
+                { label: 'Past', value: 'past' as const, count: pastTasks.length },
+              ].map((item) => (
+                <button
+                  key={item.value}
+                  type="button"
+                  onClick={() => setSection(item.value)}
+                  className={`flex h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all ${
+                    section === item.value
+                      ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
+                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  {item.label}
+                  {item.count > 0 && (
+                    <span
+                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
+                        section === item.value ? 'bg-white/20' : 'bg-primary/12 text-primary'
+                      }`}
+                    >
+                      {item.count}
+                    </span>
+                  )}
+                </button>
+              ))}
+            </div>
+          </motion.div>
+
+          {error && (
+            <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs font-semibold text-rose-500">
+              {error}
+            </div>
+          )}
+
+          <motion.div
+            initial={{ opacity: 0, y: 10 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.35, delay: 0.1 }}
+            className="flex flex-col gap-3"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+              {section === 'today' ? (
+                <ListChecks className="h-4 w-4 text-primary" />
+              ) : (
+                <Clock3 className="h-4 w-4 text-primary" />
+              )}
+              {section === 'today' ? 'Today' : 'Past — unfinished'}
+            </div>
+
+            {loading ? (
+              <div className="flex flex-col gap-2.5">
+                {[0, 1, 2].map((index) => (
+                  <div key={index} className="h-16 animate-pulse rounded-2xl border border-border/50 bg-muted/40" />
+                ))}
+              </div>
+            ) : activeTasks.length === 0 ? (
+              <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
+                {section === 'today'
+                  ? "No tasks yet. Tap a time block in the Habits tab to add one."
+                  : "Nothing here — every past task was finished in time."}
+              </p>
+            ) : (
+              <AnimatePresence initial={false}>
+                <div className="flex flex-col gap-2.5">
+                  {activeTasks.map((task) => (
+                    <div key={task.id} className="relative">
+                      {pendingId === task.id && (
+                        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/50 backdrop-blur-sm">
+                          <Loader2 className="h-4 w-4 animate-spin text-primary" />
+                        </div>
+                      )}
+                      <TaskItem
+                        task={task}
+                        showDate={section === 'past'}
+                        onToggle={() => handleToggle(task)}
+                        onEdit={(title) => handleEdit(task.id, title)}
+                        onDelete={() => handleDelete(task.id, task.title)}
+                      />
+                    </div>
+                  ))}
+                </div>
+              </AnimatePresence>
+            )}
+          </motion.div>
+
+          <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+            <button
+              type="button"
+              onClick={() => setFinishedExpanded((current) => !current)}
+              className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
+            >
+              <div className="flex min-w-0 items-center gap-3">
+                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+                  <History className="h-4 w-4" />
+                </div>
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                    Finished
+                  </p>
+                  <p className="truncate text-xs text-muted-foreground">
+                    Last 15 finished tasks — cannot be restored
+                  </p>
+                </div>
+              </div>
+              <div className="flex shrink-0 items-center gap-2">
+                <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  {recentFinishedTasks.length}
+                </span>
+                <motion.div animate={{ rotate: finishedExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                </motion.div>
+              </div>
+            </button>
+
+            <AnimatePresence initial={false}>
+              {finishedExpanded && (
+                <motion.div
+                  initial={{ height: 0, opacity: 0 }}
+                  animate={{ height: 'auto', opacity: 1 }}
+                  exit={{ height: 0, opacity: 0 }}
+                  transition={{ duration: 0.2 }}
+                  className="overflow-hidden border-t border-border/40"
+                >
+                  <div className="flex flex-col gap-2 px-4 py-4">
+                    {recentFinishedTasks.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+                        No finished tasks yet.
+                      </p>
+                    ) : (
+                      recentFinishedTasks.map((task) => (
+                        <div
+                          key={task.id}
+                          className="flex items-center gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-2.5"
+                        >
+                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
+                          <div className="min-w-0 flex-1">
+                            <p className="truncate text-sm font-semibold text-muted-foreground line-through">
+                              {task.title}
+                            </p>
+                            <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground/80">
+                              {task.segmentName} · {formatTaskDate(task.dateId)}
+                              {formatCompletedAt(task.completedAt) ? ` · done ${formatCompletedAt(task.completedAt)}` : ''}
+                            </p>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+          </section>
+        </div>
+      </main>
+    </div>
+  );
+}
