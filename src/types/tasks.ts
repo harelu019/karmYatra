@@ -14,6 +14,16 @@ export interface SegmentTask {
   createdAt: Timestamp | string;
   updatedAt?: Timestamp | string;
   completedAt?: Timestamp | string | null;
+  /**
+   * Set when this task was created for a future date and linked to a saved segment
+   * template, so it can auto-attach to that day's matching segment once it arrives.
+   * Cleared (left undefined) once resolved — either attached or given up as unlinked.
+   */
+  linkedTemplateId?: string;
+  linkedTemplateName?: string;
+  /** True once a future task's segment link has been resolved (attached or left general) for its day. */
+  resolved?: boolean;
 }
 
-export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'dateId' | 'title'>;
+export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'dateId' | 'title'> &
+  Partial<Pick<SegmentTask, 'linkedTemplateId' | 'linkedTemplateName'>>;

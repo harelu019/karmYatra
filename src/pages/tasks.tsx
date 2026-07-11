@@ -2,18 +2,23 @@ import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
+  Calendar,
   Check,
   CheckCircle2,
   ChevronDown,
   Clock3,
   History,
+  Link2,
   ListChecks,
   Loader2,
   Pencil,
+  Plus,
   Trash2,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { useTasks } from '@/hooks/useTasks';
+import { useHabits, getTodayId } from '@/hooks/useHabits';
+import { fireConfettiAtEvent } from '@/lib/confetti';
 import type { SegmentTask } from '@/types/tasks';
 
 function formatTaskDate(dateId: string): string {
@@ -27,6 +32,13 @@ function formatCompletedAt(value: SegmentTask['completedAt']): string {
   const date = typeof value === 'string' ? new Date(value) : null;
   if (!date || Number.isNaN(date.getTime())) return '';
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function getTomorrowId(): string {
+  const [year, month, day] = getTodayId().split('-').map(Number);
+  const date = new Date(year, (month || 1) - 1, day || 1);
+  date.setDate(date.getDate() + 1);
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
 function TaskItem({
@@ -66,7 +78,10 @@ function TaskItem({
     >
       <button
         type="button"
-        onClick={onToggle}
+        onClick={(event) => {
+          if (!isDone) fireConfettiAtEvent(event.nativeEvent);
+          onToggle();
+        }}
         aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
         className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
           isDone
@@ -106,9 +121,15 @@ function TaskItem({
             {task.title}
           </p>
         )}
-        <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground">
-          {task.segmentName}
-          {showDate ? ` · ${formatTaskDate(task.dateId)}` : ''}
+        <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 truncate text-[11px] font-semibold text-muted-foreground">
+          <span className="truncate">{task.segmentName || 'General task'}</span>
+          {showDate ? <span>· {formatTaskDate(task.dateId)}</span> : null}
+          {!task.resolved && task.linkedTemplateName && (
+            <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-primary">
+              <Link2 className="h-2.5 w-2.5" />
+              {task.linkedTemplateName}
+            </span>
+          )}
         </p>
       </div>
 
@@ -134,21 +155,127 @@ function TaskItem({
   );
 }
 
+function FutureTaskForm({
+  segmentTemplates,
+  onAdd,
+}: {
+  segmentTemplates: { id: string; name: string }[];
+  onAdd: (title: string, dateId: string, template?: { id: string; name: string }) => Promise<void>;
+}) {
+  const [title, setTitle] = useState('');
+  const [dateId, setDateId] = useState(getTomorrowId());
+  const [templateId, setTemplateId] = useState('');
+  const [submitting, setSubmitting] = useState(false);
+
+  async function handleSubmit(event: React.FormEvent) {
+    event.preventDefault();
+    const trimmed = title.trim();
+    if (!trimmed || !dateId || submitting) return;
+    setSubmitting(true);
+    try {
+      const template = segmentTemplates.find((item) => item.id === templateId);
+      await onAdd(trimmed, dateId, template);
+      setTitle('');
+      setTemplateId('');
+    } finally {
+      setSubmitting(false);
+    }
+  }
+
+  return (
+    <form
+      onSubmit={handleSubmit}
+      className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card/55 p-3 shadow-sm backdrop-blur-xl"
+    >
+      <input
+        type="text"
+        value={title}
+        onChange={(event) => setTitle(event.target.value)}
+        placeholder="What do you want to get done?"
+        className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+      />
+
+      <div className="flex flex-col gap-2 sm:flex-row">
+        <div className="relative flex-1">
+          <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+          <input
+            type="date"
+            value={dateId}
+            min={getTomorrowId()}
+            onChange={(event) => setDateId(event.target.value)}
+            className="h-10 w-full rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+          />
+        </div>
+
+        {segmentTemplates.length > 0 && (
+          <div className="relative flex-1">
+            <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <select
+              value={templateId}
+              onChange={(event) => setTemplateId(event.target.value)}
+              className="h-10 w-full appearance-none rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+            >
+              <option value="">No block — general task</option>
+              {segmentTemplates.map((template) => (
+                <option key={template.id} value={template.id}>
+                  {template.name}
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+      </div>
+
+      <button
+        type="submit"
+        disabled={!title.trim() || submitting}
+        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+      >
+        {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+        Add future task
+      </button>
+    </form>
+  );
+}
+
 export default function TasksPage() {
   const {
     todayTasks,
     pastTasks,
+    futureTasks,
     recentFinishedTasks,
     loading,
     error,
+    addTask,
     editTask,
     toggleTaskStatus,
     deleteTask,
   } = useTasks();
 
-  const [section, setSection] = useState<'today' | 'past'>('today');
+  const { segmentTemplates } = useHabits();
+
+  const [section, setSection] = useState<'today' | 'future' | 'past'>('today');
   const [finishedExpanded, setFinishedExpanded] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
+
+  async function handleAddFutureTask(
+    title: string,
+    dateId: string,
+    template?: { id: string; name: string }
+  ) {
+    try {
+      await addTask({
+        segmentId: '',
+        segmentName: template ? template.name : '',
+        dateId,
+        title,
+        ...(template ? { linkedTemplateId: template.id, linkedTemplateName: template.name } : {}),
+      });
+      toast.success('Future task added');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add future task');
+    }
+  }
 
   async function handleToggle(task: SegmentTask) {
     setPendingId(task.id);
@@ -181,14 +308,14 @@ export default function TasksPage() {
     }
   }
 
-  const activeTasks = section === 'today' ? todayTasks : pastTasks;
+  const activeTasks = section === 'today' ? todayTasks : section === 'past' ? pastTasks : futureTasks;
 
   return (
     <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
       <Navbar />
 
-      <main className="relative flex-1 py-5 sm:py-8">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6 lg:max-w-[1440px] lg:px-10 xl:px-16">
+      <main className="relative flex-1 w-full py-7 sm:py-10">
+        <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 px-3 sm:px-4 md:px-6">
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -206,14 +333,15 @@ export default function TasksPage() {
                 Tasks
               </h1>
               <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Tasks added to today's time blocks. Add them from a block in the Habits tab.
+                One-time targets for your day's blocks — or plan ahead for a future date.
               </p>
               <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl sm:w-[260px]">
+            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl sm:w-[340px]">
               {[
                 { label: 'Today', value: 'today' as const, count: todayTasks.length },
+                { label: 'Future', value: 'future' as const, count: futureTasks.length },
                 { label: 'Past', value: 'past' as const, count: pastTasks.length },
               ].map((item) => (
                 <button
@@ -254,13 +382,18 @@ export default function TasksPage() {
             className="flex flex-col gap-3"
           >
             <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-              {section === 'today' ? (
-                <ListChecks className="h-4 w-4 text-primary" />
-              ) : (
-                <Clock3 className="h-4 w-4 text-primary" />
-              )}
-              {section === 'today' ? 'Today' : 'Past — unfinished'}
+              {section === 'today' && <ListChecks className="h-4 w-4 text-primary" />}
+              {section === 'future' && <Calendar className="h-4 w-4 text-primary" />}
+              {section === 'past' && <Clock3 className="h-4 w-4 text-primary" />}
+              {section === 'today' ? 'Today' : section === 'future' ? 'Future — upcoming' : 'Past — unfinished'}
             </div>
+
+            {section === 'future' && (
+              <FutureTaskForm
+                segmentTemplates={segmentTemplates.map((template) => ({ id: template.id, name: template.name }))}
+                onAdd={handleAddFutureTask}
+              />
+            )}
 
             {loading ? (
               <div className="flex flex-col gap-2.5">
@@ -272,7 +405,9 @@ export default function TasksPage() {
               <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
                 {section === 'today'
                   ? "No tasks yet. Tap a time block in the Habits tab to add one."
-                  : "Nothing here — every past task was finished in time."}
+                  : section === 'future'
+                    ? "No upcoming tasks yet. Add one above for a future date."
+                    : "Nothing here — every past task was finished in time."}
               </p>
             ) : (
               <AnimatePresence initial={false}>
@@ -286,7 +421,7 @@ export default function TasksPage() {
                       )}
                       <TaskItem
                         task={task}
-                        showDate={section === 'past'}
+                        showDate={section !== 'today'}
                         onToggle={() => handleToggle(task)}
                         onEdit={(title) => handleEdit(task.id, title)}
                         onDelete={() => handleDelete(task.id, task.title)}
@@ -353,7 +488,7 @@ export default function TasksPage() {
                               {task.title}
                             </p>
                             <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground/80">
-                              {task.segmentName} · {formatTaskDate(task.dateId)}
+                              {task.segmentName || 'General task'} · {formatTaskDate(task.dateId)}
                               {formatCompletedAt(task.completedAt) ? ` · done ${formatCompletedAt(task.completedAt)}` : ''}
                             </p>
                           </div>

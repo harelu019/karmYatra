@@ -28,6 +28,7 @@ import {
   getWeeklyTargetStatus,
   isScheduledOnDate,
 } from "../utils/habitSchedule";
+import { fireConfettiAtEvent } from "../lib/confetti";
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
@@ -501,7 +502,11 @@ export function LoopHabitTracker({
     });
   }, [habits, plannedHabitOrder]);
 
-  async function handleCellClick(habit: HabitDefinition, date: string) {
+  async function handleCellClick(
+    habit: HabitDefinition,
+    date: string,
+    event?: React.MouseEvent<HTMLButtonElement>,
+  ) {
     if (!isScheduledOnDate(habit, new Date(`${date}T00:00:00`))) return;
     const state = getState(habit, historyLogs, date);
     if (habit.type === "numerical") {
@@ -517,7 +522,11 @@ export function LoopHabitTracker({
       return;
     }
 
-    await onUpdateHistory(habit.id, date, nextCheckState(state));
+    const next = nextCheckState(state);
+    if (next.status === "finished" && event) {
+      fireConfettiAtEvent(event.nativeEvent);
+    }
+    await onUpdateHistory(habit.id, date, next);
   }
 
   function handleExport() {
@@ -695,7 +704,7 @@ export function LoopHabitTracker({
                         <button
                           type="button"
                           disabled={!scheduled}
-                          onClick={() => handleCellClick(habit, date)}
+                          onClick={(event) => handleCellClick(habit, date, event)}
                           className={`flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${
                             scheduled
                               ? heatColor(intensity)

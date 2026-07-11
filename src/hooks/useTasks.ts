@@ -6,6 +6,7 @@ import {
   updateDoc,
   deleteDoc,
   doc,
+  getDoc,
   query,
   orderBy,
 } from 'firebase/firestore';
@@ -14,6 +15,7 @@ import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
 import { getTodayId } from './useHabits';
 import type { NewSegmentTask, SegmentTask } from '../types/tasks';
+import type { TimeSegment } from '../types/habits';
 
 const FINISHED_HISTORY_LIMIT = 15;
 
@@ -26,6 +28,8 @@ interface UseTasksReturn {
   todayTasks: SegmentTask[];
   /** Pending tasks whose dateId is before today — the day ended before they were finished. */
   pastTasks: SegmentTask[];
+  /** Tasks scheduled for a date after today, soonest first. */
+  futureTasks: SegmentTask[];
   /** Most recently finished tasks across all time, newest first, capped at 15. */
   recentFinishedTasks: SegmentTask[];
   loading: boolean;
@@ -99,6 +103,9 @@ export function useTasks(): UseTasksReturn {
       title,
       status: 'pending',
       createdAt: new Date().toISOString(),
+      ...(task.linkedTemplateId
+        ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
+        : {}),
     });
   };
 
@@ -150,6 +157,81 @@ export function useTasks(): UseTasksReturn {
     [tasks, todayId]
   );
 
+  const futureTasks = useMemo(
+    () =>
+      tasks
+        .filter((task) => task.dateId > todayId)
+        .sort((a, b) => a.dateId.localeCompare(b.dateId)),
+    [tasks, todayId]
+  );
+
+  // ── Resolve arrived future tasks ────────────────────────────────────
+  // A future task linked to a saved segment template needs to find its home
+  // once its day arrives: look up that day's actual segments and, if one
+  // matches the template by name, attach the task to it. If no match is
+  // found the task is left as a general (unlinked) task for that day —
+  // either way it's marked resolved so we don't keep re-checking it.
+  useEffect(() => {
+    if (!uid) return;
+
+    const arrivedUnresolved = tasks.filter(
+      (task) => task.linkedTemplateId && !task.resolved && task.dateId <= todayId
+    );
+    if (arrivedUnresolved.length === 0) return;
+
+    let cancelled = false;
+
+    (async () => {
+      // Group by dateId so each day's segments are fetched once, even if
+      // several linked tasks share that day.
+      const byDate = new Map<string, SegmentTask[]>();
+      arrivedUnresolved.forEach((task) => {
+        const bucket = byDate.get(task.dateId) ?? [];
+        bucket.push(task);
+        byDate.set(task.dateId, bucket);
+      });
+
+      for (const [dateId, tasksForDate] of byDate) {
+        if (cancelled) return;
+        try {
+          const dayRef = doc(db, 'users', uid, 'dailyHabits', dateId);
+          const daySnap = await getDoc(dayRef);
+          const rawSegments = (daySnap.exists() ? daySnap.data()?.segments : []) as
+            | TimeSegment[]
+            | undefined;
+          // Defensive: skip any malformed segment entries (missing/non-string `name`)
+          // so one bad doc can't abort resolution for the whole day's task batch.
+          const daySegments = Array.isArray(rawSegments)
+            ? rawSegments.filter((segment): segment is TimeSegment => typeof segment?.name === 'string')
+            : [];
+
+          for (const task of tasksForDate) {
+            if (cancelled) return;
+            try {
+              const targetName = (task.linkedTemplateName ?? '').trim().toLowerCase();
+              const match = daySegments.find((segment) => segment.name.trim().toLowerCase() === targetName);
+              const taskRef = doc(db, 'users', uid, 'segmentTasks', task.id);
+              await updateDoc(taskRef, {
+                resolved: true,
+                ...(match ? { segmentId: match.id, segmentName: match.name } : {}),
+              });
+            } catch (taskErr) {
+              // Isolate failures per-task so one bad write doesn't stop the rest
+              // of this day's batch (or other days) from resolving.
+              console.error('[useTasks] Failed to resolve individual future task:', task.id, taskErr);
+            }
+          }
+        } catch (err) {
+          console.error('[useTasks] Failed to resolve future task segment link:', err);
+        }
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [tasks, todayId, uid]);
+
   const recentFinishedTasks = useMemo(
     () =>
       tasks
@@ -168,6 +250,7 @@ export function useTasks(): UseTasksReturn {
     getTasksForSegment,
     todayTasks,
     pastTasks,
+    futureTasks,
     recentFinishedTasks,
     loading,
     error,

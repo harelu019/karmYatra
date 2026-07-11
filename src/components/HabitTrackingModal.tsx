@@ -5,6 +5,7 @@ import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits'
 import type { SegmentTask } from '../types/tasks';
 import { getTodayId } from '../hooks/useHabits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
+import { fireConfettiAtEvent } from '../lib/confetti';
 
 interface HabitTrackingModalProps {
   isOpen: boolean;
@@ -77,8 +78,9 @@ function TaskRow({
     setIsEditing(false);
   }
 
-  async function handleToggleClick() {
+  async function handleToggleClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (isToggling) return;
+    if (!isDone) fireConfettiAtEvent(event.nativeEvent);
     setIsToggling(true);
     try {
       await onToggle();
@@ -374,7 +376,10 @@ export function HabitTrackingModal({
                               <div className="mt-3 grid grid-cols-2 gap-2">
                                 <button
                                   type="button"
-                                  onClick={() => onUpdateState(habit.id, { status: isDone ? 'pending' : 'finished' })}
+                                  onClick={(event) => {
+                                    if (!isDone) fireConfettiAtEvent(event.nativeEvent);
+                                    onUpdateState(habit.id, { status: isDone ? 'pending' : 'finished' });
+                                  }}
                                   className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
                                     isDone
                                       ? 'bg-emerald-500 text-white'
