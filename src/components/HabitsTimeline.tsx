@@ -22,6 +22,7 @@ import type {
   HabitHistory,
   TimeSegment,
 } from "../types/habits";
+import type { SegmentTask } from "../types/tasks";
 
 interface HabitsTimelineProps {
   segments: TimeSegment[];
@@ -48,6 +49,10 @@ interface HabitsTimelineProps {
   onMoveToTomorrow?: (id: string) => void;
   /** Backward-compatible alias for older callers. */
   onExtendToNextDay?: (id: string) => void;
+  /** Splits a segment into two equal-duration halves using the card action button. */
+  onSplit?: (id: string) => void;
+  /** Looks up this segment's one-time tasks (item 6: shown alongside habits on the card, space permitting). */
+  getTasksForSegment?: (segmentId: string) => SegmentTask[];
   /** Quick-log a simple "what I did" event for an empty slot. */
   onQuickLog?: (
     startTime: string,
@@ -324,16 +329,16 @@ export function HabitsTimeline({
   onResize,
   onMoveToTomorrow,
   onExtendToNextDay,
+  onSplit,
+  getTasksForSegment,
 }: HabitsTimelineProps) {
   const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
-  // The single latest-ending, non-logged segment is the only one eligible to be
-  // moved to tomorrow (button, not a drag gesture).
+  // Every non-logged segment can be moved to tomorrow — there's no reason to restrict this
+  // to a single "latest ending" segment now that the move is a real, safe cross-day
+  // relocation (see moveSegmentToTomorrow in useHabits.ts) rather than a same-day overnight
+  // extension. A segment that already ends next day has nowhere further to move to, so
+  // that's the only case still excluded.
   const moveToTomorrow = onMoveToTomorrow ?? onExtendToNextDay;
-  const moveCandidateId = moveToTomorrow
-    ? [...segments]
-        .filter((segment) => !segment.isLogged && !segment.endsNextDay)
-        .sort((a, b) => timeToHours(b.endTime) - timeToHours(a.endTime))[0]?.id
-    : undefined;
   const [quickLog, setQuickLog] = useState<{
     top: number;
     startHour: number;
@@ -376,6 +381,10 @@ export function HabitsTimeline({
     originalEnd: number;
     moved: boolean;
     armed: boolean;
+    // Pixels the container has been auto-scrolled since this drag began. Added to the raw
+    // pointer delta so the segment keeps growing/moving even while the pointer itself is
+    // held stationary at the viewport's edge.
+    scrollOffset: number;
   } | null>(null);
   const dragCleanup = useRef<(() => void) | null>(null);
   const armTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -383,6 +392,65 @@ export function HabitsTimeline({
   // synthetic click that follows mouseup/touchend on the same element can be swallowed
   // instead of firing onTrack. Cleared once consumed by that click.
   const justDraggedId = useRef<string | null>(null);
+  // The timeline's scrollable viewport — auto-scrolled during a drag when the pointer
+  // nears its top/bottom edge, so dragging past the visible area doesn't require the
+  // user to manually scroll and restart the gesture.
+  const scrollContainerRef = useRef<HTMLDivElement>(null);
+  const autoScrollFrame = useRef<number | null>(null);
+  const autoScrollSpeed = useRef(0);
+
+  function stopAutoScroll() {
+    if (autoScrollFrame.current !== null) {
+      cancelAnimationFrame(autoScrollFrame.current);
+      autoScrollFrame.current = null;
+    }
+    autoScrollSpeed.current = 0;
+  }
+
+  /**
+   * While a drag/resize is active, scrolls the timeline viewport when the pointer sits within
+   * EDGE_ZONE px of the container's top or bottom edge — proportionally faster the closer the
+   * pointer is to the edge — so a drag can keep going past what's currently on screen without
+   * the user having to stop, manually scroll, and restart the gesture. Each scrolled pixel is
+   * also added to the active drag's accumulated scroll offset, so the segment keeps growing/
+   * moving even while the pointer itself is held stationary at the edge.
+   */
+  function updateAutoScroll(clientY: number, onScrollTick: (deltaY: number) => void) {
+    const container = scrollContainerRef.current;
+    if (!container) return;
+    const rect = container.getBoundingClientRect();
+    const EDGE_ZONE = 56;
+    const MAX_SPEED = 14;
+
+    let speed = 0;
+    const distanceFromTop = clientY - rect.top;
+    const distanceFromBottom = rect.bottom - clientY;
+    if (distanceFromTop >= 0 && distanceFromTop < EDGE_ZONE) {
+      speed = -MAX_SPEED * (1 - distanceFromTop / EDGE_ZONE);
+    } else if (distanceFromBottom >= 0 && distanceFromBottom < EDGE_ZONE) {
+      speed = MAX_SPEED * (1 - distanceFromBottom / EDGE_ZONE);
+    }
+
+    autoScrollSpeed.current = speed;
+
+    if (speed !== 0 && autoScrollFrame.current === null) {
+      const step = () => {
+        const el = scrollContainerRef.current;
+        if (!el || autoScrollSpeed.current === 0) {
+          autoScrollFrame.current = null;
+          return;
+        }
+        const before = el.scrollTop;
+        el.scrollTop += autoScrollSpeed.current;
+        const actualDelta = el.scrollTop - before;
+        if (actualDelta !== 0) onScrollTick(actualDelta);
+        autoScrollFrame.current = requestAnimationFrame(step);
+      };
+      autoScrollFrame.current = requestAnimationFrame(step);
+    } else if (speed === 0) {
+      stopAutoScroll();
+    }
+  }
 
   // Guards against a leaked window listener if the component unmounts (e.g. route change) mid-drag.
   useEffect(() => {
@@ -391,6 +459,7 @@ export function HabitsTimeline({
       dragCleanup.current?.();
       dragCleanup.current = null;
       dragState.current = null;
+      stopAutoScroll();
     };
   }, []);
 
@@ -416,11 +485,13 @@ export function HabitsTimeline({
       mode,
       startClientY: clientY,
       originalStart: timeToHours(segment.startTime),
-      // Use the clipped (same-day) end for the drag model — dragging never extends
-      // past midnight; that's the dedicated "move to tomorrow" button's job.
+      // Use the clipped (same-day) end as the drag's starting point. A resize-bottom drag
+      // is still allowed to extend past this (see resize-bottom branch below), which is how
+      // dragging a segment past midnight into tomorrow is supported.
       originalEnd: effectiveEndHours(segment),
       moved: false,
       armed: !isTouch,
+      scrollOffset: 0,
     };
 
     if (!isTouch) {
@@ -450,14 +521,26 @@ export function HabitsTimeline({
             armTimer.current = null;
           }
           cleanupListeners();
+          stopAutoScroll();
           dragState.current = null;
         }
         return;
       }
 
       if ("touches" in moveEvent) moveEvent.preventDefault();
-      const deltaHours = (currentY - drag.startClientY) / HOUR_HEIGHT;
+      const deltaHours =
+        (currentY - drag.startClientY + drag.scrollOffset) / HOUR_HEIGHT;
       if (Math.abs(currentY - drag.startClientY) > 3) drag.moved = true;
+
+      // Check whether the pointer is near the viewport's top/bottom edge and, if so, start
+      // (or keep) auto-scrolling. Each scrolled pixel is folded into scrollOffset above so
+      // the segment keeps extending even while the pointer itself stays put at the edge.
+      updateAutoScroll(currentY, (scrolledPixels) => {
+        const activeDrag = dragState.current;
+        if (!activeDrag) return;
+        activeDrag.scrollOffset += scrolledPixels;
+        handlePointerMove(moveEvent);
+      });
 
       let nextStart = drag.originalStart;
       let nextEnd = drag.originalEnd;
@@ -480,8 +563,11 @@ export function HabitsTimeline({
         );
         nextEnd = drag.originalEnd;
       } else {
+        // Resizing the bottom handle may now run past midnight into tomorrow — capped at a
+        // full 24h from this segment's own start, i.e. up to (but not past) the same
+        // time-of-day tomorrow.
         nextEnd = Math.min(
-          24,
+          drag.originalStart + 24,
           Math.max(
             drag.originalStart + MIN_DURATION,
             drag.originalEnd + deltaHours,
@@ -500,6 +586,7 @@ export function HabitsTimeline({
         armTimer.current = null;
       }
       cleanupListeners();
+      stopAutoScroll();
 
       if (drag && drag.armed && drag.moved) {
         if (drag.mode === "move") {
@@ -515,11 +602,14 @@ export function HabitsTimeline({
         setDragPreview((current) => {
           if (current && current.id === drag.id) {
             const startTime = hourToTimeSnapped(current.startHour);
-            const endTime = hourToTimeSnapped(current.endHour);
-            // Dragging is always clamped to the same day (see originalEnd above), so any
-            // drag-committed change resolves endsNextDay to false — extending past midnight
-            // is only ever done via the dedicated button.
-            onResize?.(drag.id, startTime, endTime, false);
+            // A resize-bottom drag may now push endHour past 24 (into tomorrow); wrap it
+            // back into a 0-24 clock time and flag the segment as ending next day whenever
+            // that happens. Move/resize-top never exceed 24, so this is a no-op for them.
+            const endsNextDay = current.endHour > 24 + 1e-9;
+            const endTime = hourToTimeSnapped(
+              endsNextDay ? current.endHour - 24 : current.endHour,
+            );
+            onResize?.(drag.id, startTime, endTime, endsNextDay);
           }
           return null;
         });
@@ -611,7 +701,10 @@ export function HabitsTimeline({
         </button>
       </div>
 
-      <div className="h-[calc(100vh-14rem)] min-h-[560px] select-none overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 backdrop-blur-sm sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border">
+      <div
+        ref={scrollContainerRef}
+        className="h-[calc(100vh-14rem)] min-h-[560px] select-none overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 backdrop-blur-sm sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border"
+      >
         <div className="relative" style={{ height: TIMELINE_HEIGHT }}>
           <div className="absolute left-0 right-0 top-0 border-b border-border/50 bg-background/40">
             <div className="flex min-h-[112px] gap-3">
@@ -836,6 +929,19 @@ export function HabitsTimeline({
                             colorClass={
                               SEGMENT_COLORS[index % SEGMENT_COLORS.length]
                             }
+                            tasks={getTasksForSegment?.(segment.id)}
+                            habitStates={
+                              dateId
+                                ? Object.fromEntries(
+                                    segment.habits.map((habit) => [
+                                      habit.id,
+                                      historyLogs?.[habit.id]?.[dateId] ?? {
+                                        status: "pending",
+                                      },
+                                    ]),
+                                  )
+                                : undefined
+                            }
                             isPast={
                               isToday && effectiveEndHours(segment) <= nowHour
                             }
@@ -857,9 +963,14 @@ export function HabitsTimeline({
                                 : undefined
                             }
                             onMoveToTomorrow={
-                              moveToTomorrow && segment.id === moveCandidateId
+                              moveToTomorrow &&
+                              !segment.isLogged &&
+                              !segment.endsNextDay
                                 ? moveToTomorrow
                                 : undefined
+                            }
+                            onSplit={
+                              onSplit && !segment.isLogged ? onSplit : undefined
                             }
                           />
                           {onResize && (
@@ -898,7 +1009,7 @@ export function HabitsTimeline({
 
                 {dragPreview && (
                   <div
-                    className="pointer-events-none absolute left-16 right-2 z-30 flex items-center rounded-lg border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary backdrop-blur-sm sm:left-20"
+                    className="pointer-events-none absolute left-16 right-2 z-30 flex items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary backdrop-blur-sm sm:left-20"
                     style={{
                       top:
                         Math.max(0, dragPreview.startHour * HOUR_HEIGHT) - 20,
@@ -906,6 +1017,12 @@ export function HabitsTimeline({
                   >
                     {formatHourMinute(dragPreview.startHour)} –{" "}
                     {formatHourMinute(dragPreview.endHour)}
+                    {dragPreview.endHour > 24 && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/20 px-1.5 py-0.5 text-[9px]">
+                        <ArrowUpDown className="h-2.5 w-2.5 rotate-90" />
+                        next day
+                      </span>
+                    )}
                   </div>
                 )}
 

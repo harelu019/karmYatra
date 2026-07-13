@@ -125,6 +125,31 @@ export function SegmentModal({
   // treated automatically as "ends tomorrow", no separate toggle needed.
   const endsNextDay = isValidTime(startTime) && isValidTime(endTime) && timeToMinutes(endTime) < timeToMinutes(startTime);
 
+  /**
+   * Moving the start time shifts the end time by the same amount, so the segment's duration
+   * stays exactly what it was — dragging the start later no longer silently shortens the block.
+   * A user who actually wants a shorter/longer block edits the End field directly instead.
+   */
+  function handleStartTimeChange(nextStartTime: string) {
+    if (!isValidTime(nextStartTime) || !isValidTime(startTime) || !isValidTime(endTime)) {
+      setStartTime(nextStartTime);
+      return;
+    }
+    const previousDuration =
+      (timeToMinutes(endTime) - timeToMinutes(startTime) + 24 * 60) % (24 * 60);
+    // A same-instant start/end (0 duration, e.g. right after opening a fresh modal) has
+    // nothing meaningful to preserve — just move the start and leave the end alone.
+    if (previousDuration === 0) {
+      setStartTime(nextStartTime);
+      return;
+    }
+    const nextEndMinutes = (timeToMinutes(nextStartTime) + previousDuration) % (24 * 60);
+    const h = Math.floor(nextEndMinutes / 60);
+    const m = nextEndMinutes % 60;
+    setStartTime(nextStartTime);
+    setEndTime(`${String(h).padStart(2, '0')}:${String(m).padStart(2, '0')}`);
+  }
+
   function toggleHabit(habit: HabitDefinition) {
     setHabits((current) => {
       const exists = current.some((item) => item.id === habit.id);
@@ -300,7 +325,7 @@ export function SegmentModal({
                       id="segment-start"
                       type="time"
                       value={startTime}
-                      onChange={(event) => setStartTime(event.target.value)}
+                      onChange={(event) => handleStartTimeChange(event.target.value)}
                       className="h-11 rounded-xl border border-border bg-muted/50 px-3 text-[15px] text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
                     />
                   </div>

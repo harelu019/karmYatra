@@ -11,6 +11,7 @@ import {
   Download,
   LineChart,
   Minus,
+  Search,
   Trophy,
   Upload,
   X,
@@ -126,6 +127,86 @@ function streakEmoji(streak: number): string {
   if (streak >= 14) return "\u26A1";
   if (streak >= 1) return "\u{1F525}";
   return "\u25CB";
+}
+
+/**
+ * Shown beneath the search bar once a query is active: every matching habit with a
+ * one-tap control to mark today's status, without needing to scroll the (often wide)
+ * date grid back to the "Today" column. Reuses the exact same status-cycling logic
+ * (`onCellClick`, i.e. the grid's `handleCellClick`) and heat-map coloring as the main
+ * table, so a habit marked here looks and behaves identically to marking it in the grid.
+ */
+function SearchResultsQuickMark({
+  habits,
+  todayId,
+  historyLogs,
+  onCellClick,
+}: {
+  habits: HabitDefinition[];
+  todayId: string;
+  historyLogs: HabitHistory;
+  onCellClick: (
+    habit: HabitDefinition,
+    date: string,
+    event?: React.MouseEvent<HTMLButtonElement>,
+  ) => void | Promise<void>;
+}) {
+  const todayDateObj = useMemo(() => new Date(`${todayId}T00:00:00`), [todayId]);
+
+  return (
+    <div className="flex flex-col gap-1.5 border-b border-border/40 bg-muted/20 px-4 py-3">
+      <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+        {habits.length} match{habits.length === 1 ? "" : "es"} — tap to mark today
+      </p>
+      <div className="flex flex-wrap gap-2">
+        {habits.map((habit) => {
+          const scheduled = isScheduledOnDate(habit, todayDateObj);
+          const state = getState(habit, historyLogs, todayId);
+          const intensity = getIntensity(habit, state);
+
+          return (
+            <button
+              key={habit.id}
+              type="button"
+              disabled={!scheduled}
+              onClick={(event) => onCellClick(habit, todayId, event)}
+              aria-label={
+                scheduled
+                  ? `Mark ${habit.name} for today (currently ${state.status})`
+                  : `${habit.name} is not scheduled today`
+              }
+              className={`flex h-9 items-center gap-2 rounded-full border border-border/60 pl-1.5 pr-3 text-xs font-semibold transition-colors ${
+                scheduled ? "hover:border-primary/40" : "opacity-45"
+              }`}
+            >
+              <span
+                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-foreground ${
+                  scheduled ? heatColor(intensity) : "bg-muted"
+                }`}
+              >
+                {scheduled ? (
+                  habit.type === "numerical" ? (
+                    state.status === "skipped" ? (
+                      <Minus className="h-3.5 w-3.5" />
+                    ) : (
+                      (state.value ?? "")
+                    )
+                  ) : state.status === "finished" ? (
+                    <Check className="h-3.5 w-3.5" />
+                  ) : state.status === "skipped" ? (
+                    <Minus className="h-3.5 w-3.5" />
+                  ) : null
+                ) : null}
+              </span>
+              <span className="max-w-[9rem] truncate text-foreground">
+                {habit.name}
+              </span>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
 }
 
 type AnalysisRange = "week" | "month" | "year";
@@ -357,6 +438,7 @@ export function LoopHabitTracker({
 }: LoopHabitTrackerProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dayCount, setDayCount] = useState(45);
+  const [searchQuery, setSearchQuery] = useState("");
   const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(
     null,
   );
@@ -502,6 +584,16 @@ export function LoopHabitTracker({
     });
   }, [habits, plannedHabitOrder]);
 
+  // Search narrows the same list the grid renders — typing "run" filters both the sticky
+  // habit column and the scrollable date grid together, rather than being a separate view.
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const visibleHabits = useMemo(() => {
+    if (!normalizedQuery) return orderedHabits;
+    return orderedHabits.filter((habit) =>
+      habit.name.toLowerCase().includes(normalizedQuery),
+    );
+  }, [orderedHabits, normalizedQuery]);
+
   async function handleCellClick(
     habit: HabitDefinition,
     date: string,
@@ -564,8 +656,8 @@ export function LoopHabitTracker({
 
   return (
     <section className="flex min-h-[calc(100svh-15rem)] flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
-      <div className="flex items-center justify-between gap-3 border-b border-border/40 px-4 py-3">
-        <div className="min-w-0">
+      <div className="flex flex-col gap-3 border-b border-border/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="min-w-0 shrink-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
             Habit Tracker
           </p>
@@ -573,11 +665,32 @@ export function LoopHabitTracker({
             Loop-style history with inline editing
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="flex min-w-0 items-center gap-2 sm:flex-1 sm:justify-end">
+          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={searchQuery}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              placeholder="Search habits…"
+              aria-label="Search habits"
+              className="h-10 w-full rounded-xl border border-border bg-muted/50 pl-9 pr-8 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => setSearchQuery("")}
+                aria-label="Clear search"
+                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+            )}
+          </div>
           <button
             type="button"
             onClick={handleExport}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Export habit backup"
           >
             <Download className="h-4 w-4" />
@@ -585,7 +698,7 @@ export function LoopHabitTracker({
           <button
             type="button"
             onClick={() => fileInputRef.current?.click()}
-            className="flex h-10 w-10 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Import habit backup"
           >
             <Upload className="h-4 w-4" />
@@ -599,6 +712,15 @@ export function LoopHabitTracker({
           />
         </div>
       </div>
+
+      {normalizedQuery && visibleHabits.length > 0 && (
+        <SearchResultsQuickMark
+          habits={visibleHabits}
+          todayId={todayId}
+          historyLogs={historyLogs}
+          onCellClick={handleCellClick}
+        />
+      )}
 
       <div
         className="flex-1 overflow-auto overscroll-x-contain"
@@ -638,12 +760,14 @@ export function LoopHabitTracker({
             </div>
           ))}
 
-          {orderedHabits.length === 0 ? (
+          {visibleHabits.length === 0 ? (
             <div className="col-span-full px-4 py-8 text-center text-xs text-muted-foreground">
-              Add habits to segments or all-day habits to populate the tracker.
+              {orderedHabits.length === 0
+                ? "Add habits to segments or all-day habits to populate the tracker."
+                : `No habits match "${searchQuery.trim()}".`}
             </div>
           ) : (
-            orderedHabits.map((habit) => {
+            visibleHabits.map((habit) => {
               const streakStats = getHabitStreakStats(habit, historyLogs);
               const weeklyStatus = getWeeklyTargetStatus(habit, historyLogs);
               const isWeeklyAtRisk = weeklyStatus === "at_risk";

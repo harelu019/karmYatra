@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { addDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -90,6 +90,7 @@ export default function Habits() {
     deleteDayTemplate,
     updateDefaultSleepSettings,
     moveSegmentToTomorrow,
+    splitSegment,
   } = useHabits(selectedDateId);
 
   const {
@@ -215,6 +216,25 @@ export default function Habits() {
       toast.error(err instanceof Error ? err.message : 'Could not move segment to tomorrow');
     }
   }
+
+  async function handleSplitSegment(id: string) {
+    try {
+      await splitSegment(id);
+      toast.success('Segment split into two');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not split segment');
+    }
+  }
+
+  // Scoped to the currently viewed day, matching the same filter used for the tracking modal's
+  // task list — a segment id from a past/future day should never leak into this day's card.
+  // Wrapped in useCallback so SegmentCard's memoized combinedItems isn't invalidated by a
+  // fresh function identity on every unrelated re-render of this page.
+  const getTasksForSegmentToday = useCallback(
+    (segmentId: string) =>
+      getTasksForSegment(segmentId).filter((task) => task.dateId === selectedDateId),
+    [getTasksForSegment, selectedDateId],
+  );
 
   async function handleAddTask(segmentId: string, segmentName: string, title: string) {
     try {
@@ -803,6 +823,8 @@ export default function Habits() {
                 onQuickLog={handleQuickLog}
                 onResize={handleResizeSegment}
                 onMoveToTomorrow={handleMoveSegmentToTomorrow}
+                onSplit={handleSplitSegment}
+                getTasksForSegment={getTasksForSegmentToday}
               />
             </div>
           </div>

@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Timestamp, doc, onSnapshot, setDoc } from 'firebase/firestore';
+import { Timestamp, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -70,6 +70,7 @@ interface UseHabitsReturn {
   updateDefaultSleepSettings: (updates: Partial<DefaultSleepSettings>) => Promise<void>;
   moveSegmentToTomorrow: (id: string) => Promise<void>;
   extendSegmentToNextDay: (id: string) => Promise<void>;
+  splitSegment: (id: string) => Promise<void>;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
 }
@@ -877,11 +878,98 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     await persistTemplates(segmentTemplates, dayTemplates, historyLogs, nextDefaultSleep);
   };
 
+  /**
+   * Relocates a segment to tomorrow, keeping its start/end clock times and duration
+   * exactly as they were (e.g. 8:00-9:00 PM today -> 8:00-9:00 PM tomorrow). This is a
+   * distinct concept from `endsNextDay`, which marks a same-day block that runs past
+   * midnight (an overnight block) — that flag must never be set here, since combining it
+   * with an unchanged start time would silently balloon the segment's duration.
+   */
   const moveSegmentToTomorrow = async (id: string): Promise<void> => {
-    await updateSegment(id, { endsNextDay: true });
+    if (!uid) throw new Error('User not authenticated');
+    const segment = segments.find((item) => item.id === id);
+    if (!segment) return;
+
+    const tomorrowId = shiftDateId(dateId, 1);
+    const movedSegment: TimeSegment = {
+      ...segment,
+      id: createSegmentId(),
+      endsNextDay: false,
+      createdAt: Timestamp.now(),
+    };
+
+    const tomorrowRef = doc(db, 'users', uid, 'dailyHabits', tomorrowId);
+    const tomorrowSnap = await getDoc(tomorrowRef);
+    const tomorrowData = tomorrowSnap.data() as DailyHabits | undefined;
+    const tomorrowSegments = sortSegments([
+      ...normalizeSegments(tomorrowData?.segments),
+      movedSegment,
+    ]);
+
+    // Write to tomorrow FIRST. If this throws (network blip, offline, etc.), today's
+    // segment is untouched and the move simply didn't happen — the safe failure mode.
+    // Removing from today first (the previous approach) risked losing the segment
+    // entirely if this write failed after the removal had already gone through.
+    await setDoc(
+      tomorrowRef,
+      cleanDailyHabitsPayload(
+        tomorrowId,
+        tomorrowSegments,
+        tomorrowData?.wishlistHabits ?? [],
+        normalizeHabits(tomorrowData?.allDayHabits)
+      ),
+      { merge: true }
+    );
+
+    // Only remove from today once tomorrow's write is confirmed. If this second step
+    // fails, the segment now exists on both days — a visible, easily-fixed duplicate,
+    // rather than a silent disappearance.
+    await persistDailyHabits(segments.filter((item) => item.id !== id));
   };
 
   const extendSegmentToNextDay = moveSegmentToTomorrow;
+
+  /** Splits a segment into two equal-duration, back-to-back halves. Both halves share the exact same habits (same IDs) as the original — nothing is duplicated. */
+  const splitSegment = async (id: string): Promise<void> => {
+    const segment = segments.find((item) => item.id === id);
+    if (!segment) return;
+
+    const startMinutes = timeToMinutesSafe(segment.startTime);
+    // Overnight segments end "past midnight", so treat the end as being on the next day
+    // (add 24h) for the midpoint math; the resulting split point is then wrapped back
+    // into 0-1439 for whichever half it actually lands on.
+    const rawEndMinutes = timeToMinutesSafe(segment.endTime);
+    const endMinutes = segment.endsNextDay && rawEndMinutes <= startMinutes
+      ? rawEndMinutes + 24 * 60
+      : rawEndMinutes;
+
+    // Guard against a segment too short to meaningfully split (under 10 minutes).
+    if (endMinutes - startMinutes < 10) return;
+
+    const midMinutes = Math.round((startMinutes + endMinutes) / 2 / 5) * 5;
+    const midTime = `${String(Math.floor((midMinutes % 1440) / 60)).padStart(2, '0')}:${String(midMinutes % 60).padStart(2, '0')}`;
+    const midCrossesMidnight = midMinutes >= 1440;
+
+    const firstHalf: TimeSegment = {
+      ...segment,
+      endTime: midTime,
+      endsNextDay: midCrossesMidnight,
+    };
+    // Both halves reference the exact same habit objects/IDs as the original — splitting a
+    // segment must not fork or duplicate its habits, since that would disconnect the second
+    // half from the habit's existing tracking history (historyLogs is keyed by habitId).
+    const secondHalf: TimeSegment = {
+      ...segment,
+      id: createSegmentId(),
+      startTime: midTime,
+      createdAt: Timestamp.now(),
+    };
+
+    const nextSegments = segments.flatMap((item) =>
+      item.id === id ? [firstHalf, secondHalf] : [item]
+    );
+    await persistDailyHabits(nextSegments);
+  };
 
   const getMasterHabits = (): HabitDefinition[] => {
     const map = new Map<string, HabitDefinition>();
@@ -974,6 +1062,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     updateDefaultSleepSettings,
     moveSegmentToTomorrow,
     extendSegmentToNextDay,
+    splitSegment,
     exportBackup,
     restoreBackup,
   };
