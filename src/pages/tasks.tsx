@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Calendar,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronDown,
@@ -20,6 +21,7 @@ import { useTasks } from '@/hooks/useTasks';
 import { useHabits, getTodayId } from '@/hooks/useHabits';
 import { fireConfettiAtEvent } from '@/lib/confetti';
 import type { SegmentTask } from '@/types/tasks';
+import type { TimeSegment } from '@/types/habits';
 
 function formatTaskDate(dateId: string): string {
   const [year, month, day] = dateId.split('-').map(Number);
@@ -41,17 +43,98 @@ function getTomorrowId(): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+/** Compact dropdown for attaching a task to one of today's calendar segments. */
+function AssignSegmentPicker({
+  todaySegments,
+  currentSegmentId,
+  open,
+  onOpenChange,
+  onAssign,
+}: {
+  todaySegments: TimeSegment[];
+  currentSegmentId: string;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onAssign: (segment: TimeSegment) => void;
+}) {
+  return (
+    <div className="relative">
+      <button
+        type="button"
+        onClick={() => onOpenChange(!open)}
+        aria-label="Assign to today's block"
+        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+      >
+        <CalendarClock className="h-3.5 w-3.5" />
+      </button>
+
+      <AnimatePresence>
+        {open && (
+          <>
+            <div className="fixed inset-0 z-20" onClick={() => onOpenChange(false)} />
+            <motion.div
+              initial={{ opacity: 0, y: -6, scale: 0.97 }}
+              animate={{ opacity: 1, y: 0, scale: 1 }}
+              exit={{ opacity: 0, y: -6, scale: 0.97 }}
+              transition={{ duration: 0.15 }}
+              className="absolute right-0 top-9 z-30 w-56 max-h-64 overflow-y-auto rounded-2xl border border-border bg-card/95 p-1.5 shadow-lg backdrop-blur-xl"
+            >
+              <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
+                Assign to today's block
+              </p>
+              {todaySegments.length === 0 ? (
+                <p className="px-2.5 py-2 text-xs text-muted-foreground">
+                  No blocks on today's calendar yet.
+                </p>
+              ) : (
+                todaySegments.map((segment) => (
+                  <button
+                    key={segment.id}
+                    type="button"
+                    onClick={() => {
+                      onAssign(segment);
+                      onOpenChange(false);
+                    }}
+                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
+                      segment.id === currentSegmentId
+                        ? 'bg-primary/12 text-primary'
+                        : 'text-foreground hover:bg-muted'
+                    }`}
+                  >
+                    <span className="truncate">{segment.name}</span>
+                    <span className="shrink-0 text-[10px] font-bold text-muted-foreground">
+                      {segment.startTime}
+                    </span>
+                  </button>
+                ))
+              )}
+            </motion.div>
+          </>
+        )}
+      </AnimatePresence>
+    </div>
+  );
+}
+
 function TaskItem({
   task,
   showDate,
+  todaySegments,
+  assignOpen,
+  onAssignOpenChange,
   onToggle,
   onEdit,
+  onAssign,
   onDelete,
 }: {
   task: SegmentTask;
   showDate?: boolean;
+  todaySegments: TimeSegment[];
+  assignOpen: boolean;
+  onAssignOpenChange: (open: boolean) => void;
   onToggle: () => void;
   onEdit: (title: string) => void;
+  onAssign: (segment: TimeSegment) => void;
   onDelete: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
@@ -72,7 +155,7 @@ function TaskItem({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97 }}
       transition={{ duration: 0.18 }}
-      className={`flex items-center gap-2.5 rounded-2xl border p-3 shadow-sm backdrop-blur-xl transition-colors ${
+      className={`relative flex items-center gap-2.5 rounded-2xl border p-3 shadow-sm backdrop-blur-xl transition-colors ${
         isDone ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-border bg-card/55'
       }`}
     >
@@ -142,6 +225,15 @@ function TaskItem({
         >
           <Pencil className="h-3.5 w-3.5" />
         </button>
+      )}
+      {!isEditing && !isDone && (
+        <AssignSegmentPicker
+          todaySegments={todaySegments}
+          currentSegmentId={task.segmentId}
+          open={assignOpen}
+          onOpenChange={onAssignOpenChange}
+          onAssign={onAssign}
+        />
       )}
       <button
         type="button"
@@ -250,13 +342,15 @@ export default function TasksPage() {
     editTask,
     toggleTaskStatus,
     deleteTask,
+    assignTaskToTodaySegment,
   } = useTasks();
 
-  const { segmentTemplates } = useHabits();
+  const { segments: todaySegments, segmentTemplates } = useHabits();
 
   const [section, setSection] = useState<'today' | 'future' | 'past'>('today');
   const [finishedExpanded, setFinishedExpanded] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
+  const [assignOpenId, setAssignOpenId] = useState<string | null>(null);
 
   async function handleAddFutureTask(
     title: string,
@@ -295,6 +389,18 @@ export default function TasksPage() {
       toast.success('Task updated');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not update task');
+    }
+  }
+
+  async function handleAssign(task: SegmentTask, segment: TimeSegment) {
+    setPendingId(task.id);
+    try {
+      await assignTaskToTodaySegment(task.id, segment.id, segment.name);
+      toast.success(`Moved to today's "${segment.name}" block`);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not assign task');
+    } finally {
+      setPendingId(null);
     }
   }
 
@@ -413,7 +519,10 @@ export default function TasksPage() {
               <AnimatePresence initial={false}>
                 <div className="flex flex-col gap-2.5">
                   {activeTasks.map((task) => (
-                    <div key={task.id} className="relative">
+                    <div
+                      key={task.id}
+                      className={`relative ${assignOpenId === task.id ? 'z-40' : 'z-0'}`}
+                    >
                       {pendingId === task.id && (
                         <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/50 backdrop-blur-sm">
                           <Loader2 className="h-4 w-4 animate-spin text-primary" />
@@ -422,8 +531,12 @@ export default function TasksPage() {
                       <TaskItem
                         task={task}
                         showDate={section !== 'today'}
+                        todaySegments={todaySegments}
+                        assignOpen={assignOpenId === task.id}
+                        onAssignOpenChange={(open) => setAssignOpenId(open ? task.id : null)}
                         onToggle={() => handleToggle(task)}
                         onEdit={(title) => handleEdit(task.id, title)}
+                        onAssign={(segment) => handleAssign(task, segment)}
                         onDelete={() => handleDelete(task.id, task.title)}
                       />
                     </div>

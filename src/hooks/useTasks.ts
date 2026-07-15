@@ -9,6 +9,7 @@ import {
   getDoc,
   query,
   orderBy,
+  deleteField,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -38,6 +39,8 @@ interface UseTasksReturn {
   editTask: (taskId: string, title: string) => Promise<void>;
   toggleTaskStatus: (taskId: string) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
+  /** Attaches a task to a specific segment on today's calendar, moving its dateId to today. */
+  assignTaskToTodaySegment: (taskId: string, segmentId: string, segmentName: string) => Promise<void>;
 }
 
 export function useTasks(): UseTasksReturn {
@@ -117,6 +120,25 @@ export function useTasks(): UseTasksReturn {
     await updateDoc(taskRef, {
       title: trimmed,
       updatedAt: new Date().toISOString(),
+    });
+  };
+
+  const assignTaskToTodaySegment = async (
+    taskId: string,
+    segmentId: string,
+    segmentName: string
+  ): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
+    await updateDoc(taskRef, {
+      segmentId,
+      segmentName,
+      dateId: getTodayId(),
+      updatedAt: new Date().toISOString(),
+      // Manually assigning supersedes any pending auto-link to a future template.
+      linkedTemplateId: deleteField(),
+      linkedTemplateName: deleteField(),
+      resolved: deleteField(),
     });
   };
 
@@ -258,5 +280,6 @@ export function useTasks(): UseTasksReturn {
     editTask,
     toggleTaskStatus,
     deleteTask,
+    assignTaskToTodaySegment,
   };
 }
