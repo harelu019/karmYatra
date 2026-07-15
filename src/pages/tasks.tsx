@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -352,6 +352,11 @@ export default function TasksPage() {
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [assignOpenId, setAssignOpenId] = useState<string | null>(null);
 
+  function handleSectionChange(next: 'today' | 'future' | 'past') {
+    setAssignOpenId(null);
+    setSection(next);
+  }
+
   async function handleAddFutureTask(
     title: string,
     dateId: string,
@@ -416,6 +421,12 @@ export default function TasksPage() {
 
   const activeTasks = section === 'today' ? todayTasks : section === 'past' ? pastTasks : futureTasks;
 
+  useEffect(() => {
+    if (assignOpenId && !activeTasks.some((task) => task.id === assignOpenId)) {
+      setAssignOpenId(null);
+    }
+  }, [activeTasks, assignOpenId]);
+
   return (
     <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
       <Navbar />
@@ -453,7 +464,7 @@ export default function TasksPage() {
                 <button
                   key={item.value}
                   type="button"
-                  onClick={() => setSection(item.value)}
+                  onClick={() => handleSectionChange(item.value)}
                   className={`flex h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all ${
                     section === item.value
                       ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
