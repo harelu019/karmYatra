@@ -5,6 +5,7 @@ import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Navbar } from "@/components/Navbar";
 import { ReflectionCard } from "@/components/ReflectionCard";
+import { DayRating } from "@/components/DayRating";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
 import { HistoryRowSkeleton } from "@/components/SkeletonCard";
@@ -51,9 +52,12 @@ function HistoryEntryRow({
               {format(parseISO(entry.date), "EEE, MMM d, yyyy")}
             </span>
           </div>
-          <span className="text-xs font-semibold text-primary opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
-            View <ChevronRight className="w-3 h-3" />
-          </span>
+          <div className="flex items-center gap-2.5">
+            {!!entry.rating && <DayRating value={entry.rating} readOnly size="sm" />}
+            <span className="text-xs font-semibold text-primary opacity-0 group-hover:opacity-100 transition-opacity flex items-center gap-1">
+              View <ChevronRight className="w-3 h-3" />
+            </span>
+          </div>
         </div>
         <div className="flex flex-col sm:flex-row sm:divide-x divide-y sm:divide-y-0 divide-border/30">
           {fields.map((f, i) => (
@@ -86,6 +90,7 @@ export default function Home() {
   const [wrong,   setWrong]   = useState("");
   const [good,    setGood]    = useState("");
   const [improve, setImprove] = useState("");
+  const [rating,  setRating]  = useState(0);
   const [hasInitialized, setHasInitialized] = useState(false);
   const [isEditMode,      setIsEditMode]      = useState(false);
 
@@ -96,6 +101,7 @@ export default function Home() {
         setWrong(existing.wrong);
         setGood(existing.good);
         setImprove(existing.improve);
+        setRating(existing.rating ?? 0);
         setIsEditMode(true);
       } else {
         // Try loading draft if there is no saved reflection
@@ -106,6 +112,7 @@ export default function Home() {
               if (parsed.wrong) setWrong(parsed.wrong);
               if (parsed.good) setGood(parsed.good);
               if (parsed.improve) setImprove(parsed.improve);
+              if (parsed.rating) setRating(parsed.rating);
             }
           }
         } catch {
@@ -119,10 +126,10 @@ export default function Home() {
   // Sync draft edits to local storage
   React.useEffect(() => {
     if (hasInitialized && !isEditMode) {
-      const payload = JSON.stringify({ wrong, good, improve });
+      const payload = JSON.stringify({ wrong, good, improve, rating });
       setDraft(payload);
     }
-  }, [wrong, good, improve, hasInitialized, isEditMode, setDraft]);
+  }, [wrong, good, improve, rating, hasInitialized, isEditMode, setDraft]);
 
   const canSave = wrong.trim().length > 0 || good.trim().length > 0 || improve.trim().length > 0;
 
@@ -132,6 +139,7 @@ export default function Home() {
       wrong: wrong.trim(),
       good: good.trim(),
       improve: improve.trim(),
+      rating,
       createdAt: new Date().toISOString(),
     });
     setIsEditMode(true);
@@ -261,6 +269,19 @@ export default function Home() {
             <ReflectionCard type="good"    value={good}    onChange={setGood}    index={1} />
             <ReflectionCard type="improve" value={improve} onChange={setImprove} index={2} />
           </div>
+
+          {/* ── Day rating ── */}
+          <motion.div
+            initial={{ opacity: 0, y: 12 }}
+            animate={{ opacity: 1, y: 0 }}
+            transition={{ duration: 0.4, delay: 0.35 }}
+            className="w-full rounded-2xl border border-border/60 bg-card py-5 px-4 flex flex-col items-center gap-2"
+          >
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
+              Rate Today
+            </p>
+            <DayRating value={rating} onChange={setRating} size="lg" />
+          </motion.div>
 
           {/* ── Save button ── */}
           <motion.div

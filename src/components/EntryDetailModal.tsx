@@ -6,6 +6,7 @@ import {
   DialogTitle,
 } from "@/components/ui/dialog";
 import { ReflectionEntry } from "@/hooks/useReflections";
+import { DayRating } from "@/components/DayRating";
 import { Star } from "lucide-react";
 
 interface EntryDetailModalProps {
@@ -78,6 +79,11 @@ export function EntryDetailModal({
     await onUpdateEntry(updated);
   };
 
+  const handleRatingChange = async (rating: number) => {
+    if (!entry || !onUpdateEntry) return;
+    await onUpdateEntry({ ...entry, rating });
+  };
+
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="w-[92vw] max-w-lg rounded-3xl p-0 overflow-hidden border border-border/60 bg-background shadow-2xl gap-0">
@@ -128,6 +134,11 @@ export function EntryDetailModal({
               {format(parseISO(entry.date), "yyyy")}
             </span>
           </DialogTitle>
+          {onUpdateEntry && (
+            <div className="flex items-center justify-center pt-3">
+              <DayRating value={entry.rating ?? 0} onChange={handleRatingChange} size="lg" />
+            </div>
+          )}
         </DialogHeader>
 
         {/* Sections */}

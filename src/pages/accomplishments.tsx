@@ -5,6 +5,7 @@ import { motion } from "framer-motion";
 import { Navbar } from "@/components/Navbar";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
+import { DayRating } from "@/components/DayRating";
 import { Search, CalendarDays, ChevronRight, Star } from "lucide-react";
 
 function EntryCard({
@@ -75,6 +76,9 @@ function EntryCard({
               <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
                 {format(parseISO(entry.date), "yyyy")} · {filledCount}/3 filled
               </p>
+              {!!entry.rating && (
+                <DayRating value={entry.rating} readOnly size="sm" className="items-start mt-1 -ml-0.5" />
+              )}
             </div>
           </div>
           <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all flex-shrink-0" />
@@ -121,6 +125,7 @@ export default function accomplishments() {
   const [searchQuery, setSearchQuery] = useState("");
   const [monthFilter, setMonthFilter] = useState("all");
   const [showFavOnly, setShowFavOnly] = useState(false);
+  const [ratingFilter, setRatingFilter] = useState("all");
 
   const filteredEntries = useMemo(() => {
     return reflections.filter((entry) => {
@@ -136,9 +141,12 @@ export default function accomplishments() {
 
       const matchesFav = !showFavOnly || entry.favorite || entry.favoriteWrong || entry.favoriteGood || entry.favoriteImprove;
 
-      return matchesSearch && matchesMonth && matchesFav;
+      const matchesRating =
+        ratingFilter === "all" || (entry.rating ?? 0) === Number(ratingFilter);
+
+      return matchesSearch && matchesMonth && matchesFav && matchesRating;
     });
-  }, [reflections, searchQuery, monthFilter, showFavOnly]);
+  }, [reflections, searchQuery, monthFilter, showFavOnly, ratingFilter]);
 
   const uniqueMonths = useMemo(() => {
     const months = new Set<string>();
@@ -203,12 +211,12 @@ export default function accomplishments() {
               />
             </div>
 
-            {/* Month filter + Favourites — single row */}
-            <div className="flex items-center gap-2">
+            {/* Month filter + Rating filter + Favourites — wraps on small screens */}
+            <div className="flex flex-wrap items-center gap-2">
               <select
                 value={monthFilter}
                 onChange={(e) => setMonthFilter(e.target.value)}
-                className="flex-1 h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
+                className="flex-1 min-w-[130px] h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
                          focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
                          transition-all duration-200 cursor-pointer shadow-sm"
               >
@@ -218,6 +226,23 @@ export default function accomplishments() {
                     {format(parseISO(`${m}-01`), "MMMM yyyy")}
                   </option>
                 ))}
+              </select>
+
+              <select
+                value={ratingFilter}
+                onChange={(e) => setRatingFilter(e.target.value)}
+                aria-label="Filter by day rating"
+                className="flex-1 min-w-[130px] h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
+                         focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
+                         transition-all duration-200 cursor-pointer shadow-sm"
+              >
+                <option value="all">Any rating</option>
+                <option value="0">Unrated / 0 ★</option>
+                <option value="1">★☆☆☆☆ (1)</option>
+                <option value="2">★★☆☆☆ (2)</option>
+                <option value="3">★★★☆☆ (3)</option>
+                <option value="4">★★★★☆ (4)</option>
+                <option value="5">★★★★★ (5)</option>
               </select>
 
               <button
