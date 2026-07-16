@@ -110,6 +110,7 @@ export default function HabitTrackerPage() {
             <HabitEditor
               key={editingHabit.id}
               habit={editingHabit}
+              historyLogs={historyLogs}
               onSave={async (updates) => {
                 await editHabit(editingHabit.id, updates);
                 setEditingHabit(null);

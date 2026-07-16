@@ -176,3 +176,45 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
 export function calculateScheduledStreak(habit: HabitDefinition, history: HabitHistory, today = new Date()): number {
   return getHabitStreakStats(habit, history, today).current;
 }
+
+/**
+ * Deficit-accumulator backlog for numerical habits with backlog tracking on.
+ * Walks forward day-by-day from either the baseline rebase point (if one exists)
+ * or `enabledSince`, adding `targetAtLeast` as debt on every scheduled day and
+ * subtracting whatever value was actually logged that day. Can go negative,
+ * meaning the person is ahead of schedule by that many units.
+ *
+ * Returns null when backlog tracking isn't applicable (not a numerical habit,
+ * tracking is off, or there's no start date to walk from yet).
+ */
+export function getHabitBacklog(habit: HabitDefinition, history: HabitHistory, today = new Date()): number | null {
+  if (habit.type !== 'numerical') return null;
+  const tracking = habit.backlogTracking;
+  if (!tracking?.enabled) return null;
+
+  const startDateStr = tracking.baselineDate ?? tracking.enabledSince;
+  if (!startDateStr) return null;
+
+  // When a baseline exists, its value already accounts for everything through baselineDate
+  // (inclusive), so the forward walk begins the day after to avoid double-counting.
+  const startDate = tracking.baselineDate
+    ? addDays(new Date(`${startDateStr}T00:00:00`), 1)
+    : new Date(`${startDateStr}T00:00:00`);
+  const todayId = dateId(today);
+  let backlog = tracking.baselineDate ? tracking.baselineBacklog ?? 0 : 0;
+
+  for (let cursor = startDate; dateId(cursor) <= todayId; cursor = addDays(cursor, 1)) {
+    if (!isScheduledOnDate(habit, cursor)) continue;
+    const id = dateId(cursor);
+
+    const skipped = isSkipped(habit, history, id);
+    if (skipped && !tracking.countSkippedDays) continue;
+
+    const target = Math.max(0, habit.targetAtLeast ?? 0);
+    const state = history[habit.id]?.[id];
+    const logged = skipped ? 0 : state?.value ?? 0;
+    backlog += target - logged;
+  }
+
+  return backlog;
+}

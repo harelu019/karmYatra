@@ -1,8 +1,14 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightToLine, Clock, Edit3, History, Hourglass, Moon, Save, Split, Trash2 } from 'lucide-react';
+import { ArrowRightToLine, Clock, Edit3, History, Hourglass, MoreVertical, Moon, Save, Split, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
 
 interface SegmentCardProps {
   segment: TimeSegment;
@@ -313,69 +319,81 @@ export const SegmentCard = React.memo(function SegmentCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
-            {onSplit && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSplit(segment.id);
-                }}
-                aria-label="Split segment into two halves"
-                title="Split into two halves"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+            <DropdownMenu>
+              <DropdownMenuTrigger asChild>
+                <button
+                  type="button"
+                  onClick={(event) => event.stopPropagation()}
+                  aria-label="More segment actions"
+                  title="More actions"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+                >
+                  <MoreVertical className="h-3.5 w-3.5" />
+                </button>
+              </DropdownMenuTrigger>
+              <DropdownMenuContent
+                align="end"
+                className="w-56 rounded-2xl"
+                onClick={(event) => event.stopPropagation()}
               >
-                <Split className="h-3.5 w-3.5" />
-              </button>
-            )}
-            {(onMoveToTomorrow ?? onExtendToNextDay) && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  (onMoveToTomorrow ?? onExtendToNextDay)?.(segment.id);
-                }}
-                aria-label="Move to tomorrow"
-                title="Move to tomorrow"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-              >
-                <ArrowRightToLine className="h-3.5 w-3.5" />
-              </button>
-            )}
-            {onSaveTemplate && (
-              <button
-                type="button"
-                onClick={(event) => {
-                  event.stopPropagation();
-                  onSaveTemplate(segment);
-                }}
-                aria-label="Save segment as template"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-              >
-                <Save className="h-3.5 w-3.5" />
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onEdit(segment);
-              }}
-              aria-label="Edit segment"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Edit3 className="h-3.5 w-3.5" />
-            </button>
-            <button
-              type="button"
-              onClick={(event) => {
-                event.stopPropagation();
-                onDelete(segment.id);
-              }}
-              aria-label="Delete segment"
-              className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-            >
-              <Trash2 className="h-3.5 w-3.5" />
-            </button>
+                {onSplit && (
+                  <DropdownMenuItem
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSplit(segment.id);
+                    }}
+                    className="mx-1 cursor-pointer gap-2 rounded-xl"
+                  >
+                    <Split className="h-3.5 w-3.5" />
+                    Split into two halves
+                  </DropdownMenuItem>
+                )}
+                {(onMoveToTomorrow ?? onExtendToNextDay) && (
+                  <DropdownMenuItem
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      (onMoveToTomorrow ?? onExtendToNextDay)?.(segment.id);
+                    }}
+                    className="mx-1 cursor-pointer gap-2 rounded-xl"
+                  >
+                    <ArrowRightToLine className="h-3.5 w-3.5" />
+                    Move to tomorrow
+                  </DropdownMenuItem>
+                )}
+                {onSaveTemplate && (
+                  <DropdownMenuItem
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onSaveTemplate(segment);
+                    }}
+                    className="mx-1 cursor-pointer gap-2 rounded-xl"
+                  >
+                    <Save className="h-3.5 w-3.5" />
+                    Save as template
+                  </DropdownMenuItem>
+                )}
+                <DropdownMenuItem
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onEdit(segment);
+                  }}
+                  className="mx-1 cursor-pointer gap-2 rounded-xl"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  Edit segment
+                </DropdownMenuItem>
+                <DropdownMenuItem
+                  onClick={(event) => {
+                    event.stopPropagation();
+                    onDelete(segment.id);
+                  }}
+                  className="mx-1 cursor-pointer gap-2 rounded-xl text-rose-500 focus:text-rose-500"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                  Delete segment
+                </DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
           </div>
         </div>
 

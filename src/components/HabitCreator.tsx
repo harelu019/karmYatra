@@ -17,6 +17,11 @@ function createHabitId(): string {
   return `habit_${Date.now()}_${Math.random().toString(36).slice(2, 9)}`;
 }
 
+function todayId(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
 export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) {
   const [destination, setDestination] = useState<HabitDestination>('wishlist');
   const [name, setName] = useState('');
@@ -26,6 +31,9 @@ export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) 
   const [allowSkipDays, setAllowSkipDays] = useState(false);
   const [targetAtLeast, setTargetAtLeast] = useState(1);
   const [targetAtMost, setTargetAtMost] = useState(1);
+  const [backlogEnabled, setBacklogEnabled] = useState(false);
+  const [backlogCountSkipped, setBacklogCountSkipped] = useState(false);
+  const [backlogStartDate, setBacklogStartDate] = useState(todayId());
   const [saving, setSaving] = useState(false);
 
   async function handleSubmit(event: React.FormEvent) {
@@ -47,6 +55,14 @@ export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) 
           targetAtMost: type === 'numerical' ? Math.max(targetAtLeast, targetAtMost) : undefined,
           allowSkipDays,
           skipDays: [],
+          backlogTracking:
+            type === 'numerical'
+              ? {
+                  enabled: backlogEnabled,
+                  enabledSince: backlogEnabled ? backlogStartDate || todayId() : undefined,
+                  countSkippedDays: backlogCountSkipped,
+                }
+              : { enabled: false },
           schedule,
           archivedAt: null,
           createdAt: new Date().toISOString(),
@@ -60,6 +76,9 @@ export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) 
       setAllowSkipDays(false);
       setTargetAtLeast(1);
       setTargetAtMost(1);
+      setBacklogEnabled(false);
+      setBacklogCountSkipped(false);
+      setBacklogStartDate(todayId());
     } finally {
       setSaving(false);
     }
@@ -161,6 +180,42 @@ export function HabitCreator({ onAddWishlist, onAddAllDay }: HabitCreatorProps) 
                   placeholder="Unit, e.g. glasses"
                   className="col-span-2 h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
                 />
+                <div className="col-span-2 flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5">
+                  <label className="flex cursor-pointer items-center justify-between gap-3">
+                    <span className="text-xs font-bold text-foreground">Backlog tracking</span>
+                    <input
+                      type="checkbox"
+                      checked={backlogEnabled}
+                      onChange={(event) => setBacklogEnabled(event.target.checked)}
+                      className="h-4 w-4 accent-primary"
+                    />
+                  </label>
+                  {backlogEnabled && (
+                    <div className="flex flex-col gap-1 border-t border-border/40 pt-2">
+                      <span className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                        Start counting from
+                      </span>
+                      <input
+                        type="date"
+                        value={backlogStartDate}
+                        max={todayId()}
+                        onChange={(event) => setBacklogStartDate(event.target.value)}
+                        className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                      />
+                    </div>
+                  )}
+                  {backlogEnabled && (
+                    <label className="flex cursor-pointer items-center justify-between gap-3 border-t border-border/40 pt-2">
+                      <span className="text-[11px] font-semibold text-foreground">Count skipped days</span>
+                      <input
+                        type="checkbox"
+                        checked={backlogCountSkipped}
+                        onChange={(event) => setBacklogCountSkipped(event.target.checked)}
+                        className="h-3.5 w-3.5 accent-primary"
+                      />
+                    </label>
+                  )}
+                </div>
               </div>
             )}
 

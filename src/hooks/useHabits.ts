@@ -129,6 +129,18 @@ function createHabitFromName(name: string): HabitDefinition {
   };
 }
 
+function normalizeBacklogTracking(raw: unknown): HabitDefinition['backlogTracking'] {
+  if (!raw || typeof raw !== 'object') return { enabled: false };
+  const source = raw as Partial<HabitDefinition['backlogTracking']>;
+  return {
+    enabled: Boolean(source?.enabled),
+    enabledSince: typeof source?.enabledSince === 'string' ? source.enabledSince : undefined,
+    countSkippedDays: Boolean(source?.countSkippedDays),
+    baselineBacklog: typeof source?.baselineBacklog === 'number' ? source.baselineBacklog : undefined,
+    baselineDate: typeof source?.baselineDate === 'string' ? source.baselineDate : undefined,
+  };
+}
+
 function normalizeHabit(habit: unknown): HabitDefinition | null {
   if (typeof habit === 'string') {
     const trimmed = habit.trim();
@@ -153,6 +165,7 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
     skipDays: Array.isArray(source.skipDays)
       ? source.skipDays.filter((day): day is number => typeof day === 'number')
       : [],
+    backlogTracking: normalizeBacklogTracking(source.backlogTracking),
     schedule:
       source.schedule && typeof source.schedule === 'object'
         ? {
@@ -242,6 +255,17 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
   if (habit.type === 'numerical') {
     if (typeof habit.targetAtLeast === 'number') nextHabit.targetAtLeast = habit.targetAtLeast;
     if (typeof habit.targetAtMost === 'number') nextHabit.targetAtMost = habit.targetAtMost;
+
+    if (habit.backlogTracking?.enabled) {
+      const tracking: Record<string, unknown> = { enabled: true };
+      if (typeof habit.backlogTracking.enabledSince === 'string') tracking.enabledSince = habit.backlogTracking.enabledSince;
+      if (habit.backlogTracking.countSkippedDays) tracking.countSkippedDays = true;
+      if (typeof habit.backlogTracking.baselineBacklog === 'number') tracking.baselineBacklog = habit.backlogTracking.baselineBacklog;
+      if (typeof habit.backlogTracking.baselineDate === 'string') tracking.baselineDate = habit.backlogTracking.baselineDate;
+      nextHabit.backlogTracking = tracking;
+    } else {
+      nextHabit.backlogTracking = { enabled: false };
+    }
   }
 
   return nextHabit;

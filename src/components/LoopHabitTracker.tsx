@@ -25,6 +25,7 @@ import type {
 } from "../types/habits";
 import {
   calculateScheduledStreak,
+  getHabitBacklog,
   getHabitStreakStats,
   getWeeklyTargetStatus,
   isScheduledOnDate,
@@ -127,6 +128,19 @@ function streakEmoji(streak: number): string {
   if (streak >= 14) return "\u26A1";
   if (streak >= 1) return "\u{1F525}";
   return "\u25CB";
+}
+
+/** Styling for the backlog badge: red when behind, emerald when ahead (negative backlog), neutral at exactly zero. */
+function backlogBadgeClass(backlog: number): string {
+  if (backlog > 0) return "border-red-500/30 bg-red-500/10 text-red-600 dark:text-red-200";
+  if (backlog < 0) return "border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-200";
+  return "border-border bg-background/55 text-foreground";
+}
+
+function backlogLabel(backlog: number): string {
+  if (backlog > 0) return `${backlog} behind`;
+  if (backlog < 0) return `${Math.abs(backlog)} ahead`;
+  return "caught up";
 }
 
 /**
@@ -772,6 +786,7 @@ export function LoopHabitTracker({
               const weeklyStatus = getWeeklyTargetStatus(habit, historyLogs);
               const isWeeklyAtRisk = weeklyStatus === "at_risk";
               const isWeeklyBroken = weeklyStatus === "broken";
+              const backlog = getHabitBacklog(habit, historyLogs);
 
               return (
                 <div key={habit.id} className="contents">
@@ -811,6 +826,15 @@ export function LoopHabitTracker({
                     <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">
                       {habit.name}
                     </span>
+                    {backlog !== null && (
+                      <span
+                        className={`flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-bold tabular-nums ${backlogBadgeClass(backlog)}`}
+                        title={`Backlog: ${backlogLabel(backlog)}`}
+                        aria-label={`${habit.name} backlog ${backlogLabel(backlog)}`}
+                      >
+                        {backlog > 0 ? `+${backlog}` : backlog}
+                      </span>
+                    )}
                   </button>
                   {dates.map((date) => {
                     const scheduled = isScheduledOnDate(

@@ -1,17 +1,25 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Archive, Check, Hash, X } from 'lucide-react';
-import type { HabitDefinition, HabitSchedule, HabitType } from '../types/habits';
+import { Archive, Check, Hash, History, X } from 'lucide-react';
+import type { HabitDefinition, HabitHistory, HabitSchedule, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
+import { getHabitBacklog } from '../utils/habitSchedule';
 
 interface HabitEditorProps {
   habit: HabitDefinition;
+  /** Needed to compute the habit's current backlog value when the person picks "keep past, apply new target forward". */
+  historyLogs?: HabitHistory;
   onSave: (updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>) => Promise<void>;
   onCancel: () => void;
   onArchive: () => Promise<void>;
 }
 
-export function HabitEditor({ habit, onSave, onCancel, onArchive }: HabitEditorProps) {
+function todayId(): string {
+  const now = new Date();
+  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+}
+
+export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }: HabitEditorProps) {
   const [name, setName] = useState(habit.name);
   const [type] = useState<HabitType>(habit.type); // immutable
   const [targetAtLeast, setTargetAtLeast] = useState(habit.targetAtLeast ?? 1);
@@ -19,29 +27,96 @@ export function HabitEditor({ habit, onSave, onCancel, onArchive }: HabitEditorP
   const [unit, setUnit] = useState(habit.unit ?? '');
   const [schedule, setSchedule] = useState<HabitSchedule>(habit.schedule ?? { type: 'daily' });
   const [allowSkipDays, setAllowSkipDays] = useState(Boolean(habit.allowSkipDays));
+  const [backlogEnabled, setBacklogEnabled] = useState(Boolean(habit.backlogTracking?.enabled));
+  const [backlogCountSkipped, setBacklogCountSkipped] = useState(Boolean(habit.backlogTracking?.countSkippedDays));
+  const [backlogStartDate, setBacklogStartDate] = useState(habit.backlogTracking?.enabledSince ?? todayId());
   const [saving, setSaving] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [confirmingArchive, setConfirmingArchive] = useState(false);
+  // When min/max target changes on a habit that already has backlog tracking on,
+  // we hold the pending save here and ask how to treat past backlog before committing.
+  const [pendingTargetChange, setPendingTargetChange] = useState<{
+    targetAtLeast: number;
+    targetAtMost: number;
+  } | null>(null);
+
+  function buildUpdates(overrides?: { backlogTracking?: HabitDefinition['backlogTracking'] }) {
+    const wasBacklogOn = Boolean(habit.backlogTracking?.enabled);
+    const backlogTracking: HabitDefinition['backlogTracking'] = overrides?.backlogTracking ?? {
+      enabled: backlogEnabled,
+      enabledSince: backlogEnabled ? backlogStartDate || todayId() : undefined,
+      countSkippedDays: backlogCountSkipped,
+      baselineBacklog: wasBacklogOn ? habit.backlogTracking?.baselineBacklog : undefined,
+      baselineDate: wasBacklogOn ? habit.backlogTracking?.baselineDate : undefined,
+    };
+
+    return {
+      name: name.trim(),
+      schedule,
+      allowSkipDays,
+      ...(type === 'numerical'
+        ? {
+            targetAtLeast,
+            targetAtMost: Math.max(targetAtLeast, targetAtMost),
+            unit: unit.trim() || undefined,
+            backlogTracking,
+          }
+        : {}),
+    };
+  }
 
   async function handleSave(event: React.FormEvent) {
     event.preventDefault();
     const trimmedName = name.trim();
     if (!trimmedName) return;
 
+    // If backlog tracking is on and the target actually changed, ask how to treat
+    // the backlog already accumulated under the old target before saving.
+    const targetChanged =
+      type === 'numerical' &&
+      backlogEnabled &&
+      habit.backlogTracking?.enabled &&
+      (targetAtLeast !== (habit.targetAtLeast ?? 1) || Math.max(targetAtLeast, targetAtMost) !== (habit.targetAtMost ?? habit.targetAtLeast ?? 1));
+
+    if (targetChanged) {
+      setPendingTargetChange({ targetAtLeast, targetAtMost: Math.max(targetAtLeast, targetAtMost) });
+      return;
+    }
+
     setSaving(true);
     try {
-      await onSave({
-        name: trimmedName,
-        schedule,
-        allowSkipDays,
-        ...(type === 'numerical'
+      await onSave(buildUpdates());
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  async function resolveTargetChange(mode: 'recalculate' | 'keep_and_rebase') {
+    if (!pendingTargetChange) return;
+    setSaving(true);
+    try {
+      const backlogTracking: HabitDefinition['backlogTracking'] =
+        mode === 'recalculate'
           ? {
-              targetAtLeast,
-              targetAtMost: Math.max(targetAtLeast, targetAtMost),
-              unit: unit.trim() || undefined,
+              enabled: true,
+              enabledSince: backlogStartDate || todayId(),
+              countSkippedDays: backlogCountSkipped,
+              // No baseline: full history from enabledSince recalculates under the new target automatically.
+              baselineBacklog: undefined,
+              baselineDate: undefined,
             }
-          : {}),
-      });
+          : {
+              enabled: true,
+              enabledSince: backlogStartDate || todayId(),
+              countSkippedDays: backlogCountSkipped,
+              // Freeze today's backlog (computed under the old target) as the baseline;
+              // only days from today forward will use the new target.
+              baselineBacklog: getHabitBacklog(habit, historyLogs ?? {}) ?? 0,
+              baselineDate: todayId(),
+            };
+
+      await onSave(buildUpdates({ backlogTracking }));
+      setPendingTargetChange(null);
     } finally {
       setSaving(false);
     }
@@ -151,6 +226,64 @@ export function HabitEditor({ habit, onSave, onCancel, onArchive }: HabitEditorP
                 placeholder='Unit label (e.g. "glasses", "pages", "km")'
                 className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
               />
+
+              {/* Backlog tracking (off by default) */}
+              <div className="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5">
+                <label className="flex cursor-pointer items-center gap-3">
+                  <div className="flex-1">
+                    <p className="text-xs font-bold text-foreground">Backlog tracking</p>
+                    <p className="text-[10px] font-semibold text-muted-foreground">
+                      Carry forward missed units as a running deficit
+                    </p>
+                  </div>
+                  <div
+                    role="checkbox"
+                    aria-checked={backlogEnabled}
+                    onClick={() => setBacklogEnabled(!backlogEnabled)}
+                    className={`h-5 w-5 shrink-0 cursor-pointer rounded border-2 flex items-center justify-center transition-colors ${
+                      backlogEnabled ? 'border-primary bg-primary' : 'border-border bg-transparent'
+                    }`}
+                  >
+                    {backlogEnabled && <Check className="h-3 w-3 text-primary-foreground" />}
+                  </div>
+                </label>
+
+                {backlogEnabled && (
+                  <div className="flex flex-col gap-1.5 border-t border-border/40 pt-2">
+                    <label className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
+                      Start counting from
+                    </label>
+                    <input
+                      type="date"
+                      value={backlogStartDate}
+                      max={todayId()}
+                      onChange={(e) => setBacklogStartDate(e.target.value)}
+                      className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
+                )}
+
+                {backlogEnabled && (
+                  <label className="flex cursor-pointer items-center gap-3 border-t border-border/40 pt-2">
+                    <div className="flex-1">
+                      <p className="text-[11px] font-semibold text-foreground">Count skipped days</p>
+                      <p className="text-[10px] text-muted-foreground">
+                        Skipped days still add to backlog instead of being excused
+                      </p>
+                    </div>
+                    <div
+                      role="checkbox"
+                      aria-checked={backlogCountSkipped}
+                      onClick={() => setBacklogCountSkipped(!backlogCountSkipped)}
+                      className={`h-4 w-4 shrink-0 cursor-pointer rounded border-2 flex items-center justify-center transition-colors ${
+                        backlogCountSkipped ? 'border-primary bg-primary' : 'border-border bg-transparent'
+                      }`}
+                    >
+                      {backlogCountSkipped && <Check className="h-2.5 w-2.5 text-primary-foreground" />}
+                    </div>
+                  </label>
+                )}
+              </div>
             </div>
           )}
 
@@ -233,6 +366,68 @@ export function HabitEditor({ habit, onSave, onCancel, onArchive }: HabitEditorP
           </div>
         </form>
       </motion.div>
+
+      {pendingTargetChange && (
+        <>
+          <motion.div
+            className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xl"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+          />
+          <motion.div
+            role="alertdialog"
+            aria-modal="true"
+            aria-label="Choose how to apply the new target to existing backlog"
+            className="fixed left-1/2 top-1/2 z-[60] w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+            initial={{ opacity: 0, y: 12, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, scale: 1 }}
+            exit={{ opacity: 0, y: 8, scale: 0.96 }}
+            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+          >
+            <div className="mb-3 flex items-center gap-2">
+              <History className="h-4 w-4 text-primary" />
+              <p className="text-sm font-bold text-foreground">Target changed — update backlog?</p>
+            </div>
+            <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
+              You changed the min/max target for this habit while backlog tracking is on.
+              How should past backlog be handled?
+            </p>
+            <div className="flex flex-col gap-2">
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => resolveTargetChange('recalculate')}
+                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-45"
+              >
+                <span className="text-xs font-bold text-foreground">Recalculate from the start</span>
+                <span className="text-[10px] text-muted-foreground">
+                  Re-walk the whole history as if the new target always applied
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => resolveTargetChange('keep_and_rebase')}
+                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-45"
+              >
+                <span className="text-xs font-bold text-foreground">Keep past backlog as-is</span>
+                <span className="text-[10px] text-muted-foreground">
+                  Freeze today's backlog and apply the new target only going forward
+                </span>
+              </button>
+              <button
+                type="button"
+                disabled={saving}
+                onClick={() => setPendingTargetChange(null)}
+                className="flex h-9 items-center justify-center rounded-xl border border-border text-xs font-bold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-45"
+              >
+                Cancel
+              </button>
+            </div>
+          </motion.div>
+        </>
+      )}
     </AnimatePresence>
   );
 }

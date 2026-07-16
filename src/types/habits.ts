@@ -17,6 +17,25 @@ export interface HabitState {
   value?: number;
 }
 
+/**
+ * Deficit-accumulator backlog tracking for numerical habits with a min/max target.
+ * Each scheduled day adds `targetAtLeast` as debt and subtracts the value actually
+ * logged that day. The running total can go negative, meaning the person is ahead.
+ * Only ever walked forward from `enabledSince` — never before, so flipping the
+ * toggle on doesn't manufacture debt out of old history.
+ */
+export interface BacklogTracking {
+  enabled: boolean;
+  /** yyyy-MM-dd date the toggle was last turned on; backlog math starts here. */
+  enabledSince?: string;
+  /** True if skipped days (allowSkipDays) still accrue backlog debt; false treats them like non-scheduled days. */
+  countSkippedDays?: boolean;
+  /** Backlog value frozen at `baselineDate` from a "keep past, apply new target forward" edit. Added to the forward-walked total from baselineDate to today. */
+  baselineBacklog?: number;
+  /** yyyy-MM-dd date `baselineBacklog` was frozen at. */
+  baselineDate?: string;
+}
+
 export interface HabitDefinition {
   id: string;
   name: string;
@@ -27,6 +46,7 @@ export interface HabitDefinition {
   allowSkipDays?: boolean;
   skipDays?: number[];
   schedule?: HabitSchedule;
+  backlogTracking?: BacklogTracking;
   archivedAt?: Timestamp | string | null;
   createdAt?: Timestamp | string;
   updatedAt?: Timestamp | string;

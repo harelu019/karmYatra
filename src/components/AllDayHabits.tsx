@@ -1,6 +1,12 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, Pencil, Sun, Trash2 } from 'lucide-react';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from './ui/dropdown-menu';
+import { ChevronDown, MoreVertical, Pencil, Sun, Trash2 } from 'lucide-react';
 import type { HabitDefinition } from '../types/habits';
 
 interface AllDayHabitsProps {
@@ -74,28 +80,56 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
                             : 'Checkmark'}
                         </p>
                       </div>
-                      {onEdit && (
-                        <button
-                          type="button"
-                          onClick={() => onEdit(habit)}
-                          className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                          aria-label="Edit all-day habit"
-                        >
-                          <Pencil className="h-3.5 w-3.5" />
-                        </button>
+                      {(onEdit || onRemove) && (
+                        <DropdownMenu>
+                          <DropdownMenuTrigger asChild>
+                            <button
+                              type="button"
+                              onPointerDownCapture={(event) => event.stopPropagation()}
+                              onMouseDownCapture={(event) => event.stopPropagation()}
+                              onTouchStartCapture={(event) => event.stopPropagation()}
+                              onClick={(event) => event.stopPropagation()}
+                              aria-label="More all-day habit actions"
+                              title="More actions"
+                              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                            >
+                              <MoreVertical className="h-3.5 w-3.5" />
+                            </button>
+                          </DropdownMenuTrigger>
+                          <DropdownMenuContent
+                            align="end"
+                            className="w-52 rounded-2xl"
+                            onClick={(event) => event.stopPropagation()}
+                          >
+                            {onEdit && (
+                              <DropdownMenuItem
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  onEdit(habit);
+                                }}
+                                className="mx-1 cursor-pointer gap-2 rounded-xl"
+                              >
+                                <Pencil className="h-3.5 w-3.5" />
+                                Edit all-day habit
+                              </DropdownMenuItem>
+                            )}
+                            {onRemove && (
+                              <DropdownMenuItem
+                                onClick={(event) => {
+                                  event.stopPropagation();
+                                  if (confirm(`Delete all-day habit "${habit.name}"?`)) {
+                                    onRemove(habit.id);
+                                  }
+                                }}
+                                className="mx-1 cursor-pointer gap-2 rounded-xl text-rose-500 focus:text-rose-500"
+                              >
+                                <Trash2 className="h-3.5 w-3.5" />
+                                Remove all-day habit
+                              </DropdownMenuItem>
+                            )}
+                          </DropdownMenuContent>
+                        </DropdownMenu>
                       )}
-                      <button
-                        type="button"
-                        onClick={() => {
-                          if (confirm(`Delete all-day habit "${habit.name}"?`)) {
-                            onRemove(habit.id);
-                          }
-                        }}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-                        aria-label="Remove all-day habit"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
                     </div>
                   ))}
                 </div>

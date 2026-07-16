@@ -12,8 +12,9 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { LogOut, User, Menu, X } from "lucide-react";
+import { Keyboard, LogOut, User, Menu, X } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
+import { OPEN_SHORTCUTS_EVENT, useHasKeyboard } from "@/hooks/useKeyboardShortcuts";
 
 function LuminaLogo() {
   return (
@@ -50,6 +51,7 @@ export function Navbar() {
   const [location] = useLocation();
   const { user, signOut } = useAuth();
   const [isOpen, setIsOpen] = React.useState(false);
+  const hasKeyboard = useHasKeyboard();
 
   const handleSignOut = async () => {
     try {
@@ -96,6 +98,17 @@ export function Navbar() {
 
         {/* Right actions */}
         <div className="flex items-center gap-1.5 shrink-0">
+          {hasKeyboard && (
+            <button
+              type="button"
+              onClick={() => window.dispatchEvent(new Event(OPEN_SHORTCUTS_EVENT))}
+              className="hidden h-8 w-8 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground sm:flex sm:h-9 sm:w-9"
+              title="Keyboard shortcuts (?)"
+              aria-label="Keyboard shortcuts"
+            >
+              <Keyboard className="h-4 w-4" />
+            </button>
+          )}
           <ThemeToggle />
 
           {user && (

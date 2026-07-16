@@ -8,6 +8,7 @@ import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
 import { motion, AnimatePresence } from "framer-motion";
 import Login from "@/pages/login";
+import { GlobalShortcuts } from "@/components/GlobalShortcuts";
 
 const queryClient = new QueryClient();
 
@@ -104,6 +105,7 @@ function AppShell() {
 
       {(user || hasCachedSession) && (
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+          <GlobalShortcuts />
           <Router />
         </WouterRouter>
       )}

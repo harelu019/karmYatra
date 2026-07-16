@@ -266,6 +266,8 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
         <div className="absolute inset-0" onClick={onClose} />
 
         <motion.div
+          role="dialog"
+          aria-modal="true"
           initial={{ opacity: 0, y: 100 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 100 }}

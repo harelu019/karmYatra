@@ -12,8 +12,10 @@ import { SegmentHabits } from '@/components/SegmentHabits';
 import { SegmentModal } from '@/components/SegmentModal';
 import { WishlistHabits } from '@/components/WishlistHabits';
 import { Switch } from '@/components/ui/switch';
+import { Kbd } from '@/components/ui/kbd';
 import { useHabits } from '@/hooks/useHabits';
 import { useTasks } from '@/hooks/useTasks';
+import { isTypingTarget, useHasKeyboard } from '@/hooks/useKeyboardShortcuts';
 import type {
   DayTemplate,
   HabitDefinition,
@@ -57,6 +59,26 @@ export default function Habits() {
   }, []);
   const selectedDateId = useMemo(() => dateIdFromOffset(dayOffset), [dayOffset, dayTick]);
   const selectedDate = useMemo(() => addDays(new Date(), dayOffset), [dayOffset, dayTick]);
+  const hasKeyboard = useHasKeyboard();
+
+  // Arrow-key day switching: ← Today, → Tomorrow. Mirrors the two-state
+  // toggle below and stays local to this page since it's the only place
+  // "day view" navigation makes sense.
+  useEffect(() => {
+    function onKeyDown(e: KeyboardEvent) {
+      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (document.querySelector('[role="dialog"]')) return;
+      if (e.key === 'ArrowLeft') {
+        e.preventDefault();
+        setDayOffset(0);
+      } else if (e.key === 'ArrowRight') {
+        e.preventDefault();
+        setDayOffset(1);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
 
   const {
     segments,
@@ -381,24 +403,35 @@ export default function Habits() {
               <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
             </div>
 
-            <div className="grid grid-cols-2 gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl sm:w-[260px]">
-              {[
-                { label: 'Today', offset: 0 },
-                { label: 'Tomorrow', offset: 1 },
-              ].map((item) => (
-                <button
-                  key={item.label}
-                  type="button"
-                  onClick={() => setDayOffset(item.offset)}
-                  className={`h-11 rounded-xl text-xs font-bold transition-all ${
-                    dayOffset === item.offset
-                      ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
-                >
-                  {item.label}
-                </button>
-              ))}
+            <div className="flex flex-col items-end gap-1.5 sm:w-[260px]">
+              <div className="grid w-full grid-cols-2 gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl">
+                {[
+                  { label: 'Today', offset: 0 },
+                  { label: 'Tomorrow', offset: 1 },
+                ].map((item) => (
+                  <button
+                    key={item.label}
+                    type="button"
+                    onClick={() => setDayOffset(item.offset)}
+                    className={`h-11 rounded-xl text-xs font-bold transition-all ${
+                      dayOffset === item.offset
+                        ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+              {hasKeyboard && (
+                <div className="flex items-center gap-1 pr-1 text-[10px] text-muted-foreground">
+                  <Kbd>←</Kbd>
+                  <span>Today</span>
+                  <span className="mx-0.5 opacity-50">·</span>
+                  <Kbd>→</Kbd>
+                  <span>Tomorrow</span>
+                </div>
+              )}
             </div>
           </motion.div>
 
@@ -859,6 +892,7 @@ export default function Habits() {
         <HabitEditor
           key={editingHabit.id}
           habit={editingHabit}
+          historyLogs={historyLogs}
           onSave={async (updates) => {
             await editHabit(editingHabit.id, updates);
             setEditingHabit(null);

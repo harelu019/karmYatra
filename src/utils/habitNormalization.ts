@@ -10,6 +10,7 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
     type: 'checkmark',
     allowSkipDays: false,
     skipDays: [],
+    backlogTracking: { enabled: false },
     schedule: { type: 'daily' },
     archivedAt: null,
   };
@@ -31,6 +32,15 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
     skipDays: Array.isArray(candidate.skipDays)
       ? candidate.skipDays.filter((day): day is number => typeof day === 'number')
       : [],
+    backlogTracking: candidate.backlogTracking && typeof candidate.backlogTracking === 'object'
+      ? {
+          enabled: Boolean(candidate.backlogTracking.enabled),
+          enabledSince: typeof candidate.backlogTracking.enabledSince === 'string' ? candidate.backlogTracking.enabledSince : undefined,
+          countSkippedDays: Boolean(candidate.backlogTracking.countSkippedDays),
+          baselineBacklog: typeof candidate.backlogTracking.baselineBacklog === 'number' ? candidate.backlogTracking.baselineBacklog : undefined,
+          baselineDate: typeof candidate.backlogTracking.baselineDate === 'string' ? candidate.backlogTracking.baselineDate : undefined,
+        }
+      : { enabled: false },
     schedule: candidate.schedule ?? { type: 'daily' },
     archivedAt: candidate.archivedAt === undefined ? null : candidate.archivedAt,
     createdAt: candidate.createdAt,
