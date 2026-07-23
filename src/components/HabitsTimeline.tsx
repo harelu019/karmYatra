@@ -104,7 +104,39 @@ function hourToTimeSnapped(hour: number): string {
   return `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}`;
 }
 
-function segmentStyle(segment: TimeSegment, index: number) {
+/**
+ * Builds a map of segment id → z-index so that shorter (smaller) segments always
+ * render above longer ones. When two segments fully overlap, the shorter one would
+ * otherwise be hidden under the taller element — this ensures it stays on top.
+ *
+ * Algorithm: sort all segments by duration ascending (shortest first = highest
+ * z-index), using the original array index as a stable tiebreaker. The dragging
+ * segment overrides this with z-40 at the call site, so it never interferes.
+ */
+function computeZIndices(segments: TimeSegment[]): Map<string, number> {
+  const ranked = segments
+    .map((seg, idx) => ({
+      id: seg.id,
+      duration: effectiveEndHours(seg) - timeToHours(seg.startTime),
+      idx,
+    }))
+    // Shorter duration → higher z-index rank (comes later in sorted order)
+    .sort((a, b) => b.duration - a.duration || a.idx - b.idx);
+
+  const map = new Map<string, number>();
+  ranked.forEach((item, rank) => {
+    // rank 0 = longest segment → lowest z-index (10)
+    // rank n-1 = shortest segment → highest z-index (10 + n - 1)
+    map.set(item.id, 10 + rank);
+  });
+  return map;
+}
+
+function segmentStyle(
+  segment: TimeSegment,
+  index: number,
+  zIndex: number,
+) {
   const start = timeToHours(segment.startTime);
   // Overnight segments are clipped at midnight on today's grid; the overflow renders
   // separately (as a read-only incoming block) at the top of tomorrow's grid.
@@ -121,7 +153,7 @@ function segmentStyle(segment: TimeSegment, index: number) {
     height,
     left: `${laneOffset}px`,
     right: `${Math.max(10, 18 - laneOffset)}px`,
-    zIndex: 10 + index,
+    zIndex,
   };
 }
 
@@ -903,11 +935,14 @@ export function HabitsTimeline({
             ) : (
               <>
                 <AnimatePresence>
-                  {segments.map((segment, index) => {
+                  {(() => {
+                    const zIndices = computeZIndices(segments);
+                    return segments.map((segment, index) => {
                     const isDragging = dragPreview?.id === segment.id;
+                    const zIndex = zIndices.get(segment.id) ?? 10 + index;
                     const style = isDragging
                       ? {
-                          ...segmentStyle(segment, index),
+                          ...segmentStyle(segment, index, zIndex),
                           top: Math.max(0, dragPreview.startHour * HOUR_HEIGHT),
                           height: Math.max(
                             58,
@@ -915,7 +950,7 @@ export function HabitsTimeline({
                               HOUR_HEIGHT,
                           ),
                         }
-                      : segmentStyle(segment, index);
+                      : segmentStyle(segment, index, zIndex);
 
                     return (
                       <div
@@ -1004,7 +1039,8 @@ export function HabitsTimeline({
                         </div>
                       </div>
                     );
-                  })}
+                  });
+                  })()} 
                 </AnimatePresence>
 
                 {dragPreview && (
