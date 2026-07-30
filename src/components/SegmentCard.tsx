@@ -9,6 +9,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
+import { getSegmentCapacity, getOverageColor, getCapacityLabel } from '../utils/taskCapacity';
 
 interface SegmentCardProps {
   segment: TimeSegment;
@@ -200,6 +201,11 @@ export const SegmentCard = React.memo(function SegmentCard({
   const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
   const isLogged = Boolean(segment.isLogged);
   const isFadedPast = isPast && !isLogged;
+
+  // Capacity computation — used for the background fill and label.
+  const capacity = getSegmentCapacity(segment, tasks);
+  const capacityLabel = getCapacityLabel(capacity);
+
   // Habits first (in segment order), then tasks — a single combined, space-aware list.
   // Each entry is rendered as a status-colored chip; overflow beyond what fits collapses to "+N".
   // Memoized on primitive values (ids/names/statuses) rather than the `tasks`/`habitStates`
@@ -260,14 +266,14 @@ export const SegmentCard = React.memo(function SegmentCard({
       role={isLogged ? undefined : 'button'}
       tabIndex={isLogged ? undefined : 0}
       aria-label={isLogged ? undefined : `Track ${segment.name}`}
-      className={`group h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 transition-opacity ${
+      className={`group relative h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 transition-opacity ${
         isLogged ? '' : 'cursor-pointer'
       } ${
         onMoveStart ? 'active:cursor-grabbing' : ''
       } ${
         isLogged
           ? 'border border-dashed border-muted-foreground/40 bg-muted/40'
-          : 'border border-white/20 bg-card/70'
+          : 'border border-white/20 bg-card/80'
       } ${isFadedPast ? 'opacity-55 grayscale-[35%]' : ''}`}
       style={
         isLogged
@@ -283,7 +289,26 @@ export const SegmentCard = React.memo(function SegmentCard({
       ) : (
         <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass} ${isFadedPast ? 'opacity-60' : ''}`} />
       )}
-      <div className="flex h-[calc(100%-0.375rem)] flex-col gap-1.5 p-3">
+
+      {/* Capacity fill layer — absolutely positioned behind the content, pointer-events-none so
+          it never interferes with taps, drags, or the dropdown menu. Only shown on non-logged
+          cards where at least one task has an estimate. */}
+      {!isLogged && capacity.hasEstimates && (
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-x-0 bottom-0 top-1.5 transition-[width] duration-300 ease-out"
+          style={{
+            width: `${Math.min(100, capacity.fillPercent)}%`,
+            backgroundColor: capacity.isOverbooked
+              ? getOverageColor(capacity.overageRatio)
+              : 'hsl(var(--primary) / 0.16)',
+            opacity: capacity.isOverbooked ? 0.28 : 1,
+          }}
+        />
+      )}
+
+      {/* Content sits above the fill layer via relative z-10 */}
+      <div className="relative z-10 flex h-[calc(100%-0.375rem)] flex-col gap-1.5 p-3">
         <div className="flex items-start justify-between gap-2">
           <div className="min-w-0">
             <div className="flex items-center gap-1.5">
@@ -313,6 +338,28 @@ export const SegmentCard = React.memo(function SegmentCard({
                 <span className="flex items-center gap-1 rounded-full bg-primary/10 px-1.5 py-0.5 text-[9px] font-bold text-primary">
                   <ArrowRightToLine className="h-2.5 w-2.5" />
                   Tomorrow
+                </span>
+              )}
+              {/* Capacity label — only when there's something meaningful to show */}
+              {!isLogged && capacityLabel && (
+                <span
+                  className="flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[9px] font-bold"
+                  style={
+                    capacity.isOverbooked
+                      ? {
+                          color: getOverageColor(capacity.overageRatio),
+                          backgroundColor: `${getOverageColor(capacity.overageRatio)}22`,
+                        }
+                      : undefined
+                  }
+                  aria-label={capacityLabel}
+                >
+                  {!capacity.isOverbooked && (
+                    <span className="inline-block h-1.5 w-1.5 rounded-full bg-primary/50" />
+                  )}
+                  <span className={capacity.isOverbooked ? '' : 'text-primary/80'}>
+                    {capacityLabel}
+                  </span>
                 </span>
               )}
             </div>
@@ -410,4 +457,3 @@ export const SegmentCard = React.memo(function SegmentCard({
     </motion.article>
   );
 });
-

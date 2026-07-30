@@ -23,7 +23,11 @@ export interface SegmentTask {
   linkedTemplateName?: string;
   /** True once a future task's segment link has been resolved (attached or left general) for its day. */
   resolved?: boolean;
+  /** NEW: how many minutes this task is expected to take. Optional — undefined means
+   *  no estimate was given, and this task contributes 0 to any capacity calculation
+   *  and shows no duration badge anywhere. */
+  estimatedMinutes?: number;
 }
 
 export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'dateId' | 'title'> &
-  Partial<Pick<SegmentTask, 'linkedTemplateId' | 'linkedTemplateName'>>;
+  Partial<Pick<SegmentTask, 'linkedTemplateId' | 'linkedTemplateName' | 'estimatedMinutes'>>;

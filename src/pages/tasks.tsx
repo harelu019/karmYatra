@@ -7,19 +7,22 @@ import {
   Check,
   CheckCircle2,
   ChevronDown,
+  Clock,
   Clock3,
   History,
   Link2,
   ListChecks,
   Loader2,
   Pencil,
-  Plus,
   Trash2,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { useTasks } from '@/hooks/useTasks';
 import { useHabits, getTodayId } from '@/hooks/useHabits';
 import { fireConfettiAtEvent } from '@/lib/confetti';
+import { getSegmentCapacity } from '@/utils/taskCapacity';
+import { AddTaskForm } from '@/components/AddTaskForm';
+import { DurationInput } from '@/components/DurationInput';
 import type { SegmentTask } from '@/types/tasks';
 import type { TimeSegment } from '@/types/habits';
 
@@ -133,19 +136,38 @@ function TaskItem({
   assignOpen: boolean;
   onAssignOpenChange: (open: boolean) => void;
   onToggle: () => void;
-  onEdit: (title: string) => void;
+  onEdit: (edits: { title: string; estimatedMinutes?: number | null }) => void;
   onAssign: (segment: TimeSegment) => void;
   onDelete: () => void;
 }) {
   const [isEditing, setIsEditing] = useState(false);
-  const [draft, setDraft] = useState(task.title);
+  const [draftTitle, setDraftTitle] = useState(task.title);
+  const [draftDuration, setDraftDuration] = useState<number | undefined>(task.estimatedMinutes);
   const isDone = task.status === 'finished';
 
   function commitEdit() {
-    const trimmed = draft.trim();
-    if (trimmed && trimmed !== task.title) onEdit(trimmed);
-    else setDraft(task.title);
+    const trimmed = draftTitle.trim();
+    if (trimmed) {
+      // Only include estimatedMinutes when it actually changed — omitting it entirely means
+      // "leave untouched" (see TaskEdits in useTasks.ts), which matters for two reasons:
+      // it avoids re-triggering the overbooking confirm on a pure title edit, and it avoids
+      // an unnecessary Firestore write to a field nothing actually changed.
+      const edits: { title: string; estimatedMinutes?: number | null } = { title: trimmed };
+      if (draftDuration !== task.estimatedMinutes) {
+        edits.estimatedMinutes = draftDuration !== undefined ? draftDuration : null;
+      }
+      onEdit(edits);
+    } else {
+      setDraftTitle(task.title);
+      setDraftDuration(task.estimatedMinutes);
+    }
     setIsEditing(false);
+  }
+
+  function handleEditOpen() {
+    setDraftTitle(task.title);
+    setDraftDuration(task.estimatedMinutes);
+    setIsEditing(true);
   }
 
   return (
@@ -155,178 +177,128 @@ function TaskItem({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97 }}
       transition={{ duration: 0.18 }}
-      className={`relative flex items-center gap-2.5 rounded-2xl border p-3 shadow-sm backdrop-blur-xl transition-colors ${
+      className={`relative flex flex-col gap-1.5 rounded-2xl border p-3 shadow-sm backdrop-blur-xl transition-colors ${
         isDone ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-border bg-card/55'
       }`}
     >
-      <button
-        type="button"
-        onClick={(event) => {
-          if (!isDone) fireConfettiAtEvent(event.nativeEvent);
-          onToggle();
-        }}
-        aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
-        className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-          isDone
-            ? 'border-emerald-500/40 bg-emerald-500 text-white'
-            : 'border-border bg-background/60 text-transparent hover:border-primary/50'
-        }`}
+      {/* Row 1: checkbox / title(or edit input) / action buttons */}
+      <div
+        className="flex items-center gap-2.5"
+        onBlur={
+          isEditing
+            ? (e) => {
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  commitEdit();
+                }
+              }
+            : undefined
+        }
       >
-        <Check className="h-4 w-4" />
-      </button>
-
-      <div className="min-w-0 flex-1">
-        {isEditing ? (
-          <input
-            autoFocus
-            type="text"
-            value={draft}
-            onChange={(event) => setDraft(event.target.value)}
-            onBlur={commitEdit}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                commitEdit();
-              }
-              if (event.key === 'Escape') {
-                setDraft(task.title);
-                setIsEditing(false);
-              }
-            }}
-            className="h-9 w-full rounded-lg border border-primary/40 bg-background/80 px-2 text-sm font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary"
-          />
-        ) : (
-          <p
-            className={`truncate text-sm font-bold ${
-              isDone ? 'text-muted-foreground line-through' : 'text-foreground'
-            }`}
-          >
-            {task.title}
-          </p>
-        )}
-        <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 truncate text-[11px] font-semibold text-muted-foreground">
-          <span className="truncate">{task.segmentName || 'General task'}</span>
-          {showDate ? <span>· {formatTaskDate(task.dateId)}</span> : null}
-          {!task.resolved && task.linkedTemplateName && (
-            <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-primary">
-              <Link2 className="h-2.5 w-2.5" />
-              {task.linkedTemplateName}
-            </span>
-          )}
-        </p>
-      </div>
-
-      {!isEditing && !isDone && (
         <button
           type="button"
-          onClick={() => setIsEditing(true)}
-          aria-label="Edit task"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          onClick={(event) => {
+            if (!isDone) fireConfettiAtEvent(event.nativeEvent);
+            onToggle();
+          }}
+          aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
+          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+            isDone
+              ? 'border-emerald-500/40 bg-emerald-500 text-white'
+              : 'border-border bg-background/60 text-transparent hover:border-primary/50'
+          }`}
         >
-          <Pencil className="h-3.5 w-3.5" />
+          <Check className="h-4 w-4" />
         </button>
-      )}
-      {!isEditing && !isDone && (
-        <AssignSegmentPicker
-          todaySegments={todaySegments}
-          currentSegmentId={task.segmentId}
-          open={assignOpen}
-          onOpenChange={onAssignOpenChange}
-          onAssign={onAssign}
-        />
-      )}
-      <button
-        type="button"
-        onClick={onDelete}
-        aria-label="Delete task"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-      >
-        <Trash2 className="h-3.5 w-3.5" />
-      </button>
-    </motion.div>
-  );
-}
 
-function FutureTaskForm({
-  segmentTemplates,
-  onAdd,
-}: {
-  segmentTemplates: { id: string; name: string }[];
-  onAdd: (title: string, dateId: string, template?: { id: string; name: string }) => Promise<void>;
-}) {
-  const [title, setTitle] = useState('');
-  const [dateId, setDateId] = useState(getTomorrowId());
-  const [templateId, setTemplateId] = useState('');
-  const [submitting, setSubmitting] = useState(false);
-
-  async function handleSubmit(event: React.FormEvent) {
-    event.preventDefault();
-    const trimmed = title.trim();
-    if (!trimmed || !dateId || submitting) return;
-    setSubmitting(true);
-    try {
-      const template = segmentTemplates.find((item) => item.id === templateId);
-      await onAdd(trimmed, dateId, template);
-      setTitle('');
-      setTemplateId('');
-    } finally {
-      setSubmitting(false);
-    }
-  }
-
-  return (
-    <form
-      onSubmit={handleSubmit}
-      className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card/55 p-3 shadow-sm backdrop-blur-xl"
-    >
-      <input
-        type="text"
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        placeholder="What do you want to get done?"
-        className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
-      />
-
-      <div className="flex flex-col gap-2 sm:flex-row">
-        <div className="relative flex-1">
-          <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-          <input
-            type="date"
-            value={dateId}
-            min={getTomorrowId()}
-            onChange={(event) => setDateId(event.target.value)}
-            className="h-10 w-full rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
-          />
+        <div className="min-w-0 flex-1">
+          {isEditing ? (
+            <input
+              autoFocus
+              type="text"
+              value={draftTitle}
+              onChange={(event) => setDraftTitle(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                  event.preventDefault();
+                  commitEdit();
+                }
+                if (event.key === 'Escape') {
+                  setDraftTitle(task.title);
+                  setDraftDuration(task.estimatedMinutes);
+                  setIsEditing(false);
+                }
+              }}
+              className="h-9 w-full rounded-lg border border-primary/40 bg-background/80 px-2 text-sm font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary"
+            />
+          ) : (
+            <p
+              className={`truncate text-sm font-bold ${
+                isDone ? 'text-muted-foreground line-through' : 'text-foreground'
+              }`}
+            >
+              {task.title}
+            </p>
+          )}
+          {!isEditing && (
+            <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 truncate text-[11px] font-semibold text-muted-foreground">
+              <span className="truncate">{task.segmentName || 'General task'}</span>
+              {showDate ? <span>· {formatTaskDate(task.dateId)}</span> : null}
+              {task.estimatedMinutes !== undefined && (
+                <span className="inline-flex items-center gap-0.5">
+                  <Clock className="h-2.5 w-2.5" />
+                  {task.estimatedMinutes}m
+                </span>
+              )}
+              {!task.resolved && task.linkedTemplateName && (
+                <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-primary">
+                  <Link2 className="h-2.5 w-2.5" />
+                  {task.linkedTemplateName}
+                </span>
+              )}
+            </p>
+          )}
         </div>
 
-        {segmentTemplates.length > 0 && (
-          <div className="relative flex-1">
-            <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <select
-              value={templateId}
-              onChange={(event) => setTemplateId(event.target.value)}
-              className="h-10 w-full appearance-none rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
-            >
-              <option value="">No block — general task</option>
-              {segmentTemplates.map((template) => (
-                <option key={template.id} value={template.id}>
-                  {template.name}
-                </option>
-              ))}
-            </select>
-          </div>
+        {!isEditing && !isDone && (
+          <button
+            type="button"
+            onClick={handleEditOpen}
+            aria-label="Edit task"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+          >
+            <Pencil className="h-3.5 w-3.5" />
+          </button>
         )}
+        {!isEditing && !isDone && (
+          <AssignSegmentPicker
+            todaySegments={todaySegments}
+            currentSegmentId={task.segmentId}
+            open={assignOpen}
+            onOpenChange={onAssignOpenChange}
+            onAssign={onAssign}
+          />
+        )}
+        <button
+          type="button"
+          onClick={onDelete}
+          aria-label="Delete task"
+          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+        >
+          <Trash2 className="h-3.5 w-3.5" />
+        </button>
       </div>
 
-      <button
-        type="submit"
-        disabled={!title.trim() || submitting}
-        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
-      >
-        {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-        Add future task
-      </button>
-    </form>
+      {/* Row 2: compact DurationInput — only while editing */}
+      {isEditing && (
+        <div className="pl-[calc(2rem+0.625rem)]">
+          <DurationInput
+            compact
+            value={draftDuration}
+            onChange={setDraftDuration}
+          />
+        </div>
+      )}
+    </motion.div>
   );
 }
 
@@ -343,6 +315,7 @@ export default function TasksPage() {
     toggleTaskStatus,
     deleteTask,
     assignTaskToTodaySegment,
+    getTasksForSegment,
   } = useTasks();
 
   const { segments: todaySegments, segmentTemplates } = useHabits();
@@ -351,29 +324,12 @@ export default function TasksPage() {
   const [finishedExpanded, setFinishedExpanded] = useState(false);
   const [pendingId, setPendingId] = useState<string | null>(null);
   const [assignOpenId, setAssignOpenId] = useState<string | null>(null);
+  // Track the selected date in the Future form so getExistingTasksForSegment can filter by it
+  const [futureChosenDateId, setFutureChosenDateId] = useState(getTomorrowId());
 
   function handleSectionChange(next: 'today' | 'future' | 'past') {
     setAssignOpenId(null);
     setSection(next);
-  }
-
-  async function handleAddFutureTask(
-    title: string,
-    dateId: string,
-    template?: { id: string; name: string }
-  ) {
-    try {
-      await addTask({
-        segmentId: '',
-        segmentName: template ? template.name : '',
-        dateId,
-        title,
-        ...(template ? { linkedTemplateId: template.id, linkedTemplateName: template.name } : {}),
-      });
-      toast.success('Future task added');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not add future task');
-    }
   }
 
   async function handleToggle(task: SegmentTask) {
@@ -388,9 +344,36 @@ export default function TasksPage() {
     }
   }
 
-  async function handleEdit(id: string, title: string) {
+  async function handleEdit(
+    id: string,
+    edits: { title: string; estimatedMinutes?: number | null }
+  ) {
+    // Overbooking check — only when duration is being changed upward for a today task
+    if (edits.estimatedMinutes != null) {
+      const task = todayTasks.find((t) => t.id === id) ?? pastTasks.find((t) => t.id === id);
+      if (task?.segmentId && task.dateId === getTodayId()) {
+        const others = getTasksForSegment(task.segmentId).filter(
+          (t) => t.dateId === task.dateId && t.id !== id
+        );
+        const seg = todaySegments.find((s) => s.id === task.segmentId);
+        if (seg) {
+          const capacity = getSegmentCapacity(seg, [
+            ...others,
+            { ...task, estimatedMinutes: edits.estimatedMinutes as number },
+          ]);
+          if (capacity.isOverbooked) {
+            const overMinutes = Math.abs(capacity.differenceMinutes);
+            const proceed = window.confirm(
+              `This will overbook "${seg.name}" by ${overMinutes}m. Save anyway?`
+            );
+            if (!proceed) return;
+          }
+        }
+      }
+    }
+
     try {
-      await editTask(id, title);
+      await editTask(id, edits);
       toast.success('Task updated');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not update task');
@@ -398,6 +381,24 @@ export default function TasksPage() {
   }
 
   async function handleAssign(task: SegmentTask, segment: TimeSegment) {
+    // Overbooking check — only if the task has an estimate
+    if (task.estimatedMinutes !== undefined && task.estimatedMinutes > 0) {
+      const existing = getTasksForSegment(segment.id).filter(
+        (t) => t.dateId === getTodayId() && t.id !== task.id
+      );
+      const capacity = getSegmentCapacity(segment, [
+        ...existing,
+        { ...task, segmentId: segment.id } as SegmentTask,
+      ]);
+      if (capacity.isOverbooked) {
+        const overMinutes = Math.abs(capacity.differenceMinutes);
+        const proceed = window.confirm(
+          `This will overbook "${segment.name}" by ${overMinutes}m. Move the task here anyway?`
+        );
+        if (!proceed) return;
+      }
+    }
+
     setPendingId(task.id);
     try {
       await assignTaskToTodaySegment(task.id, segment.id, segment.name);
@@ -505,10 +506,68 @@ export default function TasksPage() {
               {section === 'today' ? 'Today' : section === 'future' ? 'Future — upcoming' : 'Past — unfinished'}
             </div>
 
+            {/* Today tab: add-task form */}
+            {section === 'today' && (
+              <AddTaskForm
+                segmentOptions={todaySegments.map((s) => ({
+                  id: s.id,
+                  name: s.name,
+                  startTime: s.startTime,
+                  endTime: s.endTime,
+                }))}
+                getExistingTasksForSegment={(segmentId) =>
+                  getTasksForSegment(segmentId).filter((t) => t.dateId === getTodayId())
+                }
+                submitLabel="Add task"
+                onSubmit={async ({ title, estimatedMinutes, segment }) => {
+                  await addTask({
+                    segmentId: segment?.id ?? '',
+                    segmentName: segment?.name ?? '',
+                    dateId: getTodayId(),
+                    title,
+                    estimatedMinutes,
+                  });
+                  toast.success('Task added');
+                }}
+              />
+            )}
+
+            {/* Future tab: add-task form with date picker */}
             {section === 'future' && (
-              <FutureTaskForm
-                segmentTemplates={segmentTemplates.map((template) => ({ id: template.id, name: template.name }))}
-                onAdd={handleAddFutureTask}
+              <AddTaskForm
+                segmentOptions={segmentTemplates.map((t) => ({
+                  id: t.id,
+                  name: t.name,
+                  startTime: t.startTime,
+                  endTime: t.endTime,
+                }))}
+                showDatePicker
+                minDateId={getTomorrowId()}
+                defaultDateId={getTomorrowId()}
+                getExistingTasksForSegment={(templateId, dateId) =>
+                  futureTasks.filter(
+                    (t) =>
+                      t.linkedTemplateId === templateId &&
+                      t.dateId === (dateId ?? futureChosenDateId)
+                  )
+                }
+                submitLabel="Add future task"
+                onSubmit={async ({ title, estimatedMinutes, segment, dateId }) => {
+                  if (!dateId) return;
+                  // Track the chosen date for subsequent overbooking checks
+                  setFutureChosenDateId(dateId);
+                  await addTask({
+                    segmentId: '',
+                    segmentName: segment ? segment.name : '',
+                    dateId,
+                    title,
+                    estimatedMinutes,
+                    ...(segment
+                      ? { linkedTemplateId: segment.id, linkedTemplateName: segment.name }
+                      : {}),
+                  });
+                  toast.success('Future task added');
+                }}
               />
             )}
 
@@ -521,10 +580,10 @@ export default function TasksPage() {
             ) : activeTasks.length === 0 ? (
               <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
                 {section === 'today'
-                  ? "No tasks yet. Tap a time block in the Habits tab to add one."
+                  ? 'No tasks yet. Add one above or tap a time block in the Habits tab.'
                   : section === 'future'
-                    ? "No upcoming tasks yet. Add one above for a future date."
-                    : "Nothing here — every past task was finished in time."}
+                    ? 'No upcoming tasks yet. Add one above for a future date.'
+                    : 'Nothing here — every past task was finished in time.'}
               </p>
             ) : (
               <AnimatePresence initial={false}>
@@ -546,7 +605,7 @@ export default function TasksPage() {
                         assignOpen={assignOpenId === task.id}
                         onAssignOpenChange={(open) => setAssignOpenId(open ? task.id : null)}
                         onToggle={() => handleToggle(task)}
-                        onEdit={(title) => handleEdit(task.id, title)}
+                        onEdit={(edits) => handleEdit(task.id, edits)}
                         onAssign={(segment) => handleAssign(task, segment)}
                         onDelete={() => handleDelete(task.id, task.title)}
                       />
@@ -611,9 +670,18 @@ export default function TasksPage() {
                             <p className="truncate text-sm font-semibold text-muted-foreground line-through">
                               {task.title}
                             </p>
-                            <p className="mt-0.5 truncate text-[11px] font-semibold text-muted-foreground/80">
-                              {task.segmentName || 'General task'} · {formatTaskDate(task.dateId)}
-                              {formatCompletedAt(task.completedAt) ? ` · done ${formatCompletedAt(task.completedAt)}` : ''}
+                            <p className="mt-0.5 flex flex-wrap items-center gap-x-1 truncate text-[11px] font-semibold text-muted-foreground/80">
+                              <span>{task.segmentName || 'General task'}</span>
+                              <span>· {formatTaskDate(task.dateId)}</span>
+                              {formatCompletedAt(task.completedAt) ? (
+                                <span>· done {formatCompletedAt(task.completedAt)}</span>
+                              ) : null}
+                              {task.estimatedMinutes !== undefined && (
+                                <span className="inline-flex items-center gap-0.5">
+                                  <Clock className="h-2.5 w-2.5" />
+                                  {task.estimatedMinutes}m
+                                </span>
+                              )}
                             </p>
                           </div>
                         </div>

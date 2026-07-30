@@ -16,6 +16,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { useHabits } from '@/hooks/useHabits';
 import { useTasks } from '@/hooks/useTasks';
 import { isTypingTarget, useHasKeyboard } from '@/hooks/useKeyboardShortcuts';
+import { getSegmentCapacity } from '@/utils/taskCapacity';
 import type {
   DayTemplate,
   HabitDefinition,
@@ -258,12 +259,61 @@ export default function Habits() {
     [getTasksForSegment, selectedDateId],
   );
 
-  async function handleAddTask(segmentId: string, segmentName: string, title: string) {
+  async function handleAddTask(
+    segmentId: string,
+    segmentName: string,
+    values: { title: string; estimatedMinutes?: number }
+  ) {
     try {
-      await addTask({ segmentId, segmentName, dateId: selectedDateId, title });
+      await addTask({
+        segmentId,
+        segmentName,
+        dateId: selectedDateId,
+        title: values.title,
+        estimatedMinutes: values.estimatedMinutes,
+      });
       toast.success('Task added');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not add task');
+    }
+  }
+
+  async function handleEditTask(
+    taskId: string,
+    edits: { title?: string; estimatedMinutes?: number | null }
+  ) {
+    // Overbooking check — only when duration is being changed
+    if (edits.estimatedMinutes != null) {
+      // Find the task being edited across all date buckets
+      const allTasks = [
+        ...getTasksForSegment(trackingSegment?.id ?? ''),
+      ];
+      const task = allTasks.find((t) => t.id === taskId);
+      if (task?.segmentId) {
+        const others = getTasksForSegment(task.segmentId).filter(
+          (t) => t.dateId === task.dateId && t.id !== taskId
+        );
+        const seg = segments.find((s) => s.id === task.segmentId);
+        if (seg) {
+          const capacity = getSegmentCapacity(seg, [
+            ...others,
+            { ...task, estimatedMinutes: edits.estimatedMinutes as number },
+          ]);
+          if (capacity.isOverbooked) {
+            const overMinutes = Math.abs(capacity.differenceMinutes);
+            const proceed = window.confirm(
+              `This will overbook "${seg.name}" by ${overMinutes}m. Save anyway?`
+            );
+            if (!proceed) return;
+          }
+        }
+      }
+    }
+
+    try {
+      await editTask(taskId, edits);
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update task');
     }
   }
 
@@ -924,10 +974,24 @@ export default function Habits() {
           await updateHabitState(trackingSegment.id, habitId, state);
         }}
         tasks={trackingSegment ? getTasksForSegment(trackingSegment.id).filter((task) => task.dateId === selectedDateId) : undefined}
-        onAddTask={trackingSegment ? (title) => handleAddTask(trackingSegment.id, trackingSegment.name, title) : undefined}
-        onEditTask={editTask}
+        onAddTask={
+          trackingSegment
+            ? (values) => handleAddTask(trackingSegment.id, trackingSegment.name, values)
+            : undefined
+        }
+        onEditTask={handleEditTask}
         onToggleTask={toggleTaskStatus}
         onDeleteTask={handleDeleteTask}
+        trackingSegmentRange={
+          trackingSegment
+            ? {
+                id: trackingSegment.id,
+                name: trackingSegment.name,
+                startTime: trackingSegment.startTime,
+                endTime: trackingSegment.endTime,
+              }
+            : undefined
+        }
         onClose={() => setTrackingSegment(null)}
       />
 

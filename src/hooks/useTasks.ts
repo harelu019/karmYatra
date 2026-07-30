@@ -20,6 +20,12 @@ import type { TimeSegment } from '../types/habits';
 
 const FINISHED_HISTORY_LIMIT = 15;
 
+interface TaskEdits {
+  title?: string;
+  /** number to set it, null to explicitly clear it, undefined/omitted to leave it untouched. */
+  estimatedMinutes?: number | null;
+}
+
 interface UseTasksReturn {
   /** All tasks for a given dateId, regardless of status. */
   getTasksForDate: (dateId: string) => SegmentTask[];
@@ -36,7 +42,7 @@ interface UseTasksReturn {
   loading: boolean;
   error: string | null;
   addTask: (task: NewSegmentTask) => Promise<void>;
-  editTask: (taskId: string, title: string) => Promise<void>;
+  editTask: (taskId: string, edits: TaskEdits) => Promise<void>;
   toggleTaskStatus: (taskId: string) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
   /** Attaches a task to a specific segment on today's calendar, moving its dateId to today. */
@@ -106,21 +112,29 @@ export function useTasks(): UseTasksReturn {
       title,
       status: 'pending',
       createdAt: new Date().toISOString(),
+      ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
       ...(task.linkedTemplateId
         ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
         : {}),
     });
   };
 
-  const editTask = async (taskId: string, title: string): Promise<void> => {
+  const editTask = async (taskId: string, edits: TaskEdits): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
-    const trimmed = title.trim();
-    if (!trimmed) return;
     const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
-    await updateDoc(taskRef, {
-      title: trimmed,
-      updatedAt: new Date().toISOString(),
-    });
+    const payload: Record<string, unknown> = { updatedAt: new Date().toISOString() };
+
+    if (edits.title !== undefined) {
+      const trimmed = edits.title.trim();
+      if (!trimmed) return; // preserve existing behavior: empty title edits are ignored
+      payload.title = trimmed;
+    }
+
+    if (edits.estimatedMinutes !== undefined) {
+      payload.estimatedMinutes = edits.estimatedMinutes === null ? deleteField() : edits.estimatedMinutes;
+    }
+
+    await updateDoc(taskRef, payload);
   };
 
   const assignTaskToTodaySegment = async (
