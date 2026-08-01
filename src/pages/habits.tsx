@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { addDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -30,6 +30,19 @@ function dateIdFromOffset(offset: number): string {
   return format(addDays(new Date(), offset), 'yyyy-MM-dd');
 }
 
+// Grace window for night owls: for the first few hours after local midnight, "Today" keeps
+// pointing at the day that just ended instead of silently jumping to a new, still-empty day.
+const NIGHT_OWL_WINDOW_END_HOUR = 4; // 12:00 AM - 3:59 AM local time
+
+function isWithinNightOwlWindow(hour: number): boolean {
+  return hour < NIGHT_OWL_WINDOW_END_HOUR;
+}
+
+function dayOffsetLabel(offset: number): string {
+  if (offset === -1) return 'Late Night';
+  return offset === 0 ? 'Today' : 'Tomorrow';
+}
+
 function formatTemplateTime(template: SegmentTemplate): string {
   return `${template.startTime} - ${template.endTime}`;
 }
@@ -47,17 +60,47 @@ function wishlistHabitDefinition(name: string): HabitDefinition {
 }
 
 export default function Habits() {
-  const [dayOffset, setDayOffset] = useState(0);
+  // -1 = Late Night (yesterday, for anyone still journaling past midnight), 0 = Today, 1 = Tomorrow.
+  const [dayOffset, setDayOffset] = useState(() =>
+    isWithinNightOwlWindow(new Date().getHours()) ? -1 : 0
+  );
   // Forces selectedDate/selectedDateId to recompute after local midnight passes,
   // so a tab left open overnight doesn't keep showing yesterday as "Today".
   const [dayTick, setDayTick] = useState(() => new Date().toDateString());
+  // Tracks the current local hour so the night-owl affordance can appear/disappear live
+  // (e.g. at 4:00 AM) without needing a full page reload.
+  const [currentHour, setCurrentHour] = useState(() => new Date().getHours());
+  const isFirstDayTick = useRef(true);
   useEffect(() => {
     const id = setInterval(() => {
-      const current = new Date().toDateString();
-      setDayTick((prev) => (prev !== current ? current : prev));
+      const now = new Date();
+      setDayTick((prev) => (prev !== now.toDateString() ? now.toDateString() : prev));
+      setCurrentHour((prev) => (prev !== now.getHours() ? now.getHours() : prev));
     }, 30_000);
     return () => clearInterval(id);
   }, []);
+  // When the calendar date actually rolls over while this tab is open (not on first mount),
+  // keep a "Today" view pointed at the day that just ended — same grace a fresh page load
+  // gets during the night-owl window — instead of silently jumping to the new, empty day.
+  useEffect(() => {
+    if (isFirstDayTick.current) {
+      isFirstDayTick.current = false;
+      return;
+    }
+    setDayOffset((prev) => (prev === 0 ? -1 : prev));
+  }, [dayTick]);
+  const isNightOwlWindow = isWithinNightOwlWindow(currentHour);
+  const showLateNightOption = isNightOwlWindow || dayOffset === -1;
+  const dayOptions = showLateNightOption
+    ? [
+        { label: 'Late Night', offset: -1 },
+        { label: 'Today', offset: 0 },
+        { label: 'Tomorrow', offset: 1 },
+      ]
+    : [
+        { label: 'Today', offset: 0 },
+        { label: 'Tomorrow', offset: 1 },
+      ];
   const selectedDateId = useMemo(() => dateIdFromOffset(dayOffset), [dayOffset, dayTick]);
   const selectedDate = useMemo(() => addDays(new Date(), dayOffset), [dayOffset, dayTick]);
   const hasKeyboard = useHasKeyboard();
@@ -454,21 +497,23 @@ export default function Habits() {
             </div>
 
             <div className="flex flex-col items-end gap-1.5 sm:w-[260px]">
-              <div className="grid w-full grid-cols-2 gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl">
-                {[
-                  { label: 'Today', offset: 0 },
-                  { label: 'Tomorrow', offset: 1 },
-                ].map((item) => (
+              <div
+                className={`grid w-full gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl ${
+                  dayOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
+                }`}
+              >
+                {dayOptions.map((item) => (
                   <button
                     key={item.label}
                     type="button"
                     onClick={() => setDayOffset(item.offset)}
-                    className={`h-11 rounded-xl text-xs font-bold transition-all ${
+                    className={`flex h-11 items-center justify-center gap-1 rounded-xl text-xs font-bold transition-all ${
                       dayOffset === item.offset
                         ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                     }`}
                   >
+                    {item.offset === -1 && <Moon className="h-3 w-3 shrink-0" />}
                     {item.label}
                   </button>
                 ))}
@@ -494,11 +539,17 @@ export default function Habits() {
                   </div>
                   <div className="min-w-0">
                     <p className="text-xs font-bold uppercase tracking-[0.16em] text-primary/80">
-                      Planning {dayOffset === 0 ? 'Today' : 'Tomorrow'}
+                      Planning {dayOffsetLabel(dayOffset)}
                     </p>
                     <h2 className="truncate text-lg font-bold text-foreground">
                       {format(selectedDate, 'EEEE, MMM d')}
                     </h2>
+                    {dayOffset === -1 && (
+                      <p className="mt-0.5 flex items-center gap-1 text-[11px] font-medium text-muted-foreground">
+                        <Moon className="h-3 w-3 shrink-0 text-indigo-400" />
+                        Still counts as last night — tap Today above once you're ready to start fresh.
+                      </p>
+                    )}
                   </div>
                 </div>
               </section>
@@ -802,7 +853,7 @@ export default function Habits() {
                                   className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary/15"
                                 >
                                   <CopyPlus className="h-3.5 w-3.5" />
-                                  Add to {dayOffset === 0 ? 'Today' : 'Tomorrow'}
+                                  Add to {dayOffsetLabel(dayOffset)}
                                 </button>
                               </div>
                             ))}
@@ -865,7 +916,7 @@ export default function Habits() {
                                   className="mt-3 flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary/10 text-xs font-bold text-primary transition-colors hover:bg-primary/15"
                                 >
                                   <CopyPlus className="h-3.5 w-3.5" />
-                                  Apply to {dayOffset === 0 ? 'Today' : 'Tomorrow'}
+                                  Apply to {dayOffsetLabel(dayOffset)}
                                 </button>
                               </div>
                             ))}
@@ -888,7 +939,7 @@ export default function Habits() {
                 historyLogs={historyLogs}
                 dateId={selectedDateId}
                 loading={loading}
-                dateLabel={dayOffset === 0 ? 'today' : 'tomorrow'}
+                dateLabel={dayOffset === -1 ? 'last night' : dayOffset === 0 ? 'today' : 'tomorrow'}
                 isToday={dayOffset === 0}
                 sleepWindow={defaultSleep.enabled ? defaultSleep : null}
                 onAdd={() => {
