@@ -6,22 +6,37 @@ export interface UseDraftJournalReturn {
   savingState: 'idle' | 'saving' | 'saved';
   clearDraft: () => void;
   hasDraft: boolean;
+  /** True once `draft` reflects the storage value for the CURRENT uid/dateKey
+   *  (i.e. it's safe to read `draft` for the active date). False for the one
+   *  render where dateKey has changed but the async load hasn't landed yet. */
+  isReady: boolean;
 }
 
-export function useDraftJournal(uid: string): UseDraftJournalReturn {
+export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalReturn {
   const [draft, setDraftState] = useState<string>('');
   const [savingState, setSavingState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [hasDraft, setHasDraft] = useState<boolean>(false);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
   const savedStateTimerRef = useRef<NodeJS.Timeout | null>(null);
+  // Tracks which storageKey `draft` currently corresponds to, so consumers
+  // can tell "draft is for a stale key" apart from "draft is for this key
+  // and it's genuinely empty" — both render as draft === ''.
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
 
-  const storageKey = `lumina:${uid}:journal-draft`;
+  // Scoping the key by date lets "today" and "yesterday" (late-night journaling)
+  // keep independent drafts instead of clobbering one another.
+  const storageKey = dateKey
+    ? `lumina:${uid}:journal-draft:${dateKey}`
+    : `lumina:${uid}:journal-draft`;
 
-  // Load draft on mount/uid change
+  const isReady = loadedKey === storageKey;
+
+  // Load draft on mount/uid/dateKey change
   useEffect(() => {
     if (!uid) {
       setDraftState('');
       setHasDraft(false);
+      setLoadedKey(storageKey);
       return;
     }
     try {
@@ -37,6 +52,7 @@ export function useDraftJournal(uid: string): UseDraftJournalReturn {
       setDraftState('');
       setHasDraft(false);
     }
+    setLoadedKey(storageKey);
   }, [uid, storageKey]);
 
   const clearDraft = useCallback(() => {
@@ -96,5 +112,6 @@ export function useDraftJournal(uid: string): UseDraftJournalReturn {
     savingState,
     clearDraft,
     hasDraft,
+    isReady,
   };
 }

@@ -82,12 +82,15 @@ function clear(uid: string): void {
   ALL_KEYS.forEach((k) => {
     try { localStorage.removeItem(storageKey(uid, k)); } catch { /* ignore */ }
   });
-  // Per-day `habits:${dateId}` keys are dynamic and not part of ALL_KEYS — sweep them
-  // separately so they don't linger in localStorage indefinitely after sign-out.
+  // Per-day `habits:${dateId}` keys and journal drafts (including the
+  // date-scoped `journal-draft:${date}` keys used for late-night / previous-day
+  // journaling) are dynamic and not part of ALL_KEYS — sweep them separately
+  // so they don't linger in localStorage indefinitely after sign-out.
   try {
-    const prefix = `lumina:${uid}:habits:`;
+    const habitsPrefix = `lumina:${uid}:habits:`;
+    const draftPrefix = `lumina:${uid}:journal-draft`;
     Object.keys(localStorage)
-      .filter((key) => key.startsWith(prefix))
+      .filter((key) => key.startsWith(habitsPrefix) || key.startsWith(draftPrefix))
       .forEach((key) => {
         try { localStorage.removeItem(key); } catch { /* ignore */ }
       });

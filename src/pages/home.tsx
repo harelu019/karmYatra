@@ -1,6 +1,6 @@
 import * as React from "react";
-import { useState, useMemo } from "react";
-import { format, parseISO } from "date-fns";
+import { useState, useMemo, useEffect } from "react";
+import { format, parseISO, subDays } from "date-fns";
 import { motion, AnimatePresence } from "framer-motion";
 import { toast } from "sonner";
 import { Navbar } from "@/components/Navbar";
@@ -12,9 +12,69 @@ import { HistoryRowSkeleton } from "@/components/SkeletonCard";
 import { useDraftJournal } from "@/hooks/useDraftJournal";
 import { DraftIndicator } from "@/components/DraftIndicator";
 import { useAuth } from "@/context/AuthContext";
-import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, Sparkles } from "lucide-react";
+import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, Sparkles, MoonStar } from "lucide-react";
 
 const ITEMS_PER_PAGE = 5;
+
+/** Late-night window (00:00–03:59) during which yesterday can still be journaled. */
+const LATE_NIGHT_END_HOUR = 4;
+
+function isLateNightWindow(d: Date) {
+  return d.getHours() < LATE_NIGHT_END_HOUR;
+}
+
+/**
+ * Compact today/yesterday switch shown only during the 12am–4am window.
+ * Lets a night owl finish journaling for the day that just ended before
+ * the app nudges them into "today".
+ */
+function DaySwitchToggle({
+  target,
+  onChange,
+}: {
+  target: "today" | "yesterday";
+  onChange: (target: "today" | "yesterday") => void;
+}) {
+  return (
+    <div
+      role="tablist"
+      aria-label="Choose which day to journal"
+      className="relative inline-flex items-center p-0.5 rounded-full bg-muted/70 border border-border/60 shadow-sm shrink-0"
+    >
+      <motion.div
+        className="absolute inset-y-0.5 w-[calc(50%-2px)] rounded-full bg-primary shadow-sm"
+        animate={{ left: target === "today" ? "2px" : "calc(50% + 0px)" }}
+        transition={{ type: "spring", stiffness: 500, damping: 38 }}
+      />
+      <button
+        type="button"
+        role="tab"
+        aria-selected={target === "today"}
+        data-testid="button-switch-today"
+        onClick={() => onChange("today")}
+        className={`relative z-10 px-2.5 sm:px-3 py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide rounded-full transition-colors duration-200 ${
+          target === "today" ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+        }`}
+      >
+        Today
+      </button>
+      <button
+        type="button"
+        role="tab"
+        aria-selected={target === "yesterday"}
+        data-testid="button-switch-yesterday"
+        onClick={() => onChange("yesterday")}
+        className={`relative z-10 flex items-center gap-1 px-2.5 sm:px-3 py-1.5 text-[10px] sm:text-[11px] font-bold uppercase tracking-wide rounded-full transition-colors duration-200 ${
+          target === "yesterday" ? "text-primary-foreground" : "text-muted-foreground hover:text-foreground"
+        }`}
+      >
+        <MoonStar className="w-3 h-3 shrink-0" />
+        <span className="hidden sm:inline">Yesterday</span>
+        <span className="sm:hidden">Yest.</span>
+      </button>
+    </div>
+  );
+}
 
 function HistoryEntryRow({
   entry,
@@ -83,20 +143,54 @@ export default function Home() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
 
-  const { draft, setDraft, savingState, clearDraft } = useDraftJournal(uid);
+  // Re-evaluated periodically (not just on user-driven re-renders) so that if
+  // someone leaves the tab open through 4am, the app still notices the window
+  // has closed and the toggle disappears / snaps back to "today" on its own.
+  const [now, setNow] = useState(() => new Date());
+  useEffect(() => {
+    const id = setInterval(() => setNow(new Date()), 30_000);
+    return () => clearInterval(id);
+  }, []);
 
-  const today = format(new Date(), "yyyy-MM-dd");
+  const today = format(now, "yyyy-MM-dd");
+  const yesterday = format(subDays(now, 1), "yyyy-MM-dd");
+  const lateNight = isLateNightWindow(now);
+
+  // Which day the editor is currently pointed at. Only ever "yesterday"
+  // during the 12am–4am window; resets to "today" once that window passes —
+  // unless the user is mid-edit of an unsaved yesterday entry, in which case
+  // we let them finish (their draft is autosaved regardless) rather than
+  // yanking the editor out from under them while they're typing.
+  const [journalTarget, setJournalTarget] = useState<"today" | "yesterday">("today");
+
+  const activeDate = journalTarget === "yesterday" ? yesterday : today;
+
+  const { draft, setDraft, savingState, clearDraft, isReady: draftIsReady } = useDraftJournal(uid, activeDate);
 
   const [wrong,   setWrong]   = useState("");
   const [good,    setGood]    = useState("");
   const [improve, setImprove] = useState("");
   const [rating,  setRating]  = useState(0);
   const [hasInitialized, setHasInitialized] = useState(false);
+  const [initializedFor, setInitializedFor] = useState<string | null>(null);
   const [isEditMode,      setIsEditMode]      = useState(false);
 
+  const hasUnsavedInput = wrong.trim().length > 0 || good.trim().length > 0 || improve.trim().length > 0;
+  const hasUnsavedYesterdayEdit = journalTarget === "yesterday" && !isEditMode && hasUnsavedInput;
+
+  useEffect(() => {
+    if (!lateNight && journalTarget === "yesterday" && !hasUnsavedYesterdayEdit) {
+      setJournalTarget("today");
+    }
+  }, [lateNight, journalTarget, hasUnsavedYesterdayEdit]);
+
+  // (Re)load the form whenever the loaded data settles OR the active date changes
+  // (i.e. the person flips the Today/Yesterday switch). Gated on draftIsReady so
+  // we never read a stale draft value left over from the previously active date —
+  // otherwise a fast switch could bleed one day's unsaved draft into the other's editor.
   React.useEffect(() => {
-    if (isLoaded && !hasInitialized) {
-      const existing = getReflectionByDate(today);
+    if (isLoaded && draftIsReady && initializedFor !== activeDate) {
+      const existing = getReflectionByDate(activeDate);
       if (existing) {
         setWrong(existing.wrong);
         setGood(existing.good);
@@ -104,6 +198,11 @@ export default function Home() {
         setRating(existing.rating ?? 0);
         setIsEditMode(true);
       } else {
+        setWrong("");
+        setGood("");
+        setImprove("");
+        setRating(0);
+        setIsEditMode(false);
         // Try loading draft if there is no saved reflection
         try {
           if (draft) {
@@ -120,22 +219,23 @@ export default function Home() {
         }
       }
       setHasInitialized(true);
+      setInitializedFor(activeDate);
     }
-  }, [isLoaded, hasInitialized, getReflectionByDate, today, draft]);
+  }, [isLoaded, draftIsReady, initializedFor, activeDate, getReflectionByDate, draft]);
 
-  // Sync draft edits to local storage
+  // Sync draft edits to local storage (scoped to the active date)
   React.useEffect(() => {
-    if (hasInitialized && !isEditMode) {
+    if (hasInitialized && initializedFor === activeDate && !isEditMode) {
       const payload = JSON.stringify({ wrong, good, improve, rating });
       setDraft(payload);
     }
-  }, [wrong, good, improve, rating, hasInitialized, isEditMode, setDraft]);
+  }, [wrong, good, improve, rating, hasInitialized, initializedFor, activeDate, isEditMode, setDraft]);
 
-  const canSave = wrong.trim().length > 0 || good.trim().length > 0 || improve.trim().length > 0;
+  const canSave = hasUnsavedInput;
 
   const handleSave = () => {
     saveReflection({
-      date: today,
+      date: activeDate,
       wrong: wrong.trim(),
       good: good.trim(),
       improve: improve.trim(),
@@ -144,19 +244,29 @@ export default function Home() {
     });
     setIsEditMode(true);
     clearDraft();
-    toast.success(isEditMode ? "Reflection updated!" : "Reflection saved!", {
-      icon: "✨",
-      duration: 3000,
-    });
+    toast.success(
+      isEditMode
+        ? "Reflection updated!"
+        : journalTarget === "yesterday"
+          ? "Yesterday's reflection saved!"
+          : "Reflection saved!",
+      { icon: "✨", duration: 3000 }
+    );
   };
 
   const [page, setPage] = useState(1);
   const previousEntries = useMemo(
-    () => reflections.filter((e) => e.date !== today),
-    [reflections, today]
+    () => reflections.filter((e) => e.date !== activeDate),
+    [reflections, activeDate]
   );
   const totalPages     = Math.max(1, Math.ceil(previousEntries.length / ITEMS_PER_PAGE));
   const currentEntries = previousEntries.slice((page - 1) * ITEMS_PER_PAGE, page * ITEMS_PER_PAGE);
+
+  // Keep pagination in range when the active date (and therefore the
+  // excluded-from-history entry) changes, or the list otherwise shrinks.
+  useEffect(() => {
+    setPage((p) => Math.min(p, totalPages));
+  }, [totalPages]);
 
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(null);
 
@@ -234,13 +344,21 @@ export default function Home() {
               </div>
               <DraftIndicator savingState={savingState} />
             </div>
-            <div className="flex items-end gap-3 flex-wrap">
+            <div className="flex items-end justify-between gap-3 flex-wrap">
               <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
-                {format(new Date(), "EEEE")}
+                {format(parseISO(activeDate), "EEEE")}
               </h1>
+              {lateNight && (
+                <DaySwitchToggle target={journalTarget} onChange={setJournalTarget} />
+              )}
             </div>
             <p className="text-base sm:text-lg text-muted-foreground mt-1.5 font-normal">
-              {format(new Date(), "MMMM d, yyyy")}
+              {format(parseISO(activeDate), "MMMM d, yyyy")}
+              {journalTarget === "yesterday" && (
+                <span className="ml-2 text-xs font-semibold text-primary/70 align-middle">
+                  · journaling for yesterday
+                </span>
+              )}
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
@@ -257,7 +375,9 @@ export default function Home() {
               >
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
                 <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
-                  Today's reflection is saved — you can still update it below.
+                  {journalTarget === "yesterday"
+                    ? "Yesterday's reflection is saved — you can still update it below."
+                    : "Today's reflection is saved — you can still update it below."}
                 </span>
               </motion.div>
             )}
@@ -278,7 +398,7 @@ export default function Home() {
             className="w-full rounded-2xl border border-border/60 bg-card py-5 px-4 flex flex-col items-center gap-2"
           >
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-muted-foreground">
-              Rate Today
+              {journalTarget === "yesterday" ? "Rate Yesterday" : "Rate Today"}
             </p>
             <DayRating value={rating} onChange={setRating} size="lg" />
           </motion.div>
@@ -304,7 +424,11 @@ export default function Home() {
                          focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2"
             >
               <Sparkles className="w-4 h-4 opacity-80" />
-              {isEditMode ? "Update Reflection" : "Save Reflection"}
+              {isEditMode
+                ? "Update Reflection"
+                : journalTarget === "yesterday"
+                  ? "Save Yesterday's Reflection"
+                  : "Save Reflection"}
             </button>
           </motion.div>
 
