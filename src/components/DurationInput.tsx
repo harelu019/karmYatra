@@ -23,6 +23,17 @@ export function DurationInput({ value, onChange, compact = false }: DurationInpu
     onChange(minutes);
   }
 
+  // Prevent the chip button from stealing/dropping focus via mousedown before its
+  // click fires. Without this, clicking a chip blurs whatever was previously focused
+  // (e.g. a task title input) first — and on browsers/platforms where blur's
+  // relatedTarget isn't reliably populated (notably Safari/iOS for non-text-input
+  // elements), an ancestor's "commit on blur-outside" handler can't tell this click
+  // apart from a genuine focus-away, and collapses an in-progress edit before the
+  // chip's own onClick has a chance to run.
+  function preventFocusSteal(event: React.MouseEvent) {
+    event.preventDefault();
+  }
+
   const inputClass = compact
     ? 'h-9 w-full rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary'
     : 'h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary';
@@ -55,6 +66,7 @@ export function DurationInput({ value, onChange, compact = false }: DurationInpu
           <button
             key={minutes}
             type="button"
+            onMouseDown={preventFocusSteal}
             onClick={() => handleChipClick(minutes)}
             className={chipClass(minutes)}
           >

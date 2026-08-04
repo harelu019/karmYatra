@@ -125,21 +125,22 @@ function TaskRow({
           ? 'border-emerald-500/25 bg-emerald-500/5'
           : 'border-border bg-background/45'
       }`}
+      // Commit edit when focus leaves the entire editing container (title + DurationInput).
+      // Must live on the OUTER wrapper (not just Line 1) since Line 1 doesn't contain
+      // Line 2's DurationInput — otherwise focus moving into the duration field/chips
+      // reads as "left the card" and collapses the edit before the click registers.
+      onBlur={
+        isEditing
+          ? (e) => {
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                commitEdit();
+              }
+            }
+          : undefined
+      }
     >
       {/* Line 1: checkbox / title / action buttons */}
-      <div
-        className="flex items-center gap-2"
-        // Commit edit when focus leaves the entire editing container (title + DurationInput)
-        onBlur={
-          isEditing
-            ? (e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                  commitEdit();
-                }
-              }
-            : undefined
-        }
-      >
+      <div className="flex items-center gap-2">
         <button
           type="button"
           onClick={handleToggleClick}

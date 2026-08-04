@@ -177,23 +177,25 @@ function TaskItem({
       animate={{ opacity: 1, y: 0 }}
       exit={{ opacity: 0, scale: 0.97 }}
       transition={{ duration: 0.18 }}
+      onBlur={
+        isEditing
+          ? (e) => {
+              // Guard covers the WHOLE editing card (title row + duration row below),
+              // not just Row 1 — otherwise focus moving from the title input into the
+              // DurationInput (its placeholder field or a quick-pick chip) reads as
+              // "left the card" and commits/collapses the edit before the click lands.
+              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                commitEdit();
+              }
+            }
+          : undefined
+      }
       className={`relative flex flex-col gap-1.5 rounded-2xl border p-3 shadow-sm backdrop-blur-xl transition-colors ${
         isDone ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-border bg-card/55'
       }`}
     >
       {/* Row 1: checkbox / title(or edit input) / action buttons */}
-      <div
-        className="flex items-center gap-2.5"
-        onBlur={
-          isEditing
-            ? (e) => {
-                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                  commitEdit();
-                }
-              }
-            : undefined
-        }
-      >
+      <div className="flex items-center gap-2.5">
         <button
           type="button"
           onClick={(event) => {
