@@ -12,9 +12,39 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Keyboard, LogOut, User, Menu, X } from "lucide-react";
+import { Keyboard, LogOut, User, Menu, X, HelpCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { OPEN_SHORTCUTS_EVENT, useHasKeyboard } from "@/hooks/useKeyboardShortcuts";
+
+const GUIDE_NUDGE_SEEN_PREFIX = "lumina_guide_nudge_seen_";
+
+function GuideNudge({ uid, onDismiss }: { uid: string; onDismiss: () => void }) {
+  return (
+    <motion.div
+      initial={{ opacity: 0, y: -6, scale: 0.96 }}
+      animate={{ opacity: 1, y: 0, scale: 1 }}
+      exit={{ opacity: 0, y: -6, scale: 0.96 }}
+      transition={{ duration: 0.2 }}
+      className="absolute right-0 top-full mt-2 z-50 w-60 rounded-2xl border border-border/60 bg-card shadow-lg shadow-black/10 p-3.5"
+      role="tooltip"
+    >
+      <div className="absolute -top-1.5 right-3 w-3 h-3 rotate-45 bg-card border-l border-t border-border/60" />
+      <p className="text-sm font-semibold text-foreground leading-snug">
+        New to Lumina?
+      </p>
+      <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+        Tap here anytime for a tour of every tab and how to get the most out of it.
+      </p>
+      <button
+        type="button"
+        onClick={onDismiss}
+        className="mt-2.5 text-[11px] font-semibold text-primary/80 hover:text-primary transition-colors"
+      >
+        Got it
+      </button>
+    </motion.div>
+  );
+}
 
 function LuminaLogo() {
   return (
@@ -52,6 +82,33 @@ export function Navbar() {
   const { user, signOut } = useAuth();
   const [isOpen, setIsOpen] = React.useState(false);
   const hasKeyboard = useHasKeyboard();
+
+  const [showGuideNudge, setShowGuideNudge] = React.useState(false);
+
+  React.useEffect(() => {
+    if (!user?.uid) return;
+    try {
+      const seen = localStorage.getItem(GUIDE_NUDGE_SEEN_PREFIX + user.uid);
+      if (!seen) setShowGuideNudge(true);
+    } catch {
+      /* ignore */
+    }
+  }, [user?.uid]);
+
+  const dismissGuideNudge = React.useCallback(() => {
+    setShowGuideNudge(false);
+    if (user?.uid) {
+      try {
+        localStorage.setItem(GUIDE_NUDGE_SEEN_PREFIX + user.uid, "1");
+      } catch {
+        /* ignore */
+      }
+    }
+  }, [user?.uid]);
+
+  React.useEffect(() => {
+    if (location === "/guide" && showGuideNudge) dismissGuideNudge();
+  }, [location, showGuideNudge, dismissGuideNudge]);
 
   const handleSignOut = async () => {
     try {
@@ -98,6 +155,26 @@ export function Navbar() {
 
         {/* Right actions */}
         <div className="flex items-center gap-1.5 shrink-0">
+          <div className="relative hidden sm:block">
+            <Link
+              href="/guide"
+              onClick={dismissGuideNudge}
+              className={`h-8 w-8 items-center justify-center rounded-full transition-colors flex sm:h-9 sm:w-9 ${
+                location === "/guide"
+                  ? "bg-primary/10 text-primary"
+                  : "text-muted-foreground hover:bg-muted hover:text-foreground"
+              }`}
+              title="Guide: how Lumina works"
+              aria-label="Open guide"
+            >
+              <HelpCircle className="h-4 w-4" />
+            </Link>
+            <AnimatePresence>
+              {showGuideNudge && (
+                <GuideNudge uid={user?.uid ?? ""} onDismiss={dismissGuideNudge} />
+              )}
+            </AnimatePresence>
+          </div>
           {hasKeyboard && (
             <button
               type="button"
@@ -176,6 +253,25 @@ export function Navbar() {
             className="md:hidden w-full border-t border-border bg-background/95 backdrop-blur-xl overflow-hidden"
           >
             <nav className="px-4 py-3 flex flex-col gap-1.5">
+              <Link
+                href="/guide"
+                onClick={() => {
+                  setIsOpen(false);
+                  dismissGuideNudge();
+                }}
+                className={`w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 ${
+                  location === "/guide"
+                    ? "bg-primary/10 text-primary"
+                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <HelpCircle className="w-3.5 h-3.5" />
+                Guide
+                {showGuideNudge && (
+                  <span className="ml-auto w-1.5 h-1.5 rounded-full bg-primary" />
+                )}
+              </Link>
+              <div className="h-px bg-border/60 my-1" />
               {NAV_LINKS.map(({ href, label }) => (
                 <Link
                   key={href}

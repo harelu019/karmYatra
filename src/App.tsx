@@ -22,6 +22,7 @@ const HabitTracker    = lazy(() => import("@/pages/habit-tracker"));
 const Analysis        = lazy(() => import("@/pages/analysis"));
 const Flashback       = lazy(() => import("@/pages/flashback"));
 const Trophies        = lazy(() => import("@/pages/trophies"));
+const Guide           = lazy(() => import("@/pages/guide"));
 const NotFound        = lazy(() => import("@/pages/not-found"));
 
 function PageLoader() {
@@ -46,6 +47,7 @@ function Router() {
         <Route path="/analysis"        component={Analysis} />
         <Route path="/flashback"       component={Flashback} />
         <Route path="/trophies"        component={Trophies} />
+        <Route path="/guide"           component={Guide} />
         <Route                         component={NotFound} />
       </Switch>
     </Suspense>
