@@ -285,6 +285,7 @@ function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown>
     ...(segment.isDefaultSleep ? { isDefaultSleep: true } : {}),
     ...(segment.endsNextDay ? { endsNextDay: true } : {}),
     ...(segment.isLogged ? { description: segment.description ?? '' } : {}),
+    ...(segment.notes ? { notes: segment.notes } : {}),
   };
 }
 
@@ -364,6 +365,7 @@ function normalizeSegment(segment: unknown): TimeSegment | null {
     ...(source.isDefaultSleep === true ? { isDefaultSleep: true } : {}),
     ...(source.endsNextDay === true ? { endsNextDay: true } : {}),
     ...(typeof source.description === 'string' && source.description ? { description: source.description } : {}),
+    ...(typeof source.notes === 'string' && source.notes ? { notes: source.notes } : {}),
   };
 }
 

@@ -1043,6 +1043,16 @@ export default function Habits() {
               }
             : undefined
         }
+        notes={
+          trackingSegment
+            ? segments.find((item) => item.id === trackingSegment.id)?.notes ?? ''
+            : undefined
+        }
+        onUpdateNotes={
+          trackingSegment
+            ? (nextNotes) => updateSegment(trackingSegment.id, { notes: nextNotes })
+            : undefined
+        }
         onClose={() => setTrackingSegment(null)}
       />
 

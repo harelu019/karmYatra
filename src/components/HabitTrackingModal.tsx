@@ -1,6 +1,6 @@
-import { useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Hash, ListChecks, Minus, Pencil, SkipForward, Trash2, X } from 'lucide-react';
+import { Check, Hash, ListChecks, Minus, NotebookPen, Pencil, SkipForward, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
 import { getTodayId } from '../hooks/useHabits';
@@ -27,6 +27,9 @@ interface HabitTrackingModalProps {
   onDeleteTask?: (taskId: string) => Promise<void>;
   /** The segment being tracked — used for overbooking checks in the add-task form. */
   trackingSegmentRange?: SegmentOption;
+  /** Current notes for the segment being tracked. Omit entirely (e.g. for all-day tracking) to hide the Notes section. */
+  notes?: string;
+  onUpdateNotes?: (notes: string) => Promise<void>;
 }
 
 function getHabitState(habit: HabitDefinition, historyLogs: HabitHistory | undefined, dateId: string): HabitState {
@@ -282,6 +285,74 @@ function TasksSection({
   );
 }
 
+function NotesSection({
+  notes,
+  onUpdateNotes,
+}: {
+  notes: string;
+  onUpdateNotes: (notes: string) => Promise<void>;
+}) {
+  const [draft, setDraft] = useState(notes);
+  const [saving, setSaving] = useState(false);
+  const latestRef = useRef({ draft, notes, onUpdateNotes });
+  latestRef.current = { draft, notes, onUpdateNotes };
+
+  // Keep the draft in sync if the underlying notes change from outside (e.g. switching
+  // which segment is being tracked while the modal instance is reused).
+  useEffect(() => {
+    setDraft(notes);
+  }, [notes]);
+
+  // Closing the modal (backdrop click, X button, Escape) unmounts this section immediately
+  // without firing the textarea's onBlur, so an in-progress edit would otherwise be silently
+  // lost. Flush any unsaved change on unmount as a safety net. Reads from a ref (kept fresh
+  // every render) rather than the effect's own closure, since an empty dep array would
+  // otherwise only ever see the first render's values.
+  useEffect(() => {
+    return () => {
+      const { draft: latestDraft, notes: latestNotes, onUpdateNotes: latestOnUpdateNotes } = latestRef.current;
+      const trimmed = latestDraft.trim();
+      if (trimmed !== latestNotes.trim()) {
+        latestOnUpdateNotes(trimmed);
+      }
+    };
+  }, []);
+
+  async function commit() {
+    const trimmed = draft.trim();
+    if (trimmed === notes.trim()) return;
+    setSaving(true);
+    try {
+      await onUpdateNotes(trimmed);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <div className="mb-4 flex flex-col gap-2 rounded-2xl border border-border/60 bg-background/30 p-3">
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-primary/80">
+          <NotebookPen className="h-3.5 w-3.5" />
+          Notes
+        </div>
+        {saving && (
+          <span className="h-3 w-3 shrink-0 animate-spin rounded-full border-2 border-primary/40 border-t-primary" />
+        )}
+      </div>
+      <textarea
+        value={draft}
+        onChange={(event) => setDraft(event.target.value.slice(0, 500))}
+        onBlur={commit}
+        placeholder="Plans, reminders, or context for this block (optional)"
+        rows={3}
+        maxLength={500}
+        className="resize-none rounded-xl border border-dashed border-border bg-background/45 px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+      />
+    </div>
+  );
+}
+
 export function HabitTrackingModal({
   isOpen,
   title,
@@ -297,12 +368,15 @@ export function HabitTrackingModal({
   onToggleTask,
   onDeleteTask,
   trackingSegmentRange,
+  notes,
+  onUpdateNotes,
 }: HabitTrackingModalProps) {
   const activeHabits = habits.filter((habit) => !habit.archivedAt);
   const scheduleDate = new Date(`${dateId}T00:00:00`);
   const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));
   const unscheduledHabits = activeHabits.filter((habit) => !isScheduledOnDate(habit, scheduleDate));
   const showTasksSection = Boolean(tasks) && Boolean(onAddTask);
+  const showNotesSection = notes !== undefined && Boolean(onUpdateNotes);
 
   return (
     <AnimatePresence>
@@ -350,6 +424,10 @@ export function HabitTrackingModal({
                   onDeleteTask={onDeleteTask}
                   fixedSegment={trackingSegmentRange}
                 />
+              )}
+
+              {showNotesSection && (
+                <NotesSection notes={notes ?? ''} onUpdateNotes={onUpdateNotes!} />
               )}
 
               {activeHabits.length === 0 ? (

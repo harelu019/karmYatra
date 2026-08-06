@@ -79,6 +79,8 @@ export interface TimeSegment {
   isDefaultSleep?: boolean;
   /** True when this segment's end time is on the next calendar day (overnight block). */
   endsNextDay?: boolean;
+  /** Free-text notes for this segment (plans, reminders, context) — separate from `description`, which is only for quick-logged events. */
+  notes?: string;
 }
 
 /** User-level preference controlling the auto-seeded daily Sleep block. */

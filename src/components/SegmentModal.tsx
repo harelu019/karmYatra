@@ -64,6 +64,7 @@ export function SegmentModal({
   const [endTime, setEndTime] = useState('07:00');
   const [habits, setHabits] = useState<HabitDefinition[]>([]);
   const [eventDescription, setEventDescription] = useState('');
+  const [notes, setNotes] = useState('');
   const [newHabitName, setNewHabitName] = useState('');
   const [newHabitType, setNewHabitType] = useState<HabitType>('checkmark');
   const [newHabitUnit, setNewHabitUnit] = useState('');
@@ -84,12 +85,14 @@ export function SegmentModal({
       setEndTime(segment.endTime);
       setHabits(segment.habits);
       setEventDescription(segment.description ?? '');
+      setNotes(segment.notes ?? '');
     } else {
       setName('');
       setStartTime('06:00');
       setEndTime('07:00');
       setHabits([]);
       setEventDescription('');
+      setNotes('');
     }
     setNewHabitName('');
     setNewHabitType('checkmark');
@@ -216,6 +219,7 @@ export function SegmentModal({
           endsNextDay,
           habits: isLoggedEvent ? [] : cleanedHabits,
           ...(isLoggedEvent ? { description: eventDescription.trim() } : {}),
+          notes: notes.trim(),
         });
       } else {
         await onSave({
@@ -224,6 +228,7 @@ export function SegmentModal({
           endTime,
           ...(endsNextDay ? { endsNextDay: true } : {}),
           habits: cleanedHabits,
+          ...(notes.trim() ? { notes: notes.trim() } : {}),
         });
       }
       onClose();
@@ -346,6 +351,28 @@ export function SegmentModal({
                   <p className="-mt-1 text-[11px] font-semibold text-primary">
                     Ends tomorrow — this block runs past midnight.
                   </p>
+                )}
+
+                {!isLoggedEvent && (
+                  <div className="flex flex-col gap-1.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <label htmlFor="segment-notes" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                        Notes
+                      </label>
+                      <span className="shrink-0 text-[10px] font-semibold tabular-nums text-muted-foreground/70">
+                        {notes.length}/500
+                      </span>
+                    </div>
+                    <textarea
+                      id="segment-notes"
+                      value={notes}
+                      onChange={(event) => setNotes(event.target.value.slice(0, 500))}
+                      placeholder="Plans, reminders, or context for this block (optional)"
+                      rows={4}
+                      maxLength={500}
+                      className="resize-none rounded-xl border border-dashed border-border bg-muted/40 px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+                    />
+                  </div>
                 )}
                 </div>
 

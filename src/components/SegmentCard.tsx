@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightToLine, Clock, Edit3, History, Hourglass, MoreVertical, Moon, Save, Split, Trash2 } from 'lucide-react';
+import { ArrowRightToLine, Clock, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Save, Split, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
@@ -324,6 +324,11 @@ export const SegmentCard = React.memo(function SegmentCard({
               <h3 className="truncate text-sm font-bold leading-tight text-foreground">
                 {segment.name}
               </h3>
+              {!isLogged && segment.notes && (
+                <span title={segment.notes} className="shrink-0">
+                  <NotebookPen className="h-3 w-3 text-primary/70" aria-label="Has notes" />
+                </span>
+              )}
             </div>
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium text-muted-foreground">
               <span className="flex items-center gap-1">
