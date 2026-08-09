@@ -71,6 +71,7 @@ interface UseHabitsReturn {
   moveSegmentToTomorrow: (id: string) => Promise<void>;
   extendSegmentToNextDay: (id: string) => Promise<void>;
   splitSegment: (id: string) => Promise<void>;
+  duplicateSegment: (id: string) => Promise<void>;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
 }
@@ -997,6 +998,38 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     await persistDailyHabits(nextSegments);
   };
 
+  /**
+   * Duplicates a segment as a fully independent copy, placed at the exact same start/end
+   * time as the original (deliberately overlapping — the user drags one to a new slot if
+   * they want back-to-back instead). Unlike `splitSegment`, every habit inside the copy is
+   * given a brand-new id: sharing ids with the original would mean checking a habit off on
+   * one card silently also marks it done on the other, since historyLogs is keyed purely by
+   * habitId + date with no segmentId — the opposite of "independent". Tasks intentionally do
+   * NOT carry over: one-time tasks are tied to a specific occurrence, and copying them risks
+   * confusing "did I already do this?" state on the new card.
+   */
+  const duplicateSegment = async (id: string): Promise<void> => {
+    const segment = segments.find((item) => item.id === id);
+    if (!segment) return;
+    // Quick-logged past events aren't really "segments" to duplicate — nothing to copy.
+    if (segment.isLogged) return;
+
+    const duplicate: TimeSegment = {
+      ...segment,
+      id: createSegmentId(),
+      habits: segment.habits.map((habit) => ({ ...habit, id: createHabitId() })),
+      isDefaultSleep: false,
+      createdAt: Timestamp.now(),
+    };
+
+    // Insert immediately after the original so the duplicate reads as "this, again" in the
+    // list — sortSegments (by start time) will re-order both by clock time right after anyway.
+    const nextSegments = segments.flatMap((item) =>
+      item.id === id ? [item, duplicate] : [item]
+    );
+    await persistDailyHabits(nextSegments);
+  };
+
   const getMasterHabits = (): HabitDefinition[] => {
     const map = new Map<string, HabitDefinition>();
 
@@ -1089,6 +1122,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     moveSegmentToTomorrow,
     extendSegmentToNextDay,
     splitSegment,
+    duplicateSegment,
     exportBackup,
     restoreBackup,
   };

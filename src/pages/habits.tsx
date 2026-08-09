@@ -157,6 +157,7 @@ export default function Habits() {
     updateDefaultSleepSettings,
     moveSegmentToTomorrow,
     splitSegment,
+    duplicateSegment,
   } = useHabits(selectedDateId);
 
   const {
@@ -289,6 +290,15 @@ export default function Habits() {
       toast.success('Segment split into two');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not split segment');
+    }
+  }
+
+  async function handleDuplicateSegment(id: string) {
+    try {
+      await duplicateSegment(id);
+      toast.success('Segment duplicated');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not duplicate segment');
     }
   }
 
@@ -958,6 +968,7 @@ export default function Habits() {
                 onResize={handleResizeSegment}
                 onMoveToTomorrow={handleMoveSegmentToTomorrow}
                 onSplit={handleSplitSegment}
+                onDuplicate={handleDuplicateSegment}
                 getTasksForSegment={getTasksForSegmentToday}
               />
             </div>

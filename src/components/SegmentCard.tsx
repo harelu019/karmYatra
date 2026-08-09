@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightToLine, Clock, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Save, Split, Trash2 } from 'lucide-react';
+import { ArrowRightToLine, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Save, Split, Trash2 } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
@@ -32,6 +32,8 @@ interface SegmentCardProps {
   onExtendToNextDay?: (id: string) => void;
   /** Shows a "split into two halves" button. */
   onSplit?: (id: string) => void;
+  /** Shows a "duplicate segment" button; creates an independent copy at the same time slot. */
+  onDuplicate?: (id: string) => void;
 }
 
 function formatTime(time: string): string {
@@ -197,6 +199,7 @@ export const SegmentCard = React.memo(function SegmentCard({
   onMoveToTomorrow,
   onExtendToNextDay,
   onSplit,
+  onDuplicate,
 }: SegmentCardProps) {
   const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
   const isLogged = Boolean(segment.isLogged);
@@ -398,6 +401,18 @@ export const SegmentCard = React.memo(function SegmentCard({
                   >
                     <Split className="h-3.5 w-3.5" />
                     Split into two halves
+                  </DropdownMenuItem>
+                )}
+                {onDuplicate && (
+                  <DropdownMenuItem
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onDuplicate(segment.id);
+                    }}
+                    className="mx-1 cursor-pointer gap-2 rounded-xl"
+                  >
+                    <Copy className="h-3.5 w-3.5" />
+                    Duplicate segment
                   </DropdownMenuItem>
                 )}
                 {(onMoveToTomorrow ?? onExtendToNextDay) && (

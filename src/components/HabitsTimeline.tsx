@@ -51,6 +51,8 @@ interface HabitsTimelineProps {
   onExtendToNextDay?: (id: string) => void;
   /** Splits a segment into two equal-duration halves using the card action button. */
   onSplit?: (id: string) => void;
+  /** Duplicates a segment into an independent copy at the same time slot using the card action button. */
+  onDuplicate?: (id: string) => void;
   /** Looks up this segment's one-time tasks (item 6: shown alongside habits on the card, space permitting). */
   getTasksForSegment?: (segmentId: string) => SegmentTask[];
   /** Quick-log a simple "what I did" event for an empty slot. */
@@ -362,6 +364,7 @@ export function HabitsTimeline({
   onMoveToTomorrow,
   onExtendToNextDay,
   onSplit,
+  onDuplicate,
   getTasksForSegment,
 }: HabitsTimelineProps) {
   const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
@@ -1006,6 +1009,11 @@ export function HabitsTimeline({
                             }
                             onSplit={
                               onSplit && !segment.isLogged ? onSplit : undefined
+                            }
+                            onDuplicate={
+                              onDuplicate && !segment.isLogged
+                                ? onDuplicate
+                                : undefined
                             }
                           />
                           {onResize && (
