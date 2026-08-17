@@ -112,19 +112,28 @@ export default function HabitTrackerPage() {
               habit={editingHabit}
               historyLogs={historyLogs}
               onSave={async (updates) => {
-                await editHabit(editingHabit.id, updates);
-                setEditingHabit(null);
-                toast.success('Habit updated');
+                try {
+                  await editHabit(editingHabit.id, updates);
+                  setEditingHabit(null);
+                  toast.success('Habit updated');
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Could not update habit');
+                  throw err;
+                }
               }}
               onArchive={async () => {
-                if (editingHabit.archivedAt) {
-                  await unarchiveHabit(editingHabit.id);
-                  toast.success('Habit unarchived');
-                } else {
-                  await archiveHabit(editingHabit.id);
-                  toast.success('Habit archived');
+                try {
+                  if (editingHabit.archivedAt) {
+                    await unarchiveHabit(editingHabit.id);
+                    toast.success('Habit unarchived');
+                  } else {
+                    await archiveHabit(editingHabit.id);
+                    toast.success('Habit archived');
+                  }
+                  setEditingHabit(null);
+                } catch (err) {
+                  toast.error(err instanceof Error ? err.message : 'Could not update habit');
                 }
-                setEditingHabit(null);
               }}
               onCancel={() => setEditingHabit(null)}
             />

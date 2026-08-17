@@ -11,7 +11,7 @@ import type { HabitDefinition } from '../types/habits';
 
 interface AllDayHabitsProps {
   habits: HabitDefinition[];
-  onRemove: (habitId: string) => Promise<void>;
+  onRemove?: (habitId: string) => Promise<void>;
   onEdit?: (habit: HabitDefinition) => void;
 }
 

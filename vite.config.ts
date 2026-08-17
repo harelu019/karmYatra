@@ -18,6 +18,7 @@ export default defineConfig({
       },
 
       includeAssets: [
+        "manifest.json",
         "favicon.svg",
         "icon-192.png",
         "icon-512.png",
@@ -30,6 +31,10 @@ export default defineConfig({
       workbox: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2}"],
         navigateFallback: "/index.html",
+        // Firestore's realtime Listen/Write channel (and any other Google API call) must
+        // never be resolved by the SPA fallback either — matching this makes the fallback
+        // rewrite of a failed navigation swallow API requests too.
+        navigateFallbackDenylist: [/^\/(?:__)/, /\.[a-zA-Z0-9]+$/],
         skipWaiting: true,
         clientsClaim: true,
 
@@ -46,27 +51,19 @@ export default defineConfig({
               cacheableResponse: { statuses: [0, 200] },
             },
           },
-          {
-            urlPattern: /^https:\/\/firestore\.googleapis\.com\/.*/i,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "firebase-firestore",
-              networkTimeoutSeconds: 5,
-              expiration: {
-                maxEntries: 100,
-                maxAgeSeconds: 60 * 60 * 24,
-              },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
+          // IMPORTANT: firestore.googleapis.com is deliberately NOT registered here.
+          // Firestore's `Listen`/`Write` channels are long-lived, chunked streaming
+          // requests (used by onSnapshot). Workbox's Cache API can't store a streaming
+          // response — `Cache.put()` throws a NetworkError on it — and intercepting the
+          // fetch at all aborts/destabilizes the WebChannel connection, which was
+          // causing the realtime listener to drop and reconnect with stale data (e.g.
+          // habit toggles appearing to "revert"). Firestore already manages its own
+          // offline cache/persistence, so the service worker must stay out of its way
+          // entirely — no runtimeCaching entry means Workbox never touches these
+          // requests and they go straight to the network.
           {
             urlPattern: /^https:\/\/identitytoolkit\.googleapis\.com\/.*/i,
-            handler: "NetworkFirst",
-            options: {
-              cacheName: "firebase-auth",
-              networkTimeoutSeconds: 5,
-              cacheableResponse: { statuses: [0, 200] },
-            },
+            handler: "NetworkOnly",
           },
         ],
       },

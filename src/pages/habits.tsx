@@ -240,13 +240,23 @@ export default function Habits() {
   }, [allDayHabits, dayTemplates, segmentTemplates, segments]);
 
   async function handleCreateSegment(segment: NewTimeSegment) {
-    await createSegment(segment);
-    toast.success('Segment added');
+    try {
+      await createSegment(segment);
+      toast.success('Segment added');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not add segment');
+      throw err;
+    }
   }
 
   async function handleUpdateSegment(id: string, updates: Partial<TimeSegment>) {
-    await updateSegment(id, updates);
-    toast.success('Segment updated');
+    try {
+      await updateSegment(id, updates);
+      toast.success('Segment updated');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not update segment');
+      throw err;
+    }
   }
 
   async function handleDeleteSegment(id: string) {
@@ -254,8 +264,12 @@ export default function Habits() {
     if (!confirm(`Delete the segment "${segment?.name ?? 'this segment'}"?`)) {
       return;
     }
-    await deleteSegment(id);
-    toast.success('Segment deleted');
+    try {
+      await deleteSegment(id);
+      toast.success('Segment deleted');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not delete segment');
+    }
   }
 
   async function handleQuickLog(startTime: string, endTime: string, name: string, description?: string) {
@@ -379,8 +393,13 @@ export default function Habits() {
   }
 
   async function handleCreateSegmentTemplate(segment: NewTimeSegment) {
-    await saveSegmentTemplate(segment);
-    toast.success('Segment template saved');
+    try {
+      await saveSegmentTemplate(segment);
+      toast.success('Segment template saved');
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : 'Could not save segment template');
+      throw err;
+    }
   }
 
   async function handleSaveSegmentAsTemplate(segment: TimeSegment) {
@@ -1006,19 +1025,28 @@ export default function Habits() {
           habit={editingHabit}
           historyLogs={historyLogs}
           onSave={async (updates) => {
-            await editHabit(editingHabit.id, updates);
-            setEditingHabit(null);
-            toast.success('Habit updated');
+            try {
+              await editHabit(editingHabit.id, updates);
+              setEditingHabit(null);
+              toast.success('Habit updated');
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Could not update habit');
+              throw err;
+            }
           }}
           onArchive={async () => {
-            if (editingHabit.archivedAt) {
-              await unarchiveHabit(editingHabit.id);
-              toast.success('Habit unarchived');
-            } else {
-              await archiveHabit(editingHabit.id);
-              toast.success('Habit archived');
+            try {
+              if (editingHabit.archivedAt) {
+                await unarchiveHabit(editingHabit.id);
+                toast.success('Habit unarchived');
+              } else {
+                await archiveHabit(editingHabit.id);
+                toast.success('Habit archived');
+              }
+              setEditingHabit(null);
+            } catch (err) {
+              toast.error(err instanceof Error ? err.message : 'Could not update habit');
             }
-            setEditingHabit(null);
           }}
           onCancel={() => setEditingHabit(null)}
         />

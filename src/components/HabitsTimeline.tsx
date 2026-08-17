@@ -499,7 +499,7 @@ export function HabitsTimeline({
   }, []);
 
   function beginDrag(
-    event: ReactMouseEvent<HTMLDivElement> | ReactTouchEvent<HTMLDivElement>,
+    event: ReactMouseEvent<HTMLElement> | ReactTouchEvent<HTMLElement>,
     segment: TimeSegment,
     mode: "move" | "resize-top" | "resize-bottom",
   ) {

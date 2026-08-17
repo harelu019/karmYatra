@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Timestamp, doc, getDoc, onSnapshot, setDoc } from 'firebase/firestore';
+import { Timestamp, doc, getDoc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -384,14 +384,35 @@ function sortSegments(segments: TimeSegment[]): TimeSegment[] {
   });
 }
 
-function templateToSegment(template: SegmentTemplate): TimeSegment {
+/**
+ * Ensures no habit in `habits` collides with an id already in `seenIds` (which is mutated as
+ * ids get claimed) — reassigning a fresh id only on an actual collision. historyLogs is keyed
+ * by habitId + date with no segmentId (see duplicateSegment above), so two same-day habit
+ * instances sharing an id would silently share one completion state: checking one off would
+ * also, incorrectly, check off the other. Leaving non-colliding ids untouched matters just as
+ * much — that's what lets a template's habit keep its accumulated history/streak when it
+ * reappears on a NEW day, which is the whole point of reusing a template.
+ */
+function dedupeHabitIds(habits: HabitDefinition[], seenIds: Set<string>): HabitDefinition[] {
+  return habits.map((habit) => {
+    if (seenIds.has(habit.id)) {
+      const deduped = { ...habit, id: createHabitId() };
+      seenIds.add(deduped.id);
+      return deduped;
+    }
+    seenIds.add(habit.id);
+    return habit;
+  });
+}
+
+function templateToSegment(template: SegmentTemplate, seenIds: Set<string>): TimeSegment {
   return {
     id: createSegmentId(),
     name: template.name,
     startTime: template.startTime,
     endTime: template.endTime,
     ...(template.endsNextDay ? { endsNextDay: true } : {}),
-    habits: normalizeHabits(template.habits).map(resetHabitState),
+    habits: dedupeHabitIds(normalizeHabits(template.habits).map(resetHabitState), seenIds),
     createdAt: Timestamp.now(),
   };
 }
@@ -632,11 +653,84 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     );
   };
 
+  /**
+   * Writes to BOTH the day's `dailyHabits/{dateId}` doc and the shared `habitTemplates/main`
+   * doc in a single atomic Firestore batch. Used whenever a single logical edit (e.g. toggling
+   * a habit's backlog tracking) needs to update the same habit id everywhere it lives —
+   * `persistDailyHabits` and `persistTemplates` used to be called back-to-back as two separate
+   * writes, which left a window where a dropped connection or failed second write could commit
+   * the change to one document but not the other. The next read from whichever doc missed the
+   * write (e.g. re-applying a segment template) would then show the old, un-toggled state —
+   * looking exactly like the flag "reverting" on its own. Batching removes that window: both
+   * writes land together, or neither does.
+   */
+  const persistHabitsAndTemplates = async (
+    nextSegments: TimeSegment[],
+    nextWishlistHabits: string[],
+    nextAllDayHabits: HabitDefinition[],
+    nextSegmentTemplates: SegmentTemplate[] = segmentTemplates,
+    nextDayTemplates: DayTemplate[] = dayTemplates,
+    nextHistoryLogs: HabitHistory = historyLogs,
+    nextDefaultSleep: DefaultSleepSettings = defaultSleep
+  ): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+
+    const sorted = sortSegments(nextSegments);
+    const dailyPayload = cleanDailyHabitsPayload(dateId, sorted, nextWishlistHabits, nextAllDayHabits);
+    const cleanedHistoryLogs = cleanHistoryLogs(nextHistoryLogs);
+    const templatesUpdatedAt = Timestamp.now();
+    const templatesPayload = {
+      segmentTemplates: nextSegmentTemplates.map(cleanSegmentTemplateForFirestore),
+      dayTemplates: nextDayTemplates.map(cleanDayTemplateForFirestore),
+      historyLogs: cleanedHistoryLogs,
+      defaultSleep: nextDefaultSleep,
+      updatedAt: templatesUpdatedAt,
+    };
+
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', uid, 'dailyHabits', dateId), dailyPayload, { merge: true });
+    batch.set(doc(db, 'users', uid, 'habitTemplates', 'main'), templatesPayload, { merge: true });
+    await batch.commit();
+
+    // Today's segments/allDayHabits arrive shortly via the dailyHabits onSnapshot listener,
+    // but the templates doc has no listener-driven refresh path here beyond its own
+    // onSnapshot, so mirror it (and its cache) locally right away for a consistent UI.
+    setSegmentTemplates(nextSegmentTemplates);
+    setDayTemplates(nextDayTemplates);
+    setHistoryLogs(cleanedHistoryLogs);
+    setDefaultSleep(nextDefaultSleep);
+    localCache.set(uid, 'habitTemplates', {
+      segmentTemplates: nextSegmentTemplates,
+      dayTemplates: nextDayTemplates,
+      historyLogs: cleanedHistoryLogs,
+      defaultSleep: nextDefaultSleep,
+      updatedAt: templatesUpdatedAt,
+    });
+  };
+
+  /**
+   * Maps every habit id currently known across today's live data (all-day + every segment) to
+   * its freshest definition. Habit objects arriving here from SegmentModal in particular can be
+   * stale: the modal snapshots `segment.habits` (and its habit-picker list) once when it opens
+   * and keeps that copy in local state for as long as it's open, so if a habit's definition
+   * changes elsewhere in the meantime (e.g. backlog tracking toggled on via HabitEditor), saving
+   * the modal would otherwise silently overwrite that change with the old copy it started with.
+   * Reconciling by id right before persisting keeps the UI's intent (which habits are selected,
+   * any brand-new segment-only habits) while never regressing an existing habit's already-saved
+   * fields.
+   */
+  const reconcileHabits = (habits: HabitDefinition[]): HabitDefinition[] => {
+    const liveHabitsById = new Map<string, HabitDefinition>();
+    allDayHabits.forEach((habit) => liveHabitsById.set(habit.id, habit));
+    segments.forEach((segment) => segment.habits.forEach((habit) => liveHabitsById.set(habit.id, habit)));
+    return normalizeHabits(habits).map((habit) => liveHabitsById.get(habit.id) ?? habit);
+  };
+
   const createSegment = async (segment: NewTimeSegment): Promise<void> => {
     const nextSegment: TimeSegment = {
       ...segment,
       id: createSegmentId(),
-      habits: normalizeHabits(segment.habits),
+      habits: reconcileHabits(segment.habits),
       createdAt: Timestamp.now(),
     };
     await persistDailyHabits([...segments, nextSegment]);
@@ -649,7 +743,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
             ...segment,
             ...updates,
             habits: updates.habits
-              ? normalizeHabits(updates.habits)
+              ? reconcileHabits(updates.habits)
               : segment.habits,
           }
         : segment
@@ -728,8 +822,13 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       })),
     }));
 
-    await persistDailyHabits(nextSegments, nextWishlistHabits, nextAllDayHabits);
-    await persistTemplates(nextSegmentTemplates, nextDayTemplates);
+    await persistHabitsAndTemplates(
+      nextSegments,
+      nextWishlistHabits,
+      nextAllDayHabits,
+      nextSegmentTemplates,
+      nextDayTemplates
+    );
   };
 
   const editHabit = async (
@@ -844,7 +943,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       startTime: segment.startTime,
       endTime: segment.endTime,
       ...(segment.endsNextDay ? { endsNextDay: true } : {}),
-      habits: normalizeHabits(segment.habits),
+      habits: reconcileHabits(segment.habits),
       createdAt: Timestamp.now(),
     };
     await persistTemplates([nextTemplate, ...segmentTemplates], dayTemplates);
@@ -877,12 +976,24 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
   };
 
   const applySegmentTemplate = async (template: SegmentTemplate): Promise<void> => {
-    await persistDailyHabits([...segments, templateToSegment(template)]);
+    const seenIds = new Set<string>([
+      ...allDayHabits.map((habit) => habit.id),
+      ...segments.flatMap((existingSegment) => existingSegment.habits.map((habit) => habit.id)),
+    ]);
+    await persistDailyHabits([...segments, templateToSegment(template, seenIds)]);
   };
 
   const applyDayTemplate = async (template: DayTemplate): Promise<void> => {
-    const nextSegments = template.segments.map(templateToSegment);
-    const nextAllDayHabits = normalizeHabits(template.allDayHabits).map(resetHabitState);
+    // A day template replaces today outright, so there's nothing existing to collide with —
+    // but the template's OWN segments/allDayHabits could still collide with each other (e.g.
+    // a segment template that was itself applied twice while the day template was being
+    // built), so the same seenIds set is threaded across all of them.
+    const seenIds = new Set<string>();
+    const nextAllDayHabits = dedupeHabitIds(
+      normalizeHabits(template.allDayHabits).map(resetHabitState),
+      seenIds
+    );
+    const nextSegments = template.segments.map((segment) => templateToSegment(segment, seenIds));
     await persistDailyHabits(nextSegments, [...(template.wishlistHabits ?? [])], nextAllDayHabits);
   };
 
@@ -1079,10 +1190,10 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       throw new Error('Backup history contains records for unknown habit IDs.');
     }
 
-    await persistDailyHabits([], [], habits);
     // Only habits + history come from a backup — segment/day templates are unrelated,
-    // so keep the user's existing templates instead of wiping them.
-    await persistTemplates(segmentTemplates, dayTemplates, history);
+    // so keep the user's existing templates instead of wiping them. Written atomically
+    // so a restore can't partially apply (habits updated but history left stale, or vice versa).
+    await persistHabitsAndTemplates([], [], habits, segmentTemplates, dayTemplates, history);
   };
 
   return {
