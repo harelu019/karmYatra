@@ -12,7 +12,7 @@ import { HistoryRowSkeleton } from "@/components/SkeletonCard";
 import { useDraftJournal } from "@/hooks/useDraftJournal";
 import { DraftIndicator } from "@/components/DraftIndicator";
 import { useAuth } from "@/context/AuthContext";
-import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, Sparkles, MoonStar } from "lucide-react";
+import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, MoonStar } from "lucide-react";
 
 const ITEMS_PER_PAGE = 5;
 
@@ -165,7 +165,7 @@ export default function Home() {
 
   const activeDate = journalTarget === "yesterday" ? yesterday : today;
 
-  const { draft, setDraft, savingState, clearDraft, isReady: draftIsReady } = useDraftJournal(uid, activeDate);
+  const { draft, setDraft, clearDraft, isReady: draftIsReady } = useDraftJournal(uid, activeDate);
 
   const [wrong,   setWrong]   = useState("");
   const [good,    setGood]    = useState("");
@@ -174,6 +174,11 @@ export default function Home() {
   const [hasInitialized, setHasInitialized] = useState(false);
   const [initializedFor, setInitializedFor] = useState<string | null>(null);
   const [isEditMode,      setIsEditMode]      = useState(false);
+  const [savingState, setSavingState] = useState<'idle' | 'saving' | 'saved'>('idle');
+
+  const debounceTimerRef = React.useRef<NodeJS.Timeout | null>(null);
+  const savedStateTimerRef = React.useRef<NodeJS.Timeout | null>(null);
+  const lastSavedPayloadRef = React.useRef<string>('');
 
   const hasUnsavedInput = wrong.trim().length > 0 || good.trim().length > 0 || improve.trim().length > 0;
   const hasUnsavedYesterdayEdit = journalTarget === "yesterday" && !isEditMode && hasUnsavedInput;
@@ -186,8 +191,7 @@ export default function Home() {
 
   // (Re)load the form whenever the loaded data settles OR the active date changes
   // (i.e. the person flips the Today/Yesterday switch). Gated on draftIsReady so
-  // we never read a stale draft value left over from the previously active date —
-  // otherwise a fast switch could bleed one day's unsaved draft into the other's editor.
+  // we never read a stale draft value left over from the previously active date.
   React.useEffect(() => {
     if (isLoaded && draftIsReady && initializedFor !== activeDate) {
       const existing = getReflectionByDate(activeDate);
@@ -197,62 +201,132 @@ export default function Home() {
         setImprove(existing.improve);
         setRating(existing.rating ?? 0);
         setIsEditMode(true);
+        lastSavedPayloadRef.current = JSON.stringify({
+          date: activeDate,
+          wrong: existing.wrong.trim(),
+          good: existing.good.trim(),
+          improve: existing.improve.trim(),
+          rating: existing.rating ?? 0,
+        });
       } else {
-        setWrong("");
-        setGood("");
-        setImprove("");
-        setRating(0);
-        setIsEditMode(false);
-        // Try loading draft if there is no saved reflection
+        let draftWrong = "";
+        let draftGood = "";
+        let draftImprove = "";
+        let draftRating = 0;
         try {
           if (draft) {
             const parsed = JSON.parse(draft);
             if (parsed && typeof parsed === 'object') {
-              if (parsed.wrong) setWrong(parsed.wrong);
-              if (parsed.good) setGood(parsed.good);
-              if (parsed.improve) setImprove(parsed.improve);
-              if (parsed.rating) setRating(parsed.rating);
+              if (parsed.wrong) draftWrong = parsed.wrong;
+              if (parsed.good) draftGood = parsed.good;
+              if (parsed.improve) draftImprove = parsed.improve;
+              if (parsed.rating) draftRating = parsed.rating;
             }
           }
         } catch {
           // ignore
         }
+        setWrong(draftWrong);
+        setGood(draftGood);
+        setImprove(draftImprove);
+        setRating(draftRating);
+        setIsEditMode(false);
+        lastSavedPayloadRef.current = JSON.stringify({
+          date: activeDate,
+          wrong: draftWrong.trim(),
+          good: draftGood.trim(),
+          improve: draftImprove.trim(),
+          rating: draftRating,
+        });
       }
       setHasInitialized(true);
       setInitializedFor(activeDate);
+      setSavingState('idle');
     }
   }, [isLoaded, draftIsReady, initializedFor, activeDate, getReflectionByDate, draft]);
 
-  // Sync draft edits to local storage (scoped to the active date)
+  // Automatic background debounced saving to Firestore & local persistence
   React.useEffect(() => {
-    if (hasInitialized && initializedFor === activeDate && !isEditMode) {
-      const payload = JSON.stringify({ wrong, good, improve, rating });
-      setDraft(payload);
+    if (!hasInitialized || initializedFor !== activeDate) {
+      return;
     }
-  }, [wrong, good, improve, rating, hasInitialized, initializedFor, activeDate, isEditMode, setDraft]);
 
-  const canSave = hasUnsavedInput;
-
-  const handleSave = () => {
-    saveReflection({
+    const trimmedWrong = wrong.trim();
+    const trimmedGood = good.trim();
+    const trimmedImprove = improve.trim();
+    const currentPayload = JSON.stringify({
       date: activeDate,
-      wrong: wrong.trim(),
-      good: good.trim(),
-      improve: improve.trim(),
+      wrong: trimmedWrong,
+      good: trimmedGood,
+      improve: trimmedImprove,
       rating,
-      createdAt: new Date().toISOString(),
     });
-    setIsEditMode(true);
-    clearDraft();
-    toast.success(
-      isEditMode
-        ? "Reflection updated!"
-        : journalTarget === "yesterday"
-          ? "Yesterday's reflection saved!"
-          : "Reflection saved!",
-      { icon: "✨", duration: 3000 }
-    );
-  };
+
+    if (currentPayload === lastSavedPayloadRef.current) {
+      return;
+    }
+
+    // Always update local storage draft immediately for zero data loss
+    setDraft(JSON.stringify({ wrong, good, improve, rating }));
+
+    const hasAnyContent = trimmedWrong.length > 0 || trimmedGood.length > 0 || trimmedImprove.length > 0 || rating > 0;
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+
+    if (!hasAnyContent && !isEditMode) {
+      setSavingState('idle');
+      return;
+    }
+
+    setSavingState('saving');
+
+    debounceTimerRef.current = setTimeout(async () => {
+      try {
+        const existing = getReflectionByDate(activeDate);
+        const createdAt = existing?.createdAt || new Date().toISOString();
+
+        await saveReflection({
+          date: activeDate,
+          wrong: trimmedWrong,
+          good: trimmedGood,
+          improve: trimmedImprove,
+          rating,
+          createdAt,
+        });
+
+        lastSavedPayloadRef.current = currentPayload;
+        setIsEditMode(true);
+        clearDraft();
+        setSavingState('saved');
+
+        if (savedStateTimerRef.current) {
+          clearTimeout(savedStateTimerRef.current);
+        }
+        savedStateTimerRef.current = setTimeout(() => {
+          setSavingState('idle');
+        }, 2500);
+      } catch (err) {
+        console.error('Auto-save error:', err);
+        setSavingState('idle');
+      }
+    }, 1000);
+
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
+  }, [wrong, good, improve, rating, hasInitialized, initializedFor, activeDate, isEditMode, saveReflection, getReflectionByDate, setDraft, clearDraft]);
+
+  // Clean up debounce timers on unmount
+  React.useEffect(() => {
+    return () => {
+      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      if (savedStateTimerRef.current) clearTimeout(savedStateTimerRef.current);
+    };
+  }, []);
 
   const [page, setPage] = useState(1);
   const previousEntries = useMemo(
@@ -309,9 +383,6 @@ export default function Home() {
               ))}
             </motion.div>
 
-            {/* Save button skeleton */}
-            <div className="h-14 w-full rounded-2xl bg-muted animate-pulse" />
-
             {/* History skeleton */}
             <div className="flex flex-col gap-2.5">
               {[0, 1, 2].map((i) => <HistoryRowSkeleton key={i} index={i} />)}
@@ -342,7 +413,7 @@ export default function Home() {
                   Daily Reflection
                 </p>
               </div>
-              <DraftIndicator savingState={savingState} />
+              <DraftIndicator savingState={savingState} isSaved={isEditMode} />
             </div>
             <div className="flex items-end justify-between gap-3 flex-wrap">
               <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
@@ -376,8 +447,8 @@ export default function Home() {
                 <CheckCircle2 className="w-4 h-4 text-emerald-600 dark:text-emerald-400 flex-shrink-0" />
                 <span className="text-sm font-medium text-emerald-700 dark:text-emerald-300">
                   {journalTarget === "yesterday"
-                    ? "Yesterday's reflection is saved — you can still update it below."
-                    : "Today's reflection is saved — you can still update it below."}
+                    ? "Yesterday's reflection is active — your changes save automatically in the background."
+                    : "Today's reflection is active — your changes save automatically in the background."}
                 </span>
               </motion.div>
             )}
@@ -401,35 +472,6 @@ export default function Home() {
               {journalTarget === "yesterday" ? "Rate Yesterday" : "Rate Today"}
             </p>
             <DayRating value={rating} onChange={setRating} size="lg" />
-          </motion.div>
-
-          {/* ── Save button ── */}
-          <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.45 }}
-            className="w-full"
-          >
-            <button
-              onClick={handleSave}
-              disabled={!canSave}
-              data-testid="button-save-journal"
-              className="w-full h-14 rounded-2xl font-bold text-[15px] text-white tracking-wide
-                         bg-primary hover:bg-primary/90
-                         shadow-lg shadow-primary/30
-                         hover:shadow-primary/45 hover:shadow-xl
-                         disabled:opacity-35 disabled:cursor-not-allowed
-                         transition-all duration-200 active:scale-[0.985]
-                         flex items-center justify-center gap-2.5
-                         focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50 focus-visible:ring-offset-2"
-            >
-              <Sparkles className="w-4 h-4 opacity-80" />
-              {isEditMode
-                ? "Update Reflection"
-                : journalTarget === "yesterday"
-                  ? "Save Yesterday's Reflection"
-                  : "Save Reflection"}
-            </button>
           </motion.div>
 
           {/* ── Past reflections ── */}

@@ -424,14 +424,19 @@ interface ArchiveSectionProps {
   archivedGoals: Goal[];
   onRestore: (goalId: string, horizon: GoalHorizon) => Promise<void>;
   onDelete: (goalId: string) => Promise<void>;
+  canAddToTier: (horizon: GoalHorizon) => boolean;
 }
 
-function ArchiveSection({ archivedGoals, onRestore, onDelete }: ArchiveSectionProps) {
+function ArchiveSection({ archivedGoals, onRestore, onDelete, canAddToTier }: ArchiveSectionProps) {
   const [expanded, setExpanded] = useState(false);
   const [restoringId, setRestoringId] = useState<string | null>(null);
   const [deletingId, setDeletingId] = useState<string | null>(null);
 
   async function handleRestore(goal: Goal) {
+    if (!canAddToTier(goal.horizon)) {
+      toast.error(`The ${HORIZON_CONFIG[goal.horizon].label} tier is full (max ${HORIZON_CONFIG[goal.horizon].maxGoals} goals).`);
+      return;
+    }
     setRestoringId(goal.id);
     try {
       await onRestore(goal.id, goal.horizon);
@@ -795,7 +800,7 @@ export function GoalPyramid() {
 
   function openEdit(goal: Goal) {
     setEditingGoal(goal);
-    setAddingHorizon(null);
+    setAddingHorizon(goal.horizon);
     setAddingStatus(goal.status);
     setModalOpen(true);
   }
@@ -936,6 +941,7 @@ export function GoalPyramid() {
           archivedGoals={archivedGoals}
           onRestore={restoreGoal}
           onDelete={deleteGoal}
+          canAddToTier={canAddToTier}
         />
 
         {/* ── Wishlist ──────────────────────────────────────────────── */}

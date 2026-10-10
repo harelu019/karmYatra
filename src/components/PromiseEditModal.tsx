@@ -2,12 +2,13 @@ import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
+import type { PromiseUpdate } from '../hooks/usePromises';
 
 interface PromiseEditModalProps {
   isOpen: boolean;
   promise?: UserPromise | null;
   onSave: (promise: NewPromise) => Promise<void>;
-  onUpdate: (promiseId: string, updates: Partial<UserPromise>) => Promise<void>;
+  onUpdate: (promiseId: string, updates: PromiseUpdate) => Promise<void>;
   onDelete?: (promiseId: string) => Promise<void>;
   onClose: () => void;
 }
@@ -40,7 +41,7 @@ export function PromiseEditModal({
         setType(promise.type);
         setDeadline(promise.deadline ?? '');
         setStatus(promise.status);
-        setHealth(promise.health);
+        setHealth(promise.health ?? 'on-track');
       } else {
         setTitle('');
         setDescription('');
@@ -81,27 +82,35 @@ export function PromiseEditModal({
 
     try {
       if (isEditMode && promise) {
-        const updates: Partial<UserPromise> = {};
+        const updates: PromiseUpdate = {};
         
         if (title.trim() !== promise.title) updates.title = title.trim();
         
         const currentDesc = description.trim();
-        const initialDesc = promise.description ?? '';
-        if (currentDesc !== initialDesc) updates.description = currentDesc;
+        const initialDesc = (promise.description ?? '').trim();
+        if (currentDesc !== initialDesc) updates.description = currentDesc || null;
         
         if (type !== promise.type) updates.type = type;
         
         const currentDeadline = deadline;
         const initialDeadline = promise.deadline ?? '';
-        if (currentDeadline !== initialDeadline) updates.deadline = currentDeadline;
+        if (currentDeadline !== initialDeadline) updates.deadline = currentDeadline || null;
         
         if (status !== promise.status) {
           updates.status = status;
           if (status === 'completed') {
             updates.completedAt = new Date().toISOString();
             updates.health = 'completed';
+            updates.archivedAt = null;
+          } else if (status === 'archived') {
+            updates.archivedAt = new Date().toISOString();
+            updates.completedAt = null;
           } else {
-            updates.completedAt = undefined;
+            updates.completedAt = null;
+            updates.archivedAt = null;
+            if (health === 'completed') {
+              updates.health = 'on-track';
+            }
           }
         }
         
@@ -117,8 +126,8 @@ export function PromiseEditModal({
           title: title.trim(),
           description: description.trim() || undefined,
           type,
-          status: 'active',
-          health,
+          status,
+          health: status === 'completed' ? 'completed' : health,
           deadline: deadline || undefined,
         };
         await onSave(payload);
@@ -133,7 +142,7 @@ export function PromiseEditModal({
 
   async function handleDelete() {
     if (!promise || !onDelete) return;
-    if (!confirm('Are you sure you want to delete this promise?')) return;
+    if (!confirm('Are you sure you want to delete this promise permanently?')) return;
     
     setDeleting(true);
     try {
@@ -175,6 +184,7 @@ export function PromiseEditModal({
               sm:w-full sm:max-w-md
               bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
               rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden
+              max-h-[90vh] flex flex-col
             "
             initial={{ opacity: 0, y: 40, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -182,7 +192,7 @@ export function PromiseEditModal({
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))]">
+            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
               <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
                 {isEditMode ? 'Edit Promise' : 'New Promise'}
               </h2>
@@ -192,7 +202,7 @@ export function PromiseEditModal({
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4">
+            <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4 overflow-y-auto flex-1">
               {error && (
                 <div className="px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs font-semibold rounded-xl">
                   {error}
@@ -207,8 +217,9 @@ export function PromiseEditModal({
                   required
                   placeholder="I promise to..."
                   value={title}
+                  maxLength={80}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="h-11 px-4.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground"
+                  className="h-11 px-4 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground"
                 />
               </div>
 
@@ -218,9 +229,10 @@ export function PromiseEditModal({
                 <textarea
                   placeholder="Details, parameters, or rules..."
                   value={description}
+                  maxLength={200}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
-                  className="p-4 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground resize-none"
+                  className="p-3 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground resize-none"
                 />
               </div>
 
@@ -231,7 +243,7 @@ export function PromiseEditModal({
                   onClick={() => setType('committed')}
                   className={`h-11 rounded-xl font-semibold text-xs border transition-all flex items-center justify-center gap-1.5 ${
                     type === 'committed'
-                      ? 'border-primary bg-primary/10 text-primary'
+                      ? 'border-primary bg-primary/10 text-primary font-bold'
                       : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
                   }`}
                 >
@@ -243,11 +255,11 @@ export function PromiseEditModal({
                   onClick={() => setType('stretch')}
                   className={`h-11 rounded-xl font-semibold text-xs border transition-all flex items-center justify-center gap-1.5 ${
                     type === 'stretch'
-                      ? 'border-primary bg-primary/10 text-primary'
+                      ? 'border-primary bg-primary/10 text-primary font-bold'
                       : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
                   }`}
                 >
-                  <Star className="w-3.5 h-3.5" />
+                  <Star className="w-3.5 h-3.5 fill-amber-400 text-amber-400" />
                   Stretch Goal
                 </button>
               </div>
@@ -289,7 +301,7 @@ export function PromiseEditModal({
                   min={todayISO}
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}
-                  className="h-11 px-4.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground"
+                  className="h-11 px-4 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground"
                 />
               </div>
 
@@ -302,15 +314,15 @@ export function PromiseEditModal({
                     onChange={(e) => setStatus(e.target.value as any)}
                     className="h-11 px-3.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary text-foreground"
                   >
-                    <option value="active" className="bg-popover text-foreground">Active</option>
-                    <option value="completed" className="bg-popover text-foreground">Completed</option>
-                    <option value="archived" className="bg-popover text-foreground">Archived</option>
+                    <option value="active" className="bg-[hsl(var(--popover))] text-foreground">Active</option>
+                    <option value="completed" className="bg-[hsl(var(--popover))] text-foreground">Completed</option>
+                    <option value="archived" className="bg-[hsl(var(--popover))] text-foreground">Archived</option>
                   </select>
                 </div>
               )}
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-3 mt-2">
+              <div className="flex items-center gap-3 mt-2 shrink-0">
                 {isEditMode && onDelete && (
                   <button
                     type="button"

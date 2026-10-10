@@ -5,7 +5,7 @@ import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { Navbar } from '../components/Navbar';
 import { useAuth } from '../context/AuthContext';
-import { usePromises } from '../hooks/usePromises';
+import { usePromises, type PromiseUpdate } from '../hooks/usePromises';
 import { PromiseStack } from '../components/PromiseStack';
 import { PromiseEditModal } from '../components/PromiseEditModal';
 import { PINModal } from '../components/PINModal';
@@ -84,7 +84,7 @@ export default function PromisesPage() {
     }
   };
 
-  const handleUpdatePromise = async (id: string, updates: Partial<UserPromise>) => {
+  const handleUpdatePromise = async (id: string, updates: PromiseUpdate) => {
     try {
       await updatePromise(id, updates);
       toast.success('Promise updated!');
@@ -95,10 +95,15 @@ export default function PromisesPage() {
 
   const handleCheckIn = async (id: string, health: UserPromise['health']) => {
     try {
-      const updates: Partial<UserPromise> = { health };
+      const updates: PromiseUpdate = { health };
       if (health === 'completed') {
         updates.status = 'completed';
         updates.completedAt = new Date().toISOString();
+        updates.archivedAt = null;
+      } else {
+        updates.status = 'active';
+        updates.completedAt = null;
+        updates.archivedAt = null;
       }
       await updatePromise(id, updates);
       toast.success(health === 'completed' ? 'Promise completed! Great work!' : 'Check-in saved!', { icon: '✨' });
