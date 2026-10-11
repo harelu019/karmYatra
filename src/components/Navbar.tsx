@@ -15,6 +15,7 @@ import {
 import { Keyboard, LogOut, User, Menu, X, HelpCircle } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { OPEN_SHORTCUTS_EVENT, useHasKeyboard } from "@/hooks/useKeyboardShortcuts";
+import { PWAInstallButton } from "./PWAInstallButton";
 
 const GUIDE_NUDGE_SEEN_PREFIX = "lumina_guide_nudge_seen_";
 
@@ -186,6 +187,7 @@ export function Navbar() {
               <Keyboard className="h-4 w-4" />
             </button>
           )}
+          <PWAInstallButton className="mr-1" />
           <ThemeToggle />
 
           {user && (
@@ -253,6 +255,9 @@ export function Navbar() {
             className="md:hidden w-full border-t border-border bg-background/95 backdrop-blur-xl overflow-hidden"
           >
             <nav className="px-4 py-3 flex flex-col gap-1.5">
+              <div className="pb-1">
+                <PWAInstallButton className="w-full justify-center py-2" />
+              </div>
               <Link
                 href="/guide"
                 onClick={() => {

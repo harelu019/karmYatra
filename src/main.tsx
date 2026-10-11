@@ -1,19 +1,17 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
-import { cleanupDevServiceWorkers } from "./lib/devPwaCleanup";
 import "./index.css";
+import { registerSW } from "virtual:pwa-register";
 
-// Force immediate page reload if a new service worker version is activated in production,
-// ensuring the user runs the latest build instead of stale cached assets.
-if ("serviceWorker" in navigator && !import.meta.env.DEV) {
-  navigator.serviceWorker.addEventListener("controllerchange", () => {
+// Register Service Worker with automatic updates across all environments
+registerSW({
+  immediate: true,
+  onNeedRefresh() {
     window.location.reload();
-  });
-}
+  },
+  onOfflineReady() {
+    // App is ready for offline access
+  },
+});
 
-async function bootstrap() {
-  await cleanupDevServiceWorkers();
-  createRoot(document.getElementById("root")!).render(<App />);
-}
-
-bootstrap();
+createRoot(document.getElementById("root")!).render(<App />);
