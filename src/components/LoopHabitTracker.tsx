@@ -5,6 +5,7 @@ import {
   AlertTriangle,
   Archive,
   PencilLine,
+  Trash2,
   CalendarDays,
   Check,
   ChevronDown,
@@ -43,6 +44,7 @@ interface LoopHabitTrackerProps {
     state: HabitState,
   ) => Promise<void>;
   onArchive?: (habitId: string) => Promise<void>;
+  onDelete?: (habitId: string) => Promise<void>;
   onEdit?: (habit: HabitDefinition) => void;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
@@ -456,6 +458,7 @@ export function LoopHabitTracker({
   const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(
     null,
   );
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [numericEditor, setNumericEditor] = useState<NumericEditor | null>(
     null,
   );
@@ -1060,9 +1063,22 @@ export function LoopHabitTracker({
                     <Archive className="h-4 w-4" />
                   </button>
                 )}
+                {onDelete && (
+                  <button
+                    type="button"
+                    onClick={() => setConfirmingDelete(true)}
+                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-600"
+                    aria-label="Delete habit"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={() => setSelectedHabit(null)}
+                  onClick={() => {
+                    setSelectedHabit(null);
+                    setConfirmingDelete(false);
+                  }}
                   className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   aria-label="Close analytics"
                 >
@@ -1072,6 +1088,39 @@ export function LoopHabitTracker({
             </div>
 
             <div className="space-y-4 px-4 py-4">
+              {confirmingDelete && (
+                <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs">
+                  <p className="font-bold text-red-200">Delete Habit & History?</p>
+                  <p className="mt-1 text-red-300/90 leading-relaxed">
+                    This will permanently delete "{selectedHabit.name}" and all its history logs and schedule templates. This action cannot be undone.
+                  </p>
+                  <div className="mt-3 flex gap-2">
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        try {
+                          await onDelete!(selectedHabit.id);
+                          toast.success('Habit deleted');
+                          setSelectedHabit(null);
+                          setConfirmingDelete(false);
+                        } catch (err) {
+                          toast.error(err instanceof Error ? err.message : 'Could not delete habit');
+                        }
+                      }}
+                      className="flex-1 rounded-lg bg-red-600 py-2 font-semibold text-white hover:bg-red-700 transition"
+                    >
+                      Yes, Delete
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setConfirmingDelete(false)}
+                      className="flex-1 rounded-lg bg-background/60 py-2 font-semibold text-foreground hover:bg-background transition"
+                    >
+                      Cancel
+                    </button>
+                  </div>
+                </div>
+              )}
               {(selectedHabitWeeklyStatus === "broken" ||
                 selectedHabitWeeklyStatus === "at_risk" ||
                 selectedHabitWeeklyStatus === "met") && (

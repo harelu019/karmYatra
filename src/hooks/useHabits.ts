@@ -56,6 +56,7 @@ interface UseHabitsReturn {
   editHabit: (habitId: string, updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>) => Promise<void>;
   archiveHabit: (habitId: string) => Promise<void>;
   unarchiveHabit: (habitId: string) => Promise<void>;
+  deleteHabit: (habitId: string) => Promise<void>;
   updateHabitState: (segmentId: string, habitId: string, state: HabitState) => Promise<void>;
   updateAllDayHabitState: (habitId: string, state: HabitState) => Promise<void>;
   updateHistoryState: (habitId: string, date: string, state: HabitState) => Promise<void>;
@@ -879,6 +880,41 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     }));
   };
 
+  const deleteHabit = async (habitId: string): Promise<void> => {
+    const filterHabits = (habits: HabitDefinition[] | undefined): HabitDefinition[] =>
+      normalizeHabits(habits).filter((habit) => habit.id !== habitId);
+
+    const nextSegments = segments.map((segment) => ({
+      ...segment,
+      habits: filterHabits(segment.habits),
+    }));
+    const nextAllDayHabits = filterHabits(allDayHabits);
+    const nextSegmentTemplates = segmentTemplates.map((template) => ({
+      ...template,
+      habits: filterHabits(template.habits),
+    }));
+    const nextDayTemplates = dayTemplates.map((template) => ({
+      ...template,
+      allDayHabits: filterHabits(template.allDayHabits),
+      segments: template.segments.map((segment) => ({
+        ...segment,
+        habits: filterHabits(segment.habits),
+      })),
+    }));
+
+    const nextHistory = { ...historyLogs };
+    delete nextHistory[habitId];
+
+    await persistHabitsAndTemplates(
+      nextSegments,
+      wishlistHabits,
+      nextAllDayHabits,
+      nextSegmentTemplates,
+      nextDayTemplates,
+      nextHistory
+    );
+  };
+
   const updateHabitState = async (
     _segmentId: string,
     habitId: string,
@@ -1218,6 +1254,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     editHabit,
     archiveHabit,
     unarchiveHabit,
+    deleteHabit,
     updateHabitState,
     updateAllDayHabitState,
     updateHistoryState,
