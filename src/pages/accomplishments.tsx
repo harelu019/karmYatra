@@ -50,7 +50,15 @@ function EntryCard({
   const filledCount = fields.filter((f) => f.text).length;
 
   return (
-    <motion.button
+    <motion.div
+      role="button"
+      tabIndex={0}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          onClick();
+        }
+      }}
       initial={{ opacity: 0, y: 16 }}
       animate={{ opacity: 1, y: 0 }}
       transition={{
@@ -60,7 +68,7 @@ function EntryCard({
       }}
       onClick={onClick}
       data-testid={`card-accomplishment-${entry.date}`}
-      className="w-full text-left group"
+      className="w-full text-left group cursor-pointer"
     >
       <div className="h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
         {/* Card header */}
@@ -113,7 +121,7 @@ function EntryCard({
           Tap to read full entry →
         </div>
       </div>
-    </motion.button>
+    </motion.div>
   );
 }
 

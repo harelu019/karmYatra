@@ -8,6 +8,7 @@ import { doc, onSnapshot, setDoc, deleteDoc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { toast } from "sonner";
 import { NewFocusSessionInput } from "./useFocusSessions";
+import { useDayCycle } from "./useDayCycle";
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const CLIENT_DEVICE_ID =
@@ -26,6 +27,7 @@ export function useFocusTimer(
   const { settings } = useSettings();
   const { user } = useAuth();
   const uid = user?.uid ?? "";
+  const { getAttributedDayId } = useDayCycle();
 
   // Active session state
   const [activeSession, setActiveSession] = useState<ActiveFocusSession | null>(() => {
@@ -280,6 +282,8 @@ export function useFocusTimer(
         segmentId: activeSession.segmentId,
         segmentName: activeSession.segmentName,
         subject: activeSession.subject,
+        categoryId: activeSession.categoryId ?? null,
+        attributedDayId: activeSession.attributedDayId || getAttributedDayId(),
         notes: activeSession.notes,
         distractions: activeSession.distractions,
       };
@@ -361,6 +365,8 @@ export function useFocusTimer(
       segmentId: activeSession?.segmentId ?? null,
       segmentName: activeSession?.segmentName ?? null,
       subject: activeSession?.subject || (settings.defaultSubject as FocusSubject),
+      categoryId: activeSession?.categoryId ?? null,
+      attributedDayId: activeSession?.attributedDayId || getAttributedDayId(),
       notes: activeSession?.notes || "",
       distractions: activeSession?.distractions || [],
       deviceId: CLIENT_DEVICE_ID,
@@ -486,6 +492,8 @@ export function useFocusTimer(
         segmentId: activeSession.segmentId,
         segmentName: activeSession.segmentName,
         subject: activeSession.subject,
+        categoryId: activeSession.categoryId ?? null,
+        attributedDayId: activeSession.attributedDayId || getAttributedDayId(),
         notes: activeSession.notes,
         distractions: activeSession.distractions,
       };
@@ -549,6 +557,8 @@ export function useFocusTimer(
         segmentId: activeSession.segmentId,
         segmentName: activeSession.segmentName,
         subject: activeSession.subject,
+        categoryId: activeSession.categoryId ?? null,
+        attributedDayId: activeSession.attributedDayId || getAttributedDayId(),
         notes: activeSession.notes,
         distractions: activeSession.distractions,
       };
@@ -593,6 +603,8 @@ export function useFocusTimer(
         segmentId: activeSession.segmentId,
         segmentName: activeSession.segmentName,
         subject: activeSession.subject,
+        categoryId: activeSession.categoryId ?? null,
+        attributedDayId: activeSession.attributedDayId || getAttributedDayId(),
         notes: activeSession.notes,
         distractions: activeSession.distractions,
       };
@@ -622,7 +634,8 @@ export function useFocusTimer(
     taskId: string | null,
     taskTitle: string | null,
     segmentId: string | null = null,
-    segmentName: string | null = null
+    segmentName: string | null = null,
+    categoryId: string | null = null
   ) => {
     const base: ActiveFocusSession = activeSession ?? {
       schemaVersion: 1,
@@ -640,6 +653,8 @@ export function useFocusTimer(
       segmentId: null,
       segmentName: null,
       subject: settings.defaultSubject as FocusSubject,
+      categoryId: null,
+      attributedDayId: getAttributedDayId(),
       notes: "",
       distractions: [],
       deviceId: CLIENT_DEVICE_ID,
@@ -652,9 +667,19 @@ export function useFocusTimer(
       taskTitle,
       segmentId,
       segmentName,
+      ...(categoryId !== undefined ? { categoryId } : {}),
     };
     persistActiveSession(updated);
     toast.success(taskId ? `Linked to "${taskTitle}"` : "Task unlinked");
+  };
+
+  const setCategory = (categoryId: string | null) => {
+    if (!activeSession) return;
+    const updated: ActiveFocusSession = {
+      ...activeSession,
+      categoryId,
+    };
+    persistActiveSession(updated);
   };
 
   const setSubject = (subject: FocusSubject | null) => {
@@ -735,6 +760,7 @@ export function useFocusTimer(
     switchMode,
     setLinkedTask,
     setSubject,
+    setCategory,
     updateNotes,
     addDistraction,
     removeDistraction,

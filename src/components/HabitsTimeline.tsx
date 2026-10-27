@@ -55,6 +55,12 @@ interface HabitsTimelineProps {
   onDuplicate?: (id: string) => void;
   /** Looks up this segment's one-time tasks (item 6: shown alongside habits on the card, space permitting). */
   getTasksForSegment?: (segmentId: string) => SegmentTask[];
+  /** Toggle a nested task's status */
+  onToggleTask?: (taskId: string) => void;
+  /** Start Focus session for a specific task */
+  onStartFocusTask?: (task: SegmentTask) => void;
+  /** Quick add a task directly into this segment */
+  onQuickAddTask?: (segmentId: string, segmentName: string) => void;
   /** Quick-log a simple "what I did" event for an empty slot. */
   onQuickLog?: (
     startTime: string,
@@ -366,6 +372,9 @@ export function HabitsTimeline({
   onSplit,
   onDuplicate,
   getTasksForSegment,
+  onToggleTask,
+  onStartFocusTask,
+  onQuickAddTask,
 }: HabitsTimelineProps) {
   const activeAllDayHabits = allDayHabits.filter((habit) => !habit.archivedAt);
   // Every non-logged segment can be moved to tomorrow — there's no reason to restrict this
@@ -1015,6 +1024,9 @@ export function HabitsTimeline({
                                 ? onDuplicate
                                 : undefined
                             }
+                            onToggleTask={onToggleTask}
+                            onStartFocusTask={onStartFocusTask}
+                            onQuickAddTask={onQuickAddTask}
                           />
                           {onResize && (
                             <>

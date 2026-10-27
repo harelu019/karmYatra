@@ -78,37 +78,20 @@ export default function HabitTrackerPage() {
 
       <main className="relative flex flex-1 py-5 sm:py-8">
         <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6">
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between"
-          >
-            <div className="min-w-0">
-              <div className="mb-3 flex items-center gap-2">
-                <div className="h-px w-5 rounded-full bg-primary/40" />
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                  Habit Tracker
-                </p>
-              </div>
-              <h1 className="font-serif text-[2.2rem] font-bold italic leading-none tracking-tight text-foreground sm:text-5xl">
-                Tracker
-              </h1>
-              <p className="mt-1.5 max-w-2xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Review history, edit prior logs, inspect analytics, and export or restore a JSON backup.
-              </p>
-              <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
-            </div>
+          <div className="flex items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-muted-foreground">
+              Review history, edit prior logs, inspect analytics, and export or restore backups.
+            </p>
 
             <button
               type="button"
               onClick={() => setIsCreatingHabit(true)}
-              className="flex h-11 items-center gap-2 rounded-xl bg-primary px-4 text-sm font-semibold text-primary-foreground shadow-md shadow-primary/25 transition hover:bg-primary/95"
+              className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/95 shrink-0"
             >
-              <Plus className="h-4 w-4" />
-              New Habit
+              <Plus className="h-3.5 w-3.5" />
+              <span>New Habit</span>
             </button>
-          </motion.div>
+          </div>
 
           <LoopHabitTracker
             habits={masterHabits}

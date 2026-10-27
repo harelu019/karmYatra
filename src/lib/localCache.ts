@@ -20,6 +20,9 @@ export type CacheKey =
   | 'focusSessions'
   | 'focusSettings'
   | 'focusActiveSession'
+  | 'categories'
+  | 'dayRecords'
+  | 'taskTemplates'
   | `habits:${string}`;
 
 interface CacheEnvelope<T> {
@@ -40,6 +43,9 @@ const ALL_KEYS: CacheKey[] = [
   'focusSessions',
   'focusSettings',
   'focusActiveSession',
+  'categories',
+  'dayRecords',
+  'taskTemplates',
 ];
 const QUOTA_LIMIT = 5 * 1024 * 1024; // 5MB in characters/bytes
 

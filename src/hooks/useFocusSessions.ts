@@ -31,6 +31,8 @@ export interface NewFocusSessionInput {
   segmentId?: string | null;
   segmentName?: string | null;
   subject?: FocusSession["subject"];
+  categoryId?: string | null;
+  attributedDayId?: string;
   notes?: string;
   distractions?: string[];
   rating?: number;
@@ -99,6 +101,10 @@ export function useFocusSessions() {
             segmentId: data.segmentId ?? null,
             segmentName: data.segmentName ?? null,
             subject: data.subject ?? null,
+            categoryId: data.categoryId ?? null,
+            attributedDayId:
+              data.attributedDayId ||
+              getFocusDateId(new Date(data.startedAt || Date.now()), settings.dayBoundaryHour),
             notes: data.notes || "",
             distractions: Array.isArray(data.distractions) ? data.distractions : [],
             rating: typeof data.rating === "number" ? data.rating : undefined,
@@ -146,6 +152,10 @@ export function useFocusSessions() {
       segmentId: input.segmentId ?? null,
       segmentName: input.segmentName ?? null,
       subject: input.subject ?? null,
+      categoryId: input.categoryId ?? null,
+      attributedDayId:
+        input.attributedDayId ||
+        getFocusDateId(new Date(input.startedAt), settings.dayBoundaryHour),
       notes: input.notes?.trim() || "",
       distractions: input.distractions || [],
       rating: typeof input.rating === "number" ? input.rating : null,

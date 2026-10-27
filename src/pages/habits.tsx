@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useLocation } from 'wouter';
 import { addDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
@@ -11,6 +12,7 @@ import { HabitsTimeline } from '@/components/HabitsTimeline';
 import { SegmentHabits } from '@/components/SegmentHabits';
 import { SegmentModal } from '@/components/SegmentModal';
 import { WishlistHabits } from '@/components/WishlistHabits';
+import { GlobalQuickAddModal } from '@/components/capture/GlobalQuickAddModal';
 import { Switch } from '@/components/ui/switch';
 import { Kbd } from '@/components/ui/kbd';
 import { useHabits } from '@/hooks/useHabits';
@@ -167,6 +169,10 @@ export default function Habits() {
     toggleTaskStatus,
     deleteTask,
   } = useTasks();
+
+  const [, setLocation] = useLocation();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddSegment, setQuickAddSegment] = useState<{ id: string; name: string } | null>(null);
 
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
@@ -989,6 +995,12 @@ export default function Habits() {
                 onSplit={handleSplitSegment}
                 onDuplicate={handleDuplicateSegment}
                 getTasksForSegment={getTasksForSegmentToday}
+                onToggleTask={toggleTaskStatus}
+                onStartFocusTask={(task) => setLocation(`/focus?taskId=${task.id}`)}
+                onQuickAddTask={(segId, segName) => {
+                  setQuickAddSegment({ id: segId, name: segName });
+                  setQuickAddOpen(true);
+                }}
               />
             </div>
           </div>
@@ -1106,6 +1118,15 @@ export default function Habits() {
         onClose={() => setTrackingAllDay(false)}
       />
 
+      <GlobalQuickAddModal
+        isOpen={quickAddOpen}
+        defaultDateId={selectedDateId}
+        defaultSegmentId={quickAddSegment?.id}
+        onClose={() => {
+          setQuickAddOpen(false);
+          setQuickAddSegment(null);
+        }}
+      />
     </div>
   );
 }

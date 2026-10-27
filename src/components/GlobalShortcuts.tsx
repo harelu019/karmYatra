@@ -92,6 +92,12 @@ export function GlobalShortcuts() {
         return;
       }
 
+      if (e.key.toLowerCase() === 'q' && !armedRef.current) {
+        e.preventDefault();
+        window.dispatchEvent(new Event("lumina_open_quick_add"));
+        return;
+      }
+
       if (armedRef.current) {
         const match = NAV_SHORTCUTS.find((s) => s.key === e.key.toLowerCase());
         disarm();

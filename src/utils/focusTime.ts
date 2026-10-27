@@ -85,7 +85,8 @@ export function calculateFocusStreaks(
   const focusDaysSet = new Set<string>();
   sessions.forEach((s) => {
     if (s.phase === "focus" && s.durationSeconds >= 60) {
-      focusDaysSet.add(getFocusDateId(s.startedAt, dayBoundaryHour));
+      const dayId = s.attributedDayId || getFocusDateId(s.startedAt, dayBoundaryHour);
+      focusDaysSet.add(dayId);
     }
   });
 
@@ -221,8 +222,9 @@ export interface FocusMetricsSummary {
   // Previous period comparison
   prevPeriodFocusSeconds: number;
   percentageChange: number; // e.g. +15 or -5
-  // Subject breakdown
+  // Subject & Category breakdown
   subjectMinutes: Record<string, number>;
+  categoryMinutes?: Record<string, number>;
   // Mode breakdown
   modeMinutes: Record<string, number>;
   // Hourly distribution (0 to 23)
@@ -261,6 +263,8 @@ export function computeFocusMetrics(
     other: 0,
   };
 
+  const categoryMinutes: Record<string, number> = {};
+
   const modeMinutes: Record<string, number> = {
     pomodoro: 0,
     ultradian: 0,
@@ -296,6 +300,10 @@ export function computeFocusMetrics(
         // Subject breakdown
         const subj = s.subject ? s.subject.toLowerCase() : "other";
         subjectMinutes[subj] = (subjectMinutes[subj] || 0) + mins;
+
+        // Category breakdown
+        const catKey = s.categoryId || subj;
+        categoryMinutes[catKey] = (categoryMinutes[catKey] || 0) + mins;
 
         // Mode breakdown
         const mode = s.mode || "pomodoro";
@@ -361,6 +369,7 @@ export function computeFocusMetrics(
     prevPeriodFocusSeconds,
     percentageChange,
     subjectMinutes,
+    categoryMinutes,
     modeMinutes,
     hourlyMinutes,
     weekdayMinutes,

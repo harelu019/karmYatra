@@ -32,6 +32,8 @@ import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
 import { PINModal } from "@/components/PINModal";
 import { Link } from "wouter";
+import { CategoryManager } from "@/components/settings/CategoryManager";
+import { exportAllUserData, importUserData } from "@/utils/backupRestore";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   appearance: <Palette className="w-4 h-4" />,
@@ -141,6 +143,33 @@ export default function SettingsPage() {
     } catch {
       toast.error("Failed to sign out");
     }
+  };
+
+  const handleExportAll = async () => {
+    if (!uid) return;
+    try {
+      await exportAllUserData(uid);
+      toast.success("Full ecosystem backup downloaded");
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to export data");
+    }
+  };
+
+  const handleImportAllFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !uid) return;
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      try {
+        const text = evt.target?.result as string;
+        const res = await importUserData(uid, text);
+        toast.success(res.message);
+      } catch (err: any) {
+        toast.error(err?.message || "Import failed");
+      }
+    };
+    reader.readAsText(file);
+    e.target.value = "";
   };
 
   return (
@@ -275,11 +304,47 @@ export default function SettingsPage() {
                 </div>
               )}
 
+              {/* Category Management */}
+              {!searchQuery && activeCategory === "plannerTasks" && (
+                <CategoryManager />
+              )}
+
               {/* Special Category: Data & Storage */}
               {!searchQuery && activeCategory === "data" ? (
                 <div className="flex flex-col gap-5">
+                  <div className="p-5 rounded-3xl border border-primary/40 bg-card/70 backdrop-blur-md flex flex-col gap-4 shadow-sm">
+                    <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                      <Database className="w-4 h-4 text-primary" />
+                      Full Ecosystem Backup & Restore
+                    </h4>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Download a complete snapshot of all your tasks, categories, habits, focus sessions, day records, and reflections, or restore from a previous backup file.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={handleExportAll}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/95 transition shadow-sm"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Export Full Ecosystem (JSON)
+                      </button>
+
+                      <label className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40">
+                        <Upload className="w-3.5 h-3.5" />
+                        Restore Full Backup
+                        <input
+                          type="file"
+                          accept=".json"
+                          onChange={handleImportAllFile}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
                   <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
-                    <h4 className="font-semibold text-sm text-foreground">Settings Backup</h4>
+                    <h4 className="font-semibold text-sm text-foreground">Settings Only Backup</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       Export your configured Lumina preferences to a JSON file or restore them from a previous backup.
                     </p>
@@ -287,7 +352,7 @@ export default function SettingsPage() {
                       <button
                         type="button"
                         onClick={handleExportJson}
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/95 transition shadow-sm"
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition border border-border/40"
                       >
                         <Download className="w-3.5 h-3.5" />
                         Export Settings (JSON)

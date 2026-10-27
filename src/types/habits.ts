@@ -1,6 +1,6 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type HabitType = 'checkmark' | 'numerical';
+export type HabitType = 'checkmark' | 'numerical' | 'time_based';
 export type HabitStatus = 'pending' | 'finished' | 'skipped';
 export type HabitScheduleType = 'daily' | 'weekly_frequency' | 'specific_days' | 'interval';
 
@@ -15,6 +15,8 @@ export interface HabitSchedule {
 export interface HabitState {
   status: HabitStatus;
   value?: number;
+  /** True if satisfied via the smaller "minimum version" on a tough day */
+  isMinimumVersion?: boolean;
 }
 
 /**
@@ -50,6 +52,20 @@ export interface HabitDefinition {
   archivedAt?: Timestamp | string | null;
   createdAt?: Timestamp | string;
   updatedAt?: Timestamp | string;
+
+  // ── Plan 2 Habit v2 Additions ──────────────────────────────────────────
+  /** Target focus duration in minutes for time_based habits (e.g. 120 for 2h) */
+  targetFocusMinutes?: number;
+  /** Associated category for auto-filling focus minutes */
+  categoryId?: string;
+  /** Optional smaller minimum target for hard days that keeps streak alive */
+  minimumTarget?: number;
+  /** Available streak freezes per period */
+  freezesAvailable?: number;
+  /** Dates ("YYYY-MM-DD") where a streak freeze was utilized */
+  freezesUsed?: string[];
+  /** Dates marked as rest days that do not break streak or accrue backlog */
+  restDays?: string[];
 }
 
 export type HabitHistory = Record<string, Record<string, HabitState>>;

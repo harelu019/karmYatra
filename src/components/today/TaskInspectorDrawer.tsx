@@ -1,0 +1,426 @@
+import * as React from 'react';
+import { useState, useEffect } from 'react';
+import { motion, AnimatePresence } from 'framer-motion';
+import {
+  X,
+  Play,
+  CheckCircle2,
+  Clock,
+  Tag,
+  AlertCircle,
+  Trash2,
+  Plus,
+  Save,
+  Calendar,
+  FileText,
+  ListChecks,
+  Sun,
+  Inbox,
+} from 'lucide-react';
+import { useLocation } from 'wouter';
+import { SegmentTask, TaskPriority } from '@/types/tasks';
+import { useTasks } from '@/hooks/useTasks';
+import { useCategories } from '@/hooks/useCategories';
+import { getTodayId } from '@/hooks/useHabits';
+import { Input } from '@/components/ui/input';
+import { Label } from '@/components/ui/label';
+import { Textarea } from '@/components/ui/textarea';
+import { Button } from '@/components/ui/button';
+import { toast } from 'sonner';
+
+interface TaskInspectorDrawerProps {
+  task: SegmentTask | null;
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDrawerProps) {
+  const [, setLocation] = useLocation();
+  const { editTask, deleteTask, addSubtask, toggleSubtask, deleteSubtask } = useTasks();
+  const { categories } = useCategories();
+
+  const [title, setTitle] = useState('');
+  const [estimatedMinutes, setEstimatedMinutes] = useState<number>(25);
+  const [priority, setPriority] = useState<TaskPriority | undefined>(undefined);
+  const [categoryId, setCategoryId] = useState<string>('');
+  const [notes, setNotes] = useState('');
+  const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+
+  useEffect(() => {
+    if (task) {
+      setTitle(task.title || '');
+      setEstimatedMinutes(task.estimatedMinutes || 25);
+      setPriority(task.priority);
+      setCategoryId(task.categoryId || '');
+      setNotes(task.notes || '');
+      setNewSubtaskTitle('');
+    }
+  }, [task]);
+
+  if (!task) return null;
+
+  const handleSave = async () => {
+    try {
+      await editTask(task.id, {
+        title: title.trim() || task.title,
+        estimatedMinutes: Math.max(1, estimatedMinutes),
+        priority: priority ?? null,
+        categoryId: categoryId || null,
+        notes: notes.trim() || null,
+      });
+      toast.success('Task updated');
+    } catch {
+      toast.error('Failed to update task');
+    }
+  };
+
+  const handleAddSubtask = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!newSubtaskTitle.trim()) return;
+    try {
+      await addSubtask(task.id, newSubtaskTitle.trim());
+      setNewSubtaskTitle('');
+    } catch {
+      toast.error('Failed to add subtask');
+    }
+  };
+
+  const handleStartFocus = () => {
+    onClose();
+    setLocation(`/focus?taskId=${task.id}`);
+  };
+
+  const handleMoveTo = async (destination: 'today' | 'tomorrow' | 'inbox') => {
+    try {
+      if (destination === 'today') {
+        const todayId = getTodayId();
+        await editTask(task.id, { dateId: todayId, isInbox: false });
+        toast.success('Moved to Today');
+      } else if (destination === 'tomorrow') {
+        const [y, m, d] = getTodayId().split('-').map(Number);
+        const next = new Date(y, m - 1, d);
+        next.setDate(next.getDate() + 1);
+        const tomorrowId = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+        await editTask(task.id, { dateId: tomorrowId, isInbox: false });
+        toast.success('Moved to Tomorrow');
+      } else if (destination === 'inbox') {
+        await editTask(task.id, { dateId: 'inbox', isInbox: true });
+        toast.success('Moved to Inbox');
+      }
+    } catch {
+      toast.error('Failed to move task');
+    }
+  };
+
+  const handleDelete = async () => {
+    if (confirm('Delete this task?')) {
+      await deleteTask(task.id);
+      onClose();
+      toast.success('Task deleted');
+    }
+  };
+
+  const todayId = getTodayId();
+  const [y, m, d] = todayId.split('-').map(Number);
+  const next = new Date(y, m - 1, d);
+  next.setDate(next.getDate() + 1);
+  const tomorrowId = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+
+  const currentDestination = task.isInbox || task.dateId === 'inbox'
+    ? 'inbox'
+    : task.dateId === tomorrowId
+    ? 'tomorrow'
+    : 'today';
+
+  const subtasks = task.subtasks || [];
+  const completedSubtasks = subtasks.filter((s) => s.completed).length;
+
+  return (
+    <AnimatePresence>
+      {isOpen && (
+        <div className="fixed inset-0 z-50 flex justify-end">
+          {/* Backdrop */}
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={onClose}
+            className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+          />
+
+          {/* Drawer content */}
+          <motion.div
+            initial={{ x: 420 }}
+            animate={{ x: 0 }}
+            exit={{ x: 420 }}
+            transition={{ type: 'spring', stiffness: 350, damping: 35 }}
+            className="relative w-full max-w-md bg-card border-l border-border h-full shadow-2xl flex flex-col z-10 select-none overflow-hidden"
+          >
+            {/* Header */}
+            <div className="p-4 border-b border-border/60 flex items-center justify-between">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <FileText className="w-3.5 h-3.5" /> Task Inspector
+              </span>
+              <button
+                type="button"
+                onClick={onClose}
+                className="p-1 rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Body */}
+            <div className="flex-1 overflow-y-auto p-5 space-y-5">
+              {/* Focus Launcher Button */}
+              <button
+                type="button"
+                onClick={handleStartFocus}
+                className="w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-primary text-primary-foreground font-bold text-xs shadow-md shadow-primary/20 hover:bg-primary/90 transition-all active:scale-98"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>Launch Focus Session on This Task</span>
+              </button>
+
+              {/* Destination Switcher */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Assigned To
+                </Label>
+                <div className="flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold gap-1">
+                  <button
+                    type="button"
+                    onClick={() => handleMoveTo('today')}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all ${
+                      currentDestination === 'today'
+                        ? 'bg-card text-foreground shadow-xs font-bold border border-border/40'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Sun className="w-3.5 h-3.5 text-amber-500" />
+                    <span>Today</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMoveTo('tomorrow')}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all ${
+                      currentDestination === 'tomorrow'
+                        ? 'bg-card text-foreground shadow-xs font-bold border border-border/40'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Calendar className="w-3.5 h-3.5 text-primary" />
+                    <span>Tomorrow</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => handleMoveTo('inbox')}
+                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all ${
+                      currentDestination === 'inbox'
+                        ? 'bg-card text-foreground shadow-xs font-bold border border-border/40'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Inbox className="w-3.5 h-3.5 text-sky-400" />
+                    <span>Inbox</span>
+                  </button>
+                </div>
+              </div>
+
+              {/* Title input */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Title
+                </Label>
+                <Input
+                  value={title}
+                  onChange={(e) => setTitle(e.target.value)}
+                  onBlur={handleSave}
+                  className="font-semibold text-sm"
+                />
+              </div>
+
+              {/* Estimate & Actual Time */}
+              <div className="grid grid-cols-2 gap-3">
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                    <Clock className="w-3.5 h-3.5" /> Estimate (min)
+                  </Label>
+                  <Input
+                    type="number"
+                    min="1"
+                    max="600"
+                    value={estimatedMinutes}
+                    onChange={(e) => setEstimatedMinutes(parseInt(e.target.value, 10) || 25)}
+                    onBlur={handleSave}
+                    className="font-mono text-sm font-bold"
+                  />
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                    Actual Logged
+                  </Label>
+                  <div className="h-9 px-3 rounded-md bg-muted/40 border border-border/50 flex items-center font-mono text-sm font-bold text-foreground">
+                    {task.actualMinutes || 0} mins
+                  </div>
+                </div>
+              </div>
+
+              {/* Priority */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Priority
+                </Label>
+                <div className="flex gap-2">
+                  {[
+                    { val: 1, label: '!1 High', color: 'border-rose-500 text-rose-500 bg-rose-500/10' },
+                    { val: 2, label: '!2 Med', color: 'border-amber-500 text-amber-500 bg-amber-500/10' },
+                    { val: 3, label: '!3 Low', color: 'border-blue-500 text-blue-500 bg-blue-500/10' },
+                  ].map((p) => (
+                    <button
+                      key={p.val}
+                      type="button"
+                      onClick={() => {
+                        const next = priority === p.val ? undefined : (p.val as TaskPriority);
+                        setPriority(next);
+                        editTask(task.id, { priority: next ?? null });
+                      }}
+                      className={`flex-1 py-1.5 rounded-lg text-xs font-bold border transition-all ${
+                        priority === p.val
+                          ? `${p.color} shadow-xs`
+                          : 'border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Subject / Category */}
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5" /> Subject / Category
+                </Label>
+                <div className="flex flex-wrap gap-1.5">
+                  {categories.map((c) => (
+                    <button
+                      key={c.id}
+                      type="button"
+                      onClick={() => {
+                        const next = categoryId === c.id ? '' : c.id;
+                        setCategoryId(next);
+                        editTask(task.id, { categoryId: next || null });
+                      }}
+                      className={`text-xs px-2.5 py-1 rounded-full border transition-all flex items-center gap-1.5 ${
+                        categoryId === c.id
+                          ? 'border-primary bg-primary/20 text-primary font-bold shadow-xs'
+                          : 'border-border/60 bg-muted/30 text-muted-foreground hover:text-foreground'
+                      }`}
+                    >
+                      <span className="w-2 h-2 rounded-full" style={{ backgroundColor: c.color || '#6366f1' }} />
+                      {c.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Subtasks Checklist */}
+              <div className="space-y-2 pt-2 border-t border-border/50">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <ListChecks className="w-3.5 h-3.5" /> Subtasks Checklist
+                  </Label>
+                  {subtasks.length > 0 && (
+                    <span className="text-[10px] font-bold text-muted-foreground tabular-nums">
+                      {completedSubtasks}/{subtasks.length}
+                    </span>
+                  )}
+                </div>
+
+                <div className="space-y-1 max-h-48 overflow-y-auto pr-1">
+                  {subtasks.map((st) => (
+                    <div
+                      key={st.id}
+                      className="flex items-center justify-between p-2 rounded-lg bg-muted/30 border border-border/40 text-xs group"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleSubtask(task.id, st.id)}
+                        className="flex items-center gap-2 text-left flex-1 min-w-0"
+                      >
+                        <span
+                          className={`w-4 h-4 rounded border flex items-center justify-center shrink-0 ${
+                            st.completed
+                              ? 'bg-primary border-primary text-primary-foreground'
+                              : 'border-border/80'
+                          }`}
+                        >
+                          {st.completed && <CheckCircle2 className="w-3 h-3" />}
+                        </span>
+                        <span className={`truncate ${st.completed ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                          {st.title}
+                        </span>
+                      </button>
+
+                      <button
+                        type="button"
+                        onClick={() => deleteSubtask(task.id, st.id)}
+                        className="opacity-0 group-hover:opacity-100 p-1 text-muted-foreground hover:text-destructive transition-all"
+                      >
+                        <X className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  ))}
+                </div>
+
+                <form onSubmit={handleAddSubtask} className="flex gap-1.5 mt-2">
+                  <Input
+                    placeholder="+ Add subtask..."
+                    value={newSubtaskTitle}
+                    onChange={(e) => setNewSubtaskTitle(e.target.value)}
+                    className="text-xs h-8"
+                  />
+                  <Button type="submit" size="sm" variant="secondary" className="h-8 px-2.5 text-xs">
+                    Add
+                  </Button>
+                </form>
+              </div>
+
+              {/* Task Notes / Scratchpad */}
+              <div className="space-y-1.5 pt-2 border-t border-border/50">
+                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Notes & Equations
+                </Label>
+                <Textarea
+                  placeholder="Notes, problem numbers, formulas..."
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  onBlur={handleSave}
+                  rows={4}
+                  className="text-xs font-mono resize-none leading-relaxed"
+                />
+              </div>
+            </div>
+
+            {/* Footer */}
+            <div className="p-4 border-t border-border/60 flex items-center justify-between bg-muted/20">
+              <button
+                type="button"
+                onClick={handleDelete}
+                className="flex items-center gap-1.5 text-xs font-semibold text-destructive/80 hover:text-destructive transition-colors"
+              >
+                <Trash2 className="w-4 h-4" /> Delete Task
+              </button>
+
+              <Button size="sm" onClick={onClose} className="text-xs">
+                Done
+              </Button>
+            </div>
+          </motion.div>
+        </div>
+      )}
+    </AnimatePresence>
+  );
+}

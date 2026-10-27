@@ -43,7 +43,8 @@ export default function FocusPage() {
           targetTask.id,
           targetTask.title,
           targetTask.segmentId ?? null,
-          targetTask.segmentName ?? null
+          targetTask.segmentName ?? null,
+          targetTask.categoryId ?? null
         );
         toast.info(`Linked task: ${targetTask.title}`);
       }

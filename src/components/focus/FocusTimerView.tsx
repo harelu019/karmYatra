@@ -29,6 +29,7 @@ import { FocusSoundController } from "./FocusSoundController";
 import { FocusTaskPicker } from "./FocusTaskPicker";
 import { CycleConfigModal } from "./CycleConfigModal";
 import { isTypingTarget } from "@/hooks/useKeyboardShortcuts";
+import { useCategories } from "@/hooks/useCategories";
 
 interface FocusTimerViewProps {
   timer: any;
@@ -56,6 +57,8 @@ const SUBJECTS: { id: FocusSubject; label: string; color: string }[] = [
 
 export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewProps) {
   const { settings } = useSettings();
+  const { categories } = useCategories();
+  const activeCategories = React.useMemo(() => categories.filter((c) => !c.archivedAt), [categories]);
   const {
     activeSession,
     remainingSeconds,
@@ -499,28 +502,57 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
             </div>
           )}
 
-          {/* Subject tag selector */}
-          <div className="flex items-center gap-1.5 mt-5">
+          {/* Category / Subject selector */}
+          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5 max-w-md">
             <span className="text-[11px] text-muted-foreground uppercase font-bold tracking-wider mr-1">
-              Subject:
+              Category:
             </span>
-            {SUBJECTS.map((subj) => {
-              const active = (activeSession?.subject || settings.defaultSubject) === subj.id;
-              return (
-                <button
-                  key={subj.id}
-                  type="button"
-                  onClick={() => setSubject(subj.id)}
-                  className={`px-2.5 py-1 rounded-xl text-xs font-semibold border transition ${
-                    active
-                      ? subj.color
-                      : "bg-muted/30 text-muted-foreground border-transparent hover:border-border/60"
-                  }`}
-                >
-                  {subj.label}
-                </button>
-              );
-            })}
+            {activeCategories.length > 0 ? (
+              activeCategories.map((cat) => {
+                const active = activeSession?.categoryId === cat.id;
+                return (
+                  <button
+                    key={cat.id}
+                    type="button"
+                    onClick={() => {
+                      timer.setCategory?.(cat.id);
+                      const lower = cat.name.toLowerCase();
+                      if (["physics", "chemistry", "maths"].includes(lower)) {
+                        setSubject(lower as FocusSubject);
+                      } else {
+                        setSubject("other");
+                      }
+                    }}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1 ${
+                      active
+                        ? "border-primary bg-primary/10 text-primary shadow-sm"
+                        : "bg-muted/30 text-muted-foreground border-transparent hover:border-border/60"
+                    }`}
+                  >
+                    <span>{cat.icon || "📁"}</span>
+                    <span>{cat.name}</span>
+                  </button>
+                );
+              })
+            ) : (
+              SUBJECTS.map((subj) => {
+                const active = (activeSession?.subject || settings.defaultSubject) === subj.id;
+                return (
+                  <button
+                    key={subj.id}
+                    type="button"
+                    onClick={() => setSubject(subj.id)}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-semibold border transition ${
+                      active
+                        ? subj.color
+                        : "bg-muted/30 text-muted-foreground border-transparent hover:border-border/60"
+                    }`}
+                  >
+                    {subj.label}
+                  </button>
+                );
+              })
+            )}
           </div>
 
           {/* Shortcuts hint bar */}

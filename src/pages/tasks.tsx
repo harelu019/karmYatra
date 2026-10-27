@@ -1,5 +1,5 @@
 import { Link } from 'wouter';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -17,19 +17,41 @@ import {
   Loader2,
   Pencil,
   Trash2,
+  Tag,
+  AlertCircle,
+  Repeat,
+  Inbox,
+  FolderGit2,
+  MoreVertical,
+  Plus,
+  Save,
+  CheckSquare,
+  Square,
+  XCircle,
+  Filter,
+  Sparkles,
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useHabits, getTodayId } from '@/hooks/useHabits';
+import { useCategories } from '@/hooks/useCategories';
 import { fireConfettiAtEvent } from '@/lib/confetti';
 import { getSegmentCapacity } from '@/utils/taskCapacity';
-import { AddTaskForm } from '@/components/AddTaskForm';
+import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { DurationInput } from '@/components/DurationInput';
-import type { SegmentTask } from '@/types/tasks';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  DropdownMenuSeparator,
+} from '@/components/ui/dropdown-menu';
+import type { SegmentTask, TaskPriority, TaskStatus, TaskSubtask } from '@/types/tasks';
 import type { TimeSegment } from '@/types/habits';
 
 function formatTaskDate(dateId: string): string {
+  if (!dateId || dateId === 'inbox') return 'Inbox';
   const [year, month, day] = dateId.split('-').map(Number);
   const date = new Date(year, (month || 1) - 1, day || 1);
   return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -49,674 +71,725 @@ function getTomorrowId(): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
-/** Compact dropdown for attaching a task to one of today's calendar segments. */
-function AssignSegmentPicker({
-  todaySegments,
-  currentSegmentId,
-  open,
-  onOpenChange,
-  onAssign,
-}: {
-  todaySegments: TimeSegment[];
-  currentSegmentId: string;
-  open: boolean;
-  onOpenChange: (open: boolean) => void;
-  onAssign: (segment: TimeSegment) => void;
-}) {
-  return (
-    <div className="relative">
-      <button
-        type="button"
-        onClick={() => onOpenChange(!open)}
-        aria-label="Assign to today's block"
-        className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-      >
-        <CalendarClock className="h-3.5 w-3.5" />
-      </button>
-
-      <AnimatePresence>
-        {open && (
-          <>
-            <div className="fixed inset-0 z-20" onClick={() => onOpenChange(false)} />
-            <motion.div
-              initial={{ opacity: 0, y: -6, scale: 0.97 }}
-              animate={{ opacity: 1, y: 0, scale: 1 }}
-              exit={{ opacity: 0, y: -6, scale: 0.97 }}
-              transition={{ duration: 0.15 }}
-              className="absolute right-0 top-9 z-30 w-56 max-h-64 overflow-y-auto rounded-2xl border border-border bg-card/95 p-1.5 shadow-lg backdrop-blur-xl"
-            >
-              <p className="px-2.5 py-1.5 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
-                Assign to today's block
-              </p>
-              {todaySegments.length === 0 ? (
-                <p className="px-2.5 py-2 text-xs text-muted-foreground">
-                  No blocks on today's calendar yet.
-                </p>
-              ) : (
-                todaySegments.map((segment) => (
-                  <button
-                    key={segment.id}
-                    type="button"
-                    onClick={() => {
-                      onAssign(segment);
-                      onOpenChange(false);
-                    }}
-                    className={`flex w-full items-center justify-between gap-2 rounded-xl px-2.5 py-2 text-left text-xs font-semibold transition-colors ${
-                      segment.id === currentSegmentId
-                        ? 'bg-primary/12 text-primary'
-                        : 'text-foreground hover:bg-muted'
-                    }`}
-                  >
-                    <span className="truncate">{segment.name}</span>
-                    <span className="shrink-0 text-[10px] font-bold text-muted-foreground">
-                      {segment.startTime}
-                    </span>
-                  </button>
-                ))
-              )}
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
-    </div>
-  );
-}
-
-function TaskItem({
-  task,
-  focusSeconds,
-  showDate,
-  todaySegments,
-  assignOpen,
-  onAssignOpenChange,
-  onToggle,
-  onEdit,
-  onAssign,
-  onDelete,
-}: {
-  task: SegmentTask;
-  focusSeconds?: number;
-  showDate?: boolean;
-  todaySegments: TimeSegment[];
-  assignOpen: boolean;
-  onAssignOpenChange: (open: boolean) => void;
-  onToggle: () => void;
-  onEdit: (edits: { title: string; estimatedMinutes?: number | null }) => void;
-  onAssign: (segment: TimeSegment) => void;
-  onDelete: () => void;
-}) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [draftTitle, setDraftTitle] = useState(task.title);
-  const [draftDuration, setDraftDuration] = useState<number | undefined>(task.estimatedMinutes);
-  const isDone = task.status === 'finished';
-
-  function commitEdit() {
-    const trimmed = draftTitle.trim();
-    if (trimmed) {
-      // Only include estimatedMinutes when it actually changed — omitting it entirely means
-      // "leave untouched" (see TaskEdits in useTasks.ts), which matters for two reasons:
-      // it avoids re-triggering the overbooking confirm on a pure title edit, and it avoids
-      // an unnecessary Firestore write to a field nothing actually changed.
-      const edits: { title: string; estimatedMinutes?: number | null } = { title: trimmed };
-      if (draftDuration !== task.estimatedMinutes) {
-        edits.estimatedMinutes = draftDuration !== undefined ? draftDuration : null;
-      }
-      onEdit(edits);
-    } else {
-      setDraftTitle(task.title);
-      setDraftDuration(task.estimatedMinutes);
-    }
-    setIsEditing(false);
-  }
-
-  function handleEditOpen() {
-    setDraftTitle(task.title);
-    setDraftDuration(task.estimatedMinutes);
-    setIsEditing(true);
-  }
-
-  return (
-    <motion.div
-      layout
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.97 }}
-      transition={{ duration: 0.18 }}
-      onBlur={
-        isEditing
-          ? (e) => {
-              // Guard covers the WHOLE editing card (title row + duration row below),
-              // not just Row 1 — otherwise focus moving from the title input into the
-              // DurationInput (its placeholder field or a quick-pick chip) reads as
-              // "left the card" and commits/collapses the edit before the click lands.
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                commitEdit();
-              }
-            }
-          : undefined
-      }
-      className={`relative flex flex-col gap-1.5 rounded-2xl border p-3 shadow-sm backdrop-blur-xl transition-colors ${
-        isDone ? 'border-emerald-500/25 bg-emerald-500/5' : 'border-border bg-card/55'
-      }`}
-    >
-      {/* Row 1: checkbox / title(or edit input) / action buttons */}
-      <div className="flex items-center gap-2.5">
-        <button
-          type="button"
-          onClick={(event) => {
-            if (!isDone) fireConfettiAtEvent(event.nativeEvent);
-            onToggle();
-          }}
-          aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
-          className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-xl border transition-colors ${
-            isDone
-              ? 'border-emerald-500/40 bg-emerald-500 text-white'
-              : 'border-border bg-background/60 text-transparent hover:border-primary/50'
-          }`}
-        >
-          <Check className="h-4 w-4" />
-        </button>
-
-        <div className="min-w-0 flex-1">
-          {isEditing ? (
-            <input
-              autoFocus
-              type="text"
-              value={draftTitle}
-              onChange={(event) => setDraftTitle(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Enter') {
-                  event.preventDefault();
-                  commitEdit();
-                }
-                if (event.key === 'Escape') {
-                  setDraftTitle(task.title);
-                  setDraftDuration(task.estimatedMinutes);
-                  setIsEditing(false);
-                }
-              }}
-              className="h-9 w-full rounded-lg border border-primary/40 bg-background/80 px-2 text-sm font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary"
-            />
-          ) : (
-            <p
-              className={`truncate text-sm font-bold ${
-                isDone ? 'text-muted-foreground line-through' : 'text-foreground'
-              }`}
-            >
-              {task.title}
-            </p>
-          )}
-          {!isEditing && (
-            <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 truncate text-[11px] font-semibold text-muted-foreground">
-              <span className="truncate">{task.segmentName || 'General task'}</span>
-              {showDate ? <span>· {formatTaskDate(task.dateId)}</span> : null}
-              {focusSeconds !== undefined && focusSeconds > 0 ? (
-                <span className="inline-flex items-center gap-0.5 text-primary">
-                  <Timer className="h-2.5 w-2.5" />
-                  {Math.round(focusSeconds / 60)}m
-                  {task.estimatedMinutes !== undefined && ` / ${task.estimatedMinutes}m`}
-                </span>
-              ) : task.estimatedMinutes !== undefined ? (
-                <span className="inline-flex items-center gap-0.5">
-                  <Clock className="h-2.5 w-2.5" />
-                  {task.estimatedMinutes}m
-                </span>
-              ) : null}
-              {!task.resolved && task.linkedTemplateName && (
-                <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-primary">
-                  <Link2 className="h-2.5 w-2.5" />
-                  {task.linkedTemplateName}
-                </span>
-              )}
-            </p>
-          )}
-        </div>
-
-        {!isEditing && !isDone && (
-          <Link
-            href={`/focus?taskId=${task.id}`}
-            aria-label={`Focus on ${task.title}`}
-            title="Focus on this task (Shift+F)"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
-          >
-            <Timer className="h-3.5 w-3.5" />
-          </Link>
-        )}
-        {!isEditing && !isDone && (
-          <button
-            type="button"
-            onClick={handleEditOpen}
-            aria-label="Edit task"
-            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-        )}
-        {!isEditing && !isDone && (
-          <AssignSegmentPicker
-            todaySegments={todaySegments}
-            currentSegmentId={task.segmentId}
-            open={assignOpen}
-            onOpenChange={onAssignOpenChange}
-            onAssign={onAssign}
-          />
-        )}
-        <button
-          type="button"
-          onClick={onDelete}
-          aria-label="Delete task"
-          className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
-      {/* Row 2: compact DurationInput — only while editing */}
-      {isEditing && (
-        <div className="pl-[calc(2rem+0.625rem)]">
-          <DurationInput
-            compact
-            value={draftDuration}
-            onChange={setDraftDuration}
-          />
-        </div>
-      )}
-    </motion.div>
-  );
-}
-
 export default function TasksPage() {
   const {
     todayTasks,
     pastTasks,
     futureTasks,
+    inboxTasks,
+    overdueTasks,
+    droppedTasks,
     recentFinishedTasks,
+    taskTemplates,
     loading,
     error,
     addTask,
     editTask,
     toggleTaskStatus,
+    setTaskStatus,
     deleteTask,
     assignTaskToTodaySegment,
-    getTasksForSegment,
+    toggleSubtask,
+    addSubtask,
+    deleteSubtask,
+    skipRecurrenceOccurrence,
+    bulkSetStatus,
+    bulkMoveDate,
+    bulkSetCategory,
+    bulkLinkSegment,
+    bulkDelete,
+    saveTaskAsTemplate,
+    addTaskFromTemplate,
+    deleteTaskTemplate,
   } = useTasks();
 
-  const { segments: todaySegments, segmentTemplates } = useHabits();
+  const { segments: todaySegments } = useHabits();
+  const { categories, getCategory } = useCategories();
+  const { sessions } = useFocusSessions();
 
-  const [section, setSection] = useState<'today' | 'future' | 'past'>('today');
+  type TabType = 'today' | 'inbox' | 'overdue' | 'future' | 'dropped';
+  const [activeTab, setActiveTab] = useState<TabType>('today');
+  const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
+  const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [finishedExpanded, setFinishedExpanded] = useState(false);
-  const [pendingId, setPendingId] = useState<string | null>(null);
-  const [assignOpenId, setAssignOpenId] = useState<string | null>(null);
-  // Track the selected date in the Future form so getExistingTasksForSegment can filter by it
-  const [futureChosenDateId, setFutureChosenDateId] = useState(getTomorrowId());
+  const [templatesExpanded, setTemplatesExpanded] = useState(false);
+  const [newSubtaskInputs, setNewSubtaskInputs] = useState<Record<string, string>>({});
 
-  function handleSectionChange(next: 'today' | 'future' | 'past') {
-    setAssignOpenId(null);
-    setSection(next);
-  }
-
-  async function handleToggle(task: SegmentTask) {
-    setPendingId(task.id);
-    try {
-      await toggleTaskStatus(task.id);
-      toast.success(task.status === 'finished' ? 'Task marked pending' : 'Task finished');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update task');
-    } finally {
-      setPendingId(null);
-    }
-  }
-
-  async function handleEdit(
-    id: string,
-    edits: { title: string; estimatedMinutes?: number | null }
-  ) {
-    // Overbooking check — only when duration is being changed upward for a today task
-    if (edits.estimatedMinutes != null) {
-      const task = todayTasks.find((t) => t.id === id) ?? pastTasks.find((t) => t.id === id);
-      if (task?.segmentId && task.dateId === getTodayId()) {
-        const others = getTasksForSegment(task.segmentId).filter(
-          (t) => t.dateId === task.dateId && t.id !== id
-        );
-        const seg = todaySegments.find((s) => s.id === task.segmentId);
-        if (seg) {
-          const capacity = getSegmentCapacity(seg, [
-            ...others,
-            { ...task, estimatedMinutes: edits.estimatedMinutes as number },
-          ]);
-          if (capacity.isOverbooked) {
-            const overMinutes = Math.abs(capacity.differenceMinutes);
-            const proceed = window.confirm(
-              `This will overbook "${seg.name}" by ${overMinutes}m. Save anyway?`
-            );
-            if (!proceed) return;
-          }
-        }
+  // Compute focus minutes per task
+  const taskFocusMinutes = useMemo(() => {
+    const map: Record<string, number> = {};
+    sessions.forEach((s) => {
+      if (s.taskId) {
+        map[s.taskId] = (map[s.taskId] || 0) + Math.round(s.durationSeconds / 60);
       }
-    }
+    });
+    return map;
+  }, [sessions]);
 
-    try {
-      await editTask(id, edits);
-      toast.success('Task updated');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update task');
-    }
-  }
+  // Filter tasks based on tab & category
+  const activeTaskList = useMemo(() => {
+    let list: SegmentTask[] = [];
+    if (activeTab === 'today') list = todayTasks;
+    else if (activeTab === 'inbox') list = inboxTasks;
+    else if (activeTab === 'overdue') list = overdueTasks;
+    else if (activeTab === 'future') list = futureTasks;
+    else if (activeTab === 'dropped') list = droppedTasks;
 
-  async function handleAssign(task: SegmentTask, segment: TimeSegment) {
-    // Overbooking check — only if the task has an estimate
-    if (task.estimatedMinutes !== undefined && task.estimatedMinutes > 0) {
-      const existing = getTasksForSegment(segment.id).filter(
-        (t) => t.dateId === getTodayId() && t.id !== task.id
-      );
-      const capacity = getSegmentCapacity(segment, [
-        ...existing,
-        { ...task, segmentId: segment.id } as SegmentTask,
-      ]);
-      if (capacity.isOverbooked) {
-        const overMinutes = Math.abs(capacity.differenceMinutes);
-        const proceed = window.confirm(
-          `This will overbook "${segment.name}" by ${overMinutes}m. Move the task here anyway?`
-        );
-        if (!proceed) return;
-      }
+    if (selectedCategoryFilter !== 'all') {
+      list = list.filter((t) => t.categoryId === selectedCategoryFilter);
     }
+    return list;
+  }, [activeTab, todayTasks, inboxTasks, overdueTasks, futureTasks, droppedTasks, selectedCategoryFilter]);
 
-    setPendingId(task.id);
-    try {
-      await assignTaskToTodaySegment(task.id, segment.id, segment.name);
-      toast.success(`Moved to today's "${segment.name}" block`);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not assign task');
-    } finally {
-      setPendingId(null);
+  // Bulk selection toggles
+  const toggleSelectTask = (id: string) => {
+    setSelectedTaskIds((prev) =>
+      prev.includes(id) ? prev.filter((i) => i !== id) : [...prev, id]
+    );
+  };
+
+  const selectAllActive = () => {
+    if (selectedTaskIds.length === activeTaskList.length) {
+      setSelectedTaskIds([]);
+    } else {
+      setSelectedTaskIds(activeTaskList.map((t) => t.id));
     }
-  }
-
-  async function handleDelete(id: string, title: string) {
-    if (!confirm(`Delete the task "${title}"?`)) return;
-    try {
-      await deleteTask(id);
-      toast.success('Task deleted');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not delete task');
-    }
-  }
-
-  const activeTasks = section === 'today' ? todayTasks : section === 'past' ? pastTasks : futureTasks;
-
-  useEffect(() => {
-    if (assignOpenId && !activeTasks.some((task) => task.id === assignOpenId)) {
-      setAssignOpenId(null);
-    }
-  }, [activeTasks, assignOpenId]);
+  };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
+    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg pb-24">
       <Navbar />
 
-      <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 px-3 sm:px-4 md:px-6">
-          <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
-            className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
-          >
-            <div className="min-w-0">
-              <div className="mb-3 flex items-center gap-2">
-                <div className="h-px w-5 rounded-full bg-primary/40" />
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                  One-Time Targets
+      <main className="relative flex-1 w-full py-6 sm:py-8">
+        <div className="max-w-5xl mx-auto w-full flex flex-col gap-5 px-3 sm:px-6">
+          {/* Header */}
+          <div className="flex flex-col gap-2">
+            <div className="flex items-center justify-between">
+              <div>
+                <h1 className="font-serif text-3xl sm:text-4xl font-bold italic tracking-tight text-foreground">
+                  Tasks v2
+                </h1>
+                <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
+                  Natural capture, structured categories, subtasks, and smart lists.
                 </p>
               </div>
-              <h1 className="font-serif text-[2.2rem] font-bold italic leading-none tracking-tight text-foreground sm:text-5xl">
-                Tasks
-              </h1>
-              <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                One-time targets for your day's blocks — or plan ahead for a future date.
-              </p>
-              <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
-            </div>
 
-            <div className="grid grid-cols-3 gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl sm:w-[340px]">
-              {[
-                { label: 'Today', value: 'today' as const, count: todayTasks.length },
-                { label: 'Future', value: 'future' as const, count: futureTasks.length },
-                { label: 'Past', value: 'past' as const, count: pastTasks.length },
-              ].map((item) => (
+              {/* Template Drawer Toggle */}
+              {taskTemplates.length > 0 && (
                 <button
-                  key={item.value}
                   type="button"
-                  onClick={() => handleSectionChange(item.value)}
-                  className={`flex h-11 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-all ${
-                    section === item.value
-                      ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
-                      : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                  onClick={() => setTemplatesExpanded(!templatesExpanded)}
+                  className="px-3 py-1.5 rounded-xl border border-border/70 bg-card/60 hover:bg-card text-xs font-semibold text-foreground transition flex items-center gap-1.5 shadow-sm"
+                >
+                  <Sparkles className="w-3.5 h-3.5 text-primary" />
+                  <span>Templates ({taskTemplates.length})</span>
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Task Templates Drawer (if open) */}
+          <AnimatePresence>
+            {templatesExpanded && (
+              <motion.div
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="overflow-hidden rounded-2xl border border-primary/20 bg-primary/5 p-4 space-y-3"
+              >
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-primary flex items-center gap-1.5">
+                    <Sparkles className="w-3.5 h-3.5" /> Reusable Task Templates
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    Click to add to Today
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  {taskTemplates.map((template) => (
+                    <div
+                      key={template.id}
+                      className="flex items-center justify-between p-2.5 rounded-xl bg-card border border-border/60 text-xs shadow-sm"
+                    >
+                      <div className="min-w-0 pr-2">
+                        <span className="font-semibold text-foreground truncate block">
+                          {template.title}
+                        </span>
+                        <span className="text-[10px] text-muted-foreground font-mono">
+                          {template.estimatedMinutes ? `~${template.estimatedMinutes}m` : 'No estimate'}
+                          {template.subtasks?.length ? ` · ${template.subtasks.length} subtasks` : ''}
+                        </span>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={async () => {
+                            await addTaskFromTemplate(template.id);
+                            toast.success(`Created task from "${template.title}"`);
+                          }}
+                          className="px-2 py-1 rounded-lg bg-primary text-primary-foreground text-[11px] font-bold hover:bg-primary/90 transition"
+                        >
+                          Use
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => deleteTaskTemplate(template.id)}
+                          className="p-1 rounded-lg text-muted-foreground hover:text-rose-500 transition"
+                          title="Delete template"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              </motion.div>
+            )}
+          </AnimatePresence>
+
+          {/* Smart Capture Input Card */}
+          <SmartCaptureInput
+            placeholder="Quick capture: e.g. Solve 30 PYQs @today ~1h30m #physics !1 // ch.4 optics"
+            onAddTask={async (t) => {
+              await addTask(t);
+              toast.success('Task created');
+            }}
+          />
+
+          {/* Smart Lists Filter Tabs */}
+          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-b border-border/50 pb-3">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {[
+                { id: 'today' as TabType, label: 'Today', count: todayTasks.length, icon: Calendar },
+                { id: 'inbox' as TabType, label: 'Inbox', count: inboxTasks.length, icon: Inbox },
+                { id: 'overdue' as TabType, label: 'Overdue', count: overdueTasks.length, icon: AlertCircle },
+                { id: 'future' as TabType, label: 'Upcoming', count: futureTasks.length, icon: Clock3 },
+                { id: 'dropped' as TabType, label: 'Dropped', count: droppedTasks.length, icon: XCircle },
+              ].map(({ id, label, count, icon: Icon }) => (
+                <button
+                  key={id}
+                  type="button"
+                  onClick={() => {
+                    setActiveTab(id);
+                    setSelectedTaskIds([]);
+                  }}
+                  className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
+                    activeTab === id
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'bg-muted/50 hover:bg-muted text-muted-foreground hover:text-foreground'
                   }`}
                 >
-                  {item.label}
-                  {item.count > 0 && (
+                  <Icon className="w-3.5 h-3.5" />
+                  <span>{label}</span>
+                  {count > 0 && (
                     <span
-                      className={`rounded-full px-1.5 py-0.5 text-[10px] font-bold ${
-                        section === item.value ? 'bg-white/20' : 'bg-primary/12 text-primary'
+                      className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                        activeTab === id
+                          ? 'bg-white/20 text-primary-foreground'
+                          : 'bg-background/80 text-muted-foreground'
                       }`}
                     >
-                      {item.count}
+                      {count}
                     </span>
                   )}
                 </button>
               ))}
             </div>
-          </motion.div>
 
-          {error && (
-            <div className="rounded-2xl border border-rose-500/25 bg-rose-500/10 px-4 py-3 text-xs font-semibold text-rose-500">
-              {error}
+            {/* Category Filter Dropdown */}
+            <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+              <Filter className="w-3.5 h-3.5" />
+              <select
+                value={selectedCategoryFilter}
+                onChange={(e) => setSelectedCategoryFilter(e.target.value)}
+                className="rounded-xl border border-border/60 bg-muted/40 px-2.5 py-1 text-xs text-foreground focus:outline-none"
+              >
+                <option value="all">All Categories</option>
+                {categories.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </select>
             </div>
-          )}
+          </div>
 
-          <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, delay: 0.1 }}
-            className="flex flex-col gap-3"
-          >
-            <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-              {section === 'today' && <ListChecks className="h-4 w-4 text-primary" />}
-              {section === 'future' && <Calendar className="h-4 w-4 text-primary" />}
-              {section === 'past' && <Clock3 className="h-4 w-4 text-primary" />}
-              {section === 'today' ? 'Today' : section === 'future' ? 'Future — upcoming' : 'Past — unfinished'}
-            </div>
-
-            {/* Today tab: add-task form */}
-            {section === 'today' && (
-              <AddTaskForm
-                segmentOptions={todaySegments.map((s) => ({
-                  id: s.id,
-                  name: s.name,
-                  startTime: s.startTime,
-                  endTime: s.endTime,
-                }))}
-                getExistingTasksForSegment={(segmentId) =>
-                  getTasksForSegment(segmentId).filter((t) => t.dateId === getTodayId())
-                }
-                submitLabel="Add task"
-                onSubmit={async ({ title, estimatedMinutes, segment }) => {
-                  await addTask({
-                    segmentId: segment?.id ?? '',
-                    segmentName: segment?.name ?? '',
-                    dateId: getTodayId(),
-                    title,
-                    estimatedMinutes,
-                  });
-                  toast.success('Task added');
-                }}
-              />
-            )}
-
-            {/* Future tab: add-task form with date picker */}
-            {section === 'future' && (
-              <AddTaskForm
-                segmentOptions={segmentTemplates.map((t) => ({
-                  id: t.id,
-                  name: t.name,
-                  startTime: t.startTime,
-                  endTime: t.endTime,
-                }))}
-                showDatePicker
-                minDateId={getTomorrowId()}
-                defaultDateId={getTomorrowId()}
-                getExistingTasksForSegment={(templateId, dateId) =>
-                  futureTasks.filter(
-                    (t) =>
-                      t.linkedTemplateId === templateId &&
-                      t.dateId === (dateId ?? futureChosenDateId)
-                  )
-                }
-                submitLabel="Add future task"
-                onSubmit={async ({ title, estimatedMinutes, segment, dateId }) => {
-                  if (!dateId) return;
-                  // Track the chosen date for subsequent overbooking checks
-                  setFutureChosenDateId(dateId);
-                  await addTask({
-                    segmentId: '',
-                    segmentName: segment ? segment.name : '',
-                    dateId,
-                    title,
-                    estimatedMinutes,
-                    ...(segment
-                      ? { linkedTemplateId: segment.id, linkedTemplateName: segment.name }
-                      : {}),
-                  });
-                  toast.success('Future task added');
-                }}
-              />
+          {/* Active Tasks List */}
+          <div className="space-y-2">
+            {activeTaskList.length > 0 && (
+              <div className="flex items-center justify-between px-1 text-xs text-muted-foreground font-semibold">
+                <button
+                  type="button"
+                  onClick={selectAllActive}
+                  className="hover:text-foreground transition flex items-center gap-1.5"
+                >
+                  {selectedTaskIds.length === activeTaskList.length ? (
+                    <CheckSquare className="w-3.5 h-3.5 text-primary" />
+                  ) : (
+                    <Square className="w-3.5 h-3.5" />
+                  )}
+                  <span>Select All ({activeTaskList.length})</span>
+                </button>
+                <span>{activeTaskList.length} items</span>
+              </div>
             )}
 
             {loading ? (
-              <div className="flex flex-col gap-2.5">
-                {[0, 1, 2].map((index) => (
-                  <div key={index} className="h-16 animate-pulse rounded-2xl border border-border/50 bg-muted/40" />
+              <div className="space-y-2">
+                {[1, 2, 3].map((i) => (
+                  <div key={i} className="h-16 rounded-2xl bg-muted/40 animate-pulse border border-border/50" />
                 ))}
               </div>
-            ) : activeTasks.length === 0 ? (
-              <p className="rounded-2xl border border-dashed border-border px-4 py-8 text-center text-xs text-muted-foreground">
-                {section === 'today'
-                  ? 'No tasks yet. Add one above or tap a time block in the Habits tab.'
-                  : section === 'future'
-                    ? 'No upcoming tasks yet. Add one above for a future date.'
-                    : 'Nothing here — every past task was finished in time.'}
-              </p>
+            ) : activeTaskList.length === 0 ? (
+              <div className="py-12 rounded-3xl border border-dashed border-border text-center text-xs text-muted-foreground space-y-1">
+                <p className="font-semibold text-foreground">No tasks in this list</p>
+                <p>Type above to capture a task with natural grammar.</p>
+              </div>
             ) : (
-              <AnimatePresence initial={false}>
-                <div className="flex flex-col gap-2.5">
-                  {activeTasks.map((task) => (
+              <div className="space-y-2">
+                {activeTaskList.map((task) => {
+                  const isSelected = selectedTaskIds.includes(task.id);
+                  const isDone = task.status === 'finished';
+                  const isDropped = task.status === 'dropped';
+                  const cat = getCategory(task.categoryId);
+                  const focusMin = taskFocusMinutes[task.id] || 0;
+                  const subtasks = task.subtasks || [];
+                  const subtasksDone = subtasks.filter((st) => st.completed).length;
+
+                  return (
                     <div
                       key={task.id}
-                      className={`relative ${assignOpenId === task.id ? 'z-40' : 'z-0'}`}
+                      className={`rounded-2xl border p-3.5 transition shadow-sm backdrop-blur-xl space-y-2 ${
+                        isDone
+                          ? 'border-emerald-500/25 bg-emerald-500/5'
+                          : isDropped
+                          ? 'border-border/40 bg-muted/30 opacity-70'
+                          : isSelected
+                          ? 'border-primary/50 bg-primary/5'
+                          : 'border-border/70 bg-card/70 hover:border-border'
+                      }`}
                     >
-                      {pendingId === task.id && (
-                        <div className="absolute inset-0 z-10 flex items-center justify-center rounded-2xl bg-background/50 backdrop-blur-sm">
-                          <Loader2 className="h-4 w-4 animate-spin text-primary" />
-                        </div>
-                      )}
-                      <TaskItem
-                        task={task}
-                        showDate={section !== 'today'}
-                        todaySegments={todaySegments}
-                        assignOpen={assignOpenId === task.id}
-                        onAssignOpenChange={(open) => setAssignOpenId(open ? task.id : null)}
-                        onToggle={() => handleToggle(task)}
-                        onEdit={(edits) => handleEdit(task.id, edits)}
-                        onAssign={(segment) => handleAssign(task, segment)}
-                        onDelete={() => handleDelete(task.id, task.title)}
-                      />
-                    </div>
-                  ))}
-                </div>
-              </AnimatePresence>
-            )}
-          </motion.div>
+                      {/* Top Row: Checkbox, Title, Badges, Action dropdown */}
+                      <div className="flex items-start gap-2.5">
+                        {/* Select checkbox for bulk */}
+                        <button
+                          type="button"
+                          onClick={() => toggleSelectTask(task.id)}
+                          className="mt-0.5 p-0.5 text-muted-foreground hover:text-foreground transition"
+                          title="Select for bulk action"
+                        >
+                          {isSelected ? (
+                            <CheckSquare className="w-4 h-4 text-primary" />
+                          ) : (
+                            <Square className="w-4 h-4 text-muted-foreground/50" />
+                          )}
+                        </button>
 
-          <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+                        {/* Status Checkbox */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            if (!isDone) fireConfettiAtEvent(e.nativeEvent);
+                            toggleTaskStatus(task.id);
+                          }}
+                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-lg border transition ${
+                            isDone
+                              ? 'border-emerald-500 bg-emerald-500 text-white'
+                              : isDropped
+                              ? 'border-muted-foreground bg-muted text-muted-foreground'
+                              : 'border-border bg-background/80 hover:border-primary/60 text-transparent'
+                          }`}
+                        >
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+
+                        {/* Title & Metadata */}
+                        <div className="min-w-0 flex-1">
+                          <p
+                            className={`text-sm font-bold leading-tight ${
+                              isDone
+                                ? 'line-through text-muted-foreground'
+                                : isDropped
+                                ? 'line-through text-muted-foreground/70'
+                                : 'text-foreground'
+                            }`}
+                          >
+                            {task.title}
+                          </p>
+
+                          {/* Metadata row */}
+                          <div className="flex flex-wrap items-center gap-1.5 mt-1.5 text-[11px] text-muted-foreground">
+                            {/* Category badge */}
+                            {cat && (
+                              <span
+                                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-medium text-[10px]"
+                                style={{
+                                  backgroundColor: `${cat.color}15`,
+                                  color: cat.color,
+                                  borderColor: `${cat.color}30`,
+                                }}
+                              >
+                                <span
+                                  className="w-1.5 h-1.5 rounded-full"
+                                  style={{ backgroundColor: cat.color }}
+                                />
+                                {cat.name}
+                              </span>
+                            )}
+
+                            {/* Priority badge */}
+                            {task.priority && (
+                              <span
+                                className={`px-1.5 py-0.5 rounded-md font-mono text-[10px] font-bold ${
+                                  task.priority === 1
+                                    ? 'bg-rose-500/15 text-rose-400'
+                                    : task.priority === 2
+                                    ? 'bg-amber-500/15 text-amber-400'
+                                    : 'bg-sky-500/15 text-sky-400'
+                                }`}
+                              >
+                                !{task.priority}
+                              </span>
+                            )}
+
+                            {/* Segment Link */}
+                            {task.segmentName && (
+                              <span className="flex items-center gap-0.5 text-emerald-400 bg-emerald-500/10 px-1.5 py-0.5 rounded-md text-[10px]">
+                                <FolderGit2 className="w-2.5 h-2.5" />
+                                {task.segmentName}
+                              </span>
+                            )}
+
+                            {/* Recurrence */}
+                            {task.recurrence && (
+                              <span className="flex items-center gap-0.5 text-indigo-400 bg-indigo-500/10 px-1.5 py-0.5 rounded-md text-[10px]">
+                                <Repeat className="w-2.5 h-2.5" />
+                                {task.recurrence.type}
+                              </span>
+                            )}
+
+                            {/* Date info */}
+                            <span>· {formatTaskDate(task.dateId)}</span>
+
+                            {/* Due date */}
+                            {task.dueDate && (
+                              <span className="text-amber-400 font-medium">
+                                due {task.dueDate}
+                              </span>
+                            )}
+
+                            {/* Focus / estimate */}
+                            {task.estimatedMinutes || focusMin > 0 ? (
+                              <span className="flex items-center gap-1 font-mono text-[10px] bg-muted/60 px-1.5 py-0.5 rounded">
+                                <Timer className="w-2.5 h-2.5 text-primary" />
+                                {focusMin > 0 ? `${focusMin}m` : '0m'}
+                                {task.estimatedMinutes ? ` / ${task.estimatedMinutes}m` : ''}
+                              </span>
+                            ) : null}
+                          </div>
+
+                          {/* Notes (if any) */}
+                          {task.notes && (
+                            <p className="mt-1 text-xs text-muted-foreground/90 italic bg-muted/30 p-1.5 rounded-lg border border-border/40">
+                              {task.notes}
+                            </p>
+                          )}
+
+                          {/* Subtasks Checklist */}
+                          {subtasks.length > 0 && (
+                            <div className="mt-2 space-y-1 pl-1 border-l-2 border-border/60">
+                              <span className="text-[10px] uppercase font-bold text-muted-foreground block mb-1">
+                                Subtasks ({subtasksDone}/{subtasks.length})
+                              </span>
+                              {subtasks.map((st) => (
+                                <div
+                                  key={st.id}
+                                  className="flex items-center justify-between text-xs py-0.5"
+                                >
+                                  <label className="flex items-center gap-2 cursor-pointer truncate">
+                                    <input
+                                      type="checkbox"
+                                      checked={st.completed}
+                                      onChange={() => toggleSubtask(task.id, st.id)}
+                                      className="h-3.5 w-3.5 accent-primary rounded"
+                                    />
+                                    <span
+                                      className={`truncate ${
+                                        st.completed
+                                          ? 'line-through text-muted-foreground'
+                                          : 'text-foreground font-medium'
+                                      }`}
+                                    >
+                                      {st.title}
+                                    </span>
+                                  </label>
+                                  <button
+                                    type="button"
+                                    onClick={() => deleteSubtask(task.id, st.id)}
+                                    className="text-muted-foreground hover:text-rose-400 p-0.5 transition"
+                                  >
+                                    <Trash2 className="w-3 h-3" />
+                                  </button>
+                                </div>
+                              ))}
+                            </div>
+                          )}
+
+                          {/* Inline add subtask */}
+                          <div className="mt-1.5 flex items-center gap-1.5">
+                            <input
+                              type="text"
+                              value={newSubtaskInputs[task.id] || ''}
+                              onChange={(e) =>
+                                setNewSubtaskInputs((p) => ({
+                                  ...p,
+                                  [task.id]: e.target.value,
+                                }))
+                              }
+                              onKeyDown={async (e) => {
+                                if (e.key === 'Enter') {
+                                  const val = newSubtaskInputs[task.id]?.trim();
+                                  if (val) {
+                                    await addSubtask(task.id, val);
+                                    setNewSubtaskInputs((p) => ({ ...p, [task.id]: '' }));
+                                  }
+                                }
+                              }}
+                              placeholder="+ Add subtask (press Enter)"
+                              className="w-48 bg-transparent text-[11px] text-foreground placeholder:text-muted-foreground/60 outline-none border-b border-border/40 focus:border-primary/60 pb-0.5"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Actions */}
+                        <div className="flex items-center gap-1 shrink-0">
+                          {/* Focus Button */}
+                          {!isDone && !isDropped && (
+                            <Link
+                              href={`/focus?taskId=${task.id}`}
+                              title="Start Focus Session"
+                              className="p-1.5 rounded-lg text-muted-foreground hover:text-primary hover:bg-primary/10 transition"
+                            >
+                              <Timer className="w-4 h-4" />
+                            </Link>
+                          )}
+
+                          {/* 3-dots Menu */}
+                          <DropdownMenu>
+                            <DropdownMenuTrigger asChild>
+                              <button
+                                type="button"
+                                className="p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition"
+                              >
+                                <MoreVertical className="w-4 h-4" />
+                              </button>
+                            </DropdownMenuTrigger>
+                            <DropdownMenuContent align="end" className="w-48 rounded-2xl">
+                              <DropdownMenuItem
+                                onClick={async () => {
+                                  await saveTaskAsTemplate(task.id);
+                                  toast.success('Saved task as reusable template');
+                                }}
+                                className="gap-2 cursor-pointer rounded-xl text-xs"
+                              >
+                                <Save className="w-3.5 h-3.5" />
+                                Save as Template
+                              </DropdownMenuItem>
+
+                              {task.recurrence && (
+                                <DropdownMenuItem
+                                  onClick={async () => {
+                                    await skipRecurrenceOccurrence(task.id);
+                                    toast.success('Skipped to next occurrence');
+                                  }}
+                                  className="gap-2 cursor-pointer rounded-xl text-xs"
+                                >
+                                  <Repeat className="w-3.5 h-3.5 text-indigo-400" />
+                                  Skip Occurrence
+                                </DropdownMenuItem>
+                              )}
+
+                              <DropdownMenuItem
+                                onClick={() => setTaskStatus(task.id, 'dropped')}
+                                className="gap-2 cursor-pointer rounded-xl text-xs text-amber-500"
+                              >
+                                <XCircle className="w-3.5 h-3.5" />
+                                Mark Dropped
+                              </DropdownMenuItem>
+
+                              <DropdownMenuSeparator />
+
+                              <DropdownMenuItem
+                                onClick={() => {
+                                  if (confirm(`Delete "${task.title}"?`)) {
+                                    deleteTask(task.id);
+                                    toast.success('Task deleted');
+                                  }
+                                }}
+                                className="gap-2 cursor-pointer rounded-xl text-xs text-rose-500 focus:text-rose-500"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                                Delete Task
+                              </DropdownMenuItem>
+                            </DropdownMenuContent>
+                          </DropdownMenu>
+                        </div>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
+
+          {/* Finished Tasks Drawer */}
+          <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl mt-4">
             <button
               type="button"
-              onClick={() => setFinishedExpanded((current) => !current)}
+              onClick={() => setFinishedExpanded((c) => !c)}
               className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left"
             >
-              <div className="flex min-w-0 items-center gap-3">
-                <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+              <div className="flex items-center gap-3">
+                <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
                   <History className="h-4 w-4" />
                 </div>
-                <div className="min-w-0">
-                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
-                    Finished
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-wider text-primary/80">
+                    Finished History
                   </p>
-                  <p className="truncate text-xs text-muted-foreground">
-                    Last 15 finished tasks — cannot be restored
+                  <p className="text-xs text-muted-foreground">
+                    {recentFinishedTasks.length} completed tasks
                   </p>
                 </div>
               </div>
-              <div className="flex shrink-0 items-center gap-2">
-                <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
-                  {recentFinishedTasks.length}
-                </span>
-                <motion.div animate={{ rotate: finishedExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
-                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                </motion.div>
-              </div>
+              <ChevronDown
+                className={`w-4 h-4 text-muted-foreground transition-transform ${
+                  finishedExpanded ? 'rotate-180' : ''
+                }`}
+              />
             </button>
 
-            <AnimatePresence initial={false}>
+            <AnimatePresence>
               {finishedExpanded && (
                 <motion.div
                   initial={{ height: 0, opacity: 0 }}
                   animate={{ height: 'auto', opacity: 1 }}
                   exit={{ height: 0, opacity: 0 }}
-                  transition={{ duration: 0.2 }}
-                  className="overflow-hidden border-t border-border/40"
+                  className="overflow-hidden border-t border-border/40 p-4 space-y-2"
                 >
-                  <div className="flex flex-col gap-2 px-4 py-4">
-                    {recentFinishedTasks.length === 0 ? (
-                      <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                        No finished tasks yet.
-                      </p>
-                    ) : (
-                      recentFinishedTasks.map((task) => (
-                        <div
-                          key={task.id}
-                          className="flex items-center gap-2.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-2.5"
-                        >
-                          <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-500" />
-                          <div className="min-w-0 flex-1">
-                            <p className="truncate text-sm font-semibold text-muted-foreground line-through">
-                              {task.title}
-                            </p>
-                            <p className="mt-0.5 flex flex-wrap items-center gap-x-1 truncate text-[11px] font-semibold text-muted-foreground/80">
-                              <span>{task.segmentName || 'General task'}</span>
-                              <span>· {formatTaskDate(task.dateId)}</span>
-                              {formatCompletedAt(task.completedAt) ? (
-                                <span>· done {formatCompletedAt(task.completedAt)}</span>
-                              ) : null}
-                              {task.estimatedMinutes !== undefined && (
-                                <span className="inline-flex items-center gap-0.5">
-                                  <Clock className="h-2.5 w-2.5" />
-                                  {task.estimatedMinutes}m
-                                </span>
-                              )}
-                            </p>
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
+                  {recentFinishedTasks.length === 0 ? (
+                    <p className="text-xs text-muted-foreground text-center py-3">
+                      No finished tasks yet.
+                    </p>
+                  ) : (
+                    recentFinishedTasks.map((t) => (
+                      <div
+                        key={t.id}
+                        className="flex items-center justify-between p-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-xs text-muted-foreground"
+                      >
+                        <span className="line-through truncate pr-2 font-medium">
+                          {t.title}
+                        </span>
+                        <span className="text-[10px] font-mono shrink-0">
+                          {formatTaskDate(t.dateId)}
+                        </span>
+                      </div>
+                    ))
+                  )}
                 </motion.div>
               )}
             </AnimatePresence>
           </section>
         </div>
       </main>
+
+      {/* Floating Bulk Action Bar (appears when items are selected) */}
+      <AnimatePresence>
+        {selectedTaskIds.length > 0 && (
+          <motion.div
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 30 }}
+            className="fixed bottom-6 inset-x-4 max-w-2xl mx-auto z-50 rounded-2xl border border-primary/40 bg-card/95 backdrop-blur-2xl p-3 shadow-2xl flex flex-wrap items-center justify-between gap-2.5"
+          >
+            <div className="flex items-center gap-2 text-xs font-bold text-foreground">
+              <span className="w-2 h-2 rounded-full bg-primary" />
+              <span>{selectedTaskIds.length} tasks selected</span>
+            </div>
+
+            <div className="flex items-center gap-1.5 flex-wrap">
+              {/* Move to Tomorrow */}
+              <button
+                type="button"
+                onClick={async () => {
+                  await bulkMoveDate(selectedTaskIds, getTomorrowId());
+                  toast.success(`Moved ${selectedTaskIds.length} tasks to tomorrow`);
+                  setSelectedTaskIds([]);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold transition"
+              >
+                To Tomorrow
+              </button>
+
+              {/* Move to Inbox */}
+              <button
+                type="button"
+                onClick={async () => {
+                  await bulkMoveDate(selectedTaskIds, 'inbox');
+                  toast.success(`Moved ${selectedTaskIds.length} tasks to Inbox`);
+                  setSelectedTaskIds([]);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold transition"
+              >
+                To Inbox
+              </button>
+
+              {/* Mark Completed */}
+              <button
+                type="button"
+                onClick={async () => {
+                  await bulkSetStatus(selectedTaskIds, 'finished');
+                  toast.success(`Marked ${selectedTaskIds.length} tasks complete`);
+                  setSelectedTaskIds([]);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-400 hover:bg-emerald-500/30 text-xs font-bold transition"
+              >
+                Complete
+              </button>
+
+              {/* Mark Dropped */}
+              <button
+                type="button"
+                onClick={async () => {
+                  await bulkSetStatus(selectedTaskIds, 'dropped');
+                  toast.success(`Marked ${selectedTaskIds.length} tasks dropped`);
+                  setSelectedTaskIds([]);
+                }}
+                className="px-2.5 py-1 rounded-xl bg-amber-500/20 text-amber-400 hover:bg-amber-500/30 text-xs font-bold transition"
+              >
+                Drop
+              </button>
+
+              {/* Delete */}
+              <button
+                type="button"
+                onClick={async () => {
+                  if (confirm(`Delete ${selectedTaskIds.length} tasks?`)) {
+                    await bulkDelete(selectedTaskIds);
+                    toast.success(`Deleted ${selectedTaskIds.length} tasks`);
+                    setSelectedTaskIds([]);
+                  }
+                }}
+                className="p-1.5 rounded-xl text-rose-500 hover:bg-rose-500/20 transition"
+                title="Delete selected"
+              >
+                <Trash2 className="w-4 h-4" />
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }

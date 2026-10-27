@@ -86,9 +86,9 @@ export function EntryDetailModal({
 
   return (
     <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="w-[92vw] max-w-lg rounded-3xl p-0 overflow-hidden border border-border/60 bg-background shadow-2xl gap-0">
+      <DialogContent className="w-[92vw] max-w-lg rounded-3xl p-0 overflow-hidden border border-border/60 bg-background shadow-2xl gap-0 max-h-[88vh] flex flex-col">
         {/* Header */}
-        <DialogHeader className="px-6 pt-6 pb-5 border-b border-border/50 bg-card">
+        <DialogHeader className="px-6 pt-6 pb-5 border-b border-border/50 bg-card shrink-0">
           <div className="flex items-center justify-between gap-2.5 mb-2 w-full">
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center shadow-sm shadow-primary/30">
@@ -142,7 +142,7 @@ export function EntryDetailModal({
         </DialogHeader>
 
         {/* Sections */}
-        <div className="overflow-y-auto max-h-[62vh] px-5 py-5 flex flex-col gap-3.5">
+        <div className="overflow-y-auto flex-1 px-5 py-5 flex flex-col gap-3.5">
           {sections.map((s) => {
             const text = entry[s.key];
             const isFav = !!entry[favKeyMap[s.key]];

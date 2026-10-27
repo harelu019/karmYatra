@@ -81,4 +81,16 @@ export interface LuminaSettings {
   // Notifications & Sound
   soundEnabled: boolean;
   notificationsEnabled: boolean;
+  // Plan 2: Smart Capture Grammar
+  symbolDate: string;
+  symbolDuration: string;
+  symbolCategory: string;
+  symbolSegment: string;
+  symbolPriority: string;
+  symbolRecurrence: string;
+  // Plan 2: Day Lifecycle
+  autoPromptStartDay: boolean;
+  defaultTriageAction: "carry" | "inbox" | "drop";
+  topPrioritiesCount: number;
+  enableHabitsV2: boolean;
 }

@@ -1,4 +1,4 @@
-import { Suspense, lazy } from "react";
+import { Suspense, lazy, useState, useEffect } from "react";
 import { Switch, Route, Router as WouterRouter } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
@@ -11,10 +11,18 @@ import { motion, AnimatePresence } from "framer-motion";
 import Login from "@/pages/login";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
 import { GlobalFloatingTimer } from "@/components/focus/GlobalFloatingTimer";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
+import { CommandPalette } from "@/components/capture/CommandPalette";
+import { GlobalQuickAddModal } from "@/components/capture/GlobalQuickAddModal";
+import { BottomNav } from "@/components/BottomNav";
+import { MainLayout } from "@/components/layout/MainLayout";
 
 const queryClient = new QueryClient();
 
 const Home            = lazy(() => import("@/pages/home"));
+const Inbox           = lazy(() => import("@/pages/inbox"));
+const Boards          = lazy(() => import("@/pages/boards"));
+const Schedule        = lazy(() => import("@/pages/schedule"));
 const Accomplishments = lazy(() => import("@/pages/accomplishments"));
 const Goals           = lazy(() => import("@/pages/goals"));
 const Promises        = lazy(() => import("@/pages/promises"));
@@ -42,6 +50,9 @@ function Router() {
     <Suspense fallback={<PageLoader />}>
       <Switch>
         <Route path="/"                component={Home} />
+        <Route path="/inbox"           component={Inbox} />
+        <Route path="/boards"          component={Boards} />
+        <Route path="/schedule"        component={Schedule} />
         <Route path="/accomplishments" component={Accomplishments} />
         <Route path="/goals"           component={Goals} />
         <Route path="/promises"        component={Promises} />
@@ -104,6 +115,23 @@ function LuminaSplash() {
 function AppShell() {
   const { user, loading } = useAuth();
   const hasCachedSession = !!localCache.getCachedUid();
+  const [quickAddOpen, setQuickAddOpen] = useState(false);
+  const [quickAddInitialText, setQuickAddInitialText] = useState("");
+
+  useEffect(() => {
+    const handleOpen = (e: Event) => {
+      const customEvent = e as CustomEvent<{ initialText?: string }>;
+      setQuickAddInitialText(customEvent.detail?.initialText || "");
+      setQuickAddOpen(true);
+    };
+    window.addEventListener("lumina_open_quick_add", handleOpen);
+    return () => window.removeEventListener("lumina_open_quick_add", handleOpen);
+  }, []);
+
+  const handleOpenQuickAdd = (initialText?: string) => {
+    setQuickAddInitialText(initialText || "");
+    setQuickAddOpen(true);
+  };
 
   return (
     <>
@@ -112,9 +140,20 @@ function AppShell() {
       </AnimatePresence>
       {(user || hasCachedSession) && (
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
-          <GlobalShortcuts />
-          <GlobalFloatingTimer />
-          <Router />
+          <ErrorBoundary>
+            <GlobalShortcuts />
+            <GlobalFloatingTimer />
+            <CommandPalette onOpenQuickAdd={handleOpenQuickAdd} />
+            <GlobalQuickAddModal
+              isOpen={quickAddOpen}
+              onClose={() => setQuickAddOpen(false)}
+              initialText={quickAddInitialText}
+            />
+            <MainLayout onOpenQuickAdd={handleOpenQuickAdd}>
+              <Router />
+            </MainLayout>
+            <BottomNav onOpenQuickAdd={() => handleOpenQuickAdd()} />
+          </ErrorBoundary>
         </WouterRouter>
       )}
       {!loading && !user && !hasCachedSession && <Login />}

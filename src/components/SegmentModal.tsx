@@ -272,33 +272,36 @@ export function SegmentModal({
             role="dialog"
             aria-modal="true"
             aria-label={isEditMode ? 'Edit habit segment' : 'Add habit segment'}
-            className="fixed inset-x-0 bottom-0 z-50 max-h-[92vh] overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-4xl lg:shadow-[0_30px_90px_-25px_rgba(15,23,42,0.55)] xl:max-w-5xl"
+            className="fixed inset-x-0 bottom-0 z-50 max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-4xl lg:shadow-[0_30px_90px_-25px_rgba(15,23,42,0.55)] xl:max-w-5xl"
             initial={{ opacity: 0, y: 40, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 20, scale: 0.97 }}
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           >
-            <div className="flex items-center justify-between border-b border-border px-5 pb-4 pt-5 lg:px-10 lg:pb-6 lg:pt-7">
-              <div>
-                <h2 className="text-base font-semibold text-foreground lg:text-xl">
-                  {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit Segment' : 'New Segment')}
-                </h2>
-                <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
-                  {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : description}
-                </p>
+            <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+              {/* Sticky Header */}
+              <div className="shrink-0 flex items-center justify-between border-b border-border px-5 pb-4 pt-5 lg:px-10 lg:pb-6 lg:pt-7 bg-popover">
+                <div>
+                  <h2 className="text-base font-semibold text-foreground lg:text-xl">
+                    {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit Segment' : 'New Segment')}
+                  </h2>
+                  <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
+                    {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : description}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close modal"
+                  className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:h-9 lg:w-9"
+                >
+                  <X className="h-4 w-4" />
+                </button>
               </div>
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close modal"
-                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:h-9 lg:w-9"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
 
-            <form onSubmit={handleSubmit} className="max-h-[calc(92vh-73px)] overflow-y-auto px-5 py-4 lg:max-h-[calc(90vh-96px)] lg:px-10 lg:py-9">
-              <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:items-start lg:gap-x-12 lg:gap-y-7 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)] xl:gap-x-14">
+              {/* Scrollable Body */}
+              <div className="flex-1 overflow-y-auto px-5 py-4 lg:px-10 lg:py-7">
+                <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:items-start lg:gap-x-12 lg:gap-y-7 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)] xl:gap-x-14">
                 {error && (
                   <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-500 lg:col-span-2">
                     {error}
@@ -563,45 +566,47 @@ export function SegmentModal({
                   )}
                 </div>
                 )}
-
-                <div className="flex items-center gap-3 pb-1 pt-2 lg:col-span-2 lg:justify-end lg:gap-4 lg:border-t lg:border-border/40 lg:pt-6">
-                  {isEditMode && onDelete && (
-                    <button
-                      type="button"
-                      onClick={handleDelete}
-                      disabled={saving || deleting}
-                      aria-label="Delete segment"
-                      className="flex h-12 w-12 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-500 transition-colors hover:bg-rose-500/10 disabled:opacity-50 lg:mr-auto"
-                    >
-                      {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
-                    </button>
-                  )}
-                  <button
-                    type="button"
-                    onClick={onClose}
-                    disabled={saving || deleting}
-                    className="h-12 flex-1 rounded-xl border border-border text-xs font-bold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50 lg:h-11 lg:flex-none lg:px-6"
-                  >
-                    Cancel
-                  </button>
-                  <button
-                    type="submit"
-                    disabled={saving || deleting}
-                    className="flex h-12 flex-1 items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-colors hover:bg-primary/95 disabled:opacity-50 lg:h-11 lg:flex-none lg:px-8"
-                  >
-                    {saving ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : isEditMode ? (
-                      <CheckCircle2 className="h-3.5 w-3.5" />
-                    ) : (
-                      <Save className="h-3.5 w-3.5" />
-                    )}
-                    {isEditMode ? 'Update' : createLabel}
-                  </button>
-                </div>
               </div>
-            </form>
-          </motion.div>
+            </div>
+
+            {/* Sticky Footer */}
+            <div className="shrink-0 flex items-center gap-3 border-t border-border px-5 py-3.5 lg:px-10 lg:py-4 bg-popover/95 justify-end">
+              {isEditMode && onDelete && (
+                <button
+                  type="button"
+                  onClick={handleDelete}
+                  disabled={saving || deleting}
+                  aria-label="Delete segment"
+                  className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-500 transition-colors hover:bg-rose-500/10 disabled:opacity-50 mr-auto"
+                >
+                  {deleting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Trash2 className="h-4 w-4" />}
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onClose}
+                disabled={saving || deleting}
+                className="h-11 px-5 rounded-xl border border-border text-xs font-bold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground disabled:opacity-50"
+              >
+                Cancel
+              </button>
+              <button
+                type="submit"
+                disabled={saving || deleting}
+                className="flex h-11 px-6 items-center justify-center gap-1.5 rounded-xl bg-primary text-xs font-bold text-primary-foreground shadow-lg shadow-primary/25 transition-colors hover:bg-primary/95 disabled:opacity-50"
+              >
+                {saving ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : isEditMode ? (
+                  <CheckCircle2 className="h-3.5 w-3.5" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                {isEditMode ? 'Update' : createLabel}
+              </button>
+            </div>
+          </form>
+        </motion.div>
         </>
       )}
     </AnimatePresence>

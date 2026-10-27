@@ -1,0 +1,311 @@
+import React, { useState, useMemo, useRef, useEffect } from "react";
+import {
+  Calendar,
+  Clock,
+  Tag,
+  FolderGit2,
+  AlertCircle,
+  Repeat,
+  FileText,
+  X,
+  Sparkles,
+  ArrowRight,
+  Plus,
+} from "lucide-react";
+import {
+  parseSmartCapture,
+  ParsedCaptureResult,
+  ParsedCaptureToken,
+} from "../../utils/captureParser";
+import { useCategories } from "../../hooks/useCategories";
+import { useHabits, getTodayId } from "../../hooks/useHabits";
+import { TimeSegment } from "../../types/habits";
+import { NewSegmentTask, TaskPriority, TaskRecurrence } from "../../types/tasks";
+
+interface SmartCaptureInputProps {
+  placeholder?: string;
+  defaultDateId?: string;
+  defaultSegmentId?: string;
+  defaultSegmentName?: string;
+  defaultCategoryId?: string;
+  initialValue?: string;
+  onAddTask?: (task: NewSegmentTask) => Promise<any>;
+  onClose?: () => void;
+  autoFocus?: boolean;
+  className?: string;
+}
+
+export function SmartCaptureInput({
+  placeholder = "e.g. Solve 30 PYQs @today ~1h30m #physics >morning !1",
+  defaultDateId,
+  defaultSegmentId,
+  defaultSegmentName,
+  defaultCategoryId,
+  initialValue = "",
+  onAddTask,
+  onClose,
+  autoFocus = false,
+  className = "",
+}: SmartCaptureInputProps) {
+  const [rawText, setRawText] = useState(initialValue);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const { categories, addCategory } = useCategories();
+  const { segments } = useHabits();
+
+  useEffect(() => {
+    if (autoFocus && inputRef.current) {
+      inputRef.current.focus();
+    }
+  }, [autoFocus]);
+
+  // Extract available segments for target date
+  const availableSegments = useMemo(() => {
+    return (segments || []).map((s: TimeSegment) => ({
+      id: s.id,
+      name: s.name,
+    }));
+  }, [segments]);
+
+  const parsed: ParsedCaptureResult = useMemo(() => {
+    return parseSmartCapture(rawText, {
+      availableCategories: categories,
+      availableSegments,
+    });
+  }, [rawText, categories, availableSegments]);
+
+  // Quick insertion helpers for symbols
+  const insertSymbol = (sym: string) => {
+    if (!inputRef.current) return;
+    const input = inputRef.current;
+    const start = input.selectionStart || rawText.length;
+    const end = input.selectionEnd || rawText.length;
+    const textBefore = rawText.slice(0, start);
+    const textAfter = rawText.slice(end);
+    const needLeadingSpace = textBefore.length > 0 && !textBefore.endsWith(" ");
+    const inserted = `${needLeadingSpace ? " " : ""}${sym}`;
+    const nextText = `${textBefore}${inserted}${textAfter}`;
+    setRawText(nextText);
+
+    setTimeout(() => {
+      input.focus();
+      const pos = start + inserted.length;
+      input.setSelectionRange(pos, pos);
+    }, 10);
+  };
+
+  // Remove a specific token from the input
+  const removeToken = (token: ParsedCaptureToken) => {
+    const nextText = rawText.replace(token.raw, "").replace(/\s+/g, " ").trim();
+    setRawText(nextText);
+  };
+
+  const handleSave = async (e?: React.FormEvent) => {
+    if (e) e.preventDefault();
+    const title = parsed.title.trim();
+    if (!title || !onAddTask) return;
+
+    let finalCategoryId = parsed.categoryId || defaultCategoryId;
+
+    // If new category was requested (#name), create it on the fly!
+    if (parsed.isNewCategory && parsed.categoryName) {
+      try {
+        const created = await addCategory({
+          name: parsed.categoryName,
+          color: "#8b5cf6",
+          icon: "Bookmark",
+          isSubject: false,
+        });
+        finalCategoryId = created.id;
+      } catch (err) {
+        console.warn("Failed to create category on the fly:", err);
+      }
+    }
+
+    const newTask: NewSegmentTask = {
+      title,
+      dateId: parsed.dateId || defaultDateId || getTodayId(),
+      segmentId: parsed.segmentId || defaultSegmentId || "",
+      segmentName: parsed.segmentName || defaultSegmentName || "",
+      estimatedMinutes: parsed.estimatedMinutes,
+      categoryId: finalCategoryId,
+      priority: parsed.priority,
+      notes: parsed.notes,
+      recurrence: parsed.recurrence,
+    };
+
+    await onAddTask(newTask);
+    setRawText("");
+    if (onClose) onClose();
+  };
+
+  const pomodoros = parsed.estimatedMinutes
+    ? (parsed.estimatedMinutes / 25).toFixed(1)
+    : null;
+
+  return (
+    <div
+      className={`rounded-2xl border border-border/70 bg-card/90 backdrop-blur-xl p-3 shadow-xl transition-all ${className}`}
+    >
+      <form onSubmit={handleSave} className="space-y-2.5">
+        <div className="relative flex items-center">
+          <input
+            ref={inputRef}
+            type="text"
+            value={rawText}
+            onChange={(e) => setRawText(e.target.value)}
+            placeholder={placeholder}
+            className="w-full rounded-xl bg-background/50 border border-border/50 px-3.5 py-2.5 text-sm font-medium text-foreground placeholder:text-muted-foreground/60 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/20 transition pr-10"
+          />
+          {rawText.trim().length > 0 && (
+            <button
+              type="submit"
+              className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm"
+              title="Add task (Enter)"
+            >
+              <ArrowRight className="w-4 h-4" />
+            </button>
+          )}
+        </div>
+
+        {/* Quick Symbol Toolbar for Touch/Mobile & Desktop */}
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs text-muted-foreground scrollbar-none">
+          <span className="text-[10px] uppercase font-semibold text-muted-foreground/60 mr-1 select-none">
+            Add:
+          </span>
+          <button
+            type="button"
+            onClick={() => insertSymbol("@")}
+            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+            title="Date (@today, @tmrw, @mon)"
+          >
+            <Calendar className="w-3 h-3 text-sky-400" /> @date
+          </button>
+          <button
+            type="button"
+            onClick={() => insertSymbol("~")}
+            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+            title="Duration (~1h30m, ~45m)"
+          >
+            <Clock className="w-3 h-3 text-amber-400" /> ~time
+          </button>
+          <button
+            type="button"
+            onClick={() => insertSymbol("#")}
+            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+            title="Category (#physics, #maths)"
+          >
+            <Tag className="w-3 h-3 text-purple-400" /> #cat
+          </button>
+          <button
+            type="button"
+            onClick={() => insertSymbol(">")}
+            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+            title="Segment (>morning, >focus)"
+          >
+            <FolderGit2 className="w-3 h-3 text-emerald-400" /> &gt;seg
+          </button>
+          <button
+            type="button"
+            onClick={() => insertSymbol("!")}
+            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+            title="Priority (!1 high, !2 med, !3 low)"
+          >
+            <AlertCircle className="w-3 h-3 text-rose-400" /> !priority
+          </button>
+          <button
+            type="button"
+            onClick={() => insertSymbol("^")}
+            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+            title="Recurrence (^daily, ^weekdays)"
+          >
+            <Repeat className="w-3 h-3 text-indigo-400" /> ^recur
+          </button>
+          <button
+            type="button"
+            onClick={() => insertSymbol("// ")}
+            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+            title="Note (// your note here)"
+          >
+            <FileText className="w-3 h-3 text-muted-foreground" /> // note
+          </button>
+        </div>
+
+        {/* Live Parsed Token Chips */}
+        {parsed.tokens.length > 0 && (
+          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/40">
+            <span className="text-[10px] text-muted-foreground/70 font-semibold uppercase tracking-wider mr-1">
+              Parsed:
+            </span>
+
+            {parsed.tokens.map((token, idx) => {
+              let chipColor = "bg-muted text-foreground border-border/60";
+              let Icon = Sparkles;
+
+              if (token.type === "date") {
+                chipColor =
+                  "bg-sky-500/15 text-sky-400 border-sky-500/30 font-medium";
+                Icon = Calendar;
+              } else if (token.type === "duration") {
+                chipColor =
+                  "bg-amber-500/15 text-amber-400 border-amber-500/30 font-medium";
+                Icon = Clock;
+              } else if (token.type === "category") {
+                chipColor =
+                  "bg-purple-500/15 text-purple-400 border-purple-500/30 font-medium";
+                Icon = Tag;
+              } else if (token.type === "segment") {
+                chipColor = token.warning
+                  ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
+                  : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30";
+                Icon = FolderGit2;
+              } else if (token.type === "priority") {
+                chipColor =
+                  "bg-rose-500/15 text-rose-400 border-rose-500/30 font-medium";
+                Icon = AlertCircle;
+              } else if (token.type === "recurrence") {
+                chipColor =
+                  "bg-indigo-500/15 text-indigo-400 border-indigo-500/30 font-medium";
+                Icon = Repeat;
+              } else if (token.type === "note") {
+                chipColor = "bg-muted text-muted-foreground border-border/60";
+                Icon = FileText;
+              }
+
+              return (
+                <span
+                  key={idx}
+                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border ${chipColor}`}
+                >
+                  <Icon className="w-3 h-3" />
+                  <span>{token.label}</span>
+                  <button
+                    type="button"
+                    onClick={() => removeToken(token)}
+                    className="hover:opacity-75 transition ml-0.5"
+                    title="Remove token"
+                  >
+                    <X className="w-3 h-3" />
+                  </button>
+                </span>
+              );
+            })}
+
+            {pomodoros && (
+              <span className="text-[11px] text-muted-foreground/70 font-mono ml-auto">
+                ≈ {pomodoros} Pomodoro{Number(pomodoros) === 1 ? "" : "s"}
+              </span>
+            )}
+          </div>
+        )}
+
+        {/* Warnings */}
+        {parsed.warnings.length > 0 && (
+          <div className="text-[11px] text-amber-400/90 flex items-center gap-1.5 pt-1">
+            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>{parsed.warnings.join("; ")}</span>
+          </div>
+        )}
+      </form>
+    </div>
+  );
+}

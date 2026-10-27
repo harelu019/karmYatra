@@ -30,21 +30,37 @@ export function DayRating({ value, onChange, readOnly = false, size = "lg", clas
       >
         {[1, 2, 3, 4, 5].map((star) => {
           const filled = star <= display;
+          if (!interactive) {
+            return (
+              <span
+                key={star}
+                data-testid={`star-rating-${star}`}
+                className={cn("rounded-full touch-manipulation cursor-default inline-flex items-center justify-center", HIT[size])}
+              >
+                <Star
+                  className={cn(
+                    STAR_SIZE[size],
+                    "transition-colors duration-150",
+                    filled ? "fill-amber-400 text-amber-500" : "text-muted-foreground/30"
+                  )}
+                />
+              </span>
+            );
+          }
           return (
             <button
               key={star}
               type="button"
-              disabled={!interactive}
               onClick={() => onChange?.(value === star ? 0 : star)}
-              onMouseEnter={() => interactive && setHovered(star)}
-              onMouseLeave={() => interactive && setHovered(null)}
+              onMouseEnter={() => setHovered(star)}
+              onMouseLeave={() => setHovered(null)}
               data-testid={`star-rating-${star}`}
               aria-label={`${star} star${star > 1 ? "s" : ""}`}
               aria-pressed={value >= star}
               className={cn(
                 "rounded-full transition-transform touch-manipulation",
                 HIT[size],
-                interactive ? "hover:scale-110 active:scale-90 cursor-pointer" : "cursor-default"
+                "hover:scale-110 active:scale-90 cursor-pointer"
               )}
             >
               <Star

@@ -147,30 +147,32 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
         role="dialog"
         aria-modal="true"
         aria-label={`Edit ${habit.name}`}
-        className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-popover shadow-2xl"
+        className="fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
         initial={{ opacity: 0, y: 18, scale: 0.96 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 12, scale: 0.96 }}
         transition={{ type: 'spring', stiffness: 360, damping: 30 }}
         onClick={(e) => e.stopPropagation()}
       >
-        {/* Header */}
-        <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4">
-          <div className="min-w-0">
-            <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Edit Habit</p>
-            <h2 className="truncate text-base font-bold text-foreground">{habit.name}</h2>
+        <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
+          {/* Sticky Header */}
+          <div className="shrink-0 flex items-start justify-between gap-3 border-b border-border px-4 py-3.5 bg-popover">
+            <div className="min-w-0">
+              <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Edit Habit</p>
+              <h2 className="truncate text-base font-bold text-foreground">{habit.name}</h2>
+            </div>
+            <button
+              type="button"
+              onClick={onCancel}
+              aria-label="Close editor"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            >
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button
-            type="button"
-            onClick={onCancel}
-            aria-label="Close editor"
-            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-          >
-            <X className="h-4 w-4" />
-          </button>
-        </div>
 
-        <form onSubmit={handleSave} className="flex flex-col gap-4 px-4 py-4">
+          {/* Scrollable Middle Body */}
+          <div className="flex-1 overflow-y-auto px-4 py-4 space-y-4">
           {/* Name */}
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Name</label>
@@ -310,31 +312,33 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
             </div>
           </label>
 
-          {/* Actions */}
-          <div className="flex gap-2">
-            <button
-              type="submit"
-              disabled={saving || !name.trim()}
-              className="flex h-11 flex-1 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
-            >
-              {saving ? 'Saving...' : 'Save Changes'}
-            </button>
-            <button
-              type="button"
-              onClick={onCancel}
-              className="flex h-11 w-24 items-center justify-center rounded-xl border border-border bg-background/45 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground"
-            >
-              Cancel
-            </button>
           </div>
 
-          {/* Archive */}
-          <div className="border-t border-border/40 pt-2">
+          {/* Sticky Footer */}
+          <div className="shrink-0 border-t border-border/50 px-4 py-3 bg-popover/95 flex flex-col gap-2">
+            <div className="flex gap-2">
+              <button
+                type="submit"
+                disabled={saving || !name.trim()}
+                className="flex h-11 flex-1 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+              >
+                {saving ? 'Saving...' : 'Save Changes'}
+              </button>
+              <button
+                type="button"
+                onClick={onCancel}
+                className="flex h-11 w-24 items-center justify-center rounded-xl border border-border bg-background/45 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground"
+              >
+                Cancel
+              </button>
+            </div>
+
+            {/* Archive button */}
             {!confirmingArchive ? (
               <button
                 type="button"
                 onClick={() => setConfirmingArchive(true)}
-                className={`flex h-10 w-full items-center justify-center gap-2 rounded-xl border text-sm font-bold transition-colors ${
+                className={`flex h-9 w-full items-center justify-center gap-2 rounded-xl border text-xs font-bold transition-colors ${
                   isArchived
                     ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-300'
                     : 'border-amber-500/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300'
@@ -349,7 +353,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                   type="button"
                   onClick={handleArchive}
                   disabled={archiving}
-                  className="flex h-10 flex-1 items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-sm font-bold text-rose-600 transition-colors hover:bg-rose-500/15 disabled:opacity-45 dark:text-rose-300"
+                  className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-500/15 disabled:opacity-45 dark:text-rose-300"
                 >
                   <Archive className="h-3.5 w-3.5" />
                   {archiving ? 'Updating...' : isArchived ? 'Confirm unarchive' : 'Confirm archive'}
@@ -357,7 +361,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 <button
                   type="button"
                   onClick={() => setConfirmingArchive(false)}
-                  className="flex h-10 w-20 items-center justify-center rounded-xl border border-border bg-background/45 text-sm font-bold text-muted-foreground"
+                  className="flex h-9 w-20 items-center justify-center rounded-xl border border-border bg-background/45 text-xs font-bold text-muted-foreground"
                 >
                   Cancel
                 </button>

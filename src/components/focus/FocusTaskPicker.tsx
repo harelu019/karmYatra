@@ -23,7 +23,8 @@ interface FocusTaskPickerProps {
     taskId: string | null,
     taskTitle: string | null,
     segmentId?: string | null,
-    segmentName?: string | null
+    segmentName?: string | null,
+    categoryId?: string | null
   ) => void;
   getTaskFocusSeconds: (taskId: string) => number;
 }
@@ -280,7 +281,7 @@ export function FocusTaskPicker({
                           : "hover:bg-muted/50 text-foreground border border-transparent"
                       }`}
                       onClick={() => {
-                        onSelectTask(t.id, t.title, t.segmentId, t.segmentName);
+                        onSelectTask(t.id, t.title, t.segmentId, t.segmentName, t.categoryId);
                         setIsOpen(false);
                       }}
                     >

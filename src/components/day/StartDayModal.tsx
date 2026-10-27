@@ -1,0 +1,247 @@
+import React, { useState } from "react";
+import {
+  SunMedium,
+  CheckCircle2,
+  Clock,
+  ArrowRight,
+  Sparkles,
+  Target,
+  X,
+  Star,
+  BookOpen,
+} from "lucide-react";
+import { useDayCycle } from "../../hooks/useDayCycle";
+import { useTasks } from "../../hooks/useTasks";
+import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
+import { formatDurationSeconds } from "../../utils/focusTime";
+import { toast } from "sonner";
+import { SegmentTask } from "../../types/tasks";
+
+interface StartDayModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+}
+
+export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
+  const { yesterdayRecord, startDay, todayId } = useDayCycle();
+  const { todayTasks, overdueTasks } = useTasks();
+  const { reflections } = useReflections();
+
+  const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
+
+  if (!isOpen) return null;
+
+  // Find yesterday's reflection if available
+  const yesterdayReflection = reflections.find(
+    (e: ReflectionEntry) => e.date === yesterdayRecord?.dateId
+  );
+
+  const togglePriority = (taskId: string) => {
+    setSelectedPriorities((prev) => {
+      if (prev.includes(taskId)) {
+        return prev.filter((id) => id !== taskId);
+      }
+      if (prev.length >= 3) {
+        toast.info("Maximum 3 top priorities allowed");
+        return prev;
+      }
+      return [...prev, taskId];
+    });
+  };
+
+  const handleStart = async (priorities: string[] = selectedPriorities) => {
+    try {
+      await startDay({ topPriorities: priorities });
+      toast.success("Have a productive day! Lumina is ready.");
+      onClose();
+    } catch (e: any) {
+      toast.error(e?.message || "Failed to start day");
+    }
+  };
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-md animate-in fade-in duration-200">
+      <div className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
+        {/* Header */}
+        <div className="flex items-center justify-between pb-3 border-b border-border/50">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-2xl bg-amber-500/15 text-amber-500">
+              <SunMedium className="w-5 h-5" />
+            </div>
+            <div>
+              <h2 className="text-lg font-bold text-foreground">
+                Start Your Day
+              </h2>
+              <p className="text-xs text-muted-foreground">
+                Review yesterday, align today&apos;s plan, and choose top
+                priorities
+              </p>
+            </div>
+          </div>
+          <button
+            onClick={onClose}
+            className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+
+        {/* Yesterday at a Glance */}
+        {yesterdayRecord && (
+          <div className="rounded-2xl border border-border/60 bg-muted/30 p-4 space-y-3">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Clock className="w-3.5 h-3.5 text-primary" /> Yesterday at a
+                glance
+              </h3>
+              {yesterdayRecord.summarySnapshot?.rating && (
+                <div className="flex items-center gap-1 text-xs font-semibold text-amber-400">
+                  <Star className="w-3.5 h-3.5 fill-current" />
+                  <span>
+                    {yesterdayRecord.summarySnapshot.rating.toFixed(1)} / 5.0
+                  </span>
+                </div>
+              )}
+            </div>
+
+            <div className="grid grid-cols-3 gap-2 text-center">
+              <div className="p-2.5 rounded-xl bg-background/60 border border-border/40">
+                <span className="text-base font-bold text-foreground">
+                  {yesterdayRecord.summarySnapshot
+                    ? formatDurationSeconds(
+                        yesterdayRecord.summarySnapshot.totalFocusSeconds
+                      )
+                    : "0m"}
+                </span>
+                <p className="text-[10px] text-muted-foreground">Focus Time</p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-background/60 border border-border/40">
+                <span className="text-base font-bold text-foreground">
+                  {yesterdayRecord.summarySnapshot?.tasksCompleted ?? 0}
+                </span>
+                <p className="text-[10px] text-muted-foreground">
+                  Tasks Done
+                </p>
+              </div>
+              <div className="p-2.5 rounded-xl bg-background/60 border border-border/40">
+                <span className="text-base font-bold text-foreground">
+                  {yesterdayRecord.summarySnapshot?.habitsCompleted ?? 0}
+                </span>
+                <p className="text-[10px] text-muted-foreground">
+                  Habits Done
+                </p>
+              </div>
+            </div>
+
+            {yesterdayRecord.intentionsForTomorrow && (
+              <div className="p-3 rounded-xl bg-primary/10 border border-primary/20 text-xs">
+                <span className="font-semibold text-primary block mb-0.5">
+                  Last night&apos;s intentions for today:
+                </span>
+                <p className="text-foreground/90 italic">
+                  &ldquo;{yesterdayRecord.intentionsForTomorrow}&rdquo;
+                </p>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Overdue / Carried items */}
+        {overdueTasks.length > 0 && (
+          <div className="rounded-2xl border border-rose-500/20 bg-rose-500/5 p-3.5">
+            <div className="flex items-center justify-between text-xs font-bold text-rose-400 mb-2">
+              <span>Carried Over & Overdue ({overdueTasks.length})</span>
+            </div>
+            <div className="space-y-1.5 max-h-32 overflow-y-auto pr-1">
+              {overdueTasks.slice(0, 5).map((task) => (
+                <div
+                  key={task.id}
+                  className="flex items-center justify-between text-xs py-1 px-2 rounded-lg bg-background/60 border border-border/40 text-foreground"
+                >
+                  <span className="truncate">{task.title}</span>
+                  <span className="text-[10px] text-muted-foreground font-mono">
+                    {task.dateId}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* Choose Top 3 Priorities for Today */}
+        <div className="space-y-2.5">
+          <div className="flex items-center justify-between">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+              <Target className="w-3.5 h-3.5 text-primary" />
+              Pick up to 3 Top Priorities for Today
+            </h3>
+            <span className="text-xs font-mono text-muted-foreground">
+              {selectedPriorities.length}/3
+            </span>
+          </div>
+
+          {todayTasks.length === 0 ? (
+            <p className="text-xs text-muted-foreground italic py-2">
+              No tasks scheduled for today yet. You can add them anytime.
+            </p>
+          ) : (
+            <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
+              {todayTasks.map((task) => {
+                const isSelected = selectedPriorities.includes(task.id);
+                return (
+                  <button
+                    key={task.id}
+                    type="button"
+                    onClick={() => togglePriority(task.id)}
+                    className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left text-xs transition ${
+                      isSelected
+                        ? "border-primary bg-primary/10 text-primary font-medium"
+                        : "border-border/60 bg-muted/20 text-foreground hover:bg-muted/40"
+                    }`}
+                  >
+                    <span className="truncate pr-2">{task.title}</span>
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      {task.estimatedMinutes && (
+                        <span className="text-[10px] text-muted-foreground font-mono">
+                          ~{task.estimatedMinutes}m
+                        </span>
+                      )}
+                      <div
+                        className={`w-4 h-4 rounded-md border flex items-center justify-center transition ${
+                          isSelected
+                            ? "bg-primary border-primary text-primary-foreground"
+                            : "border-border"
+                        }`}
+                      >
+                        {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}
+                      </div>
+                    </div>
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Action Buttons */}
+        <div className="flex items-center gap-2 pt-2 border-t border-border/50">
+          <button
+            type="button"
+            onClick={() => handleStart([])}
+            className="px-4 py-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
+          >
+            Skip Priorities
+          </button>
+          <button
+            type="button"
+            onClick={() => handleStart()}
+            className="flex-1 py-2.5 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-md flex items-center justify-center gap-1.5"
+          >
+            <span>Start Today</span>
+            <ArrowRight className="w-4 h-4" />
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}

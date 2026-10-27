@@ -1,13 +1,38 @@
 import type { Timestamp } from 'firebase/firestore';
 
-export type TaskStatus = 'pending' | 'finished';
+export type TaskStatus = 'pending' | 'finished' | 'dropped';
+export type TaskPriority = 1 | 2 | 3; // 1 = High, 2 = Medium, 3 = Low
 
-/** A one-time task tied to a specific day's time segment. Not recurring, unlike habits. */
+export interface TaskSubtask {
+  id: string;
+  title: string;
+  completed: boolean;
+}
+
+export interface TaskRecurrence {
+  type: 'daily' | 'weekdays' | 'specific_days' | 'interval';
+  daysOfWeek?: number[]; // [0..6] (0 = Sunday, 1 = Monday, ..., 6 = Saturday)
+  intervalDays?: number;
+  parentSeriesId?: string;
+}
+
+export interface TaskTemplate {
+  id: string;
+  title: string;
+  estimatedMinutes?: number;
+  categoryId?: string;
+  priority?: TaskPriority;
+  subtasks?: TaskSubtask[];
+  notes?: string;
+  createdAt: string;
+}
+
+/** A task tied to a time segment or general day / inbox. Additive fields for Plan 2. */
 export interface SegmentTask {
   id: string;
   segmentId: string;
   segmentName: string;
-  /** "yyyy-MM-dd" id of the day this task's segment belongs to. */
+  /** "yyyy-MM-dd" id of the day this task's segment belongs to. Blank or 'inbox' for Inbox tasks. */
   dateId: string;
   title: string;
   status: TaskStatus;
@@ -23,13 +48,56 @@ export interface SegmentTask {
   linkedTemplateName?: string;
   /** True once a future task's segment link has been resolved (attached or left general) for its day. */
   resolved?: boolean;
-  /** NEW: how many minutes this task is expected to take. Optional — undefined means
-   *  no estimate was given, and this task contributes 0 to any capacity calculation
-   *  and shows no duration badge anywhere. */
+  /** How many minutes this task is expected to take. */
   estimatedMinutes?: number;
   /** Optional task notes (supporting task-level notes in addition to session notes). */
   notes?: string;
+
+  // ── Plan 2 Additions ──────────────────────────────────────────────────
+  /** Category link (from shared categories) */
+  categoryId?: string;
+  /** Priority level: 1 (High), 2 (Medium), 3 (Low) */
+  priority?: TaskPriority;
+  /** Due date (when it must be done) distinct from dateId (scheduled day) */
+  dueDate?: string;
+  /** Checklist / subtasks */
+  subtasks?: TaskSubtask[];
+  /** Optional tags */
+  tags?: string[];
+  /** Flag for undated inbox tasks */
+  isInbox?: boolean;
+  /** Focus time spent on this task in minutes (derived or synced from Focus sessions) */
+  actualMinutes?: number;
+  /** Recurrence rule for recurring tasks */
+  recurrence?: TaskRecurrence;
+  /** If created from a template, reference template id */
+  templateId?: string;
+  /** Custom display or drag order */
+  order?: number;
+  /** Eisenhower Matrix quadrant override */
+  matrixQuadrant?: 'do_first' | 'schedule' | 'delegate' | 'eliminate';
+  /** Day record attribution for analytics / day cycle */
+  attributedDayId?: string;
 }
 
 export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'dateId' | 'title'> &
-  Partial<Pick<SegmentTask, 'linkedTemplateId' | 'linkedTemplateName' | 'estimatedMinutes' | 'notes'>>;
+  Partial<
+    Pick<
+      SegmentTask,
+      | 'linkedTemplateId'
+      | 'linkedTemplateName'
+      | 'estimatedMinutes'
+      | 'notes'
+      | 'categoryId'
+      | 'priority'
+      | 'dueDate'
+      | 'subtasks'
+      | 'tags'
+      | 'isInbox'
+      | 'recurrence'
+      | 'templateId'
+      | 'order'
+      | 'matrixQuadrant'
+      | 'attributedDayId'
+    >
+  >;

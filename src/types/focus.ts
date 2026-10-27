@@ -19,8 +19,10 @@ export interface FocusSession {
   taskTitle?: string | null;
   segmentId?: string | null;
   segmentName?: string | null;
-  // Subject tag
+  // Subject & Category
   subject?: FocusSubject | null;
+  categoryId?: string | null;
+  attributedDayId?: string; // YYYY-MM-DD of the day record at completion time
   // Notes & Distraction Parking Lot
   notes?: string;
   distractions?: string[];
@@ -50,6 +52,8 @@ export interface ActiveFocusSession {
   segmentId?: string | null;
   segmentName?: string | null;
   subject?: FocusSubject | null;
+  categoryId?: string | null;
+  attributedDayId?: string; // YYYY-MM-DD
   notes: string;
   distractions: string[];
   deviceId: string;

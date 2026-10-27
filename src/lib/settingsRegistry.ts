@@ -94,6 +94,18 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   shiftFToggleFocus: true,
   soundEnabled: true,
   notificationsEnabled: true,
+  // Plan 2: Smart Capture Grammar
+  symbolDate: "@",
+  symbolDuration: "~",
+  symbolCategory: "#",
+  symbolSegment: ">",
+  symbolPriority: "!",
+  symbolRecurrence: "^",
+  // Plan 2: Day Lifecycle
+  autoPromptStartDay: true,
+  defaultTriageAction: "carry",
+  topPrioritiesCount: 3,
+  enableHabitsV2: true,
 };
 
 export const SETTINGS_REGISTRY: SettingDefinition[] = [

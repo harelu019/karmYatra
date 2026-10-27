@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   collection,
   onSnapshot,
@@ -7,50 +7,90 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  setDoc,
   query,
   orderBy,
   deleteField,
+  writeBatch,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
 import { getTodayId } from './useHabits';
-import type { NewSegmentTask, SegmentTask } from '../types/tasks';
+import type {
+  NewSegmentTask,
+  SegmentTask,
+  TaskStatus,
+  TaskPriority,
+  TaskSubtask,
+  TaskRecurrence,
+  TaskTemplate,
+} from '../types/tasks';
 import type { TimeSegment } from '../types/habits';
+import { getNextRecurrenceDate } from '../utils/taskRecurrence';
 
-const FINISHED_HISTORY_LIMIT = 15;
+const FINISHED_HISTORY_LIMIT = 50;
 
-interface TaskEdits {
+export interface TaskEdits {
   title?: string;
-  /** number to set it, null to explicitly clear it, undefined/omitted to leave it untouched. */
   estimatedMinutes?: number | null;
-  /** string to set notes, null or empty string to explicitly clear it, undefined to leave untouched. */
   notes?: string | null;
+  categoryId?: string | null;
+  priority?: TaskPriority | null;
+  dueDate?: string | null;
+  subtasks?: TaskSubtask[];
+  tags?: string[];
+  isInbox?: boolean;
+  actualMinutes?: number;
+  recurrence?: TaskRecurrence | null;
+  order?: number;
+  matrixQuadrant?: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null;
+  dateId?: string;
+  segmentId?: string;
+  segmentName?: string;
+  attributedDayId?: string | null;
 }
 
-interface UseTasksReturn {
-  /** All tasks loaded for the user across all dates/statuses. */
+export interface UseTasksReturn {
   allTasks: SegmentTask[];
-  /** All tasks for a given dateId, regardless of status. */
   getTasksForDate: (dateId: string) => SegmentTask[];
-  /** All tasks for a given segment, regardless of status. */
   getTasksForSegment: (segmentId: string) => SegmentTask[];
-  /** Today's tasks still pending (not yet finished). */
   todayTasks: SegmentTask[];
-  /** Pending tasks whose dateId is before today — the day ended before they were finished. */
   pastTasks: SegmentTask[];
-  /** Tasks scheduled for a date after today, soonest first. */
   futureTasks: SegmentTask[];
-  /** Most recently finished tasks across all time, newest first, capped at 15. */
+  inboxTasks: SegmentTask[];
+  overdueTasks: SegmentTask[];
+  upcomingTasks: SegmentTask[];
+  noEstimateTasks: SegmentTask[];
+  droppedTasks: SegmentTask[];
   recentFinishedTasks: SegmentTask[];
+  taskTemplates: TaskTemplate[];
   loading: boolean;
   error: string | null;
-  addTask: (task: NewSegmentTask) => Promise<void>;
+  addTask: (task: NewSegmentTask) => Promise<SegmentTask | void>;
   editTask: (taskId: string, edits: TaskEdits) => Promise<void>;
+  reorderTasks: (reorderedTasks: SegmentTask[]) => Promise<void>;
+  setTaskQuadrant: (taskId: string, quadrant: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null) => Promise<void>;
   toggleTaskStatus: (taskId: string) => Promise<void>;
+  setTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
   deleteTask: (taskId: string) => Promise<void>;
-  /** Attaches a task to a specific segment on today's calendar, moving its dateId to today. */
   assignTaskToTodaySegment: (taskId: string, segmentId: string, segmentName: string) => Promise<void>;
+  // Subtasks
+  toggleSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  addSubtask: (taskId: string, title: string) => Promise<void>;
+  deleteSubtask: (taskId: string, subtaskId: string) => Promise<void>;
+  // Recurrence
+  skipRecurrenceOccurrence: (taskId: string) => Promise<void>;
+  // Bulk actions
+  bulkSetStatus: (taskIds: string[], status: TaskStatus) => Promise<void>;
+  bulkMoveDate: (taskIds: string[], targetDateId: string) => Promise<void>;
+  bulkSetCategory: (taskIds: string[], categoryId: string | null) => Promise<void>;
+  bulkLinkSegment: (taskIds: string[], segmentId: string, segmentName: string) => Promise<void>;
+  bulkDelete: (taskIds: string[]) => Promise<void>;
+  // Templates
+  saveTaskAsTemplate: (taskId: string) => Promise<TaskTemplate>;
+  addTaskFromTemplate: (templateId: string, targetDateId?: string) => Promise<void>;
+  deleteTaskTemplate: (templateId: string) => Promise<void>;
 }
 
 export function useTasks(): UseTasksReturn {
@@ -58,14 +98,17 @@ export function useTasks(): UseTasksReturn {
   const uid = user?.uid ?? '';
 
   const cached = uid ? localCache.get<SegmentTask[]>(uid, 'segmentTasks') : null;
+  const cachedTemplates = uid ? localCache.get<TaskTemplate[]>(uid, 'taskTemplates') : null;
 
   const [tasks, setTasks] = useState<SegmentTask[]>(cached ?? []);
+  const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(cachedTemplates ?? []);
   const [loading, setLoading] = useState(cached === null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!uid) {
       setTasks([]);
+      setTaskTemplates([]);
       setLoading(false);
       return;
     }
@@ -82,7 +125,7 @@ export function useTasks(): UseTasksReturn {
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
     const q = query(tasksRef, orderBy('createdAt', 'desc'));
 
-    const unsubscribe = onSnapshot(
+    const unsubscribeTasks = onSnapshot(
       q,
       (snapshot) => {
         const fetched: SegmentTask[] = snapshot.docs.map((docSnap) => ({
@@ -101,26 +144,77 @@ export function useTasks(): UseTasksReturn {
       }
     );
 
-    return () => unsubscribe();
+    // Templates listener
+    const templatesRef = collection(db, 'users', uid, 'taskTemplates');
+    const qTemplates = query(templatesRef, orderBy('createdAt', 'desc'));
+    const unsubscribeTemplates = onSnapshot(
+      qTemplates,
+      (snapshot) => {
+        const fetched: TaskTemplate[] = snapshot.docs.map((d) => ({
+          id: d.id,
+          ...(d.data() as Omit<TaskTemplate, 'id'>),
+        }));
+        setTaskTemplates(fetched);
+        localCache.set(uid, 'taskTemplates', fetched);
+      },
+      (err) => {
+        console.warn('[useTasks] Task templates listener error:', err);
+      }
+    );
+
+    return () => {
+      unsubscribeTasks();
+      unsubscribeTemplates();
+    };
   }, [uid]);
 
-  const addTask = async (task: NewSegmentTask): Promise<void> => {
+  const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
     if (!uid) throw new Error('User not authenticated');
     const title = task.title.trim();
     if (!title) return;
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
-    await addDoc(tasksRef, {
-      segmentId: task.segmentId,
-      segmentName: task.segmentName,
-      dateId: task.dateId,
+
+    const isInbox = Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
+    const dateId = isInbox ? 'inbox' : task.dateId;
+
+    const data: Record<string, unknown> = {
+      segmentId: task.segmentId || '',
+      segmentName: task.segmentName || '',
+      dateId,
       title,
       status: 'pending',
       createdAt: new Date().toISOString(),
       ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
+      ...(task.notes ? { notes: task.notes.trim() } : {}),
+      ...(task.categoryId ? { categoryId: task.categoryId } : {}),
+      ...(task.priority ? { priority: task.priority } : {}),
+      ...(task.dueDate ? { dueDate: task.dueDate } : {}),
+      ...(Array.isArray(task.subtasks) ? { subtasks: task.subtasks } : {}),
+      ...(Array.isArray(task.tags) ? { tags: task.tags } : {}),
+      ...(isInbox ? { isInbox: true } : {}),
+      ...(task.recurrence ? { recurrence: task.recurrence } : {}),
+      ...(task.templateId ? { templateId: task.templateId } : {}),
+      ...(typeof task.order === 'number' ? { order: task.order } : {}),
+      ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
+      ...(task.attributedDayId ? { attributedDayId: task.attributedDayId } : {}),
       ...(task.linkedTemplateId
         ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
         : {}),
+    };
+
+    const docRef = await addDoc(tasksRef, data);
+    const newTask: SegmentTask = {
+      id: docRef.id,
+      ...data,
+    } as SegmentTask;
+
+    setTasks((prev) => {
+      const updated = [newTask, ...prev.filter((t) => t.id !== newTask.id)];
+      if (uid) localCache.set(uid, 'segmentTasks', updated);
+      return updated;
     });
+
+    return newTask;
   };
 
   const editTask = async (taskId: string, edits: TaskEdits): Promise<void> => {
@@ -130,7 +224,7 @@ export function useTasks(): UseTasksReturn {
 
     if (edits.title !== undefined) {
       const trimmed = edits.title.trim();
-      if (!trimmed) return; // preserve existing behavior: empty title edits are ignored
+      if (!trimmed) return;
       payload.title = trimmed;
     }
 
@@ -142,7 +236,223 @@ export function useTasks(): UseTasksReturn {
       payload.notes = edits.notes === null || edits.notes.trim() === '' ? deleteField() : edits.notes.trim();
     }
 
+    if (edits.categoryId !== undefined) {
+      payload.categoryId = edits.categoryId === null ? deleteField() : edits.categoryId;
+    }
+
+    if (edits.priority !== undefined) {
+      payload.priority = edits.priority === null ? deleteField() : edits.priority;
+    }
+
+    if (edits.dueDate !== undefined) {
+      payload.dueDate = edits.dueDate === null ? deleteField() : edits.dueDate;
+    }
+
+    if (edits.subtasks !== undefined) {
+      payload.subtasks = edits.subtasks;
+    }
+
+    if (edits.tags !== undefined) {
+      payload.tags = edits.tags;
+    }
+
+    if (edits.isInbox !== undefined) {
+      payload.isInbox = edits.isInbox;
+      if (edits.isInbox) {
+        payload.dateId = 'inbox';
+      }
+    }
+
+    if (edits.recurrence !== undefined) {
+      payload.recurrence = edits.recurrence === null ? deleteField() : edits.recurrence;
+    }
+
+    if (edits.order !== undefined) {
+      payload.order = edits.order;
+    }
+
+    if (edits.actualMinutes !== undefined) {
+      payload.actualMinutes = edits.actualMinutes;
+    }
+
+    if (edits.matrixQuadrant !== undefined) {
+      payload.matrixQuadrant = edits.matrixQuadrant === null ? deleteField() : edits.matrixQuadrant;
+    }
+
+    if (edits.dateId !== undefined) {
+      payload.dateId = edits.dateId;
+      if (edits.dateId !== 'inbox') {
+        payload.isInbox = false;
+      }
+    }
+
+    if (edits.segmentId !== undefined) {
+      payload.segmentId = edits.segmentId;
+      payload.segmentName = edits.segmentName || '';
+    }
+
+    if (edits.attributedDayId !== undefined) {
+      payload.attributedDayId = edits.attributedDayId === null ? deleteField() : edits.attributedDayId;
+    }
+
+    setTasks((prev) => {
+      const updated = prev.map((t) => {
+        if (t.id === taskId) {
+          const newIsInbox = edits.isInbox !== undefined
+            ? edits.isInbox
+            : edits.dateId === 'inbox'
+            ? true
+            : edits.dateId
+            ? false
+            : t.isInbox;
+          const newDateId = edits.dateId !== undefined
+            ? edits.dateId
+            : edits.isInbox
+            ? 'inbox'
+            : t.dateId;
+          return {
+            ...t,
+            ...edits,
+            isInbox: newIsInbox,
+            dateId: newDateId,
+          } as SegmentTask;
+        }
+        return t;
+      });
+      if (uid) localCache.set(uid, 'segmentTasks', updated);
+      return updated;
+    });
+
     await updateDoc(taskRef, payload);
+  };
+
+  const reorderTasks = async (reorderedTasks: SegmentTask[]): Promise<void> => {
+    if (!uid || reorderedTasks.length === 0) return;
+
+    // Optimistic local state update
+    const newOrderMap = new Map<string, number>();
+    reorderedTasks.forEach((t, idx) => newOrderMap.set(t.id, idx));
+
+    const updated = tasks.map((t) => {
+      if (newOrderMap.has(t.id)) {
+        return { ...t, order: newOrderMap.get(t.id)! };
+      }
+      return t;
+    });
+    setTasks(updated);
+    localCache.set(uid, 'segmentTasks', updated);
+
+    // Batch write to Firestore
+    try {
+      const batch = writeBatch(db);
+      reorderedTasks.forEach((t, idx) => {
+        const ref = doc(db, 'users', uid, 'segmentTasks', t.id);
+        batch.update(ref, { order: idx, updatedAt: new Date().toISOString() });
+      });
+      await batch.commit();
+    } catch (err) {
+      console.error('[useTasks] Error committing reorder batch:', err);
+    }
+  };
+
+  const setTaskQuadrant = async (
+    taskId: string,
+    quadrant: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null
+  ): Promise<void> => {
+    await editTask(taskId, { matrixQuadrant: quadrant });
+  };
+
+  const setTaskStatus = async (taskId: string, status: TaskStatus): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) return;
+
+    const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
+    const now = new Date().toISOString();
+
+    const payload: Record<string, unknown> = {
+      status,
+      updatedAt: now,
+      completedAt: status === 'finished' ? now : null,
+    };
+
+    // If subtasks exist and parent is finished, mark subtasks finished too
+    // Optimistic local state update
+    setTasks((prev) => {
+      const updated = prev.map((t) => {
+        if (t.id === taskId) {
+          const subtasks =
+            status === 'finished' && t.subtasks
+              ? t.subtasks.map((st) => ({ ...st, completed: true }))
+              : t.subtasks;
+          return {
+            ...t,
+            status,
+            updatedAt: now,
+            completedAt: status === 'finished' ? now : null,
+            subtasks,
+          } as SegmentTask;
+        }
+        return t;
+      });
+      if (uid) localCache.set(uid, 'segmentTasks', updated);
+      return updated;
+    });
+
+    await updateDoc(taskRef, payload);
+
+    // If task has recurrence and is finished, create the next occurrence!
+    if (status === 'finished' && task.recurrence) {
+      const baseDate = task.dateId && task.dateId !== 'inbox' ? task.dateId : getTodayId();
+      const nextDate = getNextRecurrenceDate(baseDate, task.recurrence);
+      const seriesId = task.recurrence.parentSeriesId || task.id;
+
+      await addTask({
+        title: task.title,
+        dateId: nextDate,
+        segmentId: task.segmentId,
+        segmentName: task.segmentName,
+        estimatedMinutes: task.estimatedMinutes,
+        notes: task.notes,
+        categoryId: task.categoryId,
+        priority: task.priority,
+        subtasks: task.subtasks?.map((st) => ({ ...st, completed: false })),
+        tags: task.tags,
+        recurrence: {
+          ...task.recurrence,
+          parentSeriesId: seriesId,
+        },
+      });
+    }
+  };
+
+  const toggleTaskStatus = async (taskId: string): Promise<void> => {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task) return;
+    const nextStatus: TaskStatus = task.status === 'finished' ? 'pending' : 'finished';
+    await setTaskStatus(taskId, nextStatus);
+  };
+
+  const skipRecurrenceOccurrence = async (taskId: string): Promise<void> => {
+    const task = tasks.find((item) => item.id === taskId);
+    if (!task || !task.recurrence) return;
+
+    const baseDate = task.dateId && task.dateId !== 'inbox' ? task.dateId : getTodayId();
+    const nextDate = getNextRecurrenceDate(baseDate, task.recurrence);
+    await editTask(taskId, { dateId: nextDate });
+  };
+
+  const deleteTask = async (taskId: string): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    // Optimistic local update
+    setTasks((prev) => {
+      const updated = prev.filter((t) => t.id !== taskId);
+      if (uid) localCache.set(uid, 'segmentTasks', updated);
+      return updated;
+    });
+
+    const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
+    await deleteDoc(taskRef);
   };
 
   const assignTaskToTodaySegment = async (
@@ -156,65 +466,277 @@ export function useTasks(): UseTasksReturn {
       segmentId,
       segmentName,
       dateId: getTodayId(),
+      isInbox: false,
       updatedAt: new Date().toISOString(),
-      // Manually assigning supersedes any pending auto-link to a future template.
       linkedTemplateId: deleteField(),
       linkedTemplateName: deleteField(),
       resolved: deleteField(),
     });
   };
 
-  const toggleTaskStatus = async (taskId: string): Promise<void> => {
-    if (!uid) throw new Error('User not authenticated');
-    const task = tasks.find((item) => item.id === taskId);
+  // ── Subtasks ──────────────────────────────────────────────────────────
+  const toggleSubtask = async (taskId: string, subtaskId: string): Promise<void> => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task || !task.subtasks) return;
+    const updatedSubtasks = task.subtasks.map((st) =>
+      st.id === subtaskId ? { ...st, completed: !st.completed } : st
+    );
+    await editTask(taskId, { subtasks: updatedSubtasks });
+  };
+
+  const addSubtask = async (taskId: string, title: string): Promise<void> => {
+    const task = tasks.find((t) => t.id === taskId);
     if (!task) return;
-    const nextStatus = task.status === 'finished' ? 'pending' : 'finished';
-    const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
-    await updateDoc(taskRef, {
-      status: nextStatus,
-      updatedAt: new Date().toISOString(),
-      completedAt: nextStatus === 'finished' ? new Date().toISOString() : null,
+    const trimmed = title.trim();
+    if (!trimmed) return;
+    const newSubtask: TaskSubtask = {
+      id: `st_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      title: trimmed,
+      completed: false,
+    };
+    const updatedSubtasks = [...(task.subtasks || []), newSubtask];
+    await editTask(taskId, { subtasks: updatedSubtasks });
+  };
+
+  const deleteSubtask = async (taskId: string, subtaskId: string): Promise<void> => {
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task || !task.subtasks) return;
+    const updatedSubtasks = task.subtasks.filter((st) => st.id !== subtaskId);
+    await editTask(taskId, { subtasks: updatedSubtasks });
+  };
+
+  // ── Bulk Actions ──────────────────────────────────────────────────────
+  const bulkSetStatus = async (taskIds: string[], status: TaskStatus): Promise<void> => {
+    if (!uid || taskIds.length === 0) return;
+    const batch = writeBatch(db);
+    const now = new Date().toISOString();
+    taskIds.forEach((id) => {
+      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
+      batch.update(taskRef, {
+        status,
+        updatedAt: now,
+        completedAt: status === 'finished' ? now : null,
+      });
+    });
+    await batch.commit();
+  };
+
+  const bulkMoveDate = async (taskIds: string[], targetDateId: string): Promise<void> => {
+    if (!uid || taskIds.length === 0) return;
+    const batch = writeBatch(db);
+    const now = new Date().toISOString();
+    const isInbox = targetDateId === 'inbox' || !targetDateId;
+    taskIds.forEach((id) => {
+      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
+      batch.update(taskRef, {
+        dateId: isInbox ? 'inbox' : targetDateId,
+        isInbox,
+        updatedAt: now,
+      });
+    });
+    await batch.commit();
+  };
+
+  const bulkSetCategory = async (taskIds: string[], categoryId: string | null): Promise<void> => {
+    if (!uid || taskIds.length === 0) return;
+    const batch = writeBatch(db);
+    const now = new Date().toISOString();
+    taskIds.forEach((id) => {
+      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
+      batch.update(taskRef, {
+        categoryId: categoryId === null ? deleteField() : categoryId,
+        updatedAt: now,
+      });
+    });
+    await batch.commit();
+  };
+
+  const bulkLinkSegment = async (
+    taskIds: string[],
+    segmentId: string,
+    segmentName: string
+  ): Promise<void> => {
+    if (!uid || taskIds.length === 0) return;
+    const batch = writeBatch(db);
+    const now = new Date().toISOString();
+    taskIds.forEach((id) => {
+      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
+      batch.update(taskRef, {
+        segmentId,
+        segmentName,
+        updatedAt: now,
+      });
+    });
+    await batch.commit();
+  };
+
+  const bulkDelete = async (taskIds: string[]): Promise<void> => {
+    if (!uid || taskIds.length === 0) return;
+    const batch = writeBatch(db);
+    taskIds.forEach((id) => {
+      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
+      batch.delete(taskRef);
+    });
+    await batch.commit();
+  };
+
+  // ── Task Templates ────────────────────────────────────────────────────
+  const saveTaskAsTemplate = async (taskId: string): Promise<TaskTemplate> => {
+    if (!uid) throw new Error('User not authenticated');
+    const task = tasks.find((t) => t.id === taskId);
+    if (!task) throw new Error('Task not found');
+
+    const templateId = `tt_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const template: TaskTemplate = {
+      id: templateId,
+      title: task.title,
+      estimatedMinutes: task.estimatedMinutes,
+      categoryId: task.categoryId,
+      priority: task.priority,
+      subtasks: task.subtasks?.map((st) => ({ ...st, completed: false })),
+      notes: task.notes,
+      createdAt: new Date().toISOString(),
+    };
+
+    const docRef = doc(db, 'users', uid, 'taskTemplates', templateId);
+    await setDoc(docRef, template);
+    return template;
+  };
+
+  const addTaskFromTemplate = async (templateId: string, targetDateId?: string): Promise<void> => {
+    const template = taskTemplates.find((t) => t.id === templateId);
+    if (!template) return;
+    await addTask({
+      title: template.title,
+      dateId: targetDateId || getTodayId(),
+      segmentId: '',
+      segmentName: '',
+      estimatedMinutes: template.estimatedMinutes,
+      categoryId: template.categoryId,
+      priority: template.priority,
+      notes: template.notes,
+      subtasks: template.subtasks?.map((st) => ({ ...st, completed: false })),
+      templateId: template.id,
     });
   };
 
-  const deleteTask = async (taskId: string): Promise<void> => {
+  const deleteTaskTemplate = async (templateId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
-    const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
-    await deleteDoc(taskRef);
+    const docRef = doc(db, 'users', uid, 'taskTemplates', templateId);
+    await deleteDoc(docRef);
   };
 
-  const getTasksForDate = (dateId: string): SegmentTask[] =>
-    tasks.filter((task) => task.dateId === dateId);
-
-  const getTasksForSegment = (segmentId: string): SegmentTask[] =>
-    tasks.filter((task) => task.segmentId === segmentId);
-
+  // ── Queries & Smart Lists ─────────────────────────────────────────────
   const todayId = getTodayId();
 
+  const getTasksForDate = useCallback(
+    (dateId: string): SegmentTask[] => tasks.filter((task) => task.dateId === dateId),
+    [tasks]
+  );
+
+  const getTasksForSegment = useCallback(
+    (segmentId: string): SegmentTask[] => tasks.filter((task) => task.segmentId === segmentId),
+    [tasks]
+  );
+
   const todayTasks = useMemo(
-    () => tasks.filter((task) => task.dateId === todayId),
+    () => tasks.filter((task) => task.dateId === todayId && !task.isInbox),
     [tasks, todayId]
   );
 
   const pastTasks = useMemo(
-    () => tasks.filter((task) => task.status === 'pending' && task.dateId < todayId),
+    () =>
+      tasks.filter(
+        (task) =>
+          task.status === 'pending' &&
+          task.dateId &&
+          task.dateId !== 'inbox' &&
+          !task.isInbox &&
+          task.dateId < todayId
+      ),
     [tasks, todayId]
   );
 
   const futureTasks = useMemo(
     () =>
       tasks
-        .filter((task) => task.dateId > todayId)
+        .filter(
+          (task) =>
+            task.dateId &&
+            task.dateId !== 'inbox' &&
+            !task.isInbox &&
+            task.dateId > todayId
+        )
         .sort((a, b) => a.dateId.localeCompare(b.dateId)),
     [tasks, todayId]
   );
 
+  const inboxTasks = useMemo(
+    () =>
+      tasks.filter(
+        (task) =>
+          task.status === 'pending' &&
+          (task.isInbox || !task.dateId || task.dateId === 'inbox')
+      ),
+    [tasks]
+  );
+
+  const overdueTasks = useMemo(
+    () =>
+      tasks.filter(
+        (task) =>
+          task.status === 'pending' &&
+          !task.isInbox &&
+          ((task.dateId && task.dateId !== 'inbox' && task.dateId < todayId) ||
+            (task.dueDate && task.dueDate < todayId))
+      ),
+    [tasks, todayId]
+  );
+
+  const upcomingTasks = useMemo(
+    () =>
+      tasks
+        .filter(
+          (task) =>
+            task.status === 'pending' &&
+            !task.isInbox &&
+            task.dateId &&
+            task.dateId !== 'inbox' &&
+            task.dateId > todayId
+        )
+        .sort((a, b) => a.dateId.localeCompare(b.dateId)),
+    [tasks, todayId]
+  );
+
+  const noEstimateTasks = useMemo(
+    () =>
+      tasks.filter(
+        (task) =>
+          task.status === 'pending' &&
+          (!task.estimatedMinutes || task.estimatedMinutes === 0)
+      ),
+    [tasks]
+  );
+
+  const droppedTasks = useMemo(
+    () => tasks.filter((task) => task.status === 'dropped'),
+    [tasks]
+  );
+
+  const recentFinishedTasks = useMemo(
+    () =>
+      tasks
+        .filter((task) => task.status === 'finished')
+        .sort((a, b) => {
+          const aTime = new Date((a.completedAt as string) ?? (a.createdAt as string)).getTime();
+          const bTime = new Date((b.completedAt as string) ?? (b.createdAt as string)).getTime();
+          return bTime - aTime;
+        })
+        .slice(0, FINISHED_HISTORY_LIMIT),
+    [tasks]
+  );
+
   // ── Resolve arrived future tasks ────────────────────────────────────
-  // A future task linked to a saved segment template needs to find its home
-  // once its day arrives: look up that day's actual segments and, if one
-  // matches the template by name, attach the task to it. If no match is
-  // found the task is left as a general (unlinked) task for that day —
-  // either way it's marked resolved so we don't keep re-checking it.
   useEffect(() => {
     if (!uid) return;
 
@@ -226,8 +748,6 @@ export function useTasks(): UseTasksReturn {
     let cancelled = false;
 
     (async () => {
-      // Group by dateId so each day's segments are fetched once, even if
-      // several linked tasks share that day.
       const byDate = new Map<string, SegmentTask[]>();
       arrivedUnresolved.forEach((task) => {
         const bucket = byDate.get(task.dateId) ?? [];
@@ -243,8 +763,6 @@ export function useTasks(): UseTasksReturn {
           const rawSegments = (daySnap.exists() ? daySnap.data()?.segments : []) as
             | TimeSegment[]
             | undefined;
-          // Defensive: skip any malformed segment entries (missing/non-string `name`)
-          // so one bad doc can't abort resolution for the whole day's task batch.
           const daySegments = Array.isArray(rawSegments)
             ? rawSegments.filter((segment): segment is TimeSegment => typeof segment?.name === 'string')
             : [];
@@ -260,8 +778,6 @@ export function useTasks(): UseTasksReturn {
                 ...(match ? { segmentId: match.id, segmentName: match.name } : {}),
               });
             } catch (taskErr) {
-              // Isolate failures per-task so one bad write doesn't stop the rest
-              // of this day's batch (or other days) from resolving.
               console.error('[useTasks] Failed to resolve individual future task:', task.id, taskErr);
             }
           }
@@ -276,19 +792,6 @@ export function useTasks(): UseTasksReturn {
     };
   }, [tasks, todayId, uid]);
 
-  const recentFinishedTasks = useMemo(
-    () =>
-      tasks
-        .filter((task) => task.status === 'finished')
-        .sort((a, b) => {
-          const aTime = new Date((a.completedAt as string) ?? (a.createdAt as string)).getTime();
-          const bTime = new Date((b.completedAt as string) ?? (b.createdAt as string)).getTime();
-          return bTime - aTime;
-        })
-        .slice(0, FINISHED_HISTORY_LIMIT),
-    [tasks]
-  );
-
   return {
     allTasks: tasks,
     getTasksForDate,
@@ -296,13 +799,34 @@ export function useTasks(): UseTasksReturn {
     todayTasks,
     pastTasks,
     futureTasks,
+    inboxTasks,
+    overdueTasks,
+    upcomingTasks,
+    noEstimateTasks,
+    droppedTasks,
     recentFinishedTasks,
+    taskTemplates,
     loading,
     error,
     addTask,
     editTask,
+    reorderTasks,
+    setTaskQuadrant,
     toggleTaskStatus,
+    setTaskStatus,
     deleteTask,
     assignTaskToTodaySegment,
+    toggleSubtask,
+    addSubtask,
+    deleteSubtask,
+    skipRecurrenceOccurrence,
+    bulkSetStatus,
+    bulkMoveDate,
+    bulkSetCategory,
+    bulkLinkSegment,
+    bulkDelete,
+    saveTaskAsTemplate,
+    addTaskFromTemplate,
+    deleteTaskTemplate,
   };
 }

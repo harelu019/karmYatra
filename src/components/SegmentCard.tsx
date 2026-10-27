@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightToLine, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Save, Split, Trash2, Timer } from 'lucide-react';
+import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
@@ -38,6 +38,12 @@ interface SegmentCardProps {
   onSplit?: (id: string) => void;
   /** Shows a "duplicate segment" button; creates an independent copy at the same time slot. */
   onDuplicate?: (id: string) => void;
+  /** Plan 2: Toggle status of a nested task */
+  onToggleTask?: (taskId: string) => void;
+  /** Plan 2: Start Focus session for a specific task */
+  onStartFocusTask?: (task: SegmentTask) => void;
+  /** Plan 2: Quick add a task directly into this segment */
+  onQuickAddTask?: (segmentId: string, segmentName: string) => void;
 }
 
 function formatTime(time: string): string {
@@ -206,6 +212,9 @@ export const SegmentCard = React.memo(function SegmentCard({
   onExtendToNextDay,
   onSplit,
   onDuplicate,
+  onToggleTask,
+  onStartFocusTask,
+  onQuickAddTask,
 }: SegmentCardProps) {
   const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
   const isLogged = Boolean(segment.isLogged);
@@ -386,6 +395,20 @@ export const SegmentCard = React.memo(function SegmentCard({
           </div>
 
           <div className="flex shrink-0 items-center gap-1">
+            {onQuickAddTask && !isLogged && (
+              <button
+                type="button"
+                onClick={(event) => {
+                  event.stopPropagation();
+                  onQuickAddTask(segment.id, segment.name);
+                }}
+                aria-label="Add task to this segment"
+                title="Add task to block"
+                className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus:outline-none focus-visible:ring-2 focus-visible:ring-primary/50"
+              >
+                <Plus className="h-3.5 w-3.5" />
+              </button>
+            )}
             <DropdownMenu>
               <DropdownMenuTrigger asChild>
                 <button
@@ -495,7 +518,83 @@ export const SegmentCard = React.memo(function SegmentCard({
             </p>
           )
         ) : (
-          combinedItems.length > 0 && <ChipOverflowList items={combinedItems} />
+          <div className="flex flex-col gap-1.5">
+            {/* Habits first */}
+            {visibleHabits.length > 0 && (
+              <ChipOverflowList
+                items={visibleHabits.map((habit, index) => ({
+                  key: `${habit.id}-${index}`,
+                  label:
+                    habit.name +
+                    (habit.type === 'numerical' && habit.unit ? ` · ${habit.unit}` : ''),
+                  tone: habitChipTone(habitStates?.[habit.id]),
+                }))}
+              />
+            )}
+
+            {/* Nested Tasks inside Segment block */}
+            {tasks && tasks.length > 0 && (
+              <div className="space-y-1 pt-1 border-t border-border/30">
+                {tasks.map((task) => {
+                  const isDone = task.status === 'finished';
+                  return (
+                    <div
+                      key={task.id}
+                      onClick={(e) => e.stopPropagation()}
+                      className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl text-xs transition ${
+                        isDone
+                          ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
+                          : 'bg-background/60 border border-border/40 text-foreground hover:bg-background/90'
+                      }`}
+                    >
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          onToggleTask?.(task.id);
+                        }}
+                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition shrink-0 ${
+                          isDone
+                            ? 'bg-emerald-500 border-emerald-500 text-white'
+                            : 'border-border bg-background'
+                        }`}
+                      >
+                        {isDone && <Check className="w-2.5 h-2.5" />}
+                      </button>
+
+                      <span
+                        className={`truncate flex-1 font-medium ${
+                          isDone ? 'line-through text-muted-foreground' : ''
+                        }`}
+                      >
+                        {task.title}
+                      </span>
+
+                      {task.estimatedMinutes && (
+                        <span className="text-[10px] font-mono text-muted-foreground shrink-0">
+                          ~{task.estimatedMinutes}m
+                        </span>
+                      )}
+
+                      {!isDone && onStartFocusTask && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            onStartFocusTask(task);
+                          }}
+                          className="p-1 rounded text-muted-foreground hover:text-primary transition shrink-0"
+                          title="Focus on this task"
+                        >
+                          <Timer className="w-3 h-3" />
+                        </button>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+          </div>
         )}
       </div>
     </motion.article>
