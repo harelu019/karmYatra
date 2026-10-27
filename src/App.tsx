@@ -5,10 +5,12 @@ import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
+import { SettingsProvider } from "@/context/SettingsContext";
 import { localCache } from "@/lib/localCache";
 import { motion, AnimatePresence } from "framer-motion";
 import Login from "@/pages/login";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
+import { GlobalFloatingTimer } from "@/components/focus/GlobalFloatingTimer";
 
 const queryClient = new QueryClient();
 
@@ -22,6 +24,8 @@ const HabitTracker    = lazy(() => import("@/pages/habit-tracker"));
 const Analysis        = lazy(() => import("@/pages/analysis"));
 const Flashback       = lazy(() => import("@/pages/flashback"));
 const Trophies        = lazy(() => import("@/pages/trophies"));
+const Focus           = lazy(() => import("@/pages/focus"));
+const Settings        = lazy(() => import("@/pages/settings"));
 const Guide           = lazy(() => import("@/pages/guide"));
 const NotFound        = lazy(() => import("@/pages/not-found"));
 
@@ -47,6 +51,8 @@ function Router() {
         <Route path="/analysis"        component={Analysis} />
         <Route path="/flashback"       component={Flashback} />
         <Route path="/trophies"        component={Trophies} />
+        <Route path="/focus"           component={Focus} />
+        <Route path="/settings"        component={Settings} />
         <Route path="/guide"           component={Guide} />
         <Route                         component={NotFound} />
       </Switch>
@@ -79,7 +85,7 @@ function LuminaSplash() {
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
         Lumina
       </p>
-      
+
       {/* Loading spinner below */}
       <div className="mt-6 flex flex-col items-center gap-2">
         <div className="relative w-8 h-8">
@@ -104,14 +110,13 @@ function AppShell() {
       <AnimatePresence>
         {loading && <LuminaSplash key="splash" />}
       </AnimatePresence>
-
       {(user || hasCachedSession) && (
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
           <GlobalShortcuts />
+          <GlobalFloatingTimer />
           <Router />
         </WouterRouter>
       )}
-
       {!loading && !user && !hasCachedSession && <Login />}
     </>
   );
@@ -128,8 +133,10 @@ function App() {
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>
           <AuthProvider>
-            <AppShell />
-            <Toaster position="top-center" richColors />
+            <SettingsProvider>
+              <AppShell />
+              <Toaster position="top-right" richColors />
+            </SettingsProvider>
           </AuthProvider>
         </TooltipProvider>
       </QueryClientProvider>

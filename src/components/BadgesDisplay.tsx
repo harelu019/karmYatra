@@ -17,7 +17,8 @@ import {
   Target,
   FileText,
   Loader2,
-  X
+  X,
+  Timer
 } from "lucide-react";
 import { useBadges } from "@/hooks/useBadges";
 import type { BadgeState, BadgeCategory, BadgeTier } from "@/types/badges";
@@ -26,6 +27,7 @@ const CATEGORY_LABELS: Record<BadgeCategory, string> = {
   consistency: "Consistency 🔥",
   goals_promises: "Goals & Promises 🎯",
   reflection_growth: "Reflection & Growth 🧠",
+  focus: "Focus & Deep Work ⏱️",
   special: "Special Trophies 🌟",
 };
 
@@ -66,6 +68,7 @@ const CATEGORY_ICONS: Record<BadgeCategory, any> = {
   consistency: Flame,
   goals_promises: Target,
   reflection_growth: FileText,
+  focus: Timer,
   special: Star,
 };
 
@@ -166,6 +169,9 @@ const TROPHY_CHAINS: string[][] = [
   ["selfAware", "introspective", "thePhilosopher"],
   ["honestReflection", "resilient"],
   ["first100Days", "halfYearClub", "yearOne"],
+  ["focusNovice", "deepWorkSprint"],
+  ["focusStreak3", "focusStreak7"],
+  ["focusHour10", "focusHour50", "focusHour100"],
 ];
 
 export function BadgesDisplay() {
@@ -226,15 +232,18 @@ export function BadgesDisplay() {
     );
   }
 
+  const focusHours = stats.totalFocusSeconds ? (stats.totalFocusSeconds / 3600).toFixed(1) : "0";
+
   return (
     <div className="flex flex-col gap-6">
       
       {/* ── Stats Summary Panel ── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
+      <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
         <StatPill label="Trophy Score" value={`${stats.totalPoints} pts`} icon={Trophy} />
         <StatPill label="Unlocked Trophies" value={`${stats.totalBadgesEarned}/${badges.length}`} icon={Award} />
         <StatPill label="Journal Streak" value={`${stats.currentStreak} days`} icon={Flame} />
-        <StatPill label="Longest Streak" value={`${stats.longestStreak} days`} icon={Sparkles} />
+        <StatPill label="Focus Streak" value={`${stats.focusStreak ?? 0} days`} icon={Timer} />
+        <StatPill label="Deep Work" value={`${focusHours} hrs`} icon={Sparkles} />
       </div>
 
       {/* ── Filters & Search Control ── */}

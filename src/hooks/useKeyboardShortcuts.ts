@@ -23,6 +23,8 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { key: 'c', href: '/accomplishments', label: 'Archive' },
   { key: 'f', href: '/flashback', label: 'Flashback' },
   { key: 'y', href: '/trophies', label: 'Trophies' },
+  { key: 's', href: '/settings', label: 'Settings' },
+  { key: 'o', href: '/focus', label: 'Focus' },
 ];
 
 /** Sequence prefix key and how long (ms) it stays "armed" waiting for the next key. */

@@ -1,3 +1,4 @@
+import { Link } from 'wouter';
 import { useEffect, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { toast } from 'sonner';
@@ -9,6 +10,7 @@ import {
   ChevronDown,
   Clock,
   Clock3,
+  Timer,
   History,
   Link2,
   ListChecks,
@@ -18,6 +20,7 @@ import {
 } from 'lucide-react';
 import { Navbar } from '@/components/Navbar';
 import { useTasks } from '@/hooks/useTasks';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useHabits, getTodayId } from '@/hooks/useHabits';
 import { fireConfettiAtEvent } from '@/lib/confetti';
 import { getSegmentCapacity } from '@/utils/taskCapacity';
@@ -121,6 +124,7 @@ function AssignSegmentPicker({
 
 function TaskItem({
   task,
+  focusSeconds,
   showDate,
   todaySegments,
   assignOpen,
@@ -131,6 +135,7 @@ function TaskItem({
   onDelete,
 }: {
   task: SegmentTask;
+  focusSeconds?: number;
   showDate?: boolean;
   todaySegments: TimeSegment[];
   assignOpen: boolean;
@@ -245,12 +250,18 @@ function TaskItem({
             <p className="mt-0.5 flex flex-wrap items-center gap-x-1 gap-y-0.5 truncate text-[11px] font-semibold text-muted-foreground">
               <span className="truncate">{task.segmentName || 'General task'}</span>
               {showDate ? <span>· {formatTaskDate(task.dateId)}</span> : null}
-              {task.estimatedMinutes !== undefined && (
+              {focusSeconds !== undefined && focusSeconds > 0 ? (
+                <span className="inline-flex items-center gap-0.5 text-primary">
+                  <Timer className="h-2.5 w-2.5" />
+                  {Math.round(focusSeconds / 60)}m
+                  {task.estimatedMinutes !== undefined && ` / ${task.estimatedMinutes}m`}
+                </span>
+              ) : task.estimatedMinutes !== undefined ? (
                 <span className="inline-flex items-center gap-0.5">
                   <Clock className="h-2.5 w-2.5" />
                   {task.estimatedMinutes}m
                 </span>
-              )}
+              ) : null}
               {!task.resolved && task.linkedTemplateName && (
                 <span className="inline-flex items-center gap-0.5 rounded-full bg-primary/10 px-1.5 py-0.5 text-primary">
                   <Link2 className="h-2.5 w-2.5" />
@@ -261,6 +272,16 @@ function TaskItem({
           )}
         </div>
 
+        {!isEditing && !isDone && (
+          <Link
+            href={`/focus?taskId=${task.id}`}
+            aria-label={`Focus on ${task.title}`}
+            title="Focus on this task (Shift+F)"
+            className="flex h-8 w-8 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+          >
+            <Timer className="h-3.5 w-3.5" />
+          </Link>
+        )}
         {!isEditing && !isDone && (
           <button
             type="button"

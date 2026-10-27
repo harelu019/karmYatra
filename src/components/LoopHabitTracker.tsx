@@ -448,6 +448,7 @@ export function LoopHabitTracker({
   historyLogs,
   onUpdateHistory,
   onArchive,
+  onDelete,
   onEdit,
   exportBackup,
   restoreBackup,

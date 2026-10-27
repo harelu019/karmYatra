@@ -1,7 +1,9 @@
 import { format, parseISO } from 'date-fns';
-import { BookOpen, ChevronDown } from 'lucide-react';
+import { BookOpen, ChevronDown, Timer, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
 import { useReflections } from '@/hooks/useReflections';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { formatDurationSeconds, getFocusDateId } from '@/utils/focusTime';
 
 interface AccomplishmentsPanelProps {
   weekStartDate: string;
@@ -15,6 +17,7 @@ export function AccomplishmentsPanel({
   isOpen,
 }: AccomplishmentsPanelProps) {
   const { reflections } = useReflections();
+  const { sessions } = useFocusSessions();
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
 
   const entries = useMemo(
@@ -25,22 +28,77 @@ export function AccomplishmentsPanel({
     [reflections, weekStartDate, weekEndDate]
   );
 
+  const weekFocusSessions = useMemo(() => {
+    return sessions.filter((s) => {
+      const dateId = getFocusDateId(s.startedAt, 4);
+      return dateId >= weekStartDate && dateId <= weekEndDate && s.phase === 'focus';
+    });
+  }, [sessions, weekStartDate, weekEndDate]);
+
+  const totalFocusSec = useMemo(
+    () => weekFocusSessions.reduce((acc, s) => acc + (s.durationSeconds || 0), 0),
+    [weekFocusSessions]
+  );
+
+  const subjectBreakdown = useMemo(() => {
+    const map: Record<string, number> = {};
+    weekFocusSessions.forEach((s) => {
+      const subj = s.subject ? s.subject.charAt(0).toUpperCase() + s.subject.slice(1) : 'General';
+      map[subj] = (map[subj] || 0) + s.durationSeconds;
+    });
+    return Object.entries(map).sort((a, b) => b[1] - a[1]);
+  }, [weekFocusSessions]);
+
   if (!isOpen) return null;
 
   return (
-    <aside className="rounded-2xl border border-border/60 bg-background/45 p-3 backdrop-blur-xl md:sticky md:top-4">
-      <div className="mb-3 flex items-center gap-2">
-        <BookOpen className="h-4 w-4 text-primary" />
-        <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary/80">
-          This Week
-        </p>
-      </div>
+    <aside className="rounded-2xl border border-border/60 bg-background/45 p-3 backdrop-blur-xl md:sticky md:top-4 flex flex-col gap-3">
+      {/* ── Focus Summary Card for the Week ── */}
+      {totalFocusSec > 0 && (
+        <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 flex flex-col gap-2">
+          <div className="flex items-center justify-between">
+            <span className="flex items-center gap-1.5 text-xs font-bold text-primary uppercase tracking-wider">
+              <Timer className="h-3.5 w-3.5" />
+              Focus Time
+            </span>
+            <span className="text-xs font-bold text-foreground tabular-nums">
+              {formatDurationSeconds(totalFocusSec)}
+            </span>
+          </div>
 
-      {entries.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border px-3 py-5 text-center text-xs text-muted-foreground">
-          No accomplishments this week.
-        </p>
-      ) : (
+          <p className="text-[11px] text-muted-foreground">
+            {weekFocusSessions.length} sessions logged across this review week.
+          </p>
+
+          {subjectBreakdown.length > 0 && (
+            <div className="flex flex-wrap gap-1.5 pt-1 border-t border-primary/10">
+              {subjectBreakdown.map(([subj, sec]) => (
+                <span
+                  key={subj}
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-card border border-border/50 text-[10px] font-medium text-foreground"
+                >
+                  <span className="text-primary font-bold">{subj}:</span>
+                  <span>{formatDurationSeconds(sec)}</span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      )}
+
+      <div>
+        <div className="mb-3 flex items-center gap-2">
+          <BookOpen className="h-4 w-4 text-primary" />
+          <p className="text-xs font-bold uppercase tracking-[0.14em] text-primary/80">
+            This Week Reflections
+          </p>
+        </div>
+
+        {entries.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-border px-3 py-5 text-center text-xs text-muted-foreground">
+            No accomplishments this week.
+          </p>
+        ) : (
         <div className="flex flex-col gap-2">
           {entries.map((entry) => {
             const isExpanded = expandedDate === entry.date;
@@ -73,6 +131,7 @@ export function AccomplishmentsPanel({
           })}
         </div>
       )}
+      </div>
     </aside>
   );
 }

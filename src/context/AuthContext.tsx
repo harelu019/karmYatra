@@ -2,6 +2,11 @@ import * as React from "react";
 import {
   onAuthStateChanged,
   signInWithPopup,
+  signInWithEmailAndPassword,
+  createUserWithEmailAndPassword,
+  sendPasswordResetEmail,
+  signInAnonymously,
+  updateProfile,
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth";
@@ -12,6 +17,10 @@ interface AuthContextValue {
   user: User | null;
   loading: boolean;
   signInWithGoogle: () => Promise<void>;
+  signInWithEmail: (email: string, pass: string) => Promise<void>;
+  signUpWithEmail: (email: string, pass: string, displayName?: string) => Promise<void>;
+  sendPasswordReset: (email: string) => Promise<void>;
+  signInAsGuest: () => Promise<void>;
   signOut: () => Promise<void>;
   isPINVerified: boolean;
   setPINVerified: (v: boolean) => void;
@@ -24,11 +33,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // Firebase will still validate the session in the background; if it turns
   // out the token is invalid (very rare) we fall back to the login screen.
   const cachedUid = localCache.getCachedUid();
-  const [user, setUser] = React.useState<User | null>(
-    // We can't reconstruct a full User object from just the uid, so we start
-    // with null but set loading=false immediately when we have a cached uid.
-    null
-  );
+  const [user, setUser] = React.useState<User | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [isPINVerified, setPINVerified] = React.useState(false);
 
@@ -53,6 +58,25 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     await signInWithPopup(auth, googleProvider);
   };
 
+  const signInWithEmail = async (email: string, pass: string) => {
+    await signInWithEmailAndPassword(auth, email, pass);
+  };
+
+  const signUpWithEmail = async (email: string, pass: string, displayName?: string) => {
+    const cred = await createUserWithEmailAndPassword(auth, email, pass);
+    if (displayName && cred.user) {
+      await updateProfile(cred.user, { displayName });
+    }
+  };
+
+  const sendPasswordReset = async (email: string) => {
+    await sendPasswordResetEmail(auth, email);
+  };
+
+  const signInAsGuest = async () => {
+    await signInAnonymously(auth);
+  };
+
   const signOut = async () => {
     const uid = user?.uid;
     await firebaseSignOut(auth);
@@ -62,7 +86,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AuthContext.Provider value={{ user, loading, signInWithGoogle, signOut, isPINVerified, setPINVerified }}>
+    <AuthContext.Provider
+      value={{
+        user,
+        loading,
+        signInWithGoogle,
+        signInWithEmail,
+        signUpWithEmail,
+        sendPasswordReset,
+        signInAsGuest,
+        signOut,
+        isPINVerified,
+        setPINVerified,
+      }}
+    >
       {children}
     </AuthContext.Provider>
   );
@@ -73,3 +110,4 @@ export function useAuth() {
   if (!ctx) throw new Error("useAuth must be used inside <AuthProvider>");
   return ctx;
 }
+

@@ -24,6 +24,7 @@ import { useAuth } from '../context/AuthContext';
 import { useGoals } from '../hooks/useGoals';
 import { usePromises } from '../hooks/usePromises';
 import { useReflections } from '../hooks/useReflections';
+import { useFocusSessions } from '../hooks/useFocusSessions';
 import { generateAnalysisPrompt } from '../utils/generateAnalysisPrompt';
 
 // ── AI service links ──────────────────────────────────────────────
@@ -83,10 +84,12 @@ export function AnalysisPromptModal({
   const { goals } = useGoals();
   const { promises } = usePromises();
   const { reflections, isLoaded: reflectionsLoaded } = useReflections();
+  const { sessions } = useFocusSessions();
 
   const [timeframe, setTimeframe] = useState<'week' | 'month' | 'all'>('week');
   const [includeGoals, setIncludeGoals] = useState(true);
   const [includePromises, setIncludePromises] = useState(true);
+  const [includeFocus, setIncludeFocus] = useState(true);
   const [hasPIN, setHasPIN] = useState<boolean | null>(null);
 
   const uid = user?.uid ?? '';
@@ -130,6 +133,26 @@ export function AnalysisPromptModal({
     }
   });
 
+  const filteredFocusSessions = sessions.filter((s) => {
+    try {
+      const sessionDate = new Date(s.startedAt);
+      if (isNaN(sessionDate.getTime())) return false;
+      if (timeframe === 'week') {
+        const weekAgo = new Date();
+        weekAgo.setDate(now.getDate() - 7);
+        return sessionDate >= weekAgo;
+      }
+      if (timeframe === 'month') {
+        const monthAgo = new Date();
+        monthAgo.setDate(now.getDate() - 30);
+        return sessionDate >= monthAgo;
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  });
+
   // Sort chronologically (oldest -> newest) for prompt presentation
   const sortedEntries = [...filteredEntries].sort((a, b) => a.date.localeCompare(b.date));
   const hasEnoughEntries = sortedEntries.length >= 2;
@@ -143,7 +166,13 @@ export function AnalysisPromptModal({
   const finalPromises = (includePromises && !promisesLocked) ? activePromises : [];
 
   const timeframeLabel = timeframe === 'week' ? 'past week' : timeframe === 'month' ? 'past month' : 'all-time';
-  const prompt = generateAnalysisPrompt(sortedEntries, finalGoals, finalPromises, timeframeLabel);
+  const prompt = generateAnalysisPrompt(
+    sortedEntries,
+    finalGoals,
+    finalPromises,
+    timeframeLabel,
+    includeFocus ? filteredFocusSessions : []
+  );
 
   const dateRangeStr = (() => {
     if (sortedEntries.length === 0) return 'No entries';
@@ -355,6 +384,23 @@ export function AnalysisPromptModal({
                     </span>
                   )}
                 </div>
+
+                {/* Focus Study Time Toggle */}
+                <label className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer select-none">
+                  <input
+                    type="checkbox"
+                    checked={includeFocus}
+                    onChange={(e) => setIncludeFocus(e.target.checked)}
+                    className="
+                      rounded border-[hsl(var(--border))] bg-[hsl(var(--muted))] text-violet-600
+                      focus:ring-violet-500/20 focus:ring-offset-0 focus:outline-none cursor-pointer w-4 h-4
+                    "
+                  />
+                  <span>Deep Work Study Time</span>
+                  <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))]">
+                    {filteredFocusSessions.length}
+                  </span>
+                </label>
               </div>
 
               {/* Prompt textarea or warning nudge */}

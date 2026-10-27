@@ -24,9 +24,13 @@ interface TaskEdits {
   title?: string;
   /** number to set it, null to explicitly clear it, undefined/omitted to leave it untouched. */
   estimatedMinutes?: number | null;
+  /** string to set notes, null or empty string to explicitly clear it, undefined to leave untouched. */
+  notes?: string | null;
 }
 
 interface UseTasksReturn {
+  /** All tasks loaded for the user across all dates/statuses. */
+  allTasks: SegmentTask[];
   /** All tasks for a given dateId, regardless of status. */
   getTasksForDate: (dateId: string) => SegmentTask[];
   /** All tasks for a given segment, regardless of status. */
@@ -132,6 +136,10 @@ export function useTasks(): UseTasksReturn {
 
     if (edits.estimatedMinutes !== undefined) {
       payload.estimatedMinutes = edits.estimatedMinutes === null ? deleteField() : edits.estimatedMinutes;
+    }
+
+    if (edits.notes !== undefined) {
+      payload.notes = edits.notes === null || edits.notes.trim() === '' ? deleteField() : edits.notes.trim();
     }
 
     await updateDoc(taskRef, payload);
@@ -282,6 +290,7 @@ export function useTasks(): UseTasksReturn {
   );
 
   return {
+    allTasks: tasks,
     getTasksForDate,
     getTasksForSegment,
     todayTasks,

@@ -1,3 +1,4 @@
+import { Link } from "wouter";
 import * as React from "react";
 import { useState, useMemo, useEffect } from "react";
 import { format, parseISO, subDays } from "date-fns";
@@ -12,7 +13,8 @@ import { HistoryRowSkeleton } from "@/components/SkeletonCard";
 import { useDraftJournal } from "@/hooks/useDraftJournal";
 import { DraftIndicator } from "@/components/DraftIndicator";
 import { useAuth } from "@/context/AuthContext";
-import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, MoonStar } from "lucide-react";
+import { useFocusSessions } from "@/hooks/useFocusSessions";
+import { ChevronLeft, ChevronRight, BookOpen, CheckCircle2, MoonStar, Timer } from "lucide-react";
 
 const ITEMS_PER_PAGE = 5;
 
@@ -141,6 +143,7 @@ function HistoryEntryRow({
 export default function Home() {
   const { reflections, isLoaded, isFetching, saveReflection, getReflectionByDate } = useReflections();
   const { user } = useAuth();
+  const { todayFocusSeconds } = useFocusSessions();
   const uid = user?.uid ?? "";
 
   // Re-evaluated periodically (not just on user-driven re-renders) so that if
@@ -416,12 +419,29 @@ export default function Home() {
               <DraftIndicator savingState={savingState} isSaved={isEditMode} />
             </div>
             <div className="flex items-end justify-between gap-3 flex-wrap">
-              <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
-                {format(parseISO(activeDate), "EEEE")}
-              </h1>
-              {lateNight && (
-                <DaySwitchToggle target={journalTarget} onChange={setJournalTarget} />
-              )}
+              <div>
+                <h1 className="text-[2.6rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
+                  {format(parseISO(activeDate), "EEEE")}
+                </h1>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <Link
+                  href="/focus"
+                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-muted/80 hover:bg-muted text-foreground border border-border/50 hover:border-primary/40 transition-all shadow-sm"
+                  title="Open Focus workspace (Shift+F)"
+                >
+                  <Timer className="w-3.5 h-3.5 text-primary" />
+                  <span>
+                    {todayFocusSeconds > 0
+                      ? `${Math.round(todayFocusSeconds / 60)}m focused today`
+                      : "Start Focus"}
+                  </span>
+                  <span className="text-[10px] text-muted-foreground ml-0.5 opacity-70 hidden sm:inline">⇧F</span>
+                </Link>
+                {lateNight && (
+                  <DaySwitchToggle target={journalTarget} onChange={setJournalTarget} />
+                )}
+              </div>
             </div>
             <p className="text-base sm:text-lg text-muted-foreground mt-1.5 font-normal">
               {format(parseISO(activeDate), "MMMM d, yyyy")}

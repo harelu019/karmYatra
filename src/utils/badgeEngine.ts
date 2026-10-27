@@ -3,6 +3,8 @@ import type { ReflectionEntry } from "@/hooks/useReflections";
 import type { Goal } from "@/types/goals";
 import type { Promise as UserPromise } from "@/types/promises";
 import type { SavedAnalysisReport } from "@/types/reports";
+import type { FocusSession } from "@/types/focus";
+import { getFocusDateId } from "@/utils/focusTime";
 import { BADGE_DEFINITIONS, type BadgeState, type UserStats } from "@/types/badges";
 
 interface Run {
@@ -45,7 +47,8 @@ export function computeBadgeState(
   reflections: ReflectionEntry[],
   goals: Goal[],
   promises: UserPromise[] = [],
-  reports: SavedAnalysisReport[] = []
+  reports: SavedAnalysisReport[] = [],
+  sessions: FocusSession[] = []
 ): { badges: BadgeState[]; stats: UserStats } {
   const sortedAsc = [...reflections].sort((a, b) => a.date.localeCompare(b.date));
   const datesAsc = sortedAsc.map((e) => e.date);
@@ -78,6 +81,37 @@ export function computeBadgeState(
 
   const firstEntryDateStr = datesAsc[0] ?? today;
   const appUsageDays = differenceInCalendarDays(parseISO(today), parseISO(firstEntryDateStr)) + (datesAsc.length ? 1 : 0);
+
+  // ── Focus & Deep Work Computations ──
+  const validFocusSessions = sessions.filter(
+    (s) => s.phase === "focus" && s.durationSeconds >= 60
+  );
+  const totalFocusSeconds = validFocusSessions.reduce((sum, s) => sum + s.durationSeconds, 0);
+  const totalFocusHours = Math.floor(totalFocusSeconds / 3600);
+
+  // Group focus sessions into unique dates (using 4 AM boundary rule)
+  const focusDateSet = new Set(validFocusSessions.map((s) => getFocusDateId(s.startedAt, 4)));
+  const focusDatesAsc = Array.from(focusDateSet).sort();
+  const focusRuns = buildRuns(focusDatesAsc);
+  let focusStreak = 0;
+  if (focusDatesAsc.length) {
+    const lastFocusDate = focusDatesAsc[focusDatesAsc.length - 1];
+    const todayFocusId = getFocusDateId(new Date(), 4);
+    const daysDiff = differenceInCalendarDays(parseISO(todayFocusId), parseISO(lastFocusDate));
+    if (daysDiff <= 1) {
+      focusStreak = focusRuns[focusRuns.length - 1]?.length ?? 0;
+    }
+  }
+
+  const noviceSessions = validFocusSessions.filter((s) => s.durationSeconds >= 25 * 60).length;
+  const deepWorkUltradians = validFocusSessions.filter(
+    (s) => s.mode === "ultradian" && s.durationSeconds >= 85 * 60
+  ).length;
+  const mindfulBreaksCount = sessions.filter(
+    (s) =>
+      (s.phase === "shortBreak" || s.phase === "longBreak" || s.phase === "recovery") &&
+      s.durationSeconds >= 90
+  ).length;
 
   const badges: BadgeState[] = BADGE_DEFINITIONS.map((def) => {
     let earned = false;
@@ -178,12 +212,39 @@ export function computeBadgeState(
         progress = promises.filter((p) => p.status === 'active').length;
         earned = progress >= def.target;
         break;
+
+      // ── Focus & Deep Work Badges ──
+      case "focusNovice":
+        progress = noviceSessions;
+        earned = progress >= def.target;
+        break;
+      case "deepWorkSprint":
+        progress = deepWorkUltradians;
+        earned = progress >= def.target;
+        break;
+      case "focusStreak3":
+      case "focusStreak7":
+        progress = focusStreak;
+        earned = progress >= def.target;
+        break;
+      case "focusHour10":
+      case "focusHour50":
+      case "focusHour100":
+        progress = totalFocusHours;
+        earned = progress >= def.target;
+        break;
+      case "mindfulPacer":
+        progress = mindfulBreaksCount;
+        earned = progress >= def.target;
+        break;
     }
 
     if (earned) {
       earnedAt = today;
       if (def.category === 'consistency' && datesAsc.length) {
         earnedAt = datesAsc[datesAsc.length - 1];
+      } else if (def.category === 'focus' && focusDatesAsc.length) {
+        earnedAt = focusDatesAsc[focusDatesAsc.length - 1];
       } else if (def.category === 'goals_promises' && goals.length) {
         const completed = goals.filter((g) => g.status === 'completed');
         if (completed.length) earnedAt = completed[completed.length - 1].completedAt?.slice(0, 10);
@@ -208,6 +269,8 @@ export function computeBadgeState(
     lastEntryDate,
     totalBadgesEarned,
     totalPoints,
+    totalFocusSeconds,
+    focusStreak,
   };
 
   return { badges, stats };

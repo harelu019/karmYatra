@@ -12,7 +12,7 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Keyboard, LogOut, User, Menu, X, HelpCircle } from "lucide-react";
+import { Keyboard, LogOut, User, Menu, X, HelpCircle, Settings, Timer } from "lucide-react";
 import { motion, AnimatePresence } from "framer-motion";
 import { OPEN_SHORTCUTS_EVENT, useHasKeyboard } from "@/hooks/useKeyboardShortcuts";
 import { PWAInstallButton } from "./PWAInstallButton";
@@ -67,6 +67,7 @@ function LuminaLogo() {
 
 const NAV_LINKS = [
   { href: "/", label: "Today" },
+  { href: "/focus", label: "Focus" },
   { href: "/accomplishments", label: "Archive" },
   { href: "/goals", label: "Goals" },
   { href: "/promises", label: "Promises" },
@@ -220,6 +221,12 @@ export function Navbar() {
                     </span>
                   </div>
                 </DropdownMenuLabel>
+                <Link href="/settings">
+                  <DropdownMenuItem className="cursor-pointer mx-1 rounded-xl">
+                    <Settings className="w-4 h-4 mr-2" />
+                    Settings
+                  </DropdownMenuItem>
+                </Link>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem
                   onClick={handleSignOut}
@@ -277,6 +284,18 @@ export function Navbar() {
                 )}
               </Link>
               <div className="h-px bg-border/60 my-1" />
+              <Link
+                href="/settings"
+                onClick={() => setIsOpen(false)}
+                className={`w-full px-4 py-2.5 rounded-xl text-sm font-semibold transition-all flex items-center gap-2 ${
+                  location === "/settings"
+                    ? "bg-primary/10 text-primary"
+                    : "hover:bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <Settings className="w-3.5 h-3.5" />
+                Settings
+              </Link>
               {NAV_LINKS.map(({ href, label }) => (
                 <Link
                   key={href}

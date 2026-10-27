@@ -17,6 +17,9 @@ export type CacheKey =
   | 'userPreferences'
   | 'habitTemplates'
   | 'segmentTasks'
+  | 'focusSessions'
+  | 'focusSettings'
+  | 'focusActiveSession'
   | `habits:${string}`;
 
 interface CacheEnvelope<T> {
@@ -25,7 +28,19 @@ interface CacheEnvelope<T> {
   savedAt: number;
 }
 
-const ALL_KEYS: CacheKey[] = ['reflections', 'goals', 'promises', 'analysisReports', 'checkIns', 'userPreferences', 'habitTemplates', 'segmentTasks'];
+const ALL_KEYS: CacheKey[] = [
+  'reflections',
+  'goals',
+  'promises',
+  'analysisReports',
+  'checkIns',
+  'userPreferences',
+  'habitTemplates',
+  'segmentTasks',
+  'focusSessions',
+  'focusSettings',
+  'focusActiveSession',
+];
 const QUOTA_LIMIT = 5 * 1024 * 1024; // 5MB in characters/bytes
 
 function storageKey(uid: string, key: CacheKey): string {

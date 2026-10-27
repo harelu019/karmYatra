@@ -1,6 +1,8 @@
 import type { ReflectionEntry } from '../hooks/useReflections';
 import type { Goal } from '../types/goals';
 import type { Promise as UserPromise } from '../types/promises';
+import type { FocusSession } from '../types/focus';
+import { formatDurationSeconds } from './focusTime';
 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const MONTH_NAMES = [
@@ -40,7 +42,8 @@ export function generateAnalysisPrompt(
   entries: ReflectionEntry[],
   goals?: Goal[],
   promises?: UserPromise[],
-  timeframeLabel = 'week'
+  timeframeLabel = 'week',
+  focusSessions?: FocusSession[]
 ): string {
   const dateRange = formatEntryRange(entries);
   const entryCount = entries.length;
@@ -153,6 +156,38 @@ Please format your response clearly using the numbered sections above. Be direct
     '---',
   ];
 
+  let focusSection = '';
+  if (focusSessions && focusSessions.length > 0) {
+    const focusOnly = focusSessions.filter((s) => s.phase === 'focus' && s.durationSeconds >= 60);
+    const totalSec = focusOnly.reduce((sum, s) => sum + s.durationSeconds, 0);
+    if (totalSec > 0) {
+      const subjectMap: Record<string, number> = {};
+      focusOnly.forEach((s) => {
+        const subj = s.subject ? s.subject.charAt(0).toUpperCase() + s.subject.slice(1) : 'General';
+        subjectMap[subj] = (subjectMap[subj] || 0) + s.durationSeconds;
+      });
+
+      const subjectLines = Object.entries(subjectMap).map(
+        ([subj, sec]) => `- **${subj}**: ${formatDurationSeconds(sec)} (${Math.round((sec / totalSec) * 100)}%)`
+      );
+
+      const pomodoros = focusOnly.filter((s) => s.mode === 'pomodoro').length;
+      const ultradians = focusOnly.filter((s) => s.mode === 'ultradian').length;
+
+      focusSection = [
+        `## Focus & Deep Work Study Time Data (${focusOnly.length} sessions logged)`,
+        `Across this ${timeframeLabel}, I logged **${formatDurationSeconds(totalSec)}** of deep focused study work:`,
+        `- **Pomodoro Sessions (25–50m):** ${pomodoros}`,
+        `- **Ultradian Deep Sprints (60–90m):** ${ultradians}`,
+        '',
+        '### Time by Subject:',
+        ...subjectLines,
+        '',
+        'Use this objective study-time data to verify if my actual focused hours match my reflection claims and JEE subject preparation balance.'
+      ].join('\n');
+    }
+  }
+
   if (goalsSection) {
     promptParts.push(goalsSection);
     promptParts.push('');
@@ -161,6 +196,12 @@ Please format your response clearly using the numbered sections above. Be direct
 
   if (promisesSection) {
     promptParts.push(promisesSection);
+    promptParts.push('');
+    promptParts.push('---');
+  }
+
+  if (focusSection) {
+    promptParts.push(focusSection);
     promptParts.push('');
     promptParts.push('---');
   }

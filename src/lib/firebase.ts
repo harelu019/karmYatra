@@ -1,5 +1,9 @@
 import { getAuth, GoogleAuthProvider } from "firebase/auth";
-import { getFirestore, enableIndexedDbPersistence } from "firebase/firestore";
+import {
+  initializeFirestore,
+  persistentLocalCache,
+  persistentMultipleTabManager,
+} from "firebase/firestore";
 import { initializeApp } from "firebase/app";
 
 // Your web app's Firebase configuration
@@ -15,22 +19,13 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
-export const db = getFirestore(app);
 
-// Enable offline IndexedDB persistence for PWA offline operation
-if (typeof window !== "undefined") {
-  enableIndexedDbPersistence(db).catch((err) => {
-    if (err.code === "failed-precondition") {
-      // Multiple tabs open, persistence can only be enabled in one tab at a time.
-      console.warn("[Firestore] Persistence warning: Multiple tabs open at once.");
-    } else if (err.code === "unimplemented") {
-      // Browser does not support all required features
-      console.warn("[Firestore] Persistence warning: Browser lacks IndexedDb support.");
-    } else {
-      console.warn("[Firestore] Persistence warning:", err);
-    }
-  });
-}
+// Modern Firestore offline cache setup replacing deprecated enableIndexedDbPersistence()
+export const db = initializeFirestore(app, {
+  localCache: persistentLocalCache({
+    tabManager: persistentMultipleTabManager(),
+  }),
+});
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope("profile");

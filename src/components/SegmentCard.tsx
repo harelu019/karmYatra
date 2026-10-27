@@ -1,5 +1,5 @@
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightToLine, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Save, Split, Trash2 } from 'lucide-react';
+import { ArrowRightToLine, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Save, Split, Trash2, Timer } from 'lucide-react';
 import { motion } from 'framer-motion';
 import type { TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
@@ -10,6 +10,7 @@ import {
   DropdownMenuTrigger,
 } from './ui/dropdown-menu';
 import { getSegmentCapacity, getOverageColor, getCapacityLabel } from '../utils/taskCapacity';
+import { formatDurationSeconds } from '../utils/focusTime';
 
 interface SegmentCardProps {
   segment: TimeSegment;
@@ -20,10 +21,13 @@ interface SegmentCardProps {
   tasks?: SegmentTask[];
   /** habitId -> status/value for the current date, used to color-code each habit chip. */
   habitStates?: Record<string, { status: string; value?: number }>;
+  /** Logged focus time in seconds for this segment. */
+  focusedSeconds?: number;
   onEdit: (segment: TimeSegment) => void;
   onTrack: (segment: TimeSegment) => void;
   onDelete: (id: string) => void;
   onSaveTemplate?: (segment: TimeSegment) => void;
+  onStartFocus?: (segment: TimeSegment) => void;
   /** Starts a drag-to-move gesture from the card body (mousedown/touchstart). Omit to disable dragging. */
   onMoveStart?: (event: React.MouseEvent<HTMLElement> | React.TouchEvent<HTMLElement>) => void;
   /** Shows a "move to tomorrow" button; provided only for the day's last eligible segment. */
@@ -191,10 +195,12 @@ export const SegmentCard = React.memo(function SegmentCard({
   isPast = false,
   tasks = [],
   habitStates,
+  focusedSeconds = 0,
   onEdit,
   onTrack,
   onDelete,
   onSaveTemplate,
+  onStartFocus,
   onMoveStart,
   onMoveToTomorrow,
   onExtendToNextDay,
@@ -348,6 +354,12 @@ export const SegmentCard = React.memo(function SegmentCard({
                   Tomorrow
                 </span>
               )}
+              {focusedSeconds > 0 && (
+                <span className="flex items-center gap-1 rounded-full bg-emerald-500/15 px-1.5 py-0.5 text-[9px] font-bold text-emerald-500 border border-emerald-500/25">
+                  <Timer className="h-2.5 w-2.5" />
+                  {formatDurationSeconds(focusedSeconds)} focused
+                </span>
+              )}
               {/* Capacity label — only when there's something meaningful to show */}
               {!isLogged && capacityLabel && (
                 <span
@@ -391,6 +403,18 @@ export const SegmentCard = React.memo(function SegmentCard({
                 className="w-56 rounded-2xl"
                 onClick={(event) => event.stopPropagation()}
               >
+                {onStartFocus && (
+                  <DropdownMenuItem
+                    onClick={(event) => {
+                      event.stopPropagation();
+                      onStartFocus(segment);
+                    }}
+                    className="mx-1 cursor-pointer gap-2 rounded-xl text-primary font-semibold"
+                  >
+                    <Timer className="h-3.5 w-3.5 text-primary" />
+                    Start Focus Session
+                  </DropdownMenuItem>
+                )}
                 {onSplit && (
                   <DropdownMenuItem
                     onClick={(event) => {

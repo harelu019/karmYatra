@@ -91,6 +91,18 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
 
               <section className="mt-5 border-t border-border pt-4">
                 <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                  Focus Ecosystem
+                </p>
+                <div className="divide-y divide-border/60">
+                  <ShortcutRow keys={['Shift', 'F']} label="Toggle Focus workspace (press again to return)" />
+                  <ShortcutRow keys={['Space']} label="Start / Pause timer" />
+                  <ShortcutRow keys={['S']} label="Skip phase" />
+                  <ShortcutRow keys={['E']} label="End early" />
+                  <ShortcutRow keys={['M']} label="Switch mode (Pomodoro / Ultradian)" />
+                </div>
+              </section>
+              <section className="mt-5 border-t border-border pt-4">
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
                   General
                 </p>
                 <div className="divide-y divide-border/60">

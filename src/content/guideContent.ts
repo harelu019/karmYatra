@@ -1,6 +1,8 @@
 import type { LucideIcon } from "lucide-react";
 import {
   BookOpen,
+  Timer,
+  Sliders,
   Archive,
   Target,
   Heart,
@@ -296,6 +298,54 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       {
         title: "Check it after a rough week",
         body: "It's easy to fixate on one bad week and ignore the larger trend. A quick look at Trophies is often a fast, honest reminder that the broader pattern is still solid, even when the last few days weren't.",
+      },
+    ],
+  },
+  {
+    id: "focus",
+    tabLabel: "Focus",
+    href: "/focus",
+    icon: Timer,
+    shortDescription:
+      "Distraction-free Pomodoro and Ultradian timer workspace with task linking, ambient audio, notes, and session analytics.",
+    overview:
+      "Focus gives you a dedicated deep-work environment. Link any task directly, play procedural ambient sounds (pink noise, brown noise, or binaural beats), jot down distractions in the Parking Lot, and analyze your focus habits in Focus Stats.",
+    tips: [
+      {
+        title: "Match the mode to the cognitive demand",
+        body: "Use Pomodoro (25m / 5m) for high-friction problem sets or review sessions. Switch to Ultradian (90m / 20m) for deep exam simulations, long coding sprints, or chapter deep-dives.",
+      },
+      {
+        title: "Park distractions instead of following them",
+        body: "Whenever a random thought strikes ('check email', 'look up syllabus'), tap the Distraction Parking Lot, type it in 5 seconds, and return to flow. Your thought is safely saved without breaking focus.",
+      },
+      {
+        title: "Procedural noise works 100% offline",
+        body: "The built-in white, pink, and brown noise synthesizers run directly in your browser with zero network streaming. Binaural beats (Alpha 10Hz, Theta 6Hz, Gamma 40Hz) require stereo headphones.",
+      },
+      {
+        title: "Use global shortcuts everywhere",
+        body: "Press Shift+F anywhere in Lumina to instantly jump to the Focus workspace (and press Shift+F again to jump right back). Inside Focus, use Space to start/pause, S to skip, and E to end early.",
+      },
+    ],
+  },
+  {
+    id: "settings",
+    tabLabel: "Settings",
+    href: "/settings",
+    icon: Sliders,
+    shortDescription:
+      "Unified settings hub to customize focus timers, theme, audio preferences, notifications, security PIN, and data backup.",
+    overview:
+      "The Settings hub gives you granular control over every aspect of Lumina. Changes apply immediately with live preview, and every single setting can be individually reset or backed up.",
+    tips: [
+      {
+        title: "Instant live preview",
+        body: "Timer durations, notification sounds, theme modes, and auto-start preferences update live across all open tabs without requiring a page refresh.",
+      },
+      {
+        title: "Data portability & safety",
+        body: "Export your complete Lumina configuration or Focus session logs to JSON or CSV anytime from the Backup & Data section.",
       },
     ],
   },

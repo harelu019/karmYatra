@@ -27,7 +27,9 @@ export interface SegmentTask {
    *  no estimate was given, and this task contributes 0 to any capacity calculation
    *  and shows no duration badge anywhere. */
   estimatedMinutes?: number;
+  /** Optional task notes (supporting task-level notes in addition to session notes). */
+  notes?: string;
 }
 
 export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'dateId' | 'title'> &
-  Partial<Pick<SegmentTask, 'linkedTemplateId' | 'linkedTemplateName' | 'estimatedMinutes'>>;
+  Partial<Pick<SegmentTask, 'linkedTemplateId' | 'linkedTemplateName' | 'estimatedMinutes' | 'notes'>>;

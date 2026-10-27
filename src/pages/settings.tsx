@@ -1,0 +1,574 @@
+import * as React from "react";
+import { Navbar } from "@/components/Navbar";
+import { useSettings } from "@/context/SettingsContext";
+import {
+  CATEGORY_METADATA,
+  SETTINGS_REGISTRY,
+} from "@/lib/settingsRegistry";
+import { SettingDefinition, SettingsCategory } from "@/types/settings";
+import {
+  Search,
+  RotateCcw,
+  Download,
+  Upload,
+  Trash2,
+  Shield,
+  Palette,
+  Timer,
+  CalendarCheck,
+  BookOpen,
+  Clock,
+  Keyboard,
+  Volume2,
+  Database,
+  Info,
+  Check,
+  AlertCircle,
+  LogOut,
+  ExternalLink,
+} from "lucide-react";
+import { toast } from "sonner";
+import { useAuth } from "@/context/AuthContext";
+import { localCache } from "@/lib/localCache";
+import { PINModal } from "@/components/PINModal";
+import { Link } from "wouter";
+
+const CATEGORY_ICONS: Record<string, React.ReactNode> = {
+  appearance: <Palette className="w-4 h-4" />,
+  focus: <Timer className="w-4 h-4" />,
+  plannerTasks: <CalendarCheck className="w-4 h-4" />,
+  journal: <BookOpen className="w-4 h-4" />,
+  dayTime: <Clock className="w-4 h-4" />,
+  keyboard: <Keyboard className="w-4 h-4" />,
+  notificationsSound: <Volume2 className="w-4 h-4" />,
+  data: <Database className="w-4 h-4" />,
+  accountSecurity: <Shield className="w-4 h-4" />,
+  about: <Info className="w-4 h-4" />,
+};
+
+export default function SettingsPage() {
+  const {
+    settings,
+    updateSetting,
+    resetSetting,
+    resetCategory,
+    resetAllSettings,
+    exportSettings,
+    importSettings,
+  } = useSettings();
+
+  const { user, signOut } = useAuth();
+  const uid = user?.uid ?? "";
+
+  const [activeCategory, setActiveCategory] = React.useState<SettingsCategory>("appearance");
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [pinModalOpen, setPinModalOpen] = React.useState(false);
+  const [pinModalMode, setPinModalMode] = React.useState<"setup" | "change">("setup");
+  const [cacheSize, setCacheSize] = React.useState<number>(0);
+
+  React.useEffect(() => {
+    if (uid) {
+      setCacheSize(localCache.getCacheSize(uid));
+    }
+  }, [uid]);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const searchParams = new URLSearchParams(window.location.search);
+    const catParam = searchParams.get("category") || window.location.hash.replace("#", "");
+    if (
+      catParam &&
+      (Object.keys(CATEGORY_METADATA) as SettingsCategory[]).includes(catParam as SettingsCategory)
+    ) {
+      setActiveCategory(catParam as SettingsCategory);
+    }
+  }, []);
+
+  const categories = Object.keys(CATEGORY_METADATA) as SettingsCategory[];
+
+  const filteredDefinitions = React.useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    if (!q) {
+      return SETTINGS_REGISTRY.filter((d) => d.category === activeCategory);
+    }
+    return SETTINGS_REGISTRY.filter(
+      (d) =>
+        d.label.toLowerCase().includes(q) ||
+        d.description.toLowerCase().includes(q) ||
+        d.category.toLowerCase().includes(q)
+    );
+  }, [searchQuery, activeCategory]);
+
+  const handleExportJson = () => {
+    const jsonStr = exportSettings();
+    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(jsonStr);
+    const downloadAnchor = document.createElement("a");
+    downloadAnchor.setAttribute("href", dataStr);
+    downloadAnchor.setAttribute("download", `lumina_settings_${Date.now()}.json`);
+    document.body.appendChild(downloadAnchor);
+    downloadAnchor.click();
+    downloadAnchor.remove();
+    toast.success("Settings exported as JSON");
+  };
+
+  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    const reader = new FileReader();
+    reader.onload = async (evt) => {
+      const content = evt.target?.result as string;
+      const res = await importSettings(content);
+      if (res.success) {
+        toast.success(res.message);
+      } else {
+        toast.error(res.message);
+      }
+    };
+    reader.readAsText(file);
+  };
+
+  const handleClearCache = () => {
+    if (!uid) return;
+    localCache.clear(uid);
+    setCacheSize(0);
+    toast.success("Local cache cleared. Fresh data will reload from cloud.");
+  };
+
+  const handleSignOut = async () => {
+    try {
+      await signOut();
+      toast.success("Signed out successfully");
+    } catch {
+      toast.error("Failed to sign out");
+    }
+  };
+
+  return (
+    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg text-foreground">
+      <Navbar />
+
+      <main className="relative flex flex-1 py-5 sm:py-8">
+        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 sm:px-6 md:px-8">
+          {/* Header */}
+          <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2 border-b border-border/40">
+            <div>
+              <div className="flex items-center gap-2 mb-2">
+                <div className="h-px w-5 rounded-full bg-primary/40" />
+                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+                  Settings Hub
+                </p>
+              </div>
+              <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
+                Preferences & Controls
+              </h1>
+              <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
+                Unified settings registry. Every change applies live across your entire ecosystem.
+              </p>
+            </div>
+
+            {/* Search Input */}
+            <div className="relative w-full sm:w-64">
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                placeholder="Search settings..."
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+              />
+            </div>
+          </div>
+
+          {/* Main 2-Column Layout */}
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+            {/* Category Sidebar Navigation */}
+            <div className="md:col-span-4 lg:col-span-3 flex flex-row md:flex-col gap-1.5 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
+              {categories.map((catKey) => {
+                const meta = CATEGORY_METADATA[catKey];
+                const isActive = activeCategory === catKey && !searchQuery;
+                return (
+                  <button
+                    key={catKey}
+                    type="button"
+                    onClick={() => {
+                      setActiveCategory(catKey);
+                      setSearchQuery("");
+                    }}
+                    className={`flex items-center gap-2.5 px-3.5 py-2.5 rounded-2xl text-xs font-semibold whitespace-nowrap transition text-left ${
+                      isActive
+                        ? "bg-card text-foreground shadow-sm border border-border/50"
+                        : "text-muted-foreground hover:bg-muted/40 hover:text-foreground border border-transparent"
+                    }`}
+                  >
+                    <span className={isActive ? "text-primary" : "text-muted-foreground"}>
+                      {CATEGORY_ICONS[catKey]}
+                    </span>
+                    <span>{meta.label}</span>
+                  </button>
+                );
+              })}
+            </div>
+
+            {/* Category Content Area */}
+            <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-5">
+              {/* Category Header with Category Reset */}
+              {!searchQuery && activeCategory !== "data" && activeCategory !== "accountSecurity" && activeCategory !== "about" && (
+                <div className="flex items-center justify-between pb-2 border-b border-border/30">
+                  <div>
+                    <h3 className="font-semibold text-base text-foreground">
+                      {CATEGORY_METADATA[activeCategory].label}
+                    </h3>
+                    <p className="text-xs text-muted-foreground">
+                      {CATEGORY_METADATA[activeCategory].description}
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    onClick={() => resetCategory(activeCategory)}
+                    className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted/50 transition"
+                  >
+                    <RotateCcw className="w-3.5 h-3.5" />
+                    Reset Category
+                  </button>
+                </div>
+              )}
+
+              {/* Visual Cycle & Break Rule Card for Focus category */}
+              {!searchQuery && activeCategory === "focus" && (
+                <div className="p-5 rounded-3xl border border-primary/30 bg-primary/5 flex flex-col gap-3">
+                  <div className="flex items-center justify-between">
+                    <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
+                      <Timer className="w-4 h-4 text-primary" />
+                      Active Cycle & Break Schedule
+                    </h4>
+                    <span className="text-xs font-mono text-primary font-bold">
+                      {settings.pomodoroRoundsBeforeLongBreak} Cycles Loop
+                    </span>
+                  </div>
+
+                  <p className="text-xs text-muted-foreground leading-relaxed">
+                    Based on your preferences below: <strong className="text-foreground">{settings.pomodoroFocusDuration}m</strong> focus block ➔ <strong className="text-foreground">{settings.pomodoroShortBreakDuration}m</strong> short break (after each round) ➔ <strong className="text-foreground">{settings.pomodoroLongBreakDuration}m</strong> long break after <strong className="text-foreground">{settings.pomodoroRoundsBeforeLongBreak} rounds</strong>.
+                  </p>
+
+                  <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-[11px] font-mono">
+                    {Array.from({ length: settings.pomodoroRoundsBeforeLongBreak }).map((_, idx) => {
+                      const isLast = idx === settings.pomodoroRoundsBeforeLongBreak - 1;
+                      return (
+                        <React.Fragment key={idx}>
+                          <div className="px-2.5 py-1 rounded-xl bg-primary/20 text-primary border border-primary/30 shrink-0 font-sans font-semibold">
+                            Cycle #{idx + 1} ({settings.pomodoroFocusDuration}m)
+                          </div>
+                          {isLast ? (
+                            <div className="px-2.5 py-1 rounded-xl bg-blue-500/20 text-blue-400 border border-blue-500/30 shrink-0 font-sans font-semibold">
+                              Long Break ({settings.pomodoroLongBreakDuration}m)
+                            </div>
+                          ) : (
+                            <div className="px-2.5 py-1 rounded-xl bg-emerald-500/20 text-emerald-400 border border-emerald-500/30 shrink-0 font-sans font-semibold">
+                              Short ({settings.pomodoroShortBreakDuration}m)
+                            </div>
+                          )}
+                        </React.Fragment>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {/* Special Category: Data & Storage */}
+              {!searchQuery && activeCategory === "data" ? (
+                <div className="flex flex-col gap-5">
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                    <h4 className="font-semibold text-sm text-foreground">Settings Backup</h4>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Export your configured Lumina preferences to a JSON file or restore them from a previous backup.
+                    </p>
+                    <div className="flex flex-wrap items-center gap-3">
+                      <button
+                        type="button"
+                        onClick={handleExportJson}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/95 transition shadow-sm"
+                      >
+                        <Download className="w-3.5 h-3.5" />
+                        Export Settings (JSON)
+                      </button>
+
+                      <label className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40">
+                        <Upload className="w-3.5 h-3.5" />
+                        Import Settings
+                        <input
+                          type="file"
+                          accept=".json"
+                          onChange={handleImportFile}
+                          className="hidden"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                    <h4 className="font-semibold text-sm text-foreground">Local Browser Storage</h4>
+                    <div className="flex items-center justify-between text-xs">
+                      <span className="text-muted-foreground">Current user cached footprint:</span>
+                      <span className="font-mono font-bold text-foreground">
+                        {(cacheSize / 1024).toFixed(1)} KB / 5 MB quota
+                      </span>
+                    </div>
+
+                    <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
+                      <div
+                        className="h-full bg-primary rounded-full transition-all"
+                        style={{ width: `${Math.min(100, (cacheSize / (5 * 1024 * 1024)) * 100)}%` }}
+                      />
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={handleClearCache}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-destructive/10 text-destructive text-xs font-semibold hover:bg-destructive/20 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                        Clear Local Cache
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-5 rounded-3xl border border-rose-500/30 bg-rose-500/5 flex flex-col gap-3">
+                    <h4 className="font-semibold text-sm text-rose-300">Danger Zone</h4>
+                    <p className="text-xs text-rose-200/80 leading-relaxed">
+                      Reset all settings across every category back to Lumina original factory defaults.
+                    </p>
+                    <div>
+                      <button
+                        type="button"
+                        onClick={resetAllSettings}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-rose-600 text-white text-xs font-semibold hover:bg-rose-700 transition"
+                      >
+                        <RotateCcw className="w-3.5 h-3.5" />
+                        Reset All Settings to Defaults
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : !searchQuery && activeCategory === "accountSecurity" ? (
+                /* Special Category: Account & Security */
+                <div className="flex flex-col gap-5">
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                    <h4 className="font-semibold text-sm text-foreground">Signed In Account</h4>
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold">
+                        {user?.displayName?.[0] || user?.email?.[0] || "U"}
+                      </div>
+                      <div>
+                        <p className="text-xs font-semibold text-foreground">
+                          {user?.displayName || "Lumina User"}
+                        </p>
+                        <p className="text-xs text-muted-foreground">{user?.email}</p>
+                      </div>
+                    </div>
+
+                    <div className="pt-2">
+                      <button
+                        type="button"
+                        onClick={handleSignOut}
+                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-destructive/10 text-destructive text-xs font-semibold hover:bg-destructive/20 transition"
+                      >
+                        <LogOut className="w-3.5 h-3.5" />
+                        Sign Out
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                    <div className="flex items-center justify-between">
+                      <h4 className="font-semibold text-sm text-foreground">Journal & Promises PIN</h4>
+                      <Shield className="w-4 h-4 text-primary" />
+                    </div>
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Protect private reflections and sensitive promises with a personal security PIN.
+                    </p>
+                    <div className="flex gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinModalMode("setup");
+                          setPinModalOpen(true);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/95 transition shadow-sm"
+                      >
+                        Configure PIN
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinModalMode("change");
+                          setPinModalOpen(true);
+                        }}
+                        className="px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition border border-border/40"
+                      >
+                        Change PIN
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ) : !searchQuery && activeCategory === "about" ? (
+                /* Special Category: About */
+                <div className="flex flex-col gap-5">
+                  <div className="p-6 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                    <div className="flex items-center gap-3">
+                      <div className="w-10 h-10 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center font-bold">
+                        L
+                      </div>
+                      <div>
+                        <h4 className="font-serif text-lg font-bold text-foreground">Lumina</h4>
+                        <p className="text-xs text-muted-foreground">Version 1.2 (Focus Ecosystem & Settings Hub)</p>
+                      </div>
+                    </div>
+
+                    <p className="text-xs text-muted-foreground leading-relaxed">
+                      Lumina is your distraction-free daily reflection journal, time segment planner, and deep focus workspace.
+                    </p>
+
+                    <div className="pt-2">
+                      <Link
+                        href="/guide"
+                        className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition"
+                      >
+                        <ExternalLink className="w-3.5 h-3.5" />
+                        Explore Full Lumina Guide
+                      </Link>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* Dynamic registry settings */
+                <div className="flex flex-col gap-3">
+                  {filteredDefinitions.length === 0 ? (
+                    <p className="text-xs text-muted-foreground text-center py-10">
+                      No settings found matching "{searchQuery}".
+                    </p>
+                  ) : (
+                    filteredDefinitions.map((def: SettingDefinition) => {
+                      const val = (settings as any)[def.id];
+                      return (
+                        <div
+                          key={def.id}
+                          className="p-4 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition"
+                        >
+                          <div className="space-y-0.5 max-w-md">
+                            <div className="flex items-center gap-2">
+                              <span className="text-xs font-semibold text-foreground">
+                                {def.label}
+                              </span>
+                              {def.badge && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] uppercase font-bold bg-primary/15 text-primary border border-primary/20">
+                                  {def.badge}
+                                </span>
+                              )}
+                              {def.isPerDevice && (
+                                <span className="px-1.5 py-0.5 rounded text-[10px] uppercase font-bold bg-muted text-muted-foreground">
+                                  device
+                                </span>
+                              )}
+                            </div>
+                            <p className="text-[11px] text-muted-foreground leading-relaxed">
+                              {def.description}
+                            </p>
+                          </div>
+
+                          {/* Control Input */}
+                          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
+                            {def.type === "boolean" ? (
+                              <label className="relative inline-flex items-center cursor-pointer">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(val)}
+                                  onChange={(e) => updateSetting(def.id as any, e.target.checked)}
+                                  className="sr-only peer"
+                                />
+                                <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary" />
+                              </label>
+                            ) : def.type === "number" ? (
+                              <div className="flex items-center gap-2">
+                                {def.min !== undefined && def.max !== undefined && (
+                                  <input
+                                    type="range"
+                                    min={def.min}
+                                    max={def.max}
+                                    step={def.step || 1}
+                                    value={Number(val)}
+                                    onChange={(e) => updateSetting(def.id as any, Number(e.target.value))}
+                                    className="w-24 accent-primary h-1.5 rounded-lg bg-muted cursor-pointer"
+                                  />
+                                )}
+                                <input
+                                  type="number"
+                                  min={def.min}
+                                  max={def.max}
+                                  step={def.step || 1}
+                                  value={Number(val)}
+                                  onChange={(e) => updateSetting(def.id as any, Number(e.target.value))}
+                                  className="w-16 px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs font-mono text-foreground focus:outline-none"
+                                />
+                                {def.unit && (
+                                  <span className="text-[11px] text-muted-foreground font-mono">
+                                    {def.unit}
+                                  </span>
+                                )}
+                              </div>
+                            ) : def.type === "select" && def.options ? (
+                              <select
+                                value={String(val)}
+                                onChange={(e) => updateSetting(def.id as any, e.target.value)}
+                                className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground focus:outline-none"
+                              >
+                                {def.options.map((opt) => (
+                                  <option key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </option>
+                                ))}
+                              </select>
+                            ) : (
+                              <input
+                                type="text"
+                                value={String(val || "")}
+                                onChange={(e) => updateSetting(def.id as any, e.target.value)}
+                                className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground focus:outline-none"
+                              />
+                            )}
+
+                            {/* Reset to default button */}
+                            <button
+                              type="button"
+                              onClick={() => resetSetting(def.id as any)}
+                              className="p-1.5 text-muted-foreground hover:text-foreground transition rounded-lg"
+                              title="Reset to default"
+                            >
+                              <RotateCcw className="w-3.5 h-3.5" />
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+          </div>
+        </div>
+      </main>
+
+      {/* PIN Setup/Change Modal */}
+      <PINModal
+        isOpen={pinModalOpen}
+        mode={pinModalMode}
+        onSuccess={() => {
+          setPinModalOpen(false);
+          toast.success("Security PIN updated");
+        }}
+        onClose={() => setPinModalOpen(false)}
+      />
+    </div>
+  );
+}

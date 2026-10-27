@@ -11,14 +11,18 @@ import {
 
 /**
  * App-wide keyboard shortcut handler. Mounted once inside the router so it
- * can navigate, and lives for the lifetime of the app. Renders nothing
- * visible itself besides the shortcuts help modal.
+ * can navigate, and lives for the lifetime of the app.
+ * Supports:
+ * - g sequence navigation (g t, g h, g k, g s for settings, etc.)
+ * - Shift+F: toggles Focus workspace. Pressing again returns back to previous route!
+ * - ?: opens shortcuts help modal
  */
 export function GlobalShortcuts() {
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
   const [helpOpen, setHelpOpen] = React.useState(false);
   const armedRef = React.useRef(false);
   const armedTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
+  const previousRouteRef = React.useRef<string>('/');
 
   const disarm = React.useCallback(() => {
     armedRef.current = false;
@@ -36,9 +40,34 @@ export function GlobalShortcuts() {
 
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      // Never hijack typing, and ignore anything with a modifier held so
-      // browser/OS shortcuts (Cmd+K, Ctrl+F, etc.) stay untouched.
-      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) {
+      // Never hijack typing targets
+      if (isTypingTarget(e.target)) {
+        return;
+      }
+
+      // Check Shift+F toggle for Focus (Decision 2)
+      if (e.key === 'F' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+        // Any open dialog owns the keyboard
+        const otherDialogOpen =
+          document.querySelector('[role="dialog"]:not([data-shortcuts-help])') != null;
+        if (otherDialogOpen) return;
+
+        e.preventDefault();
+        disarm();
+
+        if (location === '/focus') {
+          // Return to previous route
+          navigate(previousRouteRef.current || '/');
+        } else {
+          // Remember current route and jump to focus
+          previousRouteRef.current = location;
+          navigate('/focus');
+        }
+        return;
+      }
+
+      // Ignore if other modifiers are held
+      if (e.metaKey || e.ctrlKey || e.altKey) {
         return;
       }
 
@@ -48,9 +77,7 @@ export function GlobalShortcuts() {
         return;
       }
 
-      // Any other open dialog (PIN pad, editors, confirmation sheets, ...)
-      // owns the keyboard while it's up — don't let "g" sequences or "?"
-      // leak through and yank focus away from it.
+      // Any other open dialog owns the keyboard
       const otherDialogOpen =
         document.querySelector('[role="dialog"]:not([data-shortcuts-help])') != null;
       if (otherDialogOpen) {
@@ -86,7 +113,7 @@ export function GlobalShortcuts() {
       window.removeEventListener('keydown', onKeyDown);
       disarm();
     };
-  }, [helpOpen, navigate, disarm]);
+  }, [helpOpen, location, navigate, disarm]);
 
   return <KeyboardShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />;
 }

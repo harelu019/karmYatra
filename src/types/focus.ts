@@ -1,0 +1,58 @@
+// ── Focus Schema v1.2 ──────────────────────────────────────────────
+export type FocusMode = "pomodoro" | "ultradian";
+export type FocusPhase = "focus" | "shortBreak" | "longBreak" | "recovery";
+export type FocusSubject = "physics" | "chemistry" | "maths" | "other" | string;
+
+export interface FocusSession {
+  schemaVersion: 1;
+  id: string;
+  uid: string;
+  mode: FocusMode;
+  phase: FocusPhase;
+  startedAt: string; // ISO 8601
+  endedAt: string;   // ISO 8601
+  durationSeconds: number; // actual elapsed focus time in seconds
+  targetDurationSeconds: number;
+  completed: boolean;
+  // Task Snapshot
+  taskId?: string | null;
+  taskTitle?: string | null;
+  segmentId?: string | null;
+  segmentName?: string | null;
+  // Subject tag
+  subject?: FocusSubject | null;
+  // Notes & Distraction Parking Lot
+  notes?: string;
+  distractions?: string[];
+  // Quality rating (1-5 stars) and reflection
+  rating?: number;
+  ratingNote?: string;
+  // Metadata
+  createdAt: string;
+  updatedAt: string;
+  clientDeviceId?: string;
+  isManual?: boolean;
+}
+
+export interface ActiveFocusSession {
+  schemaVersion: 1;
+  sessionId: string;
+  mode: FocusMode;
+  phase: FocusPhase;
+  status: "idle" | "running" | "paused";
+  startedAt: number; // timestamp ms
+  targetDurationSeconds: number;
+  elapsedSeconds: number; // accumulated elapsed focus time in seconds
+  lastTickAt: number; // timestamp ms of when the timer started or resumed
+  round: number; // current round
+  taskId?: string | null;
+  taskTitle?: string | null;
+  segmentId?: string | null;
+  segmentName?: string | null;
+  subject?: FocusSubject | null;
+  notes: string;
+  distractions: string[];
+  deviceId: string;
+  deviceLabel: string;
+  lastHeartbeat: number;
+}

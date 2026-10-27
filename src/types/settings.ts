@@ -1,0 +1,84 @@
+// ── Lumina Settings Schema v1.2 ──────────────────────────────────────────
+export type SettingsCategory =
+  | "appearance"
+  | "focus"
+  | "plannerTasks"
+  | "journal"
+  | "dayTime"
+  | "keyboard"
+  | "notificationsSound"
+  | "data"
+  | "accountSecurity"
+  | "about";
+
+export type SettingType = "boolean" | "number" | "string" | "select";
+
+export interface SettingOption {
+  value: string | number;
+  label: string;
+  description?: string;
+}
+
+export interface SettingDefinition<T = any> {
+  id: string;
+  category: SettingsCategory;
+  label: string;
+  description: string;
+  type: SettingType;
+  defaultValue: T;
+  options?: SettingOption[];
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  isPerDevice?: boolean;
+  isAdvanced?: boolean;
+  badge?: string;
+}
+
+export interface LuminaSettings {
+  schemaVersion: 1;
+  // Appearance
+  theme: "light" | "dark" | "system";
+  reduceMotion: boolean;
+  compactDensity: boolean;
+  // Focus
+  pomodoroFocusDuration: number;
+  pomodoroShortBreakDuration: number;
+  pomodoroLongBreakDuration: number;
+  pomodoroRoundsBeforeLongBreak: number;
+  ultradianFocusDuration: number;
+  ultradianBreakDuration: number;
+  autoAdvanceTimer: boolean;
+  soundDefault: string;
+  soundVolume: number;
+  soundFollowsTimer: boolean;
+  alertChime: boolean;
+  alertTabCountdown: boolean;
+  alertSystemNotification: boolean;
+  dailyFocusGoalMinutes: number;
+  weeklyFocusGoalMinutes: number;
+  defaultSubject: string;
+  minSessionDurationSeconds: number;
+  // Planner & Tasks
+  defaultTaskDuration: number;
+  finishedTaskHistoryLimit: number;
+  showCapacityBar: boolean;
+  sleepBlockEnabled: boolean;
+  sleepBlockStart: string;
+  sleepBlockEnd: string;
+  // Journal
+  lateNightCutoffHour: number;
+  draftAutoSaveIntervalMs: number;
+  // Day & Time
+  dayBoundaryHour: number;
+  weekStartsOn: "monday" | "sunday";
+  timeFormat: "12h" | "24h";
+  // Keyboard
+  enableShortcuts: boolean;
+  sequenceTimeoutMs: number;
+  shiftFToggleFocus: boolean;
+  // Notifications & Sound
+  soundEnabled: boolean;
+  notificationsEnabled: boolean;
+}

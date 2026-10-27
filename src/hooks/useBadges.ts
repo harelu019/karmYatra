@@ -7,6 +7,7 @@ import { useReflections } from "@/hooks/useReflections";
 import { useGoals } from "@/hooks/useGoals";
 import { usePromises } from "@/hooks/usePromises";
 import { useAnalysisReports } from "@/hooks/useAnalysisReports";
+import { useFocusSessions } from "@/hooks/useFocusSessions";
 import { computeBadgeState } from "@/utils/badgeEngine";
 import type { BadgeState, UserStats } from "@/types/badges";
 
@@ -21,17 +22,18 @@ export function useBadges(): UseBadgesReturn {
   const { goals, loading: goalsLoading } = useGoals();
   const { promises, loading: promisesLoading } = usePromises();
   const { reports, loading: reportsLoading } = useAnalysisReports();
+  const { sessions, loading: sessionsLoading } = useFocusSessions();
 
   const { badges, stats } = useMemo(
     () => {
-      return computeBadgeState(reflections, goals, promises, reports);
+      return computeBadgeState(reflections, goals, promises, reports, sessions);
     },
-    [reflections, goals, promises, reports]
+    [reflections, goals, promises, reports, sessions]
   );
 
   return {
     badges,
     stats,
-    loading: !isLoaded || goalsLoading || promisesLoading || reportsLoading,
+    loading: !isLoaded || goalsLoading || promisesLoading || reportsLoading || sessionsLoading,
   };
 }
