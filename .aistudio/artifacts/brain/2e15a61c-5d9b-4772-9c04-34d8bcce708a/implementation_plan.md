@@ -1,74 +1,73 @@
-# Implementation Plan - PWA Icon Fix & Habit Management Enhancements
+# Smooth Tab Transitions, Light Theme Fix & Curtain Sidebar Animation
 
-This plan addresses two critical areas requested: fixing PWA icon visibility across all operating systems and desktop environments upon installation, and introducing direct habit creation and deletion capabilities on the main habit tracker page.
+Fix the light theme toggle issue, implement fluid slide and fade tab switching with view caching to minimize loading states, expand all sidebar sections by default (including Life and Mind), and enhance the sidebar collapse/expand animation into a continuous curtain-like motion.
 
----
-
-## User Review & Critical Decisions
-
-> [!IMPORTANT]
-> Please review the proposed solutions below for PWA installation assets and habit management UX before we begin execution.
-
-- **Confirmed Decision 1**: PWA icons will be generated and properly registered (`192x192`, `512x512` PNGs plus `apple-touch-icon.png` and SVG fallback) so that desktop and mobile OS taskbars, home screens, and app launchers display the app logo correctly upon PWA installation.
-- **Confirmed Decision 2**: Direct Habit Creation will be added to the Habit Tracker page via an inline "Create Habit" button / modal / form that allows creating standalone habits or assigning them directly.
-- **Confirmed Decision 3**: Habit Deletion will be fully supported with a confirmation dialog in the Habit Editor / Habit Tracker, safely cascading or purging history logs and template assignments.
+> [!IMPORTANT] User Confirmed Preferences
+> - **Tab Transition Style**: Subtle slide and fade with lazy view caching for instant, continuous navigation without recurring loading spinners.
+> - **Sidebar Default State**: Expand all sidebar sections ("Life", "Mind", etc.) by default on initial application load.
+> - **Light Theme Styling**: Warm cream tone canvas (`#FAF8F5`) with soft purple & violet accents, crisp typography, and tailored surface contrast.
 
 ---
 
-## 1. Overview & Core Concept
+### 1. Overview & Core Concept
 
-1. **PWA Icon Fix**: Ensure `vite-plugin-pwa` correctly bundles and serves manifest icons (`/pwa-192x192.png`, `/pwa-512x512.png`, `/apple-touch-icon.png`, `/icon.svg`), fixing the missing logo issue in installed PWA desktop and mobile environments.
-2. **Direct Habit Creation**: Empower users to create new habits directly from the Habit Tracker page (`/habit-tracker`) without forcing a prior segment linkage.
-3. **Habit Deletion & Management**: Provide a robust delete mechanism for habits with confirmation prompts and proper cleanup across history and templates.
-
----
-
-## 2. User Experience & Visual Design
-
-- **PWA Installability & Branding**: Clean manifest configuration with high-contrast vector icon scaled to standard PWA sizes.
-- **Habit Tracker Page Redesign**:
-  - Add a prominent "+ New Habit" action button in the Habit Tracker header/toolbar.
-  - Modal or inline drawer for quick habit creation (Title, Category, Frequency, Target Days, Reminder).
-  - Habit card action menu with edit and delete options, complete with a delete confirmation dialog to prevent accidental data loss.
+This update focuses on making the **Lumina Reflection Journal** feel extremely responsive, fluid, and visually polished across desktop and mobile screens. Key improvements include:
+1. **Theme Toggle Repair**: Restoring the Light Theme toggle functionality by syncing `document.documentElement` class state with `SettingsContext` and providing a warm cream background canvas with soft purple accents.
+2. **Tab Transition Engine**: Implementing Framer Motion view transitions (`AnimatePresence` with subtle horizontal drift + opacity fade) combined with view caching so tab switches feel instantaneous and rarely trigger skeleton loading states.
+3. **Curtain Sidebar Animation**: Upgrading the left sidebar expand/collapse motion to a curtain-like continuous curve (`cubic-bezier(0.16, 1, 0.3, 1)`) with hardware-accelerated transforms.
+4. **Default Section Expansion**: Ensuring "Life", "Mind", and all navigation dropdown groups are expanded by default on application launch.
 
 ---
 
-## 3. Key Product Decisions & Architectural Strategy
-
-- **PWA Asset Strategy**:
-  - Generate clean PNG icon assets (`pwa-192x192.png`, `pwa-512x512.png`, `apple-touch-icon.png`) using robust vector-to-canvas rendering or direct SVG/PNG asset creation in `public/`.
-  - Update `vite.config.ts` manifest icons and `includeAssets` to guarantee precaching and manifest validation by Chromium / Safari / Edge.
-- **Habit Deletion & Creation Architecture**:
-  - Extend `useHabits` hook with a clean `deleteHabit(habitId)` method that removes the habit from all-day lists, segment lists, wishlist, and cleans up associated history records.
-  - Wire up `HabitCreator` and `HabitEditor` to support direct creation from the main tracker view.
-
----
-
-## 4. Technical Architecture & Data Strategy
+### 2. Technical Architecture & Component Structure
 
 ```
-┌────────────────────────────────────────────────────────┐
-│                      PWA Assets                        │
-│  (pwa-192.png, pwa-512.png, apple-touch-icon.png)      │
-└───────────────────────────┬────────────────────────────┘
-                            │ Manifest & Head Integration
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│                   Vite PWA Plugin                      │
-│                (vite.config.ts manifest)               │
-└────────────────────────────────────────────────────────┘
-
-┌────────────────────────────────────────────────────────┐
-│                    Habit Tracker UI                    │
-│      (habit-tracker.tsx -> HabitCreator / Editor)      │
-└───────────────────────────┬────────────────────────────┘
-                            │ Mutates state / Persists
-                            ▼
-┌────────────────────────────────────────────────────────┐
-│                  useHabits Hook                        │
-│         (addHabit, editHabit, deleteHabit)             │
-└────────────────────────────────────────────────────────┘
+┌────────────────────────────────────────────────────────────────────────┐
+│                          App Layout Architecture                       │
+├────────────────────────────────────────────────────────────────────────┤
+│                                                                        │
+│   ┌─────────────────────────┐  ┌───────────────────────────────────┐   │
+│   │       AppSidebar        │  │             MainLayout            │   │
+│   │                         │  │                                   │   │
+│   │  - Expanded Sections    │  │  - Theme Context Hook             │   │
+│   │    (Life, Mind, etc.)   │  │  - Tab Transition Wrapper          │   │
+│   │  - Curtain Collapse/    │  │    (Framer Motion Slide + Fade)  │   │
+│   │    Expand Motion        │  │  - View Cache Engine              │   │
+│   └─────────────────────────┘  └───────────────────────────────────┘   │
+│                                                                        │
+│                                ┌───────────────────────────────────┐   │
+│                                │           Active Tab View         │   │
+│                                │  (Home / Habits / Goals / Focus)  │   │
+│                                └───────────────────────────────────┘   │
+└────────────────────────────────────────────────────────────────────────┘
 ```
 
-- **Data Flow**: User actions on the Habit Tracker page invoke `useHabits` mutations which update local state and Firestore persistence seamlessly.
-- **Safety**: Deletion requires explicit user confirmation via a modal dialog.
+---
+
+### 3. Implementation Steps
+
+#### Step 1: Light Theme Fix & Warm Cream Palette
+- Audit `src/context/SettingsContext.tsx`, `src/components/ThemeToggle.tsx`, and `index.css`.
+- Ensure theme state (`light` / `dark` / `system`) updates the DOM class on `document.documentElement` (`light` class and removing `dark` class properly).
+- Define warm cream light theme variables in `index.css`:
+  - Canvas background: `#FAF8F5`
+  - Card / surface background: `#FFFFFF` and `#FFFDF9`
+  - Primary text: `#1C1917` (Stone 900)
+  - Secondary text: `#57534E` (Stone 600)
+  - Soft purple accent: `#7C3AED` (Violet 600) / `#8B5CF6` (Violet 500)
+  - Hairline borders: `#E7E5E4` (Stone 200)
+
+#### Step 2: Instant & Smooth Tab Switch Animations
+- Wrap the main content view router in `src/App.tsx` or `src/components/layout/MainLayout.tsx` with Framer Motion `AnimatePresence`.
+- Create a lightweight `TabTransition` component using slide & fade animations (`opacity: 0 -> 1`, `x: -8px -> 0px` with 150ms settling time).
+- Add view state caching so already-mounted views maintain their local state without re-triggering full initial loading skeletons during frequent tab toggles.
+
+#### Step 3: Continuous Curtain-like Sidebar Animation
+- Refine the sidebar expand/collapse implementation in `src/components/layout/AppSidebar.tsx` and `src/components/ui/sidebar.tsx`.
+- Apply continuous easing (`cubic-bezier(0.16, 1, 0.3, 1)`) for width and transform transitions so the sidebar opens and closes like a smooth curtain without jitter.
+- Set default open states for sidebar collapsible section groups ("Life", "Mind", "Productivity", etc.) so they are expanded by default.
+
+#### Step 4: Verification & Performance Audit
+- Verify light theme switching in both local state and persistent storage across page reloads.
+- Test tab switching speed to confirm zero visual glitches, no layout thrashing, and crisp 60fps performance.
+- Run `compile_applet` and `lint_applet` to confirm zero build errors.
