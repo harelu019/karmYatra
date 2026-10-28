@@ -26,7 +26,6 @@ import {
   Archive,
   Settings,
 } from 'lucide-react';
-import { ThemeToggle } from '../ThemeToggle';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { DayProgressBar } from '../DayProgressBar';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
@@ -35,7 +34,6 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useGoals } from '@/hooks/useGoals';
 import { formatDigitalTimer } from '@/utils/focusTime';
-import { HORIZONS } from '@/types/goals';
 import { AssignUntrackedModal } from '../today/AssignUntrackedModal';
 import { useHabits } from '@/hooks/useHabits';
 import { HabitIcon } from '@/components/habits/HabitIcon';
@@ -66,8 +64,17 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
   } = useHabits();
   const headerHabits = useMemo(() => {
     const byId = new Map<string, HabitDefinition>();
+    const byName = new Set<string>();
     const collect = (habit: HabitDefinition) => {
-      if (habit.showInHeader && !habit.archivedAt) byId.set(habit.id, habit);
+      if (!habit.showInHeader || habit.archivedAt) return;
+      const id = habit.id.trim();
+      const name = habit.name.trim().normalize('NFKC').toLocaleLowerCase();
+      // A habit can be embedded in several schedules/templates. Prefer the
+      // canonical id, while also collapsing legacy copies that were assigned
+      // fresh ids during normalization.
+      if ((id && byId.has(id)) || !name || byName.has(name)) return;
+      if (id) byId.set(id, habit);
+      byName.add(name);
     };
     allDayHabits.forEach(collect);
     segments.forEach((segment) => segment.habits.forEach(collect));
@@ -78,9 +85,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     });
     return [...byId.values()];
   }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
-  const activeAnchorGoal = goals
-    .filter((goal) => goal.status === 'active')
-    .sort((a, b) => HORIZONS.indexOf(b.horizon) - HORIZONS.indexOf(a.horizon))[0];
+  const headerGoals = goals.filter((goal) => goal.status === 'active' && goal.showInHeader);
 
   const markHeaderHabit = async (habit: HabitDefinition) => {
     const today = getLocalTodayId();
@@ -149,7 +154,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     if (loc.startsWith('/trophies')) return { title: 'Trophies', icon: Trophy, color: 'text-yellow-400' };
     if (loc.startsWith('/accomplishments')) return { title: 'Archive', icon: Archive, color: 'text-purple-400' };
     if (loc.startsWith('/settings')) return { title: 'Settings', icon: Settings, color: 'text-muted-foreground' };
-    return { title: 'Lumina', icon: Sparkles, color: 'text-primary' };
+    return { title: 'Karmyatra', icon: Sparkles, color: 'text-primary' };
   };
 
   const handleTimerClick = () => {
@@ -174,7 +179,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     <>
       <header className="sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 backdrop-blur-xl">
         <DayProgressBar />
-        <div className="flex items-center justify-between h-14 px-3 sm:px-6">
+        <div className="relative flex items-center justify-between h-14 px-3 sm:px-6">
           {/* Left: Mobile hamburger & Page Title */}
           <div className="flex items-center gap-3">
             <button
@@ -202,7 +207,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
           </div>
 
           {/* Center: Offline Status & Active Timer Bar */}
-          <div className="flex items-center gap-2.5">
+          <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
             {/* Offline Indicator */}
             {!isOnline && (
               <div
@@ -224,40 +229,9 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
               </div>
             )}
 
-            {activeAnchorGoal && (
-              <button
-                type="button"
-                onClick={() => setLocation('/goals')}
-                title={`Open Expedition Map · ${activeAnchorGoal.title}`}
-                className="hidden max-w-[210px] items-center gap-2 rounded-full border border-violet-400/20 bg-violet-500/5 px-3 py-1.5 text-left transition hover:border-violet-400/40 hover:bg-violet-500/10 lg:flex"
-              >
-                <Target className="h-3.5 w-3.5 shrink-0 text-violet-300" />
-                <span className="min-w-0">
-                  <span className="block text-[9px] font-bold uppercase tracking-[0.13em] text-violet-300">{activeAnchorGoal.horizon === 'ultimate' ? 'North Star' : 'Active Goal'}</span>
-                  <span className="block truncate text-[11px] font-medium text-foreground">{activeAnchorGoal.title}</span>
-                </span>
-                {typeof activeAnchorGoal.currentValue === 'number' && typeof activeAnchorGoal.targetValue === 'number' && activeAnchorGoal.targetValue > 0 && (
-                  <span className="shrink-0 rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-violet-300">{Math.round(Math.max(0, Math.min(100, activeAnchorGoal.currentValue / activeAnchorGoal.targetValue * 100)))}%</span>
-                )}
-              </button>
-            )}
-
-            {headerHabits.length > 0 && (
-              <div className="ml-auto flex min-w-0 max-w-[18vw] items-center justify-end gap-1 overflow-x-auto py-1 [scrollbar-width:none] sm:max-w-[22vw] lg:max-w-[28vw] lg:gap-1.5 [&::-webkit-scrollbar]:hidden" aria-label="Habit shortcuts">
-                {headerHabits.map((habit) => (
-                  <button
-                    key={habit.id}
-                    type="button"
-                    onClick={() => { void markHeaderHabit(habit); }}
-                    title={habit.name}
-                    aria-label={`Mark ${habit.name}`}
-                    className={`group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${historyLogs[habit.id]?.[getLocalTodayId()]?.status === 'finished' || (habit.type !== 'checkmark' && (historyLogs[habit.id]?.[getLocalTodayId()]?.value ?? 0) > 0) ? 'border-emerald-400/70 bg-emerald-500/30 text-emerald-300 shadow-sm shadow-emerald-500/20' : 'border-teal-400/20 bg-teal-500/5 hover:border-teal-400/45 hover:bg-teal-500/10'}`}
-                  >
-                    <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-teal-400 transition-transform group-hover:scale-110" />
-                  </button>
-                ))}
-              </div>
-            )}
+            {headerGoals.length > 0 && <div className="hidden max-w-[30vw] items-center gap-1.5 overflow-x-auto [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden" aria-label="Selected goals">
+              {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={() => setLocation(`/goals?goalId=${encodeURIComponent(goal.id)}`)} title={goal.title} className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground hover:border-violet-400/55 hover:bg-violet-500/15"><Target className="h-3.5 w-3.5 shrink-0 text-violet-300" /><span className="truncate">{goal.title}</span></button>)}
+            </div>}
 
             {/* Global Focus Timer Chip (Super Productivity Style) */}
             {activeSession && activeSession.status !== 'idle' && location !== '/focus' && (
@@ -289,22 +263,36 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
             )}
           </div>
 
-          {/* Right Actions: Quick Add, Theme Toggle, Install */}
-              <div className="flex items-center gap-1.5 pl-2 sm:pl-3">
+          {/* Right Actions: Quick Add, Install */}
+          <div className="ml-auto flex min-w-0 items-center justify-end gap-1.5 pl-2 sm:pl-3">
+              {headerHabits.length > 0 && (
+                <div className="flex min-w-0 max-w-[18vw] items-center justify-end gap-1 overflow-x-auto py-1 [scrollbar-width:none] sm:max-w-[22vw] lg:max-w-[28vw] lg:gap-1.5 [&::-webkit-scrollbar]:hidden" aria-label="Habit shortcuts">
+                  {headerHabits.map((habit) => (
+                    <button key={habit.id} type="button" onClick={() => { void markHeaderHabit(habit); }} title={habit.name} aria-label={`Mark ${habit.name}`} className={`group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${historyLogs[habit.id]?.[getLocalTodayId()]?.status === 'finished' || (habit.type !== 'checkmark' && (historyLogs[habit.id]?.[getLocalTodayId()]?.value ?? 0) > 0) ? 'border-emerald-400/70 bg-emerald-500/30 text-emerald-300 shadow-sm shadow-emerald-500/20' : 'border-teal-400/20 bg-teal-500/5 hover:border-teal-400/45 hover:bg-teal-500/10'}`}>
+                      <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-teal-400 transition-transform group-hover:scale-110" />
+                    </button>
+                  ))}
+                </div>
+              )}
               <button
                 type="button"
                 onClick={onOpenQuickAdd}
                 className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold shadow-md shadow-primary/20 transition-all active:scale-95"
-                title="Quick Add Task (@today ~45m #physics !1)"
+                title="Quick Add Task (@today ~45m #work !1)"
               >
                 <Plus className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Add Task</span>
               </button>
 
-            <ThemeToggle />
             <PWAInstallButton />
           </div>
         </div>
+
+        {headerGoals.length > 0 && <div className="flex justify-center border-t border-border/40 px-3 py-1.5 lg:hidden" aria-label="Selected goals">
+          <div className="flex max-w-[90vw] gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
+            {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={() => setLocation(`/goals?goalId=${encodeURIComponent(goal.id)}`)} title={goal.title} className="max-w-36 shrink-0 truncate rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1 text-[10px] font-medium text-foreground">{goal.title}</button>)}
+          </div>
+        </div>}
 
         {/* Untracked Time Alert Ribbon (Super Productivity screenshot replica) */}
         {shouldShowAlert && (

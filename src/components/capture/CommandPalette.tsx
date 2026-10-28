@@ -33,6 +33,8 @@ import { transitionTheme } from "@/utils/themeTransition";
 import { useTasks } from "@/hooks/useTasks";
 import { useGoals } from "@/hooks/useGoals";
 import { useReflections } from "@/hooks/useReflections";
+import { useSettings } from '@/context/SettingsContext';
+import { shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 
 interface CommandPaletteProps {
   onOpenQuickAdd: (initialText?: string) => void;
@@ -86,6 +88,7 @@ export function CommandPalette({
   onEndDay,
 }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
+  const { settings } = useSettings();
   const [search, setSearch] = useState("");
   const [, setLocation] = useLocation();
   const { theme, setTheme } = useTheme();
@@ -94,7 +97,7 @@ export function CommandPalette({
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key === "k") {
+      if (settings.enableShortcuts && shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'commandPalette'))) {
         e.preventDefault();
         setOpen((prev) => !prev);
       }
@@ -106,7 +109,7 @@ export function CommandPalette({
       window.removeEventListener("keydown", handleKeyDown);
       window.removeEventListener("lumina_open_command_palette", handleCustomOpen);
     };
-  }, []);
+  }, [settings.keyboardBindings, settings.enableShortcuts]);
 
   const runCommand = (command: () => void) => {
     setOpen(false);

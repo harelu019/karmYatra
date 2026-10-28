@@ -164,8 +164,7 @@ export function computeBadgeState(
         earned = progress >= def.target;
         break;
       case "goalGetter":
-        const uniqueHorizons = new Set(goals.map((g) => g.horizon));
-        progress = uniqueHorizons.size;
+        progress = goals.length;
         earned = progress >= def.target;
         break;
       case "firstVictory":

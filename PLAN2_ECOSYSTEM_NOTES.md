@@ -1,6 +1,6 @@
-# Lumina Plan 2 — Ecosystem Architecture & Maintainers' Note
+# Karmyatra Plan 2 — Ecosystem Architecture & Maintainers' Note
 
-This document serves as the architectural reference for **Plan 2: Smart Capture, Planner Ecosystem & Day Cycle**, implemented across Lumina Web.
+This document serves as the architectural reference for **Plan 2: Smart Capture, Planner Ecosystem & Day Cycle**, implemented across Karmyatra Web.
 
 ---
 
@@ -11,11 +11,11 @@ This document serves as the architectural reference for **Plan 2: Smart Capture,
   - `name`: user-facing name
   - `color`: hex color or Tailwind color class
   - `icon`: emoji or Lucide icon key
-  - `isSubject`: boolean (whether this category counts as a study subject)
+  - `isSubject`: boolean (whether this category is a focus area)
   - `archivedAt`: optional ISO timestamp
   - `order`: sort index
 - **Storage**: Firestore collection `users/{uid}/categories`.
-- **Defaults**: Seeded automatically on first load: Physics, Chemistry, Maths, General.
+- **Defaults**: Seeded automatically on first load: Learning, Work, Personal, General.
 - **Unification**:
   - Focus sessions store `categoryId` (and backwards-compatible `subject`).
   - Tasks store `categoryId`.
@@ -29,12 +29,12 @@ This document serves as the architectural reference for **Plan 2: Smart Capture,
 - **Grammar Symbols (configurable via Settings Registry)**:
   - `@`: Date resolution (`@today`, `@tmrw`, `@mon`, `@25dec`, `@next friday`).
   - `~`: Duration estimate (`~1h30m`, `~45m`, `~1.5h`, `~90`).
-  - `#`: Category resolution (`#physics`, `#chemistry` — creates on-the-fly if missing).
+  - `#`: Category resolution (`#work`, `#personal` — creates on-the-fly if missing).
   - `>`: Planner segment target (`>morning`, `>deepwork`).
   - `!`: Priority level (`!1`, `!2`, `!3`).
   - `^`: Recurrence schedule (`^daily`, `^weekdays`, `^mon,thu`, `^interval:3`).
   - `//`: Inline task notes (`// review notes from lecture 4`).
-  - `\`: Literal escaping (e.g. `\#physics` keeps `#physics` in title).
+  - `\`: Literal escaping (e.g. `\#work` keeps `#work` in title).
 - **Extensibility**:
   - Pure, zero-dependency parser function `parseSmartCapture(input, context)`.
   - Tokenizers are modular regex definitions matching prefix symbols. Adding new tokens (e.g. `+tag` or `%progress`) requires adding an entry to `TOKEN_MATCHERS` in `captureParser.ts`.

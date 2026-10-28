@@ -1,4 +1,4 @@
-// ── Lumina Settings Schema v1.2 ──────────────────────────────────────────
+// ── Karmyatra Settings Schema v1.2 ──────────────────────────────────────────
 export type SettingsCategory =
   | "appearance"
   | "focus"
@@ -79,6 +79,7 @@ export interface LuminaSettings {
   timeFormat: "12h" | "24h";
   // Keyboard
   enableShortcuts: boolean;
+  keyboardBindings: Record<string, string>;
   sequenceTimeoutMs: number;
   shiftFToggleFocus: boolean;
   // Notifications & Sound

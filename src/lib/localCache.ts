@@ -1,4 +1,4 @@
-// ── Lumina Local Cache ──────────────────────────────────────────────
+// ── Karmyatra Local Cache ──────────────────────────────────────────────
 // Stores per-user data in localStorage so the app loads instantly for
 // returning users. Keyed by uid so switching accounts never shows
 // stale data from a previous user.
@@ -77,7 +77,7 @@ function set<T>(uid: string, key: CacheKey, data: T): void {
     const currentSize = getCacheSize(uid);
     if (currentSize > QUOTA_LIMIT) {
       console.warn(
-        `[Lumina Cache Warning] Cache size for user ${uid} exceeds 5MB quota limit (${(currentSize / (1024 * 1024)).toFixed(2)}MB).`
+        `[Karmyatra Cache Warning] Cache size for user ${uid} exceeds 5MB quota limit (${(currentSize / (1024 * 1024)).toFixed(2)}MB).`
       );
     }
   } catch {

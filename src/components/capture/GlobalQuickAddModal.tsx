@@ -59,7 +59,7 @@ export function GlobalQuickAddModal({
                 Quick Task Capture
               </h2>
               <p className="text-xs text-muted-foreground">
-                Capture tasks with natural typed grammar (@today ~45m #physics !1)
+                Capture tasks with natural typed grammar (@today ~45m #work !1)
               </p>
             </div>
           </div>
@@ -87,7 +87,7 @@ export function GlobalQuickAddModal({
           <div className="text-[11px] text-muted-foreground/80 leading-relaxed px-1">
             Tip: Type{" "}
             <code className="text-primary font-mono bg-muted/60 px-1 py-0.5 rounded">
-              Solve PYQs @today ~1h #physics !1
+              Prepare presentation @today ~1h #work !1
             </code>{" "}
             or use the symbol buttons. Press <kbd className="font-mono bg-muted px-1 rounded">Enter</kbd> to save.
           </div>

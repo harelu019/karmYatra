@@ -20,7 +20,7 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
   const [time, setTime] = React.useState(format(new Date(), "HH:mm"));
   const [durationMins, setDurationMins] = React.useState(45);
   const [mode, setMode] = React.useState<FocusMode>("pomodoro");
-  const [subject, setSubject] = React.useState<FocusSubject>("physics");
+  const [subject, setSubject] = React.useState<FocusSubject>("learning");
   const [taskId, setTaskId] = React.useState<string>("");
   const [rating, setRating] = React.useState<number>(4);
   const [notes, setNotes] = React.useState<string>("");
@@ -144,9 +144,9 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
                 onChange={(e) => setSubject(e.target.value as FocusSubject)}
                 className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
               >
-                <option value="physics">Physics</option>
-                <option value="chemistry">Chemistry</option>
-                <option value="maths">Maths</option>
+                <option value="learning">Learning</option>
+                <option value="work">Work</option>
+                <option value="personal">Personal</option>
                 <option value="other">Other</option>
               </select>
             </div>
@@ -341,9 +341,9 @@ export function EditSessionModal({
                 onChange={(e) => setSubject(e.target.value as FocusSubject)}
                 className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
               >
-                <option value="physics">Physics</option>
-                <option value="chemistry">Chemistry</option>
-                <option value="maths">Maths</option>
+                <option value="learning">Learning</option>
+                <option value="work">Work</option>
+                <option value="personal">Personal</option>
                 <option value="other">Other</option>
               </select>
             </div>

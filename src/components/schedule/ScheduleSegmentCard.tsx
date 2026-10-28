@@ -31,9 +31,10 @@ interface Props {
   onChange: (updates: Partial<TimeSegment>) => Promise<void>;
   onAction: (action: 'duplicate' | 'split' | 'tomorrow' | 'template' | 'track') => void;
   children?: React.ReactNode;
+  goalTitles?: string[];
 }
 
-export function ScheduleSegmentCard({ segment, hourHeight, interactive, onEdit, onChange, onAction, children }: Props) {
+export function ScheduleSegmentCard({ segment, hourHeight, interactive, onEdit, onChange, onAction, goalTitles = [], children }: Props) {
   const [preview, setPreview] = useState<{ start: number; length: number } | null>(null);
   const previewRef = useRef<{ start: number; length: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
@@ -107,6 +108,7 @@ export function ScheduleSegmentCard({ segment, hourHeight, interactive, onEdit, 
         </>}
       </div>
       {length >= 45 && <div className="px-2.5 text-[10px] text-amber-100/65"><Clock3 className="mr-1 inline h-3 w-3" />{clock(start)}–{clock(start + length)}{start + length >= DAY_MINUTES ? ' tomorrow' : ''}</div>}
+      {length >= 65 && goalTitles.length > 0 && <div className="truncate px-2.5 text-[10px] text-amber-100/75" title={goalTitles.join(', ')}>Goals: {goalTitles.join(', ')}</div>}
       {length >= 65 && <div className="mt-1 space-y-1 overflow-hidden px-2 pb-4">{children}</div>}
       {interactive && <button type="button" aria-label={`Resize end of ${segment.name}`} title="Drag to change end time" onPointerDown={(event) => begin(event, 'resize-end')} onPointerMove={update} onPointerUp={finish} onPointerCancel={finish} className="absolute inset-x-1 bottom-0 flex h-3 touch-none cursor-ns-resize items-center justify-center rounded-b-xl hover:bg-amber-300/15"><span className="h-0.5 w-8 rounded-full bg-amber-200/50" /></button>}
       {menuOpen && <div className="absolute right-0 top-8 z-50 w-44 rounded-xl border border-border bg-popover p-1.5 text-foreground shadow-xl">

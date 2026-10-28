@@ -6,14 +6,20 @@ export type GoalHorizon =
   | 'monthly'
   | 'weekly';
 
+export type GoalTerm = 'short' | 'long';
+
+export function termFromHorizon(horizon?: GoalHorizon): GoalTerm {
+  return horizon === 'ultimate' || horizon === 'yearly' || horizon === 'halfYearly' ? 'long' : 'short';
+}
+
 export type GoalStatus = 'active' | 'completed' | 'archived' | 'wishlist';
 
-export type GoalHealth =
-  | 'on-track'
-  | 'medium'
-  | 'at-risk'
-  | 'off-track'
-  | 'completed';
+export type GoalHealth = 'on-track' | 'at-risk' | 'completed';
+
+export function normalizeGoalHealth(health: unknown): GoalHealth {
+  if (health === 'completed') return 'completed';
+  return health === 'at-risk' || health === 'medium' || health === 'off-track' ? 'at-risk' : 'on-track';
+}
 
 export type GoalCommitmentType = 'committed' | 'stretch';
 
@@ -21,6 +27,10 @@ export interface Goal {
   id: string;
   userId: string;
   horizon: GoalHorizon;
+  term: GoalTerm;
+  showInHeader?: boolean;
+  wallColumn?: number;
+  workHistory?: Record<string, GoalWorkTrace>;
   title: string;
   description?: string;
   type: GoalCommitmentType;
@@ -41,7 +51,16 @@ export interface Goal {
   updatedAt: string;
 }
 
-export type NewGoal = Omit<Goal, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'order'>;
+export interface GoalWorkTrace {
+  id: string;
+  kind: 'task' | 'habit';
+  title: string;
+  notes: string;
+  completedDates: string[];
+  deletedAt: string;
+}
+
+export type NewGoal = Omit<Goal, 'id' | 'userId' | 'createdAt' | 'updatedAt' | 'order' | 'horizon'>;
 
 export interface CheckInEntry {
   goalId: string;
@@ -69,86 +88,28 @@ export interface WeeklyCheckIn {
 
 export interface CheckInSummary {
   onTrack: number;
-  medium: number;
   atRisk: number;
-  offTrack: number;
   total: number;
   winRate: number;
 }
-
-export const HORIZON_CONFIG: Record<
-  GoalHorizon,
-  { label: string; maxGoals: number; description: string; shortLabel: string }
-> = {
-  ultimate: {
-    label: 'Ultimate Destination',
-    shortLabel: 'Ultimate',
-    description: 'Your long-term dream',
-    maxGoals: 1,
-  },
-  yearly: {
-    label: 'Yearly',
-    shortLabel: 'Yearly',
-    description: 'Annual targets',
-    maxGoals: 3,
-  },
-  halfYearly: {
-    label: 'Half-Yearly',
-    shortLabel: '6-Month',
-    description: '6-month milestones',
-    maxGoals: 3,
-  },
-  quarterly: {
-    label: 'Quarterly',
-    shortLabel: 'Quarterly',
-    description: '3-month sprints',
-    maxGoals: 3,
-  },
-  monthly: {
-    label: 'Monthly',
-    shortLabel: 'Monthly',
-    description: 'Monthly targets',
-    maxGoals: 3,
-  },
-  weekly: {
-    label: 'Weekly',
-    shortLabel: 'Weekly',
-    description: 'Weekly micro-goals',
-    maxGoals: 3,
-  },
-};
 
 export const HEALTH_CONFIG: Record<
   GoalHealth,
   { label: string; color: string; bg: string; border: string; dot: string }
 > = {
   'on-track': {
-    label: 'On-Track',
-    color: 'text-emerald-500',
-    bg: 'bg-emerald-500/10',
-    border: 'border-emerald-500/20',
-    dot: 'bg-emerald-500',
-  },
-  medium: {
-    label: 'Medium',
-    color: 'text-amber-500',
-    bg: 'bg-amber-500/10',
-    border: 'border-amber-500/20',
-    dot: 'bg-amber-500',
+    label: 'On track',
+    color: 'text-amber-700 dark:text-amber-300',
+    bg: 'bg-amber-500/15',
+    border: 'border-amber-500/40',
+    dot: 'bg-amber-400',
   },
   'at-risk': {
-    label: 'At-Risk',
-    color: 'text-red-500',
-    bg: 'bg-red-500/10',
-    border: 'border-red-500/20',
+    label: 'At risk',
+    color: 'text-red-700 dark:text-red-300',
+    bg: 'bg-red-500/20',
+    border: 'border-red-500/60',
     dot: 'bg-red-500',
-  },
-  'off-track': {
-    label: 'Off-Track',
-    color: 'text-slate-500',
-    bg: 'bg-slate-500/10',
-    border: 'border-slate-500/20',
-    dot: 'bg-slate-500',
   },
   completed: {
     label: 'Completed',
@@ -158,12 +119,3 @@ export const HEALTH_CONFIG: Record<
     dot: 'bg-violet-500',
   },
 };
-
-export const HORIZONS: GoalHorizon[] = [
-  'weekly',
-  'monthly',
-  'quarterly',
-  'halfYearly',
-  'yearly',
-  'ultimate',
-];

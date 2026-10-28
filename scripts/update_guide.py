@@ -20,7 +20,7 @@ focus_section = '''  {
     tips: [
       {
         title: "Match the mode to the cognitive demand",
-        body: "Use Pomodoro (25m / 5m) for high-friction problem sets or review sessions. Switch to Ultradian (90m / 20m) for deep exam simulations, long coding sprints, or chapter deep-dives.",
+        body: "Use Pomodoro (25m / 5m) for high-friction problem sets or review sessions. Switch to Ultradian (90m / 20m) for long creative sessions, coding sprints, or in-depth research.",
       },
       {
         title: "Park distractions instead of following them",
@@ -32,7 +32,7 @@ focus_section = '''  {
       },
       {
         title: "Use global shortcuts everywhere",
-        body: "Press Shift+F anywhere in Lumina to instantly jump to the Focus workspace (and press Shift+F again to jump right back). Inside Focus, use Space to start/pause, S to skip, and E to end early.",
+        body: "Press Shift+F anywhere in Karmyatra to instantly jump to the Focus workspace (and press Shift+F again to jump right back). Inside Focus, use Space to start/pause, S to skip, and E to end early.",
       },
     ],
   },
@@ -44,7 +44,7 @@ focus_section = '''  {
     shortDescription:
       "Unified settings hub to customize focus timers, theme, audio preferences, notifications, security PIN, and data backup.",
     overview:
-      "The Settings hub gives you granular control over every aspect of Lumina. Changes apply immediately with live preview, and every single setting can be individually reset or backed up.",
+      "The Settings hub gives you granular control over every aspect of Karmyatra. Changes apply immediately with live preview, and every single setting can be individually reset or backed up.",
     tips: [
       {
         title: "Instant live preview",
@@ -52,7 +52,7 @@ focus_section = '''  {
       },
       {
         title: "Data portability & safety",
-        body: "Export your complete Lumina configuration or Focus session logs to JSON or CSV anytime from the Backup & Data section.",
+        body: "Export your complete Karmyatra configuration or Focus session logs to JSON or CSV anytime from the Backup & Data section.",
       },
     ],
   },'''

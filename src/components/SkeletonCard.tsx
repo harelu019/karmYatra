@@ -1,4 +1,4 @@
-// ── Lumina Skeleton Components ──────────────────────────────────────
+// ── Karmyatra Skeleton Components ──────────────────────────────────────
 // Shimmer placeholders that match the shapes of real cards. Shown while
 // fresh Firebase data loads in the background on first-ever visit.
 

@@ -264,12 +264,7 @@ export function computeFocusMetrics(
   let longestSessionSeconds = 0;
   let prevPeriodFocusSeconds = 0;
 
-  const subjectMinutes: Record<string, number> = {
-    physics: 0,
-    chemistry: 0,
-    maths: 0,
-    other: 0,
-  };
+  const subjectMinutes: Record<string, number> = {};
 
   const categoryMinutes: Record<string, number> = {};
 

@@ -1,4 +1,2 @@
-// GoalStack — re-exports GoalPyramid as a drop-in replacement.
-// The old 3-goal GoalStack has been replaced by the full Goal Pyramid system.
-// All existing imports of GoalStack continue to work without changes.
+// Keep the existing import while the Goals page uses the Goal Wall.
 export { GoalPyramid as GoalStack } from './GoalPyramid';

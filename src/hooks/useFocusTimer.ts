@@ -82,7 +82,7 @@ export function useFocusTimer(
   const [remoteConflict, setRemoteConflict] = useState<ActiveFocusSession | null>(null);
 
   // Refs for smooth interval loop
-  const originalTitleRef = useRef<string>(typeof document !== "undefined" ? document.title : "Lumina");
+  const originalTitleRef = useRef<string>(typeof document !== "undefined" ? document.title : "Karmyatra");
   const onCompleteRef = useRef(onSessionComplete);
   onCompleteRef.current = onSessionComplete;
 
@@ -205,8 +205,8 @@ export function useFocusTimer(
       setRemainingSeconds(displaySeconds);
       if (typeof document !== "undefined") {
         document.title = isFlowMode
-          ? `(${formatDigitalTimer(displaySeconds)}) Flow State | Lumina`
-          : `(${formatDigitalTimer(displaySeconds)}) Lumina Focus`;
+          ? `(${formatDigitalTimer(displaySeconds)}) Flow State | Karmyatra`
+          : `(${formatDigitalTimer(displaySeconds)}) Karmyatra Focus`;
       }
       return;
     }
@@ -235,7 +235,7 @@ export function useFocusTimer(
         }
 
         if (settings.alertTabCountdown && typeof document !== "undefined") {
-          document.title = `🌊 ${formatDigitalTimer(currentElapsedSec)} Flow State | Lumina`;
+          document.title = `🌊 ${formatDigitalTimer(currentElapsedSec)} Flow State | Karmyatra`;
         }
       } else {
         const rem = Math.max(0, Math.round(activeSession.targetDurationSeconds - totalElapsed));
@@ -255,7 +255,7 @@ export function useFocusTimer(
               : activeSession.phase === "shortBreak"
               ? "Short Break"
               : "Break";
-          document.title = `${formatDigitalTimer(rem)} ⏳ ${phaseName} | Lumina`;
+          document.title = `${formatDigitalTimer(rem)} ⏳ ${phaseName} | Karmyatra`;
         }
 
         // Check if finished

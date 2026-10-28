@@ -52,7 +52,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const handleStart = async (priorities: string[] = selectedPriorities) => {
     try {
       await startDay({ topPriorities: priorities });
-      toast.success("Have a productive day! Lumina is ready.");
+      toast.success("Have a productive day! Karmyatra is ready.");
       onClose();
     } catch (e: any) {
       toast.error(e?.message || "Failed to start day");

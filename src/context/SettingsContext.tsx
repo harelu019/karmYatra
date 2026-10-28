@@ -207,6 +207,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     for (const d of defs) {
       (updates as any)[d.id] = d.defaultValue;
     }
+    if (category === 'keyboard') updates.keyboardBindings = DEFAULT_SETTINGS.keyboardBindings;
     await updateSettings(updates);
     toast.success(`Reset ${category} to defaults`);
   };

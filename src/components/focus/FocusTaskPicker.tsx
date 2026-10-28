@@ -83,10 +83,10 @@ export function FocusTaskPicker({ linkedTaskId, compact: _compact = false, onSel
 
   return (
     <>
-      <div className="relative z-10 flex min-h-12 w-full max-w-2xl items-center gap-3 rounded-2xl border border-primary/25 bg-card/75 px-3.5 py-2 shadow-[0_12px_35px_-18px_hsl(var(--primary)/.8)] backdrop-blur-xl sm:px-4">
+      <div className="relative z-10 flex min-h-12 w-full max-w-2xl items-center gap-3 rounded-2xl border border-border/70 bg-card/90 px-3.5 py-2 shadow-sm sm:px-4">
         <span className="shrink-0 text-[9px] font-bold uppercase tracking-[.18em] text-primary/80">Task</span>
         <ListTodo className="h-4 w-4 shrink-0 text-primary" />
-        <span className={`min-w-0 flex-1 truncate text-sm font-bold ${linkedTask?.status === "finished" ? "text-muted-foreground line-through" : "text-foreground"}`}>
+        <span className={`min-w-0 flex-1 truncate text-sm font-semibold ${linkedTask?.status === "finished" ? "text-muted-foreground line-through" : "text-foreground"}`}>
           {linkedTask?.title ?? "Choose a task for this session"}
         </span>
         {linkedTask && linkedTask.estimatedMinutes && <span className="hidden shrink-0 text-[10px] text-muted-foreground sm:inline">{formatDurationMinutes(linkedTask.estimatedMinutes)}</span>}

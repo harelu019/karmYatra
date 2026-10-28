@@ -93,6 +93,7 @@ export interface TimeSegment {
   startTime: string;
   endTime: string;
   habits: HabitDefinition[];
+  goalIds?: string[];
   createdAt: Timestamp | string;
   /** True for quick-logged past events created by tapping an empty timeline slot. */
   isLogged?: boolean;
@@ -131,6 +132,7 @@ export interface SegmentTemplate {
   /** True when this template's end time is on the next calendar day (overnight block). */
   endsNextDay?: boolean;
   habits: HabitDefinition[];
+  goalIds?: string[];
   createdAt: Timestamp | string;
 }
 

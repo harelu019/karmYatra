@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
+import type { Goal } from '../types/goals';
 import { SchedulePicker } from './SchedulePicker';
 import { HabitIcon, HabitIconPicker } from './habits/HabitIcon';
 
@@ -12,6 +13,7 @@ interface SegmentModalProps {
   onUpdate?: (id: string, updates: Partial<TimeSegment>) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
   availableHabits?: HabitDefinition[];
+  availableGoals?: Goal[];
   onClose: () => void;
   title?: string;
   description?: string;
@@ -53,9 +55,10 @@ export function SegmentModal({
   onUpdate,
   onDelete,
   availableHabits = [],
+  availableGoals = [],
   onClose,
   title,
-  description = 'Name a time block and attach simple habits.',
+  description = 'Set the name, time, and optional notes or links.',
   createLabel = 'Create',
 }: SegmentModalProps) {
   const isEditMode = Boolean(segment);
@@ -64,6 +67,13 @@ export function SegmentModal({
   const [startTime, setStartTime] = useState('06:00');
   const [endTime, setEndTime] = useState('07:00');
   const [habits, setHabits] = useState<HabitDefinition[]>([]);
+  const [goalIds, setGoalIds] = useState<string[]>([]);
+  const [step, setStep] = useState<1 | 2>(1);
+  const [linkHabits, setLinkHabits] = useState(false);
+  const [linkGoals, setLinkGoals] = useState(false);
+  const [habitQuery, setHabitQuery] = useState('');
+  const [goalQuery, setGoalQuery] = useState('');
+  const [creatingHabit, setCreatingHabit] = useState(false);
   const [eventDescription, setEventDescription] = useState('');
   const [notes, setNotes] = useState('');
   const [newHabitName, setNewHabitName] = useState('');
@@ -88,6 +98,9 @@ export function SegmentModal({
       setStartTime(segment.startTime);
       setEndTime(segment.endTime);
       setHabits(segment.habits);
+      setGoalIds(segment.goalIds ?? []);
+      setLinkHabits(segment.habits.length > 0);
+      setLinkGoals(Boolean(segment.goalIds?.length));
       setEventDescription(segment.description ?? '');
       setNotes(segment.notes ?? '');
     } else {
@@ -95,10 +108,17 @@ export function SegmentModal({
       setStartTime('06:00');
       setEndTime('07:00');
       setHabits([]);
+      setGoalIds([]);
+      setLinkHabits(false);
+      setLinkGoals(false);
       setEventDescription('');
       setNotes('');
     }
     setNewHabitName('');
+    setStep(1);
+    setHabitQuery('');
+    setGoalQuery('');
+    setCreatingHabit(false);
     setNewHabitType('checkmark');
     setNewHabitUnit('');
     setNewHabitTargetAtLeast(1);
@@ -212,6 +232,11 @@ export function SegmentModal({
       setError(validationError);
       return;
     }
+    if (step === 1 && (linkHabits || linkGoals) && !isLoggedEvent) {
+      setError('');
+      setStep(2);
+      return;
+    }
 
     setSaving(true);
     setError('');
@@ -227,7 +252,8 @@ export function SegmentModal({
           startTime,
           endTime,
           endsNextDay,
-          habits: isLoggedEvent ? [] : cleanedHabits,
+          habits: linkHabits ? cleanedHabits : [],
+          goalIds: linkGoals ? goalIds : [],
           ...(isLoggedEvent ? { description: eventDescription.trim() } : {}),
           notes: notes.trim(),
         });
@@ -237,7 +263,8 @@ export function SegmentModal({
           startTime,
           endTime,
           ...(endsNextDay ? { endsNextDay: true } : {}),
-          habits: cleanedHabits,
+          habits: linkHabits ? cleanedHabits : [],
+          goalIds: linkGoals ? goalIds : [],
           ...(notes.trim() ? { notes: notes.trim() } : {}),
         });
       }
@@ -296,7 +323,7 @@ export function SegmentModal({
                     {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit Segment' : 'New Segment')}
                   </h2>
                   <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
-                    {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : description}
+                    {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : step === 1 ? `Step 1 · ${description}` : 'Step 2 · Choose habits and goals'}
                   </p>
                 </div>
                 <button
@@ -311,14 +338,14 @@ export function SegmentModal({
 
               {/* Scrollable Body */}
               <div className="flex-1 overflow-y-auto px-5 py-4 lg:px-10 lg:py-7">
-                <div className="flex flex-col gap-4 lg:grid lg:grid-cols-[minmax(0,300px)_minmax(0,1fr)] lg:items-start lg:gap-x-12 lg:gap-y-7 xl:grid-cols-[minmax(0,340px)_minmax(0,1fr)] xl:gap-x-14">
+                <div className="flex min-w-0 flex-col gap-4">
                 {error && (
                   <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-500 lg:col-span-2">
                     {error}
                   </div>
                 )}
 
-                <div className="flex flex-col gap-4 lg:gap-5 lg:border-r lg:border-border/40 lg:pr-10 xl:pr-12">
+                {step === 1 && <div className="flex flex-col gap-4 lg:gap-5">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="segment-name" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Segment Name
@@ -387,9 +414,14 @@ export function SegmentModal({
                     />
                   </div>
                 )}
-                </div>
+                {!isLoggedEvent && <fieldset className="space-y-2 rounded-xl border border-border/60 p-3">
+                  <legend className="px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">Link to this segment? (optional)</legend>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linkHabits} onChange={(event) => setLinkHabits(event.target.checked)} className="accent-primary" /> Habits</label>
+                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linkGoals} onChange={(event) => setLinkGoals(event.target.checked)} className="accent-primary" /> Goals</label>
+                </fieldset>}
+                </div>}
 
-                {isLoggedEvent ? (
+                {step === 2 && (isLoggedEvent ? (
                   <div className="flex flex-col gap-2">
                     <label htmlFor="segment-description" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Description
@@ -414,6 +446,14 @@ export function SegmentModal({
                   </div>
                 ) : (
                 <div className="flex flex-col gap-2">
+                  {linkGoals && <section className="space-y-2 rounded-xl border border-border/60 p-3">
+                    <label htmlFor="segment-goal-search" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Goals · {goalIds.length} selected</label>
+                    <input id="segment-goal-search" value={goalQuery} onChange={(event) => setGoalQuery(event.target.value)} placeholder="Search goals" className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
+                    <div className="max-h-48 space-y-1 overflow-y-auto overscroll-contain">
+                      {availableGoals.filter((goal) => goal.status === 'active' && goal.title.toLowerCase().includes(goalQuery.toLowerCase())).map((goal) => <label key={goal.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 p-2 text-sm"><input type="checkbox" checked={goalIds.includes(goal.id)} onChange={() => setGoalIds((ids) => ids.includes(goal.id) ? ids.filter((id) => id !== goal.id) : [...ids, goal.id])} className="shrink-0 accent-primary" /><span className="min-w-0 truncate">{goal.title}</span></label>)}
+                    </div>
+                  </section>}
+                  {linkHabits && <>
                   <div className="flex items-center justify-between gap-3">
                     <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                       Habits
@@ -422,8 +462,10 @@ export function SegmentModal({
                       {habits.length} selected
                     </span>
                   </div>
+                  <input value={habitQuery} onChange={(event) => setHabitQuery(event.target.value)} placeholder="Search habits" aria-label="Search habits" className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
 
-                  <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 lg:p-5">
+                  <button type="button" onClick={() => setCreatingHabit((value) => !value)} aria-expanded={creatingHabit} className="self-start rounded-lg border border-border px-3 py-2 text-xs font-semibold text-primary">{creatingHabit ? 'Hide new habit form' : 'Create a habit for this segment'}</button>
+                  {creatingHabit && <div className="rounded-xl border border-primary/20 bg-primary/5 p-3 lg:p-5">
                     <div className="flex flex-col gap-2.5">
                       <div className="flex items-center gap-2">
                         <input
@@ -520,7 +562,7 @@ export function SegmentModal({
                         />
                       </label>
                     </div>
-                  </div>
+                  </div>}
 
                   {habits.length > 0 && (
                     <div className="rounded-xl border border-border/60 bg-background/35 p-2.5">
@@ -555,8 +597,8 @@ export function SegmentModal({
                       No reusable habits yet. Create one above for this block, or add reusable habits from the Tracker tab.
                     </p>
                   ) : (
-                    <div className="grid gap-2 lg:grid-cols-2 lg:gap-3 xl:grid-cols-3">
-                      {availableHabits.filter((habit) => !habit.archivedAt).map((habit) => {
+                    <div className="grid max-h-64 gap-2 overflow-y-auto overscroll-contain lg:grid-cols-2 lg:gap-3 xl:grid-cols-3">
+                      {availableHabits.filter((habit) => !habit.archivedAt && habit.name.toLowerCase().includes(habitQuery.toLowerCase())).map((habit) => {
                         const selected = habits.some((item) => item.id === habit.id);
                         return (
                           <button
@@ -590,8 +632,9 @@ export function SegmentModal({
                       })}
                     </div>
                   )}
+                  </>}
                 </div>
-                )}
+                ))}
               </div>
             </div>
 
@@ -616,6 +659,7 @@ export function SegmentModal({
               >
                 Cancel
               </button>
+              {step === 2 && <button type="button" onClick={() => setStep(1)} className="h-11 rounded-xl border border-border px-4 text-xs font-bold">Back</button>}
               <button
                 type="submit"
                 disabled={saving || deleting}
@@ -628,7 +672,7 @@ export function SegmentModal({
                 ) : (
                   <Save className="h-3.5 w-3.5" />
                 )}
-                {isEditMode ? 'Update' : createLabel}
+                {step === 1 && (linkHabits || linkGoals) ? 'Next: link items' : isEditMode ? 'Update' : createLabel}
               </button>
             </div>
           </form>

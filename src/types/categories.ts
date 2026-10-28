@@ -3,7 +3,7 @@ export interface Category {
   name: string;
   color: string; // Hex color e.g. '#3b82f6'
   icon?: string; // Lucide icon name or emoji
-  isSubject: boolean; // Counts as study subject (Physics, Chemistry, Maths, etc.)
+  isSubject: boolean; // Marks a category as a focus area
   order: number;
   archivedAt?: string | null;
   createdAt: string;
@@ -12,28 +12,28 @@ export interface Category {
 
 export const DEFAULT_CATEGORIES: Category[] = [
   {
-    id: "cat_physics",
-    name: "Physics",
+    id: "cat_learning",
+    name: "Learning",
     color: "#3b82f6", // Blue
-    icon: "Atom",
+    icon: "BookOpen",
     isSubject: true,
     order: 0,
     createdAt: new Date().toISOString(),
   },
   {
-    id: "cat_chemistry",
-    name: "Chemistry",
+    id: "cat_work",
+    name: "Work",
     color: "#10b981", // Emerald
-    icon: "FlaskConical",
+    icon: "Briefcase",
     isSubject: true,
     order: 1,
     createdAt: new Date().toISOString(),
   },
   {
-    id: "cat_maths",
-    name: "Maths",
+    id: "cat_personal",
+    name: "Personal",
     color: "#f59e0b", // Amber
-    icon: "Calculator",
+    icon: "Heart",
     isSubject: true,
     order: 2,
     createdAt: new Date().toISOString(),

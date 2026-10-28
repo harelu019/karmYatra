@@ -4,10 +4,10 @@ import { motion } from 'framer-motion';
 import {
   addDays, addMonths, addWeeks, eachDayOfInterval, endOfMonth, endOfWeek,
   format, getISOWeek, isSameMonth, parseISO, startOfMonth, startOfWeek,
-  subDays, subMonths, subWeeks,
+  subMonths,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Play, Plus, Timer,
+  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Play, Timer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
@@ -17,14 +17,13 @@ import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { SegmentTask } from '@/types/tasks';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
-import { GlobalQuickAddModal } from '@/components/capture/GlobalQuickAddModal';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { getSessionFocusDayId } from '@/utils/focusTime';
 import { useSettings } from '@/context/SettingsContext';
 import { CalendarEvent, useCalendarEvents } from '@/hooks/useCalendarEvents';
-import { EventEditor } from '@/components/schedule/EventEditor';
-import { isTypingTarget } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { SegmentModal } from '@/components/SegmentModal';
+import { useGoals } from '@/hooks/useGoals';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
 import { ScheduleSegmentCard } from '@/components/schedule/ScheduleSegmentCard';
 import { HabitTemplatesPanel } from '@/pages/habit-templates';
@@ -37,6 +36,20 @@ const WEEK_ALL_DAY_HEIGHT = 112;
 const DAY_START_MINUTES = 0;
 const DAY_END_MINUTES = 24 * 60;
 const DAILY_CAPACITY_MINUTES = 8 * 60;
+const EVENT_COLORS = [
+  { border: 'rgba(56,189,248,.55)', background: 'rgba(56,189,248,.20)', text: '#bae6fd' },
+  { border: 'rgba(167,139,250,.55)', background: 'rgba(167,139,250,.20)', text: '#ddd6fe' },
+  { border: 'rgba(244,114,182,.55)', background: 'rgba(244,114,182,.20)', text: '#fbcfe8' },
+  { border: 'rgba(52,211,153,.55)', background: 'rgba(52,211,153,.20)', text: '#a7f3d0' },
+  { border: 'rgba(251,191,36,.55)', background: 'rgba(251,191,36,.20)', text: '#fde68a' },
+  { border: 'rgba(251,146,60,.55)', background: 'rgba(251,146,60,.20)', text: '#fed7aa' },
+];
+
+function eventColor(id: string) {
+  let hash = 0;
+  for (let index = 0; index < id.length; index += 1) hash = (hash * 31 + id.charCodeAt(index)) | 0;
+  return EVENT_COLORS[Math.abs(hash) % EVENT_COLORS.length];
+}
 
 function toDateId(date: Date): string {
   return format(date, 'yyyy-MM-dd');
@@ -81,16 +94,14 @@ export default function SchedulePage() {
   const [selectedDate, setSelectedDate] = useState(() => new Date());
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('day');
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
-  const [showCapture, setShowCapture] = useState(false);
   const [dayTasksExpanded, setDayTasksExpanded] = useState(true);
   const [segmentModalOpen, setSegmentModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
-  const [captureTime, setCaptureTime] = useState<string | undefined>();
-  const [eventEditorOpen, setEventEditorOpen] = useState(false);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const timelineScrollRef = React.useRef<HTMLDivElement>(null);
   const dayTaskShelfRef = React.useRef<HTMLDivElement>(null);
+  const templatesRef = React.useRef<HTMLDivElement>(null);
   const [nowMinutes, setNowMinutes] = useState(() => {
     const now = new Date();
     return now.getHours() * 60 + now.getMinutes();
@@ -100,7 +111,8 @@ export default function SchedulePage() {
   const { allTasks, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { settings } = useSettings();
-  const { events, addEvent, editEvent, removeEvent } = useCalendarEvents();
+  const { events, removeEvent } = useCalendarEvents();
+  const { goals } = useGoals();
   const todayId = getTodayId();
 
   useEffect(() => {
@@ -113,16 +125,11 @@ export default function SchedulePage() {
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
-      if (isTypingTarget(event.target) || event.metaKey || event.ctrlKey || event.altKey) return;
+      if (event.defaultPrevented || !settings.enableShortcuts || isTypingTarget(event.target)) return;
       if (document.querySelector('[role="dialog"]')) return;
 
-      const nextView: Record<string, ScheduleViewMode> = {
-        d: 'day',
-        w: 'week',
-        m: 'month',
-      };
-      const mode = nextView[event.key.toLowerCase()];
+      const nextView: Array<[string, ScheduleViewMode]> = [['schedule:day', 'day'], ['schedule:week', 'week'], ['schedule:month', 'month']];
+      const mode = nextView.find(([id]) => shortcutMatches(event, shortcutBinding(settings.keyboardBindings, id)))?.[1];
       if (!mode) return;
 
       event.preventDefault();
@@ -131,24 +138,29 @@ export default function SchedulePage() {
 
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [settings.enableShortcuts, settings.keyboardBindings]);
 
   const weekDays = useMemo(() => {
     const start = startOfWeek(selectedDate, { weekStartsOn: 1 });
     return eachDayOfInterval({ start, end: endOfWeek(selectedDate, { weekStartsOn: 1 }) });
   }, [selectedDate]);
   const weekDateIds = useMemo(() => weekDays.map(toDateId), [weekDays]);
-  const segmentsByDate = useScheduleSegments(weekDateIds);
   const monthDays = useMemo(() => {
     const start = startOfWeek(startOfMonth(selectedDate), { weekStartsOn: 1 });
     const end = endOfWeek(endOfMonth(selectedDate), { weekStartsOn: 1 });
     return eachDayOfInterval({ start, end });
   }, [selectedDate]);
+  const visibleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : weekDateIds, [viewMode, monthDays, weekDateIds]);
+  const segmentsByDate = useScheduleSegments(visibleDateIds);
   const selectedDateId = toDateId(selectedDate);
-  const { segments: selectedDaySegments, allDayHabits, historyLogs, createSegment, updateSegment, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
+  const { segments: selectedDaySegments, allDayHabits, segmentTemplates, dayTemplates, historyLogs, createSegment, updateSegment, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
   const trackingSegment = selectedDaySegments.find((segment) => segment.id === trackingSegmentId) ?? null;
-  const savedHabits = useMemo(() => Array.from(new Map([...allDayHabits, ...selectedDaySegments.flatMap((segment) => segment.habits)].map((habit) => [habit.id, habit])).values()), [allDayHabits, selectedDaySegments]);
-  const newEventInitial = useMemo(() => ({ title: '', dateId: selectedDateId, startTime: '09:00', endTime: '10:00', notes: '' }), [selectedDateId]);
+  const savedHabits = useMemo(() => Array.from(new Map([
+    ...allDayHabits,
+    ...selectedDaySegments.flatMap((segment) => segment.habits),
+    ...segmentTemplates.flatMap((template) => template.habits),
+    ...dayTemplates.flatMap((template) => [...(template.allDayHabits ?? []), ...template.segments.flatMap((segment) => segment.habits)]),
+  ].map((habit) => [habit.id, habit])).values()), [allDayHabits, selectedDaySegments, segmentTemplates, dayTemplates]);
 
   const tasksByDate = useMemo(() => {
     const result: Record<string, SegmentTask[]> = {};
@@ -216,27 +228,18 @@ export default function SchedulePage() {
     .filter((task) => task.status !== 'dropped')
     .reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
 
-  const navigateDate = (direction: -1 | 1) => {
-    setSelectedDate((current) => viewMode === 'day'
-      ? (direction < 0 ? subDays(current, 1) : addDays(current, 1))
-      : viewMode === 'week'
-        ? (direction < 0 ? subWeeks(current, 1) : addWeeks(current, 1))
-        : (direction < 0 ? subMonths(current, 1) : addMonths(current, 1)));
+  const openEventEditor = (event: CalendarEvent) => {
+    setSelectedDate(parseISO(event.dateId));
+    setViewMode('day');
+    setEditingEvent(event);
+    setEditingSegment({ id: event.id, name: event.title, startTime: event.startTime, endTime: event.endTime, notes: event.notes, habits: [], goalIds: [], createdAt: event.createdAt });
+    setSegmentModalOpen(true);
   };
-
-  const createAtTimeline = (date: Date, event: React.MouseEvent<HTMLElement>) => {
-    const bounds = event.currentTarget.getBoundingClientRect();
-    const minutes = Math.max(0, Math.min(DAY_END_MINUTES - 15, (event.clientY - bounds.top) / HOUR_HEIGHT * 60));
-    setSelectedDate(date);
-    setCaptureTime(timeFromMinutes(minutes));
-    setShowCapture(true);
-  };
-
-  const openEventEditor = (event?: CalendarEvent) => { setEditingEvent(event ?? null); setEventEditorOpen(true); };
   const renderEvent = (event: CalendarEvent, onTimeline = false) => {
     const start = timeToMinutes(event.startTime) ?? 0;
     const end = timeToMinutes(event.endTime) ?? start + 30;
-    return <button key={event.id} type="button" onClick={(click) => { click.stopPropagation(); openEventEditor(event); }} className={`z-20 flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border border-sky-400/45 bg-sky-400/20 px-2 py-1 text-left text-[10px] font-medium text-sky-100 shadow-sm hover:bg-sky-400/30 ${onTimeline ? 'absolute left-1 right-1' : 'w-full'}`} style={onTimeline ? { top: start / 60 * HOUR_HEIGHT, height: Math.max(25, (end - start) / 60 * HOUR_HEIGHT) } : undefined}><CalendarClock className="h-3 w-3 shrink-0" /><span className="truncate">{event.startTime} · {event.title}</span></button>;
+    const color = eventColor(event.id);
+    return <button key={event.id} type="button" onClick={(click) => { click.stopPropagation(); openEventEditor(event); }} className={`z-20 flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border px-2 py-1 text-left text-[10px] font-medium shadow-sm hover:brightness-110 ${onTimeline ? 'absolute left-1 right-1' : 'w-full'}`} style={{ borderColor: color.border, backgroundColor: color.background, color: color.text, ...(onTimeline ? { top: start / 60 * HOUR_HEIGHT, height: Math.max(25, (end - start) / 60 * HOUR_HEIGHT) } : {}) }}><CalendarClock className="h-3 w-3 shrink-0" /><span className="truncate">{event.startTime} · {event.title}</span></button>;
   };
 
   const handleDropOnDay = async (event: React.DragEvent<HTMLElement>, dateId: string, top: number, height: number) => {
@@ -364,6 +367,7 @@ export default function SchedulePage() {
   };
 
   const openSegmentModal = (segment?: TimeSegment) => {
+    setEditingEvent(null);
     setEditingSegment(segment ?? null);
     setSegmentModalOpen(true);
   };
@@ -399,7 +403,10 @@ export default function SchedulePage() {
     const minutes = plannedMinutes(dateId);
     const sleepStart = timeToMinutes(settings.sleepBlockStart);
     const sleepEnd = timeToMinutes(settings.sleepBlockEnd);
-    const sleepRanges = settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null
+    // The default is a live calendar overlay for today and future dates. Keep
+    // earlier days tied to their saved schedule instead of repainting history
+    // whenever the user changes the default sleep hours.
+    const sleepRanges = dateId >= todayId && settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null
       ? sleepEnd <= sleepStart
         ? [[sleepStart, DAY_END_MINUTES], [0, sleepEnd]]
         : [[sleepStart, sleepEnd]]
@@ -414,7 +421,7 @@ export default function SchedulePage() {
         >
           <span className={`text-[10px] font-bold uppercase tracking-[.15em] ${isToday ? 'text-primary' : 'text-muted-foreground'}`}>{format(date, 'EEEE')}</span>
           <span className="mt-0.5 flex w-full items-baseline justify-between gap-2">
-            <span className="font-serif text-xl font-semibold text-foreground">{format(date, 'MMM d')}</span>
+            <span className="font-serif text-lg font-semibold text-foreground">{format(date, 'MMM d')}</span>
             <span className={`truncate text-[10px] font-medium ${minutes > DAILY_CAPACITY_MINUTES ? 'text-rose-400' : 'text-muted-foreground'}`}>{formatMinutes(minutes)} planned</span>
           </span>
           {!compact && <span className="mt-0.5 text-[10px] text-muted-foreground">{formatMinutes(Math.round(dayFocus.reduce((sum, session) => sum + session.durationSeconds, 0) / 60))} focused · {tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
@@ -429,7 +436,6 @@ export default function SchedulePage() {
         >
           <div className="flex items-center justify-between gap-2">
             {compact ? <span className="text-[10px] font-bold uppercase tracking-[.13em] text-muted-foreground">Unscheduled · {floatingTasks.length}</span> : <button type="button" aria-expanded={dayTasksExpanded} aria-controls="schedule-day-tasks" onClick={() => setDayTasksExpanded((value) => !value)} className="flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-1 text-[10px] font-bold uppercase tracking-[.13em] text-muted-foreground transition hover:bg-primary/10 hover:text-foreground"><ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${dayTasksExpanded ? '' : '-rotate-90'}`} />Tasks · {tasks.length}</button>}
-            <button type="button" onClick={() => { setSelectedDate(date); setCaptureTime(undefined); setShowCapture(true); }} className="inline-flex items-center gap-1 rounded-lg px-1.5 py-1 text-[10px] font-semibold text-primary transition-colors hover:bg-primary/10"><Plus className="h-3 w-3" /> Task</button>
           </div>
           <div id={compact ? undefined : 'schedule-day-tasks'} aria-hidden={!compact && !dayTasksExpanded} ref={compact ? undefined : (node) => { if (node) node.inert = !dayTasksExpanded; }} className={`flex min-h-0 flex-col gap-1.5 ${compact ? '' : `transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${dayTasksExpanded ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0 pointer-events-none'}`}`}>
             {(compact ? floatingTasks : tasks).map((task) => renderCalendarTask(task, compact))}
@@ -439,12 +445,11 @@ export default function SchedulePage() {
         </div>
 
         <div
-          className="relative cursor-crosshair bg-background/35"
+          className="relative bg-background/35"
           style={{ height: HOURS.length * HOUR_HEIGHT }}
-          onClick={(event) => createAtTimeline(date, event)}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); void handleDropOnDay(event, dateId, bounds.top, bounds.height); }}
-          title="Click to add a task at this time"
+          title="Drop a task here to schedule it"
         >
           {HOURS.map((hour) => <div key={hour} className="pointer-events-none absolute inset-x-0 border-t border-border/45" style={{ top: hour * HOUR_HEIGHT, height: HOUR_HEIGHT }} />)}
           {isToday && <div className="pointer-events-none absolute inset-x-0 top-0 bg-muted-foreground/[0.035]" style={{ height: nowMinutes / 60 * HOUR_HEIGHT }} />}
@@ -453,7 +458,7 @@ export default function SchedulePage() {
             const minute = timeToMinutes(segment.startTime);
             if (minute === null) return null;
             const linkedTasks = floatingTasks.filter((task) => task.segmentId === segment.id);
-            return <ScheduleSegmentCard key={segment.id} segment={segment} hourHeight={HOUR_HEIGHT} interactive={!compact} onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }} onChange={(updates) => changeSegmentTime(segment, updates)} onAction={(action) => { void handleSegmentAction(segment, action); }}>{linkedTasks.map((task) => renderCalendarTask(task, true))}</ScheduleSegmentCard>;
+            return <ScheduleSegmentCard key={segment.id} segment={segment} hourHeight={HOUR_HEIGHT} interactive={!compact} goalTitles={goals.filter((goal) => segment.goalIds?.includes(goal.id)).map((goal) => goal.title)} onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }} onChange={(updates) => changeSegmentTime(segment, updates)} onAction={(action) => { void handleSegmentAction(segment, action); }}>{linkedTasks.map((task) => renderCalendarTask(task, true))}</ScheduleSegmentCard>;
           })}
           {timedTasks.map((task) => scheduledBlock(task))}
           {dayEvents.map((event) => renderEvent(event, true))}
@@ -474,13 +479,18 @@ export default function SchedulePage() {
     : viewMode === 'week'
       ? `${format(weekDays[0], 'MMM d')} – ${format(weekDays[6], 'MMM d, yyyy')}`
       : format(selectedDate, 'MMMM yyyy');
+  const isCurrentCalendarView = viewMode === 'day'
+    ? selectedDateId === todayId
+    : viewMode === 'week'
+      ? weekDateIds.includes(todayId)
+      : isSameMonth(selectedDate, new Date());
 
   return (
     <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <div className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-primary">Schedule · {getISOWeek(selectedDate)}</div>
-          <motion.h1 key={headerLabel} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="font-serif text-4xl font-bold italic leading-tight tracking-tight sm:text-5xl">{headerLabel}</motion.h1>
+          <motion.h1 key={headerLabel} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="font-serif text-3xl font-bold italic leading-tight tracking-tight sm:text-4xl">{headerLabel}</motion.h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Plan your days, place tasks on the timeline, and see how focused work adds up.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -495,18 +505,16 @@ export default function SchedulePage() {
               </button>
             ))}
           </div>
-          <button type="button" onClick={() => navigateDate(-1)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card/70 text-muted-foreground hover:text-foreground" aria-label="Previous period"><ChevronLeft className="h-4 w-4" /></button>
-          <button type="button" onClick={() => setSelectedDate(new Date())} className="h-10 rounded-xl border border-border bg-card/70 px-4 text-xs font-semibold hover:bg-muted">Today</button>
-          <button type="button" onClick={() => navigateDate(1)} className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card/70 text-muted-foreground hover:text-foreground" aria-label="Next period"><ChevronRight className="h-4 w-4" /></button>
-          <button type="button" onClick={() => { setCaptureTime(undefined); setShowCapture(true); }} className="flex h-10 items-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 hover:brightness-110"><Plus className="h-4 w-4" /> Add task</button>
-          <button type="button" onClick={() => openEventEditor()} className="flex h-10 items-center gap-2 rounded-xl border border-sky-400/40 bg-sky-400/10 px-4 text-xs font-bold text-sky-200 hover:bg-sky-400/20"><CalendarClock className="h-4 w-4" /> Add event</button>
-          <button type="button" onClick={() => setLocation('/daily-blocks')} className="flex h-10 items-center gap-2 rounded-xl border border-border bg-card/70 px-4 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10">Manage blocks</button>
+          {!isCurrentCalendarView && <button type="button" onClick={() => setSelectedDate(new Date())} className="h-10 rounded-xl border border-border bg-card/70 px-4 text-xs font-semibold hover:bg-muted">Today</button>}
         </div>
       </div>
 
-      <GlobalQuickAddModal key={`${selectedDateId}-${captureTime ?? 'any'}`} isOpen={showCapture} onClose={() => setShowCapture(false)} defaultDateId={selectedDateId} defaultScheduledTime={captureTime} />
-      <EventEditor open={eventEditorOpen} event={editingEvent} initial={newEventInitial} onClose={() => setEventEditorOpen(false)} onSave={async (value) => { try { if (editingEvent) await editEvent(editingEvent.id, value); else await addEvent(value); toast.success(editingEvent ? 'Event updated' : 'Event added'); } catch { toast.error('Could not save event'); throw new Error('Could not save event'); } }} onDelete={editingEvent ? async () => { try { await removeEvent(editingEvent.id); toast.success('Event deleted'); } catch { toast.error('Could not delete event'); throw new Error('Could not delete event'); } } : undefined} />
-      <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
+      <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={async (id, updates) => {
+        if (editingEvent?.id === id) {
+          await createSegment({ name: updates.name ?? editingEvent.title, startTime: updates.startTime ?? editingEvent.startTime, endTime: updates.endTime ?? editingEvent.endTime, notes: updates.notes ?? editingEvent.notes, habits: updates.habits ?? [], goalIds: updates.goalIds ?? [], endsNextDay: updates.endsNextDay });
+          await removeEvent(id);
+        } else await updateSegment(id, updates);
+      }} onDelete={async (id) => { if (editingEvent?.id === id) await removeEvent(id); else await deleteSegment(id); }} availableHabits={savedHabits} availableGoals={goals} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); setEditingEvent(null); }} />
       <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} tasks={trackingSegment ? selectedDayTasks.filter((task) => task.segmentId === trackingSegment.id) : undefined} onAddTask={trackingSegment ? async (values) => { await addTask({ dateId: selectedDateId, segmentId: trackingSegment.id, segmentName: trackingSegment.name, ...values }); } : undefined} onEditTask={(taskId, edits) => editTask(taskId, edits)} onToggleTask={toggleTaskStatus} onDeleteTask={deleteTask} trackingSegmentRange={trackingSegment ? { id: trackingSegment.id, name: trackingSegment.name, startTime: trackingSegment.startTime, endTime: trackingSegment.endTime } : undefined} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
 
       <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1fr)_290px]">
@@ -516,11 +524,14 @@ export default function SchedulePage() {
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 backdrop-blur-xl">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">{viewMode === 'day' ? 'Daily Timeline' : 'Weekly Timeline'}</p>
-                  <p className="text-xs text-muted-foreground">Drag tasks to a time, or click an empty slot to add one.</p>
+                  <p className="text-xs text-muted-foreground">Drag tasks to a time. Use Add task to create a task.</p>
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
-                  {viewMode === 'day' && <><button type="button" onClick={() => openSegmentModal()} className="inline-flex h-10 items-center gap-1.5 rounded-xl border border-amber-300/35 bg-amber-300/10 px-3 text-xs font-bold text-amber-200 transition hover:bg-amber-300/20"><Plus className="h-4 w-4" /> Add block</button><a href="#schedule-templates" className="inline-flex h-10 items-center rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10">Templates</a></>}
-                  <button type="button" onClick={() => { setCaptureTime(undefined); setShowCapture(true); }} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90"><Plus className="h-4 w-4" /> Add task</button>
+                  {viewMode === 'day' && <>
+                    <button type="button" onClick={() => templatesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="inline-flex h-10 items-center rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10">Templates</button>
+                    <button type="button" onClick={() => openSegmentModal()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10"><CalendarClock className="h-4 w-4" /> Add segment</button>
+                    <button type="button" onClick={() => setLocation('/daily-blocks')} className="inline-flex h-10 items-center rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10">Manage blocks</button>
+                  </>}
                 </div>
               </div>
               <div ref={timelineScrollRef} style={{ overflowAnchor: 'none' }} className="h-[calc(100dvh-15rem)] min-h-[560px] overflow-auto overscroll-contain bg-background/45 backdrop-blur-sm">
@@ -560,9 +571,10 @@ export default function SchedulePage() {
                   const selectedMonth = isSameMonth(day, selectedDate);
                   return (
                     <button type="button" key={dateId} onClick={() => { setSelectedDate(day); setViewMode('day'); }} className={`flex min-h-24 flex-col items-start gap-1 rounded-xl border p-2 text-left transition sm:min-h-32 ${dateId === todayId ? 'border-primary/60 bg-primary/10' : 'border-transparent hover:border-border hover:bg-muted/25'} ${selectedMonth ? '' : 'opacity-40'}`}>
-                      <span className={`font-mono text-xs ${dateId === todayId ? 'font-bold text-primary' : ''}`}>{format(day, 'd')}</span>
+                      <span className={`font-mono text-[11px] ${dateId === todayId ? 'font-bold text-primary' : ''}`}>{format(day, 'd')}</span>
                       {tasks.slice(0, 3).map((task) => <span key={task.id} className="w-full truncate rounded-md bg-primary/10 px-1.5 py-0.5 text-[9px] text-primary">{task.title}</span>)}
                       {(eventsByDate[dateId] ?? []).slice(0, 2).map((event) => <span key={event.id} className="w-full truncate rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[9px] text-sky-300">{event.startTime} · {event.title}</span>)}
+                      {(segmentsByDate[dateId] ?? []).slice(0, 2).map((segment) => <span key={segment.id} className="w-full truncate rounded-md bg-amber-300/15 px-1.5 py-0.5 text-[9px] text-amber-200">{segment.startTime} · {segment.name}</span>)}
                       {focused > 0 && <span className="mt-auto font-mono text-[9px] text-emerald-300">{formatMinutes(focused)} focus</span>}
                     </button>
                   );
@@ -598,7 +610,7 @@ export default function SchedulePage() {
                 const minutes = focusedMinutes(dateId);
                 const percent = Math.min(100, (minutes / DAILY_CAPACITY_MINUTES) * 100);
                 return <button type="button" key={dateId} onClick={() => { setSelectedDate(day); setViewMode('day'); }} className="w-full text-left" aria-label={`${format(day, 'EEEE, MMMM d')}: ${formatMinutes(minutes)} focused of 8h target`}>
-                  <span className="mb-1 flex justify-between text-xs"><span className={dateId === todayId ? 'font-semibold text-primary' : 'text-muted-foreground'}>{format(day, 'EEE, MMM d')}</span><span className="font-mono text-[10px]">{formatMinutes(minutes)} / 8h</span></span>
+                  <span className="mb-1 flex justify-between text-[11px]"><span className={dateId === todayId ? 'font-semibold text-primary' : 'text-muted-foreground'}>{format(day, 'EEE, MMM d')}</span><span className="font-mono text-[10px]">{formatMinutes(minutes)} / 8h</span></span>
                   <span className="block h-1.5 overflow-hidden rounded-full bg-muted"><span className={`block h-full rounded-full transition-[width] duration-500 ease-out ${minutes >= DAILY_CAPACITY_MINUTES ? 'bg-emerald-400' : 'bg-primary'}`} style={{ width: `${percent}%` }} /></span>
                 </button>;
               })}
@@ -611,7 +623,7 @@ export default function SchedulePage() {
           </section>
         </aside>
       </div>
-      {viewMode === 'day' && <div className="mt-6 scroll-mt-6 rounded-2xl border border-border/60 bg-card/30 p-4 sm:p-6"><HabitTemplatesPanel dateId={selectedDateId} /></div>}
+      {viewMode === 'day' && <div ref={templatesRef} className="mt-6 scroll-mt-6 rounded-2xl border border-border/60 bg-card/30 p-4 sm:p-6"><HabitTemplatesPanel dateId={selectedDateId} /></div>}
       <TaskInspectorDrawer task={inspectingTask} isOpen={Boolean(inspectingTask)} onClose={() => setInspectingTask(null)} />
     </div>
   );

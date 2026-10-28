@@ -124,7 +124,7 @@ export function CategoryManager() {
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
-            placeholder="Category name (e.g. Physics, Coding...)"
+            placeholder="Category name (e.g. Work, Learning, Personal...)"
             className="flex-1 min-w-[180px] h-9 px-3 rounded-xl border border-border/60 bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
           />
 
@@ -150,7 +150,7 @@ export function CategoryManager() {
               onChange={(e) => setNewIsSubject(e.target.checked)}
               className="w-3.5 h-3.5 accent-primary rounded"
             />
-            <span>Study Subject</span>
+            <span>Focus Area</span>
           </label>
 
           <button
@@ -204,7 +204,7 @@ export function CategoryManager() {
                       </span>
                       {cat.isSubject && (
                         <span className="text-[10px] text-primary/80 font-medium">
-                          Study Subject
+                          Focus Area
                         </span>
                       )}
                     </div>

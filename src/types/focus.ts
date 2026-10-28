@@ -1,7 +1,7 @@
 // ── Focus Schema v1.2 ──────────────────────────────────────────────
 export type FocusMode = "pomodoro" | "ultradian" | "flow";
 export type FocusPhase = "focus" | "shortBreak" | "longBreak" | "recovery";
-export type FocusSubject = "physics" | "chemistry" | "maths" | "other" | string;
+export type FocusSubject = string;
 
 export interface FocusSession {
   schemaVersion: 1;

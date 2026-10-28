@@ -22,12 +22,12 @@ const FIELDS: Array<{
   {
     key: 'goalsProgress',
     label: 'What goals did you progress on this week?',
-    placeholder: 'Goals, chapters, mocks, revision loops...',
+    placeholder: 'Projects, routines, milestones, personal priorities...',
   },
   {
     key: 'habitAdherence',
     label: 'Which habits did you stick to?',
-    placeholder: 'Study blocks, sleep, exercise, phone boundaries...',
+    placeholder: 'Focus blocks, sleep, exercise, phone boundaries...',
   },
   {
     key: 'challenges',

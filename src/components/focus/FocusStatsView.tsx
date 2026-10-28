@@ -124,6 +124,16 @@ export function FocusStatsView({
   const todayFocusMinutes = Math.round(todayFocusSeconds / 60);
   const goalProgressPercent = Math.min(100, Math.round((todayFocusMinutes / dailyGoalMinutes) * 100));
 
+  const focusCategories = React.useMemo(() => Object.entries(metrics.subjectMinutes)
+    .filter(([, minutes]) => minutes > 0)
+    .sort((a, b) => b[1] - a[1])
+    .map(([key, minutes], index) => ({
+      key,
+      name: key === 'other' ? 'General' : key.replace(/\b\w/g, (character) => character.toUpperCase()),
+      value: minutes,
+      color: ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'][index % 6],
+    })), [metrics.subjectMinutes]);
+
   // Chart data: daily bars or hourly bars
   const chartData = React.useMemo(() => {
     if (granularity === "day") {
@@ -139,33 +149,22 @@ export function FocusStatsView({
         return { label: format(day, 'EEE'), minutes: Math.round(seconds / 60), dayId };
       });
     } else {
-      // Month or year: show subject split or overview
-      return [
-        { label: "Physics", minutes: metrics.subjectMinutes.physics || 0, color: "#3b82f6" },
-        { label: "Chemistry", minutes: metrics.subjectMinutes.chemistry || 0, color: "#10b981" },
-        { label: "Maths", minutes: metrics.subjectMinutes.maths || 0, color: "#f59e0b" },
-        { label: "Other", minutes: metrics.subjectMinutes.other || 0, color: "#8b5cf6" },
-      ];
+      // Month or year: show the categories actually recorded by the user.
+      return focusCategories.map(({ name, value, color }) => ({ label: name, minutes: value, color }));
     }
-  }, [granularity, metrics, range, sessions, settings.dayBoundaryHour]);
+  }, [granularity, metrics, range, sessions, settings.dayBoundaryHour, focusCategories]);
 
   // Subject pie chart data
-  const subjectPieData = React.useMemo(() => {
-    const raw = [
-      { name: "Physics", value: metrics.subjectMinutes.physics || 0, color: "#3b82f6" },
-      { name: "Chemistry", value: metrics.subjectMinutes.chemistry || 0, color: "#10b981" },
-      { name: "Maths", value: metrics.subjectMinutes.maths || 0, color: "#f59e0b" },
-      { name: "Other", value: metrics.subjectMinutes.other || 0, color: "#8b5cf6" },
-    ].filter((item) => item.value > 0);
-    return raw.length > 0 ? raw : [{ name: "No study yet", value: 1, color: "#374151" }];
-  }, [metrics.subjectMinutes]);
+  const subjectPieData = React.useMemo(() => focusCategories.length > 0
+    ? focusCategories
+    : [{ name: "No focus sessions yet", value: 1, color: "#374151" }], [focusCategories]);
 
   // Filtered session history list
   const filteredHistory = React.useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return sessions.filter((s) => {
       if (modeFilter !== "all" && s.mode !== modeFilter) return false;
-      if (subjectFilter !== "all" && s.subject !== subjectFilter) return false;
+      if (subjectFilter !== "all" && (s.subject || "other").toLowerCase() !== subjectFilter) return false;
       if (q) {
         const matchTitle = s.taskTitle?.toLowerCase().includes(q);
         const matchNotes = s.notes?.toLowerCase().includes(q);
@@ -368,7 +367,7 @@ export function FocusStatsView({
                 ? "Hourly Focus Distribution"
                 : granularity === "week"
                 ? "Daily Focus (Minutes)"
-                : "Subject Distribution (Minutes)"}
+                : "Focus Categories (Minutes)"}
             </h4>
             <span className="text-xs text-muted-foreground font-mono">
               Avg: {formatDurationSeconds(metrics.averageSessionSeconds)} / session
@@ -413,7 +412,7 @@ export function FocusStatsView({
         <div className="lg:col-span-4 flex flex-col gap-4">
           {/* Subject Distribution Donut */}
           <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-3">
-            <h4 className="font-semibold text-sm text-foreground">Subject Breakdown</h4>
+            <h4 className="font-semibold text-sm text-foreground">Focus Categories</h4>
             <div className="h-40 w-full flex items-center justify-center">
               <ResponsiveContainer width="100%" height="100%">
                 <PieChart>
@@ -448,28 +447,15 @@ export function FocusStatsView({
               </ResponsiveContainer>
             </div>
 
-            {/* Subject pills list */}
+            {/* Focus category totals */}
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/40 text-xs">
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                <span className="text-muted-foreground">Physics:</span>
-                <span className="font-mono font-bold text-foreground ml-auto">{metrics.subjectMinutes.physics || 0}m</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                <span className="text-muted-foreground">Chemistry:</span>
-                <span className="font-mono font-bold text-foreground ml-auto">{metrics.subjectMinutes.chemistry || 0}m</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                <span className="text-muted-foreground">Maths:</span>
-                <span className="font-mono font-bold text-foreground ml-auto">{metrics.subjectMinutes.maths || 0}m</span>
-              </div>
-              <div className="flex items-center gap-1.5">
-                <span className="w-2.5 h-2.5 rounded-full bg-violet-500" />
-                <span className="text-muted-foreground">Other:</span>
-                <span className="font-mono font-bold text-foreground ml-auto">{metrics.subjectMinutes.other || 0}m</span>
-              </div>
+              {focusCategories.map(({ key, name, value, color }) => (
+                <div key={key} className="flex items-center gap-1.5">
+                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+                  <span className="truncate text-muted-foreground">{name}:</span>
+                  <span className="ml-auto font-mono font-bold text-foreground">{value}m</span>
+                </div>
+              ))}
             </div>
           </div>
 
@@ -480,7 +466,7 @@ export function FocusStatsView({
               <p className="text-sm font-bold text-foreground">{metrics.bestHour}:00 - {metrics.bestHour + 1}:00</p>
             </div>
             <div className="space-y-0.5 text-right">
-              <span className="text-[11px] text-muted-foreground uppercase font-semibold">Top Study Day</span>
+              <span className="text-[11px] text-muted-foreground uppercase font-semibold">Top Focus Day</span>
               <p className="text-sm font-bold text-foreground">{metrics.bestWeekday}</p>
             </div>
           </div>
@@ -554,11 +540,10 @@ export function FocusStatsView({
               onChange={(e) => setSubjectFilter(e.target.value)}
               className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground"
             >
-              <option value="all">All Subjects</option>
-              <option value="physics">Physics</option>
-              <option value="chemistry">Chemistry</option>
-              <option value="maths">Maths</option>
-              <option value="other">Other</option>
+              <option value="all">All categories</option>
+              {Array.from(new Set(sessions.map((session) => (session.subject || 'other').toLowerCase()))).sort().map((subject) => (
+                <option key={subject} value={subject}>{subject === 'other' ? 'General' : subject}</option>
+              ))}
             </select>
           </div>
         </div>

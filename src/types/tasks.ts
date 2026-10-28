@@ -39,6 +39,7 @@ export interface SegmentTask {
   createdAt: Timestamp | string;
   updatedAt?: Timestamp | string;
   completedAt?: Timestamp | string | null;
+  completionDates?: string[];
   /**
    * Set when this task was created for a future date and linked to a saved segment
    * template, so it can auto-attach to that day's matching segment once it arrives.

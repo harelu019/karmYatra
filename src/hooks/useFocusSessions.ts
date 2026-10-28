@@ -246,7 +246,7 @@ export function useFocusSessions() {
         "Ended At",
         "Duration (Seconds)",
         "Completed",
-        "Subject",
+        "Focus Category",
         "Task Title",
         "Segment Name",
         "Rating (1-5)",

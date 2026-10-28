@@ -23,8 +23,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
       return (
         <button
           onClick={install}
-          title="Install Lumina App"
-          aria-label="Install Lumina App"
+          title="Install Karmyatra App"
+          aria-label="Install Karmyatra App"
           className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-primary/10 text-primary hover:bg-primary/20 transition-all ${className}`}
         >
           <Download className="w-3.5 h-3.5" />
@@ -36,8 +36,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
     return (
       <button
         onClick={install}
-        title="Install Lumina on your desktop or device"
-        aria-label="Install Lumina App"
+        title="Install Karmyatra on your desktop or device"
+        aria-label="Install Karmyatra App"
         className={`h-8 sm:h-9 px-3 rounded-full text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/25 transition-all flex items-center gap-1.5 active:scale-95 ${className}`}
       >
         <Download className="w-3.5 h-3.5" />
@@ -53,8 +53,8 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
       <>
         <button
           onClick={() => setShowIOSGuide(true)}
-          title="Install Lumina on iPhone or iPad"
-          aria-label="Install Lumina on iOS"
+          title="Install Karmyatra on iPhone or iPad"
+          aria-label="Install Karmyatra on iOS"
           className={`h-8 sm:h-9 px-3 rounded-full text-xs font-medium border border-border/80 text-foreground hover:bg-muted transition-all flex items-center gap-1.5 ${className}`}
         >
           <Share className="w-3.5 h-3.5 text-primary" />
@@ -81,10 +81,10 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
 
                 <div className="flex items-center gap-3 mb-4">
                   <div className="w-10 h-10 rounded-xl bg-primary flex items-center justify-center text-primary-foreground">
-                    <img src="/icon-192.png" alt="Lumina logo" className="w-8 h-8 rounded-lg" />
+                    <img src="/icon-192.png" alt="Karmyatra logo" className="w-8 h-8 rounded-lg" />
                   </div>
                   <div>
-                    <h3 className="text-base font-bold text-foreground">Install Lumina</h3>
+                    <h3 className="text-base font-bold text-foreground">Install Karmyatra</h3>
                     <p className="text-xs text-muted-foreground">Add to iPhone / iPad Home Screen</p>
                   </div>
                 </div>

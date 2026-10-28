@@ -41,12 +41,12 @@ export const GETTING_STARTED_STEPS: { title: string; description: string }[] = [
   {
     title: "Set your goals first",
     description:
-      "Head to Goals and add your top 2-4 goals before anything else. Every other tab in Lumina — Promises, Tracker, Analysis — works best when it can be traced back to something you actually care about.",
+      "Head to Goals and add your top 2-4 goals before anything else. Every other tab in Karmyatra — Promises, Tracker, Analysis — works best when it can be traced back to something you actually care about.",
   },
   {
     title: "Build one day template",
     description:
-      "In Planner, lay out a simple day: a few time segments (Morning, Study, Evening) and 2-3 habits per segment. Don't over-design it on day one — a rough draft you'll actually follow beats a perfect one you won't.",
+      "In Planner, lay out a simple day: a few time segments (Morning, Focus, Evening) and 2-3 habits per segment. Don't over-design it on day one — a rough draft you'll actually follow beats a perfect one you won't.",
   },
   {
     title: "Log today, tonight",
@@ -56,7 +56,7 @@ export const GETTING_STARTED_STEPS: { title: string; description: string }[] = [
   {
     title: "Check in weekly",
     description:
-      "Once you have 5-7 days logged, run a Weekly Analysis. This is where Lumina starts showing you patterns you can't see day-to-day — that's the real payoff.",
+      "Once you have 5-7 days logged, run a Weekly Analysis. This is where Karmyatra starts showing you patterns you can't see day-to-day — that's the real payoff.",
   },
 ];
 
@@ -69,7 +69,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "Your nightly reflection — what went wrong, what went right, and what you'll improve tomorrow.",
     overview:
-      "Today is the daily journal at the center of Lumina. Every other feature — Analysis, Trophies, Flashback — is built on top of what you log here, so it's worth doing well rather than fast.",
+      "Today is the daily journal at the center of Karmyatra. Every other feature — Analysis, Trophies, Flashback — is built on top of what you log here, so it's worth doing well rather than fast.",
     tips: [
       {
         title: "Write it the same time every night",
@@ -77,7 +77,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         title: "Be specific, not general",
-        body: "\"Studied badly\" gives Analysis nothing to work with. \"Kept switching between Physics and Chem instead of finishing one\" gives it a pattern it can actually flag. Specific entries compound into much sharper weekly and monthly reports.",
+        body: "\"Had an unproductive day\" gives Analysis little to work with. \"Kept switching between tasks instead of finishing one\" reveals a useful pattern. Specific entries lead to sharper weekly and monthly reports.",
       },
       {
         title: "Use the late-night toggle honestly",
@@ -101,7 +101,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tips: [
       {
         title: "Star your best entries",
-        body: "Mark reflections that capture a real breakthrough — a study method that clicked, a mindset shift — as favorites. Future-you, three months in, will want to re-read exactly these on a low-motivation day.",
+        body: "Mark reflections that capture a real breakthrough — a new approach that clicked, a mindset shift — as favorites. Future-you, three months in, will want to re-read exactly these on a low-motivation day.",
       },
       {
         title: "Search before you repeat a mistake",
@@ -129,11 +129,11 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         title: "Write goals as outcomes, not tasks",
-        body: "\"Crack JEE with a top rank\" belongs in Goals. \"Finish Rotational Mechanics\" belongs in Tasks or Planner. Keep this tab for destinations, not to-dos — it's what gives the daily grind meaning on the hard days.",
+        body: "\"Build a sustainable creative career\" belongs in Goals. \"Draft the project proposal\" belongs in Tasks or Planner. Keep this tab for destinations, not to-dos — it gives daily work direction.",
       },
       {
         title: "Revisit monthly, not daily",
-        body: "Goals should feel stable, not something you're constantly rewriting. Check in monthly or after a mock test to see if they still reflect what you want — frequent edits usually mean the goal wasn't concrete enough to begin with.",
+        body: "Goals should feel stable, not something you're constantly rewriting. Check in monthly or after a major milestone to see if they still reflect what you want — frequent edits usually mean the goal wasn't concrete enough to begin with.",
       },
     ],
   },
@@ -173,7 +173,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tips: [
       {
         title: "Design around energy, not just time",
-        body: "Put your hardest subject in the segment where your focus is naturally highest (often morning, for most people), not just the first open slot. Chronotype research shows cognitive performance varies meaningfully across the day — plan with it, not against it.",
+        body: "Put your hardest task in the segment where your focus is naturally highest (often morning, for most people), not just the first open slot. Chronotype research shows cognitive performance varies meaningfully across the day — plan with it, not against it.",
       },
       {
         title: "Respect segment capacity",
@@ -181,7 +181,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         title: "Build in a buffer segment",
-        body: "One under-scheduled or flexible segment per day absorbs the inevitable overrun — a mock test that runs long, a doubt session that takes longer than planned — without cascading into missed habits for the rest of the day.",
+        body: "One under-scheduled or flexible segment per day absorbs the inevitable overrun — a meeting that runs long, a task that takes longer than planned — without cascading into missed habits for the rest of the day.",
       },
       {
         title: "Use the overnight segment for sleep, deliberately",
@@ -197,7 +197,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "One-off to-dos tied to a specific segment and day — separate from recurring habits.",
     overview:
-      "Tasks is for things that need doing once, not every day — a specific chapter to revise, a form to submit — slotted into a Planner segment so it doesn't compete for the same time twice.",
+      "Tasks is for things that need doing once, not every day — a specific report to finish, a form to submit — slotted into a Planner segment so it doesn't compete for the same time twice.",
     tips: [
       {
         title: "Keep tasks small enough to finish in one sitting",
@@ -273,7 +273,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tips: [
       {
         title: "Use it on discouraging days",
-        body: "Progress on something as long as JEE prep is close to invisible day-to-day. Pulling up an entry from months ago is often the fastest way to see concretely how much has actually changed — a good move on the days you feel like nothing's working.",
+        body: "Progress on a long-term goal is close to invisible day-to-day. Pulling up an entry from months ago is often the fastest way to see concretely how much has actually changed — a good move on the days you feel like nothing's working.",
       },
       {
         title: "Let entries build up before relying on it",
@@ -313,11 +313,11 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     tips: [
       {
         title: "Match the mode to the cognitive demand",
-        body: "Use Pomodoro (25m / 5m) for high-friction problem sets or review sessions. Switch to Ultradian (90m / 20m) for deep exam simulations, long coding sprints, or chapter deep-dives.",
+        body: "Use Pomodoro (25m / 5m) for high-friction problem sets or review sessions. Switch to Ultradian (90m / 20m) for long creative sessions, coding sprints, or in-depth research.",
       },
       {
         title: "Park distractions instead of following them",
-        body: "Whenever a random thought strikes ('check email', 'look up syllabus'), tap the Distraction Parking Lot, type it in 5 seconds, and return to flow. Your thought is safely saved without breaking focus.",
+        body: "Whenever a random thought strikes ('check email', 'look up a reference'), tap the Distraction Parking Lot, type it in 5 seconds, and return to flow. Your thought is safely saved without breaking focus.",
       },
       {
         title: "Procedural noise works 100% offline",
@@ -325,7 +325,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         title: "Use global shortcuts everywhere",
-        body: "Press Shift+F anywhere in Lumina to instantly jump to the Focus workspace (and press Shift+F again to jump right back). Inside Focus, use Space to start/pause, S to skip, and E to end early.",
+        body: "Press Shift+F anywhere in Karmyatra to instantly jump to the Focus workspace (and press Shift+F again to jump right back). Inside Focus, use Space to start/pause, S to skip, and E to end early.",
       },
     ],
   },
@@ -337,7 +337,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "Unified settings hub to customize focus timers, theme, audio preferences, notifications, security PIN, and data backup.",
     overview:
-      "The Settings hub gives you granular control over every aspect of Lumina. Changes apply immediately with live preview, and every single setting can be individually reset or backed up.",
+      "The Settings hub gives you granular control over every aspect of Karmyatra. Changes apply immediately with live preview, and every single setting can be individually reset or backed up.",
     tips: [
       {
         title: "Instant live preview",
@@ -345,7 +345,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         title: "Data portability & safety",
-        body: "Export your complete Lumina configuration or Focus session logs to JSON or CSV anytime from the Backup & Data section.",
+        body: "Export your complete Karmyatra configuration or Focus session logs to JSON or CSV anytime from the Backup & Data section.",
       },
     ],
   },

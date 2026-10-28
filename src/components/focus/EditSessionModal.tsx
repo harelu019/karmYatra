@@ -114,17 +114,14 @@ export function EditSessionModal({
               />
             </div>
             <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Subject</label>
-              <select
-                value={subject}
-                onChange={(e) => setSubject(e.target.value as FocusSubject)}
+              <label className="text-xs text-muted-foreground">Focus category</label>
+              <input
+                type="text"
+                value={subject === 'other' ? '' : subject}
+                onChange={(e) => setSubject(e.target.value.trimStart() || 'other')}
+                placeholder="General, work, learning..."
                 className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
-              >
-                <option value="physics">Physics</option>
-                <option value="chemistry">Chemistry</option>
-                <option value="maths">Maths</option>
-                <option value="other">Other</option>
-              </select>
+              />
             </div>
           </div>
 

@@ -44,8 +44,8 @@ export default defineConfig({
 
       manifest: {
         id: "/",
-        name: "Lumina — Daily Reflection Journal",
-        short_name: "Lumina",
+        name: "Karmyatra — Daily Reflection Journal",
+        short_name: "Karmyatra",
         description:
           "Your private daily reflection journal. Capture what held you back, what you're proud of, and how you'll grow tomorrow.",
         start_url: "/",

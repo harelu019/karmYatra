@@ -41,8 +41,9 @@ import { useLocation } from "wouter";
 
 function PageLoader() {
   return (
-    <div className="min-h-screen flex items-center justify-center bg-background">
-      <div className="w-5 h-5 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
+    <div role="status" aria-label="Loading page" className="flex min-h-[min(40vh,20rem)] items-center justify-center gap-2.5 py-8 text-sm font-medium text-muted-foreground">
+      <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
+      <span>Loading</span>
     </div>
   );
 }
@@ -55,49 +56,51 @@ function Router() {
   }, [location]);
 
   return (
-    <Suspense fallback={<PageLoader />}>
-      <AnimatePresence mode="wait" initial={false}>
+    <div className="grid min-h-full w-full min-w-0">
+      <AnimatePresence mode="sync" initial={false}>
         <motion.div
           key={location}
-          initial={{ opacity: 0, x: -6 }}
-          animate={{ opacity: 1, x: 0 }}
-          exit={{ opacity: 0, x: 6 }}
-          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full h-full min-w-0"
+          initial={{ opacity: 0, y: 7 }}
+          animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: -3 }}
+          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          className="col-start-1 row-start-1 w-full min-w-0 self-start"
         >
-          <ErrorBoundary key={location} fallbackTitle="This tab could not load" fallbackAction="reload">
-            <Switch location={location}>
-              <Route path="/"                component={Home} />
-              <Route path="/inbox"><Redirect to="/tasks" /></Route>
-              <Route path="/boards"          component={Boards} />
-              <Route path="/schedule"        component={Schedule} />
-              <Route path="/planner"         component={Planner} />
-              <Route path="/accomplishments" component={Accomplishments} />
-              <Route path="/goals"           component={Goals} />
-              <Route path="/promises"        component={Promises} />
-              <Route path="/habits"><Redirect to="/habit-tracker" /></Route>
-              <Route path="/daily-blocks"    component={Habits} />
-              <Route path="/habit-templates"><Redirect to="/schedule" /></Route>
-              <Route path="/tasks"           component={Tasks} />
-              <Route path="/habit-tracker"   component={HabitTracker} />
-              <Route path="/analysis"        component={Analysis} />
-              <Route path="/flashback"       component={Flashback} />
-              <Route path="/trophies"        component={Trophies} />
-              <Route path="/focus"           component={Focus} />
-              <Route path="/settings"        component={Settings} />
-              <Route path="/guide"           component={Guide} />
-              <Route                         component={NotFound} />
-            </Switch>
-          </ErrorBoundary>
+          <Suspense fallback={<PageLoader />}>
+            <ErrorBoundary key={location} fallbackTitle="This tab could not load" fallbackAction="reload">
+              <Switch location={location}>
+                <Route path="/"                component={Home} />
+                <Route path="/inbox"><Redirect to="/tasks" /></Route>
+                <Route path="/boards"          component={Boards} />
+                <Route path="/schedule"        component={Schedule} />
+                <Route path="/planner"         component={Planner} />
+                <Route path="/accomplishments" component={Accomplishments} />
+                <Route path="/goals"           component={Goals} />
+                <Route path="/promises"        component={Promises} />
+                <Route path="/habits"><Redirect to="/habit-tracker" /></Route>
+                <Route path="/daily-blocks"    component={Habits} />
+                <Route path="/habit-templates"><Redirect to="/schedule" /></Route>
+                <Route path="/tasks"           component={Tasks} />
+                <Route path="/habit-tracker"   component={HabitTracker} />
+                <Route path="/analysis"        component={Analysis} />
+                <Route path="/flashback"       component={Flashback} />
+                <Route path="/trophies"        component={Trophies} />
+                <Route path="/focus"           component={Focus} />
+                <Route path="/settings"        component={Settings} />
+                <Route path="/guide"           component={Guide} />
+                <Route                         component={NotFound} />
+              </Switch>
+            </ErrorBoundary>
+          </Suspense>
         </motion.div>
       </AnimatePresence>
-    </Suspense>
+    </div>
   );
 }
 
 // Shown only on the very first-ever open (no cached uid) or when
 // Firebase is taking unexpectedly long to resolve the session.
-function LuminaSplash() {
+function KarmyatraSplash() {
   return (
     <motion.div
       initial={{ opacity: 1 }}
@@ -118,7 +121,7 @@ function LuminaSplash() {
         </svg>
       </motion.div>
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
-        Lumina
+        Karmyatra
       </p>
 
       {/* Loading spinner below */}
@@ -142,11 +145,13 @@ function AppShell() {
   const hasCachedSession = !!localCache.getCachedUid();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddInitialText, setQuickAddInitialText] = useState("");
+  const [quickAddDateId, setQuickAddDateId] = useState<string | undefined>();
 
   useEffect(() => {
     const handleOpen = (e: Event) => {
-      const customEvent = e as CustomEvent<{ initialText?: string }>;
+      const customEvent = e as CustomEvent<{ initialText?: string; defaultDateId?: string }>;
       setQuickAddInitialText(customEvent.detail?.initialText || "");
+      setQuickAddDateId(customEvent.detail?.defaultDateId);
       setQuickAddOpen(true);
     };
     window.addEventListener("lumina_open_quick_add", handleOpen);
@@ -161,7 +166,7 @@ function AppShell() {
   return (
     <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'}>
       <AnimatePresence>
-        {loading && <LuminaSplash key="splash" />}
+        {loading && <KarmyatraSplash key="splash" />}
       </AnimatePresence>
       {(user || hasCachedSession) && (
         <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
@@ -173,6 +178,7 @@ function AppShell() {
               isOpen={quickAddOpen}
               onClose={() => setQuickAddOpen(false)}
               initialText={quickAddInitialText}
+              defaultDateId={quickAddDateId}
             />
             <MainLayout onOpenQuickAdd={handleOpenQuickAdd}>
               <Router />

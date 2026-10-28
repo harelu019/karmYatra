@@ -1,4 +1,5 @@
 import { LuminaSettings, SettingDefinition, SettingsCategory } from "../types/settings";
+import { REMAPPABLE_SHORTCUTS } from '../hooks/useKeyboardShortcuts';
 
 export const CATEGORY_METADATA: Record<
   SettingsCategory,
@@ -93,6 +94,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   weekStartsOn: "monday",
   timeFormat: "12h",
   enableShortcuts: true,
+  keyboardBindings: Object.fromEntries(REMAPPABLE_SHORTCUTS.map(s => [s.id, s.key])),
   sequenceTimeoutMs: 900,
   shiftFToggleFocus: true,
   soundEnabled: true,
@@ -130,7 +132,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "reduceMotion",
     category: "appearance",
     label: "Reduce Motion",
-    description: "Minimizes transitions and micro-animations throughout Lumina.",
+    description: "Minimizes transitions and micro-animations throughout Karmyatra.",
     type: "boolean",
     defaultValue: false,
   },
@@ -251,15 +253,15 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
     id: "defaultSubject",
     category: "focus",
-    label: "Default Study Subject",
-    description: "Default subject tag applied to new focus sessions.",
+    label: "Default Focus Category",
+    description: "Default category tag applied to new focus sessions.",
     type: "select",
     defaultValue: "other",
     options: [
-      { value: "physics", label: "Physics" },
-      { value: "chemistry", label: "Chemistry" },
-      { value: "maths", label: "Maths" },
-      { value: "other", label: "Other / General" },
+      { value: "other", label: "General" },
+      { value: "work", label: "Work" },
+      { value: "learning", label: "Learning" },
+      { value: "personal", label: "Personal" },
     ],
   },
   {
@@ -571,6 +573,12 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
     const key = def.id as keyof LuminaSettings;
     if (key in raw) {
       (result as any)[key] = validateSettingValue(def, (raw as any)[key]);
+    }
+  }
+  if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
+    result.keyboardBindings = { ...DEFAULT_SETTINGS.keyboardBindings };
+    for (const [id, value] of Object.entries(raw.keyboardBindings)) {
+      if (id in result.keyboardBindings && typeof value === 'string' && value.length < 80) result.keyboardBindings[id] = value;
     }
   }
   return result;

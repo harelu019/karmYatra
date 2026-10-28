@@ -38,6 +38,7 @@ import { useCategories } from '@/hooks/useCategories';
 import { fireConfettiAtEvent } from '@/lib/confetti';
 import { getSegmentCapacity } from '@/utils/taskCapacity';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
+import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { DurationInput } from '@/components/DurationInput';
 import {
   DropdownMenu,
@@ -156,6 +157,10 @@ export default function TasksPage() {
   const [goalFilter, setGoalFilter] = useState(() => new URLSearchParams(window.location.search).get('goalId') ?? '');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
+  const [selectionMode, setSelectionMode] = useState(false);
+  const [inspectingTaskId, setInspectingTaskId] = useState<string | null>(null);
+  const [inspectorOpen, setInspectorOpen] = useState(false);
+  const inspectingTask = allTasks.find((task) => task.id === inspectingTaskId) ?? null;
   const [finishedExpanded, setFinishedExpanded] = useState(false);
   const [templatesExpanded, setTemplatesExpanded] = useState(false);
   const [newSubtaskInputs, setNewSubtaskInputs] = useState<Record<string, string>>({});
@@ -345,7 +350,7 @@ export default function TasksPage() {
 
           {/* Smart Capture Input Card */}
           <SmartCaptureInput
-            placeholder="Quick capture: e.g. Solve 30 PYQs @today ~1h30m #physics !1 // ch.4 optics"
+            placeholder="Quick capture: e.g. Prepare project outline @today ~1h30m #work !1 // add context"
             onAddTask={async (t) => {
               await addTask(t);
               toast.success('Task created');
@@ -377,6 +382,7 @@ export default function TasksPage() {
                     setGoalFilter('');
                     clearTaskListFiltersFromUrl();
                     setSelectedTaskIds([]);
+                    setSelectionMode(false);
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
                     activeTab === id
@@ -423,18 +429,10 @@ export default function TasksPage() {
           <motion.div key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="space-y-2">
             {activeTaskList.length > 0 && (
               <div className="flex items-center justify-between px-1 text-xs text-muted-foreground font-semibold">
-                <button
-                  type="button"
-                  onClick={selectAllActive}
-                  className="hover:text-foreground transition flex items-center gap-1.5"
-                >
-                  {selectedTaskIds.length === activeTaskList.length ? (
-                    <CheckSquare className="w-3.5 h-3.5 text-primary" />
-                  ) : (
-                    <Square className="w-3.5 h-3.5" />
-                  )}
-                  <span>Select All ({activeTaskList.length})</span>
-                </button>
+                <div className="flex items-center gap-3">
+                  <button type="button" aria-pressed={selectionMode} onClick={() => { setSelectionMode((value) => !value); setSelectedTaskIds([]); }} className="hover:text-foreground transition">{selectionMode ? 'Done selecting' : 'Select tasks'}</button>
+                  {selectionMode && <button type="button" onClick={selectAllActive} className="hover:text-foreground transition flex items-center gap-1.5">{selectedTaskIds.length === activeTaskList.length ? <CheckSquare className="w-3.5 h-3.5 text-primary" /> : <Square className="w-3.5 h-3.5" />}<span>Select All ({activeTaskList.length})</span></button>}
+                </div>
                 <span>{activeTaskList.length} items</span>
               </div>
             )}
@@ -465,7 +463,12 @@ export default function TasksPage() {
                   const card = (
                     <div
                       key={task.id}
-                      className={`rounded-2xl border p-3.5 transition shadow-sm backdrop-blur-xl space-y-2 ${isDraggable ? 'pl-11' : ''} ${
+                      onClick={(event) => {
+                        if ((event.target as HTMLElement).closest('button, a, input, select, textarea, label, [role="menuitem"]')) return;
+                        if (selectionMode) toggleSelectTask(task.id);
+                        else { setInspectingTaskId(task.id); setInspectorOpen(true); }
+                      }}
+                      className={`cursor-pointer rounded-2xl border p-3.5 transition shadow-sm backdrop-blur-xl space-y-2 ${isDraggable ? 'pl-11' : ''} ${
                         isDone
                           ? 'border-emerald-500/25 bg-emerald-500/5'
                           : isDropped
@@ -478,7 +481,7 @@ export default function TasksPage() {
                       {/* Top Row: Checkbox, Title, Badges, Action dropdown */}
                       <div className="flex items-start gap-2.5">
                         {/* Select checkbox for bulk */}
-                        <button
+                        {selectionMode && <button
                           type="button"
                           onClick={() => toggleSelectTask(task.id)}
                           className="mt-0.5 p-0.5 text-muted-foreground hover:text-foreground transition"
@@ -489,7 +492,7 @@ export default function TasksPage() {
                           ) : (
                             <Square className="w-4 h-4 text-muted-foreground/50" />
                           )}
-                        </button>
+                        </button>}
 
                         {/* Status Checkbox */}
                         <button
@@ -814,7 +817,7 @@ export default function TasksPage() {
 
       {/* Floating Bulk Action Bar (appears when items are selected) */}
       <AnimatePresence>
-        {selectedTaskIds.length > 0 && (
+        {selectionMode && selectedTaskIds.length > 0 && (
           <motion.div
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
@@ -885,6 +888,7 @@ export default function TasksPage() {
           </motion.div>
         )}
       </AnimatePresence>
+      <TaskInspectorDrawer task={inspectingTask} isOpen={inspectorOpen && Boolean(inspectingTask)} onClose={() => setInspectorOpen(false)} />
     </div>
   );
 }

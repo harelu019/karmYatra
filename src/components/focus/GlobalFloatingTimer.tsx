@@ -1,14 +1,30 @@
 import * as React from "react";
 import { useLocation } from "wouter";
-import { motion, AnimatePresence, useDragControls } from "framer-motion";
+import { motion, useDragControls } from "framer-motion";
 import { Play, Pause, Maximize2, X, Timer, GripVertical } from "lucide-react";
 import { useFocusTimer } from "@/hooks/useFocusTimer";
 import { useFocusSessions } from "@/hooks/useFocusSessions";
 import { formatDigitalTimer } from "@/utils/focusTime";
 
+const MINIMIZED_STORAGE_KEY = "focus-floating-timer-minimized";
+let minimizedAcrossMounts = false;
+try {
+  minimizedAcrossMounts = localStorage.getItem(MINIMIZED_STORAGE_KEY) === "true";
+} catch { /* Storage may be unavailable. */ }
+
 export function GlobalFloatingTimer() {
   const [location, setLocation] = useLocation();
-  const [minimized, setMinimized] = React.useState(false);
+  // Keep the user's dismissal across component remounts (for example, when the
+  // router or auth state refreshes while a focus session is still running).
+  const [minimized, setMinimized] = React.useState(() => {
+    return minimizedAcrossMounts;
+  });
+  const setMinimizedAndPersist = (value: boolean) => {
+    minimizedAcrossMounts = value;
+    setMinimized(value);
+    try { localStorage.setItem(MINIMIZED_STORAGE_KEY, String(value)); }
+    catch { /* Ignore unavailable storage. */ }
+  };
   const dragControls = useDragControls();
   const boundsRef = React.useRef<HTMLDivElement>(null);
   const [savedPosition, setSavedPosition] = React.useState({ x: 0, y: 0 });
@@ -53,12 +69,11 @@ export function GlobalFloatingTimer() {
   };
 
   return (
-    <AnimatePresence>
+    <>
       <div ref={boundsRef} className="fixed inset-0 z-50 pointer-events-none" aria-hidden="true" />
       <motion.div
         initial={{ opacity: 0, y: 20, scale: 0.9 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 20, scale: 0.9 }}
         drag
         dragListener={false}
         dragControls={dragControls}
@@ -73,7 +88,7 @@ export function GlobalFloatingTimer() {
           /* Minimized Badge Bubble */
           <button
             type="button"
-            onClick={() => setMinimized(false)}
+            onClick={() => setMinimizedAndPersist(false)}
             onPointerDown={(event) => dragControls.start(event)}
             className="group flex items-center gap-2.5 px-3.5 py-2.5 rounded-full bg-card/90 border border-primary/40 backdrop-blur-xl shadow-2xl hover:scale-105 transition-all"
             title="Drag to move · click to expand"
@@ -104,7 +119,7 @@ export function GlobalFloatingTimer() {
               <div className="flex items-center gap-1">
                 <button
                   type="button"
-                  onClick={() => setMinimized(true)}
+                  onClick={() => setMinimizedAndPersist(true)}
                   className="p-1 text-muted-foreground hover:text-foreground rounded-lg hover:bg-muted transition"
                   title="Minimize HUD"
                 >
@@ -152,6 +167,6 @@ export function GlobalFloatingTimer() {
           </div>
         )}
       </motion.div>
-    </AnimatePresence>
+    </>
   );
 }

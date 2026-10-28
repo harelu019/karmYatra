@@ -397,7 +397,7 @@ export function AnalysisPromptModal({
                       focus:ring-violet-500/20 focus:ring-offset-0 focus:outline-none cursor-pointer w-4 h-4
                     "
                   />
-                  <span>Deep Work Study Time</span>
+                  <span>Focus Time</span>
                   <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))]">
                     {filteredFocusSessions.length}
                   </span>

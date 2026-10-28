@@ -108,12 +108,10 @@ export function useCheckIns() {
   function computeSummary(checkIns: CheckInEntry[]): CheckInSummary {
     const total = checkIns.length;
     const onTrack = checkIns.filter((c) => c.health === 'on-track').length;
-    const medium = checkIns.filter((c) => c.health === 'medium').length;
     const atRisk = checkIns.filter((c) => c.health === 'at-risk').length;
-    const offTrack = checkIns.filter((c) => c.health === 'off-track').length;
     const winRate = total > 0 ? (onTrack / total) * 100 : 0;
 
-    return { onTrack, medium, atRisk, offTrack, total, winRate };
+    return { onTrack, atRisk, total, winRate };
   }
 
   async function saveCheckIn(

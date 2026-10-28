@@ -20,31 +20,17 @@ const HEALTH_OPTIONS: {
 }[] = [
   {
     value: 'on-track',
-    label: 'On-Track',
-    color: 'text-emerald-500',
-    activeBg: 'bg-emerald-500/15',
-    activeBorder: 'border-emerald-500',
-  },
-  {
-    value: 'medium',
-    label: 'Medium',
-    color: 'text-amber-500',
+    label: 'On track',
+    color: 'text-amber-600 dark:text-amber-300',
     activeBg: 'bg-amber-500/15',
     activeBorder: 'border-amber-500',
   },
   {
     value: 'at-risk',
-    label: 'At-Risk',
+    label: 'At risk',
     color: 'text-red-500',
     activeBg: 'bg-red-500/15',
     activeBorder: 'border-red-500',
-  },
-  {
-    value: 'off-track',
-    label: 'Off-Track',
-    color: 'text-slate-500',
-    activeBg: 'bg-slate-500/15',
-    activeBorder: 'border-slate-500',
   },
 ];
 
@@ -170,12 +156,12 @@ export function WeeklyCheckInModal({
                         {goal.title}
                       </span>
                       <span className="text-[10px] text-[hsl(var(--muted-foreground))] bg-[hsl(var(--muted))] px-1.5 py-0.5 rounded-full capitalize shrink-0">
-                        {goal.horizon}
+                        {goal.term === 'long' ? 'Long' : 'Short'}
                       </span>
                     </div>
 
                     {/* Health buttons */}
-                    <div className="grid grid-cols-4 gap-1.5">
+                    <div className="grid grid-cols-2 gap-1.5">
                       {HEALTH_OPTIONS.map((opt) => {
                         const selected = selections[goal.id] === opt.value;
                         return (

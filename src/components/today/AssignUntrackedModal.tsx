@@ -82,7 +82,7 @@ export function AssignUntrackedModal({
           selectedCategoryId || found?.categoryId
         );
       } else {
-        const titleToUse = newTitle.trim() || 'Study Session';
+        const titleToUse = newTitle.trim() || 'Focus Session';
         const created = await addTask({
           title: titleToUse,
           dateId: getLocalTodayId(),
@@ -114,11 +114,11 @@ export function AssignUntrackedModal({
               <Clock className="w-4 h-4 animate-pulse" />
             </div>
             <DialogTitle className="text-base sm:text-lg font-bold">
-              Assign Untracked Study Time
+              Assign Untracked Focus Time
             </DialogTitle>
           </div>
           <DialogDescription className="text-xs text-muted-foreground leading-relaxed">
-            You completed focused study time without an active timer. Log this session to ensure your daily calendar and subject analytics reflect your true effort.
+            You completed focused work without an active timer. Log this session so your calendar and focus insights reflect your effort.
           </DialogDescription>
         </DialogHeader>
 
@@ -254,7 +254,7 @@ export function AssignUntrackedModal({
                 New Task Title
               </Label>
               <Input
-                placeholder="e.g. Physics Numerical Practice (Electrostatics)"
+                placeholder="e.g. Design work, reading, or personal project"
                 value={newTitle}
                 onChange={(e) => setNewTitle(e.target.value)}
                 className="h-10 text-sm rounded-xl font-medium"
@@ -266,7 +266,7 @@ export function AssignUntrackedModal({
           {/* Category / Subject Selection */}
           <div className="space-y-2">
             <Label className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <Tag className="w-3.5 h-3.5" /> Subject / Category
+              <Tag className="w-3.5 h-3.5" /> Focus Category
             </Label>
             <div className="flex flex-wrap gap-1.5">
               {categories.map((c) => (

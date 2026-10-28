@@ -65,7 +65,7 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     if (onOpenSearch) {
       onOpenSearch();
     } else {
-      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'k', ctrlKey: true, bubbles: true }));
+      window.dispatchEvent(new Event('lumina_open_command_palette'));
     }
   };
 

@@ -9,8 +9,10 @@ import { SegmentModal } from '@/components/SegmentModal';
 import { GlobalQuickAddModal } from '@/components/capture/GlobalQuickAddModal';
 import { Kbd } from '@/components/ui/kbd';
 import { useHabits } from '@/hooks/useHabits';
+import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
-import { isTypingTarget, useHasKeyboard } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, useHasKeyboard, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { useSettings } from '@/context/SettingsContext';
 import { getSegmentCapacity } from '@/utils/taskCapacity';
 import type {
   DayTemplate,
@@ -99,25 +101,26 @@ export default function Habits() {
   const selectedDateId = useMemo(() => dateIdFromOffset(dayOffset), [dayOffset, dayTick]);
   const selectedDate = useMemo(() => addDays(new Date(), dayOffset), [dayOffset, dayTick]);
   const hasKeyboard = useHasKeyboard();
+  const { settings } = useSettings();
 
   // Arrow-key day switching: ← Today, → Tomorrow. Mirrors the two-state
   // toggle below and stays local to this page since it's the only place
   // "day view" navigation makes sense.
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
+      if (!settings.enableShortcuts || e.defaultPrevented || isTypingTarget(e.target)) return;
       if (document.querySelector('[role="dialog"]')) return;
-      if (e.key === 'ArrowLeft') {
+      if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'day:today'))) {
         e.preventDefault();
         setDayOffset(0);
-      } else if (e.key === 'ArrowRight') {
+      } else if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'day:tomorrow'))) {
         e.preventDefault();
         setDayOffset(1);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, []);
+  }, [settings.enableShortcuts, settings.keyboardBindings]);
 
   const {
     segments,
@@ -145,6 +148,7 @@ export default function Habits() {
     splitSegment,
     duplicateSegment,
   } = useHabits(selectedDateId);
+  const { goals } = useGoals();
 
   const {
     getTasksForSegment,
@@ -593,7 +597,7 @@ export default function Habits() {
                             type="text"
                             value={dayTemplateName}
                             onChange={(event) => setDayTemplateName(event.target.value)}
-                            placeholder="School day, deep work day..."
+                            placeholder="Work day, rest day, deep focus day..."
                             className="h-11 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
                           />
                           <button
@@ -714,6 +718,7 @@ export default function Habits() {
         onUpdate={handleUpdateSegment}
         onDelete={handleDeleteSegment}
         availableHabits={savedHabits}
+        availableGoals={goals}
         onClose={() => {
           setIsModalOpen(false);
           setEditingSegment(null);
@@ -725,6 +730,7 @@ export default function Habits() {
         segment={null}
         onSave={handleCreateSegmentTemplate}
         availableHabits={savedHabits}
+        availableGoals={goals}
         onClose={() => setIsTemplateModalOpen(false)}
         title="New Segment Template"
         description="Save a reusable block with its default habits."

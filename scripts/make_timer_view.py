@@ -39,9 +39,9 @@ const ULTRADIAN_PRESETS = [
 ];
 
 const SUBJECTS: { id: FocusSubject; label: string; color: string }[] = [
-  { id: "physics", label: "Physics", color: "bg-blue-500/10 text-blue-500 border-blue-500/30" },
-  { id: "chemistry", label: "Chemistry", color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/30" },
-  { id: "maths", label: "Maths", color: "bg-amber-500/10 text-amber-500 border-amber-500/30" },
+  { id: "learning", label: "Learning", color: "bg-blue-500/10 text-blue-500 border-blue-500/30" },
+  { id: "work", label: "Work", color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/30" },
+  { id: "personal", label: "Personal", color: "bg-amber-500/10 text-amber-500 border-amber-500/30" },
   { id: "other", label: "Other", color: "bg-violet-500/10 text-violet-500 border-violet-500/30" },
 ];
 

@@ -30,6 +30,7 @@ import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { parseSmartCapture } from '@/utils/captureParser';
 import { useLocation } from 'wouter';
 import { useHabits } from '@/hooks/useHabits';
+import { fireConfettiAtEvent } from '@/lib/confetti';
 import { useReflections } from '@/hooks/useReflections';
 import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { useAuth } from '@/context/AuthContext';
@@ -63,10 +64,10 @@ function formatMinutesToHours(mins: number): string {
 export default function HomePage() {
   const [, setLocation] = useLocation();
   const { todayId, currentDayState } = useDayCycle();
-  const { allTasks, todayTasks, futureTasks, toggleTaskStatus, reorderTasks, addTask } = useTasks();
+  const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, addTask } = useTasks();
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
-  const { segments, previousDaySegments, historyLogs } = useHabits(todayId);
+  const { segments, previousDaySegments, historyLogs, updateHistoryState } = useHabits(todayId);
   const { user } = useAuth();
   const { reflections, saveReflection } = useReflections();
   const journalDraft = useDraftJournal(user?.uid ?? '', todayId);
@@ -152,7 +153,6 @@ export default function HomePage() {
   }, [allTasks, currentBlock, todayId]);
   const currentBlockDone = currentBlockTasks.filter((task) => task.status === 'finished').length
     + currentBlockHabits.filter((habit) => historyLogs[habit.id]?.[currentBlock?.dateId ?? todayId]?.status === 'finished').length;
-  const upcomingTasks = useMemo(() => futureTasks.filter((task) => task.status === 'pending').slice(0, 3), [futureTasks]);
   const todayReflection = useMemo(() => reflections.find((entry) => entry.date === todayId), [reflections, todayId]);
   const journalPreview = [todayReflection?.good, todayReflection?.wrong, todayReflection?.improve]
     .find((value) => value?.trim())?.trim();
@@ -249,7 +249,7 @@ export default function HomePage() {
       {/* ── 4. Inline Quick Capture Field (Super Productivity "Enter a title") ── */}
       <div className="relative">
         <SmartCaptureInput
-          placeholder="Enter a title or smart capture (@today ~45m #physics !1)..."
+          placeholder="Add a task or capture details (@today ~45m #work !1)..."
           defaultDateId={todayId}
           defaultCategoryId={selectedCategoryId || undefined}
           onAddTask={addTask}
@@ -379,8 +379,13 @@ export default function HomePage() {
                   </div>
                 ))}
                 {currentBlockHabits.map((habit) => {
-                  const done = historyLogs[habit.id]?.[currentBlock.dateId]?.status === 'finished';
-                  return <button key={habit.id} type="button" onClick={() => setLocation('/habit-tracker')} className="flex w-full items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2 text-left transition hover:border-primary/40 hover:bg-primary/5"><span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/50 text-transparent'}`}>✓</span><span className={`min-w-0 flex-1 truncate text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</span><span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span></button>;
+                  const state = historyLogs[habit.id]?.[currentBlock.dateId];
+                  const done = state?.status === 'finished';
+                  return <div key={habit.id} className="flex w-full items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2 transition hover:border-primary/40 hover:bg-primary/5">
+                    <button type="button" onClick={(event) => { if (!done) fireConfettiAtEvent(event.nativeEvent, 26); void updateHistoryState(habit.id, currentBlock.dateId, { status: done ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) }); }} aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`} aria-pressed={done} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/60 text-transparent hover:border-primary'}`}>✓</button>
+                    <button type="button" onClick={() => setLocation('/habit-tracker')} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</button>
+                    <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span>
+                  </div>;
                 })}
                 {currentBlockTasks.length + currentBlockHabits.length === 0 && <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">No tasks or habits linked to this block.</p>}
               </div>
@@ -393,13 +398,6 @@ export default function HomePage() {
               <button type="button" onClick={() => setLocation('/daily-blocks')} className="mt-3 text-xs font-semibold text-primary hover:underline">Manage daily blocks</button>
             </>
           )}
-        </section>
-        <section className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm backdrop-blur-xl">
-          <p className="mb-3 text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Coming up</p>
-          <ul className="space-y-3">
-            {upcomingTasks.map((task) => <li key={task.id} className="text-xs"><span className="font-semibold text-foreground">{task.dateId ? new Date(`${task.dateId}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' }) : 'Soon'}</span><span className="ml-2 text-muted-foreground">{task.title}</span></li>)}
-            {upcomingTasks.length === 0 && <li className="text-xs text-muted-foreground">No upcoming tasks yet.</li>}
-          </ul>
         </section>
         <section className="rounded-2xl border border-primary/20 bg-card/60 p-5 shadow-sm backdrop-blur-xl">
           <div className="mb-3 flex items-center justify-between gap-3">

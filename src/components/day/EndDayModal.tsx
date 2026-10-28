@@ -355,7 +355,7 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
             {Object.keys(focusTimePerCategory).length > 0 && (
               <div className="flex flex-wrap items-center gap-2 pt-1">
                 <span className="text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
-                  Subject breakdown:
+                  Focus category breakdown:
                 </span>
                 {Object.entries(focusTimePerCategory).map(([catId, secs]) => {
                   const cat = categories.find((c) => c.id === catId);

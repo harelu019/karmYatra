@@ -49,30 +49,27 @@ export function generateAnalysisPrompt(
   const entryCount = entries.length;
 
   // ── Context block ────────────────────────────────────────────
-  const context = `I am a JEE (Joint Entrance Examination) aspirant in India, preparing for one of the most competitive engineering entrance exams in the world (IIT-JEE Main & Advanced). My preparation requires a deep balance of Physics, Chemistry, and Mathematics (PCM), high-level problem-solving speed, accuracy, conceptual clarity, and rigorous revision.
+  const context = `I use a daily reflection journal to understand how I spend my time, make progress on meaningful goals, and build sustainable habits. My work may include learning, creative projects, professional responsibilities, personal commitments, health, or any other priorities I choose.
 
-To optimize my study habits, discipline, and mental stamina, I keep a daily reflection journal with three core sections:
-1. "What I did wrong" (Honest accountability: procrastination, silly mistakes, subject avoidance, distraction, sleep/energy mismanagement, etc.)
-2. "What I'm proud of" (Wins: solid study sessions, solving tough problems, maintaining focus, time-management achievements, etc.)
-3. "Tomorrow's intentions" (Actionable, high-impact goals for the next day)
+My journal has three core sections:
+1. "What I did wrong" (honest accountability: procrastination, distraction, avoidable mistakes, energy management, or other obstacles)
+2. "What I'm proud of" (wins, progress, focused work, meaningful moments, and follow-through)
+3. "Tomorrow's intentions" (clear, realistic priorities for the next day)
 
-I am sharing my journal reflections, active goals, and active commitments/promises. Please analyze this data as my elite high-performance academic coach and cognitive mentor.`;
+I am sharing my reflections, active goals, commitments, and focused-work data when available. Analyze only what the data supports. Do not assume my occupation, education, location, or life circumstances. Be a thoughtful, practical coach.`;
 
   // ── Analysis instructions ────────────────────────────────────
-  const instructions = `Analyze my reflections, active goals, and promises/commitments for this timeframe: ${timeframeLabel} (${dateRange}) and provide a highly personalized, deeply analytical, and actionable feedback report:
+  const instructions = `Analyze my reflections, active goals, and commitments for this timeframe: ${timeframeLabel} (${dateRange}) and provide personalized, specific, actionable feedback:
 
-1. **Strategic Pattern & Trend Analysis**: Identify recurring cognitive, behavioral, or study habits (positive and negative) across this period. Point out trends that are helping or hindering my preparation.
-2. **Friction Points & Root Cause Analysis**: Deconstruct the main blockers (e.g., backlogs, lack of focus, subject avoidance, exhaustion, test anxiety). Go beyond surface-level observations—analyze *why* these patterns are occurring (physiological, psychological, or tactical).
-3. **Goal & Promise Alignment Audit**: Cross-reference my daily reflections and intentions against my active Weekly/Monthly Goals and Promises.
-   - Are my daily actions actually moving me closer to my stated goals and commitments?
-   - Am I neglecting any specific goal or promise?
-   - Is there a gap between my "intentions" and actual "execution"?
-4. **Subject Balance & Preparation Health**: Check if my entries show an imbalance in Physics, Chemistry, and Mathematics (PCM) coverage. Are there signs of avoiding a particular subject or topic? Highlight this.
-5. **3 High-Impact Actionable Recommendations**: Provide exactly three specific, concrete, and realistic adjustments I can implement in the coming days. These must be tailored to my JEE preparation (e.g., revising specific topics, modifying study times, using Pomodoro, error logging, active recall, mock test analysis).
-6. **One Blindspot Observation**: Share one candid, non-obvious observation about my behavior, mindset, or preparation patterns that I might not have noticed myself.
-7. **One Personalized Motivational Note**: Write a brief, genuine encouragement based on my actual wins, highlighting my strengths and growth.
+1. **Patterns and trends**: Identify recurring behaviors, choices, and conditions that help or hinder my progress.
+2. **Friction and causes**: Explore likely reasons for obstacles such as delay, distraction, overload, low energy, or unclear priorities. Separate evidence from inference.
+3. **Goal alignment**: Compare my actions and intentions with my active goals and commitments. Note progress, neglect, or gaps between plans and follow-through.
+4. **Balance and sustainability**: Where the data supports it, assess how I distribute effort across my stated priorities and whether my pace appears sustainable. Do not assume predefined subjects or priorities.
+5. **Three useful next steps**: Give exactly three concrete, realistic adjustments based on my own data.
+6. **One blind spot**: Offer one candid, non-obvious observation, grounded in evidence.
+7. **Encouragement**: Write a brief, sincere note grounded in actual wins and growth.
 
-Please format your response clearly using the numbered sections above. Be direct, objective, and highly constructive. Do not give generic JEE advice; ground everything in my actual data.`;
+Use the numbered sections above. Be direct, constructive, and specific. Avoid generic advice and do not invent context that is not in my data.`;
 
   // ── Entry data ───────────────────────────────────────────────
   const entryLines = entries.map((entry, index) => {
@@ -91,17 +88,16 @@ Please format your response clearly using the numbered sections above. Be direct
     const activeGoals = goals.filter(g => g.status === 'active');
     if (activeGoals.length > 0) {
       const groupedGoals = activeGoals.reduce((acc, goal) => {
-        const h = goal.horizon || 'weekly';
+        const h = goal.term;
         if (!acc[h]) acc[h] = [];
         acc[h].push(goal);
         return acc;
       }, {} as Record<string, Goal[]>);
 
-      const horizonOrder = ['weekly', 'monthly', 'quarterly', 'halfYearly', 'yearly', 'ultimate'];
-      const goalLines = horizonOrder.flatMap(h => {
+      const goalLines = ['short', 'long'].flatMap(h => {
         const items = groupedGoals[h];
         if (!items || items.length === 0) return [];
-        const horizonLabel = h === 'ultimate' ? 'Ultimate Destination' : h.charAt(0).toUpperCase() + h.slice(1);
+        const horizonLabel = h === 'long' ? 'Long' : 'Short';
         return [
           `### ${horizonLabel} Goals`,
           ...items.map(g => {
@@ -113,7 +109,7 @@ Please format your response clearly using the numbered sections above. Be direct
 
       goalsSection = [
         '## My Active Goals',
-        'These are the goals I have set for myself at various time horizons. Use these to check if my daily actions align with them:',
+        'These are my short and long goals. Use them to check if my daily actions align with them:',
         '',
         ...goalLines,
       ].join('\n');
@@ -141,7 +137,7 @@ Please format your response clearly using the numbered sections above. Be direct
 
   // ── Assemble full prompt ─────────────────────────────────────
   const promptParts = [
-    '# JEE Preparation Reflection & AI Coach Prompt',
+    '# Personal Reflection & Progress Coaching Prompt',
     '',
     '## About Me & My Journaling System',
     '',
@@ -175,15 +171,15 @@ Please format your response clearly using the numbered sections above. Be direct
       const ultradians = focusOnly.filter((s) => s.mode === 'ultradian').length;
 
       focusSection = [
-        `## Focus & Deep Work Study Time Data (${focusOnly.length} sessions logged)`,
-        `Across this ${timeframeLabel}, I logged **${formatDurationSeconds(totalSec)}** of deep focused study work:`,
+        `## Focus Time Data (${focusOnly.length} sessions logged)`,
+        `Across this ${timeframeLabel}, I logged **${formatDurationSeconds(totalSec)}** of focused work:`,
         `- **Pomodoro Sessions (25–50m):** ${pomodoros}`,
         `- **Ultradian Deep Sprints (60–90m):** ${ultradians}`,
         '',
-        '### Time by Subject:',
+        '### Focus time by category or subject:',
         ...subjectLines,
         '',
-        'Use this objective study-time data to verify if my actual focused hours match my reflection claims and JEE subject preparation balance.'
+        'Use this objective focus-time data to compare recorded effort with my reflections and stated priorities, without assuming what any category means.'
       ].join('\n');
     }
   }

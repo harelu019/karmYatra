@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Timestamp, doc, getDoc, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
+import { Timestamp, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -337,6 +337,7 @@ function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown>
     habits: segment.habits
       .filter((habit): habit is HabitDefinition => Boolean(habit))
       .map(cleanHabitDefinitionForFirestore),
+    goalIds: segment.goalIds ?? [],
     createdAt: segment.createdAt,
     ...(segment.isLogged ? { isLogged: true } : {}),
     ...(segment.isDefaultSleep ? { isDefaultSleep: true } : {}),
@@ -354,6 +355,7 @@ function cleanSegmentTemplateForFirestore(template: SegmentTemplate): Record<str
     endTime: template.endTime,
     ...(template.endsNextDay ? { endsNextDay: true } : {}),
     habits: normalizeHabits(template.habits).map(cleanHabitDefinitionForFirestore),
+    goalIds: template.goalIds ?? [],
     createdAt: template.createdAt,
   };
 }
@@ -417,6 +419,7 @@ function normalizeSegment(segment: unknown): TimeSegment | null {
     startTime: source.startTime,
     endTime: source.endTime,
     habits: normalizeHabits(source.habits),
+    goalIds: Array.isArray(source.goalIds) ? source.goalIds.filter((id): id is string => typeof id === 'string') : [],
     createdAt: source.createdAt ?? Timestamp.now(),
     ...(source.isLogged === true ? { isLogged: true } : {}),
     ...(source.isDefaultSleep === true ? { isDefaultSleep: true } : {}),
@@ -469,6 +472,7 @@ function templateToSegment(template: SegmentTemplate, seenIds: Set<string>): Tim
     endTime: template.endTime,
     ...(template.endsNextDay ? { endsNextDay: true } : {}),
     habits: dedupeHabitIds(normalizeHabits(template.habits).map(resetHabitState), seenIds),
+    goalIds: template.goalIds ?? [],
     createdAt: Timestamp.now(),
   };
 }
@@ -627,35 +631,6 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     return () => unsubscribe();
   }, [uid]);
 
-  // Seed a default "Sleep" block the first time a day is ever visited (never before persisted),
-  // as long as the user hasn't turned the default off. Runs only once dayDocExists is confirmed
-  // false by the listener above, so it never resurrects a segment the user deleted on purpose.
-  useEffect(() => {
-    if (!uid || loading || templatesLoading) return;
-    if (dayDocExists !== false) return;
-    if (!defaultSleep.enabled) return;
-
-    const sleepSegment: TimeSegment = {
-      id: createSegmentId(),
-      name: 'Sleep',
-      startTime: defaultSleep.startTime,
-      endTime: defaultSleep.endTime,
-      habits: [],
-      createdAt: Timestamp.now(),
-      isDefaultSleep: true,
-      ...(timeToMinutesSafe(defaultSleep.endTime) < timeToMinutesSafe(defaultSleep.startTime)
-        ? { endsNextDay: true }
-        : {}),
-    };
-
-    const habitsRef = doc(db, 'users', uid, 'dailyHabits', dateId);
-    setDoc(
-      habitsRef,
-      cleanDailyHabitsPayload(dateId, [sleepSegment], wishlistHabits, allDayHabits),
-      { merge: true }
-    ).catch((err) => console.error('[useHabits] Failed to seed default sleep block:', err));
-  }, [uid, dateId, loading, templatesLoading, dayDocExists, defaultSleep, wishlistHabits, allDayHabits]);
-
   const persistDailyHabits = async (
     nextSegments: TimeSegment[],
     nextWishlistHabits = wishlistHabits,
@@ -727,7 +702,8 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     nextSegmentTemplates: SegmentTemplate[] = segmentTemplates,
     nextDayTemplates: DayTemplate[] = dayTemplates,
     nextHistoryLogs: HabitHistory = historyLogs,
-    nextDefaultSleep: DefaultSleepSettings = defaultSleep
+    nextDefaultSleep: DefaultSleepSettings = defaultSleep,
+    addLinkedHistory?: (batch: ReturnType<typeof writeBatch>) => void
   ): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
 
@@ -746,6 +722,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     const batch = writeBatch(db);
     batch.set(doc(db, 'users', uid, 'dailyHabits', dateId), dailyPayload, { merge: true });
     batch.set(doc(db, 'users', uid, 'habitTemplates', 'main'), templatesPayload, { merge: true });
+    addLinkedHistory?.(batch);
     await batch.commit();
 
     // Today's segments/allDayHabits arrive shortly via the dailyHabits onSnapshot listener,
@@ -787,6 +764,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       ...segment,
       id: createSegmentId(),
       habits: reconcileHabits(segment.habits),
+      goalIds: segment.goalIds ?? [],
       createdAt: Timestamp.now(),
     };
     await persistDailyHabits([...segments, nextSegment]);
@@ -936,6 +914,24 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
   };
 
   const deleteHabit = async (habitId: string): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    // Preserve the goal connection before removing the habit and its logs.
+    const past = await getDocs(collection(db, 'users', uid, 'dailyHabits'));
+    const linkedSegments = [...segments, ...segmentTemplates, ...dayTemplates.flatMap(day => day.segments), ...past.docs.flatMap(snapshot => (snapshot.data().segments ?? []) as TimeSegment[])];
+    const linkedGoals = new Set<string>();
+    let habitName = allDayHabits.find(habit => habit.id === habitId)?.name ?? '';
+    linkedSegments.forEach(segment => {
+      const habit = segment.habits.find(item => item.id === habitId);
+      if (!habit) return;
+      habitName = habit.name;
+      segment.goalIds?.forEach(id => linkedGoals.add(id));
+    });
+    const dates = Object.entries(historyLogs[habitId] ?? {}).filter(([, state]) => state.status === 'finished').map(([date]) => date);
+    const traceGoals = [] as ReturnType<typeof doc>[];
+    for (const goalId of linkedGoals) {
+      const goalRef = doc(db, 'users', uid, 'goals', goalId);
+      if ((await getDoc(goalRef)).exists()) traceGoals.push(goalRef);
+    }
     const filterHabits = (habits: HabitDefinition[] | undefined): HabitDefinition[] =>
       normalizeHabits(habits).filter((habit) => habit.id !== habitId);
 
@@ -966,7 +962,9 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       nextAllDayHabits,
       nextSegmentTemplates,
       nextDayTemplates,
-      nextHistory
+      nextHistory,
+      defaultSleep,
+      batch => traceGoals.forEach(goalRef => batch.update(goalRef, new FieldPath('workHistory', `habit:${habitId}`), { id: habitId, kind: 'habit', title: habitName, notes: '', completedDates: dates, deletedAt: new Date().toISOString() }))
     );
   };
 
@@ -1035,6 +1033,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
       endTime: segment.endTime,
       ...(segment.endsNextDay ? { endsNextDay: true } : {}),
       habits: reconcileHabits(segment.habits),
+      goalIds: segment.goalIds ?? [],
       createdAt: Timestamp.now(),
     };
     await persistTemplates([nextTemplate, ...segmentTemplates], dayTemplates);
@@ -1057,6 +1056,7 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
         endTime: segment.endTime,
         ...(segment.endsNextDay ? { endsNextDay: true } : {}),
         habits: normalizeHabits(segment.habits),
+        goalIds: segment.goalIds ?? [],
         createdAt: Timestamp.now(),
       })),
       allDayHabits: normalizeHabits(allDayHabits),

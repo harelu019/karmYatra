@@ -2,10 +2,10 @@ import { collection, getDocs, writeBatch, doc } from "firebase/firestore";
 import { db } from "../lib/firebase";
 import { localCache } from "../lib/localCache";
 
-export interface LuminaFullBackup {
+export interface KarmyatraFullBackup {
   schemaVersion: 2;
   exportedAt: string;
-  source: "Lumina Ecosystem Plan 2";
+  source: "Karmyatra Ecosystem Plan 2";
   data: {
     reflections?: any[];
     goals?: any[];
@@ -19,7 +19,7 @@ export interface LuminaFullBackup {
 }
 
 /**
- * Exports full Lumina user data to a downloadable JSON file.
+ * Exports full Karmyatra user data to a downloadable JSON file.
  */
 export async function exportAllUserData(uid: string): Promise<void> {
   if (!uid) throw new Error("User not authenticated");
@@ -53,10 +53,10 @@ export async function exportAllUserData(uid: string): Promise<void> {
     }
   }
 
-  const payload: LuminaFullBackup = {
+  const payload: KarmyatraFullBackup = {
     schemaVersion: 2,
     exportedAt: new Date().toISOString(),
-    source: "Lumina Ecosystem Plan 2",
+    source: "Karmyatra Ecosystem Plan 2",
     data: backupData,
   };
 

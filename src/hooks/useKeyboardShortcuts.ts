@@ -79,3 +79,41 @@ export function useHasKeyboard(): boolean {
 }
 
 export const OPEN_SHORTCUTS_EVENT = 'lumina:open-shortcuts';
+
+/** Action catalog shared by the settings remapper and global dispatcher. */
+export const REMAPPABLE_SHORTCUTS = [
+  { id: 'focus', label: 'Open Focus workspace', key: 'Shift+F' },
+  { id: 'quickAdd', label: 'Add a task', key: 'Q' },
+  { id: 'pomodoro', label: 'Start Pomodoro focus', key: 'Alt+1' },
+  { id: 'flow', label: 'Start Flow focus', key: 'Alt+3' },
+  { id: 'help', label: 'Show keyboard shortcuts', key: '?' },
+  { id: 'commandPalette', label: 'Open command palette', key: 'Mod+K' },
+  ...NAV_SHORTCUTS.map((s) => ({ id: `nav:${s.key}`, label: `Go to ${s.label}`, key: `G then ${s.key}` })),
+  { id: 'focus:toggle', label: 'Start or pause timer', key: 'Space' },
+  { id: 'focus:skip', label: 'Skip timer phase', key: 'S' },
+  { id: 'focus:end', label: 'End focus early', key: 'E' },
+  { id: 'focus:mode', label: 'Cycle focus mode', key: 'M' },
+  { id: 'focus:zen', label: 'Toggle focus display', key: 'Z' },
+  { id: 'schedule:day', label: 'Schedule day view', key: 'D' },
+  { id: 'schedule:week', label: 'Schedule week view', key: 'W' },
+  { id: 'schedule:month', label: 'Schedule month view', key: 'M' },
+  { id: 'day:today', label: 'Daily blocks: Today', key: 'ArrowLeft' },
+  { id: 'day:tomorrow', label: 'Daily blocks: Tomorrow', key: 'ArrowRight' },
+  { id: 'sidebar:collapse', label: 'Collapse sidebar', key: '[' },
+  { id: 'sidebar:expand', label: 'Expand sidebar', key: ']' },
+] as const;
+
+export function shortcutMatches(event: KeyboardEvent, binding: string): boolean {
+  const parts = binding.toLowerCase().split('+').map((part) => part.trim());
+  const key = parts.pop() || '';
+  const eventKey = event.code === 'Space' ? 'space' : event.key.toLowerCase();
+  const mod = parts.includes('mod');
+  const shiftedSymbol = ['?', '!', '@', '#', '$', '%', '^', '&', '*', '(', ')', '_', '+', '{', '}', '|', ':', '"', '<', '>', '~'].includes(key);
+  return key === eventKey &&
+    (mod ? (event.ctrlKey || event.metaKey) : parts.includes('ctrl') === event.ctrlKey && parts.includes('meta') === event.metaKey) &&
+    parts.includes('alt') === event.altKey && (shiftedSymbol && !parts.includes('shift') ? true : parts.includes('shift') === event.shiftKey);
+}
+
+export function shortcutBinding(bindings: Record<string, string>, id: string): string {
+  return bindings[id] || REMAPPABLE_SHORTCUTS.find((item) => item.id === id)?.key || '';
+}

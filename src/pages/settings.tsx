@@ -5,6 +5,42 @@ import {
   SETTINGS_REGISTRY,
 } from "@/lib/settingsRegistry";
 import { SettingDefinition, SettingsCategory } from "@/types/settings";
+import { REMAPPABLE_SHORTCUTS, shortcutBinding } from "@/hooks/useKeyboardShortcuts";
+import { DEFAULT_SETTINGS } from "@/lib/settingsRegistry";
+
+function ShortcutRemapper({ bindings, onChange }: { bindings: Record<string, string>; onChange: (id: string, value: string) => void }) {
+  const [recording, setRecording] = React.useState<string | null>(null);
+  const [firstKey, setFirstKey] = React.useState<string | null>(null);
+  const groups = [
+    { title: 'Navigation', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('nav:')) },
+    { title: 'General', items: REMAPPABLE_SHORTCUTS.filter(s => ['focus', 'quickAdd', 'pomodoro', 'flow', 'help', 'commandPalette'].includes(s.id)) },
+    { title: 'Focus timer', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('focus:')) },
+    { title: 'Schedule', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('schedule:')) },
+    { title: 'Daily blocks', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('day:')) },
+    { title: 'Sidebar', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('sidebar:')) },
+  ];
+  React.useEffect(() => {
+    if (!recording) return;
+    const capture = (e: KeyboardEvent) => {
+      e.preventDefault(); e.stopPropagation();
+      if (e.key === 'Escape') { setRecording(null); setFirstKey(null); return; }
+      if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
+      const key = e.code === 'Space' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
+      const combo = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.metaKey && 'Meta', e.shiftKey && 'Shift', key].filter(Boolean).join('+');
+      if (recording.startsWith('nav:') && !firstKey) { setFirstKey(combo); return; }
+      const value = firstKey ? `${firstKey} then ${combo}` : combo;
+      const scope = (id: string) => id.startsWith('focus:') ? 'focus' : id.startsWith('schedule:') ? 'schedule' : id.startsWith('day:') ? 'day' : 'global';
+      const conflict = REMAPPABLE_SHORTCUTS.find(s => s.id !== recording && (scope(s.id) === scope(recording) || scope(s.id) === 'global' || scope(recording) === 'global') && shortcutBinding(bindings, s.id).toLowerCase() === value.toLowerCase());
+      if (conflict) { toast.error(`${value} is already assigned to ${conflict.label}`); return; }
+      const prefixConflict = REMAPPABLE_SHORTCUTS.find(s => s.id !== recording && (s.id.startsWith('nav:') || recording.startsWith('nav:')) && (s.id.startsWith('nav:') ? shortcutBinding(bindings, s.id).split(/\s+then\s+/i)[0].toLowerCase() === value.toLowerCase() : value.split(/\s+then\s+/i)[0].toLowerCase() === shortcutBinding(bindings, s.id).toLowerCase()));
+      if (prefixConflict && recording.startsWith('nav:') !== prefixConflict.id.startsWith('nav:')) { toast.error(`${value} conflicts with ${prefixConflict.label}`); return; }
+      onChange(recording, value); setRecording(null); setFirstKey(null);
+    };
+    window.addEventListener('keydown', capture, true);
+    return () => window.removeEventListener('keydown', capture, true);
+  }, [recording, firstKey, onChange, bindings]);
+  return <section className="mb-4 rounded-2xl border border-border/50 bg-card/60 p-4"><div className="mb-4 flex items-center justify-between gap-3"><div><h3 className="text-sm font-semibold">Remap shortcuts</h3><p className="text-[11px] text-muted-foreground">Click a binding and press your new keys. Navigation uses two consecutive keys. Esc cancels.</p></div><button className="shrink-0 text-xs text-primary" onClick={() => onChange('__reset__', '')}>Restore defaults</button></div><div className="grid gap-4 lg:grid-cols-2">{groups.map(group => <div key={group.title} className="rounded-xl border border-border/50 p-3"><h4 className="mb-1 text-xs font-semibold text-primary">{group.title}</h4><div className="divide-y divide-border/60">{group.items.map(s => <div key={s.id} className="flex items-center justify-between gap-3 py-2"><span className="text-xs">{s.label}</span><button className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs" onClick={() => { setFirstKey(null); setRecording(s.id); }}>{recording === s.id ? firstKey ? `${firstKey} then …` : 'Press keys…' : shortcutBinding(bindings, s.id)}</button></div>)}</div></div>)}</div></section>;
+}
 import {
   Search,
   RotateCcw,
@@ -193,7 +229,7 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2 mb-2">
                 <div className="h-px w-5 rounded-full bg-primary/40" />
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                  Lumina · Workspace
+                  Karmyatra · Workspace
                 </p>
               </div>
               <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
@@ -352,7 +388,7 @@ export default function SettingsPage() {
                   <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">Settings Only Backup</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      Export your configured Lumina preferences to a JSON file or restore them from a previous backup.
+                      Export your configured Karmyatra preferences to a JSON file or restore them from a previous backup.
                     </p>
                     <div className="flex flex-wrap items-center gap-3">
                       <button
@@ -408,7 +444,7 @@ export default function SettingsPage() {
                   <div className="p-5 rounded-3xl border border-rose-500/30 bg-rose-500/5 flex flex-col gap-3">
                     <h4 className="font-semibold text-sm text-rose-300">Danger Zone</h4>
                     <p className="text-xs text-rose-200/80 leading-relaxed">
-                      Reset all settings across every category back to Lumina original factory defaults.
+                      Reset all settings across every category back to Karmyatra original factory defaults.
                     </p>
                     <div>
                       <button
@@ -433,7 +469,7 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <p className="text-xs font-semibold text-foreground">
-                          {user?.displayName || "Lumina User"}
+                          {user?.displayName || "Karmyatra User"}
                         </p>
                         <p className="text-xs text-muted-foreground">{user?.email}</p>
                       </div>
@@ -492,13 +528,13 @@ export default function SettingsPage() {
                         L
                       </div>
                       <div>
-                        <h4 className="font-serif text-lg font-bold text-foreground">Lumina</h4>
+                        <h4 className="font-serif text-lg font-bold text-foreground">Karmyatra</h4>
                         <p className="text-xs text-muted-foreground">Version 1.2 (Focus Ecosystem & Settings Hub)</p>
                       </div>
                     </div>
 
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      Lumina is your distraction-free daily reflection journal, time segment planner, and deep focus workspace.
+                      Karmyatra is your distraction-free daily reflection journal, time segment planner, and deep focus workspace.
                     </p>
 
                     <div className="pt-2">
@@ -507,7 +543,7 @@ export default function SettingsPage() {
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        Explore Full Lumina Guide
+                        Explore Full Karmyatra Guide
                       </Link>
                     </div>
                   </div>
@@ -515,6 +551,7 @@ export default function SettingsPage() {
               ) : (
                 /* Dynamic registry settings */
                 <div className="flex flex-col gap-3">
+                  {activeCategory === 'keyboard' && <ShortcutRemapper bindings={settings.keyboardBindings || {}} onChange={(id, value) => updateSetting('keyboardBindings', id === '__reset__' ? DEFAULT_SETTINGS.keyboardBindings : { ...(settings.keyboardBindings || {}), [id]: value })} />}
                   {filteredDefinitions.length === 0 ? (
                     <p className="text-xs text-muted-foreground text-center py-10">
                       No settings found matching "{searchQuery}".

@@ -47,7 +47,7 @@ export function DistractionParkingLot({
           type="text"
           value={thought}
           onChange={(e) => setThought(e.target.value)}
-          placeholder="e.g. Check physics formulas, order notebook..."
+          placeholder="e.g. Reply to a message, note an idea..."
           className="flex-1 px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
         />
         <button

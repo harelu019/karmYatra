@@ -15,12 +15,14 @@ import {
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
-import type { Goal, GoalHorizon, NewGoal } from '../types/goals';
-import { HORIZON_CONFIG } from '../types/goals';
+import type { Goal, GoalTerm, NewGoal } from '../types/goals';
+import { normalizeGoalHealth, termFromHorizon } from '../types/goals';
 
 export interface GoalUpdate {
   title?: string;
-  horizon?: GoalHorizon;
+  term?: GoalTerm;
+  showInHeader?: boolean;
+  wallColumn?: number;
   health?: Goal['health'];
   status?: Goal['status'];
   type?: Goal['type'];
@@ -37,11 +39,21 @@ export interface GoalUpdate {
   order?: number;
 }
 
+function normalizeCachedGoals(cached: Goal[] | null): Goal[] | null {
+  if (!cached) return null;
+  return cached.map((goal) => ({
+    ...goal,
+    term: goal.term === 'short' || goal.term === 'long' ? goal.term : termFromHorizon(goal.horizon),
+    health: normalizeGoalHealth(goal.health),
+    showInHeader: goal.showInHeader === true,
+  })).sort((a, b) => (Number.isFinite(a.order) ? a.order : 0) - (Number.isFinite(b.order) ? b.order : 0) || a.createdAt.localeCompare(b.createdAt));
+}
+
 export function useGoals() {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
 
-  const cached = uid ? localCache.get<Goal[]>(uid, 'goals') : null;
+  const cached = uid ? normalizeCachedGoals(localCache.get<Goal[]>(uid, 'goals')) : null;
 
   const [goals, setGoals] = useState<Goal[]>(cached ?? []);
   const [loading, setLoading] = useState(cached === null);
@@ -55,7 +67,7 @@ export function useGoals() {
     }
 
     // Seed from cache immediately on uid change
-    const freshCached = localCache.get<Goal[]>(uid, 'goals');
+    const freshCached = normalizeCachedGoals(localCache.get<Goal[]>(uid, 'goals'));
     if (freshCached !== null) {
       setGoals(freshCached);
       setLoading(false);
@@ -103,8 +115,12 @@ export function useGoals() {
             description: data.description || undefined,
             type: data.type || 'committed',
             status: data.status || 'active',
-            health: data.health || 'on-track',
+            health: normalizeGoalHealth(data.health),
             horizon: data.horizon || 'weekly',
+            term: data.term === 'short' || data.term === 'long' ? data.term : termFromHorizon(data.horizon),
+            showInHeader: data.showInHeader === true,
+            wallColumn: typeof data.wallColumn === 'number' ? data.wallColumn : undefined,
+            workHistory: data.workHistory ?? undefined,
             deadline: data.deadline || undefined,
             parentGoalId: data.parentGoalId || undefined,
             currentValue: typeof data.currentValue === 'number' && Number.isFinite(data.currentValue) ? data.currentValue : undefined,
@@ -119,9 +135,9 @@ export function useGoals() {
           };
         });
 
-        // Sort by createdAt ascending
+        // Saved wall position, with creation time as a stable fallback for older goals.
         const sorted = fetched.sort((a, b) => {
-          return new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
+          return a.order - b.order || new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime();
         });
 
         setGoals(sorted);
@@ -152,12 +168,11 @@ export function useGoals() {
     });
 
     const nowISO = new Date().toISOString();
-    const nextOrder = goals.length > 0
-      ? Math.max(0, ...goals.map(g => (typeof g.order === 'number' && !isNaN(g.order) ? g.order : 0))) + 1
-      : 0;
+    const nextOrder = goals.reduce((max, item) => Math.max(max, Number.isFinite(item.order) ? item.order : 0), -1) + 1;
 
     await addDoc(goalsRef, {
       ...cleanedGoal,
+      horizon: goal.term === 'long' ? 'ultimate' : 'weekly',
       order: nextOrder,
       createdAt: nowISO,
       updatedAt: nowISO,
@@ -173,7 +188,12 @@ export function useGoals() {
     };
 
     if (updates.title !== undefined) payload.title = updates.title;
-    if (updates.horizon !== undefined) payload.horizon = updates.horizon;
+    if (updates.term !== undefined) {
+      payload.term = updates.term;
+      payload.horizon = updates.term === 'long' ? 'ultimate' : 'weekly';
+    }
+    if (updates.showInHeader !== undefined) payload.showInHeader = updates.showInHeader;
+    if (updates.wallColumn !== undefined) payload.wallColumn = updates.wallColumn;
     if (updates.health !== undefined) payload.health = updates.health;
     if (updates.status !== undefined) payload.status = updates.status;
     if (updates.type !== undefined) payload.type = updates.type;
@@ -220,26 +240,22 @@ export function useGoals() {
     });
   };
 
-  const restoreGoal = async (goalId: string, horizon?: GoalHorizon): Promise<void> => {
+  const restoreGoal = async (goalId: string): Promise<void> => {
     const payload: GoalUpdate = {
       status: 'active',
       archivedAt: null,
       completedAt: null,
       health: 'on-track',
     };
-    if (horizon) payload.horizon = horizon;
     await updateGoal(goalId, payload);
   };
 
-  const getActiveGoals = (): Goal[] =>
-    goals.filter((goal) => goal.status === 'active');
-
-  const getActiveGoalsByHorizon = (horizon: GoalHorizon): Goal[] =>
-    getActiveGoals().filter((goal) => goal.horizon === horizon);
-
-  // Archived + completed goals both appear in the Archive section
+  // Archived goals have their own section; completed goals form the wall's foundation.
   const getArchivedGoals = (): Goal[] =>
-    goals.filter((goal) => goal.status === 'archived' || goal.status === 'completed');
+    goals.filter((goal) => goal.status === 'archived');
+
+  const getCompletedGoals = (): Goal[] =>
+    goals.filter((goal) => goal.status === 'completed');
 
   const getCheckInGoals = (): Goal[] =>
     goals.filter((goal) => goal.status === 'active');
@@ -247,8 +263,17 @@ export function useGoals() {
   const getWishlistGoals = (): Goal[] =>
     goals.filter((goal) => goal.status === 'wishlist');
 
-  const canAddToTier = (horizon: GoalHorizon): boolean =>
-    getActiveGoalsByHorizon(horizon).length < HORIZON_CONFIG[horizon].maxGoals;
+  const reorderGoals = async (orderedIds: string[], placement?: { goalId: string; column: number }): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const now = new Date().toISOString();
+    for (let start = 0; start < orderedIds.length; start += 450) {
+      const batch = writeBatch(db);
+      orderedIds.slice(start, start + 450).forEach((id, index) => {
+        batch.update(doc(db, 'users', uid, 'goals', id), { order: start + index, updatedAt: now, ...(placement?.goalId === id ? { wallColumn: placement.column } : {}) });
+      });
+      await batch.commit();
+    }
+  };
 
   const deleteGoal = async (goalId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
@@ -291,10 +316,10 @@ export function useGoals() {
     deleteGoal,
     archiveGoal,
     restoreGoal,
-    getActiveGoalsByHorizon,
     getArchivedGoals,
+    getCompletedGoals,
     getCheckInGoals,
     getWishlistGoals,
-    canAddToTier,
+    reorderGoals,
   };
 }

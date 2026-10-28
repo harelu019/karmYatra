@@ -1,12 +1,15 @@
 import * as React from 'react';
 import { useLocation } from 'wouter';
 import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
+import { useSettings } from '@/context/SettingsContext';
 import {
   NAV_SHORTCUTS,
   OPEN_SHORTCUTS_EVENT,
   SEQUENCE_KEY,
   SEQUENCE_TIMEOUT_MS,
   isTypingTarget,
+  shortcutMatches,
+  shortcutBinding,
 } from '@/hooks/useKeyboardShortcuts';
 
 /**
@@ -19,13 +22,14 @@ import {
  */
 export function GlobalShortcuts() {
   const [location, navigate] = useLocation();
+  const { settings } = useSettings();
   const [helpOpen, setHelpOpen] = React.useState(false);
-  const armedRef = React.useRef(false);
+  const armedRef = React.useRef<string | null>(null);
   const armedTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
   const previousRouteRef = React.useRef<string>('/');
 
   const disarm = React.useCallback(() => {
-    armedRef.current = false;
+    armedRef.current = null;
     if (armedTimeoutRef.current) {
       clearTimeout(armedTimeoutRef.current);
       armedTimeoutRef.current = null;
@@ -40,13 +44,16 @@ export function GlobalShortcuts() {
 
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
+      if (!settings.enableShortcuts) return;
       // Never hijack typing targets
       if (isTypingTarget(e.target)) {
         return;
       }
 
       // Check Shift+F toggle for Focus (Decision 2)
-      if (e.key === 'F' && e.shiftKey && !e.metaKey && !e.ctrlKey && !e.altKey) {
+      const bindings = settings.keyboardBindings;
+      const matches = (id: string) => shortcutMatches(e, shortcutBinding(bindings, id));
+      if (matches('focus')) {
         // Any open dialog owns the keyboard
         const otherDialogOpen =
           document.querySelector('[role="dialog"]:not([data-shortcuts-help])') != null;
@@ -66,11 +73,6 @@ export function GlobalShortcuts() {
         return;
       }
 
-      // Ignore if other modifiers are held
-      if (e.metaKey || e.ctrlKey || e.altKey) {
-        return;
-      }
-
       if (e.key === 'Escape') {
         if (helpOpen) setHelpOpen(false);
         disarm();
@@ -85,21 +87,34 @@ export function GlobalShortcuts() {
         return;
       }
 
-      if (e.key === '?') {
+      if (matches('help')) {
         e.preventDefault();
         setHelpOpen((open) => !open);
         disarm();
         return;
       }
 
-      if (e.key.toLowerCase() === 'q' && !armedRef.current) {
+      if (matches('pomodoro') || matches('flow')) {
+        e.preventDefault();
+        const mode = matches('pomodoro') ? 'pomodoro' : 'flow';
+        sessionStorage.setItem('lumina:pending-focus-mode', mode);
+        navigate('/focus');
+        window.dispatchEvent(new CustomEvent('lumina:focus-mode', { detail: mode }));
+        return;
+      }
+
+      if (matches('quickAdd') && !armedRef.current) {
         e.preventDefault();
         window.dispatchEvent(new Event("lumina_open_quick_add"));
         return;
       }
 
       if (armedRef.current) {
-        const match = NAV_SHORTCUTS.find((s) => s.key === e.key.toLowerCase());
+        const prefix = armedRef.current;
+        const match = NAV_SHORTCUTS.find((s) => {
+          const [first, second] = shortcutBinding(bindings, `nav:${s.key}`).split(/\s+then\s+/i);
+          return first.toLowerCase() === prefix && second && shortcutMatches(e, second);
+        });
         disarm();
         if (match) {
           e.preventDefault();
@@ -108,9 +123,11 @@ export function GlobalShortcuts() {
         return;
       }
 
-      if (e.key.toLowerCase() === SEQUENCE_KEY) {
-        armedRef.current = true;
-        armedTimeoutRef.current = setTimeout(disarm, SEQUENCE_TIMEOUT_MS);
+      const prefix = NAV_SHORTCUTS.map((s) => shortcutBinding(bindings, `nav:${s.key}`).split(/\s+then\s+/i)[0]).find((key) => key && shortcutMatches(e, key));
+      if (prefix) {
+        e.preventDefault();
+        armedRef.current = prefix.toLowerCase();
+        armedTimeoutRef.current = setTimeout(disarm, settings.sequenceTimeoutMs || SEQUENCE_TIMEOUT_MS);
       }
     }
 
@@ -119,7 +136,7 @@ export function GlobalShortcuts() {
       window.removeEventListener('keydown', onKeyDown);
       disarm();
     };
-  }, [helpOpen, location, navigate, disarm]);
+  }, [helpOpen, location, navigate, disarm, settings]);
 
   return <KeyboardShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />;
 }

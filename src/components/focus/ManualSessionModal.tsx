@@ -19,7 +19,7 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
   const [time, setTime] = React.useState(format(new Date(), "HH:mm"));
   const [durationMins, setDurationMins] = React.useState(45);
   const [mode, setMode] = React.useState<FocusMode>("pomodoro");
-  const [subject, setSubject] = React.useState<FocusSubject>("physics");
+  const [subject, setSubject] = React.useState<FocusSubject>("other");
   const [taskId, setTaskId] = React.useState<string>("");
   const [rating, setRating] = React.useState<number>(4);
   const [notes, setNotes] = React.useState<string>("");
@@ -154,17 +154,14 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
 
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Subject</label>
-              <select
-                value={subject}
-                onChange={(e) => setSubject(e.target.value as FocusSubject)}
+              <label className="text-xs text-muted-foreground">Focus category</label>
+              <input
+                type="text"
+                value={subject === 'other' ? '' : subject}
+                onChange={(e) => setSubject(e.target.value.trimStart() || 'other')}
+                placeholder="General, work, learning..."
                 className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
-              >
-                <option value="physics">Physics</option>
-                <option value="chemistry">Chemistry</option>
-                <option value="maths">Maths</option>
-                <option value="other">Other</option>
-              </select>
+              />
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Focus Quality (1-5)</label>

@@ -151,7 +151,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
             type="text"
             value={name}
             onChange={(event) => setName(event.target.value)}
-            placeholder="e.g. Physics 2h, 30 PYQs, Drink 2L water..."
+            placeholder="e.g. Read for 30 min, Take a walk, Practice guitar..."
             className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-xs sm:text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
           />
           <button

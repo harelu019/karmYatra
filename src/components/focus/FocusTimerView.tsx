@@ -28,7 +28,7 @@ import { DistractionParkingLot } from "./DistractionParkingLot";
 import { FocusSoundController } from "./FocusSoundController";
 import { FocusTaskPicker } from "./FocusTaskPicker";
 import { CycleConfigModal } from "./CycleConfigModal";
-import { isTypingTarget } from "@/hooks/useKeyboardShortcuts";
+import { isTypingTarget, shortcutMatches } from "@/hooks/useKeyboardShortcuts";
 
 interface FocusTimerViewProps {
   timer: any;
@@ -113,29 +113,41 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
 
   // In-focus keyboard shortcuts
   React.useEffect(() => {
+    const onShortcutMode = (event: Event) => {
+      const mode = (event as CustomEvent<string>).detail;
+      if (mode === 'pomodoro' || mode === 'flow') { sessionStorage.removeItem('lumina:pending-focus-mode'); switchMode(mode); }
+    };
+    const pendingMode = sessionStorage.getItem('lumina:pending-focus-mode');
+    if (pendingMode === 'pomodoro' || pendingMode === 'flow') onShortcutMode(new CustomEvent('lumina:focus-mode', { detail: pendingMode }));
+    window.addEventListener('lumina:focus-mode', onShortcutMode);
+    return () => window.removeEventListener('lumina:focus-mode', onShortcutMode);
+  }, [switchMode]);
+
+  React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (isTypingTarget(e.target) || e.metaKey || e.ctrlKey || e.altKey) return;
-      if (e.code === "Space") {
+      if (!settings.enableShortcuts || isTypingTarget(e.target) || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      const b = settings.keyboardBindings || {};
+      if (shortcutMatches(e, b['focus:toggle'] || 'Space')) {
         e.preventDefault();
         if (isIdle) startTimer();
         else if (isRunning) pauseTimer();
         else if (isPaused) resumeTimer();
-      } else if (e.key === "s" || e.key === "S") {
+      } else if (shortcutMatches(e, b['focus:skip'] || 'S')) {
         if (!isIdle) {
           e.preventDefault();
           skipPhase();
         }
-      } else if (e.key === "e" || e.key === "E") {
+      } else if (shortcutMatches(e, b['focus:end'] || 'E')) {
         if (!isIdle) {
           e.preventDefault();
           endEarly();
         }
-      } else if (e.key === "m" || e.key === "M") {
+      } else if (shortcutMatches(e, b['focus:mode'] || 'M')) {
         e.preventDefault();
         const modes: FocusMode[] = ["pomodoro", "ultradian", "flow"];
         const nextIdx = (modes.indexOf(currentMode) + 1) % modes.length;
         switchMode(modes[nextIdx]);
-      } else if (e.key === "z" || e.key === "Z") {
+      } else if (shortcutMatches(e, b['focus:zen'] || 'Z')) {
         e.preventDefault();
         setIsZenMode((prev) => !prev);
       } else if (e.key === "Escape" && isZenMode) {
@@ -144,7 +156,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isIdle, isRunning, isPaused, isZenMode, currentMode, startTimer, pauseTimer, resumeTimer, skipPhase, endEarly, switchMode]);
+  }, [isIdle, isRunning, isPaused, isZenMode, currentMode, startTimer, pauseTimer, resumeTimer, skipPhase, endEarly, switchMode, settings.keyboardBindings, settings.enableShortcuts]);
 
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col justify-start gap-6 mx-auto w-full max-w-7xl">
@@ -697,12 +709,12 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
 
               {currentMode === "flow" ? (
                 <p className="rounded-xl border border-sky-500/20 bg-sky-500/5 px-4 py-2 text-xs text-sky-300">
-                  Open-ended Flow has no scheduled study or break cycles.
+                  Open-ended Flow has no scheduled focus or break cycles.
                 </p>
               ) : (
                 <div className="w-full max-w-md space-y-3 rounded-2xl border border-border/50 bg-card/45 p-4">
                   {[
-                    { label: "Study blocks", count: completedFocusCycles, tone: "bg-primary" },
+                    { label: "Focus blocks", count: completedFocusCycles, tone: "bg-primary" },
                     { label: "Breaks", count: completedBreakCycles, tone: "bg-emerald-400" },
                   ].map(({ label, count, tone }) => (
                     <div key={label}>

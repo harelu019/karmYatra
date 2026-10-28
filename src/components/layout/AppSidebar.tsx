@@ -25,7 +25,8 @@ import {
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
 import { useAuth } from '@/context/AuthContext';
-import { isTypingTarget } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { useSettings } from '@/context/SettingsContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
 const STORAGE_COLLAPSED_KEY = 'lumina_sidebar_collapsed';
@@ -75,6 +76,7 @@ export function AppSidebar({
   const { user, signOut } = useAuth();
   const { todayTasks } = useTasks();
 
+  const { settings } = useSettings();
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     try {
@@ -99,13 +101,13 @@ export function AppSidebar({
   // Hotkeys '[' to collapse and ']' to expand
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (isTypingTarget(e.target)) return;
-      if (e.key === '[') {
+      if (!settings.enableShortcuts || e.defaultPrevented || isTypingTarget(e.target) || document.querySelector('[role="dialog"]')) return;
+      if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'sidebar:collapse'))) {
         e.preventDefault();
         setIsCollapsed(true);
         try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'true'); } catch {}
         window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: true }));
-      } else if (e.key === ']') {
+      } else if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'sidebar:expand'))) {
         e.preventDefault();
         setIsCollapsed(false);
         try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'false'); } catch {}
@@ -115,7 +117,7 @@ export function AppSidebar({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, []);
+  }, [settings.enableShortcuts, settings.keyboardBindings]);
 
   useEffect(() => {
     const handleExpand = () => {
@@ -167,16 +169,25 @@ export function AppSidebar({
     const content = (
       <Link
         href={item.href}
+        aria-current={isActive ? 'page' : undefined}
         onMouseEnter={() => preloadRoute(item.href)}
         onFocus={() => preloadRoute(item.href)}
         onClick={onMobileClose}
-        className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
+        className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-2.5 py-2 text-base font-semibold transition-[color,background-color,box-shadow] duration-200 ${
           isActive
-            ? 'bg-primary/15 text-primary font-bold shadow-xs shadow-primary/5'
+            ? 'text-primary font-bold shadow-xs shadow-primary/5'
             : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-        } ${isCollapsed ? 'justify-center px-2' : ''}`}
+        } ${isCollapsed ? `justify-center px-2 ${isActive ? 'bg-primary/15' : ''}` : ''}`}
       >
-        <Icon className={`h-[19px] w-[19px] shrink-0 transition-transform group-hover:scale-110 ${isActive ? 'text-primary' : ''}`} />
+        {isActive && !isCollapsed && (
+          <motion.span
+            layoutId="lumina-sidebar-active"
+            aria-hidden="true"
+            className="absolute inset-0 z-0 rounded-xl bg-primary/15"
+            transition={{ type: 'spring', stiffness: 420, damping: 34, mass: 0.7 }}
+          />
+        )}
+        <Icon className={`relative z-10 h-[19px] w-[19px] shrink-0 transition-transform group-hover:scale-110 ${isActive ? 'text-primary' : ''}`} />
 
         <AnimatePresence initial={false}>
           {!isCollapsed && (
@@ -185,7 +196,7 @@ export function AppSidebar({
               animate={{ opacity: 1, width: 'auto' }}
               exit={{ opacity: 0, width: 0 }}
               transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-              className="truncate flex-1 overflow-hidden whitespace-nowrap"
+              className="relative z-10 truncate flex-1 overflow-hidden whitespace-nowrap"
             >
               {item.label}
             </motion.span>
@@ -199,7 +210,7 @@ export function AppSidebar({
               animate={{ opacity: 1, scale: 1 }}
               exit={{ opacity: 0, scale: 0.8 }}
               transition={{ duration: 0.18 }}
-              className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}
+              className={`relative z-10 px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}
             >
               {item.badge}
             </motion.span>
@@ -235,7 +246,7 @@ export function AppSidebar({
   const sidebarBody = (
       <div className="flex h-full flex-col overflow-hidden bg-sidebar/25 text-sidebar-foreground select-none backdrop-blur-3xl backdrop-saturate-150 transition-[background-color,backdrop-filter] duration-500 ease-out">
       {/* Brand Header */}
-      <div className="flex items-center justify-between p-3.5 border-b border-border/50 shrink-0 h-14">
+      <div className="flex min-h-14 items-center justify-between p-3.5 border-b border-border/50 shrink-0">
         <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
           <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-md shadow-primary/25 shrink-0 hover:scale-105 transition-transform">
             <svg width="18" height="18" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
@@ -252,10 +263,9 @@ export function AppSidebar({
                 animate={{ opacity: 1, width: 'auto' }}
                 exit={{ opacity: 0, width: 0 }}
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
-                className="flex flex-col min-w-0 overflow-hidden whitespace-nowrap"
+                className="flex min-w-0 items-center overflow-visible whitespace-nowrap"
               >
-                <span className="font-serif text-base font-semibold tracking-tight leading-none text-foreground">Lumina</span>
-                <span className="text-[10px] font-semibold text-muted-foreground tracking-widest uppercase mt-0.5">Workspace</span>
+                <span className="bg-gradient-to-br from-amber-200 via-orange-300 to-rose-400 bg-clip-text font-serif text-[20px] font-black tracking-[0.015em] leading-none text-transparent [text-shadow:0_1px_0_rgba(255,255,255,0.12),0_2px_8px_rgba(249,115,22,0.3)] dark:from-amber-100 dark:via-orange-300 dark:to-rose-400">Karmyatra</span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -283,7 +293,7 @@ export function AppSidebar({
       </div>
 
       {/* Navigation Scroll Area */}
-      <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
+      <div className="flex-1 overflow-y-auto px-3 py-3 space-y-4">
         {/* Work */}
         <div className="space-y-1">
           <AnimatePresence initial={false}>
@@ -376,10 +386,10 @@ export function AppSidebar({
           <button
             type="button"
             onClick={onOpenSearch}
-            className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+            className="flex min-h-11 w-full items-center justify-between rounded-xl px-2.5 py-2 text-sm font-medium text-muted-foreground transition-[color,background-color] duration-200 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <div className="flex items-center gap-2.5 overflow-hidden">
-              <Search className="w-4 h-4 shrink-0" />
+            <div className="flex items-center gap-3 overflow-hidden">
+              <Search className="h-[19px] w-[19px] shrink-0" />
               <span className="truncate">Search</span>
             </div>
             <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/80 border border-border/60 shrink-0">
@@ -422,8 +432,8 @@ export function AppSidebar({
       {/* Desktop Sidebar with Continuous Curtain Collapse/Expand Motion */}
       <motion.aside
         initial={false}
-        animate={{ width: isCollapsed ? 64 : 248 }}
-        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        animate={{ width: isCollapsed ? 64 : 232 }}
+        transition={{ duration: 0.3, ease: [0.22, 1, 0.36, 1] }}
           className="relative hidden h-full shrink-0 flex-col overflow-visible border-r-2 border-sidebar-border/80 bg-sidebar/25 backdrop-blur-3xl backdrop-saturate-150 select-none sticky top-0 z-30 transition-[background-color,backdrop-filter,border-color] duration-500 ease-out md:flex"
       >
         {sidebarBody}

@@ -1,7 +1,8 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { Keyboard, X } from 'lucide-react';
 import { Kbd, KbdGroup } from '@/components/ui/kbd';
-import { NAV_SHORTCUTS, SEQUENCE_KEY } from '@/hooks/useKeyboardShortcuts';
+import { REMAPPABLE_SHORTCUTS, shortcutBinding } from '@/hooks/useKeyboardShortcuts';
+import { useSettings } from '@/context/SettingsContext';
 
 interface KeyboardShortcutsModalProps {
   isOpen: boolean;
@@ -27,6 +28,7 @@ function ShortcutRow({ keys, label }: { keys: string[]; label: string }) {
 }
 
 export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsModalProps) {
+  const { settings } = useSettings();
   return (
     <AnimatePresence>
       {isOpen && (
@@ -70,11 +72,11 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
                   Jump to a tab
                 </p>
                 <p className="mb-2 text-xs text-muted-foreground">
-                  Press <Kbd>{SEQUENCE_KEY}</Kbd> then a letter.
+                  Press the displayed key sequence.
                 </p>
                 <div className="divide-y divide-border/60">
-                  {NAV_SHORTCUTS.map((s) => (
-                    <ShortcutRow key={s.href} keys={[SEQUENCE_KEY, s.key]} label={s.label} />
+                  {REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('nav:')).map((s) => (
+                    <ShortcutRow key={s.id} keys={shortcutBinding(settings.keyboardBindings, s.id).split(/\s+then\s+/i)} label={s.label} />
                   ))}
                 </div>
               </section>
@@ -84,8 +86,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
                   Daily blocks page
                 </p>
                 <div className="divide-y divide-border/60">
-                  <ShortcutRow keys={['←']} label="Switch to Today" />
-                  <ShortcutRow keys={['→']} label="Switch to Tomorrow" />
+                  {REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('day:')).map(s => <ShortcutRow key={s.id} keys={[shortcutBinding(settings.keyboardBindings, s.id)]} label={s.label} />)}
                 </div>
               </section>
 
@@ -94,9 +95,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
                   Schedule tab
                 </p>
                 <div className="divide-y divide-border/60">
-                  <ShortcutRow keys={['D']} label="Switch to Day view" />
-                  <ShortcutRow keys={['W']} label="Switch to Week view" />
-                  <ShortcutRow keys={['M']} label="Switch to Month view" />
+                  {REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('schedule:')).map(s => <ShortcutRow key={s.id} keys={[shortcutBinding(settings.keyboardBindings, s.id)]} label={s.label} />)}
                 </div>
               </section>
 
@@ -105,11 +104,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
                   Focus Ecosystem
                 </p>
                 <div className="divide-y divide-border/60">
-                  <ShortcutRow keys={['Shift', 'F']} label="Toggle Focus workspace (press again to return)" />
-                  <ShortcutRow keys={['Space']} label="Start / Pause timer" />
-                  <ShortcutRow keys={['S']} label="Skip phase" />
-                  <ShortcutRow keys={['E']} label="End early" />
-                  <ShortcutRow keys={['M']} label="Switch mode (Pomodoro / Ultradian)" />
+                  {REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('focus:') || ['focus', 'pomodoro', 'flow'].includes(s.id)).map(s => <ShortcutRow key={s.id} keys={[shortcutBinding(settings.keyboardBindings, s.id)]} label={s.label} />)}
                 </div>
               </section>
               <section className="mt-5 border-t border-border pt-4">
@@ -117,7 +112,7 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
                   General
                 </p>
                 <div className="divide-y divide-border/60">
-                  <ShortcutRow keys={['?']} label="Show this menu" />
+                  {REMAPPABLE_SHORTCUTS.filter(s => ['help', 'quickAdd', 'commandPalette'].includes(s.id) || s.id.startsWith('sidebar:')).map(s => <ShortcutRow key={s.id} keys={[shortcutBinding(settings.keyboardBindings, s.id)]} label={s.label} />)}
                   <ShortcutRow keys={['Esc']} label="Close this menu" />
                 </div>
               </section>

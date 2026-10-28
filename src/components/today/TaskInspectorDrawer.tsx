@@ -321,10 +321,10 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
                 <p className="text-[10px] text-muted-foreground">Link this task to an outcome so it appears in the goal’s supporting work.</p>
               </div>
 
-              {/* Subject / Category */}
+              {/* Category */}
               <div className="space-y-1.5">
                 <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5" /> Subject / Category
+                  <Tag className="w-3.5 h-3.5" /> Category
                 </Label>
                 <div className="flex flex-wrap gap-1.5">
                   {categories.map((c) => (

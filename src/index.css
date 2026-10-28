@@ -95,6 +95,8 @@
   --radius-xl: calc(var(--radius) + 4px);
 }
 
+
+
 /* The signed-in app inherits its palette from the active light/dark theme. */
 .lumina-ecosystem {
   color-scheme: light;
@@ -505,4 +507,20 @@ html.reduce-motion *::after {
   .border.hover-elevate:not(.no-hover-interaction-elevate)::after {
     inset: -1px;
   }
+}
+
+.goal-cartesian {
+  border-left: 2px solid hsl(var(--muted-foreground) / 0.4);
+  border-bottom: 2px solid hsl(var(--muted-foreground) / 0.4);
+  background-image:
+    linear-gradient(to right, hsl(var(--muted-foreground) / 0.13) 1px, transparent 1px),
+    linear-gradient(to bottom, hsl(var(--muted-foreground) / 0.13) 1px, transparent 1px);
+  background-color: hsl(var(--background) / 0.35);
+}
+
+.goal-expand-control { opacity: 1; }
+@media (hover: hover) {
+  .goal-expand-control { opacity: 0; }
+  .group:hover .goal-expand-control,
+  .group:focus-within .goal-expand-control { opacity: 1; }
 }

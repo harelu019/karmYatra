@@ -4,19 +4,18 @@ import { X, Star, Trash2, Save, Loader2, CheckCircle2, Layers } from 'lucide-rea
 import type {
   Goal,
   NewGoal,
-  GoalHorizon,
+  GoalTerm,
   GoalCommitmentType,
   GoalStatus,
   GoalHealth,
 } from '../types/goals';
-import { HORIZON_CONFIG, HORIZONS } from '../types/goals';
 import type { GoalUpdate } from '../hooks/useGoals';
 import { getLocalTodayId } from '../utils/localDate';
 
 interface GoalEditModalProps {
   isOpen: boolean;
   goal?: Goal | null;
-  presetHorizon?: GoalHorizon;
+  presetTerm?: GoalTerm;
   presetStatus?: GoalStatus;
   allGoals: Goal[];
   onSave: (goal: NewGoal) => Promise<void>;
@@ -28,7 +27,7 @@ interface GoalEditModalProps {
 export function GoalEditModal({
   isOpen,
   goal,
-  presetHorizon,
+  presetTerm,
   presetStatus,
   allGoals,
   onSave,
@@ -44,7 +43,8 @@ export function GoalEditModal({
   const [deadline, setDeadline] = useState('');
   const [status, setStatus] = useState<GoalStatus>('active');
   const [health, setHealth] = useState<GoalHealth>('on-track');
-  const [selectedHorizon, setSelectedHorizon] = useState<GoalHorizon>('weekly');
+  const [selectedTerm, setSelectedTerm] = useState<GoalTerm>('short');
+  const [showInHeader, setShowInHeader] = useState(false);
   const [parentGoalId, setParentGoalId] = useState('');
   const [currentValue, setCurrentValue] = useState('');
   const [targetValue, setTargetValue] = useState('');
@@ -62,7 +62,8 @@ export function GoalEditModal({
         setDeadline(goal.deadline ?? '');
         setStatus(goal.status);
         setHealth(goal.health ?? 'on-track');
-        setSelectedHorizon(goal.horizon ?? 'weekly');
+        setSelectedTerm(goal.term);
+        setShowInHeader(Boolean(goal.showInHeader));
         setParentGoalId(goal.parentGoalId ?? '');
         setCurrentValue(goal.currentValue == null ? '' : String(goal.currentValue));
         setTargetValue(goal.targetValue == null ? '' : String(goal.targetValue));
@@ -74,7 +75,8 @@ export function GoalEditModal({
         setDeadline('');
         setStatus(presetStatus ?? 'active');
         setHealth('on-track');
-        setSelectedHorizon(presetHorizon ?? 'weekly');
+        setSelectedTerm(presetTerm ?? 'short');
+        setShowInHeader(false);
         setParentGoalId('');
         setCurrentValue('');
         setTargetValue('');
@@ -82,11 +84,11 @@ export function GoalEditModal({
       }
       setError('');
     }
-  }, [goal, isOpen, presetHorizon, presetStatus]);
+  }, [goal, isOpen, presetTerm, presetStatus]);
 
   const parentCandidates = allGoals.filter((candidate) =>
     candidate.id !== goal?.id && (candidate.status === 'active' || candidate.id === goal?.parentGoalId) &&
-    HORIZONS.indexOf(candidate.horizon) > HORIZONS.indexOf(selectedHorizon)
+    (selectedTerm === 'short' && candidate.term === 'long') || candidate.id === goal?.parentGoalId
   );
 
   useEffect(() => {
@@ -103,7 +105,7 @@ export function GoalEditModal({
     if (description.length > 200) return 'Notes must be 200 characters or less.';
     if ((currentValue && !targetValue) || (!currentValue && targetValue)) return 'Enter both a current value and a target to track progress.';
     if (currentValue && (!Number.isFinite(Number(currentValue)) || !Number.isFinite(Number(targetValue)) || Number(targetValue) <= 0)) return 'Progress values must be valid numbers and the target must be greater than zero.';
-    if (parentGoalId && !parentCandidates.some((candidate) => candidate.id === parentGoalId)) return 'Choose a destination from a longer goal horizon, or clear the alignment.';
+    if (parentGoalId && !parentCandidates.some((candidate) => candidate.id === parentGoalId)) return 'Choose an active long goal, or clear the alignment.';
     return null;
   }
 
@@ -142,9 +144,8 @@ export function GoalEditModal({
           updates.deadline = currentDeadline || null;
         }
 
-        if (selectedHorizon !== goal.horizon) {
-          updates.horizon = selectedHorizon;
-        }
+        if (selectedTerm !== goal.term) updates.term = selectedTerm;
+        if (showInHeader !== Boolean(goal.showInHeader)) updates.showInHeader = showInHeader;
         if (parentGoalId !== (goal.parentGoalId ?? '')) updates.parentGoalId = parentGoalId || null;
         const nextCurrentValue = currentValue ? Number(currentValue) : null;
         const nextTargetValue = targetValue ? Number(targetValue) : null;
@@ -186,7 +187,8 @@ export function GoalEditModal({
           status,
           health: status === 'completed' ? 'completed' : health,
           deadline: deadline || undefined,
-          horizon: selectedHorizon,
+          term: selectedTerm,
+          showInHeader,
           parentGoalId: parentGoalId || undefined,
           currentValue: currentValue ? Number(currentValue) : undefined,
           targetValue: targetValue ? Number(targetValue) : undefined,
@@ -257,7 +259,7 @@ export function GoalEditModal({
                 </h2>
                 <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
                   <Layers className="w-3 h-3 text-violet-400" />
-                  <span>{HORIZON_CONFIG[selectedHorizon]?.label ?? selectedHorizon}</span>
+                  <span>{selectedTerm === 'short' ? 'Short goal' : 'Long goal'}</span>
                 </div>
               </div>
               <button
@@ -307,15 +309,15 @@ export function GoalEditModal({
                 </p>
               </div>
 
-              {/* Tier / Horizon Selection */}
+              {/* Goal size */}
               <div>
-                <label htmlFor="goal-horizon" className="block text-xs font-bold text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide">
-                  Goal Tier / Horizon
+                <label htmlFor="goal-term" className="block text-xs font-bold text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide">
+                  Goal size
                 </label>
                 <select
-                  id="goal-horizon"
-                  value={selectedHorizon}
-                  onChange={(e) => setSelectedHorizon(e.target.value as GoalHorizon)}
+                  id="goal-term"
+                  value={selectedTerm}
+                  onChange={(e) => { setSelectedTerm(e.target.value as GoalTerm); setParentGoalId(''); }}
                   className="
                     w-full px-3.5 py-2.5 rounded-xl text-sm
                     bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
@@ -324,14 +326,8 @@ export function GoalEditModal({
                     transition-colors
                   "
                 >
-                  {HORIZONS.map((h) => {
-                    const cfg = HORIZON_CONFIG[h];
-                    return (
-                      <option key={h} value={h} className="bg-[hsl(var(--popover))] text-[hsl(var(--foreground))]">
-                        {cfg.label} ({cfg.description} — Max {cfg.maxGoals})
-                      </option>
-                    );
-                  })}
+                  <option value="short">Short goal · compact block</option>
+                  <option value="long">Long goal · larger block</option>
                 </select>
               </div>
 
@@ -341,10 +337,15 @@ export function GoalEditModal({
                 </label>
                 <select id="goal-parent" value={parentGoalId} onChange={(event) => setParentGoalId(event.target.value)} className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3.5 py-2.5 text-sm text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-violet-500">
                   <option value="">Independent goal</option>
-                  {parentCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{HORIZON_CONFIG[candidate.horizon].shortLabel} · {candidate.title}</option>)}
+                  {parentCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{candidate.title}</option>)}
                 </select>
-                <p className="mt-1 text-[10px] text-[hsl(var(--muted-foreground))]">Connect this milestone to a longer-range goal. Unlinked goals remain independent.</p>
+                <p className="mt-1 text-[10px] text-[hsl(var(--muted-foreground))]">Optionally connect a short goal to a long goal.</p>
               </div>
+
+              <label className="flex items-center gap-2 rounded-xl border border-[hsl(var(--border))] px-3 py-2.5 text-xs text-[hsl(var(--foreground))]">
+                <input type="checkbox" checked={showInHeader} onChange={(event) => setShowInHeader(event.target.checked)} className="h-4 w-4 accent-violet-500" />
+                Show this goal in the center of the header
+              </label>
 
               <div className="rounded-xl border border-[hsl(var(--border))/70] bg-[hsl(var(--background))/35] p-3.5">
                 <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-[hsl(var(--muted-foreground))]">
@@ -408,12 +409,10 @@ export function GoalEditModal({
                   <label className="block text-xs font-bold text-[hsl(var(--muted-foreground))] mb-1.5 uppercase tracking-wide">
                     Current Health
                   </label>
-                  <div className="grid grid-cols-4 gap-1.5">
+                  <div className="grid grid-cols-2 gap-1.5">
                     {[
-                      { val: 'on-track', label: 'On Track', color: 'bg-emerald-500 text-emerald-400' },
-                      { val: 'medium', label: 'Medium', color: 'bg-amber-500 text-amber-400' },
-                      { val: 'at-risk', label: 'At Risk', color: 'bg-rose-500 text-rose-400' },
-                      { val: 'off-track', label: 'Off Track', color: 'bg-slate-500 text-slate-400' },
+                      { val: 'on-track', label: 'On track', color: 'bg-amber-400 text-amber-400' },
+                      { val: 'at-risk', label: 'At risk', color: 'bg-red-500 text-red-400' },
                     ].map((item) => (
                       <button
                         key={item.val}
@@ -520,7 +519,7 @@ export function GoalEditModal({
                         }
                       `}
                     >
-                      Activate in Pyramid
+                      Add to Goal Wall
                     </button>
                   </div>
                 ) : (

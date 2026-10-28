@@ -129,9 +129,9 @@ export function FocusStatsView({
     } else {
       // Month or year: show subject split or overview
       return [
-        { label: "Physics", minutes: metrics.subjectMinutes.physics || 0, color: "#3b82f6" },
-        { label: "Chemistry", minutes: metrics.subjectMinutes.chemistry || 0, color: "#10b981" },
-        { label: "Maths", minutes: metrics.subjectMinutes.maths || 0, color: "#f59e0b" },
+        { label: "Learning", minutes: metrics.subjectMinutes.physics || 0, color: "#3b82f6" },
+        { label: "Work", minutes: metrics.subjectMinutes.chemistry || 0, color: "#10b981" },
+        { label: "Personal", minutes: metrics.subjectMinutes.maths || 0, color: "#f59e0b" },
         { label: "Other", minutes: metrics.subjectMinutes.other || 0, color: "#8b5cf6" },
       ];
     }
@@ -140,9 +140,9 @@ export function FocusStatsView({
   // Subject pie chart data
   const subjectPieData = React.useMemo(() => {
     const raw = [
-      { name: "Physics", value: metrics.subjectMinutes.physics || 0, color: "#3b82f6" },
-      { name: "Chemistry", value: metrics.subjectMinutes.chemistry || 0, color: "#10b981" },
-      { name: "Maths", value: metrics.subjectMinutes.maths || 0, color: "#f59e0b" },
+      { name: "Learning", value: metrics.subjectMinutes.physics || 0, color: "#3b82f6" },
+      { name: "Work", value: metrics.subjectMinutes.chemistry || 0, color: "#10b981" },
+      { name: "Personal", value: metrics.subjectMinutes.maths || 0, color: "#f59e0b" },
       { name: "Other", value: metrics.subjectMinutes.other || 0, color: "#8b5cf6" },
     ].filter((item) => item.value > 0);
     return raw.length > 0 ? raw : [{ name: "No study yet", value: 1, color: "#374151" }];
@@ -438,17 +438,17 @@ export function FocusStatsView({
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/40 text-xs">
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                <span className="text-muted-foreground">Physics:</span>
+                <span className="text-muted-foreground">Learning:</span>
                 <span className="font-mono font-bold text-foreground ml-auto">{metrics.subjectMinutes.physics || 0}m</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-500" />
-                <span className="text-muted-foreground">Chemistry:</span>
+                <span className="text-muted-foreground">Work:</span>
                 <span className="font-mono font-bold text-foreground ml-auto">{metrics.subjectMinutes.chemistry || 0}m</span>
               </div>
               <div className="flex items-center gap-1.5">
                 <span className="w-2.5 h-2.5 rounded-full bg-amber-500" />
-                <span className="text-muted-foreground">Maths:</span>
+                <span className="text-muted-foreground">Personal:</span>
                 <span className="font-mono font-bold text-foreground ml-auto">{metrics.subjectMinutes.maths || 0}m</span>
               </div>
               <div className="flex items-center gap-1.5">
@@ -541,9 +541,9 @@ export function FocusStatsView({
               className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground"
             >
               <option value="all">All Subjects</option>
-              <option value="physics">Physics</option>
-              <option value="chemistry">Chemistry</option>
-              <option value="maths">Maths</option>
+              <option value="learning">Learning</option>
+              <option value="work">Work</option>
+              <option value="personal">Personal</option>
               <option value="other">Other</option>
             </select>
           </div>

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   collection,
+  arrayUnion,
   onSnapshot,
   addDoc,
   updateDoc,
@@ -28,6 +29,8 @@ import type {
 } from '../types/tasks';
 import type { TimeSegment } from '../types/habits';
 import { getNextRecurrenceDate } from '../utils/taskRecurrence';
+
+import { deleteTasksWithGoalTrace } from '../utils/goalWorkHistory';
 
 const FINISHED_HISTORY_LIMIT = 50;
 const migratedInboxUsers = new Set<string>();
@@ -424,6 +427,7 @@ export function useTasks(): UseTasksReturn {
       status,
       updatedAt: now,
       completedAt: status === 'finished' ? now : null,
+      ...(status === 'finished' ? { completionDates: arrayUnion(now) } : {}),
     };
 
     // If subtasks exist and parent is finished, mark subtasks finished too
@@ -440,6 +444,7 @@ export function useTasks(): UseTasksReturn {
             status,
             updatedAt: now,
             completedAt: status === 'finished' ? now : null,
+      ...(status === 'finished' ? { completionDates: arrayUnion(now) } : {}),
             subtasks,
           } as SegmentTask;
         }
@@ -496,15 +501,12 @@ export function useTasks(): UseTasksReturn {
 
   const deleteTask = async (taskId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
-    // Optimistic local update
-    setTasks((prev) => {
-      const updated = prev.filter((t) => t.id !== taskId);
-      if (uid) localCache.set(uid, 'segmentTasks', updated);
+    await deleteTasksWithGoalTrace(uid, [taskId]);
+    setTasks(prev => {
+      const updated = prev.filter(task => task.id !== taskId);
+      localCache.set(uid, 'segmentTasks', updated);
       return updated;
     });
-
-    const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
-    await deleteDoc(taskRef);
   };
 
   const assignTaskToTodaySegment = async (
@@ -568,6 +570,7 @@ export function useTasks(): UseTasksReturn {
         status,
         updatedAt: now,
         completedAt: status === 'finished' ? now : null,
+      ...(status === 'finished' ? { completionDates: arrayUnion(now) } : {}),
       });
     });
     await batch.commit();
@@ -624,12 +627,7 @@ export function useTasks(): UseTasksReturn {
 
   const bulkDelete = async (taskIds: string[]): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
-    const batch = writeBatch(db);
-    taskIds.forEach((id) => {
-      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
-      batch.delete(taskRef);
-    });
-    await batch.commit();
+    await deleteTasksWithGoalTrace(uid, taskIds);
   };
 
   // ── Task Templates ────────────────────────────────────────────────────

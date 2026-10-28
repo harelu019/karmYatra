@@ -1,5 +1,5 @@
 // ─── Badges & Streaks Types ─────────────────────────────────────────
-// Feature 5: Milestones & Badges for Lumina
+// Feature 5: Milestones & Badges for Karmyatra
 
 export type BadgeCategory =
   | "consistency"
@@ -60,7 +60,7 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
 
   // ─── 2. GOALS & PROMISES TROPHIES 🎯 ───
   { id: "firstGoal", emoji: "🥉", name: "First Goal", description: "Create your first goal", category: "goals_promises", tier: "bronze", rarity: "Common", target: 1, points: 10 },
-  { id: "goalGetter", emoji: "🥈", name: "Goal Getter", description: "Create goals across 3+ different horizons", category: "goals_promises", tier: "silver", rarity: "Uncommon", target: 3, points: 25 },
+  { id: "goalGetter", emoji: "🥈", name: "Goal Getter", description: "Build three goal blocks", category: "goals_promises", tier: "silver", rarity: "Uncommon", target: 3, points: 25 },
   { id: "firstVictory", emoji: "🥉", name: "First Victory", description: "Complete your first goal", category: "goals_promises", tier: "bronze", rarity: "Common", target: 1, points: 10 },
   { id: "goalMaster", emoji: "🥈", name: "Goal Master", description: "Complete 10 goals total", category: "goals_promises", tier: "silver", rarity: "Uncommon", target: 10, points: 25 },
   { id: "goalCrusher", emoji: "🥇", name: "Goal Crusher", description: "Complete 25 goals total", category: "goals_promises", tier: "gold", rarity: "Rare", target: 25, points: 50 },
