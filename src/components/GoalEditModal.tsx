@@ -11,12 +11,14 @@ import type {
 } from '../types/goals';
 import { HORIZON_CONFIG, HORIZONS } from '../types/goals';
 import type { GoalUpdate } from '../hooks/useGoals';
+import { getLocalTodayId } from '../utils/localDate';
 
 interface GoalEditModalProps {
   isOpen: boolean;
   goal?: Goal | null;
   presetHorizon?: GoalHorizon;
   presetStatus?: GoalStatus;
+  allGoals: Goal[];
   onSave: (goal: NewGoal) => Promise<void>;
   onUpdate: (goalId: string, updates: GoalUpdate) => Promise<void>;
   onArchive: (goalId: string) => Promise<void>;
@@ -28,6 +30,7 @@ export function GoalEditModal({
   goal,
   presetHorizon,
   presetStatus,
+  allGoals,
   onSave,
   onUpdate,
   onArchive,
@@ -42,6 +45,10 @@ export function GoalEditModal({
   const [status, setStatus] = useState<GoalStatus>('active');
   const [health, setHealth] = useState<GoalHealth>('on-track');
   const [selectedHorizon, setSelectedHorizon] = useState<GoalHorizon>('weekly');
+  const [parentGoalId, setParentGoalId] = useState('');
+  const [currentValue, setCurrentValue] = useState('');
+  const [targetValue, setTargetValue] = useState('');
+  const [progressUnit, setProgressUnit] = useState('');
   const [saving, setSaving] = useState(false);
   const [archiving, setArchiving] = useState(false);
   const [error, setError] = useState('');
@@ -56,6 +63,10 @@ export function GoalEditModal({
         setStatus(goal.status);
         setHealth(goal.health ?? 'on-track');
         setSelectedHorizon(goal.horizon ?? 'weekly');
+        setParentGoalId(goal.parentGoalId ?? '');
+        setCurrentValue(goal.currentValue == null ? '' : String(goal.currentValue));
+        setTargetValue(goal.targetValue == null ? '' : String(goal.targetValue));
+        setProgressUnit(goal.progressUnit ?? '');
       } else {
         setTitle('');
         setDescription('');
@@ -64,10 +75,19 @@ export function GoalEditModal({
         setStatus(presetStatus ?? 'active');
         setHealth('on-track');
         setSelectedHorizon(presetHorizon ?? 'weekly');
+        setParentGoalId('');
+        setCurrentValue('');
+        setTargetValue('');
+        setProgressUnit('');
       }
       setError('');
     }
   }, [goal, isOpen, presetHorizon, presetStatus]);
+
+  const parentCandidates = allGoals.filter((candidate) =>
+    candidate.id !== goal?.id && (candidate.status === 'active' || candidate.id === goal?.parentGoalId) &&
+    HORIZONS.indexOf(candidate.horizon) > HORIZONS.indexOf(selectedHorizon)
+  );
 
   useEffect(() => {
     const handleKey = (e: KeyboardEvent) => {
@@ -81,6 +101,9 @@ export function GoalEditModal({
     if (!title.trim()) return 'Goal title is required.';
     if (title.trim().length > 80) return 'Title must be 80 characters or less.';
     if (description.length > 200) return 'Notes must be 200 characters or less.';
+    if ((currentValue && !targetValue) || (!currentValue && targetValue)) return 'Enter both a current value and a target to track progress.';
+    if (currentValue && (!Number.isFinite(Number(currentValue)) || !Number.isFinite(Number(targetValue)) || Number(targetValue) <= 0)) return 'Progress values must be valid numbers and the target must be greater than zero.';
+    if (parentGoalId && !parentCandidates.some((candidate) => candidate.id === parentGoalId)) return 'Choose a destination from a longer goal horizon, or clear the alignment.';
     return null;
   }
 
@@ -122,6 +145,13 @@ export function GoalEditModal({
         if (selectedHorizon !== goal.horizon) {
           updates.horizon = selectedHorizon;
         }
+        if (parentGoalId !== (goal.parentGoalId ?? '')) updates.parentGoalId = parentGoalId || null;
+        const nextCurrentValue = currentValue ? Number(currentValue) : null;
+        const nextTargetValue = targetValue ? Number(targetValue) : null;
+        if (nextCurrentValue !== (goal.currentValue ?? null)) updates.currentValue = nextCurrentValue;
+        if (nextTargetValue !== (goal.targetValue ?? null)) updates.targetValue = nextTargetValue;
+        const nextUnit = progressUnit.trim();
+        if (nextUnit !== (goal.progressUnit ?? '')) updates.progressUnit = nextUnit || null;
         
         if (status !== goal.status) {
           updates.status = status;
@@ -157,6 +187,10 @@ export function GoalEditModal({
           health: status === 'completed' ? 'completed' : health,
           deadline: deadline || undefined,
           horizon: selectedHorizon,
+          parentGoalId: parentGoalId || undefined,
+          currentValue: currentValue ? Number(currentValue) : undefined,
+          targetValue: targetValue ? Number(targetValue) : undefined,
+          progressUnit: progressUnit.trim() || undefined,
         };
         await onSave(payload);
       }
@@ -181,7 +215,7 @@ export function GoalEditModal({
     }
   }
 
-  const todayISO = new Date().toISOString().split('T')[0];
+  const todayISO = getLocalTodayId();
 
   return (
     <AnimatePresence>
@@ -299,6 +333,38 @@ export function GoalEditModal({
                     );
                   })}
                 </select>
+              </div>
+
+              <div>
+                <label htmlFor="goal-parent" className="mb-1.5 block text-xs font-bold uppercase tracking-wide text-[hsl(var(--muted-foreground))]">
+                  Aligned destination <span className="font-normal normal-case tracking-normal">(optional)</span>
+                </label>
+                <select id="goal-parent" value={parentGoalId} onChange={(event) => setParentGoalId(event.target.value)} className="w-full rounded-xl border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-3.5 py-2.5 text-sm text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-violet-500">
+                  <option value="">Independent goal</option>
+                  {parentCandidates.map((candidate) => <option key={candidate.id} value={candidate.id}>{HORIZON_CONFIG[candidate.horizon].shortLabel} · {candidate.title}</option>)}
+                </select>
+                <p className="mt-1 text-[10px] text-[hsl(var(--muted-foreground))]">Connect this milestone to a longer-range goal. Unlinked goals remain independent.</p>
+              </div>
+
+              <div className="rounded-xl border border-[hsl(var(--border))/70] bg-[hsl(var(--background))/35] p-3.5">
+                <label className="mb-2 block text-xs font-bold uppercase tracking-wide text-[hsl(var(--muted-foreground))]">
+                  Measurable progress <span className="font-normal normal-case tracking-normal">(optional)</span>
+                </label>
+                <div className="grid grid-cols-[1fr_1fr_minmax(82px,0.8fr)] gap-2">
+                  <label className="min-w-0">
+                    <span className="mb-1 block text-[10px] text-[hsl(var(--muted-foreground))]">Now</span>
+                    <input type="number" value={currentValue} onChange={(event) => setCurrentValue(event.target.value)} inputMode="decimal" placeholder="0" className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-2.5 py-2 text-sm text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                  </label>
+                  <label className="min-w-0">
+                    <span className="mb-1 block text-[10px] text-[hsl(var(--muted-foreground))]">Target</span>
+                    <input type="number" value={targetValue} onChange={(event) => setTargetValue(event.target.value)} inputMode="decimal" placeholder="e.g. 20" className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-2.5 py-2 text-sm text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                  </label>
+                  <label className="min-w-0">
+                    <span className="mb-1 block text-[10px] text-[hsl(var(--muted-foreground))]">Unit</span>
+                    <input value={progressUnit} onChange={(event) => setProgressUnit(event.target.value)} maxLength={16} placeholder="hours" className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-2.5 py-2 text-sm text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                  </label>
+                </div>
+                <p className="mt-2 text-[10px] text-[hsl(var(--muted-foreground))]">Progress is calculated only from the values you enter.</p>
               </div>
 
               {/* Committed / Stretch toggle */}

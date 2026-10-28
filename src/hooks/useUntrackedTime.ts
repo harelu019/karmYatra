@@ -55,6 +55,8 @@ export function useUntrackedTime(isFocusRunning: boolean = false) {
       if (isFocusRunning && uid) {
         try {
           localStorage.setItem(`${UNTRACKED_STORAGE_KEY}_${uid}`, String(Date.now()));
+          setUntrackedSeconds(0);
+          setIsDismissed(false);
         } catch {}
       }
       return;

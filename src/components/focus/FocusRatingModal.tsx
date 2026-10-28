@@ -21,18 +21,24 @@ export function FocusRatingModal({
   const [submitting, setSubmitting] = React.useState(false);
 
   const handleSubmit = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       await onSubmit(rating, note.trim() || undefined);
+    } catch {
+      // Keep the completed session available for another save attempt.
     } finally {
       setSubmitting(false);
     }
   };
 
   const handleSkip = async () => {
+    if (submitting) return;
     setSubmitting(true);
     try {
       await onSubmit(undefined, undefined);
+    } catch {
+      // Keep the completed session available for another save attempt.
     } finally {
       setSubmitting(false);
     }

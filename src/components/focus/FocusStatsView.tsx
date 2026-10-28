@@ -6,6 +6,7 @@ import {
   getGranularityRange,
   calculateFocusStreaks,
   getFocusDateId,
+  getSessionFocusDayId,
   GranularityRange,
 } from "@/utils/focusTime";
 import { FocusMode, FocusSession, FocusSubject } from "@/types/focus";
@@ -41,7 +42,7 @@ import {
   FileJson,
   CheckCircle,
 } from "lucide-react";
-import { addDays, subDays, addWeeks, subWeeks, addMonths, subMonths, addYears, subYears, format, parseISO } from "date-fns";
+import { addDays, subDays, addWeeks, subWeeks, addMonths, subMonths, addYears, subYears, format, parseISO, eachDayOfInterval } from "date-fns";
 import { ManualSessionModal } from "./ManualSessionModal";
 import { EditSessionModal } from "./EditSessionModal";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
@@ -66,7 +67,7 @@ export function FocusStatsView({
   const { settings } = useSettings();
 
   const [granularity, setGranularity] = React.useState<"day" | "week" | "month" | "year" | "all">("week");
-  const [anchorDate, setAnchorDate] = React.useState<Date>(new Date());
+  const [anchorDate, setAnchorDate] = React.useState<Date>(() => parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
   const [selectedSessionToEdit, setSelectedSessionToEdit] = React.useState<FocusSession | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = React.useState(false);
 
@@ -74,6 +75,18 @@ export function FocusStatsView({
   const [historySearch, setHistorySearch] = React.useState("");
   const [modeFilter, setModeFilter] = React.useState<string>("all");
   const [subjectFilter, setSubjectFilter] = React.useState<string>("all");
+
+  const openGranularity = (next: typeof granularity) => {
+    if (next === 'day') {
+      const currentId = format(anchorDate, 'yyyy-MM-dd');
+      const hasFocus = sessions.some((session) => session.phase === 'focus' && session.durationSeconds > 0 && getSessionFocusDayId(session, settings.dayBoundaryHour) === currentId);
+      if (!hasFocus) {
+        const latest = sessions.filter((session) => session.phase === 'focus' && session.durationSeconds > 0).sort((a, b) => b.startedAt.localeCompare(a.startedAt))[0];
+        if (latest) setAnchorDate(parseISO(getSessionFocusDayId(latest, settings.dayBoundaryHour)));
+      }
+    }
+    setGranularity(next);
+  };
 
   const range = React.useMemo(() => {
     return getGranularityRange(granularity, anchorDate, settings.weekStartsOn, settings.dayBoundaryHour);
@@ -103,7 +116,7 @@ export function FocusStatsView({
   };
 
   const handleResetToday = () => {
-    setAnchorDate(new Date());
+    setAnchorDate(parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
   };
 
   // Daily goal progress
@@ -120,12 +133,11 @@ export function FocusStatsView({
         minutes: mins,
       }));
     } else if (granularity === "week") {
-      // 7 days of the week
-      const days = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
-      return metrics.weekdayMinutes.map((mins, idx) => ({
-        label: days[idx],
-        minutes: mins,
-      }));
+      return eachDayOfInterval({ start: range.startDate, end: range.endDate }).map((day) => {
+        const dayId = format(day, 'yyyy-MM-dd');
+        const seconds = sessions.filter((session) => session.phase === 'focus' && getSessionFocusDayId(session, settings.dayBoundaryHour) === dayId).reduce((sum, session) => sum + session.durationSeconds, 0);
+        return { label: format(day, 'EEE'), minutes: Math.round(seconds / 60), dayId };
+      });
     } else {
       // Month or year: show subject split or overview
       return [
@@ -135,7 +147,7 @@ export function FocusStatsView({
         { label: "Other", minutes: metrics.subjectMinutes.other || 0, color: "#8b5cf6" },
       ];
     }
-  }, [granularity, metrics]);
+  }, [granularity, metrics, range, sessions, settings.dayBoundaryHour]);
 
   // Subject pie chart data
   const subjectPieData = React.useMemo(() => {
@@ -190,7 +202,7 @@ export function FocusStatsView({
             <button
               key={g}
               type="button"
-              onClick={() => setGranularity(g)}
+              onClick={() => openGranularity(g)}
               className={`px-3 py-1.5 rounded-xl text-xs font-semibold capitalize transition ${
                 granularity === g
                   ? "bg-card text-foreground shadow-sm"
@@ -387,6 +399,8 @@ export function FocusStatsView({
                     <Cell
                       key={`cell-${index}`}
                       fill={entry.color || (index % 2 === 0 ? "#7c3aed" : "#9333ea")}
+                      cursor={entry.dayId ? 'pointer' : undefined}
+                      onClick={() => { if (entry.dayId) { setAnchorDate(parseISO(entry.dayId)); setGranularity('day'); } }}
                     />
                   ))}
                 </Bar>

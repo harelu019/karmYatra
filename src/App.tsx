@@ -1,5 +1,5 @@
 import { Suspense, lazy, useState, useEffect } from "react";
-import { Switch, Route, Router as WouterRouter } from "wouter";
+import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
@@ -7,22 +7,22 @@ import { ThemeProvider } from "next-themes";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { SettingsProvider } from "@/context/SettingsContext";
 import { localCache } from "@/lib/localCache";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import Login from "@/pages/login";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
 import { GlobalFloatingTimer } from "@/components/focus/GlobalFloatingTimer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CommandPalette } from "@/components/capture/CommandPalette";
 import { GlobalQuickAddModal } from "@/components/capture/GlobalQuickAddModal";
-import { BottomNav } from "@/components/BottomNav";
 import { MainLayout } from "@/components/layout/MainLayout";
+import { useSettings } from "@/context/SettingsContext";
 
 const queryClient = new QueryClient();
 
 const Home            = lazy(() => import("@/pages/home"));
-const Inbox           = lazy(() => import("@/pages/inbox"));
 const Boards          = lazy(() => import("@/pages/boards"));
 const Schedule        = lazy(() => import("@/pages/schedule"));
+const Planner         = lazy(() => import("@/pages/planner"));
 const Accomplishments = lazy(() => import("@/pages/accomplishments"));
 const Goals           = lazy(() => import("@/pages/goals"));
 const Promises        = lazy(() => import("@/pages/promises"));
@@ -38,7 +38,6 @@ const Guide           = lazy(() => import("@/pages/guide"));
 const NotFound        = lazy(() => import("@/pages/not-found"));
 
 import { useLocation } from "wouter";
-import { preloadAllRoutes } from "@/components/layout/AppSidebar";
 
 function PageLoader() {
   return (
@@ -66,25 +65,30 @@ function Router() {
           transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
           className="w-full h-full min-w-0"
         >
-          <Switch location={location}>
-            <Route path="/"                component={Home} />
-            <Route path="/inbox"           component={Inbox} />
-            <Route path="/boards"          component={Boards} />
-            <Route path="/schedule"        component={Schedule} />
-            <Route path="/accomplishments" component={Accomplishments} />
-            <Route path="/goals"           component={Goals} />
-            <Route path="/promises"        component={Promises} />
-            <Route path="/habits"          component={Habits} />
-            <Route path="/tasks"           component={Tasks} />
-            <Route path="/habit-tracker"   component={HabitTracker} />
-            <Route path="/analysis"        component={Analysis} />
-            <Route path="/flashback"       component={Flashback} />
-            <Route path="/trophies"        component={Trophies} />
-            <Route path="/focus"           component={Focus} />
-            <Route path="/settings"        component={Settings} />
-            <Route path="/guide"           component={Guide} />
-            <Route                         component={NotFound} />
-          </Switch>
+          <ErrorBoundary key={location} fallbackTitle="This tab could not load" fallbackAction="reload">
+            <Switch location={location}>
+              <Route path="/"                component={Home} />
+              <Route path="/inbox"><Redirect to="/tasks" /></Route>
+              <Route path="/boards"          component={Boards} />
+              <Route path="/schedule"        component={Schedule} />
+              <Route path="/planner"         component={Planner} />
+              <Route path="/accomplishments" component={Accomplishments} />
+              <Route path="/goals"           component={Goals} />
+              <Route path="/promises"        component={Promises} />
+              <Route path="/habits"><Redirect to="/habit-tracker" /></Route>
+              <Route path="/daily-blocks"    component={Habits} />
+              <Route path="/habit-templates"><Redirect to="/schedule" /></Route>
+              <Route path="/tasks"           component={Tasks} />
+              <Route path="/habit-tracker"   component={HabitTracker} />
+              <Route path="/analysis"        component={Analysis} />
+              <Route path="/flashback"       component={Flashback} />
+              <Route path="/trophies"        component={Trophies} />
+              <Route path="/focus"           component={Focus} />
+              <Route path="/settings"        component={Settings} />
+              <Route path="/guide"           component={Guide} />
+              <Route                         component={NotFound} />
+            </Switch>
+          </ErrorBoundary>
         </motion.div>
       </AnimatePresence>
     </Suspense>
@@ -134,6 +138,7 @@ function LuminaSplash() {
 
 function AppShell() {
   const { user, loading } = useAuth();
+  const { settings } = useSettings();
   const hasCachedSession = !!localCache.getCachedUid();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddInitialText, setQuickAddInitialText] = useState("");
@@ -154,7 +159,7 @@ function AppShell() {
   };
 
   return (
-    <>
+    <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'}>
       <AnimatePresence>
         {loading && <LuminaSplash key="splash" />}
       </AnimatePresence>
@@ -172,12 +177,11 @@ function AppShell() {
             <MainLayout onOpenQuickAdd={handleOpenQuickAdd}>
               <Router />
             </MainLayout>
-            <BottomNav onOpenQuickAdd={() => handleOpenQuickAdd()} />
           </ErrorBoundary>
         </WouterRouter>
       )}
       {!loading && !user && !hasCachedSession && <Login />}
-    </>
+    </MotionConfig>
   );
 }
 

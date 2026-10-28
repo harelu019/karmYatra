@@ -32,6 +32,8 @@ import {
   isScheduledOnDate,
 } from "../utils/habitSchedule";
 import { fireConfettiAtEvent } from "../lib/confetti";
+import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from "../utils/habitTargets";
+import { HabitIcon } from "./habits/HabitIcon";
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
@@ -72,7 +74,10 @@ function getIntensity(habit: HabitDefinition, state: HabitState): number {
   if (habit.type === "checkmark") return state.status === "finished" ? 1 : 0;
 
   const value = state.value ?? 0;
-  const target = habit.targetAtLeast ?? 1;
+  if (isHabitTargetMet(habit, value)) return 1;
+  const { min, max } = getHabitTargetBounds(habit);
+  if (min === undefined && max !== undefined) return value === 0 ? 0 : Math.max(0, Math.min(1, max / value));
+  const target = min ?? 1;
   if (target <= 0) return value > 0 ? 1 : 0;
   return Math.max(0, Math.min(1, value / target));
 }
@@ -84,12 +89,7 @@ function nextCheckState(state: HabitState): HabitState {
 }
 
 function numericState(habit: HabitDefinition, value: number): HabitState {
-  const targetAtLeast = habit.targetAtLeast ?? 0;
-  const targetAtMost = habit.targetAtMost;
-  const finished =
-    value >= targetAtLeast &&
-    (targetAtMost === undefined || value <= targetAtMost);
-  return { status: finished ? "finished" : "pending", value };
+  return { status: isHabitTargetMet(habit, value) ? "finished" : "pending", value };
 }
 
 function completionPercent(
@@ -201,7 +201,7 @@ function SearchResultsQuickMark({
                 }`}
               >
                 {scheduled ? (
-                  habit.type === "numerical" ? (
+                  habit.type !== "checkmark" ? (
                     state.status === "skipped" ? (
                       <Minus className="h-3.5 w-3.5" />
                     ) : (
@@ -214,8 +214,9 @@ function SearchResultsQuickMark({
                   ) : null
                 ) : null}
               </span>
-              <span className="max-w-[9rem] truncate text-foreground">
-                {habit.name}
+              <span className="flex min-w-0 items-center gap-1.5 text-foreground">
+                <HabitIcon name={habit.icon} className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <span className="max-w-[9rem] truncate">{habit.name}</span>
               </span>
             </button>
           );
@@ -489,7 +490,7 @@ export function LoopHabitTracker({
     [],
   );
   const selectedHabitStats = selectedHabit
-    ? getHabitStreakStats(selectedHabit, historyLogs)
+    ? selectedHabit.trackStreaks === false ? null : getHabitStreakStats(selectedHabit, historyLogs)
     : null;
   const selectedHabitWeeklyStatus = selectedHabit
     ? getWeeklyTargetStatus(selectedHabit, historyLogs)
@@ -619,7 +620,7 @@ export function LoopHabitTracker({
   ) {
     if (!isScheduledOnDate(habit, new Date(`${date}T00:00:00`))) return;
     const state = getState(habit, historyLogs, date);
-    if (habit.type === "numerical") {
+    if (habit.type !== "checkmark") {
       if (state.status === "finished") {
         await onUpdateHistory(habit.id, date, { status: "skipped" });
         return;
@@ -673,7 +674,7 @@ export function LoopHabitTracker({
     : null;
 
   return (
-    <section className="flex min-h-[calc(100svh-15rem)] flex-1 flex-col overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+    <section className="flex h-[65vh] min-h-[300px] max-h-[800px] flex-none flex-col overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
       <div className="flex flex-col gap-3 border-b border-border/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 shrink-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
@@ -741,7 +742,7 @@ export function LoopHabitTracker({
       )}
 
       <div
-        className="flex-1 overflow-auto overscroll-x-contain"
+        className="min-h-0 flex-1 overflow-auto overscroll-contain"
         onScroll={(event) => {
           const target = event.currentTarget;
           if (
@@ -756,16 +757,19 @@ export function LoopHabitTracker({
           className="min-w-max"
           style={{
             display: "grid",
-            gridTemplateColumns: `minmax(172px, 220px) repeat(${dates.length}, 44px)`,
+            gridTemplateColumns: `68px minmax(230px, 280px) repeat(${dates.length}, 44px)`,
           }}
         >
-          <div className="sticky left-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground backdrop-blur">
+          <div className="sticky left-0 top-0 z-30 border-b border-r border-border bg-card/95 px-2 py-2 text-center text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground backdrop-blur">
+            Streak
+          </div>
+          <div className="sticky left-[68px] top-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground backdrop-blur">
             Habit
           </div>
           {dates.map((date, index) => (
             <div
               key={date}
-              className="border-b border-border px-1 py-2 text-center"
+              className="sticky top-0 z-10 border-b border-border bg-card/95 px-1 py-2 text-center backdrop-blur"
             >
               <p className="text-[10px] font-bold text-foreground">
                 {index === 0
@@ -786,7 +790,7 @@ export function LoopHabitTracker({
             </div>
           ) : (
             visibleHabits.map((habit) => {
-              const streakStats = getHabitStreakStats(habit, historyLogs);
+              const streakStats = habit.trackStreaks === false ? null : getHabitStreakStats(habit, historyLogs);
               const weeklyStatus = getWeeklyTargetStatus(habit, historyLogs);
               const isWeeklyAtRisk = weeklyStatus === "at_risk";
               const isWeeklyBroken = weeklyStatus === "broken";
@@ -797,23 +801,35 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => setSelectedHabit(habit)}
-                    className={`sticky left-0 z-10 flex min-h-11 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left backdrop-blur transition-colors hover:bg-muted ${
+                    className={`sticky left-0 z-20 flex min-h-11 items-center justify-center border-b border-r border-border bg-card/95 px-1.5 text-left backdrop-blur transition-colors hover:bg-muted ${
                       isWeeklyBroken
                         ? "ring-1 ring-red-400/70"
                         : isWeeklyAtRisk
                           ? "ring-1 ring-amber-400/70"
                           : ""
                     }`}
+                    title={streakStats ? `${streakStats.current} day streak · ${habit.name}` : `Streak tracking is off · ${habit.name}`}
                   >
                     <span
                       className="flex h-7 min-w-12 shrink-0 items-center justify-center gap-1 rounded-lg border border-border bg-background/55 px-1.5 text-[11px] font-bold text-foreground"
-                      title={`${streakStats.current} day streak`}
-                      aria-label={`${habit.name} streak ${streakStats.current} days`}
+                      title={streakStats ? `${streakStats.current} day streak` : 'Streak tracking is off'}
+                      aria-label={streakStats ? `${habit.name} streak ${streakStats.current} days` : `${habit.name} streak tracking off`}
                     >
-                      <span aria-hidden="true">
-                        {streakEmoji(streakStats.current)}
-                      </span>
-                      <span>{streakStats.current}</span>
+                      {streakStats ? <>
+                        <span aria-hidden="true">{streakEmoji(streakStats.current)}</span>
+                        <span>{streakStats.current}</span>
+                      </> : <span className="text-muted-foreground">—</span>}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setSelectedHabit(habit)}
+                    className="sticky left-[68px] z-20 flex min-h-11 min-w-0 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left backdrop-blur transition-colors hover:bg-muted"
+                    title={`Open ${habit.name} details`}
+                  >
+                    <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-primary" />
+                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">
+                      {habit.name}
                     </span>
                     {isWeeklyBroken || isWeeklyAtRisk ? (
                       <span
@@ -827,9 +843,6 @@ export function LoopHabitTracker({
                         {isWeeklyBroken ? "Broken" : "At risk"}
                       </span>
                     ) : null}
-                    <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">
-                      {habit.name}
-                    </span>
                     {backlog !== null && (
                       <span
                         className={`flex h-6 shrink-0 items-center gap-1 rounded-full border px-2 text-[10px] font-bold tabular-nums ${backlogBadgeClass(backlog)}`}
@@ -869,7 +882,7 @@ export function LoopHabitTracker({
                           }
                         >
                           {scheduled ? (
-                            habit.type === "numerical" ? (
+                            habit.type !== "checkmark" ? (
                               state.status === "skipped" ? (
                                 <Minus className="h-4 w-4" />
                               ) : (
@@ -906,16 +919,16 @@ export function LoopHabitTracker({
               <div className="mb-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
-                    Numerical Habit
+                    {numericEditor.habit.type === 'time_based' ? 'Focus-time habit' : 'Numerical habit'}
                   </p>
                   <h3 className="truncate text-lg font-bold text-foreground">
                     {numericEditor.habit.name}
                   </h3>
                   <p className="text-xs font-semibold text-muted-foreground">
                     {numericEditor.date}
-                    {numericEditor.habit.unit
-                      ? ` - ${numericEditor.habit.unit}`
-                      : ""}
+                    {numericEditor.habit.type === 'time_based'
+                      ? ' - minutes'
+                      : numericEditor.habit.unit ? ` - ${numericEditor.habit.unit}` : ''}
                   </p>
                 </div>
                 <button
@@ -1027,13 +1040,9 @@ export function LoopHabitTracker({
                 <h2 className="truncate text-lg font-bold text-foreground">
                   {selectedHabit.name}
                 </h2>
-                {selectedHabit.type === "numerical" && (
+                {selectedHabit.type !== "checkmark" && (
                   <p className="text-xs font-semibold text-muted-foreground">
-                    Target {selectedHabit.targetAtLeast ?? 0}
-                    {selectedHabit.unit ? ` ${selectedHabit.unit}` : ""}
-                    {selectedHabit.targetAtMost !== undefined
-                      ? ` to ${selectedHabit.targetAtMost}${selectedHabit.unit ? ` ${selectedHabit.unit}` : ""}`
-                      : ""}
+                    {getHabitTargetLabel(selectedHabit)}
                   </p>
                 )}
               </div>
@@ -1230,7 +1239,7 @@ export function LoopHabitTracker({
                 </div>
               </section>
 
-              <section className="rounded-xl border border-border bg-background/45 p-3">
+              {selectedHabit.trackStreaks !== false && <section className="rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
                   <Trophy className="h-4 w-4 text-primary" />
                   Best streaks
@@ -1269,7 +1278,7 @@ export function LoopHabitTracker({
                     </p>
                   </div>
                 </div>
-              </section>
+              </section>}
 
               <section className="rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center justify-between gap-2">

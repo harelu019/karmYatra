@@ -3,6 +3,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
 import type { PromiseUpdate } from '../hooks/usePromises';
+import { getLocalTodayId } from '../utils/localDate';
 
 interface PromiseEditModalProps {
   isOpen: boolean;
@@ -155,7 +156,7 @@ export function PromiseEditModal({
     }
   }
 
-  const todayISO = new Date().toISOString().split('T')[0];
+  const todayISO = getLocalTodayId();
 
   return (
     <AnimatePresence>

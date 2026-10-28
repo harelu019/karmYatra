@@ -1,8 +1,9 @@
 import * as React from 'react';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
 import {
   Menu,
+  ChevronRight,
   Play,
   Pause,
   Timer,
@@ -13,7 +14,7 @@ import {
   Sparkles,
   Search,
   Sun,
-  Inbox,
+  ListChecks,
   CalendarClock,
   CalendarDays,
   LayoutGrid,
@@ -32,17 +33,83 @@ import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useUntrackedTime } from '@/hooks/useUntrackedTime';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useGoals } from '@/hooks/useGoals';
 import { formatDigitalTimer } from '@/utils/focusTime';
+import { HORIZONS } from '@/types/goals';
 import { AssignUntrackedModal } from '../today/AssignUntrackedModal';
+import { useHabits } from '@/hooks/useHabits';
+import { HabitIcon } from '@/components/habits/HabitIcon';
+import type { HabitDefinition } from '@/types/habits';
+import { getLocalTodayId } from '@/utils/localDate';
+import { isScheduledOnDate } from '@/utils/habitSchedule';
+import { isHabitTargetMet } from '@/utils/habitTargets';
+import { toast } from 'sonner';
 
 interface AppHeaderProps {
   onOpenMobileMenu: () => void;
   onOpenQuickAdd: () => void;
+  onExpandSidebar: () => void;
+  sidebarCollapsed?: boolean;
 }
 
-export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) {
+export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
   const [location, setLocation] = useLocation();
   const { isOnline, justReconnected } = useOnlineStatus();
+  const { goals } = useGoals();
+  const {
+    allDayHabits,
+    segments,
+    segmentTemplates,
+    dayTemplates,
+    historyLogs,
+    updateHistoryState,
+  } = useHabits();
+  const headerHabits = useMemo(() => {
+    const byId = new Map<string, HabitDefinition>();
+    const collect = (habit: HabitDefinition) => {
+      if (habit.showInHeader && !habit.archivedAt) byId.set(habit.id, habit);
+    };
+    allDayHabits.forEach(collect);
+    segments.forEach((segment) => segment.habits.forEach(collect));
+    segmentTemplates.forEach((template) => template.habits.forEach(collect));
+    dayTemplates.forEach((template) => {
+      template.allDayHabits?.forEach(collect);
+      template.segments.forEach((segment) => segment.habits.forEach(collect));
+    });
+    return [...byId.values()];
+  }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
+  const activeAnchorGoal = goals
+    .filter((goal) => goal.status === 'active')
+    .sort((a, b) => HORIZONS.indexOf(b.horizon) - HORIZONS.indexOf(a.horizon))[0];
+
+  const markHeaderHabit = async (habit: HabitDefinition) => {
+    const today = getLocalTodayId();
+    if (!isScheduledOnDate(habit, new Date(`${today}T00:00:00`))) {
+      toast.info(`${habit.name} is not scheduled today`);
+      return;
+    }
+    if (habit.type !== 'checkmark') {
+      const previous = historyLogs[habit.id]?.[today]?.value ?? 0;
+      const unit = habit.type === 'time_based' ? 'minutes' : habit.unit || 'count';
+      const entry = window.prompt(`Enter ${habit.name} (${unit})`, String(previous));
+      if (entry === null) return;
+      const value = Number(entry);
+      if (!Number.isFinite(value) || value < 0) {
+        toast.error('Enter a valid non-negative number');
+        return;
+      }
+      await updateHistoryState(habit.id, today, {
+        status: isHabitTargetMet(habit, value) ? 'finished' : 'pending',
+        value,
+      });
+      if (isHabitTargetMet(habit, value)) toast.success(`${habit.name} target reached`);
+      return;
+    }
+    const state = historyLogs[habit.id]?.[today] ?? { status: 'pending' as const };
+    const next = state.status === 'pending' ? 'finished' : state.status === 'finished' ? 'skipped' : 'pending';
+    await updateHistoryState(habit.id, today, { status: next });
+    if (next === 'finished') toast.success(`${habit.name} completed`);
+  };
 
   // Focus Timer integration
   const { addSession } = useFocusSessions();
@@ -50,7 +117,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) 
     return await addSession(sessionInput);
   });
   const { activeSession, remainingSeconds, startTimer, pauseTimer, resumeTimer } = timer;
-  const isFocusRunning = activeSession?.status === 'running';
+  const isFocusRunning = activeSession?.status === 'running' || activeSession?.status === 'paused';
   const isFocusPaused = activeSession?.status === 'paused';
 
   // Untracked idle study time
@@ -67,12 +134,14 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) 
   // Route title & icon mapping
   const getPageHeaderInfo = (loc: string) => {
     if (loc === '/') return { title: 'Today', icon: Sun, color: 'text-amber-500' };
-    if (loc.startsWith('/inbox')) return { title: 'Inbox', icon: Inbox, color: 'text-primary' };
-    if (loc.startsWith('/habits')) return { title: 'Planner', icon: CalendarClock, color: 'text-indigo-400' };
+    if (loc.startsWith('/tasks')) return { title: 'Tasks List', icon: ListChecks, color: 'text-primary' };
+    if (loc.startsWith('/planner')) return { title: 'Planner', icon: CalendarClock, color: 'text-indigo-400' };
+    if (loc.startsWith('/habit-templates')) return { title: 'Habits · Templates', icon: Activity, color: 'text-teal-400' };
+    if (loc.startsWith('/daily-blocks')) return { title: 'Schedule · Daily Blocks', icon: CalendarDays, color: 'text-sky-400' };
     if (loc.startsWith('/schedule')) return { title: 'Schedule', icon: CalendarDays, color: 'text-sky-400' };
-    if (loc.startsWith('/boards')) return { title: 'Boards', icon: LayoutGrid, color: 'text-emerald-400' };
+    if (loc.startsWith('/boards')) return { title: 'Matrix', icon: LayoutGrid, color: 'text-emerald-400' };
     if (loc.startsWith('/focus')) return { title: 'Focus', icon: Timer, color: 'text-rose-400' };
-    if (loc.startsWith('/habit-tracker')) return { title: 'Tracker', icon: Activity, color: 'text-teal-400' };
+    if (loc.startsWith('/habit-tracker')) return { title: 'Habits · Tracker', icon: Activity, color: 'text-teal-400' };
     if (loc.startsWith('/analysis')) return { title: 'Analysis', icon: BarChart2, color: 'text-violet-400' };
     if (loc.startsWith('/goals')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
     if (loc.startsWith('/promises')) return { title: 'Promises', icon: ShieldCheck, color: 'text-blue-400' };
@@ -115,9 +184,18 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) 
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="text-base sm:text-lg font-bold tracking-tight text-foreground flex items-center gap-2">
+            {sidebarCollapsed && <button
+              type="button"
+              onClick={onExpandSidebar}
+              title="Expand sidebar (Press ])"
+              aria-label="Expand sidebar"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:flex"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>}
+            <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-foreground flex items-center gap-2">
               <span className={`p-1.5 rounded-xl bg-muted/60 ${headerInfo.color} flex items-center justify-center`}>
-                <HeaderIcon className="w-4 h-4" />
+                <HeaderIcon className="w-5 h-5" />
               </span>
               <span>{headerInfo.title}</span>
             </h1>
@@ -143,6 +221,41 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) 
                 <Wifi className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Back Online • Synced</span>
                 <span className="sm:hidden">Synced</span>
+              </div>
+            )}
+
+            {activeAnchorGoal && (
+              <button
+                type="button"
+                onClick={() => setLocation('/goals')}
+                title={`Open Expedition Map · ${activeAnchorGoal.title}`}
+                className="hidden max-w-[210px] items-center gap-2 rounded-full border border-violet-400/20 bg-violet-500/5 px-3 py-1.5 text-left transition hover:border-violet-400/40 hover:bg-violet-500/10 lg:flex"
+              >
+                <Target className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                <span className="min-w-0">
+                  <span className="block text-[9px] font-bold uppercase tracking-[0.13em] text-violet-300">{activeAnchorGoal.horizon === 'ultimate' ? 'North Star' : 'Active Goal'}</span>
+                  <span className="block truncate text-[11px] font-medium text-foreground">{activeAnchorGoal.title}</span>
+                </span>
+                {typeof activeAnchorGoal.currentValue === 'number' && typeof activeAnchorGoal.targetValue === 'number' && activeAnchorGoal.targetValue > 0 && (
+                  <span className="shrink-0 rounded-full bg-violet-500/15 px-1.5 py-0.5 text-[9px] font-semibold text-violet-300">{Math.round(Math.max(0, Math.min(100, activeAnchorGoal.currentValue / activeAnchorGoal.targetValue * 100)))}%</span>
+                )}
+              </button>
+            )}
+
+            {headerHabits.length > 0 && (
+              <div className="ml-auto flex min-w-0 max-w-[18vw] items-center justify-end gap-1 overflow-x-auto py-1 [scrollbar-width:none] sm:max-w-[22vw] lg:max-w-[28vw] lg:gap-1.5 [&::-webkit-scrollbar]:hidden" aria-label="Habit shortcuts">
+                {headerHabits.map((habit) => (
+                  <button
+                    key={habit.id}
+                    type="button"
+                    onClick={() => { void markHeaderHabit(habit); }}
+                    title={habit.name}
+                    aria-label={`Mark ${habit.name}`}
+                    className={`group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${historyLogs[habit.id]?.[getLocalTodayId()]?.status === 'finished' || (habit.type !== 'checkmark' && (historyLogs[habit.id]?.[getLocalTodayId()]?.value ?? 0) > 0) ? 'border-emerald-400/70 bg-emerald-500/30 text-emerald-300 shadow-sm shadow-emerald-500/20' : 'border-teal-400/20 bg-teal-500/5 hover:border-teal-400/45 hover:bg-teal-500/10'}`}
+                  >
+                    <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-teal-400 transition-transform group-hover:scale-110" />
+                  </button>
+                ))}
               </div>
             )}
 
@@ -176,9 +289,8 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) 
             )}
           </div>
 
-          {/* Right Actions: Quick Add (hidden on /inbox), Theme Toggle, Install */}
-          <div className="flex items-center gap-1.5">
-            {location !== '/inbox' && (
+          {/* Right Actions: Quick Add, Theme Toggle, Install */}
+              <div className="flex items-center gap-1.5 pl-2 sm:pl-3">
               <button
                 type="button"
                 onClick={onOpenQuickAdd}
@@ -188,7 +300,6 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) 
                 <Plus className="w-3.5 h-3.5" />
                 <span className="hidden sm:inline">Add Task</span>
               </button>
-            )}
 
             <ThemeToggle />
             <PWAInstallButton />
@@ -232,6 +343,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd }: AppHeaderProps) 
         untrackedSeconds={untrackedSeconds}
         onAssign={assignToTask}
       />
+
     </>
   );
 }

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { Hash, Plus, Sparkles, Timer, Flame, Check } from 'lucide-react';
-import type { HabitDefinition, HabitSchedule, HabitType } from '../types/habits';
+import { Check, Hash, Plus, Timer } from 'lucide-react';
+import type { HabitDefinition, HabitSchedule, HabitTargetOperator, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
-import { BUILT_IN_HABIT_PRESETS, HabitPreset } from '../utils/habitPresets';
 import { useCategories } from '../hooks/useCategories';
+import { HabitIconPicker } from './habits/HabitIcon';
 
 interface HabitCreatorProps {
   onAddWishlist?: (habit: string) => Promise<void>;
@@ -31,6 +31,10 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
   const [destination, setDestination] = useState<HabitDestination>('all_day');
   const [name, setName] = useState('');
   const [type, setType] = useState<HabitType>('checkmark');
+  const [icon, setIcon] = useState('Sparkles');
+  const [targetOperator, setTargetOperator] = useState<HabitTargetOperator>('at_least');
+  const [trackStreaks, setTrackStreaks] = useState(true);
+  const [showInHeader, setShowInHeader] = useState(false);
   const [unit, setUnit] = useState('');
   const [targetFocusMinutes, setTargetFocusMinutes] = useState(60);
   const [categoryId, setCategoryId] = useState('');
@@ -43,17 +47,6 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
   const [backlogCountSkipped, setBacklogCountSkipped] = useState(false);
   const [backlogStartDate, setBacklogStartDate] = useState(todayId());
   const [saving, setSaving] = useState(false);
-
-  const applyPreset = (preset: HabitPreset) => {
-    setName(preset.name);
-    setType(preset.type);
-    if (preset.unit) setUnit(preset.unit);
-    if (preset.targetAtLeast) setTargetAtLeast(preset.targetAtLeast);
-    if (preset.targetFocusMinutes) setTargetFocusMinutes(preset.targetFocusMinutes);
-    if (preset.minimumTarget) setMinimumTarget(preset.minimumTarget);
-    if (preset.categoryId) setCategoryId(preset.categoryId);
-    setDestination('all_day');
-  };
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -69,16 +62,20 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
           id: createHabitId(),
           name: trimmed,
           type,
+          icon,
           unit: type === 'numerical' ? unit.trim() || undefined : undefined,
-          targetAtLeast: type === 'numerical' ? targetAtLeast : undefined,
-          targetAtMost: type === 'numerical' ? Math.max(targetAtLeast, targetAtMost) : undefined,
+          targetAtLeast: type === 'numerical' && targetOperator === 'at_least' ? targetAtLeast : undefined,
+          targetAtMost: type === 'numerical' && targetOperator === 'at_most' ? targetAtMost : undefined,
+          targetOperator: type !== 'checkmark' ? targetOperator : undefined,
           targetFocusMinutes: type === 'time_based' ? targetFocusMinutes : undefined,
+          trackStreaks,
+          showInHeader,
           categoryId: categoryId || undefined,
-          minimumTarget: minimumTarget && minimumTarget > 0 ? minimumTarget : undefined,
+          minimumTarget: type !== 'checkmark' && targetOperator === 'at_least' && minimumTarget && minimumTarget > 0 ? minimumTarget : undefined,
           allowSkipDays,
           skipDays: [],
           backlogTracking:
-            type === 'numerical'
+            type === 'numerical' && targetOperator === 'at_least'
               ? {
                   enabled: backlogEnabled,
                   enabledSince: backlogEnabled ? backlogStartDate || todayId() : undefined,
@@ -93,6 +90,10 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
 
       setName('');
       setType('checkmark');
+      setIcon('Sparkles');
+      setTargetOperator('at_least');
+      setTrackStreaks(true);
+      setShowInHeader(false);
       setUnit('');
       setTargetFocusMinutes(60);
       setCategoryId('');
@@ -113,36 +114,10 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
   return (
     <section className="overflow-hidden rounded-2xl border border-border bg-card/65 p-4 shadow-sm backdrop-blur-xl">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
-        {/* Preset chips */}
-        <div className="space-y-1.5 pb-2 border-b border-border/40">
-          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1">
-            <Sparkles className="w-3 h-3 text-primary" /> Quick Presets
-          </span>
-          <div className="flex flex-wrap gap-1.5">
-            {BUILT_IN_HABIT_PRESETS.map((p, idx) => (
-              <button
-                key={idx}
-                type="button"
-                onClick={() => applyPreset(p)}
-                className="px-2.5 py-1 rounded-lg bg-muted/60 hover:bg-muted text-xs text-foreground font-medium transition border border-border/50 hover:border-primary/40 flex items-center gap-1 text-[11px]"
-              >
-                {p.type === 'time_based' ? (
-                  <Timer className="w-3 h-3 text-sky-400" />
-                ) : p.type === 'numerical' ? (
-                  <Hash className="w-3 h-3 text-amber-400" />
-                ) : (
-                  <Flame className="w-3 h-3 text-rose-400" />
-                )}
-                <span>{p.name}</span>
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div className="flex items-start justify-between gap-3 pt-1">
           <div className="min-w-0">
             <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
-              Habit Creator
+              New habit
             </p>
             <p className="truncate text-xs text-muted-foreground">
               Define checkmark, numerical target, or focus-time habits
@@ -189,6 +164,11 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
           </button>
         </div>
 
+        {destination === 'all_day' && <div className="space-y-2 rounded-xl border border-border/60 bg-background/35 p-2.5">
+          <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Choose an icon</p>
+          <HabitIconPicker value={icon} onChange={setIcon} />
+        </div>}
+
         {destination === 'all_day' && (
           <div className="rounded-xl border border-border/60 bg-background/35 p-2.5 space-y-2.5">
             {/* Habit Type Switcher */}
@@ -218,9 +198,14 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
             {type === 'time_based' && (
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <div>
-                  <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
-                    Target Minutes
-                  </label>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Target rule</label>
+                  <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+                    <option value="at_least">At least</option>
+                    <option value="at_most">At most</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Target minutes</label>
                   <input
                     type="number"
                     min={5}
@@ -253,14 +238,23 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
             {/* Numerical Fields */}
             {type === 'numerical' && (
               <div className="grid grid-cols-2 gap-2 pt-1">
-                <input
-                  type="number"
-                  min={0}
-                  value={targetAtLeast}
-                  onChange={(event) => setTargetAtLeast(Number(event.target.value))}
-                  placeholder="Min target"
-                  className="h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
-                />
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Target rule</label>
+                  <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+                    <option value="at_least">At least</option>
+                    <option value="at_most">At most</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Target value</label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={targetOperator === 'at_least' ? targetAtLeast : targetAtMost}
+                    onChange={(event) => targetOperator === 'at_least' ? setTargetAtLeast(Number(event.target.value)) : setTargetAtMost(Number(event.target.value))}
+                    className="h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  />
+                </div>
                 <input
                   type="text"
                   value={unit}
@@ -268,7 +262,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                   placeholder="Unit (e.g. questions, pages)"
                   className="h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                 />
-                <div className="col-span-2 flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2">
+                {targetOperator === 'at_least' && <div className="col-span-2 flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2">
                   <label className="flex cursor-pointer items-center justify-between gap-3">
                     <span className="text-xs font-bold text-foreground">Deficit backlog tracking</span>
                     <input
@@ -278,12 +272,12 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                       className="h-4 w-4 accent-primary"
                     />
                   </label>
-                </div>
+                </div>}
               </div>
             )}
 
             {/* Minimum Target for tough days */}
-            {(type === 'numerical' || type === 'time_based') && (
+            {(type === 'numerical' || type === 'time_based') && targetOperator === 'at_least' && (
               <div className="pt-1">
                 <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block mb-1">
                   Minimum version (for tough days)
@@ -304,6 +298,23 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
             {/* Schedule */}
             <div className="pt-1">
               <SchedulePicker schedule={schedule} onChange={setSchedule} />
+            </div>
+
+            <div className="grid gap-2 pt-1 sm:grid-cols-2">
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-foreground">Track streaks</span>
+                  <span className="block text-[10px] text-muted-foreground">Include this habit in streaks</span>
+                </span>
+                <input type="checkbox" checked={trackStreaks} onChange={(event) => setTrackStreaks(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
+              </label>
+              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
+                <span className="min-w-0">
+                  <span className="block text-xs font-bold text-foreground">Show in site header</span>
+                  <span className="block text-[10px] text-muted-foreground">Add a quick edit shortcut</span>
+                </span>
+                <input type="checkbox" checked={showInHeader} onChange={(event) => setShowInHeader(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
+              </label>
             </div>
           </div>
         )}

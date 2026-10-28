@@ -353,10 +353,10 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
               <div className="text-center">
                 <p className="text-xs text-muted-foreground">
                   {mode === 'verify'
-                    ? 'Enter your PIN to access secure promises'
+                    ? 'Enter your PIN to open Promises'
                     : step === 'input'
-                    ? 'Set a 4 to 6 digit security PIN'
-                    : 'Confirm your security PIN'}
+                    ? 'Set a 4 to 6 digit access PIN'
+                    : 'Confirm your access PIN'}
                 </p>
                 {error && <p className="text-xs text-rose-500 mt-2 font-medium">{error}</p>}
               </div>

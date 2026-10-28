@@ -3,6 +3,7 @@ import { Moon, Sun } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useSettings } from "@/context/SettingsContext";
 import { Button } from "@/components/ui/button";
+import { transitionTheme } from "@/utils/themeTransition";
 
 export function ThemeToggle() {
   const { theme, resolvedTheme, setTheme } = useTheme();
@@ -13,8 +14,10 @@ export function ThemeToggle() {
 
   const handleToggle = () => {
     const nextTheme = isDark ? "light" : "dark";
-    setTheme(nextTheme);
-    updateSetting("theme", nextTheme).catch(() => {});
+    transitionTheme(() => {
+      setTheme(nextTheme);
+      updateSetting("theme", nextTheme).catch(() => {});
+    });
   };
 
   return (

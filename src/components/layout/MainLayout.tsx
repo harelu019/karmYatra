@@ -2,6 +2,8 @@ import * as React from 'react';
 import { useState } from 'react';
 import { AppSidebar } from './AppSidebar';
 import { AppHeader } from './AppHeader';
+import { Link, useLocation } from 'wouter';
+import { Sun, ListChecks, CalendarClock, CalendarDays, MoreHorizontal } from 'lucide-react';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -11,6 +13,45 @@ interface MainLayoutProps {
 
 export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayoutProps) {
   const [isMobileOpen, setIsMobileOpen] = useState(false);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
+    try { return localStorage.getItem('lumina_sidebar_collapsed') === 'true'; } catch { return false; }
+  });
+  const [location] = useLocation();
+  const mainScrollRef = React.useRef<HTMLElement | null>(null);
+  const pageTint = location === '/' ? 'rgba(245, 158, 11, .40)'
+    : location.startsWith('/planner') ? 'rgba(99, 102, 241, .40)'
+    : location.startsWith('/schedule') || location.startsWith('/daily-blocks') ? 'rgba(56, 189, 248, .38)'
+    : location.startsWith('/boards') ? 'rgba(16, 185, 129, .40)'
+    : location.startsWith('/tasks') ? 'rgba(139, 92, 246, .40)'
+    : location.startsWith('/focus') ? 'rgba(244, 63, 94, .38)'
+    : location.startsWith('/habit-templates') || location.startsWith('/habit-tracker') ? 'rgba(20, 184, 166, .38)'
+    : location.startsWith('/analysis') ? 'rgba(139, 92, 246, .38)'
+    : location.startsWith('/goals') ? 'rgba(245, 158, 11, .38)'
+    : location.startsWith('/promises') ? 'rgba(59, 130, 246, .38)'
+    : location.startsWith('/flashback') ? 'rgba(236, 72, 153, .40)'
+    : location.startsWith('/trophies') ? 'rgba(234, 179, 8, .38)'
+    : location.startsWith('/accomplishments') ? 'rgba(168, 85, 247, .38)'
+    : 'rgba(139, 92, 246, .36)';
+  React.useEffect(() => {
+    const syncSidebar = (event: Event) => setSidebarCollapsed(Boolean((event as CustomEvent<boolean>).detail));
+    window.addEventListener('lumina_sidebar_collapse', syncSidebar);
+    return () => window.removeEventListener('lumina_sidebar_collapse', syncSidebar);
+  }, []);
+  React.useLayoutEffect(() => {
+    if (!location.startsWith('/planner')) {
+      const main = mainScrollRef.current;
+      if (main) {
+        main.scrollTop = 0;
+        main.scrollLeft = 0;
+      }
+    }
+  }, [location]);
+  const mobileItems = [
+    { href: '/', label: 'Today', icon: Sun },
+    { href: '/tasks', label: 'Tasks', icon: ListChecks },
+    { href: '/planner', label: 'Planner', icon: CalendarClock },
+    { href: '/schedule', label: 'Schedule', icon: CalendarDays },
+  ];
 
   const handleQuickAdd = () => {
     if (onOpenQuickAdd) {
@@ -29,7 +70,7 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
   };
 
   return (
-    <div className="min-h-screen flex bg-background text-foreground overflow-x-hidden lumina-mesh-bg">
+    <div className="lumina-app-frame fixed inset-0 flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem" style={{ '--page-tint': pageTint } as React.CSSProperties}>
       {/* Collapsible Sidebar */}
       <AppSidebar
         isMobileOpen={isMobileOpen}
@@ -39,15 +80,24 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
       />
 
       {/* Main Content Area */}
-      <div className="flex-1 flex flex-col min-w-0">
+      <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <AppHeader
           onOpenMobileMenu={() => setIsMobileOpen(true)}
           onOpenQuickAdd={handleQuickAdd}
+          onExpandSidebar={() => window.dispatchEvent(new Event('lumina_sidebar_expand'))}
+          sidebarCollapsed={sidebarCollapsed}
         />
-        <main className="flex-1 pb-16 md:pb-8">
+        <main ref={mainScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-16 md:pb-8">
           {children}
         </main>
       </div>
+      <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border/70 bg-card/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur-xl md:hidden">
+        {mobileItems.map(({ href, label, icon: Icon }) => {
+          const active = location === href || (href !== '/' && location.startsWith(href));
+          return <Link key={href} href={href} aria-current={active ? 'page' : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold transition-colors ${active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}><Icon className="h-4 w-4" /><span>{label}</span></Link>;
+        })}
+        <button type="button" onClick={() => setIsMobileOpen(true)} aria-label="More navigation" className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold text-muted-foreground transition-colors hover:text-foreground"><MoreHorizontal className="h-4 w-4" /><span>More</span></button>
+      </nav>
     </div>
   );
 }

@@ -4,6 +4,7 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 interface Props {
   children: ReactNode;
   fallbackTitle?: string;
+  fallbackAction?: "reset" | "reload";
 }
 
 interface State {
@@ -25,6 +26,10 @@ export class ErrorBoundary extends Component<Props, State> {
   }
 
   private handleReset = () => {
+    if (this.props.fallbackAction === "reload") {
+      window.location.reload();
+      return;
+    }
     this.setState({ hasError: false, error: undefined });
   };
 
@@ -48,7 +53,7 @@ export class ErrorBoundary extends Component<Props, State> {
             className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/90 transition shadow-sm"
           >
             <RotateCcw className="w-3.5 h-3.5" />
-            <span>Try Again</span>
+            <span>{this.props.fallbackAction === "reload" ? "Reload workspace" : "Try Again"}</span>
           </button>
         </div>
       );

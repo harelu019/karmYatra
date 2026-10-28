@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, Hash, ListChecks, Minus, NotebookPen, Pencil, SkipForward, Trash2, X } from 'lucide-react';
+import { Check, Hash, ListChecks, Minus, NotebookPen, Pencil, SkipForward, Timer, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
 import { getTodayId } from '../hooks/useHabits';
@@ -9,6 +9,8 @@ import { fireConfettiAtEvent } from '../lib/confetti';
 import { DurationInput } from './DurationInput';
 import { AddTaskForm } from './AddTaskForm';
 import type { SegmentOption } from './AddTaskForm';
+import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from '../utils/habitTargets';
+import { HabitIcon } from './habits/HabitIcon';
 
 interface HabitTrackingModalProps {
   isOpen: boolean;
@@ -45,22 +47,18 @@ function getProgressTone(habit: HabitDefinition, state: HabitState): string {
   }
 
   const value = state.value ?? 0;
-  const atleast = habit.targetAtLeast ?? 0;
-  const atmost = habit.targetAtMost;
-  if (value >= atleast && (atmost === undefined || value <= atmost)) {
+  const { max } = getHabitTargetBounds(habit);
+  if (isHabitTargetMet(habit, value)) {
     return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-300';
   }
-  if (atmost !== undefined && value > atmost) {
+  if (max !== undefined && value > max) {
     return 'border-rose-500/30 bg-rose-500/10 text-rose-500';
   }
   return 'border-border bg-background/45 text-muted-foreground';
 }
 
 function getNumericalStatus(habit: HabitDefinition, value: number): HabitState {
-  const atleast = habit.targetAtLeast ?? 0;
-  const atmost = habit.targetAtMost;
-  const inRange = value >= atleast && (atmost === undefined || value <= atmost);
-  return { status: inRange ? 'finished' : 'pending', value };
+  return { status: isHabitTargetMet(habit, value) ? 'finished' : 'pending', value };
 }
 
 function TaskRow({
@@ -447,7 +445,6 @@ export function HabitTrackingModal({
                         const isDone = state.status === 'finished';
                         const isSkipped = state.status === 'skipped';
                         const currentValue = state.value ?? 0;
-                        const unit = habit.unit || 'units';
 
                         return (
                           <article
@@ -458,9 +455,9 @@ export function HabitTrackingModal({
                               <div className="min-w-0">
                                 <h3 className="truncate text-sm font-bold text-foreground">{habit.name}</h3>
                                 <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold">
-                                  {habit.type === 'numerical' ? <Hash className="h-3 w-3" /> : <Check className="h-3 w-3" />}
-                                  {habit.type === 'numerical'
-                                    ? `At least ${habit.targetAtLeast ?? 0} ${unit}${habit.targetAtMost !== undefined ? `, at most ${habit.targetAtMost} ${unit}` : ''}`
+                                  <HabitIcon name={habit.icon} className="h-3.5 w-3.5" />
+                                  {habit.type !== 'checkmark'
+                                    ? getHabitTargetLabel(habit)
                                     : isDone
                                       ? 'Finished'
                                       : 'Pending'}
@@ -473,8 +470,8 @@ export function HabitTrackingModal({
                                     onUpdateState(
                                       habit.id,
                                       isSkipped
-                                        ? { status: 'pending', value: habit.type === 'numerical' ? currentValue : undefined }
-                                        : { status: 'skipped', value: habit.type === 'numerical' ? currentValue : undefined }
+                                        ? { status: 'pending', value: habit.type !== 'checkmark' ? currentValue : undefined }
+                                        : { status: 'skipped', value: habit.type !== 'checkmark' ? currentValue : undefined }
                                     )
                                   }
                                   className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
@@ -532,7 +529,7 @@ export function HabitTrackingModal({
                                   className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground"
                                   aria-label="Increase numerical habit"
                                 >
-                                  <Hash className="h-4 w-4" />
+                                  {habit.type === 'time_based' ? <Timer className="h-4 w-4" /> : <Hash className="h-4 w-4" />}
                                 </button>
                               </div>
                             )}
@@ -552,7 +549,6 @@ export function HabitTrackingModal({
                         <div className="h-px flex-1 bg-border/50" />
                       </div>
                       {unscheduledHabits.map((habit) => {
-                        const unit = habit.unit || 'units';
                         return (
                           <article
                             key={habit.id}
@@ -562,10 +558,8 @@ export function HabitTrackingModal({
                               <div className="min-w-0">
                                 <h3 className="truncate text-sm font-bold text-muted-foreground">{habit.name}</h3>
                                 <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold text-muted-foreground">
-                                  {habit.type === 'numerical' ? <Hash className="h-3 w-3" /> : <Check className="h-3 w-3" />}
-                                  {habit.type === 'numerical'
-                                    ? `At least ${habit.targetAtLeast ?? 0} ${unit}${habit.targetAtMost !== undefined ? `, at most ${habit.targetAtMost} ${unit}` : ''}`
-                                    : 'Checkmark'}
+                                  <HabitIcon name={habit.icon} className="h-3.5 w-3.5" />
+                                  {habit.type !== 'checkmark' ? getHabitTargetLabel(habit) : 'Checkmark'}
                                 </p>
                               </div>
                               <span className="shrink-0 rounded-full border border-border/50 bg-muted/40 px-2 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground">

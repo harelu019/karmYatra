@@ -23,6 +23,7 @@ import { db } from '@/lib/firebase'; // 👈 adjust to your firebase init path
 import { useAuth } from '../context/AuthContext';
 import { useGoals } from '../hooks/useGoals';
 import { usePromises } from '../hooks/usePromises';
+import { getLocalTodayId } from '@/utils/localDate';
 import { useReflections } from '../hooks/useReflections';
 import { useFocusSessions } from '../hooks/useFocusSessions';
 import { generateAnalysisPrompt } from '../utils/generateAnalysisPrompt';
@@ -223,7 +224,7 @@ export function AnalysisPromptModal({
 
     setSavingResponse(true);
     try {
-      const weekId = `${timeframe}-${new Date().toISOString().split('T')[0]}`;
+      const weekId = `${timeframe}-${getLocalTodayId()}`;
       const historyRef = collection(db, 'users', uid, 'analysisHistory');
       await addDoc(historyRef, {
         weekId,

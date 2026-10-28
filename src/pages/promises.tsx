@@ -3,7 +3,6 @@ import { motion } from 'framer-motion';
 import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
 import { doc, getDoc } from 'firebase/firestore';
 import { db } from '../lib/firebase';
-import { Navbar } from '../components/Navbar';
 import { useAuth } from '../context/AuthContext';
 import { usePromises, type PromiseUpdate } from '../hooks/usePromises';
 import { PromiseStack } from '../components/PromiseStack';
@@ -140,8 +139,7 @@ export default function PromisesPage() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
-      <Navbar />
+    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
@@ -160,9 +158,6 @@ export default function PromisesPage() {
                     Commitments
                   </p>
                 </div>
-                <h1 className="text-[2.2rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
-                  Promises
-                </h1>
               </div>
 
               {/* Settings button to change PIN */}
@@ -181,7 +176,7 @@ export default function PromisesPage() {
               )}
             </div>
             <p className="text-sm text-muted-foreground mt-2 font-normal leading-relaxed">
-              Promises and commitments you make to yourself. Kept separate and locked for your eyes only.
+              Promises and commitments you make to yourself. The PIN is an in-app access prompt; it does not encrypt synced or cached content.
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
           </motion.div>
@@ -202,9 +197,9 @@ export default function PromisesPage() {
                 <Lock className="w-7 h-7" />
               </div>
               <div className="flex flex-col gap-1.5 max-w-sm">
-                <h3 className="font-bold text-lg text-foreground">Secure Your Promises</h3>
+                  <h3 className="font-bold text-lg text-foreground">Add a Promises access PIN</h3>
                 <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  Promises are private commitments. Set a secure 4 to 6 digit security PIN to lock access to this tab.
+                  Set a 4 to 6 digit PIN to add an access prompt before opening this tab. This does not encrypt your synced or cached data.
                 </p>
               </div>
               <button
@@ -215,7 +210,7 @@ export default function PromisesPage() {
                 className="h-12 w-full max-w-[240px] rounded-2xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-lg shadow-primary/20 hover:shadow-primary/35 transition-all flex items-center justify-center gap-1.5"
               >
                 <Key className="w-3.5 h-3.5" />
-                Setup Secure PIN
+                Set Access PIN
               </button>
             </motion.div>
           ) : !isPINVerified ? (
@@ -231,7 +226,7 @@ export default function PromisesPage() {
               <div>
                 <h3 className="font-bold text-base text-foreground">Locked Section</h3>
                 <p className="text-xs text-muted-foreground mt-1 max-w-xs leading-relaxed">
-                  Enter your security PIN to view and manage your promises.
+                  Enter your Promises access PIN to view and manage this tab.
                 </p>
               </div>
               <button

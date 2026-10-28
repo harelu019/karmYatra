@@ -11,7 +11,6 @@ import {
   Calendar,
   AlertTriangle,
   RotateCcw,
-  Inbox,
   XCircle,
   Sun,
   Flame,
@@ -69,13 +68,13 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
   const [wrongText, setWrongText] = useState(existingReflection?.wrong || "");
   const [improveText, setImproveText] = useState(existingReflection?.improve || "");
 
-  // Triage state: map of taskId -> 'carry' | 'inbox' | 'drop'
+  // Triage state: map of taskId -> carry to tomorrow or drop.
   const pendingTasks = useMemo(
     () => todayTasks.filter((t) => t.status === "pending"),
     [todayTasks]
   );
   const [triageActions, setTriageActions] = useState<
-    Record<string, "carry" | "inbox" | "drop">
+    Record<string, "carry" | "drop">
   >({});
 
   if (!isOpen) return null;
@@ -178,8 +177,6 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
       const action = triageActions[task.id] || "carry"; // default carry to tomorrow
       if (action === "carry") {
         await editTask(task.id, { dateId: tomorrowId, isInbox: false });
-      } else if (action === "inbox") {
-        await editTask(task.id, { isInbox: true, dateId: "inbox" });
       } else if (action === "drop") {
         await setTaskStatus(task.id, "dropped");
       }
@@ -187,7 +184,7 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
   };
 
   const handleCarryAll = () => {
-    const newActions: Record<string, "carry" | "inbox" | "drop"> = {};
+    const newActions: Record<string, "carry" | "drop"> = {};
     pendingTasks.forEach((t) => {
       newActions[t.id] = "carry";
     });
@@ -463,24 +460,6 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
                         >
                           <Sun className="w-3 h-3" />
                           <span>Tomorrow</span>
-                        </button>
-
-                        <button
-                          type="button"
-                          onClick={() =>
-                            setTriageActions((prev) => ({
-                              ...prev,
-                              [task.id]: "inbox",
-                            }))
-                          }
-                          className={`flex items-center gap-1 px-2.5 py-1 rounded-lg text-xs font-bold transition-all border ${
-                            currentAction === "inbox"
-                              ? "bg-primary/20 text-primary border-primary/40 shadow-xs"
-                              : "border-border/60 bg-card text-muted-foreground hover:text-foreground"
-                          }`}
-                        >
-                          <Inbox className="w-3 h-3" />
-                          <span>Inbox</span>
                         </button>
 
                         <button

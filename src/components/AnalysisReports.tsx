@@ -47,7 +47,7 @@ export function AnalysisReports({ reports, loading, onDelete }: AnalysisReportsP
         <BookOpen className="w-8 h-8 text-muted-foreground/45 mb-2.5" />
         <h4 className="text-sm font-semibold text-foreground">No Saved Reports</h4>
         <p className="text-xs text-muted-foreground mt-1 max-w-xs leading-relaxed">
-          Generate an AI Analysis report above to save insights here.
+          Generate a reflection summary above to keep a dated snapshot here.
         </p>
       </div>
     );

@@ -15,12 +15,12 @@ import {
   FileText,
   ListChecks,
   Sun,
-  Inbox,
 } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { SegmentTask, TaskPriority } from '@/types/tasks';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
+import { useGoals } from '@/hooks/useGoals';
 import { getTodayId } from '@/hooks/useHabits';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
@@ -38,11 +38,14 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
   const [, setLocation] = useLocation();
   const { editTask, deleteTask, addSubtask, toggleSubtask, deleteSubtask } = useTasks();
   const { categories } = useCategories();
+  const { goals } = useGoals();
 
   const [title, setTitle] = useState('');
   const [estimatedMinutes, setEstimatedMinutes] = useState<number>(25);
+  const [scheduledTime, setScheduledTime] = useState('');
   const [priority, setPriority] = useState<TaskPriority | undefined>(undefined);
   const [categoryId, setCategoryId] = useState<string>('');
+  const [goalId, setGoalId] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
 
@@ -50,8 +53,10 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
     if (task) {
       setTitle(task.title || '');
       setEstimatedMinutes(task.estimatedMinutes || 25);
+      setScheduledTime(task.scheduledTime || '');
       setPriority(task.priority);
       setCategoryId(task.categoryId || '');
+      setGoalId(task.goalId || '');
       setNotes(task.notes || '');
       setNewSubtaskTitle('');
     }
@@ -66,7 +71,9 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
         estimatedMinutes: Math.max(1, estimatedMinutes),
         priority: priority ?? null,
         categoryId: categoryId || null,
+        goalId: goalId || null,
         notes: notes.trim() || null,
+        scheduledTime: scheduledTime || null,
       });
       toast.success('Task updated');
     } catch {
@@ -90,7 +97,7 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
     setLocation(`/focus?taskId=${task.id}`);
   };
 
-  const handleMoveTo = async (destination: 'today' | 'tomorrow' | 'inbox') => {
+  const handleMoveTo = async (destination: 'today' | 'tomorrow') => {
     try {
       if (destination === 'today') {
         const todayId = getTodayId();
@@ -103,9 +110,6 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
         const tomorrowId = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
         await editTask(task.id, { dateId: tomorrowId, isInbox: false });
         toast.success('Moved to Tomorrow');
-      } else if (destination === 'inbox') {
-        await editTask(task.id, { dateId: 'inbox', isInbox: true });
-        toast.success('Moved to Inbox');
       }
     } catch {
       toast.error('Failed to move task');
@@ -126,9 +130,7 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
   next.setDate(next.getDate() + 1);
   const tomorrowId = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
 
-  const currentDestination = task.isInbox || task.dateId === 'inbox'
-    ? 'inbox'
-    : task.dateId === tomorrowId
+  const currentDestination = task.dateId === tomorrowId
     ? 'tomorrow'
     : 'today';
 
@@ -212,18 +214,6 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
                     <Calendar className="w-3.5 h-3.5 text-primary" />
                     <span>Tomorrow</span>
                   </button>
-                  <button
-                    type="button"
-                    onClick={() => handleMoveTo('inbox')}
-                    className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 rounded-lg transition-all ${
-                      currentDestination === 'inbox'
-                        ? 'bg-card text-foreground shadow-xs font-bold border border-border/40'
-                        : 'text-muted-foreground hover:text-foreground'
-                    }`}
-                  >
-                    <Inbox className="w-3.5 h-3.5 text-sky-400" />
-                    <span>Inbox</span>
-                  </button>
                 </div>
               </div>
 
@@ -238,6 +228,20 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
                   onBlur={handleSave}
                   className="font-semibold text-sm"
                 />
+              </div>
+
+              <div className="space-y-1.5">
+                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
+                  Scheduled start
+                </Label>
+                <Input
+                  type="time"
+                  value={scheduledTime}
+                  onChange={(event) => setScheduledTime(event.target.value)}
+                  onBlur={handleSave}
+                  className="font-mono text-sm"
+                />
+                <p className="text-[11px] text-muted-foreground">Set a time to place this task on Schedule.</p>
               </div>
 
               {/* Estimate & Actual Time */}
@@ -296,6 +300,25 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
                     </button>
                   ))}
                 </div>
+              </div>
+
+              {/* Goal Link */}
+              <div className="space-y-1.5">
+                <Label htmlFor="task-goal-link" className="text-xs font-semibold uppercase tracking-wider text-muted-foreground">Supports a goal</Label>
+                <select
+                  id="task-goal-link"
+                  value={goalId}
+                  onChange={(event) => {
+                    const next = event.target.value;
+                    setGoalId(next);
+                    void editTask(task.id, { goalId: next || null }).then(() => toast.success(next ? 'Task linked to goal' : 'Goal link removed')).catch(() => toast.error('Could not update goal link'));
+                  }}
+                  className="h-10 w-full rounded-xl border border-border/60 bg-background/55 px-3 text-sm text-foreground outline-none transition focus:border-primary/50 focus:ring-2 focus:ring-primary/15"
+                >
+                  <option value="">No goal linked</option>
+                  {goals.filter((item) => item.status === 'active' || item.id === task.goalId).map((item) => <option key={item.id} value={item.id}>{item.status === 'active' ? item.title : `${item.title} (inactive)`}</option>)}
+                </select>
+                <p className="text-[10px] text-muted-foreground">Link this task to an outcome so it appears in the goal’s supporting work.</p>
               </div>
 
               {/* Subject / Category */}

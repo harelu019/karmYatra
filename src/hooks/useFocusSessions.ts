@@ -14,7 +14,7 @@ import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
 import { FocusSession } from "../types/focus";
-import { getFocusDateId } from "../utils/focusTime";
+import { getFocusDateId, getSessionFocusDayId } from "../utils/focusTime";
 import { useSettings } from "../context/SettingsContext";
 import { toast } from "sonner";
 
@@ -102,9 +102,7 @@ export function useFocusSessions() {
             segmentName: data.segmentName ?? null,
             subject: data.subject ?? null,
             categoryId: data.categoryId ?? null,
-            attributedDayId:
-              data.attributedDayId ||
-              getFocusDateId(new Date(data.startedAt || Date.now()), settings.dayBoundaryHour),
+            attributedDayId: getFocusDateId(new Date(data.startedAt || Date.now()), settings.dayBoundaryHour),
             notes: data.notes || "",
             distractions: Array.isArray(data.distractions) ? data.distractions : [],
             rating: typeof data.rating === "number" ? data.rating : undefined,
@@ -153,9 +151,7 @@ export function useFocusSessions() {
       segmentName: input.segmentName ?? null,
       subject: input.subject ?? null,
       categoryId: input.categoryId ?? null,
-      attributedDayId:
-        input.attributedDayId ||
-        getFocusDateId(new Date(input.startedAt), settings.dayBoundaryHour),
+      attributedDayId: getFocusDateId(new Date(input.startedAt), settings.dayBoundaryHour),
       notes: input.notes?.trim() || "",
       distractions: input.distractions || [],
       rating: typeof input.rating === "number" ? input.rating : null,
@@ -208,7 +204,7 @@ export function useFocusSessions() {
 
   const getSessionsForDate = (dateId: string): FocusSession[] => {
     return sessions.filter(
-      (s) => getFocusDateId(s.startedAt, settings.dayBoundaryHour) === dateId
+      (s) => getSessionFocusDayId(s, settings.dayBoundaryHour) === dateId
     );
   };
 
@@ -224,7 +220,7 @@ export function useFocusSessions() {
       .filter(
         (s) =>
           s.phase === "focus" &&
-          getFocusDateId(s.startedAt, settings.dayBoundaryHour) === todayFocusDateId
+          getSessionFocusDayId(s, settings.dayBoundaryHour) === todayFocusDateId
       )
       .reduce((acc, curr) => acc + curr.durationSeconds, 0);
   }, [sessions, todayFocusDateId, settings.dayBoundaryHour]);

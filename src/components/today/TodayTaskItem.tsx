@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { Reorder, motion } from 'framer-motion';
+import { Reorder, motion, useDragControls } from 'framer-motion';
 import {
   Check,
   Play,
@@ -21,6 +21,7 @@ interface TodayTaskItemProps {
   onToggleStatus: (id: string) => void;
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
+  onReorderEnd?: () => void;
   isDraggable?: boolean;
 }
 
@@ -39,8 +40,11 @@ export function TodayTaskItem({
   onToggleStatus,
   onStartFocus,
   onInspect,
+  onReorderEnd,
   isDraggable = true,
 }: TodayTaskItemProps) {
+  const dragControls = useDragControls();
+  const dragEndedAt = React.useRef(0);
   const isCompleted = task.status === 'finished';
   const canDrag = isDraggable && !isCompleted;
   const subtasks = task.subtasks || [];
@@ -59,7 +63,7 @@ export function TodayTaskItem({
     onStartFocus(task);
   };
 
-  const itemClassName = `group relative flex items-center justify-between gap-3 p-3 sm:px-4 rounded-xl border transition-all cursor-pointer ${
+  const itemClassName = `group relative flex items-center justify-between gap-3 p-3 sm:px-4 rounded-xl border transition-[border-color,background-color,box-shadow,opacity] duration-200 cursor-pointer ${
     isCompleted
       ? 'bg-muted/20 border-border/40 opacity-60'
       : 'bg-card/70 border-border/70 hover:border-primary/40 hover:bg-card hover:shadow-xs'
@@ -71,13 +75,20 @@ export function TodayTaskItem({
       <div className="flex items-center gap-3 min-w-0 flex-1">
         {/* Drag handle */}
         {canDrag && (
-          <div
-            className="hidden sm:flex text-muted-foreground/40 group-hover:text-muted-foreground cursor-grab active:cursor-grabbing p-0.5 -ml-1 transition-colors"
+          <button
+            type="button"
+            aria-label={`Drag to reorder ${task.title}`}
             title="Drag to reorder"
-            onClick={(e) => e.stopPropagation()}
+            className="flex h-8 w-7 shrink-0 touch-none cursor-grab items-center justify-center -ml-1 rounded-lg text-muted-foreground/45 transition-colors hover:bg-muted/70 hover:text-foreground active:cursor-grabbing sm:opacity-60 sm:group-hover:opacity-100"
+            onPointerDown={(event) => {
+              event.stopPropagation();
+              dragControls.start(event);
+            }}
+            onClick={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
           >
             <GripVertical className="w-3.5 h-3.5" />
-          </div>
+          </button>
         )}
 
         {/* Custom Square Checkbox (Super Productivity Style) */}
@@ -186,8 +197,21 @@ export function TodayTaskItem({
       <Reorder.Item
         value={task}
         id={task.id}
+        dragListener={false}
+        dragControls={dragControls}
+        dragElastic={0.08}
+        dragSnapToOrigin
+        onDragEnd={() => {
+          dragEndedAt.current = Date.now();
+          onReorderEnd?.();
+        }}
+        whileDrag={{ scale: 1.015, zIndex: 2, boxShadow: '0 18px 36px -18px hsl(var(--foreground) / .35)' }}
+        transition={{ layout: { type: 'spring', stiffness: 520, damping: 38, mass: 0.8 } }}
         className={itemClassName}
-        onClick={() => onInspect(task)}
+        onClick={() => {
+          if (Date.now() - dragEndedAt.current < 250) return;
+          onInspect(task);
+        }}
       >
         {innerContent}
       </Reorder.Item>

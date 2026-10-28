@@ -27,6 +27,12 @@ export interface Goal {
   status: GoalStatus;
   health: GoalHealth;
   deadline?: string;
+  /** Optional alignment to a goal with a longer horizon. */
+  parentGoalId?: string;
+  /** Optional measurable outcome; progress is shown only when both values exist. */
+  currentValue?: number;
+  targetValue?: number;
+  progressUnit?: string;
   order: number;
   completedAt?: string;
   archivedAt?: string;

@@ -29,11 +29,55 @@ import {
 } from "lucide-react";
 import { useTheme } from "next-themes";
 import { useFocusTimer } from "../../hooks/useFocusTimer";
+import { transitionTheme } from "@/utils/themeTransition";
+import { useTasks } from "@/hooks/useTasks";
+import { useGoals } from "@/hooks/useGoals";
+import { useReflections } from "@/hooks/useReflections";
 
 interface CommandPaletteProps {
   onOpenQuickAdd: (initialText?: string) => void;
   onStartDay?: () => void;
   onEndDay?: () => void;
+}
+
+function EntitySearchResults({ query, onNavigate }: { query: string; onNavigate: (path: string) => void }) {
+  const { allTasks, loading: tasksLoading } = useTasks();
+  const { goals, loading: goalsLoading } = useGoals();
+  const { reflections, isLoaded: reflectionsLoaded } = useReflections();
+  const taskResults = allTasks.filter((task) => `${task.title} ${task.notes ?? ''} ${(task.tags ?? []).join(' ')}`.toLocaleLowerCase().includes(query)).slice(0, 5);
+  const goalResults = goals.filter((goal) => `${goal.title} ${goal.description ?? ''}`.toLocaleLowerCase().includes(query)).slice(0, 4);
+  const journalResults = reflections.filter((entry) => `${entry.good} ${entry.wrong} ${entry.improve}`.toLocaleLowerCase().includes(query)).slice(0, 4);
+
+  if (!taskResults.length && !goalResults.length && !journalResults.length) {
+    return tasksLoading || goalsLoading || !reflectionsLoaded
+      ? <CommandGroup heading="Workspace search"><CommandItem disabled value="searching workspace" className="text-xs text-muted-foreground">Searching your workspace…</CommandItem></CommandGroup>
+      : null;
+  }
+  return (
+    <>
+      {taskResults.length > 0 && <CommandGroup heading="Tasks">
+        {taskResults.map((task) => <CommandItem key={`task-${task.id}`} value={`task ${task.title} ${task.notes ?? ''}`} onSelect={() => onNavigate(`/tasks?search=${encodeURIComponent(task.title)}`)} className="flex cursor-pointer items-center gap-2">
+          <CheckSquare className="h-4 w-4 shrink-0 text-primary" />
+          <span className="min-w-0 flex-1 truncate">{task.title}</span>
+          <span className="shrink-0 text-[10px] text-muted-foreground">{task.status === 'finished' ? 'Completed' : task.dateId === 'inbox' || task.isInbox ? 'Today' : task.dateId}</span>
+        </CommandItem>)}
+      </CommandGroup>}
+      {goalResults.length > 0 && <CommandGroup heading="Goals">
+        {goalResults.map((goal) => <CommandItem key={`goal-${goal.id}`} value={`goal ${goal.title} ${goal.description ?? ''}`} onSelect={() => onNavigate(`/goals?goalId=${encodeURIComponent(goal.id)}`)} className="flex cursor-pointer items-center gap-2">
+          <Target className="h-4 w-4 shrink-0 text-amber-400" />
+          <span className="min-w-0 flex-1 truncate">{goal.title}</span>
+          <span className="shrink-0 text-[10px] text-muted-foreground">{goal.status}</span>
+        </CommandItem>)}
+      </CommandGroup>}
+      {journalResults.length > 0 && <CommandGroup heading="Journal">
+        {journalResults.map((entry) => <CommandItem key={`journal-${entry.date}`} value={`journal ${entry.date} ${entry.good} ${entry.wrong} ${entry.improve}`} onSelect={() => onNavigate(`/accomplishments?date=${entry.date}`)} className="flex cursor-pointer items-center gap-2">
+          <Sparkles className="h-4 w-4 shrink-0 text-pink-400" />
+          <span className="min-w-0 flex-1 truncate">{entry.good || entry.improve || entry.wrong || 'Journal entry'}</span>
+          <span className="shrink-0 text-[10px] text-muted-foreground">{entry.date}</span>
+        </CommandItem>)}
+      </CommandGroup>}
+    </>
+  );
 }
 
 export function CommandPalette({
@@ -46,6 +90,7 @@ export function CommandPalette({
   const [, setLocation] = useLocation();
   const { theme, setTheme } = useTheme();
   const { activeSession, startTimer, pauseTimer, resumeTimer } = useFocusTimer();
+  const query = search.trim().toLocaleLowerCase();
 
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -68,10 +113,20 @@ export function CommandPalette({
     command();
   };
 
+  const navigateToEntity = (path: string) => {
+    runCommand(() => {
+      setLocation(path);
+      const url = new URL(path, window.location.origin);
+      if (url.pathname === '/tasks') window.dispatchEvent(new CustomEvent('lumina_tasks_search', { detail: { query: url.searchParams.get('search') ?? '', goalId: url.searchParams.get('goalId') ?? '' } }));
+      if (url.pathname === '/goals') window.dispatchEvent(new CustomEvent('lumina_goal_open', { detail: { goalId: url.searchParams.get('goalId') ?? '' } }));
+      if (url.pathname === '/accomplishments') window.dispatchEvent(new CustomEvent('lumina_journal_open', { detail: { date: url.searchParams.get('date') ?? '' } }));
+    });
+  };
+
   return (
     <CommandDialog open={open} onOpenChange={setOpen}>
       <CommandInput
-        placeholder="Type a command or smart task (e.g. Solve PYQs @today ~1h)..."
+        placeholder="Search tasks, goals, journal entries, or commands…"
         value={search}
         onValueChange={setSearch}
       />
@@ -80,7 +135,7 @@ export function CommandPalette({
           {search.trim().length > 0 ? (
             <div className="p-3 text-center">
               <p className="text-xs text-muted-foreground mb-2">
-                No commands matching &ldquo;{search}&rdquo;
+                No matching items or commands for &ldquo;{search}&rdquo;
               </p>
               <button
                 type="button"
@@ -117,6 +172,13 @@ export function CommandPalette({
               </span>
             </CommandItem>
           </CommandGroup>
+        )}
+
+        {query.length >= 2 && (
+          <>
+            {open && <EntitySearchResults query={query} onNavigate={navigateToEntity} />}
+            <CommandSeparator />
+          </>
         )}
 
         <CommandGroup heading="Day Cycle & Actions">
@@ -179,7 +241,7 @@ export function CommandPalette({
           <CommandItem
             onSelect={() =>
               runCommand(() =>
-                setTheme(theme === "dark" ? "light" : "dark")
+                transitionTheme(() => setTheme(theme === "dark" ? "light" : "dark"))
               )
             }
             className="flex items-center gap-2 cursor-pointer"
@@ -230,7 +292,7 @@ export function CommandPalette({
           </CommandItem>
 
           <CommandItem
-            onSelect={() => runCommand(() => setLocation("/habits"))}
+            onSelect={() => runCommand(() => setLocation("/habit-tracker"))}
             className="flex items-center gap-2 cursor-pointer"
           >
             <Flame className="w-4 h-4 text-amber-400" />

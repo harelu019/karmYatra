@@ -11,6 +11,7 @@ import { NewFocusSessionInput } from "./useFocusSessions";
 import { useDayCycle } from "./useDayCycle";
 
 const STORAGE_KEY = "lumina:focusActiveSession";
+const PENDING_RATING_KEY = "lumina:pendingFocusRating";
 const CLIENT_DEVICE_ID =
   typeof window !== "undefined"
     ? localStorage.getItem("lumina:deviceId") ||
@@ -58,9 +59,24 @@ export function useFocusTimer(
   const [soundPlaying, setSoundPlaying] = useState<boolean>(false);
 
   // Completed session awaiting rating
-  const [pendingRatingSession, setPendingRatingSession] = useState<NewFocusSessionInput | null>(
-    null
-  );
+  const [pendingRatingSession, setPendingRatingSessionState] = useState<NewFocusSessionInput | null>(null);
+  const setPendingRatingSession = useCallback((record: NewFocusSessionInput | null) => {
+    setPendingRatingSessionState(record);
+    if (!uid || typeof window === 'undefined') return;
+    const key = `${PENDING_RATING_KEY}:${uid}`;
+    try {
+      if (record) localStorage.setItem(key, JSON.stringify(record));
+      else localStorage.removeItem(key);
+    } catch {}
+  }, [uid]);
+
+  useEffect(() => {
+    if (!uid || typeof window === 'undefined') return;
+    try {
+      const saved = localStorage.getItem(`${PENDING_RATING_KEY}:${uid}`);
+      setPendingRatingSessionState(saved ? JSON.parse(saved) as NewFocusSessionInput : null);
+    } catch { setPendingRatingSessionState(null); }
+  }, [uid]);
 
   // Conflict detection
   const [remoteConflict, setRemoteConflict] = useState<ActiveFocusSession | null>(null);
@@ -165,13 +181,19 @@ export function useFocusTimer(
     const isFlowMode = activeSession.mode === "flow";
 
     // Realtime sync from Settings if session hasn't started ticking yet (non-flow)
-    if (!isFlowMode && activeSession.elapsedSeconds === 0 && activeSession.status === "paused") {
-      const defaultMins =
-        activeSession.mode === "ultradian"
-          ? settings.ultradianFocusDuration
-          : settings.pomodoroFocusDuration;
-      if (activeSession.targetDurationSeconds !== defaultMins * 60) {
-        setActiveSession((prev) => (prev ? { ...prev, targetDurationSeconds: defaultMins * 60 } : null));
+    if (!isFlowMode && !activeSession.durationOverride && activeSession.elapsedSeconds === 0 && activeSession.status === "paused") {
+      const phaseOverride = activeSession.phase === "focus"
+        ? activeSession.focusDurationOverrideSeconds
+        : activeSession.phase === "shortBreak" || activeSession.phase === "recovery"
+          ? activeSession.breakDurationOverrideSeconds
+          : undefined;
+      const defaultSeconds = activeSession.mode === "ultradian"
+        ? activeSession.phase === "focus" ? settings.ultradianFocusDuration * 60 : settings.ultradianBreakDuration * 60
+        : activeSession.phase === "focus" ? settings.pomodoroFocusDuration * 60
+          : activeSession.phase === "shortBreak" ? settings.pomodoroShortBreakDuration * 60
+            : settings.pomodoroLongBreakDuration * 60;
+      if (phaseOverride === undefined && activeSession.targetDurationSeconds !== defaultSeconds) {
+        setActiveSession((prev) => (prev ? { ...prev, targetDurationSeconds: defaultSeconds } : null));
       }
     }
 
@@ -348,6 +370,8 @@ export function useFocusTimer(
     let nextPhase: FocusPhase = "focus";
     let nextTargetSeconds = settings.pomodoroFocusDuration * 60;
     let nextRound = activeSession.round;
+    let completedFocusCycles = (activeSession.completedFocusCycles ?? 0) + (wasFocus ? 1 : 0);
+    let completedBreakCycles = (activeSession.completedBreakCycles ?? 0) + (wasFocus ? 0 : 1);
 
     if (activeSession.mode === "pomodoro") {
       if (wasFocus) {
@@ -357,21 +381,25 @@ export function useFocusTimer(
           nextRound = 1; // reset rounds
         } else {
           nextPhase = "shortBreak";
-          nextTargetSeconds = settings.pomodoroShortBreakDuration * 60;
+          nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.pomodoroShortBreakDuration * 60;
           nextRound = activeSession.round + 1;
         }
       } else {
         nextPhase = "focus";
-        nextTargetSeconds = settings.pomodoroFocusDuration * 60;
+        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.pomodoroFocusDuration * 60;
+        if (activeSession.phase === "longBreak") {
+          completedFocusCycles = 0;
+          completedBreakCycles = 0;
+        }
       }
     } else {
       // Ultradian
       if (wasFocus) {
         nextPhase = "recovery";
-        nextTargetSeconds = settings.ultradianBreakDuration * 60;
+        nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.ultradianBreakDuration * 60;
       } else {
         nextPhase = "focus";
-        nextTargetSeconds = settings.ultradianFocusDuration * 60;
+        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.ultradianFocusDuration * 60;
       }
     }
 
@@ -384,6 +412,9 @@ export function useFocusTimer(
       elapsedSeconds: 0,
       lastTickAt: Date.now(),
       round: nextRound,
+      completedFocusCycles,
+      completedBreakCycles,
+      durationOverride: false,
     };
 
     persistActiveSession(nextSession);
@@ -412,6 +443,8 @@ export function useFocusTimer(
       elapsedSeconds: 0,
       lastTickAt: now,
       round: 1,
+      completedFocusCycles: activeSession?.completedFocusCycles ?? 0,
+      completedBreakCycles: activeSession?.completedBreakCycles ?? 0,
       taskId: activeSession?.taskId ?? null,
       taskTitle: activeSession?.taskTitle ?? null,
       segmentId: activeSession?.segmentId ?? null,
@@ -421,6 +454,9 @@ export function useFocusTimer(
       attributedDayId: activeSession?.attributedDayId || getAttributedDayId(),
       notes: activeSession?.notes || "",
       distractions: activeSession?.distractions || [],
+      durationOverride: activeSession?.durationOverride ?? false,
+      focusDurationOverrideSeconds: activeSession?.focusDurationOverrideSeconds,
+      breakDurationOverrideSeconds: activeSession?.breakDurationOverrideSeconds,
       deviceId: CLIENT_DEVICE_ID,
       deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
       lastHeartbeat: now,
@@ -463,7 +499,9 @@ export function useFocusTimer(
     persistActiveSession(updated);
   };
 
-  const setTargetDuration = (targetMins: number) => {
+  const setTargetDuration = (targetMins: number, breakMins?: number) => {
+    if (!Number.isFinite(targetMins) || targetMins <= 0) return;
+    if (breakMins !== undefined && (!Number.isFinite(breakMins) || breakMins <= 0)) return;
     const selectedMode = activeSession?.mode || "pomodoro";
     const now = Date.now();
     const base: ActiveFocusSession = activeSession ?? {
@@ -477,6 +515,8 @@ export function useFocusTimer(
       elapsedSeconds: 0,
       lastTickAt: now,
       round: 1,
+      completedFocusCycles: 0,
+      completedBreakCycles: 0,
       taskId: null,
       taskTitle: null,
       segmentId: null,
@@ -494,6 +534,9 @@ export function useFocusTimer(
       elapsedSeconds: 0,
       lastTickAt: now,
       status: "paused",
+      durationOverride: true,
+      focusDurationOverrideSeconds: base.mode === "flow" ? undefined : targetMins * 60,
+      breakDurationOverrideSeconds: breakMins === undefined ? base.breakDurationOverrideSeconds : breakMins * 60,
     };
     persistActiveSession(updated);
     setRemainingSeconds(targetMins * 60);
@@ -522,7 +565,7 @@ export function useFocusTimer(
   };
 
   const skipPhase = () => {
-    if (!activeSession) return;
+    if (!activeSession || activeSession.mode === "flow") return;
     const wasFocus = activeSession.phase === "focus";
     const now = Date.now();
     const elapsedSinceTick =
@@ -552,34 +595,52 @@ export function useFocusTimer(
       setPendingRatingSession(record);
     }
 
-    // Switch to break phase or next focus phase
+    // Switch to the next phase and keep cycle counts aligned with natural completion.
     let nextPhase: FocusPhase = "focus";
     let nextTargetSeconds = settings.pomodoroFocusDuration * 60;
+    let nextRound = activeSession.round;
+    let completedFocusCycles = (activeSession.completedFocusCycles ?? 0) + (wasFocus ? 1 : 0);
+    let completedBreakCycles = (activeSession.completedBreakCycles ?? 0) + (wasFocus ? 0 : 1);
     if (activeSession.mode === "pomodoro") {
       if (wasFocus) {
-        nextPhase = "shortBreak";
-        nextTargetSeconds = settings.pomodoroShortBreakDuration * 60;
+        if (activeSession.round >= settings.pomodoroRoundsBeforeLongBreak) {
+          nextPhase = "longBreak";
+          nextTargetSeconds = settings.pomodoroLongBreakDuration * 60;
+          nextRound = 1;
+        } else {
+          nextPhase = "shortBreak";
+          nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.pomodoroShortBreakDuration * 60;
+          nextRound = activeSession.round + 1;
+        }
       } else {
         nextPhase = "focus";
-        nextTargetSeconds = settings.pomodoroFocusDuration * 60;
+        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.pomodoroFocusDuration * 60;
+        if (activeSession.phase === "longBreak") {
+          nextRound = 1;
+          completedFocusCycles = 0;
+          completedBreakCycles = 0;
+        }
       }
     } else {
       if (wasFocus) {
         nextPhase = "recovery";
-        nextTargetSeconds = settings.ultradianBreakDuration * 60;
+        nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.ultradianBreakDuration * 60;
       } else {
         nextPhase = "focus";
-        nextTargetSeconds = settings.ultradianFocusDuration * 60;
+        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.ultradianFocusDuration * 60;
       }
     }
 
     const updated: ActiveFocusSession = {
       ...activeSession,
       phase: nextPhase,
-      status: "paused",
+      status: activeSession.status,
       targetDurationSeconds: nextTargetSeconds,
       elapsedSeconds: 0,
       lastTickAt: now,
+      round: nextRound,
+      completedFocusCycles,
+      completedBreakCycles,
     };
     persistActiveSession(updated);
   };
@@ -651,6 +712,8 @@ export function useFocusTimer(
         elapsedSeconds: 0,
         lastTickAt: now,
         round: 1,
+        completedFocusCycles: 0,
+        completedBreakCycles: 0,
         taskId: null,
         taskTitle: null,
         segmentId: null,
@@ -718,6 +781,11 @@ export function useFocusTimer(
       elapsedSeconds: 0,
       lastTickAt: now,
       round: 1,
+      completedFocusCycles: 0,
+      completedBreakCycles: 0,
+      durationOverride: false,
+      focusDurationOverrideSeconds: undefined,
+      breakDurationOverrideSeconds: undefined,
     };
     persistActiveSession(next);
   };
@@ -740,6 +808,8 @@ export function useFocusTimer(
       elapsedSeconds: 0,
       lastTickAt: Date.now(),
       round: 1,
+      completedFocusCycles: 0,
+      completedBreakCycles: 0,
       taskId: null,
       taskTitle: null,
       segmentId: null,

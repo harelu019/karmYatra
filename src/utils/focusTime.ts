@@ -42,6 +42,11 @@ export function getFocusDateId(
   return format(date, "yyyy-MM-dd");
 }
 
+/** Focus analytics follow the session clock, independent of an open journal day. */
+export function getSessionFocusDayId(session: Pick<FocusSession, 'startedAt'>, dayBoundaryHour: number = 4): string {
+  return getFocusDateId(session.startedAt, dayBoundaryHour);
+}
+
 export function formatDigitalTimer(seconds: number): string {
   const safeSec = Math.max(0, Math.floor(seconds));
   const mins = Math.floor(safeSec / 60);
@@ -85,7 +90,7 @@ export function calculateFocusStreaks(
   const focusDaysSet = new Set<string>();
   sessions.forEach((s) => {
     if (s.phase === "focus" && s.durationSeconds >= 60) {
-      const dayId = s.attributedDayId || getFocusDateId(s.startedAt, dayBoundaryHour);
+      const dayId = getSessionFocusDayId(s, dayBoundaryHour);
       focusDaysSet.add(dayId);
     }
   });
@@ -159,8 +164,9 @@ export function getGranularityRange(
 
   switch (type) {
     case "day": {
-      const focusDayStr = getFocusDateId(anchorDate, dayBoundaryHour);
-      const start = parseISO(focusDayStr);
+      // The navigator selects a calendar date. Applying the study-day boundary
+      // to its midnight would silently select the preceding day.
+      const start = new Date(anchorDate.getFullYear(), anchorDate.getMonth(), anchorDate.getDate());
       return {
         type: "day",
         startDate: start,
@@ -240,6 +246,8 @@ export function computeFocusMetrics(
   range: GranularityRange,
   dayBoundaryHour: number = 4
 ): FocusMetricsSummary {
+  const rangeStartId = format(range.startDate, "yyyy-MM-dd");
+  const rangeEndId = format(range.endDate, "yyyy-MM-dd");
   const rangeStartMs = range.startDate.getTime();
   const rangeEndMs = new Date(range.endDate).setHours(23, 59, 59, 999);
 
@@ -275,7 +283,9 @@ export function computeFocusMetrics(
 
   sessions.forEach((s) => {
     const sessionDate = parseISO(s.startedAt);
-    const sessionTime = sessionDate.getTime();
+    if (isNaN(sessionDate.getTime())) return;
+    const sessionDayId = getSessionFocusDayId(s, dayBoundaryHour);
+    const sessionTime = parseISO(sessionDayId).getTime();
 
     // Prior period calculation
     if (sessionTime >= prevStartMs && sessionTime <= prevEndMs) {
@@ -285,7 +295,7 @@ export function computeFocusMetrics(
     }
 
     // Current period
-    if (sessionTime >= rangeStartMs && sessionTime <= rangeEndMs) {
+    if (sessionDayId >= rangeStartId && sessionDayId <= rangeEndId) {
       if (s.phase === "focus") {
         totalFocusSeconds += s.durationSeconds;
         sessionCount++;
@@ -314,7 +324,7 @@ export function computeFocusMetrics(
         hourlyMinutes[hour] += mins;
 
         // Weekday breakdown (0 = Mon, 6 = Sun)
-        const dayIdx = (sessionDate.getDay() + 6) % 7;
+        const dayIdx = (parseISO(sessionDayId).getDay() + 6) % 7;
         weekdayMinutes[dayIdx] += mins;
       } else {
         totalBreakSeconds += s.durationSeconds;
@@ -325,7 +335,7 @@ export function computeFocusMetrics(
   const averageSessionSeconds =
     sessionCount > 0 ? Math.round(totalFocusSeconds / sessionCount) : 0;
   const completionRate =
-    sessionCount > 0 ? Math.round((completedCount / sessionCount) * 100) : 100;
+    sessionCount > 0 ? Math.round((completedCount / sessionCount) * 100) : 0;
 
   let percentageChange = 0;
   if (prevPeriodFocusSeconds > 0) {

@@ -1,14 +1,16 @@
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Plus, X } from 'lucide-react';
-import { Navbar } from '@/components/Navbar';
+import { Archive, ChevronDown, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { LoopHabitTracker } from '@/components/LoopHabitTracker';
 import { HabitEditor } from '@/components/HabitEditor';
 import { HabitCreator } from '@/components/HabitCreator';
+import { WishlistHabits } from '@/components/WishlistHabits';
+import { HabitIcon } from '@/components/habits/HabitIcon';
 import { useHabits } from '@/hooks/useHabits';
 import { toast } from 'sonner';
 import { coerceHabitDefinition } from '@/utils/habitNormalization';
 import type { HabitDefinition } from '@/types/habits';
+import { getHabitTargetLabel } from '@/utils/habitTargets';
 
 export default function HabitTrackerPage() {
   const {
@@ -16,6 +18,7 @@ export default function HabitTrackerPage() {
     allDayHabits,
     segmentTemplates,
     dayTemplates,
+    wishlistHabits,
     historyLogs,
     updateHistoryState,
     editHabit,
@@ -23,6 +26,7 @@ export default function HabitTrackerPage() {
     unarchiveHabit,
     deleteHabit,
     addWishlistHabit,
+    removeWishlistHabit,
     addAllDayHabit,
     exportBackup,
     restoreBackup,
@@ -30,6 +34,22 @@ export default function HabitTrackerPage() {
 
   const [editingHabit, setEditingHabit] = useState<HabitDefinition | null>(null);
   const [isCreatingHabit, setIsCreatingHabit] = useState(false);
+  const [archivedExpanded, setArchivedExpanded] = useState(false);
+
+  const archivedHabits = useMemo(() => {
+    const byId = new Map<string, HabitDefinition>();
+    const collect = (habit: HabitDefinition | null | undefined) => {
+      if (habit?.archivedAt) byId.set(habit.id, habit);
+    };
+    allDayHabits.forEach(collect);
+    segments.forEach((segment) => segment.habits.forEach(collect));
+    segmentTemplates.forEach((template) => template.habits.forEach(collect));
+    dayTemplates.forEach((template) => {
+      template.allDayHabits?.forEach(collect);
+      template.segments.forEach((segment) => segment.habits.forEach(collect));
+    });
+    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
+  }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
 
   const masterHabits = useMemo(() => {
     const map = new Map<string, HabitDefinition>();
@@ -73,25 +93,28 @@ export default function HabitTrackerPage() {
   }, [segments, allDayHabits]);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
-      <Navbar />
-
+    <div className="flex flex-col bg-background lumina-mesh-bg">
       <main className="relative flex flex-1 py-5 sm:py-8">
         <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6">
-          <div className="flex items-center justify-between gap-3 pt-1">
-            <p className="text-xs text-muted-foreground">
-              Review history, edit prior logs, inspect analytics, and export or restore backups.
-            </p>
+          <header className="flex flex-col gap-4 border-b border-border/50 pb-5">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">Habit tracker · Consistency</p>
+                <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Review habit history, spot patterns, and make small adjustments that help routines stick.</p>
+              </div>
 
-            <button
-              type="button"
-              onClick={() => setIsCreatingHabit(true)}
-              className="flex h-9 items-center gap-1.5 rounded-xl bg-primary px-3.5 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/95 shrink-0"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>New Habit</span>
-            </button>
-          </div>
+              <button
+                type="button"
+                onClick={() => setIsCreatingHabit(true)}
+                className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition-[transform,box-shadow,background-color] duration-200 hover:-translate-y-0.5 hover:bg-primary/95 hover:shadow-lg active:translate-y-0"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>New Habit</span>
+              </button>
+            </div>
+
+          </header>
+
 
           <LoopHabitTracker
             habits={masterHabits}
@@ -104,6 +127,80 @@ export default function HabitTrackerPage() {
             exportBackup={exportBackup}
             restoreBackup={restoreBackup}
           />
+
+          <div className="grid items-start gap-4 md:grid-cols-2">
+            <motion.div
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25, delay: 0.08 }}
+            >
+              <WishlistHabits habits={wishlistHabits} onRemove={removeWishlistHabit} />
+            </motion.div>
+
+            <motion.section
+              initial={{ opacity: 0, y: 12 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.25, delay: 0.12 }}
+              className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl"
+            >
+            <button
+              type="button"
+              onClick={() => setArchivedExpanded((current) => !current)}
+              aria-expanded={archivedExpanded}
+              className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
+            >
+              <span className="flex min-w-0 items-center gap-3">
+                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
+                  <Archive className="h-4 w-4" />
+                </span>
+                <span className="min-w-0">
+                  <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Archived Habits</span>
+                  <span className="block truncate text-xs text-muted-foreground">Restore or permanently delete habits you’ve put away</span>
+                </span>
+              </span>
+              <span className="flex shrink-0 items-center gap-2">
+                {archivedHabits.length > 0 && <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">{archivedHabits.length}</span>}
+                <motion.span animate={{ rotate: archivedExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+                  <ChevronDown className="h-4 w-4 text-muted-foreground" />
+                </motion.span>
+              </span>
+            </button>
+            <AnimatePresence initial={false}>
+              {archivedExpanded && (
+                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
+                  <div className="space-y-2 px-4 py-4">
+                    {archivedHabits.length === 0 ? (
+                      <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">No archived habits.</p>
+                    ) : archivedHabits.map((habit) => (
+                      <div key={habit.id} className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5">
+                        <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                          <HabitIcon name={habit.icon} className="h-4 w-4" />
+                        </span>
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate text-sm font-semibold text-foreground">{habit.name}</span>
+                          <span className="block truncate text-[11px] font-semibold text-muted-foreground">{getHabitTargetLabel(habit)}</span>
+                        </span>
+                        <button type="button" onClick={() => setEditingHabit(habit)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label={`Edit ${habit.name}`} title="Edit">
+                          <Pencil className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={async () => { try { await unarchiveHabit(habit.id); toast.success('Habit restored'); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not restore habit'); } }} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-emerald-500/10 hover:text-emerald-600" aria-label={`Restore ${habit.name}`} title="Restore">
+                          <RotateCcw className="h-3.5 w-3.5" />
+                        </button>
+                        <button type="button" onClick={async () => {
+                          if (!confirm(`Permanently delete “${habit.name}” and its history? This cannot be undone.`)) return;
+                          try { await deleteHabit(habit.id); toast.success('Archived habit deleted'); }
+                          catch (error) { toast.error(error instanceof Error ? error.message : 'Could not delete habit'); }
+                        }} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete permanently">
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </button>
+                      </div>
+                    ))}
+                  </div>
+                </motion.div>
+              )}
+            </AnimatePresence>
+            </motion.section>
+          </div>
 
           {isCreatingHabit && (
             <AnimatePresence>

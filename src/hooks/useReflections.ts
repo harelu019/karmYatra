@@ -30,15 +30,17 @@ export function useReflections() {
 
   const [reflections, setReflections] = useState<ReflectionEntry[]>(cached ?? []);
   // isLoaded=true immediately when we have cached data — no skeleton on repeat visits
-  const [isLoaded, setIsLoaded] = useState(cached !== null && cached.length >= 0);
+  const [isLoaded, setIsLoaded] = useState(cached !== null);
   // isFetching=true while the background Firebase fetch is in-flight
   const [isFetching, setIsFetching] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!uid) {
       setReflections([]);
       setIsLoaded(false);
       setIsFetching(false);
+      setError(null);
       return;
     }
 
@@ -53,23 +55,34 @@ export function useReflections() {
     }
 
     setIsFetching(true);
+    setError(null);
 
     const reflectionsRef = collection(db, "users", uid, "reflections");
     const q = query(reflectionsRef, orderBy("date", "desc"));
+    let cancelled = false;
 
     getDocs(q)
       .then((snapshot) => {
+        if (cancelled) return;
         const entries: ReflectionEntry[] = snapshot.docs.map(
           (d) => d.data() as ReflectionEntry
         );
         setReflections(entries);
         localCache.set(uid, 'reflections', entries);
+        setError(null);
       })
-      .catch((e) => console.error("Failed to load reflections", e))
+      .catch((e) => {
+        if (cancelled) return;
+        console.error("Failed to load reflections", e);
+        setError("Your journal entries could not be refreshed. Showing saved entries from this device, if available.");
+      })
       .finally(() => {
+        if (cancelled) return;
         setIsLoaded(true);
         setIsFetching(false);
       });
+
+    return () => { cancelled = true; };
   }, [uid]);
 
   const saveReflection = useCallback(
@@ -99,5 +112,5 @@ export function useReflections() {
     [reflections]
   );
 
-  return { reflections, isLoaded, isFetching, saveReflection, getReflectionByDate };
+  return { reflections, isLoaded, isFetching, error, saveReflection, getReflectionByDate };
 }

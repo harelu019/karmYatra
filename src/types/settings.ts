@@ -93,7 +93,7 @@ export interface LuminaSettings {
   symbolRecurrence: string;
   // Plan 2: Day Lifecycle
   autoPromptStartDay: boolean;
-  defaultTriageAction: "carry" | "inbox" | "drop";
+  defaultTriageAction: "carry" | "drop";
   topPrioritiesCount: number;
   enableHabitsV2: boolean;
 }

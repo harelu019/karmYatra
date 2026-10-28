@@ -1,7 +1,7 @@
 import * as React from "react";
 import { useLocation } from "wouter";
-import { motion, AnimatePresence } from "framer-motion";
-import { Play, Pause, Maximize2, X, Timer, Sparkles } from "lucide-react";
+import { motion, AnimatePresence, useDragControls } from "framer-motion";
+import { Play, Pause, Maximize2, X, Timer, GripVertical } from "lucide-react";
 import { useFocusTimer } from "@/hooks/useFocusTimer";
 import { useFocusSessions } from "@/hooks/useFocusSessions";
 import { formatDigitalTimer } from "@/utils/focusTime";
@@ -9,6 +9,16 @@ import { formatDigitalTimer } from "@/utils/focusTime";
 export function GlobalFloatingTimer() {
   const [location, setLocation] = useLocation();
   const [minimized, setMinimized] = React.useState(false);
+  const dragControls = useDragControls();
+  const boundsRef = React.useRef<HTMLDivElement>(null);
+  const [savedPosition, setSavedPosition] = React.useState({ x: 0, y: 0 });
+
+  React.useEffect(() => {
+    try {
+      const saved = localStorage.getItem("focus-floating-timer-position");
+      if (saved) setSavedPosition(JSON.parse(saved));
+    } catch { /* Ignore malformed saved positions. */ }
+  }, []);
 
   const { addSession } = useFocusSessions();
   const timer = useFocusTimer(async (sessionInput) => {
@@ -36,21 +46,37 @@ export function GlobalFloatingTimer() {
     setLocation("/focus");
   };
 
+  const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: { offset: { x: number; y: number } }) => {
+    const next = { x: savedPosition.x + info.offset.x, y: savedPosition.y + info.offset.y };
+    setSavedPosition(next);
+    localStorage.setItem("focus-floating-timer-position", JSON.stringify(next));
+  };
+
   return (
     <AnimatePresence>
+      <div ref={boundsRef} className="fixed inset-0 z-50 pointer-events-none" aria-hidden="true" />
       <motion.div
         initial={{ opacity: 0, y: 20, scale: 0.9 }}
         animate={{ opacity: 1, y: 0, scale: 1 }}
         exit={{ opacity: 0, y: 20, scale: 0.9 }}
-        className="fixed bottom-5 right-5 z-50 select-none"
+        drag
+        dragListener={false}
+        dragControls={dragControls}
+        dragConstraints={boundsRef}
+        dragMomentum={false}
+        dragElastic={0}
+        onDragEnd={handleDragEnd}
+        style={{ x: savedPosition.x, y: savedPosition.y }}
+        className="fixed bottom-5 right-5 z-50 select-none pointer-events-auto"
       >
         {minimized ? (
           /* Minimized Badge Bubble */
           <button
             type="button"
             onClick={() => setMinimized(false)}
+            onPointerDown={(event) => dragControls.start(event)}
             className="group flex items-center gap-2.5 px-3.5 py-2.5 rounded-full bg-card/90 border border-primary/40 backdrop-blur-xl shadow-2xl hover:scale-105 transition-all"
-            title="Expand Focus HUD"
+            title="Drag to move · click to expand"
           >
             <span className={`w-2.5 h-2.5 rounded-full ${isRunning ? "bg-emerald-500 animate-pulse" : "bg-amber-400"}`} />
             <span className="font-mono text-xs font-bold text-foreground tabular-nums">
@@ -63,7 +89,12 @@ export function GlobalFloatingTimer() {
           <div className="w-72 rounded-2xl border border-primary/30 bg-card/90 backdrop-blur-xl p-3.5 shadow-2xl shadow-black/20 flex flex-col gap-2.5">
             {/* Top Bar */}
             <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
+              <div
+                className="flex items-center gap-2 cursor-grab active:cursor-grabbing touch-none"
+                onPointerDown={(event) => dragControls.start(event)}
+                title="Drag to move focus timer"
+              >
+                <GripVertical className="w-3.5 h-3.5 text-muted-foreground/60" />
                 <span className={`w-2 h-2 rounded-full ${isRunning ? "bg-emerald-500 animate-pulse" : "bg-amber-400"}`} />
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
                   {phase === "focus" ? `${activeSession.mode} Focus` : "Break Time"}

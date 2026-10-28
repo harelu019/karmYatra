@@ -3,17 +3,10 @@ import { useLocation } from 'wouter';
 import { addDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
-import { Navbar } from '@/components/Navbar';
-import { AllDayHabits } from '@/components/AllDayHabits';
-import { HabitCreator } from '@/components/HabitCreator';
-import { HabitEditor } from '@/components/HabitEditor';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
-import { HabitsTimeline } from '@/components/HabitsTimeline';
-import { SegmentHabits } from '@/components/SegmentHabits';
+import { SegmentCard } from '@/components/SegmentCard';
 import { SegmentModal } from '@/components/SegmentModal';
-import { WishlistHabits } from '@/components/WishlistHabits';
 import { GlobalQuickAddModal } from '@/components/capture/GlobalQuickAddModal';
-import { Switch } from '@/components/ui/switch';
 import { Kbd } from '@/components/ui/kbd';
 import { useHabits } from '@/hooks/useHabits';
 import { useTasks } from '@/hooks/useTasks';
@@ -26,7 +19,7 @@ import type {
   SegmentTemplate,
   TimeSegment,
 } from '@/types/habits';
-import { Archive, CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Moon, Pencil, Plus, RotateCcw, Save, Trash2 } from 'lucide-react';
+import { CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Moon, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 
 function dateIdFromOffset(offset: number): string {
   return format(addDays(new Date(), offset), 'yyyy-MM-dd');
@@ -134,29 +127,20 @@ export default function Habits() {
     segmentTemplates,
     dayTemplates,
     historyLogs,
-    defaultSleep,
     loading,
     templatesLoading,
     error,
     createSegment,
     updateSegment,
     deleteSegment,
-    addAllDayHabit,
-    removeAllDayHabit,
-    editHabit,
-    archiveHabit,
-    unarchiveHabit,
     updateHabitState,
     updateAllDayHabitState,
-    addWishlistHabit,
-    removeWishlistHabit,
     saveSegmentTemplate,
     saveDayTemplate,
     applySegmentTemplate,
     applyDayTemplate,
     deleteSegmentTemplate,
     deleteDayTemplate,
-    updateDefaultSleepSettings,
     moveSegmentToTomorrow,
     splitSegment,
     duplicateSegment,
@@ -177,13 +161,17 @@ export default function Habits() {
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [isTemplateModalOpen, setIsTemplateModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
-  const [editingHabit, setEditingHabit] = useState<HabitDefinition | null>(null);
   const [trackingSegment, setTrackingSegment] = useState<TimeSegment | null>(null);
   const [trackingAllDay, setTrackingAllDay] = useState(false);
   const [dayTemplateName, setDayTemplateName] = useState('');
   const [templatesExpanded, setTemplatesExpanded] = useState(false);
-  const [archivedExpanded, setArchivedExpanded] = useState(false);
-  const [sleepSettingsExpanded, setSleepSettingsExpanded] = useState(false);
+
+  useEffect(() => {
+    if (window.location.hash === '#habit-templates') {
+      setTemplatesExpanded(true);
+      requestAnimationFrame(() => document.getElementById('habit-templates')?.scrollIntoView({ block: 'start' }));
+    }
+  }, []);
 
   const savedHabits = useMemo(() => {
     const map = new Map<string, HabitDefinition>();
@@ -205,45 +193,6 @@ export default function Habits() {
 
     return Array.from(map.values());
   }, [allDayHabits, dayTemplates, segmentTemplates, segments, wishlistHabits]);
-
-  const segmentHabitEntries = useMemo(() => {
-    const map = new Map<string, { habit: HabitDefinition; segmentNames: string[] }>();
-
-    segments.forEach((segment) => {
-      segment.habits.forEach((habit) => {
-        if (habit.archivedAt) return;
-        const existing = map.get(habit.id);
-        if (existing) {
-          if (!existing.segmentNames.includes(segment.name)) {
-            existing.segmentNames.push(segment.name);
-          }
-        } else {
-          map.set(habit.id, { habit, segmentNames: [segment.name] });
-        }
-      });
-    });
-
-    return Array.from(map.values());
-  }, [segments]);
-
-  const archivedHabits = useMemo(() => {
-    const map = new Map<string, HabitDefinition>();
-    const addHabit = (habit: HabitDefinition | null | undefined) => {
-      if (!habit?.archivedAt) return;
-      const key = habit.id || `${habit.name.trim().toLowerCase()}-${habit.type}`;
-      if (!map.has(key)) map.set(key, habit);
-    };
-
-    allDayHabits.forEach(addHabit);
-    segments.forEach((segment) => segment.habits.forEach(addHabit));
-    segmentTemplates.forEach((template) => template.habits.forEach(addHabit));
-    dayTemplates.forEach((template) => {
-      template.allDayHabits?.forEach(addHabit);
-      template.segments.forEach((segment) => segment.habits.forEach(addHabit));
-    });
-
-    return Array.from(map.values()).sort((a, b) => a.name.localeCompare(b.name));
-  }, [allDayHabits, dayTemplates, segmentTemplates, segments]);
 
   async function handleCreateSegment(segment: NewTimeSegment) {
     try {
@@ -275,23 +224,6 @@ export default function Habits() {
       toast.success('Segment deleted');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete segment');
-    }
-  }
-
-  async function handleQuickLog(startTime: string, endTime: string, name: string, description?: string) {
-    try {
-      await createSegment({ name, startTime, endTime, habits: [], isLogged: true, ...(description ? { description } : {}) });
-      toast.success('Logged');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not log this event');
-    }
-  }
-
-  async function handleResizeSegment(id: string, startTime: string, endTime: string, endsNextDay: boolean) {
-    try {
-      await updateSegment(id, { startTime, endTime, endsNextDay });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update segment time');
     }
   }
 
@@ -417,16 +349,6 @@ export default function Habits() {
     }
   }
 
-  async function handleAddAllDayHabit(habit: HabitDefinition) {
-    await addAllDayHabit(habit);
-    toast.success('All-day habit added');
-  }
-
-  async function handleRemoveAllDayHabit(id: string) {
-    await removeAllDayHabit(id);
-    toast.success('All-day habit removed');
-  }
-
   async function handleSaveDayTemplate(event: React.FormEvent) {
     event.preventDefault();
     try {
@@ -485,28 +407,8 @@ export default function Habits() {
     }
   }
 
-  async function handleToggleDefaultSleep(enabled: boolean) {
-    try {
-      await updateDefaultSleepSettings({ enabled });
-      toast.success(enabled ? 'Default sleep block enabled' : 'Default sleep block disabled');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update default sleep settings');
-    }
-  }
-
-  async function handleDefaultSleepTimeChange(field: 'startTime' | 'endTime', value: string) {
-    if (!value) return;
-    try {
-      await updateDefaultSleepSettings({ [field]: value });
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update default sleep timing');
-    }
-  }
-
   return (
-    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg">
-      <Navbar />
-
+    <div className="flex flex-col bg-background lumina-mesh-bg">
       <main className="relative flex-1 py-5 sm:py-8">
         <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6 lg:max-w-[1440px] lg:px-10 xl:px-16">
           <motion.div
@@ -519,15 +421,11 @@ export default function Habits() {
               <div className="mb-3 flex items-center gap-2">
                 <div className="h-px w-5 rounded-full bg-primary/40" />
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                  Habit Blocks
+                  Schedule · Daily blocks
                 </p>
               </div>
-              <h1 className="font-serif text-[2.2rem] font-bold italic leading-none tracking-tight text-foreground sm:text-5xl">
-                Habits
-              </h1>
-              <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground sm:text-base">
-                Shape today or tomorrow into reusable blocks and full-day routines.
-              </p>
+              <p className="font-serif text-xl font-semibold tracking-tight text-foreground">Daily blocks</p>
+              <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">Manage today's blocks and habits. The daily timeline lives in Schedule.</p>
               <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
             </div>
 
@@ -565,8 +463,8 @@ export default function Habits() {
             </div>
           </motion.div>
 
-          <div className="flex flex-col gap-4 sm:gap-6 lg:grid lg:grid-cols-[1.15fr_1.4fr] lg:items-start lg:gap-6">
-            <div className="flex flex-col gap-4 sm:gap-6 lg:order-1">
+          <div className="flex flex-col gap-4 sm:gap-6">
+            <div className="flex flex-col gap-4 sm:gap-6">
               <section className="rounded-2xl border border-border bg-card/55 p-4 shadow-sm backdrop-blur-xl">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
@@ -601,218 +499,7 @@ export default function Habits() {
                 transition={{ duration: 0.35, delay: 0.1 }}
                 className="flex flex-col gap-4"
               >
-                <HabitCreator
-                  onAddWishlist={async (habit) => {
-                    await addWishlistHabit(habit);
-                    toast.success('Wishlist habit added');
-                  }}
-                  onAddAllDay={handleAddAllDayHabit}
-                />
-
-                <WishlistHabits
-                  habits={wishlistHabits}
-                  onRemove={removeWishlistHabit}
-                />
-
-                <AllDayHabits
-                  habits={allDayHabits}
-                  onRemove={handleRemoveAllDayHabit}
-                  onEdit={setEditingHabit}
-                />
-
-                <SegmentHabits
-                  entries={segmentHabitEntries}
-                  onEdit={setEditingHabit}
-                />
-
-            <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
-              <button
-                type="button"
-                onClick={() => setSleepSettingsExpanded((current) => !current)}
-                className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-400/15 text-indigo-400">
-                    <Moon className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
-                      Default Sleep Block
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      {defaultSleep.enabled
-                        ? `Auto-added daily · ${defaultSleep.startTime} - ${defaultSleep.endTime}`
-                        : 'Turned off for new days'}
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold ${
-                      defaultSleep.enabled ? 'bg-primary/12 text-primary' : 'bg-muted text-muted-foreground'
-                    }`}
-                  >
-                    {defaultSleep.enabled ? 'On' : 'Off'}
-                  </span>
-                  <motion.div animate={{ rotate: sleepSettingsExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
-                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                  </motion.div>
-                </div>
-              </button>
-
-              <AnimatePresence initial={false}>
-                {sleepSettingsExpanded && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="flex flex-col gap-4 px-4 py-4">
-                      <p className="text-xs leading-relaxed text-muted-foreground">
-                        A "Sleep" block is added automatically to every new day. Adjust its default
-                        timing below, or turn it off if you'd rather add sleep manually.
-                      </p>
-
-                      <div className="flex items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/45 px-3.5 py-3">
-                        <div className="min-w-0">
-                          <p className="text-sm font-bold text-foreground">Add automatically</p>
-                          <p className="text-[11px] text-muted-foreground">Applies to days that don't have it yet</p>
-                        </div>
-                        <Switch
-                          checked={defaultSleep.enabled}
-                          onCheckedChange={handleToggleDefaultSleep}
-                          aria-label="Toggle default sleep block"
-                        />
-                      </div>
-
-                      <div className="grid grid-cols-2 gap-3">
-                        <div className="flex flex-col gap-1.5">
-                          <label htmlFor="default-sleep-start" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            Start
-                          </label>
-                          <input
-                            id="default-sleep-start"
-                            type="time"
-                            value={defaultSleep.startTime}
-                            onChange={(event) => handleDefaultSleepTimeChange('startTime', event.target.value)}
-                            className="h-11 rounded-xl border border-border bg-muted/50 px-3 text-[15px] text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
-                          />
-                        </div>
-                        <div className="flex flex-col gap-1.5">
-                          <label htmlFor="default-sleep-end" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                            End
-                          </label>
-                          <input
-                            id="default-sleep-end"
-                            type="time"
-                            value={defaultSleep.endTime}
-                            onChange={(event) => handleDefaultSleepTimeChange('endTime', event.target.value)}
-                            className="h-11 rounded-xl border border-border bg-muted/50 px-3 text-[15px] text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
-                          />
-                        </div>
-                      </div>
-                      <p className="text-[11px] text-muted-foreground">
-                        This only changes the default for new days — edit or delete today's Sleep
-                        block from the timeline like any other segment.
-                      </p>
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </section>
-
-            <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
-              <button
-                type="button"
-                onClick={() => setArchivedExpanded((current) => !current)}
-                className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
-              >
-                <div className="flex min-w-0 items-center gap-3">
-                  <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
-                    <Archive className="h-4 w-4" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
-                      Archived Habits
-                    </p>
-                    <p className="truncate text-xs text-muted-foreground">
-                      Restore hidden habits without losing history
-                    </p>
-                  </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-2">
-                  {archivedHabits.length > 0 && (
-                    <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
-                      {archivedHabits.length}
-                    </span>
-                  )}
-                  <motion.div animate={{ rotate: archivedExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
-                    <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                  </motion.div>
-                </div>
-              </button>
-
-              <AnimatePresence initial={false}>
-                {archivedExpanded && (
-                  <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2 }}
-                    className="overflow-hidden"
-                  >
-                    <div className="space-y-3 px-4 py-4">
-                      {archivedHabits.length === 0 ? (
-                        <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                          No archived habits.
-                        </p>
-                      ) : (
-                        <div className="flex flex-col gap-2">
-                          {archivedHabits.map((habit) => (
-                            <div
-                              key={habit.id}
-                              className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
-                            >
-                              <div className="min-w-0 flex-1">
-                                <p className="truncate text-sm font-semibold text-foreground">{habit.name}</p>
-                                <p className="text-[11px] font-semibold capitalize text-muted-foreground">
-                                  {habit.type === 'numerical'
-                                    ? `Numerical - at least ${habit.targetAtLeast ?? 0}${habit.unit ? ` ${habit.unit}` : ''}`
-                                    : 'Checkmark'}
-                                </p>
-                              </div>
-                              <button
-                                type="button"
-                                onClick={() => setEditingHabit(habit)}
-                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-                                aria-label="Edit archived habit"
-                              >
-                                <Pencil className="h-3.5 w-3.5" />
-                              </button>
-                              <button
-                                type="button"
-                                onClick={async () => {
-                                  await unarchiveHabit(habit.id);
-                                  toast.success('Habit restored');
-                                }}
-                                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-emerald-500/10 hover:text-emerald-600"
-                                aria-label="Restore archived habit"
-                              >
-                                <RotateCcw className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          ))}
-                        </div>
-                      )}
-                    </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
-            </section>
-
-            <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+            <section id="habit-templates" hidden className="scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
               <button
                 type="button"
                 onClick={() => setTemplatesExpanded((current) => !current)}
@@ -966,43 +653,56 @@ export default function Habits() {
               </motion.div>
             </div>
 
-            <div className="lg:sticky lg:top-20 lg:order-2 lg:self-start">
-              <HabitsTimeline
-                segments={segments}
-                incomingSegments={previousDaySegments}
-                allDayHabits={allDayHabits}
-                historyLogs={historyLogs}
-                dateId={selectedDateId}
-                loading={loading}
-                dateLabel={dayOffset === -1 ? 'last night' : dayOffset === 0 ? 'today' : 'tomorrow'}
-                isToday={dayOffset === 0}
-                sleepWindow={defaultSleep.enabled ? defaultSleep : null}
-                onAdd={() => {
-                  setEditingSegment(null);
-                  setIsModalOpen(true);
-                }}
-                onEdit={(segment) => {
-                  setEditingSegment(segment);
-                  setIsModalOpen(true);
-                }}
-                onTrack={setTrackingSegment}
-                onTrackAllDay={() => setTrackingAllDay(true)}
-                onDelete={handleDeleteSegment}
-                onSaveTemplate={handleSaveSegmentAsTemplate}
-                onQuickLog={handleQuickLog}
-                onResize={handleResizeSegment}
-                onMoveToTomorrow={handleMoveSegmentToTomorrow}
-                onSplit={handleSplitSegment}
-                onDuplicate={handleDuplicateSegment}
-                getTasksForSegment={getTasksForSegmentToday}
-                onToggleTask={toggleTaskStatus}
-                onStartFocusTask={(task) => setLocation(`/focus?taskId=${task.id}`)}
-                onQuickAddTask={(segId, segName) => {
-                  setQuickAddSegment({ id: segId, name: segName });
-                  setQuickAddOpen(true);
-                }}
-              />
-            </div>
+            <section className="rounded-3xl border border-border/70 bg-card/55 p-4 shadow-sm backdrop-blur-xl sm:p-5">
+              <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Daily blocks</p>
+                  <h2 className="mt-1 font-serif text-xl font-semibold text-foreground">{format(selectedDate, 'EEEE, MMM d')}</h2>
+                  <p className="mt-1 text-xs text-muted-foreground">Edit blocks and track their habits here. View the timeline in Schedule.</p>
+                </div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <button type="button" onClick={() => setTrackingAllDay(true)} className="h-10 rounded-xl border border-border/70 bg-background/60 px-3 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-primary/10">All-day habits · {allDayHabits.filter((habit) => !habit.archivedAt).length}</button>
+                  <button type="button" onClick={() => { setEditingSegment(null); setIsModalOpen(true); }} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90"><Plus className="h-4 w-4" /> Add block</button>
+                </div>
+              </div>
+
+              {loading ? (
+                <div className="grid gap-3 md:grid-cols-2"><div className="h-36 animate-pulse rounded-2xl bg-muted/50" /><div className="h-36 animate-pulse rounded-2xl bg-muted/50" /></div>
+              ) : segments.length > 0 ? (
+                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                  {segments.map((segment, index) => (
+                    <div key={segment.id} className="min-h-[150px]">
+                      <SegmentCard
+                        segment={segment}
+                        colorClass={['from-cyan-400 via-sky-500 to-indigo-500', 'from-emerald-400 via-teal-500 to-cyan-500', 'from-amber-300 via-orange-400 to-rose-400', 'from-fuchsia-400 via-pink-500 to-rose-500'][index % 4]}
+                        tasks={getTasksForSegmentToday(segment.id)}
+                        habitStates={Object.fromEntries(segment.habits.map((habit) => [habit.id, historyLogs[habit.id]?.[selectedDateId] ?? { status: 'pending' }]))}
+                        onEdit={(item) => { setEditingSegment(item); setIsModalOpen(true); }}
+                        onTrack={setTrackingSegment}
+                        onDelete={handleDeleteSegment}
+                        onSaveTemplate={handleSaveSegmentAsTemplate}
+                        onMoveToTomorrow={handleMoveSegmentToTomorrow}
+                        onSplit={handleSplitSegment}
+                        onDuplicate={handleDuplicateSegment}
+                        onToggleTask={toggleTaskStatus}
+                        onStartFocusTask={(task) => setLocation(`/focus?taskId=${task.id}`)}
+                        onQuickAddTask={(segId, segName) => { setQuickAddSegment({ id: segId, name: segName }); setQuickAddOpen(true); }}
+                      />
+                      {segment.isDefaultSleep && <button type="button" onClick={() => setLocation('/settings?category=plannerTasks#sleep-block-settings')} className="mt-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-indigo-300 transition hover:bg-indigo-400/10 hover:text-indigo-200">Default sleep settings →</button>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="rounded-2xl border border-dashed border-border/70 bg-background/30 px-4 py-8 text-center text-sm text-muted-foreground">No blocks planned for this day. Add a block to start your daily rhythm.</div>
+              )}
+
+              {previousDaySegments.length > 0 && (
+                <div className="mt-5 border-t border-border/50 pt-4">
+                  <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Continuing from last night</p>
+                  <div className="flex flex-wrap gap-2">{previousDaySegments.map((segment) => <span key={segment.id} className="rounded-full border border-border/60 bg-background/45 px-3 py-1.5 text-xs text-muted-foreground">{segment.name} · until {segment.endTime}</span>)}</div>
+                </div>
+              )}
+            </section>
           </div>
         </div>
       </main>
@@ -1030,39 +730,6 @@ export default function Habits() {
         description="Save a reusable block with its default habits."
         createLabel="Save Template"
       />
-
-      {editingHabit && (
-        <HabitEditor
-          key={editingHabit.id}
-          habit={editingHabit}
-          historyLogs={historyLogs}
-          onSave={async (updates) => {
-            try {
-              await editHabit(editingHabit.id, updates);
-              setEditingHabit(null);
-              toast.success('Habit updated');
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : 'Could not update habit');
-              throw err;
-            }
-          }}
-          onArchive={async () => {
-            try {
-              if (editingHabit.archivedAt) {
-                await unarchiveHabit(editingHabit.id);
-                toast.success('Habit unarchived');
-              } else {
-                await archiveHabit(editingHabit.id);
-                toast.success('Habit archived');
-              }
-              setEditingHabit(null);
-            } catch (err) {
-              toast.error(err instanceof Error ? err.message : 'Could not update habit');
-            }
-          }}
-          onCancel={() => setEditingHabit(null)}
-        />
-      )}
 
       <HabitTrackingModal
         isOpen={Boolean(trackingSegment)}

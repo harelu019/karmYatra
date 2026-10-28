@@ -1,6 +1,6 @@
 import * as React from 'react';
-import { useState, useMemo } from 'react';
-import { format } from 'date-fns';
+import { useState, useMemo, useRef, useEffect } from 'react';
+import { format, subDays } from 'date-fns';
 import { Reorder, AnimatePresence, motion } from 'framer-motion';
 import { toast } from 'sonner';
 import {
@@ -8,13 +8,11 @@ import {
   MoonStar,
   CheckCircle2,
   Clock,
-  Play,
   Plus,
   ChevronDown,
   ChevronUp,
-  Sparkles,
   Timer,
-  Coffee,
+  BookOpen,
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
@@ -31,6 +29,27 @@ import { EndDayModal } from '@/components/day/EndDayModal';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { parseSmartCapture } from '@/utils/captureParser';
 import { useLocation } from 'wouter';
+import { useHabits } from '@/hooks/useHabits';
+import { useReflections } from '@/hooks/useReflections';
+import { useDraftJournal } from '@/hooks/useDraftJournal';
+import { useAuth } from '@/context/AuthContext';
+import { TodayJournalModal } from '@/components/today/TodayJournalModal';
+import type { TimeSegment } from '@/types/habits';
+
+function minuteOfDay(value: string): number | null {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
+  const [hours, minutes] = value.split(':').map(Number);
+  return hours * 60 + minutes;
+}
+
+function segmentIsActive(segment: TimeSegment, minute: number): boolean {
+  const start = minuteOfDay(segment.startTime);
+  const end = minuteOfDay(segment.endTime);
+  if (start === null || end === null || segment.isLogged) return false;
+  return segment.endsNextDay || end <= start
+    ? minute >= start
+    : minute >= start && minute < end;
+}
 
 function formatMinutesToHours(mins: number): string {
   if (mins <= 0) return '0m';
@@ -44,15 +63,28 @@ function formatMinutesToHours(mins: number): string {
 export default function HomePage() {
   const [, setLocation] = useLocation();
   const { todayId, currentDayState } = useDayCycle();
-  const { todayTasks, toggleTaskStatus, reorderTasks, addTask } = useTasks();
+  const { allTasks, todayTasks, futureTasks, toggleTaskStatus, reorderTasks, addTask } = useTasks();
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
+  const { segments, previousDaySegments, historyLogs } = useHabits(todayId);
+  const { user } = useAuth();
+  const { reflections, saveReflection } = useReflections();
+  const journalDraft = useDraftJournal(user?.uid ?? '', todayId);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
-  const [showCompleted, setShowCompleted] = useState<boolean>(true);
+  const [showCompleted, setShowCompleted] = useState<boolean>(false);
   const [startDayModalOpen, setStartDayModalOpen] = useState(false);
   const [endDayModalOpen, setEndDayModalOpen] = useState(false);
+  const [journalModalOpen, setJournalModalOpen] = useState(false);
+  const [reorderedActiveTasks, setReorderedActiveTasks] = useState<SegmentTask[] | null>(null);
+  const reorderedActiveTasksRef = useRef<SegmentTask[] | null>(null);
+  const [now, setNow] = useState(() => new Date());
+
+  useEffect(() => {
+    const interval = window.setInterval(() => setNow(new Date()), 30_000);
+    return () => window.clearInterval(interval);
+  }, []);
 
   // Split tasks into active vs completed
   const activeTasks = useMemo(() => {
@@ -63,11 +95,13 @@ export default function HomePage() {
     return todayTasks.filter((t) => t.status === 'finished');
   }, [todayTasks]);
 
+  const orderedActiveTasks = reorderedActiveTasks ?? activeTasks;
+
   // Filter active tasks by category if selected
   const filteredActiveTasks = useMemo(() => {
-    if (!selectedCategoryId) return activeTasks;
-    return activeTasks.filter((t) => t.categoryId === selectedCategoryId);
-  }, [activeTasks, selectedCategoryId]);
+    if (!selectedCategoryId) return orderedActiveTasks;
+    return orderedActiveTasks.filter((t) => t.categoryId === selectedCategoryId);
+  }, [orderedActiveTasks, selectedCategoryId]);
 
   // Stats calculation
   const totalEstimateRemaining = useMemo(() => {
@@ -76,18 +110,79 @@ export default function HomePage() {
 
   const todaySessions = useMemo(() => {
     return sessions.filter(
-      (s) => s.attributedDayId === todayId || s.startedAt.startsWith(todayId)
+      (s) => s.phase === 'focus' && (s.attributedDayId === todayId || (!s.attributedDayId && s.startedAt.startsWith(todayId)))
     );
   }, [sessions, todayId]);
+  const currentBlock = useMemo(() => {
+    const minute = now.getHours() * 60 + now.getMinutes();
+    const activeToday = segments
+      .filter((segment) => segmentIsActive(segment, minute))
+      .sort((a, b) => (minuteOfDay(b.startTime) ?? 0) - (minuteOfDay(a.startTime) ?? 0))[0];
+    if (activeToday) return { segment: activeToday, dateId: todayId, fromPreviousDay: false };
+
+    const activeOvernight = previousDaySegments
+      .filter((segment) => {
+        const end = minuteOfDay(segment.endTime);
+        return !segment.isLogged && segment.endsNextDay && end !== null && minute < end;
+      })
+      .sort((a, b) => (minuteOfDay(b.startTime) ?? 0) - (minuteOfDay(a.startTime) ?? 0))[0];
+    return activeOvernight
+      ? { segment: activeOvernight, dateId: format(subDays(now, 1), 'yyyy-MM-dd'), fromPreviousDay: true }
+      : null;
+  }, [now, segments, previousDaySegments, todayId]);
+
+  const currentBlockHabits = currentBlock?.segment.habits.filter((habit) => !habit.archivedAt) ?? [];
+  const currentBlockTasks = useMemo(() => {
+    if (!currentBlock) return [];
+    const { segment, dateId, fromPreviousDay } = currentBlock;
+    const start = minuteOfDay(segment.startTime);
+    const end = minuteOfDay(segment.endTime);
+    return allTasks.filter((task) => {
+      if (task.status === 'dropped') return false;
+      if (task.segmentId === segment.id) return true;
+      if (task.segmentId || !task.scheduledTime || start === null || end === null) return false;
+      const scheduled = minuteOfDay(task.scheduledTime);
+      if (scheduled === null) return false;
+      if (fromPreviousDay) return task.dateId === todayId && scheduled < end;
+      const withinBlock = segment.endsNextDay || end <= start
+        ? scheduled >= start
+        : scheduled >= start && scheduled < end;
+      return task.dateId === dateId && withinBlock;
+    });
+  }, [allTasks, currentBlock, todayId]);
+  const currentBlockDone = currentBlockTasks.filter((task) => task.status === 'finished').length
+    + currentBlockHabits.filter((habit) => historyLogs[habit.id]?.[currentBlock?.dateId ?? todayId]?.status === 'finished').length;
+  const upcomingTasks = useMemo(() => futureTasks.filter((task) => task.status === 'pending').slice(0, 3), [futureTasks]);
+  const todayReflection = useMemo(() => reflections.find((entry) => entry.date === todayId), [reflections, todayId]);
+  const journalPreview = [todayReflection?.good, todayReflection?.wrong, todayReflection?.improve]
+    .find((value) => value?.trim())?.trim();
 
   const totalWorkingTodayMinutes = useMemo(() => {
     const totalSecs = todaySessions.reduce((acc, s) => acc + s.durationSeconds, 0);
     return Math.round(totalSecs / 60);
   }, [todaySessions]);
 
-  const handleReorder = async (newOrder: SegmentTask[]) => {
-    // Call optimistic batch reorder in useTasks
-    await reorderTasks(newOrder);
+  const handleReorder = (newVisibleOrder: SegmentTask[]) => {
+    // Keep Framer Motion's controlled list in sync during the gesture, then
+    // persist once the drag ends instead of writing on every crossed row.
+    const nextOrder = (reorderedActiveTasksRef.current ?? activeTasks).slice();
+    const visibleIds = new Set(filteredActiveTasks.map((task) => task.id));
+    let visibleIndex = 0;
+    for (let index = 0; index < nextOrder.length; index += 1) {
+      if (visibleIds.has(nextOrder[index].id) && visibleIndex < newVisibleOrder.length) {
+        nextOrder[index] = newVisibleOrder[visibleIndex++];
+      }
+    }
+    reorderedActiveTasksRef.current = nextOrder;
+    setReorderedActiveTasks(nextOrder);
+  };
+
+  const handleReorderEnd = async () => {
+    const finalOrder = reorderedActiveTasksRef.current;
+    if (!finalOrder) return;
+    await reorderTasks(finalOrder);
+    reorderedActiveTasksRef.current = null;
+    setReorderedActiveTasks(null);
   };
 
   const handleStartFocus = (task: SegmentTask) => {
@@ -95,9 +190,12 @@ export default function HomePage() {
   };
 
   return (
-    <div className="max-w-5xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <div className="mx-auto flex min-h-full w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-10">
       {/* Forgotten Day Banner if night boundary passed without closing */}
       <ForgottenDayBanner onOpenEndDay={() => setEndDayModalOpen(true)} />
+
+      <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
+      <div className="flex min-w-0 flex-col gap-5">
 
       {/* ── 1. Top Section: Yesterday's Reflection & Intentions (Collapsible with memory) ── */}
       <YesterdayReflectionBanner />
@@ -125,7 +223,7 @@ export default function HomePage() {
 
           <div className="flex items-center gap-1.5 font-medium">
             <Timer className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Working today:</span>
+            <span>Focus today:</span>
             <span className="font-mono font-bold text-foreground">
               {formatMinutesToHours(totalWorkingTodayMinutes)}
             </span>
@@ -168,7 +266,7 @@ export default function HomePage() {
             <p className="text-xs text-muted-foreground mt-1">
               {selectedCategoryId
                 ? 'No pending tasks for this category.'
-                : 'No pending tasks for today. Add one above or pull from your Inbox!'}
+                : 'No pending tasks for today. Add one above to get started.'}
             </p>
           </div>
         ) : (
@@ -188,6 +286,7 @@ export default function HomePage() {
                   onToggleStatus={toggleTaskStatus}
                   onStartFocus={handleStartFocus}
                   onInspect={setInspectingTask}
+                  onReorderEnd={handleReorderEnd}
                 />
               );
             })}
@@ -247,6 +346,81 @@ export default function HomePage() {
           <span>Finish Day & Evening Review</span>
         </button>
       </div>
+      </div>
+
+      <aside className="flex flex-col gap-4 xl:sticky xl:top-4 xl:self-start">
+        <section className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm backdrop-blur-xl">
+          <div className="mb-4 flex items-center justify-between"><p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Focus</p><span className="text-[10px] font-semibold text-primary">Today</span></div>
+          <div className="flex items-center gap-4">
+            <div className="flex h-[76px] w-[76px] shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/70 bg-primary/5 font-mono tabular-nums text-foreground"><span className="text-lg font-bold leading-none">{totalWorkingTodayMinutes}</span><span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">min</span></div>
+            <div className="min-w-0"><p className="text-sm font-semibold text-foreground">Focused today</p><p className="mt-1 text-xs text-muted-foreground">{todaySessions.length === 0 ? 'No focus sessions yet' : `${todaySessions.length} focus ${todaySessions.length === 1 ? 'session' : 'sessions'} logged`}</p></div>
+          </div>
+        </section>
+        <section aria-live="polite" className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm backdrop-blur-xl">
+          <div className="mb-3 flex items-center justify-between gap-2">
+            <p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Current block</p>
+            {currentBlock && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" /> Live</span>}
+          </div>
+          {currentBlock ? (
+            <>
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <h2 className="truncate font-serif text-lg font-semibold text-foreground">{currentBlock.segment.name}</h2>
+                  <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground"><Clock className="h-3 w-3" />{currentBlock.segment.startTime}–{currentBlock.segment.endTime}{currentBlock.fromPreviousDay ? ' · from last night' : ''}</p>
+                </div>
+                <span className="shrink-0 font-mono text-xs font-bold text-emerald-400">{currentBlockDone} / {currentBlockTasks.length + currentBlockHabits.length}</span>
+              </div>
+              <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
+                {currentBlockTasks.map((task) => (
+                  <div key={task.id} className="flex items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2">
+                    <button type="button" onClick={() => void toggleTaskStatus(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${task.status === 'finished' ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/50 text-transparent hover:border-primary'}`}>✓</button>
+                    <button type="button" onClick={() => setInspectingTask(task)} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${task.status === 'finished' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button>
+                    <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Task</span>
+                  </div>
+                ))}
+                {currentBlockHabits.map((habit) => {
+                  const done = historyLogs[habit.id]?.[currentBlock.dateId]?.status === 'finished';
+                  return <button key={habit.id} type="button" onClick={() => setLocation('/habit-tracker')} className="flex w-full items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2 text-left transition hover:border-primary/40 hover:bg-primary/5"><span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/50 text-transparent'}`}>✓</span><span className={`min-w-0 flex-1 truncate text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</span><span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span></button>;
+                })}
+                {currentBlockTasks.length + currentBlockHabits.length === 0 && <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">No tasks or habits linked to this block.</p>}
+              </div>
+              <button type="button" onClick={() => setLocation('/schedule')} className="mt-3 text-xs font-semibold text-primary hover:underline">View in Schedule</button>
+            </>
+          ) : (
+            <>
+              <p className="text-sm font-semibold text-foreground">No block is active right now</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Tasks and habits for your current time block will appear here automatically.</p>
+              <button type="button" onClick={() => setLocation('/daily-blocks')} className="mt-3 text-xs font-semibold text-primary hover:underline">Manage daily blocks</button>
+            </>
+          )}
+        </section>
+        <section className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm backdrop-blur-xl">
+          <p className="mb-3 text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Coming up</p>
+          <ul className="space-y-3">
+            {upcomingTasks.map((task) => <li key={task.id} className="text-xs"><span className="font-semibold text-foreground">{task.dateId ? new Date(`${task.dateId}T12:00:00`).toLocaleDateString(undefined, { weekday: 'short' }) : 'Soon'}</span><span className="ml-2 text-muted-foreground">{task.title}</span></li>)}
+            {upcomingTasks.length === 0 && <li className="text-xs text-muted-foreground">No upcoming tasks yet.</li>}
+          </ul>
+        </section>
+        <section className="rounded-2xl border border-primary/20 bg-card/60 p-5 shadow-sm backdrop-blur-xl">
+          <div className="mb-3 flex items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/12 text-primary"><BookOpen className="h-4 w-4" /></span>
+              <p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Today’s journal</p>
+            </div>
+            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${todayReflection ? 'bg-emerald-500/10 text-emerald-400' : journalDraft.isReady && journalDraft.hasDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
+              {todayReflection ? 'Saved' : journalDraft.isReady && journalDraft.hasDraft ? 'Draft' : 'Open'}
+            </span>
+          </div>
+          <p className="min-h-10 text-sm leading-relaxed text-muted-foreground line-clamp-2">
+            {journalPreview || (journalDraft.isReady && journalDraft.hasDraft ? 'Your unfinished notes are saved on this device.' : 'Save a thought from today while it is still fresh.')}
+          </p>
+          <button type="button" onClick={() => setJournalModalOpen(true)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition hover:border-primary/35 hover:bg-primary/15">
+            <BookOpen className="h-3.5 w-3.5" />
+            {todayReflection ? 'Edit journal' : journalDraft.isReady && journalDraft.hasDraft ? 'Continue draft' : 'Write today’s journal'}
+          </button>
+        </section>
+      </aside>
+      </div>
 
       {/* ── Modals & Drawers ── */}
       <TaskInspectorDrawer
@@ -263,6 +437,15 @@ export default function HomePage() {
       <EndDayModal
         isOpen={endDayModalOpen}
         onClose={() => setEndDayModalOpen(false)}
+      />
+
+      <TodayJournalModal
+        isOpen={journalModalOpen}
+        onClose={() => setJournalModalOpen(false)}
+        dateId={todayId}
+        existingReflection={todayReflection}
+        draft={journalDraft}
+        onSave={saveReflection}
       />
     </div>
   );

@@ -81,11 +81,22 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
 
               <section className="mt-5 border-t border-border pt-4">
                 <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
-                  Habits tab
+                  Daily blocks page
                 </p>
                 <div className="divide-y divide-border/60">
                   <ShortcutRow keys={['←']} label="Switch to Today" />
                   <ShortcutRow keys={['→']} label="Switch to Tomorrow" />
+                </div>
+              </section>
+
+              <section className="mt-5 border-t border-border pt-4">
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
+                  Schedule tab
+                </p>
+                <div className="divide-y divide-border/60">
+                  <ShortcutRow keys={['D']} label="Switch to Day view" />
+                  <ShortcutRow keys={['W']} label="Switch to Week view" />
+                  <ShortcutRow keys={['M']} label="Switch to Month view" />
                 </div>
               </section>
 

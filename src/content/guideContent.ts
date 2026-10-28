@@ -164,7 +164,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   {
     id: "habits",
     tabLabel: "Planner",
-    href: "/habits",
+    href: "/daily-blocks",
     icon: CalendarDays,
     shortDescription:
       "Design your ideal day: time segments, habits inside them, and how you actually want a normal day to look.",

@@ -1,9 +1,10 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Archive, Check, Hash, History, X } from 'lucide-react';
-import type { HabitDefinition, HabitHistory, HabitSchedule, HabitType } from '../types/habits';
+import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
+import type { HabitDefinition, HabitHistory, HabitSchedule, HabitTargetOperator, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
 import { getHabitBacklog } from '../utils/habitSchedule';
+import { HabitIconPicker } from './habits/HabitIcon';
 
 interface HabitEditorProps {
   habit: HabitDefinition;
@@ -22,8 +23,15 @@ function todayId(): string {
 export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }: HabitEditorProps) {
   const [name, setName] = useState(habit.name);
   const [type] = useState<HabitType>(habit.type); // immutable
+  const [icon, setIcon] = useState(habit.icon ?? 'Sparkles');
+  const [trackStreaks, setTrackStreaks] = useState(habit.trackStreaks !== false);
+  const [showInHeader, setShowInHeader] = useState(Boolean(habit.showInHeader));
+  const [targetOperator, setTargetOperator] = useState<HabitTargetOperator | 'between'>(
+    habit.targetOperator ?? (habit.type === 'numerical' && habit.targetAtLeast !== undefined && habit.targetAtMost !== undefined ? 'between' : 'at_least'),
+  );
   const [targetAtLeast, setTargetAtLeast] = useState(habit.targetAtLeast ?? 1);
   const [targetAtMost, setTargetAtMost] = useState(habit.targetAtMost ?? habit.targetAtLeast ?? 1);
+  const [targetFocusMinutes, setTargetFocusMinutes] = useState(habit.targetFocusMinutes ?? 60);
   const [unit, setUnit] = useState(habit.unit ?? '');
   const [schedule, setSchedule] = useState<HabitSchedule>(habit.schedule ?? { type: 'daily' });
   const [allowSkipDays, setAllowSkipDays] = useState(Boolean(habit.allowSkipDays));
@@ -52,16 +60,38 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
 
     return {
       name: name.trim(),
+      icon,
       schedule,
       allowSkipDays,
+      trackStreaks,
+      showInHeader,
       ...(type === 'numerical'
-        ? {
-            targetAtLeast,
-            targetAtMost: Math.max(targetAtLeast, targetAtMost),
+        ? targetOperator === 'at_most'
+          ? {
+            targetAtLeast: undefined,
+            targetAtMost,
+            targetOperator: 'at_most' as const,
             unit: unit.trim() || undefined,
-            backlogTracking,
+            backlogTracking: { enabled: false },
           }
-        : {}),
+          : targetOperator === 'between'
+            ? {
+              targetAtLeast,
+              targetAtMost: Math.max(targetAtLeast, targetAtMost),
+              targetOperator: undefined,
+              unit: unit.trim() || undefined,
+              backlogTracking,
+            }
+            : {
+              targetAtLeast,
+              targetAtMost: undefined,
+              targetOperator: 'at_least' as const,
+              unit: unit.trim() || undefined,
+              backlogTracking,
+            }
+        : type === 'time_based'
+          ? { targetFocusMinutes, targetOperator: targetOperator === 'at_most' ? 'at_most' as const : 'at_least' as const }
+          : {}),
     };
   }
 
@@ -73,7 +103,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
     // If backlog tracking is on and the target actually changed, ask how to treat
     // the backlog already accumulated under the old target before saving.
     const targetChanged =
-      type === 'numerical' &&
+      type === 'numerical' && targetOperator !== 'at_most' &&
       backlogEnabled &&
       habit.backlogTracking?.enabled &&
       (targetAtLeast !== (habit.targetAtLeast ?? 1) || Math.max(targetAtLeast, targetAtMost) !== (habit.targetAtMost ?? habit.targetAtLeast ?? 1));
@@ -189,18 +219,45 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
           <div className="flex items-center gap-2">
             <span className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Type</span>
             <span className="flex items-center gap-1 rounded-full border border-border/60 bg-muted/50 px-2.5 py-1 text-[11px] font-bold text-foreground">
-              {type === 'numerical' ? <Hash className="h-3 w-3" /> : <Check className="h-3 w-3" />}
-              {type}
+              {type === 'numerical' ? <Hash className="h-3 w-3" /> : type === 'time_based' ? <Timer className="h-3 w-3" /> : <Check className="h-3 w-3" />}
+              {type === 'time_based' ? 'Focus time' : type}
             </span>
             <span className="text-[10px] text-muted-foreground">(immutable)</span>
+          </div>
+
+          <div className="space-y-2 rounded-xl border border-border/60 bg-background/35 p-3">
+            <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Icon</p>
+            <HabitIconPicker value={icon} onChange={setIcon} />
+          </div>
+
+          <div className="grid gap-2 sm:grid-cols-2">
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
+              <span>
+                <span className="block text-xs font-bold text-foreground">Track streaks</span>
+                <span className="block text-[10px] text-muted-foreground">Include in streak calculations</span>
+              </span>
+              <input type="checkbox" checked={trackStreaks} onChange={(event) => setTrackStreaks(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
+            </label>
+            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
+              <span>
+                <span className="block text-xs font-bold text-foreground">Show in site header</span>
+                <span className="block text-[10px] text-muted-foreground">Add a quick edit shortcut</span>
+              </span>
+              <input type="checkbox" checked={showInHeader} onChange={(event) => setShowInHeader(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
+            </label>
           </div>
 
           {/* Numerical targets + unit */}
           {type === 'numerical' && (
             <div className="rounded-xl border border-border/60 bg-background/35 p-3 flex flex-col gap-2.5">
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Targets</p>
+              <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator | 'between')} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+                <option value="at_least">At least</option>
+                <option value="at_most">At most</option>
+                <option value="between">Between</option>
+              </select>
               <div className="grid grid-cols-2 gap-2">
-                <div className="flex flex-col gap-1">
+                {targetOperator !== 'at_most' && <div className="flex flex-col gap-1">
                   <label className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">At least</label>
                   <input
                     type="number"
@@ -209,8 +266,8 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                     onChange={(e) => setTargetAtLeast(Number(e.target.value))}
                     className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                   />
-                </div>
-                <div className="flex flex-col gap-1">
+                </div>}
+                {targetOperator !== 'at_least' && <div className="flex flex-col gap-1">
                   <label className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">At most</label>
                   <input
                     type="number"
@@ -219,7 +276,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                     onChange={(e) => setTargetAtMost(Number(e.target.value))}
                     className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                   />
-                </div>
+                </div>}
               </div>
               <input
                 type="text"
@@ -229,8 +286,8 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
               />
 
-              {/* Backlog tracking (off by default) */}
-              <div className="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5">
+              {/* Backlog tracking is only meaningful for a minimum target. */}
+              {targetOperator !== 'at_most' && <div className="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5">
                 <label className="flex cursor-pointer items-center gap-3">
                   <div className="flex-1">
                     <p className="text-xs font-bold text-foreground">Backlog tracking</p>
@@ -285,6 +342,19 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                     </div>
                   </label>
                 )}
+              </div>}
+            </div>
+          )}
+
+          {type === 'time_based' && (
+            <div className="rounded-xl border border-border/60 bg-background/35 p-3">
+              <label className="mb-2 block text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Focus-time target</label>
+              <div className="grid grid-cols-[1fr_1.4fr] gap-2">
+                <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+                  <option value="at_least">At least</option>
+                  <option value="at_most">At most</option>
+                </select>
+                <input type="number" min={1} step={5} value={targetFocusMinutes} onChange={(event) => setTargetFocusMinutes(Number(event.target.value))} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary" aria-label="Target minutes" />
               </div>
             </div>
           )}

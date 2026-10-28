@@ -7,7 +7,8 @@
 
 import { useCallback, useMemo, useState } from "react";
 import { differenceInCalendarDays, parseISO } from "date-fns";
-import { useReflections, type ReflectionEntry } from "@/hooks/useReflections";
+import type { ReflectionEntry } from "@/hooks/useReflections";
+import { getLocalTodayId } from "@/utils/localDate";
 
 const CACHE_KEY = "lumina-recent-random-entries";
 const CACHE_SIZE = 5;
@@ -38,11 +39,10 @@ interface UseRandomEntryReturn {
   isLoaded: boolean;
 }
 
-export function useRandomEntry(): UseRandomEntryReturn {
-  const { reflections, isLoaded } = useReflections();
+export function useRandomEntry(reflections: ReflectionEntry[], isLoaded: boolean): UseRandomEntryReturn {
   const [currentPick, setCurrentPick] = useState<ReflectionEntry | null>(null);
 
-  const today = useMemo(() => new Date().toISOString().slice(0, 10), []);
+  const today = useMemo(() => getLocalTodayId(), []);
 
   const oldEntries = useMemo(
     () =>

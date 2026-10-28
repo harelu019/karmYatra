@@ -22,43 +22,34 @@ import {
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
 import { formatDigitalTimer, formatDurationSeconds } from "@/utils/focusTime";
-import { FocusMode, FocusPhase, FocusSubject } from "@/types/focus";
+import { FocusMode, FocusPhase } from "@/types/focus";
 import { useSettings } from "@/context/SettingsContext";
 import { DistractionParkingLot } from "./DistractionParkingLot";
 import { FocusSoundController } from "./FocusSoundController";
 import { FocusTaskPicker } from "./FocusTaskPicker";
 import { CycleConfigModal } from "./CycleConfigModal";
 import { isTypingTarget } from "@/hooks/useKeyboardShortcuts";
-import { useCategories } from "@/hooks/useCategories";
 
 interface FocusTimerViewProps {
   timer: any;
   getTaskFocusSeconds: (taskId: string) => number;
+  viewSwitcher: React.ReactNode;
 }
 
 const POMODORO_PRESETS = [
-  { label: "25 / 5", focus: 25 },
-  { label: "50 / 10", focus: 50 },
-  { label: "45 / 15", focus: 45 },
+  { label: "25 / 5", focus: 25, break: 5 },
+  { label: "50 / 10", focus: 50, break: 10 },
+  { label: "45 / 15", focus: 45, break: 15 },
 ];
 
 const ULTRADIAN_PRESETS = [
-  { label: "90 / 20", focus: 90 },
-  { label: "60 / 15", focus: 60 },
-  { label: "75 / 15", focus: 75 },
+  { label: "90 / 20", focus: 90, break: 20 },
+  { label: "60 / 15", focus: 60, break: 15 },
+  { label: "75 / 15", focus: 75, break: 15 },
 ];
 
-const SUBJECTS: { id: FocusSubject; label: string; color: string }[] = [
-  { id: "physics", label: "Physics", color: "bg-blue-500/10 text-blue-500 border-blue-500/30" },
-  { id: "chemistry", label: "Chemistry", color: "bg-emerald-500/10 text-emerald-500 border-emerald-500/30" },
-  { id: "maths", label: "Maths", color: "bg-amber-500/10 text-amber-500 border-amber-500/30" },
-  { id: "other", label: "Other", color: "bg-violet-500/10 text-violet-500 border-violet-500/30" },
-];
-
-export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewProps) {
+export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: FocusTimerViewProps) {
   const { settings } = useSettings();
-  const { categories } = useCategories();
-  const activeCategories = React.useMemo(() => categories.filter((c) => !c.archivedAt), [categories]);
   const {
     activeSession,
     remainingSeconds,
@@ -77,7 +68,6 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
     endEarly,
     switchMode,
     setLinkedTask,
-    setSubject,
     updateNotes,
     addDistraction,
     removeDistraction,
@@ -86,7 +76,6 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
   } = timer;
 
   const { updateSetting } = useSettings();
-  const [showNotes, setShowNotes] = React.useState(true);
   const [isZenMode, setIsZenMode] = React.useState(false);
   const [isScreenFree, setIsScreenFree] = React.useState(false);
   const [isCycleModalOpen, setIsCycleModalOpen] = React.useState(false);
@@ -96,6 +85,21 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
   const isPaused = activeSession?.status === "paused";
   const isIdle = !activeSession || activeSession.status === "idle";
   const phase: FocusPhase = activeSession?.phase || "focus";
+  const completedFocusCycles = activeSession?.completedFocusCycles ?? (
+    currentMode === "pomodoro" && activeSession
+      ? phase === "longBreak" ? settings.pomodoroRoundsBeforeLongBreak : Math.max(0, activeSession.round - 1)
+      : 0
+  );
+  const completedBreakCycles = activeSession?.completedBreakCycles ?? (
+    currentMode === "pomodoro" && activeSession
+      ? phase === "longBreak"
+        ? Math.max(0, settings.pomodoroRoundsBeforeLongBreak - 1)
+        : phase === "shortBreak" ? Math.max(0, activeSession.round - 2) : Math.max(0, activeSession.round - 1)
+      : 0
+  );
+  const zenCycleSlots = currentMode === "pomodoro"
+    ? Math.max(1, settings.pomodoroRoundsBeforeLongBreak)
+    : 8;
 
   const totalTargetSec = activeSession
     ? activeSession.targetDurationSeconds
@@ -143,7 +147,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
   }, [isIdle, isRunning, isPaused, isZenMode, currentMode, startTimer, pauseTimer, resumeTimer, skipPhase, endEarly, switchMode]);
 
   return (
-    <div className="flex flex-col gap-6 max-w-5xl mx-auto">
+    <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col justify-start gap-6 mx-auto w-full max-w-7xl">
       {/* Remote conflict banner */}
       {remoteConflict && (
         <div className="flex items-center justify-between p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200">
@@ -176,9 +180,10 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
       )}
 
       {/* Top Header: Mode switch & Presets */}
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+      <div className="grid grid-cols-1 items-center gap-3 xl:grid-cols-[auto_auto_minmax(0,1fr)]">
+        {viewSwitcher}
         {/* Mode switcher tabs (Direct switching without modal prompt) */}
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border/40">
+        <div className="flex w-fit items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border/40">
           <button
             type="button"
             onClick={() => switchMode("pomodoro")}
@@ -220,7 +225,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
         </div>
 
         {/* Preset duration or Flow milestone pills */}
-        <div className="flex items-center gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5 xl:justify-end">
           {currentMode === "flow" ? (
             <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
               <span className="hidden sm:inline">Milestone Chime:</span>
@@ -250,7 +255,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
                   key={preset.label}
                   type="button"
                   onClick={() => {
-                    setTargetDuration(preset.focus);
+                    setTargetDuration(preset.focus, preset.break);
                   }}
                   disabled={isRunning}
                   className={`px-3 py-1.5 rounded-xl text-xs font-medium transition ${
@@ -281,9 +286,9 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
       </div>
 
       {/* Main Timer Display */}
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
+      <div className="grid grid-cols-1 gap-6 items-start">
         {/* Center Timer Column */}
-        <div className="lg:col-span-7 flex flex-col items-center justify-center p-6 sm:p-8 rounded-3xl border border-border/60 bg-card/60 backdrop-blur-xl relative shadow-xl overflow-hidden min-h-[460px]">
+        <motion.div key={currentMode} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }} className="flex flex-col items-center justify-center p-6 sm:p-8 rounded-3xl border border-border/60 bg-card/45 backdrop-blur-xl relative shadow-xl overflow-hidden min-h-[460px]">
           {/* Subtle glowing background orb */}
           <div
             className={`absolute w-72 h-72 rounded-full blur-3xl opacity-20 pointer-events-none transition-all duration-700 ${
@@ -309,16 +314,6 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
                 </span>
               </div>
 
-              {currentMode !== "flow" && (
-                <button
-                  type="button"
-                  onClick={() => setIsCycleModalOpen(true)}
-                  className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
-                >
-                  <Sliders className="w-3 h-3" />
-                  <span>Configure Cycles & Breaks</span>
-                </button>
-              )}
             </div>
 
             {/* Step Pills Chain */}
@@ -395,6 +390,15 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
                 </div>
               )}
             </div>
+          </div>
+
+          <div className="relative z-20 mb-3 flex w-full justify-center">
+            <FocusTaskPicker
+              compact
+              linkedTaskId={activeSession?.taskId}
+              onSelectTask={setLinkedTask}
+              getTaskFocusSeconds={getTaskFocusSeconds}
+            />
           </div>
 
           {/* Phase Badge */}
@@ -516,9 +520,9 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
             <button
               type="button"
               onClick={skipPhase}
-              disabled={isIdle}
+              disabled={isIdle || currentMode === "flow"}
               className="p-3 rounded-2xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground transition disabled:opacity-30"
-              title="Skip Phase (S)"
+              title={currentMode === "flow" ? "Flow mode has no scheduled phases" : "Skip to next phase (S)"}
             >
               <SkipForward className="w-4 h-4" />
             </button>
@@ -546,59 +550,6 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
               </button>
             </div>
           )}
-
-          {/* Category / Subject selector */}
-          <div className="flex flex-wrap items-center justify-center gap-1.5 mt-5 max-w-md">
-            <span className="text-[11px] text-muted-foreground uppercase font-bold tracking-wider mr-1">
-              Category:
-            </span>
-            {activeCategories.length > 0 ? (
-              activeCategories.map((cat) => {
-                const active = activeSession?.categoryId === cat.id;
-                return (
-                  <button
-                    key={cat.id}
-                    type="button"
-                    onClick={() => {
-                      timer.setCategory?.(cat.id);
-                      const lower = cat.name.toLowerCase();
-                      if (["physics", "chemistry", "maths"].includes(lower)) {
-                        setSubject(lower as FocusSubject);
-                      } else {
-                        setSubject("other");
-                      }
-                    }}
-                    className={`px-2.5 py-1 rounded-xl text-xs font-semibold border transition flex items-center gap-1 ${
-                      active
-                        ? "border-primary bg-primary/10 text-primary shadow-sm"
-                        : "bg-muted/30 text-muted-foreground border-transparent hover:border-border/60"
-                    }`}
-                  >
-                    <span>{cat.icon || "📁"}</span>
-                    <span>{cat.name}</span>
-                  </button>
-                );
-              })
-            ) : (
-              SUBJECTS.map((subj) => {
-                const active = (activeSession?.subject || settings.defaultSubject) === subj.id;
-                return (
-                  <button
-                    key={subj.id}
-                    type="button"
-                    onClick={() => setSubject(subj.id)}
-                    className={`px-2.5 py-1 rounded-xl text-xs font-semibold border transition ${
-                      active
-                        ? subj.color
-                        : "bg-muted/30 text-muted-foreground border-transparent hover:border-border/60"
-                    }`}
-                  >
-                    {subj.label}
-                  </button>
-                );
-              })
-            )}
-          </div>
 
           {/* Shortcuts hint bar */}
           <div className="mt-6 flex flex-wrap justify-center items-center gap-3 text-[10px] text-muted-foreground/70 font-mono">
@@ -650,64 +601,42 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
               </div>
             </div>
           )}
+        </motion.div>
+
+      </div>
+
+      <section aria-label="Focus tools" className="grid w-full gap-4 xl:grid-cols-2">
+        <FocusSoundController
+          currentSound={currentSound}
+          isPlaying={soundPlaying}
+          onSelectSound={setCurrentSound}
+          onTogglePlay={setSoundPlaying}
+        />
+
+        <div className="rounded-2xl border border-border/60 bg-card/70 p-4 backdrop-blur-md">
+          <div className="mb-3 flex items-center gap-2">
+            <div className="flex h-6 w-6 items-center justify-center rounded-lg bg-blue-500/10 text-blue-500">
+              <FileText className="h-3.5 w-3.5" />
+            </div>
+            <span className="text-xs font-semibold uppercase tracking-wider text-foreground">Session Notes</span>
+          </div>
+          <textarea
+            rows={4}
+            value={activeSession?.notes || ""}
+            onChange={(event) => updateNotes(event.target.value)}
+            placeholder="Log insights, formulas solved, or references while focusing..."
+            className="w-full resize-none rounded-xl border border-border/60 bg-muted/20 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+          />
         </div>
 
-        {/* Right Side Column: Linked Task, Notes, Sound, Parking Lot */}
-        <div className="lg:col-span-5 flex flex-col gap-4">
-          {/* Linked Task Card */}
-          <FocusTaskPicker
-            linkedTaskId={activeSession?.taskId}
-            onSelectTask={setLinkedTask}
-            getTaskFocusSeconds={getTaskFocusSeconds}
-          />
-
-          {/* Background Audio */}
-          <FocusSoundController
-            currentSound={currentSound}
-            isPlaying={soundPlaying}
-            onSelectSound={setCurrentSound}
-            onTogglePlay={setSoundPlaying}
-          />
-
-          {/* In-Focus Notes */}
-          <div className="rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md p-4 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <div className="w-6 h-6 rounded-lg bg-blue-500/10 text-blue-500 flex items-center justify-center">
-                  <FileText className="w-3.5 h-3.5" />
-                </div>
-                <span className="text-xs font-semibold uppercase tracking-wider text-foreground">
-                  Session Notes
-                </span>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowNotes(!showNotes)}
-                className="text-xs text-muted-foreground hover:text-foreground"
-              >
-                {showNotes ? "Hide" : "Show"}
-              </button>
-            </div>
-
-            {showNotes && (
-              <textarea
-                rows={4}
-                value={activeSession?.notes || ""}
-                onChange={(e) => updateNotes(e.target.value)}
-                placeholder="Log insights, formulas solved, or references while focusing..."
-                className="w-full px-3 py-2 rounded-xl border border-border/60 bg-muted/20 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60 resize-none"
-              />
-            )}
-          </div>
-
-          {/* Distraction Parking Lot */}
+        <div className="xl:col-span-2">
           <DistractionParkingLot
             distractions={activeSession?.distractions || []}
             onAdd={addDistraction}
             onRemove={removeDistraction}
           />
         </div>
-      </div>
+      </section>
       {/* Immersive Zen Mode Overlay */}
       <AnimatePresence>
         {isZenMode && (
@@ -715,7 +644,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
             initial={{ opacity: 0, scale: 0.98 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0, scale: 0.98 }}
-            className="fixed inset-0 z-50 bg-background/95 backdrop-blur-2xl flex flex-col justify-between p-6 sm:p-10 select-none overflow-hidden"
+            className="fixed inset-0 z-50 bg-background/95 backdrop-blur-2xl flex flex-col justify-between p-6 sm:p-10 select-none overflow-x-hidden overflow-y-auto"
           >
             {/* Zen Header */}
             <div className="flex items-center justify-between">
@@ -744,6 +673,17 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
                 </div>
               )}
 
+              {isPaused && activeSession && (
+                <div className="w-full max-w-md">
+                  <FocusTaskPicker
+                    compact
+                    linkedTaskId={activeSession.taskId}
+                    onSelectTask={setLinkedTask}
+                    getTaskFocusSeconds={getTaskFocusSeconds}
+                  />
+                </div>
+              )}
+
               <div className="relative w-72 h-72 sm:w-96 sm:h-96 flex items-center justify-center">
                 <div className="absolute inset-0 rounded-full bg-primary/10 blur-3xl animate-pulse" />
                 <span className="font-mono text-7xl sm:text-8xl font-bold tracking-tight text-foreground relative z-10">
@@ -754,6 +694,31 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
               <p className="text-xs font-mono text-muted-foreground">
                 {isRunning ? "Deep Concentration in Progress" : isPaused ? "Paused" : "Ready"}
               </p>
+
+              {currentMode === "flow" ? (
+                <p className="rounded-xl border border-sky-500/20 bg-sky-500/5 px-4 py-2 text-xs text-sky-300">
+                  Open-ended Flow has no scheduled study or break cycles.
+                </p>
+              ) : (
+                <div className="w-full max-w-md space-y-3 rounded-2xl border border-border/50 bg-card/45 p-4">
+                  {[
+                    { label: "Study blocks", count: completedFocusCycles, tone: "bg-primary" },
+                    { label: "Breaks", count: completedBreakCycles, tone: "bg-emerald-400" },
+                  ].map(({ label, count, tone }) => (
+                    <div key={label}>
+                      <div className="mb-1.5 flex items-center justify-between text-[11px]">
+                        <span className="font-semibold text-foreground">{label} completed</span>
+                        <span className="font-mono text-muted-foreground">{count}{currentMode === "pomodoro" ? ` / ${zenCycleSlots}` : " total"}</span>
+                      </div>
+                      <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${zenCycleSlots}, minmax(0, 1fr))` }} aria-label={`${label}: ${count} completed`}>
+                        {Array.from({ length: zenCycleSlots }, (_, index) => (
+                          <span key={index} className={`h-1.5 rounded-full ${index < Math.min(count, zenCycleSlots) ? tone : "bg-muted"}`} />
+                        ))}
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
 
               {/* Zen Controls */}
               <div className="flex items-center gap-4 mt-2">
@@ -775,14 +740,16 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
                   </button>
                 )}
 
-                <button
+                {currentMode !== "flow" && <button
                   type="button"
                   onClick={skipPhase}
                   disabled={isIdle}
-                  className="p-4 rounded-2xl bg-card border border-border text-foreground hover:bg-muted transition disabled:opacity-30"
+                  title="End this phase and continue to the next one"
+                  className="flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground transition hover:bg-muted disabled:opacity-30"
                 >
-                  <SkipForward className="w-5 h-5" />
-                </button>
+                  <SkipForward className="h-5 w-5" />
+                  <span>Next phase</span>
+                </button>}
               </div>
             </div>
 

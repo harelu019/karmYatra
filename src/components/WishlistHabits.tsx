@@ -56,7 +56,7 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
             <div className="space-y-3 px-4 py-4">
               {habits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                  No wishlist habits yet. Create one from Habit Creator.
+                  No wishlist habits yet. Use New Habit in the Tracker tab to add one.
                 </p>
               ) : (
                 <div className="flex flex-col gap-2">

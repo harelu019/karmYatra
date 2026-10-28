@@ -1,6 +1,7 @@
 import type { Timestamp } from 'firebase/firestore';
 
 export type HabitType = 'checkmark' | 'numerical' | 'time_based';
+export type HabitTargetOperator = 'at_least' | 'at_most';
 export type HabitStatus = 'pending' | 'finished' | 'skipped';
 export type HabitScheduleType = 'daily' | 'weekly_frequency' | 'specific_days' | 'interval';
 
@@ -45,6 +46,12 @@ export interface HabitDefinition {
   unit?: string;
   targetAtLeast?: number;
   targetAtMost?: number;
+  targetOperator?: HabitTargetOperator;
+  icon?: string;
+  /** Whether this habit appears as a quick-edit shortcut in the global app header. */
+  showInHeader?: boolean;
+  /** Streak calculations are enabled by default for existing habits. */
+  trackStreaks?: boolean;
   allowSkipDays?: boolean;
   skipDays?: number[];
   schedule?: HabitSchedule;

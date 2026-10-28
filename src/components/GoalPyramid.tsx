@@ -1,4 +1,5 @@
-import { useState, useRef } from 'react';
+import { useState, useRef, useEffect, useCallback } from 'react';
+import { Link } from 'wouter';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Plus,
@@ -13,9 +14,11 @@ import {
   RotateCcw,
   CalendarDays,
   Trash2,
+  Target,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useGoals } from '../hooks/useGoals';
+import { useTasks } from '../hooks/useTasks';
 import { useCheckIns } from '../hooks/useCheckIns';
 import { GoalEditModal } from './GoalEditModal';
 import { WeeklyCheckInModal } from './WeeklyCheckInModal';
@@ -152,12 +155,14 @@ function GoalMenu({ onEdit, onArchive }: GoalMenuProps) {
 
 interface GoalCardProps {
   goal: Goal;
+  parentGoalTitle?: string;
+  linkedTaskCount: number;
   onEdit: (goal: Goal) => void;
   onArchive: (goal: Goal) => void;
   index: number;
 }
 
-function GoalCard({ goal, onEdit, onArchive, index }: GoalCardProps) {
+function GoalCard({ goal, parentGoalTitle, linkedTaskCount, onEdit, onArchive, index }: GoalCardProps) {
   const health = HEALTH_CONFIG[goal.health];
   const isCompleted = goal.status === 'completed';
   const days = goal.deadline ? getDaysRemaining(goal.deadline) : null;
@@ -222,12 +227,34 @@ function GoalCard({ goal, onEdit, onArchive, index }: GoalCardProps) {
                 </span>
               </>
             )}
+            {parentGoalTitle && (
+              <span className="rounded-md bg-violet-500/10 px-1.5 py-0.5 text-[10px] font-medium text-violet-400">
+                Aligned · {parentGoalTitle}
+              </span>
+            )}
+            {linkedTaskCount > 0 && (
+              <Link href={`/tasks?goalId=${encodeURIComponent(goal.id)}`} onClick={(event) => { event.stopPropagation(); window.dispatchEvent(new CustomEvent('lumina_tasks_search', { detail: { goalId: goal.id } })); }} className="rounded-md bg-sky-500/10 px-1.5 py-0.5 text-[10px] font-medium text-sky-400 transition hover:bg-sky-500/15 hover:text-sky-300">
+                {linkedTaskCount} supporting task{linkedTaskCount === 1 ? '' : 's'} →
+              </Link>
+            )}
           </div>
         </div>
 
         {/* 3-dot menu */}
         <GoalMenu onEdit={() => onEdit(goal)} onArchive={() => onArchive(goal)} />
       </div>
+
+      {typeof goal.currentValue === 'number' && typeof goal.targetValue === 'number' && goal.targetValue > 0 && (
+        <div className="mx-4 mb-3">
+          <div className="mb-1.5 flex items-center justify-between gap-2 text-[10px]">
+            <span className="font-medium text-[hsl(var(--muted-foreground))]">Measured progress</span>
+            <span className="font-mono font-semibold text-[hsl(var(--foreground))]">{goal.currentValue}{goal.progressUnit ? ` ${goal.progressUnit}` : ''} / {goal.targetValue}{goal.progressUnit ? ` ${goal.progressUnit}` : ''}</span>
+          </div>
+          <div className="h-1.5 overflow-hidden rounded-full bg-[hsl(var(--background))/70]">
+            <div className="h-full rounded-full bg-violet-400 transition-[width] duration-500" style={{ width: `${Math.min(100, Math.max(0, (goal.currentValue / goal.targetValue) * 100))}%` }} />
+          </div>
+        </div>
+      )}
 
       {goal.checkInNotes && goal.checkInNotes.length > 0 && (
         <div className="mx-3 mb-3 rounded-xl border border-[hsl(var(--border))/60] bg-[hsl(var(--background))/45] px-3 py-2">
@@ -342,13 +369,15 @@ function TierTabs({ active, goalCounts, onChange }: TierTabsProps) {
 interface TierPanelProps {
   horizon: GoalHorizon;
   goals: Goal[];
+  allGoals: Goal[];
+  allTasks: ReturnType<typeof useTasks>['allTasks'];
   canAdd: boolean;
   onAdd: () => void;
   onEdit: (goal: Goal) => void;
   onArchive: (goal: Goal) => void;
 }
 
-function TierPanel({ horizon, goals, canAdd, onAdd, onEdit, onArchive }: TierPanelProps) {
+function TierPanel({ horizon, goals, allGoals, allTasks, canAdd, onAdd, onEdit, onArchive }: TierPanelProps) {
   const cfg = HORIZON_CONFIG[horizon];
   const accent = TIER_ACCENT[horizon];
 
@@ -381,6 +410,8 @@ function TierPanel({ horizon, goals, canAdd, onAdd, onEdit, onArchive }: TierPan
             <GoalCard
               key={goal.id}
               goal={goal}
+              parentGoalTitle={allGoals.find((candidate) => candidate.id === goal.parentGoalId)?.title}
+              linkedTaskCount={allTasks.filter((task) => task.goalId === goal.id && task.status === 'pending').length}
               index={i}
               onEdit={onEdit}
               onArchive={onArchive}
@@ -761,6 +792,7 @@ function SummaryBar({ onTrack, medium, atRisk, offTrack, total, onReopen, onDism
 
 export function GoalPyramid() {
   const {
+    goals,
     loading,
     error,
     addGoal,
@@ -774,6 +806,7 @@ export function GoalPyramid() {
     canAddToTier,
     deleteGoal,
   } = useGoals();
+  const { allTasks } = useTasks();
 
   const { saving: checkInSaving, lastSummary, saveCheckIn, clearSummary } = useCheckIns();
 
@@ -783,6 +816,7 @@ export function GoalPyramid() {
   const [addingHorizon, setAddingHorizon] = useState<GoalHorizon | null>(null);
   const [addingStatus, setAddingStatus] = useState<Goal['status']>('active');
   const [checkInOpen, setCheckInOpen] = useState(false);
+  const handledGoalSearch = useRef<string | null>(null);
 
   function openAdd(horizon: GoalHorizon) {
     setEditingGoal(null);
@@ -798,12 +832,37 @@ export function GoalPyramid() {
     setModalOpen(true);
   }
 
-  function openEdit(goal: Goal) {
+  const openEdit = useCallback((goal: Goal) => {
     setEditingGoal(goal);
     setAddingHorizon(goal.horizon);
     setAddingStatus(goal.status);
     setModalOpen(true);
-  }
+  }, []);
+
+  useEffect(() => {
+    if (loading) return;
+    const requestedId = new URLSearchParams(window.location.search).get('goalId');
+    if (!requestedId || requestedId === handledGoalSearch.current) return;
+    const requestedGoal = goals.find((goal) => goal.id === requestedId);
+    if (!requestedGoal) return;
+    handledGoalSearch.current = requestedId;
+    setActiveTab(requestedGoal.horizon);
+    openEdit(requestedGoal);
+    window.history.replaceState(window.history.state, '', window.location.pathname);
+  }, [goals, loading, openEdit]);
+
+  useEffect(() => {
+    const handleOpenGoal = (event: Event) => {
+      const requestedId = (event as CustomEvent<{ goalId?: string }>).detail?.goalId;
+      const requestedGoal = goals.find((goal) => goal.id === requestedId);
+      if (!requestedGoal) return;
+      setActiveTab(requestedGoal.horizon);
+      openEdit(requestedGoal);
+      window.history.replaceState(window.history.state, '', window.location.pathname);
+    };
+    window.addEventListener('lumina_goal_open', handleOpenGoal);
+    return () => window.removeEventListener('lumina_goal_open', handleOpenGoal);
+  }, [goals, openEdit]);
 
   function handleClose() {
     setModalOpen(false);
@@ -851,6 +910,8 @@ export function GoalPyramid() {
   const activeGoals = getActiveGoalsByHorizon(activeTab);
   const archivedGoals = getArchivedGoals();
   const wishlistGoals = getWishlistGoals();
+  const northStar = goals.find((goal) => goal.horizon === 'ultimate' && goal.status === 'active');
+  const alignedCount = northStar ? goals.filter((goal) => goal.parentGoalId === northStar.id && goal.status === 'active').length : 0;
 
   if (loading) {
     return (
@@ -882,7 +943,7 @@ export function GoalPyramid() {
               </svg>
             </div>
             <h2 className="text-sm font-semibold text-[hsl(var(--foreground))]">
-              Goal Pyramid
+              Expedition Map
             </h2>
           </div>
 
@@ -899,6 +960,25 @@ export function GoalPyramid() {
             Daily Checkup
           </button>
         </div>
+
+        {/* North Star card anchors the optional goal-alignment map. */}
+        <section className="rounded-2xl border border-violet-400/20 bg-card/65 p-4 sm:p-5">
+              <div className="flex items-start gap-3">
+                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-violet-500/15 text-violet-300"><Target className="h-5 w-5" /></div>
+                <div className="min-w-0 flex-1">
+                  <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-violet-300">North Star</p>
+                  {northStar ? <>
+                    <p className="mt-1 truncate text-base font-semibold text-foreground">{northStar.title}</p>
+                    <p className="mt-1 text-xs text-muted-foreground">{alignedCount ? `${alignedCount} active milestone${alignedCount === 1 ? '' : 's'} aligned to this destination` : 'Add milestone goals and link them here as you build your route.'}</p>
+                    {typeof northStar.currentValue === 'number' && typeof northStar.targetValue === 'number' && northStar.targetValue > 0 && <div className="mt-3 max-w-md"><div className="mb-1 flex justify-between text-[10px] text-muted-foreground"><span>Measured progress</span><span>{northStar.currentValue}{northStar.progressUnit ? ` ${northStar.progressUnit}` : ''} / {northStar.targetValue}{northStar.progressUnit ? ` ${northStar.progressUnit}` : ''}</span></div><div className="h-1.5 overflow-hidden rounded-full bg-muted"><div className="h-full rounded-full bg-violet-400" style={{ width: `${Math.min(100, Math.max(0, (northStar.currentValue / northStar.targetValue) * 100))}%` }} /></div></div>}
+                  </> : <>
+                    <p className="mt-1 text-sm font-semibold text-foreground">Choose a destination worth moving toward.</p>
+                    <p className="mt-1 text-xs text-muted-foreground">A North Star is optional. You can also keep short-term goals independent.</p>
+                  </>}
+                </div>
+                {!northStar && <button type="button" onClick={() => openAdd('ultimate')} className="shrink-0 rounded-xl bg-violet-500/15 px-3 py-2 text-xs font-semibold text-violet-300 transition hover:bg-violet-500/25">Set destination</button>}
+              </div>
+        </section>
 
         {/* ── Summary bar (post check-in) ─────────────────────────── */}
         <AnimatePresence>
@@ -929,6 +1009,8 @@ export function GoalPyramid() {
             key={activeTab}
             horizon={activeTab}
             goals={activeGoals}
+            allGoals={goals}
+            allTasks={allTasks}
             canAdd={canAddToTier(activeTab)}
             onAdd={() => openAdd(activeTab)}
             onEdit={openEdit}
@@ -958,6 +1040,7 @@ export function GoalPyramid() {
         goal={editingGoal}
         presetHorizon={addingHorizon ?? undefined}
         presetStatus={addingStatus}
+        allGoals={goals}
         onSave={async (newGoal) => {
           await addGoal(newGoal);
           toast.success(newGoal.status === 'wishlist' ? 'Idea saved to wishlist.' : 'Goal added.');

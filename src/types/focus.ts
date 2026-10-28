@@ -47,7 +47,15 @@ export interface ActiveFocusSession {
   elapsedSeconds: number; // accumulated elapsed focus time in seconds
   lastTickAt: number; // timestamp ms of when the timer started or resumed
   round: number; // current round
+  /** Completed focus and break phases in the current focus session. */
+  completedFocusCycles?: number;
+  completedBreakCycles?: number;
   flowAlertIntervalMinutes?: number; // optional periodic milestone alert interval for Flow mode
+  /** The current phase uses a duration explicitly chosen in the timer UI. */
+  durationOverride?: boolean;
+  /** Focus and break lengths selected from a built-in preset, in seconds. */
+  focusDurationOverrideSeconds?: number;
+  breakDurationOverrideSeconds?: number;
   taskId?: string | null;
   taskTitle?: string | null;
   segmentId?: string | null;

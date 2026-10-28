@@ -24,10 +24,17 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
   return {
     id: typeof candidate.id === 'string' ? candidate.id : `legacy_${name.toLowerCase().replace(/\s+/g, '_')}`,
     name,
-    type: candidate.type === 'numerical' ? 'numerical' : 'checkmark',
+    type: candidate.type === 'numerical' || candidate.type === 'time_based' ? candidate.type : 'checkmark',
     unit: typeof candidate.unit === 'string' && candidate.unit.trim() ? candidate.unit.trim() : undefined,
     targetAtLeast: typeof candidate.targetAtLeast === 'number' ? candidate.targetAtLeast : undefined,
     targetAtMost: typeof candidate.targetAtMost === 'number' ? candidate.targetAtMost : undefined,
+    targetOperator: candidate.targetOperator === 'at_most' ? 'at_most' : candidate.targetOperator === 'at_least' ? 'at_least' : undefined,
+    targetFocusMinutes: typeof candidate.targetFocusMinutes === 'number' ? candidate.targetFocusMinutes : undefined,
+    icon: typeof candidate.icon === 'string' ? candidate.icon : undefined,
+    categoryId: typeof candidate.categoryId === 'string' ? candidate.categoryId : undefined,
+    minimumTarget: typeof candidate.minimumTarget === 'number' ? candidate.minimumTarget : undefined,
+    showInHeader: Boolean(candidate.showInHeader),
+    trackStreaks: candidate.trackStreaks !== false,
     allowSkipDays: Boolean(candidate.allowSkipDays),
     skipDays: Array.isArray(candidate.skipDays)
       ? candidate.skipDays.filter((day): day is number => typeof day === 'number')

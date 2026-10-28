@@ -11,6 +11,8 @@ import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
 import type { SavedAnalysisReport } from '../types/reports';
+import { differenceInCalendarDays } from 'date-fns';
+import { getLocalTodayId, parseLocalDateId } from '../utils/localDate';
 
 interface ReflectionEntry {
   date: string;
@@ -18,6 +20,7 @@ interface ReflectionEntry {
   good: string;
   improve: string;
   createdAt: string;
+  rating?: number;
 }
 
 export function useAnalysisReports() {
@@ -90,24 +93,21 @@ export function useAnalysisReports() {
     });
   };
 
-  const generateAndSave = async (type: 'weekly' | 'monthly'): Promise<SavedAnalysisReport> => {
+  const generateAndSave = async (type: 'weekly' | 'monthly', sourceReflections?: ReflectionEntry[]): Promise<SavedAnalysisReport> => {
     if (!uid) throw new Error('User not authenticated');
 
     // Fetch reflections from cache to generate content offline-friendly
-    const reflections = localCache.get<ReflectionEntry[]>(uid, 'reflections') ?? [];
+    const reflections = sourceReflections ?? localCache.get<ReflectionEntry[]>(uid, 'reflections') ?? [];
     
     // Filter reflections based on timeframe
-    const now = new Date();
+    const today = parseLocalDateId(getLocalTodayId()) ?? new Date();
     const daysLimit = type === 'weekly' ? 7 : 30;
-    const cutoffDate = new Date(now.getTime() - daysLimit * 24 * 60 * 60 * 1000);
     
     const filtered = reflections.filter((entry) => {
-      try {
-        const entryDate = new Date(entry.date);
-        return entryDate >= cutoffDate;
-      } catch {
-        return false;
-      }
+      const entryDate = parseLocalDateId(entry.date);
+      if (!entryDate) return false;
+      const age = differenceInCalendarDays(today, entryDate);
+      return age >= 0 && age < daysLimit;
     });
 
     // Compile content
@@ -121,28 +121,34 @@ export function useAnalysisReports() {
       if (r.improve?.trim()) improvePoints.push(r.improve.trim());
     });
 
-    const isOffline = !navigator.onLine;
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+    const loggedDays = new Set(filtered.map((entry) => entry.date)).size;
+    const ratings = filtered.map((entry) => entry.rating).filter((rating): rating is number => typeof rating === 'number' && rating > 0);
+    const averageRating = ratings.length ? (ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length).toFixed(1) : null;
 
     // Build markdown content for the report
-    let content = `## AI Executive Summary
-Based on your ${filtered.length} reflection entries over the past ${type === 'weekly' ? 'week' : 'month'}, here is your performance analysis.
+    const content = `## Reflection Summary
+Compiled locally from ${filtered.length} journal ${filtered.length === 1 ? 'entry' : 'entries'} across ${loggedDays} ${loggedDays === 1 ? 'day' : 'days'} in the past ${type === 'weekly' ? 'week' : 'month'}. This is a factual digest of your notes, not an AI-generated interpretation.
 
-### 💭 Key Struggle Areas (Fell Short)
-${wrongPoints.length > 0 ? wrongPoints.map(p => `- ${p}`).join('\n') : '- No significant blockers logged.'}
+### 💭 What felt difficult
+${wrongPoints.length > 0 ? wrongPoints.map(p => `- ${p}`).join('\n') : '- No notes in this section.'}
 
-### ⭐ Core Wins (Proud Of)
-${goodPoints.length > 0 ? goodPoints.map(p => `- ${p}`).join('\n') : '- No achievements logged yet.'}
+### ⭐ What went well
+${goodPoints.length > 0 ? goodPoints.map(p => `- ${p}`).join('\n') : '- No notes in this section.'}
 
-### 🌱 Intentions & Focus (Improvement)
-${improvePoints.length > 0 ? improvePoints.map(p => `- ${p}`).join('\n') : '- No specific intentions logged.'}
+### 🌱 Intentions for next time
+${improvePoints.length > 0 ? improvePoints.map(p => `- ${p}`).join('\n') : '- No notes in this section.'}
 
-### 📊 AI Recommendations & Advice
-1. **Focus on Consistency:** You logged ${filtered.length} reflections. Try to maintain a daily journaling habit to track patterns more accurately.
-2. **Actionable Recovery:** For the blockers identified in "Fell Short", set one concrete rule next week to bypass them.
-3. **Double down on Wins:** Your key achievements show that you excel when you prepare beforehand. Replicate that strategy.
+### 📈 Check-in
+- Days with an entry: ${loggedDays} of ${daysLimit}
+- Average day rating: ${averageRating ? `${averageRating} / 5 across ${ratings.length} rated days` : 'No ratings recorded'}
+
+### Questions to review
+- Which actions contributed to the wins you recorded?
+- Is there one intention you want to carry into the next period?
 `;
 
-    const title = `${type === 'weekly' ? 'Weekly' : 'Monthly'} AI Analysis — ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    const title = `${type === 'weekly' ? 'Weekly' : 'Monthly'} Reflection Summary — ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 
     const newReport: Omit<SavedAnalysisReport, 'id' | 'userId'> = {
       title,

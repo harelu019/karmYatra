@@ -72,10 +72,6 @@ export function parseDateToken(raw: string, refDate = new Date()): { dateId: str
 
   const ref = new Date(refDate.getFullYear(), refDate.getMonth(), refDate.getDate());
 
-  if (clean === 'inbox') {
-    return { dateId: 'inbox', display: 'Inbox' };
-  }
-
   if (clean === 'today') {
     return { dateId: formatDateId(ref), display: 'Today' };
   }

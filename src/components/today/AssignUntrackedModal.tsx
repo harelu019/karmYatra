@@ -14,6 +14,7 @@ import { Label } from '@/components/ui/label';
 import { Clock, Check, Plus, Tag, Sparkles, BookOpen } from 'lucide-react';
 import { useCategories } from '@/hooks/useCategories';
 import { useTasks } from '@/hooks/useTasks';
+import { getLocalTodayId } from '@/utils/localDate';
 import { SegmentTask } from '@/types/tasks';
 import { fireConfettiAtEvent } from '@/lib/confetti';
 
@@ -32,7 +33,7 @@ export function AssignUntrackedModal({
   untrackedSeconds,
   onAssign,
 }: AssignUntrackedModalProps) {
-  const { todayTasks, inboxTasks, addTask } = useTasks();
+  const { todayTasks, addTask } = useTasks();
   const { categories } = useCategories();
 
   const defaultMinutes = Math.max(1, Math.round(untrackedSeconds / 60));
@@ -44,8 +45,8 @@ export function AssignUntrackedModal({
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
 
   const availableTasks = React.useMemo(() => {
-    return [...todayTasks.filter((t) => t.status === 'pending'), ...inboxTasks.filter((t) => t.status === 'pending')];
-  }, [todayTasks, inboxTasks]);
+    return todayTasks.filter((t) => t.status === 'pending');
+  }, [todayTasks]);
 
   useEffect(() => {
     if (isOpen) {
@@ -84,7 +85,7 @@ export function AssignUntrackedModal({
         const titleToUse = newTitle.trim() || 'Study Session';
         const created = await addTask({
           title: titleToUse,
-          dateId: new Date().toISOString().split('T')[0],
+          dateId: getLocalTodayId(),
           segmentId: '',
           segmentName: '',
           categoryId: selectedCategoryId || undefined,

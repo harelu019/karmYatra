@@ -8,6 +8,8 @@ import {
 } from './ui/dropdown-menu';
 import { ChevronDown, MoreVertical, Pencil, Sun, Trash2 } from 'lucide-react';
 import type { HabitDefinition } from '../types/habits';
+import { HabitIcon } from './habits/HabitIcon';
+import { getHabitTargetLabel } from '../utils/habitTargets';
 
 interface AllDayHabitsProps {
   habits: HabitDefinition[];
@@ -63,7 +65,7 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
             <div className="space-y-3 px-4 py-4">
               {activeHabits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                  No all-day habits yet. Create one from Habit Creator.
+                  No all-day habits yet. Use New Habit in the Tracker tab to add one.
                 </p>
               ) : (
                 <div className="flex flex-col gap-2">
@@ -72,12 +74,13 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
                       key={habit.id}
                       className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
                     >
+                      <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
+                        <HabitIcon name={habit.icon} className="h-4 w-4" />
+                      </span>
                       <div className="min-w-0 flex-1">
                         <p className="truncate text-sm font-semibold text-foreground">{habit.name}</p>
                         <p className="text-[11px] font-semibold capitalize text-muted-foreground">
-                          {habit.type === 'numerical'
-                            ? `Numerical - at least ${habit.targetAtLeast ?? 0}${habit.unit ? ` ${habit.unit}` : ''}, at most ${habit.targetAtMost ?? 0}${habit.unit ? ` ${habit.unit}` : ''}`
-                            : 'Checkmark'}
+                          {getHabitTargetLabel(habit)}
                         </p>
                       </div>
                       {(onEdit || onRemove) && (

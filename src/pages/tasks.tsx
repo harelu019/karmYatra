@@ -1,6 +1,6 @@
 import { Link } from 'wouter';
-import { useEffect, useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
+import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion';
 import { toast } from 'sonner';
 import {
   Calendar,
@@ -20,8 +20,8 @@ import {
   Tag,
   AlertCircle,
   Repeat,
-  Inbox,
   FolderGit2,
+  GripVertical,
   MoreVertical,
   Plus,
   Save,
@@ -31,7 +31,6 @@ import {
   Filter,
   Sparkles,
 } from 'lucide-react';
-import { Navbar } from '@/components/Navbar';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useHabits, getTodayId } from '@/hooks/useHabits';
@@ -51,7 +50,7 @@ import type { SegmentTask, TaskPriority, TaskStatus, TaskSubtask } from '@/types
 import type { TimeSegment } from '@/types/habits';
 
 function formatTaskDate(dateId: string): string {
-  if (!dateId || dateId === 'inbox') return 'Inbox';
+  if (!dateId || dateId === 'inbox') return 'Today';
   const [year, month, day] = dateId.split('-').map(Number);
   const date = new Date(year, (month || 1) - 1, day || 1);
   return date.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
@@ -71,12 +70,55 @@ function getTomorrowId(): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 }
 
+function clearTaskListFiltersFromUrl() {
+  const url = new URL(window.location.href);
+  url.searchParams.delete('search');
+  url.searchParams.delete('goalId');
+  const nextUrl = `${url.pathname}${url.search}${url.hash}`;
+  window.history.replaceState(window.history.state, '', nextUrl);
+}
+
+function DraggableTaskCard({ task, onReorderEnd, children }: {
+  task: SegmentTask;
+  onReorderEnd: () => void;
+  children: ReactNode;
+}) {
+  const dragControls = useDragControls();
+
+  return (
+    <Reorder.Item
+      value={task}
+      id={task.id}
+      dragListener={false}
+      dragControls={dragControls}
+      dragElastic={0.08}
+      dragSnapToOrigin
+      onDragEnd={onReorderEnd}
+      whileDrag={{ scale: 1.015, zIndex: 2, boxShadow: '0 18px 36px -18px hsl(var(--foreground) / .35)' }}
+      transition={{ layout: { type: 'spring', stiffness: 520, damping: 38, mass: 0.8 } }}
+      className="relative rounded-2xl"
+    >
+      <button
+        type="button"
+        aria-label={`Drag to reorder ${task.title}`}
+        title="Drag to reorder"
+        className="absolute left-2 top-3 z-10 flex h-8 w-7 touch-none cursor-grab items-center justify-center rounded-lg text-muted-foreground/45 transition-colors hover:bg-muted/70 hover:text-foreground active:cursor-grabbing sm:opacity-60 sm:hover:opacity-100"
+        onPointerDown={(event) => { event.stopPropagation(); dragControls.start(event); }}
+        onClick={(event) => event.stopPropagation()}
+      >
+        <GripVertical className="h-3.5 w-3.5" />
+      </button>
+      {children}
+    </Reorder.Item>
+  );
+}
+
 export default function TasksPage() {
   const {
+    allTasks,
     todayTasks,
     pastTasks,
     futureTasks,
-    inboxTasks,
     overdueTasks,
     droppedTasks,
     recentFinishedTasks,
@@ -88,6 +130,7 @@ export default function TasksPage() {
     toggleTaskStatus,
     setTaskStatus,
     deleteTask,
+    reorderTasks,
     assignTaskToTodaySegment,
     toggleSubtask,
     addSubtask,
@@ -107,13 +150,29 @@ export default function TasksPage() {
   const { categories, getCategory } = useCategories();
   const { sessions } = useFocusSessions();
 
-  type TabType = 'today' | 'inbox' | 'overdue' | 'future' | 'dropped';
+  type TabType = 'today' | 'overdue' | 'future' | 'dropped';
   const [activeTab, setActiveTab] = useState<TabType>('today');
+  const [taskSearch, setTaskSearch] = useState(() => new URLSearchParams(window.location.search).get('search') ?? '');
+  const [goalFilter, setGoalFilter] = useState(() => new URLSearchParams(window.location.search).get('goalId') ?? '');
   const [selectedCategoryFilter, setSelectedCategoryFilter] = useState<string>('all');
   const [selectedTaskIds, setSelectedTaskIds] = useState<string[]>([]);
   const [finishedExpanded, setFinishedExpanded] = useState(false);
   const [templatesExpanded, setTemplatesExpanded] = useState(false);
   const [newSubtaskInputs, setNewSubtaskInputs] = useState<Record<string, string>>({});
+  const [reorderedPendingTasks, setReorderedPendingTasks] = useState<SegmentTask[] | null>(null);
+  const reorderedPendingTasksRef = useRef<SegmentTask[] | null>(null);
+
+  useEffect(() => {
+    if (new URLSearchParams(window.location.search).has('search') || new URLSearchParams(window.location.search).has('goalId')) clearTaskListFiltersFromUrl();
+    const handleSearch = (event: Event) => {
+      const detail = (event as CustomEvent<{ query?: string; goalId?: string }>).detail;
+      setTaskSearch(detail?.query ?? '');
+      setGoalFilter(detail?.goalId ?? '');
+      clearTaskListFiltersFromUrl();
+    };
+    window.addEventListener('lumina_tasks_search', handleSearch);
+    return () => window.removeEventListener('lumina_tasks_search', handleSearch);
+  }, []);
 
   // Compute focus minutes per task
   const taskFocusMinutes = useMemo(() => {
@@ -129,8 +188,12 @@ export default function TasksPage() {
   // Filter tasks based on tab & category
   const activeTaskList = useMemo(() => {
     let list: SegmentTask[] = [];
-    if (activeTab === 'today') list = todayTasks;
-    else if (activeTab === 'inbox') list = inboxTasks;
+    if (goalFilter) {
+      list = allTasks.filter((task) => task.goalId === goalFilter);
+    } else if (taskSearch.trim()) {
+      const term = taskSearch.trim().toLocaleLowerCase();
+      list = allTasks.filter((task) => `${task.title} ${task.notes ?? ''} ${(task.tags ?? []).join(' ')}`.toLocaleLowerCase().includes(term));
+    } else if (activeTab === 'today') list = todayTasks;
     else if (activeTab === 'overdue') list = overdueTasks;
     else if (activeTab === 'future') list = futureTasks;
     else if (activeTab === 'dropped') list = droppedTasks;
@@ -139,7 +202,43 @@ export default function TasksPage() {
       list = list.filter((t) => t.categoryId === selectedCategoryFilter);
     }
     return list;
-  }, [activeTab, todayTasks, inboxTasks, overdueTasks, futureTasks, droppedTasks, selectedCategoryFilter]);
+  }, [activeTab, allTasks, todayTasks, overdueTasks, futureTasks, droppedTasks, selectedCategoryFilter, taskSearch, goalFilter]);
+
+  const canReorderToday = activeTab === 'today' && !taskSearch.trim() && !goalFilter;
+  const pendingTodayTasks = useMemo(() => todayTasks.filter((task) => task.status === 'pending'), [todayTasks]);
+  const visiblePendingTasks = activeTaskList.filter((task) => task.status === 'pending');
+  const orderedVisiblePendingTasks = reorderedPendingTasks
+    ? reorderedPendingTasks.filter((task) => selectedCategoryFilter === 'all' || task.categoryId === selectedCategoryFilter)
+    : visiblePendingTasks;
+  const displayedTasks = canReorderToday
+    ? [...orderedVisiblePendingTasks, ...activeTaskList.filter((task) => task.status !== 'pending')]
+    : activeTaskList;
+
+  useEffect(() => {
+    reorderedPendingTasksRef.current = null;
+    setReorderedPendingTasks(null);
+  }, [activeTab, selectedCategoryFilter, taskSearch, goalFilter]);
+
+  const handleTodayReorder = (newVisibleOrder: SegmentTask[]) => {
+    const nextOrder = (reorderedPendingTasksRef.current ?? pendingTodayTasks).slice();
+    const visibleIds = new Set(visiblePendingTasks.map((task) => task.id));
+    let visibleIndex = 0;
+    for (let index = 0; index < nextOrder.length; index += 1) {
+      if (visibleIds.has(nextOrder[index].id) && visibleIndex < newVisibleOrder.length) {
+        nextOrder[index] = newVisibleOrder[visibleIndex++];
+      }
+    }
+    reorderedPendingTasksRef.current = nextOrder;
+    setReorderedPendingTasks(nextOrder);
+  };
+
+  const handleTodayReorderEnd = async () => {
+    const finalOrder = reorderedPendingTasksRef.current;
+    if (!finalOrder) return;
+    await reorderTasks(finalOrder);
+    reorderedPendingTasksRef.current = null;
+    setReorderedPendingTasks(null);
+  };
 
   // Bulk selection toggles
   const toggleSelectTask = (id: string) => {
@@ -157,8 +256,7 @@ export default function TasksPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg pb-24">
-      <Navbar />
+    <div className="flex min-h-0 flex-col bg-background lumina-mesh-bg pb-24">
 
       <main className="relative flex-1 w-full py-6 sm:py-8">
         <div className="max-w-5xl mx-auto w-full flex flex-col gap-5 px-3 sm:px-6">
@@ -166,9 +264,6 @@ export default function TasksPage() {
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
               <div>
-                <h1 className="font-serif text-3xl sm:text-4xl font-bold italic tracking-tight text-foreground">
-                  Tasks v2
-                </h1>
                 <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
                   Natural capture, structured categories, subtasks, and smart lists.
                 </p>
@@ -257,12 +352,18 @@ export default function TasksPage() {
             }}
           />
 
+          {(taskSearch || goalFilter) && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5 text-xs">
+              <span className="min-w-0 truncate text-muted-foreground">{goalFilter ? 'Supporting tasks across all task lists' : <>Search results across all task lists for <strong className="font-semibold text-foreground">{taskSearch}</strong></>}</span>
+              <button type="button" onClick={() => { setTaskSearch(''); setGoalFilter(''); clearTaskListFiltersFromUrl(); }} className="shrink-0 rounded-lg px-2 py-1 font-semibold text-primary transition hover:bg-primary/10">Clear filter</button>
+            </div>
+          )}
+
           {/* Smart Lists Filter Tabs */}
-          <div className="flex flex-wrap items-center justify-between gap-2 pt-1 border-b border-border/50 pb-3">
+          <div className={`flex flex-wrap items-center justify-between gap-2 pt-1 border-b border-border/50 pb-3 ${taskSearch || goalFilter ? 'opacity-55' : ''}`}>
             <div className="flex flex-wrap items-center gap-1.5">
               {[
                 { id: 'today' as TabType, label: 'Today', count: todayTasks.length, icon: Calendar },
-                { id: 'inbox' as TabType, label: 'Inbox', count: inboxTasks.length, icon: Inbox },
                 { id: 'overdue' as TabType, label: 'Overdue', count: overdueTasks.length, icon: AlertCircle },
                 { id: 'future' as TabType, label: 'Upcoming', count: futureTasks.length, icon: Clock3 },
                 { id: 'dropped' as TabType, label: 'Dropped', count: droppedTasks.length, icon: XCircle },
@@ -272,6 +373,9 @@ export default function TasksPage() {
                   type="button"
                   onClick={() => {
                     setActiveTab(id);
+                    setTaskSearch('');
+                    setGoalFilter('');
+                    clearTaskListFiltersFromUrl();
                     setSelectedTaskIds([]);
                   }}
                   className={`flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold transition ${
@@ -316,7 +420,7 @@ export default function TasksPage() {
           </div>
 
           {/* Active Tasks List */}
-          <div className="space-y-2">
+          <motion.div key={activeTab} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.2 }} className="space-y-2">
             {activeTaskList.length > 0 && (
               <div className="flex items-center justify-between px-1 text-xs text-muted-foreground font-semibold">
                 <button
@@ -347,8 +451,9 @@ export default function TasksPage() {
                 <p>Type above to capture a task with natural grammar.</p>
               </div>
             ) : (
-              <div className="space-y-2">
-                {activeTaskList.map((task) => {
+              <Reorder.Group as="div" axis="y" values={canReorderToday ? orderedVisiblePendingTasks : []} onReorder={handleTodayReorder} className="space-y-2">
+                {displayedTasks.map((task) => {
+                  const isDraggable = canReorderToday && task.status === 'pending';
                   const isSelected = selectedTaskIds.includes(task.id);
                   const isDone = task.status === 'finished';
                   const isDropped = task.status === 'dropped';
@@ -357,10 +462,10 @@ export default function TasksPage() {
                   const subtasks = task.subtasks || [];
                   const subtasksDone = subtasks.filter((st) => st.completed).length;
 
-                  return (
+                  const card = (
                     <div
                       key={task.id}
-                      className={`rounded-2xl border p-3.5 transition shadow-sm backdrop-blur-xl space-y-2 ${
+                      className={`rounded-2xl border p-3.5 transition shadow-sm backdrop-blur-xl space-y-2 ${isDraggable ? 'pl-11' : ''} ${
                         isDone
                           ? 'border-emerald-500/25 bg-emerald-500/5'
                           : isDropped
@@ -638,10 +743,13 @@ export default function TasksPage() {
                       </div>
                     </div>
                   );
+                  return isDraggable
+                    ? <DraggableTaskCard key={task.id} task={task} onReorderEnd={handleTodayReorderEnd}>{card}</DraggableTaskCard>
+                    : card;
                 })}
-              </div>
+              </Reorder.Group>
             )}
-          </div>
+          </motion.div>
 
           {/* Finished Tasks Drawer */}
           <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl mt-4">
@@ -730,19 +838,6 @@ export default function TasksPage() {
                 className="px-2.5 py-1 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold transition"
               >
                 To Tomorrow
-              </button>
-
-              {/* Move to Inbox */}
-              <button
-                type="button"
-                onClick={async () => {
-                  await bulkMoveDate(selectedTaskIds, 'inbox');
-                  toast.success(`Moved ${selectedTaskIds.length} tasks to Inbox`);
-                  setSelectedTaskIds([]);
-                }}
-                className="px-2.5 py-1 rounded-xl bg-muted hover:bg-muted/80 text-foreground text-xs font-semibold transition"
-              >
-                To Inbox
               </button>
 
               {/* Mark Completed */}

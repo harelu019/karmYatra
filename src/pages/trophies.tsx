@@ -1,11 +1,9 @@
-import { Navbar } from "@/components/Navbar";
 import { BadgesDisplay } from "@/components/BadgesDisplay";
 import { motion } from "framer-motion";
 
 export default function Trophies() {
   return (
-    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
-      <Navbar />
+    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
@@ -22,9 +20,6 @@ export default function Trophies() {
                 Milestones & Badges
               </p>
             </div>
-            <h1 className="text-[2.2rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
-              Trophies
-            </h1>
             <p className="text-sm sm:text-base text-muted-foreground mt-1.5 font-normal">
               Streaks, milestones, and small wins worth celebrating. Complete reflections, check goals, and log deep work sessions to earn trophies.
             </p>

@@ -1,7 +1,6 @@
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
-import { Navbar } from "@/components/Navbar";
 import { Search, ChevronDown, ArrowRight, Compass, Lightbulb } from "lucide-react";
 import { GUIDE_SECTIONS, GETTING_STARTED_STEPS, type GuideSection } from "@/content/guideContent";
 
@@ -115,8 +114,7 @@ export default function Guide() {
   }, [query]);
 
   return (
-    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
-      <Navbar />
+    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-3xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
@@ -133,9 +131,6 @@ export default function Guide() {
                 Guide
               </p>
             </div>
-            <h1 className="text-[2.2rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
-              How Lumina works
-            </h1>
             <p className="text-sm sm:text-base text-muted-foreground mt-1.5 font-normal max-w-xl">
               What every tab does, and how to actually use it well. Tap a card to expand it
               for best-practice tips and the reasoning behind them.

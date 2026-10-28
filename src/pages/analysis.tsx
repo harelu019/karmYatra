@@ -1,21 +1,41 @@
-import { useState } from "react";
-import { Navbar } from "@/components/Navbar";
+import { useMemo, useState } from "react";
+import { differenceInCalendarDays } from "date-fns";
 import { WeeklyAnalysisButton } from "@/components/WeeklyAnalysisButton";
 import { useAnalysisReports } from "@/hooks/useAnalysisReports";
 import { AnalysisReports } from "@/components/AnalysisReports";
 import { motion } from "framer-motion";
 import { Sparkles, RefreshCw, FileText, ChevronRight } from "lucide-react";
 import { toast } from "sonner";
+import { useReflections } from "@/hooks/useReflections";
+import { getLocalTodayId, parseLocalDateId } from "@/utils/localDate";
 
 export default function Analysis() {
   const { reports, loading, deleteReport, generateAndSave } = useAnalysisReports();
+  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
   const [generating, setGenerating] = useState<'weekly' | 'monthly' | null>(null);
+  const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
+  const periodEntries = useMemo(() => {
+    const today = parseLocalDateId(getLocalTodayId()) ?? new Date();
+    const days = period === 'weekly' ? 7 : 30;
+    return reflections.filter((entry) => {
+      const date = parseLocalDateId(entry.date);
+      if (!date) return false;
+      const age = differenceInCalendarDays(today, date);
+      return age >= 0 && age < days;
+    });
+  }, [period, reflections]);
+  const periodWordCount = periodEntries.reduce((count, entry) => {
+    const words = `${entry.good} ${entry.wrong} ${entry.improve}`.trim().split(/\s+/).filter(Boolean);
+    return count + words.length;
+  }, 0);
+  const periodRatings = periodEntries.map((entry) => entry.rating).filter((rating): rating is number => typeof rating === 'number' && rating > 0);
+  const periodAverageRating = periodRatings.length ? (periodRatings.reduce((sum, rating) => sum + rating, 0) / periodRatings.length).toFixed(1) : '—';
 
   const handleGenerate = async (type: 'weekly' | 'monthly') => {
     setGenerating(type);
     try {
-      const report = await generateAndSave(type);
-      toast.success(`${type === 'weekly' ? 'Weekly' : 'Monthly'} analysis generated & saved!`, {
+      await generateAndSave(type, reflections);
+      toast.success(`${type === 'weekly' ? 'Weekly' : 'Monthly'} reflection summary generated & saved!`, {
         icon: "📊"
       });
     } catch (err) {
@@ -27,8 +47,7 @@ export default function Analysis() {
   };
 
   return (
-    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
-      <Navbar />
+    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
@@ -36,9 +55,27 @@ export default function Analysis() {
           {/* Subtitle description */}
           <div className="pt-1">
             <p className="text-xs text-muted-foreground leading-relaxed">
-              Generate structured AI prompts from your weekly reflections or compile saved analysis reports.
+              Review patterns from your journal, create a prompt to use with an AI service, or save a factual summary of your reflections.
             </p>
           </div>
+
+          <section className="rounded-2xl border border-border/60 bg-card/65 p-4 sm:p-5">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div>
+                <p className="text-sm font-semibold text-foreground">Reflection snapshot</p>
+                <p className="mt-0.5 text-xs text-muted-foreground">A count-based view of what you logged. No inferred scores.</p>
+              </div>
+              <div role="group" aria-label="Snapshot period" className="flex rounded-xl border border-border/60 bg-muted/35 p-1">
+                {(['weekly', 'monthly'] as const).map((value) => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)} className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${period === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{value === 'weekly' ? 'This week' : 'This month'}</button>)}
+              </div>
+            </div>
+            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
+              <div className="rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Journal days</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodEntries.length : '—'}</p></div>
+              <div className="rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Words captured</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodWordCount : '—'}</p></div>
+              <div className="rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Average rating</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodAverageRating : '—'}<span className="ml-1 text-xs text-muted-foreground">/ 5</span></p></div>
+            </div>
+            {reflectionsError && <p role="status" className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-200">{reflectionsError}</p>}
+          </section>
 
           {/* AI Prompt Generator */}
           <motion.div
@@ -82,33 +119,26 @@ export default function Analysis() {
                 <FileText className="w-4 h-4 text-violet-400" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-foreground">Compile Saved AI Report</p>
+                <p className="text-sm font-semibold text-foreground">Compile a Reflection Summary</p>
                 <p className="text-xs text-muted-foreground mt-0.5">
-                  Generates a report using your logged reflections locally
+                  Uses your saved journal entries; no AI service is called
                 </p>
               </div>
             </div>
 
             <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Analyze your reflection entries from the past week or month. Compiles key achievements, struggles, and actionable advice offline-first.
+              Create a saved digest of wins, difficulties, intentions, and ratings from the past week or month. It keeps your notes factual and includes review questions instead of inferring advice.
             </p>
 
-            <div className="flex items-center gap-3">
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-xs text-muted-foreground">Compile the current {period === 'weekly' ? '7-day' : '30-day'} view.</p>
               <button
-                onClick={() => handleGenerate('weekly')}
-                disabled={generating !== null}
+                onClick={() => handleGenerate(period)}
+                disabled={generating !== null || !reflectionsLoaded}
                 className="h-10 px-4 rounded-xl border border-primary/20 hover:border-primary/40 bg-primary/5 hover:bg-primary/10 text-primary font-bold text-xs transition-all flex items-center justify-center gap-1.5"
               >
-                {generating === 'weekly' && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                Weekly Analysis
-              </button>
-              <button
-                onClick={() => handleGenerate('monthly')}
-                disabled={generating !== null}
-                className="h-10 px-4 rounded-xl border border-primary/20 hover:border-primary/40 bg-primary/5 hover:bg-primary/10 text-primary font-bold text-xs transition-all flex items-center justify-center gap-1.5"
-              >
-                {generating === 'monthly' && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                Monthly Analysis
+                {generating === period && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
+                Save {period === 'weekly' ? 'Weekly' : 'Monthly'} Summary
               </button>
             </div>
           </motion.div>

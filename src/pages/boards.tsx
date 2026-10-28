@@ -18,15 +18,17 @@ import {
   Trash2,
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
+import { getLocalTodayId } from '@/utils/localDate';
 import { useCategories } from '@/hooks/useCategories';
 import { SegmentTask, TaskPriority } from '@/types/tasks';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { Switch } from '@/components/ui/switch';
-import { Label } from '@/components/ui/label';
 import { toast } from 'sonner';
+import { endOfWeek, format, startOfWeek } from 'date-fns';
 
 type BoardViewMode = 'eisenhower' | 'kanban';
 type MatrixQuadrant = 'do_first' | 'schedule' | 'delegate' | 'eliminate';
+type MatrixRange = 'week' | 'today' | 'all';
 
 const QUADRANTS: {
   id: MatrixQuadrant;
@@ -81,18 +83,25 @@ export default function BoardsPage() {
 
   const [viewMode, setViewMode] = useState<BoardViewMode>('eisenhower');
   const [autoSort, setAutoSort] = useState<boolean>(true);
+  const [range, setRange] = useState<MatrixRange>('week');
+  const [includeScheduled, setIncludeScheduled] = useState(true);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
 
   // Active tasks only
   const activeTasks = useMemo(() => {
-    let list = allTasks.filter((t) => t.status !== 'dropped');
+    const todayId = format(new Date(), 'yyyy-MM-dd');
+    const weekStart = format(startOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd');
+    const weekEnd = format(endOfWeek(new Date(), { weekStartsOn: 1 }), 'yyyy-MM-dd');
+    let list = allTasks.filter((t) => t.status !== 'dropped' &&
+      (includeScheduled || !t.scheduledTime) &&
+      (range === 'all' || (range === 'today' ? t.dateId === todayId : Boolean(t.dateId && t.dateId >= weekStart && t.dateId <= weekEnd))));
     if (selectedCategoryId) {
       list = list.filter((t) => t.categoryId === selectedCategoryId);
     }
     return list;
-  }, [allTasks, selectedCategoryId]);
+  }, [allTasks, selectedCategoryId, range, includeScheduled]);
 
   // Eisenhower categorization
   const quadrantTasks = useMemo(() => {
@@ -175,7 +184,7 @@ export default function BoardsPage() {
     try {
       await addTask({
         title: title.trim(),
-        dateId: quadrant === 'do_first' ? new Date().toISOString().split('T')[0] : 'inbox',
+        dateId: getLocalTodayId(),
         segmentId: '',
         segmentName: '',
         priority: qConfig?.defaultPriority,
@@ -188,22 +197,13 @@ export default function BoardsPage() {
   };
 
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6 select-none">
-      {/* Top Header & Controls */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-border/50">
-        <div>
-          <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-foreground flex items-center gap-2.5">
-            <LayoutGrid className="w-6 h-6 text-primary" />
-            <span>Productivity Boards</span>
-          </h1>
-          <p className="text-xs text-muted-foreground mt-1">
-            Prioritize high-impact work using the Eisenhower Matrix or track task flow in Kanban.
-          </p>
-        </div>
-
-        {/* View Switcher & Settings */}
-        <div className="flex items-center gap-3 flex-wrap">
-          {/* Switcher */}
+    <div className="mx-auto flex min-h-full w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-10">
+      {/* Matrix range and view controls share a single compact row. */}
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/45 p-2.5">
+        <div className="flex flex-wrap items-center gap-2">
+          <div className="flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" aria-label="Matrix task range">
+            {(['week', 'today', 'all'] as MatrixRange[]).map((item) => <button key={item} type="button" aria-pressed={range === item} onClick={() => setRange(item)} className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition ${range === item ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{item === 'all' ? 'All open' : item === 'week' ? 'This week' : 'Today'}</button>)}
+          </div>
           <div className="flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold">
             <button
               type="button"
@@ -230,27 +230,22 @@ export default function BoardsPage() {
               <span>Kanban</span>
             </button>
           </div>
-
-          {/* Auto-Sort toggle (Eisenhower only) */}
           {viewMode === 'eisenhower' && (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border/50 bg-card/50 text-xs">
-              <Switch
-                id="auto-sort"
-                checked={autoSort}
-                onCheckedChange={setAutoSort}
-                className="scale-75"
-              />
-              <Label htmlFor="auto-sort" className="text-xs font-medium cursor-pointer text-muted-foreground">
-                Auto-Sort by Priority
-              </Label>
-            </div>
+            <label className="flex items-center gap-2 rounded-xl border border-border/50 bg-card/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+              <Switch checked={autoSort} onCheckedChange={setAutoSort} aria-label="Auto-sort by priority" className="scale-75" />
+              Auto-Sort by Priority
+            </label>
           )}
         </div>
+        <label className="flex cursor-pointer items-center gap-2 rounded-xl px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted/50">
+          <Switch checked={includeScheduled} onCheckedChange={setIncludeScheduled} aria-label="Include scheduled tasks" className="scale-75" />
+          Include scheduled
+        </label>
       </div>
 
       {/* ── VIEW 1: EISENHOWER MATRIX (4 QUADRANTS) ── */}
       {viewMode === 'eisenhower' && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+        <div key={`${viewMode}-${range}`} className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in fade-in slide-in-from-bottom-1 duration-200">
           {QUADRANTS.map((quadrant) => {
             const tasksInQ = quadrantTasks[quadrant.id] || [];
             return (
@@ -359,7 +354,7 @@ export default function BoardsPage() {
 
       {/* ── VIEW 2: KANBAN BOARD ── */}
       {viewMode === 'kanban' && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+        <div key={`${viewMode}-${range}`} className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-in fade-in slide-in-from-bottom-1 duration-200">
           {[
             { id: 'todo', title: 'To Do', tasks: kanbanColumns.todo, color: 'text-sky-500' },
             { id: 'in_progress', title: 'In Progress (Active Today)', tasks: kanbanColumns.in_progress, color: 'text-amber-500' },

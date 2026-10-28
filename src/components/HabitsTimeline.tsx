@@ -13,6 +13,7 @@ import {
   Hourglass,
   Moon,
   Plus,
+  Settings2,
   Sparkles,
   X,
 } from "lucide-react";
@@ -37,6 +38,8 @@ interface HabitsTimelineProps {
   isToday?: boolean;
   /** User's configured sleep window (from Settings). Shades the corresponding stretch(es) of this day's grid. */
   sleepWindow?: { startTime: string; endTime: string } | null;
+  /** Opens the default sleep block settings from the shaded sleep window. */
+  onOpenSleepSettings?: () => void;
   onAdd: () => void;
   onEdit: (segment: TimeSegment) => void;
   onTrack?: (segment: TimeSegment) => void;
@@ -359,6 +362,7 @@ export function HabitsTimeline({
   dateLabel = "today",
   isToday = false,
   sleepWindow,
+  onOpenSleepSettings,
   onAdd,
   onEdit,
   onTrack,
@@ -843,12 +847,29 @@ export function HabitsTimeline({
                 }}
               >
                 {band.height >= 28 && (
-                  <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-400/70 backdrop-blur-sm">
-                    <Moon className="h-2.5 w-2.5" />
-                    {isPrimaryBand && totalSleepMinutes > 0
-                      ? `Sleep · ${formatHoursMinutes(totalSleepMinutes)}`
-                      : "Sleep"}
-                  </span>
+                  <>
+                    <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-400/80 backdrop-blur-sm">
+                      <Moon className="h-2.5 w-2.5" />
+                      {isPrimaryBand && totalSleepMinutes > 0
+                        ? `Sleep · ${formatHoursMinutes(totalSleepMinutes)}`
+                        : "Sleep"}
+                    </span>
+                    {onOpenSleepSettings && (
+                      <button
+                        type="button"
+                        onClick={(event) => {
+                          event.stopPropagation();
+                          onOpenSleepSettings();
+                        }}
+                        className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-background/75 px-2 py-0.5 text-[9px] font-semibold text-indigo-300 backdrop-blur-sm transition-colors hover:bg-indigo-400/20 hover:text-indigo-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-300"
+                        aria-label="Open default sleep block settings"
+                        title="Edit default sleep block settings"
+                      >
+                        <Settings2 className="h-2.5 w-2.5" />
+                        Settings
+                      </button>
+                    )}
+                  </>
                 )}
               </div>
             );

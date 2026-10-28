@@ -3,6 +3,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
+import { HabitIcon, HabitIconPicker } from './habits/HabitIcon';
 
 interface SegmentModalProps {
   isOpen: boolean;
@@ -66,6 +67,9 @@ export function SegmentModal({
   const [eventDescription, setEventDescription] = useState('');
   const [notes, setNotes] = useState('');
   const [newHabitName, setNewHabitName] = useState('');
+  const [newHabitIcon, setNewHabitIcon] = useState('Sparkles');
+  const [newHabitTrackStreaks, setNewHabitTrackStreaks] = useState(true);
+  const [newHabitShowInHeader, setNewHabitShowInHeader] = useState(false);
   const [newHabitType, setNewHabitType] = useState<HabitType>('checkmark');
   const [newHabitUnit, setNewHabitUnit] = useState('');
   const [newHabitTargetAtLeast, setNewHabitTargetAtLeast] = useState(1);
@@ -172,6 +176,9 @@ export function SegmentModal({
       id: createHabitId(),
       name: habitName,
       type: newHabitType,
+      icon: newHabitIcon,
+      trackStreaks: newHabitTrackStreaks,
+      showInHeader: newHabitShowInHeader,
       unit: newHabitType === 'numerical' ? newHabitUnit.trim() || undefined : undefined,
       targetAtLeast: newHabitType === 'numerical' ? Math.max(0, newHabitTargetAtLeast) : undefined,
       targetAtMost:
@@ -187,6 +194,9 @@ export function SegmentModal({
 
     setHabits((current) => [...current, nextHabit]);
     setNewHabitName('');
+    setNewHabitIcon('Sparkles');
+    setNewHabitTrackStreaks(true);
+    setNewHabitShowInHeader(false);
     setNewHabitType('checkmark');
     setNewHabitUnit('');
     setNewHabitTargetAtLeast(1);
@@ -452,6 +462,22 @@ export function SegmentModal({
                         ))}
                       </div>
 
+                      <div className="space-y-2 rounded-lg border border-border/50 bg-background/45 p-2.5">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Habit icon</p>
+                        <HabitIconPicker value={newHabitIcon} onChange={setNewHabitIcon} />
+                      </div>
+
+                      <div className="grid gap-2 sm:grid-cols-2">
+                        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/45 px-3 py-2.5">
+                          <span className="text-xs font-semibold text-foreground">Track streaks</span>
+                          <input type="checkbox" checked={newHabitTrackStreaks} onChange={(event) => setNewHabitTrackStreaks(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
+                        </label>
+                        <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/45 px-3 py-2.5">
+                          <span className="text-xs font-semibold text-foreground">Show in site header</span>
+                          <input type="checkbox" checked={newHabitShowInHeader} onChange={(event) => setNewHabitShowInHeader(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
+                        </label>
+                      </div>
+
                       {newHabitType === 'numerical' && (
                         <div className="grid grid-cols-2 gap-2">
                           <input
@@ -510,7 +536,7 @@ export function SegmentModal({
                             className="group inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/60 bg-background/70 px-2.5 py-1 text-[11px] font-bold text-foreground transition-colors hover:border-rose-500/35 hover:bg-rose-500/10 hover:text-rose-500"
                             aria-label={`Remove ${habit.name} from this block`}
                           >
-                            {habit.type === 'numerical' && <Hash className="h-3 w-3 shrink-0" />}
+                            <HabitIcon name={habit.icon} className="h-3.5 w-3.5 shrink-0 text-primary" />
                             <span className="truncate">{habit.name}</span>
                             {habit.type === 'numerical' && habit.unit && (
                               <span className="shrink-0 text-muted-foreground group-hover:text-rose-500">
@@ -526,7 +552,7 @@ export function SegmentModal({
 
                   {availableHabits.length === 0 ? (
                     <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                      No reusable habits yet. Create one above for this block, or add reusable habits from Habit Creator.
+                      No reusable habits yet. Create one above for this block, or add reusable habits from the Tracker tab.
                     </p>
                   ) : (
                     <div className="grid gap-2 lg:grid-cols-2 lg:gap-3 xl:grid-cols-3">

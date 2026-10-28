@@ -11,6 +11,7 @@ import {
   Sparkles,
   ArrowRight,
   Plus,
+  SlidersHorizontal,
 } from "lucide-react";
 import {
   parseSmartCapture,
@@ -28,6 +29,7 @@ interface SmartCaptureInputProps {
   defaultSegmentId?: string;
   defaultSegmentName?: string;
   defaultCategoryId?: string;
+  defaultScheduledTime?: string;
   initialValue?: string;
   onAddTask?: (task: NewSegmentTask) => Promise<any>;
   onClose?: () => void;
@@ -41,6 +43,7 @@ export function SmartCaptureInput({
   defaultSegmentId,
   defaultSegmentName,
   defaultCategoryId,
+  defaultScheduledTime,
   initialValue = "",
   onAddTask,
   onClose,
@@ -48,6 +51,12 @@ export function SmartCaptureInput({
   className = "",
 }: SmartCaptureInputProps) {
   const [rawText, setRawText] = useState(initialValue);
+  const [showDetails, setShowDetails] = useState(Boolean(defaultScheduledTime));
+  const [fields, setFields] = useState<{
+    dateId?: string; scheduledTime?: string; estimatedMinutes?: number;
+    categoryId?: string; segmentId?: string; priority?: TaskPriority;
+    recurrence?: TaskRecurrence; notes?: string;
+  }>({ scheduledTime: defaultScheduledTime });
   const inputRef = useRef<HTMLInputElement>(null);
   const { categories, addCategory } = useCategories();
   const { segments } = useHabits();
@@ -123,18 +132,20 @@ export function SmartCaptureInput({
 
     const newTask: NewSegmentTask = {
       title,
-      dateId: parsed.dateId || defaultDateId || getTodayId(),
-      segmentId: parsed.segmentId || defaultSegmentId || "",
-      segmentName: parsed.segmentName || defaultSegmentName || "",
-      estimatedMinutes: parsed.estimatedMinutes,
-      categoryId: finalCategoryId,
-      priority: parsed.priority,
-      notes: parsed.notes,
-      recurrence: parsed.recurrence,
+      dateId: fields.dateId ?? parsed.dateId ?? defaultDateId ?? getTodayId(),
+      segmentId: fields.segmentId ?? parsed.segmentId ?? defaultSegmentId ?? "",
+      segmentName: availableSegments.find((s) => s.id === fields.segmentId)?.name ?? parsed.segmentName ?? defaultSegmentName ?? "",
+      scheduledTime: fields.scheduledTime ?? defaultScheduledTime,
+      estimatedMinutes: fields.estimatedMinutes ?? parsed.estimatedMinutes,
+      categoryId: fields.categoryId ?? finalCategoryId,
+      priority: fields.priority ?? parsed.priority,
+      notes: fields.notes ?? parsed.notes,
+      recurrence: fields.recurrence ?? parsed.recurrence,
     };
 
     await onAddTask(newTask);
     setRawText("");
+    setFields({});
     if (onClose) onClose();
   };
 
@@ -166,6 +177,39 @@ export function SmartCaptureInput({
             </button>
           )}
         </div>
+
+        <button type="button" onClick={() => setShowDetails((open) => !open)} aria-expanded={showDetails} className="flex items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary/10">
+          <SlidersHorizontal className="h-3.5 w-3.5" /> {showDetails ? 'Hide task details' : 'Set date, time and details'}
+          {(fields.dateId || fields.scheduledTime || fields.priority || fields.recurrence || fields.notes) && <span className="rounded-full bg-primary/15 px-1.5">Set</span>}
+        </button>
+        {showDetails && <div className="grid gap-3 rounded-2xl border border-border/60 bg-background/45 p-3 sm:grid-cols-2 lg:grid-cols-4">
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Day
+            <input type="date" value={fields.dateId ?? parsed.dateId ?? defaultDateId ?? getTodayId()} onChange={(e) => setFields((f) => ({ ...f, dateId: e.target.value || getTodayId() }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" />
+          </label>
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Start time
+            <input type="time" value={fields.scheduledTime ?? defaultScheduledTime ?? ''} onChange={(e) => setFields((f) => ({ ...f, scheduledTime: e.target.value }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" />
+          </label>
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Estimate (minutes)
+            <input type="number" min="1" max="1440" value={fields.estimatedMinutes ?? parsed.estimatedMinutes ?? ''} onChange={(e) => setFields((f) => ({ ...f, estimatedMinutes: e.target.value ? Number(e.target.value) : undefined }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" />
+          </label>
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Priority
+            <select value={fields.priority ?? parsed.priority ?? ''} onChange={(e) => setFields((f) => ({ ...f, priority: e.target.value ? Number(e.target.value) as TaskPriority : undefined }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">None</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option></select>
+          </label>
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Category
+            <select value={fields.categoryId ?? parsed.categoryId ?? defaultCategoryId ?? ''} onChange={(e) => setFields((f) => ({ ...f, categoryId: e.target.value }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">None</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
+          </label>
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Segment
+            <select value={fields.segmentId ?? parsed.segmentId ?? defaultSegmentId ?? ''} onChange={(e) => setFields((f) => ({ ...f, segmentId: e.target.value }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">No segment</option>{availableSegments.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
+          </label>
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Repeat
+            <select value={fields.recurrence?.type ?? parsed.recurrence?.type ?? ''} onChange={(e) => setFields((f) => ({ ...f, recurrence: e.target.value ? { type: e.target.value as TaskRecurrence['type'], ...(e.target.value === 'interval' ? { intervalDays: 2 } : {}), ...(e.target.value === 'specific_days' ? { daysOfWeek: [new Date().getDay()] } : {}) } : undefined }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">Never</option><option value="daily">Daily</option><option value="weekdays">Weekdays</option><option value="specific_days">Selected days</option><option value="interval">Every few days</option></select>
+          </label>
+          {(fields.recurrence?.type === 'interval') && <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Every N days<input type="number" min="2" max="365" value={fields.recurrence.intervalDays ?? 2} onChange={(e) => setFields((f) => ({ ...f, recurrence: { type: 'interval', intervalDays: Math.max(2, Number(e.target.value) || 2) } }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" /></label>}
+          {(fields.recurrence?.type === 'specific_days') && <fieldset className="space-y-1 sm:col-span-2"><legend className="text-[11px] font-semibold text-muted-foreground">Repeat on</legend><div className="flex gap-1">{['S','M','T','W','T','F','S'].map((day, index) => <button key={index} type="button" aria-label={['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][index]} aria-pressed={fields.recurrence?.daysOfWeek?.includes(index) ?? false} onClick={() => setFields((f) => { const days = f.recurrence?.daysOfWeek ?? []; return { ...f, recurrence: { type: 'specific_days', daysOfWeek: days.includes(index) ? days.filter((d) => d !== index) : [...days, index].sort() } }; })} className={`h-8 w-8 rounded-lg border text-xs ${fields.recurrence?.daysOfWeek?.includes(index) ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground'}`}>{day}</button>)}</div></fieldset>}
+          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground sm:col-span-2 lg:col-span-4">Note
+            <textarea rows={2} value={fields.notes ?? parsed.notes ?? ''} onChange={(e) => setFields((f) => ({ ...f, notes: e.target.value }))} placeholder="A little context for future you…" className="w-full resize-y rounded-lg border border-border bg-card p-2 text-xs text-foreground" />
+          </label>
+        </div>}
 
         {/* Quick Symbol Toolbar for Touch/Mobile & Desktop */}
         <div className="flex items-center gap-1.5 overflow-x-auto pb-1 text-xs text-muted-foreground scrollbar-none">

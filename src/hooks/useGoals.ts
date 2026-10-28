@@ -6,8 +6,11 @@ import {
   updateDoc,
   doc,
   query,
+  getDocs,
+  where,
   deleteField,
-  deleteDoc,
+  writeBatch,
+  type DocumentReference,
 } from 'firebase/firestore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -23,6 +26,10 @@ export interface GoalUpdate {
   type?: Goal['type'];
   description?: string | null;
   deadline?: string | null;
+  parentGoalId?: string | null;
+  currentValue?: number | null;
+  targetValue?: number | null;
+  progressUnit?: string | null;
   why?: string | null;
   metrics?: string | null;
   archivedAt?: string | null;
@@ -99,6 +106,10 @@ export function useGoals() {
             health: data.health || 'on-track',
             horizon: data.horizon || 'weekly',
             deadline: data.deadline || undefined,
+            parentGoalId: data.parentGoalId || undefined,
+            currentValue: typeof data.currentValue === 'number' && Number.isFinite(data.currentValue) ? data.currentValue : undefined,
+            targetValue: typeof data.targetValue === 'number' && Number.isFinite(data.targetValue) ? data.targetValue : undefined,
+            progressUnit: typeof data.progressUnit === 'string' ? data.progressUnit : undefined,
             order: typeof data.order === 'number' && !isNaN(data.order) ? data.order : 0,
             completedAt: data.completedAt || undefined,
             archivedAt: data.archivedAt || undefined,
@@ -174,6 +185,18 @@ export function useGoals() {
     if (updates.deadline !== undefined) {
       payload.deadline = (!updates.deadline) ? deleteField() : updates.deadline;
     }
+    if (updates.parentGoalId !== undefined) {
+      payload.parentGoalId = (!updates.parentGoalId) ? deleteField() : updates.parentGoalId;
+    }
+    if (updates.currentValue !== undefined) {
+      payload.currentValue = updates.currentValue === null ? deleteField() : updates.currentValue;
+    }
+    if (updates.targetValue !== undefined) {
+      payload.targetValue = updates.targetValue === null ? deleteField() : updates.targetValue;
+    }
+    if (updates.progressUnit !== undefined) {
+      payload.progressUnit = (!updates.progressUnit) ? deleteField() : updates.progressUnit.trim();
+    }
     if (updates.why !== undefined) {
       payload.why = (!updates.why) ? deleteField() : updates.why;
     }
@@ -229,8 +252,34 @@ export function useGoals() {
 
   const deleteGoal = async (goalId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
-    const goalRef = doc(db, 'users', uid, 'goals', goalId);
-    await deleteDoc(goalRef);
+    const now = new Date().toISOString();
+    const linkedTasks = await getDocs(query(collection(db, 'users', uid, 'segmentTasks'), where('goalId', '==', goalId)));
+    const operations: Array<
+      | { kind: 'update'; ref: DocumentReference; data: Record<string, unknown> }
+      | { kind: 'delete'; ref: DocumentReference }
+    > = [
+      ...goals.filter((goal) => goal.parentGoalId === goalId).map((childGoal) => ({
+        kind: 'update' as const,
+        ref: doc(db, 'users', uid, 'goals', childGoal.id),
+        data: { parentGoalId: deleteField(), updatedAt: now },
+      })),
+      ...linkedTasks.docs.map((task) => ({
+        kind: 'update' as const,
+        ref: task.ref,
+        data: { goalId: deleteField(), updatedAt: now },
+      })),
+      { kind: 'delete' as const, ref: doc(db, 'users', uid, 'goals', goalId) },
+    ];
+
+    // Keep each Firestore batch below the 500-write service limit.
+    for (let start = 0; start < operations.length; start += 450) {
+      const batch = writeBatch(db);
+      operations.slice(start, start + 450).forEach((operation) => {
+        if (operation.kind === 'delete') batch.delete(operation.ref);
+        else batch.update(operation.ref, operation.data);
+      });
+      await batch.commit();
+    }
   };
 
   return {

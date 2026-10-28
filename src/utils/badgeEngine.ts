@@ -5,6 +5,7 @@ import type { Promise as UserPromise } from "@/types/promises";
 import type { SavedAnalysisReport } from "@/types/reports";
 import type { FocusSession } from "@/types/focus";
 import { getFocusDateId } from "@/utils/focusTime";
+import { getLocalTodayId } from "@/utils/localDate";
 import { BADGE_DEFINITIONS, type BadgeState, type UserStats } from "@/types/badges";
 
 interface Run {
@@ -57,7 +58,7 @@ export function computeBadgeState(
   const runs = buildRuns(datesAsc);
   const longestStreak = runs.reduce((max, r) => Math.max(max, r.length), 0);
   const lastEntryDate = datesAsc.length ? datesAsc[datesAsc.length - 1] : null;
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalTodayId();
 
   let currentStreak = 0;
   if (lastEntryDate) {

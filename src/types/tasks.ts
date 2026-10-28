@@ -32,7 +32,7 @@ export interface SegmentTask {
   id: string;
   segmentId: string;
   segmentName: string;
-  /** "yyyy-MM-dd" id of the day this task's segment belongs to. Blank or 'inbox' for Inbox tasks. */
+  /** "yyyy-MM-dd" day id. Older records may still contain the former Inbox marker until migrated. */
   dateId: string;
   title: string;
   status: TaskStatus;
@@ -64,6 +64,8 @@ export interface SegmentTask {
   subtasks?: TaskSubtask[];
   /** Optional tags */
   tags?: string[];
+  /** Optional outcome link to a goal. */
+  goalId?: string;
   /** Flag for undated inbox tasks */
   isInbox?: boolean;
   /** Focus time spent on this task in minutes (derived or synced from Focus sessions) */
@@ -74,6 +76,8 @@ export interface SegmentTask {
   templateId?: string;
   /** Custom display or drag order */
   order?: number;
+  /** Optional local wall-clock start time (HH:mm) for calendar scheduling. */
+  scheduledTime?: string;
   /** Eisenhower Matrix quadrant override */
   matrixQuadrant?: 'do_first' | 'schedule' | 'delegate' | 'eliminate';
   /** Day record attribution for analytics / day cycle */
@@ -93,11 +97,13 @@ export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'da
       | 'dueDate'
       | 'subtasks'
       | 'tags'
+      | 'goalId'
       | 'isInbox'
       | 'recurrence'
       | 'templateId'
       | 'order'
       | 'matrixQuadrant'
       | 'attributedDayId'
+      | 'scheduledTime'
     >
   >;

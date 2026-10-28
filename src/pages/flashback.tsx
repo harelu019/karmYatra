@@ -1,33 +1,62 @@
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
-import { Dice5, Sparkles } from "lucide-react";
-import { Navbar } from "@/components/Navbar";
+import { addDays, format } from "date-fns";
+import { CalendarDays, Dice5, Sparkles } from "lucide-react";
 import { EntryCompareView } from "@/components/EntryCompareView";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useRandomEntry } from "@/hooks/useRandomEntry";
 import { useReflections, type ReflectionEntry } from "@/hooks/useReflections";
+import { getLocalTodayId, getMonthDay } from "@/utils/localDate";
 
 const MIN_TOTAL_ENTRIES = 30;
 
 export default function Flashback() {
-  const { oldEntries, totalEntries, currentPick, pickRandom, isLoaded } = useRandomEntry();
-  const { getReflectionByDate } = useReflections();
+  const { reflections, getReflectionByDate, error, isLoaded } = useReflections();
+  const { oldEntries, totalEntries, currentPick, pickRandom } = useRandomEntry(reflections, isLoaded);
   const [jumpEntry, setJumpEntry] = useState<ReflectionEntry | null>(null);
 
-  const today = new Date().toISOString().slice(0, 10);
+  const today = getLocalTodayId();
   const todayEntry = getReflectionByDate(today) ?? null;
+  const monthDay = getMonthDay(today);
+  const onThisDayEntry = useMemo(() => reflections
+    .filter((entry) => entry.date !== today && getMonthDay(entry.date) === monthDay)
+    .sort((a, b) => b.date.localeCompare(a.date))[0] ?? null,
+  [reflections, monthDay, today]);
+  const savedDates = useMemo(() => new Set(reflections.map((entry) => entry.date)), [reflections]);
+  const recentDays = useMemo(() => Array.from({ length: 84 }, (_, index) => {
+    const date = addDays(new Date(), index - 83);
+    const dateId = format(date, 'yyyy-MM-dd');
+    return { dateId, date, hasEntry: savedDates.has(dateId) };
+  }), [savedDates]);
 
-  if (!isLoaded) return null;
+  if (!isLoaded) {
+    return (
+      <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+        <main className="relative flex-1 w-full py-7 sm:py-10">
+          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 sm:px-4 md:px-6" aria-label="Loading journal memories" aria-busy="true">
+            <div className="h-14 w-64 animate-pulse rounded-xl bg-muted/50" />
+            <div className="h-32 animate-pulse rounded-2xl border border-border/50 bg-card/45" />
+            <div className="h-80 animate-pulse rounded-2xl border border-border/50 bg-card/45" />
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   const notEnoughTotal = totalEntries < MIN_TOTAL_ENTRIES;
   const noOldEntries = !notEnoughTotal && oldEntries.length === 0;
 
   return (
-    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
-      <Navbar />
+    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-3xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+
+          {error && (
+            <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">
+              {error}
+            </div>
+          )}
 
           {/* ── Hero ── */}
           <motion.div
@@ -41,14 +70,47 @@ export default function Flashback() {
                 Remember This?
               </p>
             </div>
-            <h1 className="text-[2.2rem] sm:text-5xl font-bold tracking-tight text-foreground font-serif italic leading-none">
-              Flashback
-            </h1>
             <p className="text-base text-muted-foreground mt-1.5 font-normal">
               See how far you've come — compare an old entry with today.
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
+
+          {/* A small data-backed memory surface adapted from the reference design. */}
+          <section className="grid gap-3 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
+            <motion.button
+              type="button"
+              onClick={() => onThisDayEntry && setJumpEntry(onThisDayEntry)}
+              disabled={!onThisDayEntry}
+              whileHover={onThisDayEntry ? { y: -2 } : undefined}
+              className="rounded-2xl border border-border/60 bg-card/75 p-4 text-left transition-colors hover:border-primary/30 disabled:cursor-default"
+            >
+              <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
+                <CalendarDays className="h-3.5 w-3.5" /> On this day
+              </div>
+              {onThisDayEntry ? (
+                <>
+                  <p className="mt-3 text-sm font-semibold text-foreground">{format(new Date(`${onThisDayEntry.date}T12:00:00`), 'MMMM d, yyyy')}</p>
+                  <p className="mt-1 line-clamp-2 text-xs leading-relaxed text-muted-foreground">{onThisDayEntry.good || onThisDayEntry.improve || onThisDayEntry.wrong}</p>
+                </>
+              ) : (
+                <p className="mt-3 text-xs leading-relaxed text-muted-foreground">An entry from this date in another year will appear here when you have one.</p>
+              )}
+            </motion.button>
+
+            <div className="rounded-2xl border border-border/60 bg-card/75 p-4">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Journal rhythm</p>
+                <span className="text-[10px] font-medium text-muted-foreground">Last 12 weeks</span>
+              </div>
+              <div className="mt-3 grid grid-flow-col grid-rows-7 gap-1" aria-label="Journal entries over the last twelve weeks">
+                {recentDays.map(({ dateId, date, hasEntry }) => (
+                  <span key={dateId} title={`${format(date, 'EEE, MMM d')}${hasEntry ? ' · journal saved' : ' · no entry'}`} className={`aspect-square rounded-[3px] border border-border/30 ${hasEntry ? 'bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.2)]' : 'bg-muted/35'}`} />
+                ))}
+              </div>
+              <p className="mt-2 text-[10px] text-muted-foreground">{reflections.length} saved {reflections.length === 1 ? 'day' : 'days'} · Select a memory to revisit it</p>
+            </div>
+          </section>
 
           {/* ── Content ── */}
           <motion.div

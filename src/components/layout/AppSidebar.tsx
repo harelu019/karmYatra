@@ -4,10 +4,10 @@ import { Link, useLocation } from 'wouter';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sun,
-  Inbox,
   CalendarClock,
   CalendarDays,
   LayoutGrid,
+  BookOpen,
   Timer,
   Activity,
   BarChart2,
@@ -20,7 +20,6 @@ import {
   Settings,
   LogOut,
   ChevronLeft,
-  ChevronRight,
   ChevronDown,
   X,
 } from 'lucide-react';
@@ -34,9 +33,10 @@ const STORAGE_GROWTH_OPEN_KEY = 'lumina_sidebar_growth_open';
 
 export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
   '/': () => import('@/pages/home'),
-  '/inbox': () => import('@/pages/inbox'),
-  '/habits': () => import('@/pages/habits'),
+  '/daily-blocks': () => import('@/pages/habits'),
+  '/habit-templates': () => import('@/pages/habit-templates'),
   '/schedule': () => import('@/pages/schedule'),
+  '/planner': () => import('@/pages/planner'),
   '/boards': () => import('@/pages/boards'),
   '/focus': () => import('@/pages/focus'),
   '/habit-tracker': () => import('@/pages/habit-tracker'),
@@ -58,10 +58,6 @@ export const preloadRoute = (href: string) => {
   }
 };
 
-export const preloadAllRoutes = () => {
-  Object.values(ROUTE_PRELOADS).forEach((loader) => loader().catch(() => {}));
-};
-
 interface AppSidebarProps {
   isMobileOpen: boolean;
   onMobileClose: () => void;
@@ -77,16 +73,7 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const [location] = useLocation();
   const { user, signOut } = useAuth();
-  const { todayTasks, inboxTasks } = useTasks();
-
-  // Eagerly preload all route modules in idle time after mount
-  useEffect(() => {
-    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
-      (window as any).requestIdleCallback(() => preloadAllRoutes());
-    } else {
-      setTimeout(preloadAllRoutes, 400);
-    }
-  }, []);
+  const { todayTasks } = useTasks();
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -117,10 +104,12 @@ export function AppSidebar({
         e.preventDefault();
         setIsCollapsed(true);
         try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'true'); } catch {}
+        window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: true }));
       } else if (e.key === ']') {
         e.preventDefault();
         setIsCollapsed(false);
         try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'false'); } catch {}
+        window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: false }));
       }
     };
 
@@ -128,37 +117,47 @@ export function AppSidebar({
     return () => window.removeEventListener('keydown', handleKeyDown);
   }, []);
 
+  useEffect(() => {
+    const handleExpand = () => {
+      setIsCollapsed(false);
+      try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'false'); } catch {}
+      window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: false }));
+    };
+    window.addEventListener('lumina_sidebar_expand', handleExpand);
+    return () => window.removeEventListener('lumina_sidebar_expand', handleExpand);
+  }, []);
+
   const toggleCollapse = () => {
     setIsCollapsed((prev) => {
       const next = !prev;
       try { localStorage.setItem(STORAGE_COLLAPSED_KEY, String(next)); } catch {}
+      window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: next }));
       return next;
     });
   };
 
   const pendingTodayCount = todayTasks.filter((t) => t.status === 'pending').length;
-  const pendingInboxCount = inboxTasks.filter((t) => t.status === 'pending').length;
 
   const PRIMARY_NAV = [
     { href: '/', label: 'Today', icon: Sun, badge: pendingTodayCount, badgeColor: 'bg-primary/20 text-primary' },
-    { href: '/inbox', label: 'Inbox', icon: Inbox, badge: pendingInboxCount, badgeColor: 'bg-muted-foreground/20 text-muted-foreground' },
-    { href: '/habits', label: 'Planner', icon: CalendarClock },
+    { href: '/tasks', label: 'Tasks List', icon: BookOpen },
+    { href: '/planner', label: 'Planner', icon: CalendarClock },
     { href: '/schedule', label: 'Schedule', icon: CalendarDays },
-    { href: '/boards', label: 'Boards', icon: LayoutGrid },
+    { href: '/boards', label: 'Matrix', icon: LayoutGrid },
     { href: '/focus', label: 'Focus', icon: Timer },
   ];
 
   const SECONDARY_NAV = [
-    { href: '/habit-tracker', label: 'Habit Tracker', icon: Activity },
-    { href: '/analysis', label: 'Analysis', icon: BarChart2 },
+    { href: '/habit-tracker', label: 'Habits', icon: Activity },
+    { href: '/goals', label: 'Goals', icon: Target },
+    { href: '/promises', label: 'Promises', icon: ShieldCheck },
   ];
 
   const GROWTH_NAV = [
-    { href: '/goals', label: 'Goals', icon: Target },
-    { href: '/promises', label: 'Promises', icon: ShieldCheck },
+    { href: '/analysis', label: 'Analysis', icon: BarChart2 },
     { href: '/flashback', label: 'Flashback', icon: Sparkles },
-    { href: '/trophies', label: 'Trophies', icon: Trophy },
     { href: '/accomplishments', label: 'Archive', icon: Archive },
+    { href: '/trophies', label: 'Trophies', icon: Trophy },
   ];
 
   const renderNavLink = (item: { href: string; label: string; icon: any; badge?: number; badgeColor?: string }) => {
@@ -169,14 +168,15 @@ export function AppSidebar({
       <Link
         href={item.href}
         onMouseEnter={() => preloadRoute(item.href)}
+        onFocus={() => preloadRoute(item.href)}
         onClick={onMobileClose}
-        className={`group relative flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
+        className={`group relative flex min-h-11 items-center gap-3 rounded-xl px-3 py-2 text-sm font-medium transition-colors ${
           isActive
             ? 'bg-primary/15 text-primary font-bold shadow-xs shadow-primary/5'
             : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
         } ${isCollapsed ? 'justify-center px-2' : ''}`}
       >
-        <Icon className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${isActive ? 'text-primary' : ''}`} />
+        <Icon className={`h-[19px] w-[19px] shrink-0 transition-transform group-hover:scale-110 ${isActive ? 'text-primary' : ''}`} />
 
         <AnimatePresence initial={false}>
           {!isCollapsed && (
@@ -233,7 +233,7 @@ export function AppSidebar({
   };
 
   const sidebarBody = (
-    <div className="flex flex-col h-full select-none overflow-hidden">
+      <div className="flex h-full flex-col overflow-hidden bg-sidebar/25 text-sidebar-foreground select-none backdrop-blur-3xl backdrop-saturate-150 transition-[background-color,backdrop-filter] duration-500 ease-out">
       {/* Brand Header */}
       <div className="flex items-center justify-between p-3.5 border-b border-border/50 shrink-0 h-14">
         <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
@@ -254,7 +254,7 @@ export function AppSidebar({
                 transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                 className="flex flex-col min-w-0 overflow-hidden whitespace-nowrap"
               >
-                <span className="text-sm font-black tracking-tight leading-none text-foreground">Lumina</span>
+                <span className="font-serif text-base font-semibold tracking-tight leading-none text-foreground">Lumina</span>
                 <span className="text-[10px] font-semibold text-muted-foreground tracking-widest uppercase mt-0.5">Workspace</span>
               </motion.div>
             )}
@@ -262,14 +262,15 @@ export function AppSidebar({
         </Link>
 
         {/* Desktop Collapse Button */}
-        <button
+        {!isCollapsed && <button
           type="button"
           onClick={toggleCollapse}
-          title={isCollapsed ? 'Expand sidebar (Press ] )' : 'Collapse sidebar (Press [ )'}
+          title="Collapse sidebar (Press [ )"
+          aria-label="Collapse sidebar"
           className="hidden md:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors shrink-0"
         >
-          {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
-        </button>
+          <ChevronLeft className="w-4 h-4" />
+        </button>}
 
         {/* Mobile close */}
         <button
@@ -283,7 +284,7 @@ export function AppSidebar({
 
       {/* Navigation Scroll Area */}
       <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
-        {/* Primary Workspace */}
+        {/* Work */}
         <div className="space-y-1">
           <AnimatePresence initial={false}>
             {!isCollapsed && (
@@ -293,14 +294,14 @@ export function AppSidebar({
                 exit={{ opacity: 0, height: 0 }}
                 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 block overflow-hidden"
               >
-                Workspace
+                Work
               </motion.span>
             )}
           </AnimatePresence>
           {PRIMARY_NAV.map(renderNavLink)}
         </div>
 
-        {/* Progress & Tracking */}
+        {/* Progress */}
         <div className="space-y-1 pt-2 border-t border-border/40">
           <AnimatePresence initial={false}>
             {!isCollapsed && (
@@ -310,14 +311,14 @@ export function AppSidebar({
                 exit={{ opacity: 0, height: 0 }}
                 className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 block overflow-hidden"
               >
-                Tracking
+                Progress
               </motion.span>
             )}
           </AnimatePresence>
           {SECONDARY_NAV.map(renderNavLink)}
         </div>
 
-        {/* Growth & Life (Collapsible, open by default) */}
+        {/* Review (Collapsible, open by default) */}
         <div className="space-y-1 pt-2 border-t border-border/40">
           {!isCollapsed ? (
             <div>
@@ -332,7 +333,7 @@ export function AppSidebar({
                 }}
                 className="w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 hover:text-foreground transition-colors"
               >
-                <span>Life & Mind</span>
+                <span>Review</span>
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isGrowthOpen ? 'rotate-180' : ''}`} />
               </button>
               <AnimatePresence initial={false}>
@@ -356,7 +357,7 @@ export function AppSidebar({
       </div>
 
       {/* Bottom Footer Actions */}
-      <div className="p-2.5 border-t border-border/50 space-y-1 shrink-0">
+      <div className="shrink-0 space-y-1 border-t border-sidebar-border px-3 py-3">
         {/* Search */}
         {isCollapsed ? (
           <Tooltip delayDuration={150}>
@@ -421,9 +422,9 @@ export function AppSidebar({
       {/* Desktop Sidebar with Continuous Curtain Collapse/Expand Motion */}
       <motion.aside
         initial={false}
-        animate={{ width: isCollapsed ? 64 : 256 }}
+        animate={{ width: isCollapsed ? 64 : 248 }}
         transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
-        className="hidden md:flex flex-col border-r border-border/60 bg-card/60 backdrop-blur-xl h-screen sticky top-0 z-30 overflow-hidden select-none shrink-0"
+          className="relative hidden h-full shrink-0 flex-col overflow-visible border-r-2 border-sidebar-border/80 bg-sidebar/25 backdrop-blur-3xl backdrop-saturate-150 select-none sticky top-0 z-30 transition-[background-color,backdrop-filter,border-color] duration-500 ease-out md:flex"
       >
         {sidebarBody}
       </motion.aside>
@@ -446,7 +447,7 @@ export function AppSidebar({
               animate={{ x: 0 }}
               exit={{ x: -280 }}
               transition={{ type: 'spring', stiffness: 350, damping: 35 }}
-              className="relative w-72 bg-card border-r border-border h-full shadow-2xl z-10"
+              className="relative z-10 h-full w-72 border-r-2 border-sidebar-border bg-sidebar text-sidebar-foreground shadow-2xl"
             >
               {sidebarBody}
             </motion.div>

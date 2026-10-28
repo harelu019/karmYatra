@@ -1,5 +1,4 @@
 import * as React from "react";
-import { Navbar } from "@/components/Navbar";
 import { useSettings } from "@/context/SettingsContext";
 import {
   CATEGORY_METADATA,
@@ -85,6 +84,17 @@ export default function SettingsPage() {
       setActiveCategory(catParam as SettingsCategory);
     }
   }, []);
+
+  React.useEffect(() => {
+    if (typeof window === "undefined" || window.location.hash !== "#sleep-block-settings") return;
+    const frame = window.requestAnimationFrame(() => {
+      document.getElementById("sleep-block-settings")?.scrollIntoView({
+        behavior: "smooth",
+        block: "center",
+      });
+    });
+    return () => window.cancelAnimationFrame(frame);
+  }, [activeCategory]);
 
   const categories = Object.keys(CATEGORY_METADATA) as SettingsCategory[];
 
@@ -173,8 +183,7 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-background lumina-mesh-bg text-foreground">
-      <Navbar />
+    <div className="flex min-h-0 flex-col bg-background lumina-mesh-bg text-foreground">
 
       <main className="relative flex flex-1 py-5 sm:py-8">
         <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 sm:px-6 md:px-8">
@@ -184,14 +193,11 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2 mb-2">
                 <div className="h-px w-5 rounded-full bg-primary/40" />
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                  Settings Hub
+                  Lumina · Workspace
                 </p>
               </div>
-              <h1 className="font-serif text-3xl sm:text-4xl font-bold tracking-tight text-foreground">
-                Preferences & Controls
-              </h1>
               <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
-                Unified settings registry. Every change applies live across your entire ecosystem.
+                Shape your focus, planning, privacy, and daily rhythm.
               </p>
             </div>
 
@@ -447,11 +453,11 @@ export default function SettingsPage() {
 
                   <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
                     <div className="flex items-center justify-between">
-                      <h4 className="font-semibold text-sm text-foreground">Journal & Promises PIN</h4>
+                      <h4 className="font-semibold text-sm text-foreground">Promises access PIN</h4>
                       <Shield className="w-4 h-4 text-primary" />
                     </div>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      Protect private reflections and sensitive promises with a personal security PIN.
+                      Adds an in-app access prompt for Promises. It does not encrypt content stored in your signed-in cloud account or this device’s cache.
                     </p>
                     <div className="flex gap-2">
                       <button
@@ -519,6 +525,7 @@ export default function SettingsPage() {
                       return (
                         <div
                           key={def.id}
+                          id={def.id === "sleepBlockEnabled" ? "sleep-block-settings" : undefined}
                           className="p-4 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition"
                         >
                           <div className="space-y-0.5 max-w-md">

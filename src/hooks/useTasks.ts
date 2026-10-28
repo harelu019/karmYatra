@@ -30,6 +30,29 @@ import type { TimeSegment } from '../types/habits';
 import { getNextRecurrenceDate } from '../utils/taskRecurrence';
 
 const FINISHED_HISTORY_LIMIT = 50;
+const migratedInboxUsers = new Set<string>();
+
+async function migrateLegacyInboxTasks(uid: string, legacyTasks: SegmentTask[]): Promise<void> {
+  if (!legacyTasks.length || migratedInboxUsers.has(uid)) return;
+  migratedInboxUsers.add(uid);
+  try {
+    const todayId = getTodayId();
+    for (let index = 0; index < legacyTasks.length; index += 450) {
+      const batch = writeBatch(db);
+      for (const task of legacyTasks.slice(index, index + 450)) {
+        batch.update(doc(db, 'users', uid, 'segmentTasks', task.id), {
+          dateId: todayId,
+          isInbox: false,
+          updatedAt: new Date().toISOString(),
+        });
+      }
+      await batch.commit();
+    }
+  } catch (error) {
+    migratedInboxUsers.delete(uid);
+    console.warn('[useTasks] Could not move former Inbox tasks to Today', error);
+  }
+}
 
 export interface TaskEdits {
   title?: string;
@@ -40,6 +63,7 @@ export interface TaskEdits {
   dueDate?: string | null;
   subtasks?: TaskSubtask[];
   tags?: string[];
+  goalId?: string | null;
   isInbox?: boolean;
   actualMinutes?: number;
   recurrence?: TaskRecurrence | null;
@@ -49,6 +73,7 @@ export interface TaskEdits {
   segmentId?: string;
   segmentName?: string;
   attributedDayId?: string | null;
+  scheduledTime?: string | null;
 }
 
 export interface UseTasksReturn {
@@ -58,7 +83,6 @@ export interface UseTasksReturn {
   todayTasks: SegmentTask[];
   pastTasks: SegmentTask[];
   futureTasks: SegmentTask[];
-  inboxTasks: SegmentTask[];
   overdueTasks: SegmentTask[];
   upcomingTasks: SegmentTask[];
   noEstimateTasks: SegmentTask[];
@@ -132,6 +156,7 @@ export function useTasks(): UseTasksReturn {
           id: docSnap.id,
           ...(docSnap.data() as Omit<SegmentTask, 'id'>),
         }));
+        void migrateLegacyInboxTasks(uid, fetched.filter((task) => task.isInbox || !task.dateId || task.dateId === 'inbox'));
         setTasks(fetched);
         localCache.set(uid, 'segmentTasks', fetched);
         setLoading(false);
@@ -174,8 +199,12 @@ export function useTasks(): UseTasksReturn {
     if (!title) return;
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
 
-    const isInbox = Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
-    const dateId = isInbox ? 'inbox' : task.dateId;
+    const dateId = task.dateId && task.dateId !== 'inbox' ? task.dateId : getTodayId();
+    const dateTasks = tasks.filter((existing) => existing.dateId === dateId && !existing.isInbox);
+    const nextOrder = dateTasks.reduce(
+      (lowest, existing) => typeof existing.order === 'number' ? Math.min(lowest, existing.order) : lowest,
+      0
+    ) - 1;
 
     const data: Record<string, unknown> = {
       segmentId: task.segmentId || '',
@@ -191,12 +220,12 @@ export function useTasks(): UseTasksReturn {
       ...(task.dueDate ? { dueDate: task.dueDate } : {}),
       ...(Array.isArray(task.subtasks) ? { subtasks: task.subtasks } : {}),
       ...(Array.isArray(task.tags) ? { tags: task.tags } : {}),
-      ...(isInbox ? { isInbox: true } : {}),
       ...(task.recurrence ? { recurrence: task.recurrence } : {}),
       ...(task.templateId ? { templateId: task.templateId } : {}),
-      ...(typeof task.order === 'number' ? { order: task.order } : {}),
+      order: typeof task.order === 'number' ? task.order : nextOrder,
       ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
       ...(task.attributedDayId ? { attributedDayId: task.attributedDayId } : {}),
+      ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
       ...(task.linkedTemplateId
         ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
         : {}),
@@ -219,6 +248,9 @@ export function useTasks(): UseTasksReturn {
 
   const editTask = async (taskId: string, edits: TaskEdits): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    if (edits.isInbox || edits.dateId === 'inbox') {
+      edits = { ...edits, dateId: getTodayId(), isInbox: false };
+    }
     const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
     const payload: Record<string, unknown> = { updatedAt: new Date().toISOString() };
 
@@ -256,10 +288,17 @@ export function useTasks(): UseTasksReturn {
       payload.tags = edits.tags;
     }
 
+    if (edits.goalId !== undefined) {
+      payload.goalId = edits.goalId === null ? deleteField() : edits.goalId;
+    }
+
     if (edits.isInbox !== undefined) {
       payload.isInbox = edits.isInbox;
       if (edits.isInbox) {
         payload.dateId = 'inbox';
+        payload.segmentId = '';
+        payload.segmentName = '';
+        payload.scheduledTime = deleteField();
       }
     }
 
@@ -283,6 +322,11 @@ export function useTasks(): UseTasksReturn {
       payload.dateId = edits.dateId;
       if (edits.dateId !== 'inbox') {
         payload.isInbox = false;
+      } else {
+        payload.isInbox = true;
+        payload.segmentId = '';
+        payload.segmentName = '';
+        payload.scheduledTime = deleteField();
       }
     }
 
@@ -293,6 +337,10 @@ export function useTasks(): UseTasksReturn {
 
     if (edits.attributedDayId !== undefined) {
       payload.attributedDayId = edits.attributedDayId === null ? deleteField() : edits.attributedDayId;
+    }
+
+    if (edits.scheduledTime !== undefined) {
+      payload.scheduledTime = edits.scheduledTime === null ? deleteField() : edits.scheduledTime;
     }
 
     setTasks((prev) => {
@@ -313,8 +361,10 @@ export function useTasks(): UseTasksReturn {
           return {
             ...t,
             ...edits,
+            goalId: edits.goalId === null ? undefined : edits.goalId ?? t.goalId,
             isInbox: newIsInbox,
             dateId: newDateId,
+            ...(newIsInbox ? { segmentId: '', segmentName: '', scheduledTime: undefined } : {}),
           } as SegmentTask;
         }
         return t;
@@ -418,10 +468,12 @@ export function useTasks(): UseTasksReturn {
         priority: task.priority,
         subtasks: task.subtasks?.map((st) => ({ ...st, completed: false })),
         tags: task.tags,
+        goalId: task.goalId,
         recurrence: {
           ...task.recurrence,
           parentSeriesId: seriesId,
         },
+        scheduledTime: task.scheduledTime,
       });
     }
   };
@@ -525,12 +577,12 @@ export function useTasks(): UseTasksReturn {
     if (!uid || taskIds.length === 0) return;
     const batch = writeBatch(db);
     const now = new Date().toISOString();
-    const isInbox = targetDateId === 'inbox' || !targetDateId;
+    const dateId = targetDateId && targetDateId !== 'inbox' ? targetDateId : getTodayId();
     taskIds.forEach((id) => {
       const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
       batch.update(taskRef, {
-        dateId: isInbox ? 'inbox' : targetDateId,
-        isInbox,
+        dateId,
+        isInbox: false,
         updatedAt: now,
       });
     });
@@ -628,20 +680,35 @@ export function useTasks(): UseTasksReturn {
 
   // ── Queries & Smart Lists ─────────────────────────────────────────────
   const todayId = getTodayId();
+  const allTasks = useMemo(() => tasks.map((task) =>
+    task.isInbox || !task.dateId || task.dateId === 'inbox'
+      ? { ...task, dateId: todayId, isInbox: false }
+      : task
+  ), [tasks, todayId]);
 
   const getTasksForDate = useCallback(
-    (dateId: string): SegmentTask[] => tasks.filter((task) => task.dateId === dateId),
-    [tasks]
+    (dateId: string): SegmentTask[] => allTasks.filter((task) => task.dateId === dateId),
+    [allTasks]
   );
 
   const getTasksForSegment = useCallback(
-    (segmentId: string): SegmentTask[] => tasks.filter((task) => task.segmentId === segmentId),
-    [tasks]
+    (segmentId: string): SegmentTask[] => allTasks.filter((task) => task.segmentId === segmentId),
+    [allTasks]
   );
 
   const todayTasks = useMemo(
-    () => tasks.filter((task) => task.dateId === todayId && !task.isInbox),
-    [tasks, todayId]
+    () => allTasks
+      .map((task, index) => ({ task, index }))
+      .filter(({ task }) => task.dateId === todayId && !task.isInbox)
+      .sort((a, b) => {
+        const aHasOrder = typeof a.task.order === 'number';
+        const bHasOrder = typeof b.task.order === 'number';
+        if (aHasOrder && bHasOrder && a.task.order !== b.task.order) return a.task.order! - b.task.order!;
+        if (aHasOrder !== bHasOrder) return aHasOrder ? -1 : 1;
+        return a.index - b.index;
+      })
+      .map(({ task }) => task),
+    [allTasks, todayId]
   );
 
   const pastTasks = useMemo(
@@ -669,16 +736,6 @@ export function useTasks(): UseTasksReturn {
         )
         .sort((a, b) => a.dateId.localeCompare(b.dateId)),
     [tasks, todayId]
-  );
-
-  const inboxTasks = useMemo(
-    () =>
-      tasks.filter(
-        (task) =>
-          task.status === 'pending' &&
-          (task.isInbox || !task.dateId || task.dateId === 'inbox')
-      ),
-    [tasks]
   );
 
   const overdueTasks = useMemo(
@@ -793,13 +850,12 @@ export function useTasks(): UseTasksReturn {
   }, [tasks, todayId, uid]);
 
   return {
-    allTasks: tasks,
+    allTasks,
     getTasksForDate,
     getTasksForSegment,
     todayTasks,
     pastTasks,
     futureTasks,
-    inboxTasks,
     overdueTasks,
     upcomingTasks,
     noEstimateTasks,

@@ -3,6 +3,7 @@ import { Timestamp, doc, getDoc, onSnapshot, setDoc, writeBatch } from 'firebase
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
+import { getLocalTodayId } from '../utils/localDate';
 import type {
   DailyHabits,
   DayTemplate,
@@ -96,11 +97,50 @@ function shiftDateId(dateId: string, days: number): string {
 }
 
 export function getTodayId(): string {
-  const now = new Date();
-  const year = now.getFullYear();
-  const month = String(now.getMonth() + 1).padStart(2, '0');
-  const day = String(now.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
+  return getLocalTodayId();
+}
+
+/** Reads segment blocks for a visible calendar range without instantiating one hook per day. */
+export function useScheduleSegments(dateIds: string[]): Record<string, TimeSegment[]> {
+  const { user } = useAuth();
+  const uid = user?.uid ?? '';
+  const dateKey = [...new Set(dateIds)].sort().join('|');
+  const uniqueDateIds = useMemo(() => [...new Set(dateIds)], [dateKey]);
+  const cacheKey = `habits:schedule:${dateKey}` as const;
+  const cached = uid && dateKey ? localCache.get<Record<string, TimeSegment[]>>(uid, cacheKey) : null;
+  const [segmentsByDate, setSegmentsByDate] = useState<Record<string, TimeSegment[]>>(cached ?? {});
+
+  useEffect(() => {
+    if (!uid || uniqueDateIds.length === 0) {
+      setSegmentsByDate({});
+      return;
+    }
+
+    const currentCache = localCache.get<Record<string, TimeSegment[]>>(uid, cacheKey) ?? {};
+    setSegmentsByDate(currentCache);
+    const next = { ...currentCache };
+    const unsubscribers = uniqueDateIds.map((dateId) => onSnapshot(
+      doc(db, 'users', uid, 'dailyHabits', dateId),
+      (snapshot) => {
+        const raw = snapshot.data()?.segments;
+        const safeSegments = Array.isArray(raw)
+          ? raw.filter((item): item is TimeSegment => Boolean(
+              item && typeof item === 'object' && typeof item.id === 'string' &&
+              typeof item.name === 'string' && typeof item.startTime === 'string' &&
+              typeof item.endTime === 'string'
+            ))
+          : [];
+        next[dateId] = safeSegments;
+        setSegmentsByDate({ ...next });
+        localCache.set(uid, cacheKey, next);
+      },
+      (error) => console.warn(`[useScheduleSegments] Could not load ${dateId}`, error)
+    ));
+
+    return () => unsubscribers.forEach((unsubscribe) => unsubscribe());
+  }, [uid, cacheKey, dateKey]);
+
+  return segmentsByDate;
 }
 
 function createId(prefix: string): string {
@@ -154,7 +194,7 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
   const name = typeof source.name === 'string' ? source.name.trim() : '';
   if (!name) return null;
 
-  const type = source.type === 'numerical' ? 'numerical' : 'checkmark';
+  const type = source.type === 'numerical' || source.type === 'time_based' ? source.type : 'checkmark';
 
   return {
     id: typeof source.id === 'string' ? source.id : createHabitId(),
@@ -163,6 +203,13 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
     unit: typeof source.unit === 'string' && source.unit.trim() ? source.unit.trim() : undefined,
     targetAtLeast: typeof source.targetAtLeast === 'number' ? source.targetAtLeast : undefined,
     targetAtMost: typeof source.targetAtMost === 'number' ? source.targetAtMost : undefined,
+    targetOperator: source.targetOperator === 'at_most' ? 'at_most' : source.targetOperator === 'at_least' ? 'at_least' : undefined,
+    targetFocusMinutes: typeof source.targetFocusMinutes === 'number' ? source.targetFocusMinutes : undefined,
+    icon: typeof source.icon === 'string' ? source.icon : undefined,
+    categoryId: typeof source.categoryId === 'string' ? source.categoryId : undefined,
+    minimumTarget: typeof source.minimumTarget === 'number' ? source.minimumTarget : undefined,
+    showInHeader: Boolean(source.showInHeader),
+    trackStreaks: source.trackStreaks !== false,
     allowSkipDays: Boolean(source.allowSkipDays),
     skipDays: Array.isArray(source.skipDays)
       ? source.skipDays.filter((day): day is number => typeof day === 'number')
@@ -239,8 +286,14 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
     allowSkipDays: Boolean(habit.allowSkipDays),
     skipDays: Array.isArray(habit.skipDays) ? habit.skipDays.filter((day): day is number => typeof day === 'number') : [],
     archivedAt: habit.archivedAt ?? null,
+    showInHeader: Boolean(habit.showInHeader),
+    trackStreaks: habit.trackStreaks !== false,
   };
   if (typeof habit.unit === 'string' && habit.unit.trim()) nextHabit.unit = habit.unit.trim();
+  if (typeof habit.categoryId === 'string' && habit.categoryId.trim()) nextHabit.categoryId = habit.categoryId.trim();
+  if (typeof habit.minimumTarget === 'number') nextHabit.minimumTarget = habit.minimumTarget;
+  if (typeof habit.icon === 'string' && habit.icon.trim()) nextHabit.icon = habit.icon.trim();
+  if (habit.targetOperator) nextHabit.targetOperator = habit.targetOperator;
   if (habit.createdAt) nextHabit.createdAt = habit.createdAt;
   if (habit.updatedAt) nextHabit.updatedAt = habit.updatedAt;
 
@@ -268,6 +321,8 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
     } else {
       nextHabit.backlogTracking = { enabled: false };
     }
+  } else if (habit.type === 'time_based' && typeof habit.targetFocusMinutes === 'number') {
+    nextHabit.targetFocusMinutes = habit.targetFocusMinutes;
   }
 
   return nextHabit;
@@ -988,8 +1043,8 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
   const saveDayTemplate = async (name: string): Promise<void> => {
     const trimmedName = name.trim();
     if (!trimmedName) throw new Error('Template name is required');
-    if (segments.length === 0 && wishlistHabits.length === 0) {
-      throw new Error('Add at least one segment or wishlist habit before saving a day template.');
+    if (segments.length === 0 && allDayHabits.length === 0 && wishlistHabits.length === 0) {
+      throw new Error('Add a segment, all-day habit, or wishlist habit before saving a day template.');
     }
 
     const nextTemplate: DayTemplate = {

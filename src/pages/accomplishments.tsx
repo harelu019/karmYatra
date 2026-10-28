@@ -1,8 +1,7 @@
 import * as React from "react";
-import { useState, useMemo } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { format, parseISO } from "date-fns";
 import { motion } from "framer-motion";
-import { Navbar } from "@/components/Navbar";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
 import { DayRating } from "@/components/DayRating";
@@ -126,7 +125,7 @@ function EntryCard({
 }
 
 export default function accomplishments() {
-  const { reflections, isLoaded, saveReflection } = useReflections();
+  const { reflections, isLoaded, saveReflection, error } = useReflections();
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(
     null,
   );
@@ -134,6 +133,22 @@ export default function accomplishments() {
   const [monthFilter, setMonthFilter] = useState("all");
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [ratingFilter, setRatingFilter] = useState("all");
+
+  useEffect(() => {
+    if (!isLoaded) return;
+    const openDate = (requestedDate: string | null) => {
+      if (!requestedDate) return;
+      const requestedEntry = reflections.find((entry) => entry.date === requestedDate);
+      if (requestedEntry) {
+        setSelectedEntry(requestedEntry);
+        window.history.replaceState(window.history.state, '', window.location.pathname);
+      }
+    };
+    openDate(new URLSearchParams(window.location.search).get('date'));
+    const handleOpen = (event: Event) => openDate((event as CustomEvent<{ date?: string }>).detail?.date ?? null);
+    window.addEventListener('lumina_journal_open', handleOpen);
+    return () => window.removeEventListener('lumina_journal_open', handleOpen);
+  }, [isLoaded, reflections]);
 
   const filteredEntries = useMemo(() => {
     return reflections.filter((entry) => {
@@ -167,14 +182,27 @@ export default function accomplishments() {
     [reflections]
   );
 
-  if (!isLoaded) return null;
+  if (!isLoaded) {
+    return (
+      <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+        <main className="relative flex-1 w-full py-7 sm:py-10">
+          <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 sm:px-4 md:px-6" aria-label="Loading journal archive" aria-busy="true">
+            <div className="h-14 w-56 animate-pulse rounded-xl bg-muted/50" />
+            <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+              {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-64 animate-pulse rounded-2xl border border-border/50 bg-card/45" />)}
+            </div>
+          </div>
+        </main>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen flex flex-col bg-background lumina-mesh-bg">
-      <Navbar />
+    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="relative flex-1 w-full py-7 sm:py-10">
         <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 px-3 sm:px-4 md:px-6">
+          {error && <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">{error}</div>}
           {/* ── Page Header ── */}
           <motion.div
             initial={{ opacity: 0, y: -8 }}
@@ -187,9 +215,6 @@ export default function accomplishments() {
                 Journal Archive
               </p>
             </div>
-            <h1 className="text-[2.1rem] sm:text-4xl font-bold tracking-tight text-foreground font-serif">
-              Past Reflections
-            </h1>
             <p className="text-sm text-muted-foreground mt-1.5">
               {reflections.length === 0
                 ? "No entries yet — start reflecting on the Today tab."
