@@ -53,6 +53,7 @@ export interface LuminaSettings {
   soundDefault: string;
   soundVolume: number;
   soundFollowsTimer: boolean;
+  playAmbientOnlyInSession: boolean;
   alertChime: boolean;
   chimePreset: string;
   flowAlertIntervalMinutes: number;

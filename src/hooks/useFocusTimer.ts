@@ -249,6 +249,18 @@ export function useFocusTimer(
     };
   }, [activeSession, settings, soundPlaying]);
 
+  // Ambient sound automatic control based on playAmbientOnlyInSession setting
+  useEffect(() => {
+    if (settings.playAmbientOnlyInSession) {
+      const isRunningFocus = activeSession?.status === "running" && activeSession?.phase === "focus";
+      if (isRunningFocus && currentSound !== "none") {
+        setSoundPlaying(true);
+      } else {
+        setSoundPlaying(false);
+      }
+    }
+  }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, currentSound]);
+
   // Audio player synchronization
   useEffect(() => {
     if (!soundPlaying || currentSound === "none") {

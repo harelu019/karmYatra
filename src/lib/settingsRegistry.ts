@@ -71,6 +71,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   soundDefault: "none",
   soundVolume: 50,
   soundFollowsTimer: true,
+  playAmbientOnlyInSession: false,
   alertChime: true,
   chimePreset: "school_bell",
   flowAlertIntervalMinutes: 45,
@@ -312,6 +313,14 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     description: "Mutes background noise and tones automatically during rest phases.",
     type: "boolean",
     defaultValue: true,
+  },
+  {
+    id: "playAmbientOnlyInSession",
+    category: "focus",
+    label: "Play Ambient Sound Only in Session",
+    description: "When enabled, background ambient sounds automatically play when a focus session starts and stop when paused or resting.",
+    type: "boolean",
+    defaultValue: false,
   },
   {
     id: "alertChime",
