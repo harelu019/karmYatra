@@ -1,73 +1,87 @@
-# Smooth Tab Transitions, Light Theme Fix & Curtain Sidebar Animation
+# Mode Switch Refinement, Flow State Work Mode & Audio Alert Engine
 
-Fix the light theme toggle issue, implement fluid slide and fade tab switching with view caching to minimize loading states, expand all sidebar sections by default (including Life and Mind), and enhance the sidebar collapse/expand animation into a continuous curtain-like motion.
+Remove mode-switch confirmation prompts, implement the open-ended **Flow State** work mode with count-up tracking, and build a unified audio alert engine featuring smooth background audio fade-out and customizable multi-chime bell notifications.
 
-> [!IMPORTANT] User Confirmed Preferences
-> - **Tab Transition Style**: Subtle slide and fade with lazy view caching for instant, continuous navigation without recurring loading spinners.
-> - **Sidebar Default State**: Expand all sidebar sections ("Life", "Mind", etc.) by default on initial application load.
-> - **Light Theme Styling**: Warm cream tone canvas (`#FAF8F5`) with soft purple & violet accents, crisp typography, and tailored surface contrast.
+> [!IMPORTANT] Confirmed User Specifications
+> - **Direct Mode Switching**: Zero modal prompts when switching between Pomodoro, Ultradian, and Flow State modes—mode changes execute immediately.
+> - **Flow State Mode**: Open-ended count-UP focus timer (`00:00` -> `01:30:00`...) with optional periodic break reminders, continuous elapsed logging, and quality rating on finish.
+> - **Audio Fade-out & Multi-Chime Bell Engine**: Background ambient noise smoothly fades out over the last 3–5 seconds before phase completion, followed by a customizable 3–4 repeat bell chime (Singing Bowl, School Bell, Zen Gong, Digital Chime).
 
 ---
 
 ### 1. Overview & Core Concept
 
-This update focuses on making the **Lumina Reflection Journal** feel extremely responsive, fluid, and visually polished across desktop and mobile screens. Key improvements include:
-1. **Theme Toggle Repair**: Restoring the Light Theme toggle functionality by syncing `document.documentElement` class state with `SettingsContext` and providing a warm cream background canvas with soft purple accents.
-2. **Tab Transition Engine**: Implementing Framer Motion view transitions (`AnimatePresence` with subtle horizontal drift + opacity fade) combined with view caching so tab switches feel instantaneous and rarely trigger skeleton loading states.
-3. **Curtain Sidebar Animation**: Upgrading the left sidebar expand/collapse motion to a curtain-like continuous curve (`cubic-bezier(0.16, 1, 0.3, 1)`) with hardware-accelerated transforms.
-4. **Default Section Expansion**: Ensuring "Life", "Mind", and all navigation dropdown groups are expanded by default on application launch.
+This update elevates Lumina's focus timer experience:
+1. **Instant Mode Switching**: Eliminates the confirmation dialog when switching focus modes (Pomodoro $\leftrightarrow$ Ultradian $\leftrightarrow$ Flow), allowing fluid mode changes.
+2. **Flow State Work Mode**: Introduces a third core work mode alongside Pomodoro and Ultradian. Flow State allows endless, distraction-free concentration where time counts up continuously without a countdown limit. Users can optionally set periodic milestone alerts (e.g., chime every 45m or 60m).
+3. **Smooth Audio Fade-out & Bell Engine**: Enhances `focusSound.ts` procedural Web Audio API engine to gently fade ambient audio down to 0 volume before triggering a multi-strike chime (3-4 pulses) using user-selectable chime presets.
 
 ---
 
-### 2. Technical Architecture & Component Structure
+### 2. Technical Architecture & Data Strategy
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
-│                          App Layout Architecture                       │
+│                        Focus & Audio System Flow                       │
 ├────────────────────────────────────────────────────────────────────────┤
 │                                                                        │
-│   ┌─────────────────────────┐  ┌───────────────────────────────────┐   │
-│   │       AppSidebar        │  │             MainLayout            │   │
-│   │                         │  │                                   │   │
-│   │  - Expanded Sections    │  │  - Theme Context Hook             │   │
-│   │    (Life, Mind, etc.)   │  │  - Tab Transition Wrapper          │   │
-│   │  - Curtain Collapse/    │  │    (Framer Motion Slide + Fade)  │   │
-│   │    Expand Motion        │  │  - View Cache Engine              │   │
-│   └─────────────────────────┘  └───────────────────────────────────┘   │
+│   ┌────────────────────────────────────────────────────────────────┐   │
+│   │                        Focus Modes                             │   │
+│   │   [Pomodoro (25m)]   [Ultradian (90m)]   [Flow State (Count UP)] │   │
+│   └───────────────────────────────┬────────────────────────────────┘   │
+│                                   │                                    │
+│                                   ▼                                    │
+│   ┌────────────────────────────────────────────────────────────────┐   │
+│   │                    useFocusTimer Hook Engine                   │   │
+│   │  - Count-up / Count-down timer state                           │   │
+│   │  - Immediate mode switching without modals                      │   │
+│   │  - Audio Fade-out Trigger (last 3-5s before completion)        │   │
+│   └───────────────────────────────┬────────────────────────────────┘   │
+│                                   │                                    │
+│                                   ▼                                    │
+│   ┌────────────────────────────────────────────────────────────────┐   │
+│   │                 Web Audio Engine (focusSound.ts)               │   │
+│   │  - Smooth GainNode Fade-out (1.0 -> 0.0)                       │   │
+│   │  - Configurable Multi-Strike Chimes (Gong, School Bell, etc.)   │   │
+│   └────────────────────────────────────────────────────────────────┘   │
 │                                                                        │
-│                                ┌───────────────────────────────────┐   │
-│                                │           Active Tab View         │   │
-│                                │  (Home / Habits / Goals / Focus)  │   │
-│                                └───────────────────────────────────┘   │
 └────────────────────────────────────────────────────────────────────────┘
 ```
+
+#### Interactive Component Mapping
+- **`FocusTimerView.tsx`**:
+  - Direct `switchMode("pomodoro" | "ultradian" | "flow")` call on tab clicks without modal dialogs.
+  - Mode selector tabs: **Pomodoro**, **Ultradian**, and **Flow State**.
+  - Displays count-UP digital readout (`00:00`, `25:30`, `1:15:00`) when in Flow State mode.
+- **`useFocusTimer.ts`**:
+  - Handles `mode: "flow"`. Tracks `elapsedSeconds` incrementing continuously every second.
+  - Checks optional periodic milestone alerts (e.g. chime every $N$ minutes).
+- **`focusSound.ts`**:
+  - Implements `fadeOutAndChime(chimeType: string)` with Web Audio API `linearRampToValueAtTime`.
+  - Provides chime sounds: `singing_bowl`, `school_bell`, `zen_gong`, `digital_chime`.
 
 ---
 
 ### 3. Implementation Steps
 
-#### Step 1: Light Theme Fix & Warm Cream Palette
-- Audit `src/context/SettingsContext.tsx`, `src/components/ThemeToggle.tsx`, and `index.css`.
-- Ensure theme state (`light` / `dark` / `system`) updates the DOM class on `document.documentElement` (`light` class and removing `dark` class properly).
-- Define warm cream light theme variables in `index.css`:
-  - Canvas background: `#FAF8F5`
-  - Card / surface background: `#FFFFFF` and `#FFFDF9`
-  - Primary text: `#1C1917` (Stone 900)
-  - Secondary text: `#57534E` (Stone 600)
-  - Soft purple accent: `#7C3AED` (Violet 600) / `#8B5CF6` (Violet 500)
-  - Hairline borders: `#E7E5E4` (Stone 200)
+#### Step 1: Remove Mode Switch Confirmation Prompts
+- Modify `FocusTimerView.tsx` so clicking Pomodoro or Ultradian or pressing `M` executes `switchMode(newMode)` directly without setting `confirmSwitchMode`.
+- Remove the `Switch Mode?` confirmation modal container.
 
-#### Step 2: Instant & Smooth Tab Switch Animations
-- Wrap the main content view router in `src/App.tsx` or `src/components/layout/MainLayout.tsx` with Framer Motion `AnimatePresence`.
-- Create a lightweight `TabTransition` component using slide & fade animations (`opacity: 0 -> 1`, `x: -8px -> 0px` with 150ms settling time).
-- Add view state caching so already-mounted views maintain their local state without re-triggering full initial loading skeletons during frequent tab toggles.
+#### Step 2: Implement Flow State Work Mode
+- Extend `FocusMode` type in `src/types/focus.ts` to include `"flow"`.
+- Update `useFocusTimer.ts` to handle Flow State mode:
+  - When in Flow State, `remainingSeconds` displays elapsed count-UP time.
+  - Pause/Resume and End Early function seamlessly, logging the exact elapsed duration into `addSession`.
+  - Add optional periodic alert configuration (e.g., chime alert every 45m or 60m).
 
-#### Step 3: Continuous Curtain-like Sidebar Animation
-- Refine the sidebar expand/collapse implementation in `src/components/layout/AppSidebar.tsx` and `src/components/ui/sidebar.tsx`.
-- Apply continuous easing (`cubic-bezier(0.16, 1, 0.3, 1)`) for width and transform transitions so the sidebar opens and closes like a smooth curtain without jitter.
-- Set default open states for sidebar collapsible section groups ("Life", "Mind", "Productivity", etc.) so they are expanded by default.
+#### Step 3: Unified Audio Fade-Out & Configurable Chime Engine
+- Upgrade `src/utils/focusSound.ts`:
+  - Add `fadeAmbientSound(durationSeconds: number)` to ramp ambient sound volume down to 0 smoothly.
+  - Implement multi-strike chime generator (`playChime(type, repeatCount = 3)`).
+  - Add chime presets: `singing_bowl`, `school_bell`, `zen_gong`, `digital_chime`.
+- Update `useSettings.ts` / `settingsRegistry.ts` to include `chimePreset` setting.
 
-#### Step 4: Verification & Performance Audit
-- Verify light theme switching in both local state and persistent storage across page reloads.
-- Test tab switching speed to confirm zero visual glitches, no layout thrashing, and crisp 60fps performance.
-- Run `compile_applet` and `lint_applet` to confirm zero build errors.
+#### Step 4: UI Refinement & Verification
+- Add Flow State tab pill in `FocusTimerView.tsx` with a stream/liquid icon.
+- Run `compile_applet` and `lint_applet` to confirm zero compilation errors.

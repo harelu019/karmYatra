@@ -37,6 +37,9 @@ const Settings        = lazy(() => import("@/pages/settings"));
 const Guide           = lazy(() => import("@/pages/guide"));
 const NotFound        = lazy(() => import("@/pages/not-found"));
 
+import { useLocation } from "wouter";
+import { preloadAllRoutes } from "@/components/layout/AppSidebar";
+
 function PageLoader() {
   return (
     <div className="min-h-screen flex items-center justify-center bg-background">
@@ -46,27 +49,44 @@ function PageLoader() {
 }
 
 function Router() {
+  const [location] = useLocation();
+
+  useEffect(() => {
+    window.scrollTo({ top: 0, behavior: "instant" });
+  }, [location]);
+
   return (
     <Suspense fallback={<PageLoader />}>
-      <Switch>
-        <Route path="/"                component={Home} />
-        <Route path="/inbox"           component={Inbox} />
-        <Route path="/boards"          component={Boards} />
-        <Route path="/schedule"        component={Schedule} />
-        <Route path="/accomplishments" component={Accomplishments} />
-        <Route path="/goals"           component={Goals} />
-        <Route path="/promises"        component={Promises} />
-        <Route path="/habits"          component={Habits} />
-        <Route path="/tasks"           component={Tasks} />
-        <Route path="/habit-tracker"   component={HabitTracker} />
-        <Route path="/analysis"        component={Analysis} />
-        <Route path="/flashback"       component={Flashback} />
-        <Route path="/trophies"        component={Trophies} />
-        <Route path="/focus"           component={Focus} />
-        <Route path="/settings"        component={Settings} />
-        <Route path="/guide"           component={Guide} />
-        <Route                         component={NotFound} />
-      </Switch>
+      <AnimatePresence mode="wait" initial={false}>
+        <motion.div
+          key={location}
+          initial={{ opacity: 0, x: -6 }}
+          animate={{ opacity: 1, x: 0 }}
+          exit={{ opacity: 0, x: 6 }}
+          transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+          className="w-full h-full min-w-0"
+        >
+          <Switch location={location}>
+            <Route path="/"                component={Home} />
+            <Route path="/inbox"           component={Inbox} />
+            <Route path="/boards"          component={Boards} />
+            <Route path="/schedule"        component={Schedule} />
+            <Route path="/accomplishments" component={Accomplishments} />
+            <Route path="/goals"           component={Goals} />
+            <Route path="/promises"        component={Promises} />
+            <Route path="/habits"          component={Habits} />
+            <Route path="/tasks"           component={Tasks} />
+            <Route path="/habit-tracker"   component={HabitTracker} />
+            <Route path="/analysis"        component={Analysis} />
+            <Route path="/flashback"       component={Flashback} />
+            <Route path="/trophies"        component={Trophies} />
+            <Route path="/focus"           component={Focus} />
+            <Route path="/settings"        component={Settings} />
+            <Route path="/guide"           component={Guide} />
+            <Route                         component={NotFound} />
+          </Switch>
+        </motion.div>
+      </AnimatePresence>
     </Suspense>
   );
 }

@@ -54,6 +54,8 @@ export interface LuminaSettings {
   soundVolume: number;
   soundFollowsTimer: boolean;
   alertChime: boolean;
+  chimePreset: string;
+  flowAlertIntervalMinutes: number;
   alertTabCountdown: boolean;
   alertSystemNotification: boolean;
   dailyFocusGoalMinutes: number;

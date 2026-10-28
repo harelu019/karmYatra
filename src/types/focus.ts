@@ -1,5 +1,5 @@
 // ── Focus Schema v1.2 ──────────────────────────────────────────────
-export type FocusMode = "pomodoro" | "ultradian";
+export type FocusMode = "pomodoro" | "ultradian" | "flow";
 export type FocusPhase = "focus" | "shortBreak" | "longBreak" | "recovery";
 export type FocusSubject = "physics" | "chemistry" | "maths" | "other" | string;
 
@@ -47,6 +47,7 @@ export interface ActiveFocusSession {
   elapsedSeconds: number; // accumulated elapsed focus time in seconds
   lastTickAt: number; // timestamp ms of when the timer started or resumed
   round: number; // current round
+  flowAlertIntervalMinutes?: number; // optional periodic milestone alert interval for Flow mode
   taskId?: string | null;
   taskTitle?: string | null;
   segmentId?: string | null;
@@ -60,3 +61,4 @@ export interface ActiveFocusSession {
   deviceLabel: string;
   lastHeartbeat: number;
 }
+

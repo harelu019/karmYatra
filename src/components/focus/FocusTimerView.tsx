@@ -85,7 +85,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
     resolveConflictAdoptRemote,
   } = timer;
 
-  const [confirmSwitchMode, setConfirmSwitchMode] = React.useState<FocusMode | null>(null);
+  const { updateSetting } = useSettings();
   const [showNotes, setShowNotes] = React.useState(true);
   const [isZenMode, setIsZenMode] = React.useState(false);
   const [isScreenFree, setIsScreenFree] = React.useState(false);
@@ -103,10 +103,9 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
         ? settings.ultradianFocusDuration
         : settings.pomodoroFocusDuration) * 60;
 
-  const progressPercent = Math.min(
-    100,
-    Math.max(0, ((totalTargetSec - remainingSeconds) / totalTargetSec) * 100)
-  );
+  const progressPercent = currentMode === "flow"
+    ? 100
+    : Math.min(100, Math.max(0, ((totalTargetSec - remainingSeconds) / totalTargetSec) * 100));
 
   // In-focus keyboard shortcuts
   React.useEffect(() => {
@@ -129,9 +128,9 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
         }
       } else if (e.key === "m" || e.key === "M") {
         e.preventDefault();
-        const next = currentMode === "pomodoro" ? "ultradian" : "pomodoro";
-        if (isRunning || isPaused) setConfirmSwitchMode(next);
-        else switchMode(next);
+        const modes: FocusMode[] = ["pomodoro", "ultradian", "flow"];
+        const nextIdx = (modes.indexOf(currentMode) + 1) % modes.length;
+        switchMode(modes[nextIdx]);
       } else if (e.key === "z" || e.key === "Z") {
         e.preventDefault();
         setIsZenMode((prev) => !prev);
@@ -178,16 +177,11 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
 
       {/* Top Header: Mode switch & Presets */}
       <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        {/* Mode switcher tabs */}
+        {/* Mode switcher tabs (Direct switching without modal prompt) */}
         <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border/40">
           <button
             type="button"
-            onClick={() => {
-              if (currentMode !== "pomodoro") {
-                if (isRunning || isPaused) setConfirmSwitchMode("pomodoro");
-                else switchMode("pomodoro");
-              }
-            }}
+            onClick={() => switchMode("pomodoro")}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
               currentMode === "pomodoro"
                 ? "bg-card text-foreground shadow-sm"
@@ -200,12 +194,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
 
           <button
             type="button"
-            onClick={() => {
-              if (currentMode !== "ultradian") {
-                if (isRunning || isPaused) setConfirmSwitchMode("ultradian");
-                else switchMode("ultradian");
-              }
-            }}
+            onClick={() => switchMode("ultradian")}
             className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
               currentMode === "ultradian"
                 ? "bg-card text-foreground shadow-sm"
@@ -215,41 +204,79 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
             <Zap className="w-3.5 h-3.5 text-amber-500" />
             Ultradian (90m)
           </button>
-        </div>
-
-        {/* Preset duration pills */}
-        <div className="flex items-center gap-1.5">
-          {(currentMode === "pomodoro" ? POMODORO_PRESETS : ULTRADIAN_PRESETS).map((preset) => {
-            const isMatch = Math.round(totalTargetSec / 60) === preset.focus;
-            return (
-              <button
-                key={preset.label}
-                type="button"
-                onClick={() => {
-                  setTargetDuration(preset.focus);
-                }}
-                disabled={isRunning}
-                className={`px-3 py-1.5 rounded-xl text-xs font-medium transition ${
-                  isMatch
-                    ? "bg-primary/15 text-primary border border-primary/30 font-semibold"
-                    : "bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent"
-                } disabled:opacity-50`}
-              >
-                {preset.label}
-              </button>
-            );
-          })}
 
           <button
             type="button"
-            onClick={() => setIsCycleModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted/70 transition border border-transparent hover:border-border/50"
-            title="Configure custom block lengths, break durations & cycle counts"
+            onClick={() => switchMode("flow")}
+            className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+              currentMode === "flow"
+                ? "bg-card text-foreground shadow-sm text-sky-400 font-bold"
+                : "text-muted-foreground hover:text-foreground"
+            }`}
           >
-            <Sliders className="w-3.5 h-3.5 text-primary" />
-            <span className="hidden sm:inline">Custom / Cycles</span>
-            <span className="sm:hidden">Custom</span>
+            <Sparkles className="w-3.5 h-3.5 text-sky-400 animate-pulse" />
+            Flow State (∞)
           </button>
+        </div>
+
+        {/* Preset duration or Flow milestone pills */}
+        <div className="flex items-center gap-1.5">
+          {currentMode === "flow" ? (
+            <div className="flex items-center gap-1.5 text-xs font-medium text-muted-foreground">
+              <span className="hidden sm:inline">Milestone Chime:</span>
+              {[0, 30, 45, 60, 90].map((mins) => {
+                const active = (settings.flowAlertIntervalMinutes ?? 45) === mins;
+                return (
+                  <button
+                    key={mins}
+                    type="button"
+                    onClick={() => updateSetting("flowAlertIntervalMinutes", mins)}
+                    className={`px-2.5 py-1 rounded-xl text-xs font-semibold transition ${
+                      active
+                        ? "bg-sky-500/20 text-sky-400 border border-sky-500/40"
+                        : "bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent"
+                    }`}
+                  >
+                    {mins === 0 ? "Off" : `${mins}m`}
+                  </button>
+                );
+              })}
+            </div>
+          ) : (
+            (currentMode === "pomodoro" ? POMODORO_PRESETS : ULTRADIAN_PRESETS).map((preset) => {
+              const isMatch = Math.round(totalTargetSec / 60) === preset.focus;
+              return (
+                <button
+                  key={preset.label}
+                  type="button"
+                  onClick={() => {
+                    setTargetDuration(preset.focus);
+                  }}
+                  disabled={isRunning}
+                  className={`px-3 py-1.5 rounded-xl text-xs font-medium transition ${
+                    isMatch
+                      ? "bg-primary/15 text-primary border border-primary/30 font-semibold"
+                      : "bg-muted/40 text-muted-foreground hover:bg-muted/70 hover:text-foreground border border-transparent"
+                  } disabled:opacity-50`}
+                >
+                  {preset.label}
+                </button>
+              );
+            })
+          )}
+
+          {currentMode !== "flow" && (
+            <button
+              type="button"
+              onClick={() => setIsCycleModalOpen(true)}
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-semibold text-muted-foreground hover:text-foreground bg-muted/40 hover:bg-muted/70 transition border border-transparent hover:border-border/50"
+              title="Configure custom block lengths, break durations & cycle counts"
+            >
+              <Sliders className="w-3.5 h-3.5 text-primary" />
+              <span className="hidden sm:inline">Custom / Cycles</span>
+              <span className="sm:hidden">Custom</span>
+            </button>
+          )}
         </div>
       </div>
 
@@ -274,25 +301,39 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
               <div className="flex items-center gap-1.5 font-semibold text-foreground">
                 <Coffee className="w-3.5 h-3.5 text-primary" />
                 <span>
-                  {currentMode === "pomodoro"
+                  {currentMode === "flow"
+                    ? "Flow State — Open-Ended Deep Focus"
+                    : currentMode === "pomodoro"
                     ? `Cycle ${activeSession?.round || 1} of ${settings.pomodoroRoundsBeforeLongBreak}`
                     : "Ultradian Sprint & Recovery Cycle"}
                 </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setIsCycleModalOpen(true)}
-                className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
-              >
-                <Sliders className="w-3 h-3" />
-                <span>Configure Cycles & Breaks</span>
-              </button>
+              {currentMode !== "flow" && (
+                <button
+                  type="button"
+                  onClick={() => setIsCycleModalOpen(true)}
+                  className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
+                >
+                  <Sliders className="w-3 h-3" />
+                  <span>Configure Cycles & Breaks</span>
+                </button>
+              )}
             </div>
 
             {/* Step Pills Chain */}
             <div className="flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none text-[11px] font-mono">
-              {currentMode === "pomodoro" ? (
+              {currentMode === "flow" ? (
+                <div className="flex items-center gap-2 text-xs font-sans font-semibold">
+                  <span className="px-3 py-1 rounded-xl bg-sky-500/15 text-sky-400 border border-sky-500/30">
+                    🌊 Endless Flow (Counting UP)
+                  </span>
+                  <span className="text-muted-foreground">·</span>
+                  <span className="px-3 py-1 rounded-xl bg-muted/40 text-muted-foreground border border-border/40">
+                    🔔 Chime Alert: {settings.flowAlertIntervalMinutes ? `Every ${settings.flowAlertIntervalMinutes}m` : "Off"}
+                  </span>
+                </div>
+              ) : currentMode === "pomodoro" ? (
                 Array.from({ length: settings.pomodoroRoundsBeforeLongBreak }).map((_, idx) => {
                   const roundNum = idx + 1;
                   const currentRound = activeSession?.round || 1;
@@ -360,14 +401,18 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
           <div className="mb-4 flex items-center gap-2">
             <span
               className={`px-3.5 py-1 rounded-full text-xs font-bold uppercase tracking-widest border transition-colors ${
-                phase === "focus"
+                currentMode === "flow"
+                  ? "bg-sky-500/15 text-sky-400 border-sky-500/30"
+                  : phase === "focus"
                   ? "bg-primary/15 text-primary border-primary/30"
                   : phase === "shortBreak"
                   ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
                   : "bg-blue-500/15 text-blue-400 border-blue-500/30"
               }`}
             >
-              {phase === "focus"
+              {currentMode === "flow"
+                ? "Flow State"
+                : phase === "focus"
                 ? currentMode === "ultradian"
                   ? "Ultradian Sprint"
                   : "Deep Focus"
@@ -663,37 +708,6 @@ export function FocusTimerView({ timer, getTaskFocusSeconds }: FocusTimerViewPro
           />
         </div>
       </div>
-
-      {/* Switch Mode Confirmation Dialog */}
-      {confirmSwitchMode && (
-        <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-sm rounded-2xl border border-border bg-card p-5 shadow-2xl flex flex-col gap-3">
-            <h4 className="font-semibold text-sm text-foreground">Switch Mode?</h4>
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              You are currently focusing. Switching to {confirmSwitchMode} will safely log any completed focus time before starting the new mode.
-            </p>
-            <div className="flex items-center justify-end gap-2 pt-2">
-              <button
-                type="button"
-                onClick={() => setConfirmSwitchMode(null)}
-                className="px-3 py-1.5 text-xs text-muted-foreground hover:text-foreground"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  switchMode(confirmSwitchMode);
-                  setConfirmSwitchMode(null);
-                }}
-                className="px-4 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/95 transition"
-              >
-                Switch & Save
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
       {/* Immersive Zen Mode Overlay */}
       <AnimatePresence>
         {isZenMode && (

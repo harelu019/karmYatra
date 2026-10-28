@@ -216,34 +216,86 @@ class FocusAudioEngine {
     } as any;
   }
 
-  public playChime() {
+  public fadeAmbientSound(durationSeconds: number = 3): Promise<void> {
+    return new Promise((resolve) => {
+      if (!this.ctx || !this.masterGain || this.currentType === "none") {
+        resolve();
+        return;
+      }
+      try {
+        const now = this.ctx.currentTime;
+        this.masterGain.gain.cancelScheduledValues(now);
+        this.masterGain.gain.setValueAtTime(this.currentVolume, now);
+        this.masterGain.gain.linearRampToValueAtTime(0.0001, now + durationSeconds);
+      } catch {}
+      setTimeout(() => {
+        this.stop();
+        resolve();
+      }, durationSeconds * 1000);
+    });
+  }
+
+  public playChime(presetName: string = "school_bell", repeatCount: number = 3) {
     const ctx = this.initContext();
     if (!ctx) return;
 
+    for (let i = 0; i < repeatCount; i++) {
+      const delay = i * 0.45;
+      this.strikeChimePreset(ctx, presetName, delay);
+    }
+  }
+
+  private strikeChimePreset(ctx: AudioContext, presetName: string, delaySeconds: number) {
     const chimeGain = ctx.createGain();
-    chimeGain.gain.setValueAtTime(0.4 * this.currentVolume, ctx.currentTime);
+    const startTime = ctx.currentTime + delaySeconds;
+    chimeGain.gain.setValueAtTime(0.4 * this.currentVolume, startTime);
     chimeGain.connect(ctx.destination);
 
-    // Warm chord (A4 440Hz + E5 660Hz + C#5 554Hz)
-    const freqs = [440, 554.37, 659.25, 880];
+    let freqs: number[] = [];
+    let decayTime = 2.0;
+
+    switch (presetName) {
+      case "school_bell":
+        // School bell chime (crisp high metallic frequencies)
+        freqs = [1046.5, 1318.5, 1567.9, 2093.0];
+        decayTime = 1.2;
+        break;
+      case "zen_gong":
+        // Low fundamental gong with resonant overtones
+        freqs = [144, 288, 432, 576];
+        decayTime = 3.5;
+        break;
+      case "digital_chime":
+        // Modern bright digital chime
+        freqs = [523.25, 659.25, 783.99, 1046.5];
+        decayTime = 1.5;
+        break;
+      case "singing_bowl":
+      default:
+        // Warm Tibetan bowl chord
+        freqs = [440, 554.37, 659.25, 880];
+        decayTime = 2.5;
+        break;
+    }
+
     freqs.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const oscGain = ctx.createGain();
       osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, ctx.currentTime);
+      osc.frequency.setValueAtTime(freq, startTime);
 
-      const now = ctx.currentTime;
-      oscGain.gain.setValueAtTime(0, now);
-      oscGain.gain.linearRampToValueAtTime(0.3 / (idx + 1), now + 0.05);
-      oscGain.gain.exponentialRampToValueAtTime(0.0001, now + 2.5);
+      oscGain.gain.setValueAtTime(0, startTime);
+      oscGain.gain.linearRampToValueAtTime(0.3 / (idx + 1), startTime + 0.04);
+      oscGain.gain.exponentialRampToValueAtTime(0.0001, startTime + decayTime);
 
       osc.connect(oscGain);
       oscGain.connect(chimeGain);
 
-      osc.start(now);
-      osc.stop(now + 2.6);
+      osc.start(startTime);
+      osc.stop(startTime + decayTime + 0.1);
     });
   }
 }
 
 export const focusAudio = new FocusAudioEngine();
+

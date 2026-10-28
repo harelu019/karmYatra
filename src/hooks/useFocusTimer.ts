@@ -147,6 +147,12 @@ export function useFocusTimer(
   }, []);
 
   // Main countdown timer interval loop
+  // Ref to track fade-out trigger so it runs once per completion cycle
+  const fadeOutTriggeredRef = useRef<boolean>(false);
+  // Ref to track flow milestone alerts
+  const lastFlowMilestoneRef = useRef<number>(0);
+
+  // Main countdown timer interval loop
   useEffect(() => {
     if (!activeSession) {
       setRemainingSeconds(settings.pomodoroFocusDuration * 60);
@@ -156,8 +162,10 @@ export function useFocusTimer(
       return;
     }
 
-    // Realtime sync from Settings if session hasn't started ticking yet
-    if (activeSession.elapsedSeconds === 0 && activeSession.status === "paused") {
+    const isFlowMode = activeSession.mode === "flow";
+
+    // Realtime sync from Settings if session hasn't started ticking yet (non-flow)
+    if (!isFlowMode && activeSession.elapsedSeconds === 0 && activeSession.status === "paused") {
       const defaultMins =
         activeSession.mode === "ultradian"
           ? settings.ultradianFocusDuration
@@ -168,13 +176,15 @@ export function useFocusTimer(
     }
 
     if (activeSession.status !== "running") {
-      const rem = Math.max(
-        0,
-        Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds)
-      );
-      setRemainingSeconds(rem);
+      fadeOutTriggeredRef.current = false;
+      const displaySeconds = isFlowMode
+        ? Math.round(activeSession.elapsedSeconds)
+        : Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
+      setRemainingSeconds(displaySeconds);
       if (typeof document !== "undefined") {
-        document.title = `(${formatDigitalTimer(rem)}) Lumina Focus`;
+        document.title = isFlowMode
+          ? `(${formatDigitalTimer(displaySeconds)}) Flow State | Lumina`
+          : `(${formatDigitalTimer(displaySeconds)}) Lumina Focus`;
       }
       return;
     }
@@ -183,32 +193,61 @@ export function useFocusTimer(
       const now = Date.now();
       const elapsedSinceTick = (now - activeSession.lastTickAt) / 1000;
       const totalElapsed = activeSession.elapsedSeconds + elapsedSinceTick;
-      const rem = Math.max(0, Math.round(activeSession.targetDurationSeconds - totalElapsed));
 
-      setRemainingSeconds(rem);
+      if (isFlowMode) {
+        const currentElapsedSec = Math.round(totalElapsed);
+        setRemainingSeconds(currentElapsedSec);
 
-      // Tab countdown title
-      if (settings.alertTabCountdown && typeof document !== "undefined") {
-        const phaseName =
-          activeSession.phase === "focus"
-            ? "Focus"
-            : activeSession.phase === "shortBreak"
-            ? "Short Break"
-            : "Break";
-        document.title = `${formatDigitalTimer(rem)} ⏳ ${phaseName} | Lumina`;
-      }
+        // Check optional Flow State milestone chime
+        const alertIntervalMins = settings.flowAlertIntervalMinutes || 45;
+        if (alertIntervalMins > 0) {
+          const alertIntervalSec = alertIntervalMins * 60;
+          const currentMilestone = Math.floor(currentElapsedSec / alertIntervalSec);
+          if (currentMilestone > 0 && currentMilestone > lastFlowMilestoneRef.current) {
+            lastFlowMilestoneRef.current = currentMilestone;
+            if (settings.alertChime && settings.soundEnabled) {
+              focusAudio.playChime(settings.chimePreset || "school_bell", 3);
+            }
+            toast.info(`Flow State Milestone: ${currentMilestone * alertIntervalMins} minutes!`);
+          }
+        }
 
-      // Check if finished
-      if (rem <= 0) {
-        clearInterval(interval);
-        handlePhaseComplete();
+        if (settings.alertTabCountdown && typeof document !== "undefined") {
+          document.title = `🌊 ${formatDigitalTimer(currentElapsedSec)} Flow State | Lumina`;
+        }
+      } else {
+        const rem = Math.max(0, Math.round(activeSession.targetDurationSeconds - totalElapsed));
+        setRemainingSeconds(rem);
+
+        // Smooth ambient audio fade-out when 4 seconds remain
+        if (rem <= 4 && rem > 0 && !fadeOutTriggeredRef.current && soundPlaying) {
+          fadeOutTriggeredRef.current = true;
+          focusAudio.fadeAmbientSound(3);
+        }
+
+        // Tab countdown title
+        if (settings.alertTabCountdown && typeof document !== "undefined") {
+          const phaseName =
+            activeSession.phase === "focus"
+              ? "Focus"
+              : activeSession.phase === "shortBreak"
+              ? "Short Break"
+              : "Break";
+          document.title = `${formatDigitalTimer(rem)} ⏳ ${phaseName} | Lumina`;
+        }
+
+        // Check if finished
+        if (rem <= 0) {
+          clearInterval(interval);
+          handlePhaseComplete();
+        }
       }
     }, 500);
 
     return () => {
       clearInterval(interval);
     };
-  }, [activeSession, settings]);
+  }, [activeSession, settings, soundPlaying]);
 
   // Audio player synchronization
   useEffect(() => {
@@ -234,10 +273,11 @@ export function useFocusTimer(
   // Phase completion logic
   const handlePhaseComplete = useCallback(async () => {
     if (!activeSession) return;
+    fadeOutTriggeredRef.current = false;
 
-    // 1. Play chime
+    // 1. Play configurable multi-strike chime bell (school_bell, singing_bowl, etc.)
     if (settings.alertChime && settings.soundEnabled) {
-      focusAudio.playChime();
+      focusAudio.playChime(settings.chimePreset || "school_bell", 3);
     }
 
     // 2. Desktop notification
@@ -578,10 +618,48 @@ export function useFocusTimer(
   };
 
   const switchMode = (newMode: FocusMode) => {
-    if (!activeSession || activeSession.mode === newMode) return;
+    const now = Date.now();
+
+    if (!activeSession) {
+      const targetMins =
+        newMode === "flow"
+          ? 0
+          : newMode === "ultradian"
+          ? settings.ultradianFocusDuration
+          : settings.pomodoroFocusDuration;
+
+      const fresh: ActiveFocusSession = {
+        schemaVersion: 1,
+        sessionId: `sess_${now}_${Math.random().toString(36).substring(2, 7)}`,
+        mode: newMode,
+        phase: "focus",
+        status: "paused",
+        startedAt: now,
+        targetDurationSeconds: targetMins * 60,
+        elapsedSeconds: 0,
+        lastTickAt: now,
+        round: 1,
+        taskId: null,
+        taskTitle: null,
+        segmentId: null,
+        segmentName: null,
+        subject: settings.defaultSubject as FocusSubject,
+        categoryId: null,
+        attributedDayId: getAttributedDayId(),
+        notes: "",
+        distractions: [],
+        deviceId: CLIENT_DEVICE_ID,
+        deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
+        lastHeartbeat: now,
+      };
+      persistActiveSession(fresh);
+      toast.info(`Switched to ${newMode === "flow" ? "Flow State" : newMode} mode`);
+      return;
+    }
+
+    if (activeSession.mode === newMode) return;
 
     // If session has elapsed focus time, record it before switching
-    const now = Date.now();
     const elapsedSinceTick =
       activeSession.status === "running" ? (now - activeSession.lastTickAt) / 1000 : 0;
     const actualSeconds = Math.round(activeSession.elapsedSeconds + elapsedSinceTick);
@@ -613,7 +691,9 @@ export function useFocusTimer(
     }
 
     const targetMins =
-      newMode === "ultradian"
+      newMode === "flow"
+        ? 0
+        : newMode === "ultradian"
         ? settings.ultradianFocusDuration
         : settings.pomodoroFocusDuration;
 

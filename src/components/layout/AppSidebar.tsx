@@ -18,13 +18,11 @@ import {
   Archive,
   Search,
   Settings,
-  HelpCircle,
   LogOut,
   ChevronLeft,
   ChevronRight,
   ChevronDown,
   X,
-  Menu,
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
 import { useAuth } from '@/context/AuthContext';
@@ -60,6 +58,10 @@ export const preloadRoute = (href: string) => {
   }
 };
 
+export const preloadAllRoutes = () => {
+  Object.values(ROUTE_PRELOADS).forEach((loader) => loader().catch(() => {}));
+};
+
 interface AppSidebarProps {
   isMobileOpen: boolean;
   onMobileClose: () => void;
@@ -76,6 +78,15 @@ export function AppSidebar({
   const [location] = useLocation();
   const { user, signOut } = useAuth();
   const { todayTasks, inboxTasks } = useTasks();
+
+  // Eagerly preload all route modules in idle time after mount
+  useEffect(() => {
+    if (typeof window !== 'undefined' && 'requestIdleCallback' in window) {
+      (window as any).requestIdleCallback(() => preloadAllRoutes());
+    } else {
+      setTimeout(preloadAllRoutes, 400);
+    }
+  }, []);
 
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
@@ -97,14 +108,6 @@ export function AppSidebar({
       return true;
     }
   });
-
-  const toggleGrowth = () => {
-    setIsGrowthOpen((prev) => {
-      const next = !prev;
-      try { localStorage.setItem(STORAGE_GROWTH_OPEN_KEY, String(next)); } catch {}
-      return next;
-    });
-  };
 
   // Hotkeys '[' to collapse and ']' to expand
   useEffect(() => {
@@ -165,22 +168,44 @@ export function AppSidebar({
     const content = (
       <Link
         href={item.href}
+        onMouseEnter={() => preloadRoute(item.href)}
         onClick={onMobileClose}
-        className={`group relative flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-all ${
+        className={`group relative flex items-center gap-3 px-3 py-2 rounded-xl text-xs font-medium transition-colors ${
           isActive
-            ? 'bg-primary/15 text-primary font-bold shadow-sm shadow-primary/5'
+            ? 'bg-primary/15 text-primary font-bold shadow-xs shadow-primary/5'
             : 'text-muted-foreground hover:bg-muted/60 hover:text-foreground'
         } ${isCollapsed ? 'justify-center px-2' : ''}`}
       >
         <Icon className={`w-4 h-4 shrink-0 transition-transform group-hover:scale-110 ${isActive ? 'text-primary' : ''}`} />
-        {!isCollapsed && (
-          <span className="truncate flex-1">{item.label}</span>
-        )}
-        {!isCollapsed && typeof item.badge === 'number' && item.badge > 0 && (
-          <span className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums ${item.badgeColor}`}>
-            {item.badge}
-          </span>
-        )}
+
+        <AnimatePresence initial={false}>
+          {!isCollapsed && (
+            <motion.span
+              initial={{ opacity: 0, width: 0 }}
+              animate={{ opacity: 1, width: 'auto' }}
+              exit={{ opacity: 0, width: 0 }}
+              transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+              className="truncate flex-1 overflow-hidden whitespace-nowrap"
+            >
+              {item.label}
+            </motion.span>
+          )}
+        </AnimatePresence>
+
+        <AnimatePresence initial={false}>
+          {!isCollapsed && typeof item.badge === 'number' && item.badge > 0 && (
+            <motion.span
+              initial={{ opacity: 0, scale: 0.8 }}
+              animate={{ opacity: 1, scale: 1 }}
+              exit={{ opacity: 0, scale: 0.8 }}
+              transition={{ duration: 0.18 }}
+              className={`px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}
+            >
+              {item.badge}
+            </motion.span>
+          )}
+        </AnimatePresence>
+
         {/* Active Pill Indicator for collapsed state */}
         {isCollapsed && isActive && (
           <span className="absolute left-0 w-1 h-5 rounded-r-full bg-primary" />
@@ -208,98 +233,103 @@ export function AppSidebar({
   };
 
   const sidebarBody = (
-    <div className="flex flex-col h-full select-none">
+    <div className="flex flex-col h-full select-none overflow-hidden">
       {/* Brand Header */}
-      {isCollapsed ? (
-        <div className="flex flex-col items-center gap-2 py-3 px-2 border-b border-border/50 shrink-0">
-          <Link
-            href="/"
-            title="Lumina Home"
-            className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-md shadow-primary/25 shrink-0 hover:scale-105 transition-transform"
-          >
+      <div className="flex items-center justify-between p-3.5 border-b border-border/50 shrink-0 h-14">
+        <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
+          <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-md shadow-primary/25 shrink-0 hover:scale-105 transition-transform">
             <svg width="18" height="18" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
               <path
                 d="M11 1.5 L12.8 8 L19.5 6.5 L14.8 11.2 L17.8 18 L11.5 14.8 L8 20 L7.7 13 L1 12.8 L6.2 8.8 L3.8 2.5 L9.8 6.2 Z"
                 fill="currentColor"
               />
             </svg>
-          </Link>
-          <button
-            type="button"
-            onClick={toggleCollapse}
-            title="Expand sidebar (Press ] )"
-            className="hidden md:flex items-center justify-center w-7 h-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
-          >
-            <ChevronRight className="w-4 h-4" />
-          </button>
-        </div>
-      ) : (
-        <div className="flex items-center justify-between p-4 border-b border-border/50 shrink-0">
-          <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-md shadow-primary/25 shrink-0">
-              <svg width="18" height="18" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
-                <path
-                  d="M11 1.5 L12.8 8 L19.5 6.5 L14.8 11.2 L17.8 18 L11.5 14.8 L8 20 L7.7 13 L1 12.8 L6.2 8.8 L3.8 2.5 L9.8 6.2 Z"
-                  fill="currentColor"
-                />
-              </svg>
-            </div>
-            <div className="flex flex-col min-w-0">
-              <span className="text-sm font-black tracking-tight leading-none text-foreground">Lumina</span>
-              <span className="text-[10px] font-semibold text-muted-foreground tracking-widest uppercase mt-0.5">Workspace</span>
-            </div>
-          </Link>
+          </div>
+          <AnimatePresence initial={false}>
+            {!isCollapsed && (
+              <motion.div
+                initial={{ opacity: 0, width: 0 }}
+                animate={{ opacity: 1, width: 'auto' }}
+                exit={{ opacity: 0, width: 0 }}
+                transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
+                className="flex flex-col min-w-0 overflow-hidden whitespace-nowrap"
+              >
+                <span className="text-sm font-black tracking-tight leading-none text-foreground">Lumina</span>
+                <span className="text-[10px] font-semibold text-muted-foreground tracking-widest uppercase mt-0.5">Workspace</span>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </Link>
 
-          {/* Desktop Collapse Button */}
-          <button
-            type="button"
-            onClick={toggleCollapse}
-            title="Collapse sidebar (Press [ )"
-            className="hidden md:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
-          >
-            <ChevronLeft className="w-4 h-4" />
-          </button>
+        {/* Desktop Collapse Button */}
+        <button
+          type="button"
+          onClick={toggleCollapse}
+          title={isCollapsed ? 'Expand sidebar (Press ] )' : 'Collapse sidebar (Press [ )'}
+          className="hidden md:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors shrink-0"
+        >
+          {isCollapsed ? <ChevronRight className="w-4 h-4" /> : <ChevronLeft className="w-4 h-4" />}
+        </button>
 
-          {/* Mobile close */}
-          <button
-            type="button"
-            onClick={onMobileClose}
-            className="md:hidden p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      )}
+        {/* Mobile close */}
+        <button
+          type="button"
+          onClick={onMobileClose}
+          className="md:hidden p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70"
+        >
+          <X className="w-4 h-4" />
+        </button>
+      </div>
 
       {/* Navigation Scroll Area */}
       <div className="flex-1 overflow-y-auto px-2.5 py-3 space-y-4">
         {/* Primary Workspace */}
         <div className="space-y-1">
-          {!isCollapsed && (
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 block">
-              Workspace
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {!isCollapsed && (
+              <motion.span
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 block overflow-hidden"
+              >
+                Workspace
+              </motion.span>
+            )}
+          </AnimatePresence>
           {PRIMARY_NAV.map(renderNavLink)}
         </div>
 
         {/* Progress & Tracking */}
         <div className="space-y-1 pt-2 border-t border-border/40">
-          {!isCollapsed && (
-            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 block">
-              Tracking
-            </span>
-          )}
+          <AnimatePresence initial={false}>
+            {!isCollapsed && (
+              <motion.span
+                initial={{ opacity: 0, height: 0 }}
+                animate={{ opacity: 1, height: 'auto' }}
+                exit={{ opacity: 0, height: 0 }}
+                className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 block overflow-hidden"
+              >
+                Tracking
+              </motion.span>
+            )}
+          </AnimatePresence>
           {SECONDARY_NAV.map(renderNavLink)}
         </div>
 
-        {/* Growth & Life (Collapsible) */}
+        {/* Growth & Life (Collapsible, open by default) */}
         <div className="space-y-1 pt-2 border-t border-border/40">
           {!isCollapsed ? (
             <div>
               <button
                 type="button"
-                onClick={() => setIsGrowthOpen((p) => !p)}
+                onClick={() => {
+                  setIsGrowthOpen((prev) => {
+                    const next = !prev;
+                    try { localStorage.setItem(STORAGE_GROWTH_OPEN_KEY, String(next)); } catch {}
+                    return next;
+                  });
+                }}
                 className="w-full flex items-center justify-between text-[10px] font-bold uppercase tracking-wider text-muted-foreground/80 px-2 py-1 hover:text-foreground transition-colors"
               >
                 <span>Life & Mind</span>
@@ -311,7 +341,7 @@ export function AppSidebar({
                     initial={{ height: 0, opacity: 0 }}
                     animate={{ height: 'auto', opacity: 1 }}
                     exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.15 }}
+                    transition={{ duration: 0.2, ease: [0.16, 1, 0.3, 1] }}
                     className="overflow-hidden space-y-1 pt-1"
                   >
                     {GROWTH_NAV.map(renderNavLink)}
@@ -326,7 +356,7 @@ export function AppSidebar({
       </div>
 
       {/* Bottom Footer Actions */}
-      <div className="p-2.5 border-t border-border/50 space-y-1">
+      <div className="p-2.5 border-t border-border/50 space-y-1 shrink-0">
         {/* Search */}
         {isCollapsed ? (
           <Tooltip delayDuration={150}>
@@ -347,11 +377,11 @@ export function AppSidebar({
             onClick={onOpenSearch}
             className="w-full flex items-center justify-between px-3 py-2 rounded-xl text-xs text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
           >
-            <div className="flex items-center gap-2.5">
-              <Search className="w-4 h-4" />
-              <span>Search</span>
+            <div className="flex items-center gap-2.5 overflow-hidden">
+              <Search className="w-4 h-4 shrink-0" />
+              <span className="truncate">Search</span>
             </div>
-            <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/80 border border-border/60">
+            <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/80 border border-border/60 shrink-0">
               Ctrl K
             </kbd>
           </button>
@@ -377,7 +407,7 @@ export function AppSidebar({
             type="button"
             onClick={() => signOut()}
             title="Sign out"
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors"
+            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0"
           >
             <LogOut className="w-4 h-4" />
           </button>
@@ -388,14 +418,15 @@ export function AppSidebar({
 
   return (
     <>
-      {/* Desktop Sidebar */}
-      <aside
-        className={`hidden md:flex flex-col border-r border-border/60 bg-card/60 backdrop-blur-xl h-screen sticky top-0 transition-all duration-200 z-30 ${
-          isCollapsed ? 'w-16' : 'w-64'
-        }`}
+      {/* Desktop Sidebar with Continuous Curtain Collapse/Expand Motion */}
+      <motion.aside
+        initial={false}
+        animate={{ width: isCollapsed ? 64 : 256 }}
+        transition={{ duration: 0.28, ease: [0.16, 1, 0.3, 1] }}
+        className="hidden md:flex flex-col border-r border-border/60 bg-card/60 backdrop-blur-xl h-screen sticky top-0 z-30 overflow-hidden select-none shrink-0"
       >
         {sidebarBody}
-      </aside>
+      </motion.aside>
 
       {/* Mobile Backdrop & Drawer */}
       <AnimatePresence>
