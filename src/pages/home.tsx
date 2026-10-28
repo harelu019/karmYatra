@@ -1,3 +1,4 @@
+import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { format, subDays } from 'date-fns';
@@ -80,12 +81,7 @@ export default function HomePage() {
   const [journalModalOpen, setJournalModalOpen] = useState(false);
   const [reorderedActiveTasks, setReorderedActiveTasks] = useState<SegmentTask[] | null>(null);
   const reorderedActiveTasksRef = useRef<SegmentTask[] | null>(null);
-  const [now, setNow] = useState(() => new Date());
-
-  useEffect(() => {
-    const interval = window.setInterval(() => setNow(new Date()), 30_000);
-    return () => window.clearInterval(interval);
-  }, []);
+  const now = new Date(useWallClock());
 
   // Split tasks into active vs completed
   const activeTasks = useMemo(() => {

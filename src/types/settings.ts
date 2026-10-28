@@ -8,10 +8,11 @@ export type SettingsCategory =
   | "keyboard"
   | "notificationsSound"
   | "data"
+  | "desktop"
   | "accountSecurity"
   | "about";
 
-export type SettingType = "boolean" | "number" | "string" | "select";
+export type SettingType = "boolean" | "number" | "string" | "select" | "time";
 
 export interface SettingOption {
   value: string | number;
@@ -85,6 +86,20 @@ export interface LuminaSettings {
   // Notifications & Sound
   soundEnabled: boolean;
   notificationsEnabled: boolean;
+  notificationsPaused: boolean;
+  breakOneMinuteWarning: boolean;
+  taskRemindersEnabled: boolean;
+  taskReminderMinutesBefore: 5 | 15 | 30;
+  quietHoursEnabled: boolean;
+  quietHoursStart: string;
+  quietHoursEnd: string;
+  routineRemindersEnabled: boolean;
+  dailyStartReminderTime: string;
+  dailyReflectionReminderTime: string;
+  weeklyReviewEnabled: boolean;
+  weeklyReviewDay: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
+  weeklyReviewTime: string;
+  syncAttentionNotifications: boolean;
   // Plan 2: Smart Capture Grammar
   symbolDate: string;
   symbolDuration: string;
@@ -97,4 +112,9 @@ export interface LuminaSettings {
   defaultTriageAction: "carry" | "drop";
   topPrioritiesCount: number;
   enableHabitsV2: boolean;
+  // Desktop conveniences (kept per device by the settings provider)
+  showSystemTray: boolean;
+  closeToTray: boolean;
+  globalQuickCaptureShortcut: boolean;
+  backupReminderEnabled: boolean;
 }

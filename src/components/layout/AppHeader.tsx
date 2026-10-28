@@ -1,3 +1,4 @@
+import { useAuth } from "@/context/AuthContext";
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
@@ -31,7 +32,6 @@ import { DayProgressBar } from '../DayProgressBar';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useUntrackedTime } from '@/hooks/useUntrackedTime';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
-import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useGoals } from '@/hooks/useGoals';
 import { formatDigitalTimer } from '@/utils/focusTime';
 import { AssignUntrackedModal } from '../today/AssignUntrackedModal';
@@ -52,6 +52,7 @@ interface AppHeaderProps {
 
 export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
   const [location, setLocation] = useLocation();
+  const { isLocalWorkspace } = useAuth();
   const { isOnline, justReconnected } = useOnlineStatus();
   const { goals } = useGoals();
   const {
@@ -117,10 +118,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
   };
 
   // Focus Timer integration
-  const { addSession } = useFocusSessions();
-  const timer = useFocusTimer(async (sessionInput) => {
-    return await addSession(sessionInput);
-  });
+  const timer = useFocusTimer();
   const { activeSession, remainingSeconds, startTimer, pauseTimer, resumeTimer } = timer;
   const isFocusRunning = activeSession?.status === 'running' || activeSession?.status === 'paused';
   const isFocusPaused = activeSession?.status === 'paused';
@@ -209,23 +207,23 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
           {/* Center: Offline Status & Active Timer Bar */}
           <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
             {/* Offline Indicator */}
-            {!isOnline && (
+            {(isLocalWorkspace || !isOnline) && (
               <div
                 className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 animate-pulse shadow-sm"
-                title="Working offline. Changes are saved locally on your device and will sync to cloud when connected."
+                title={isLocalWorkspace ? "Stored only on this device. Export backups to keep another copy." : "Working offline. Changes will sync when the connection is restored."}
               >
                 <WifiOff className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Offline Mode (Saved locally)</span>
+                <span className="hidden sm:inline">{isLocalWorkspace ? "On-device workspace" : "Offline Mode"}</span>
                 <span className="sm:hidden">Offline</span>
               </div>
             )}
 
             {/* Just Reconnected badge */}
-            {isOnline && justReconnected && (
+            {!isLocalWorkspace && isOnline && justReconnected && (
               <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shadow-sm transition-opacity">
                 <Wifi className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Back Online • Synced</span>
-                <span className="sm:hidden">Synced</span>
+                <span className="hidden sm:inline">Connection restored</span>
+                <span className="sm:hidden">Online</span>
               </div>
             )}
 

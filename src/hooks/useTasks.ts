@@ -1,3 +1,5 @@
+import { useLocalDateId } from "./useWallClock";
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useMemo, useState, useCallback } from 'react';
 import {
   collection,
@@ -13,7 +15,7 @@ import {
   orderBy,
   deleteField,
   writeBatch,
-} from 'firebase/firestore';
+} from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -28,7 +30,7 @@ import type {
   TaskTemplate,
 } from '../types/tasks';
 import type { TimeSegment } from '../types/habits';
-import { getNextRecurrenceDate } from '../utils/taskRecurrence';
+import { getNextRecurrenceDate, getRecurrenceOccurrenceId } from '../utils/taskRecurrence';
 
 import { deleteTasksWithGoalTrace } from '../utils/goalWorkHistory';
 
@@ -57,6 +59,17 @@ async function migrateLegacyInboxTasks(uid: string, legacyTasks: SegmentTask[]):
   }
 }
 
+/** Large selections may span batches; propagate failures instead of claiming success. */
+async function commitTaskUpdates(uid: string, updates: Array<{ id: string; data: Record<string, unknown> }>): Promise<void> {
+  for (let index = 0; index < updates.length; index += 400) {
+    const batch = writeBatch(db);
+    for (const update of updates.slice(index, index + 400)) {
+      batch.update(doc(db, 'users', uid, 'segmentTasks', update.id), update.data);
+    }
+    await batch.commit();
+  }
+}
+
 export interface TaskEdits {
   title?: string;
   estimatedMinutes?: number | null;
@@ -77,6 +90,8 @@ export interface TaskEdits {
   segmentName?: string;
   attributedDayId?: string | null;
   scheduledTime?: string | null;
+  reminderEnabled?: boolean;
+  reminderMinutesBefore?: 5 | 15 | 30;
 }
 
 export interface UseTasksReturn {
@@ -120,7 +135,7 @@ export interface UseTasksReturn {
   deleteTaskTemplate: (templateId: string) => Promise<void>;
 }
 
-export function useTasks(): UseTasksReturn {
+function useTasksState(): UseTasksReturn {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
 
@@ -219,6 +234,7 @@ export function useTasks(): UseTasksReturn {
       ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
       ...(task.notes ? { notes: task.notes.trim() } : {}),
       ...(task.categoryId ? { categoryId: task.categoryId } : {}),
+      ...(task.goalId ? { goalId: task.goalId } : {}),
       ...(task.priority ? { priority: task.priority } : {}),
       ...(task.dueDate ? { dueDate: task.dueDate } : {}),
       ...(Array.isArray(task.subtasks) ? { subtasks: task.subtasks } : {}),
@@ -229,6 +245,8 @@ export function useTasks(): UseTasksReturn {
       ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
       ...(task.attributedDayId ? { attributedDayId: task.attributedDayId } : {}),
       ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
+      ...(typeof task.reminderEnabled === 'boolean' ? { reminderEnabled: task.reminderEnabled } : {}),
+      ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
       ...(task.linkedTemplateId
         ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
         : {}),
@@ -346,35 +364,13 @@ export function useTasks(): UseTasksReturn {
       payload.scheduledTime = edits.scheduledTime === null ? deleteField() : edits.scheduledTime;
     }
 
-    setTasks((prev) => {
-      const updated = prev.map((t) => {
-        if (t.id === taskId) {
-          const newIsInbox = edits.isInbox !== undefined
-            ? edits.isInbox
-            : edits.dateId === 'inbox'
-            ? true
-            : edits.dateId
-            ? false
-            : t.isInbox;
-          const newDateId = edits.dateId !== undefined
-            ? edits.dateId
-            : edits.isInbox
-            ? 'inbox'
-            : t.dateId;
-          return {
-            ...t,
-            ...edits,
-            goalId: edits.goalId === null ? undefined : edits.goalId ?? t.goalId,
-            isInbox: newIsInbox,
-            dateId: newDateId,
-            ...(newIsInbox ? { segmentId: '', segmentName: '', scheduledTime: undefined } : {}),
-          } as SegmentTask;
-        }
-        return t;
-      });
-      if (uid) localCache.set(uid, 'segmentTasks', updated);
-      return updated;
-    });
+    if (edits.reminderEnabled !== undefined) {
+      payload.reminderEnabled = edits.reminderEnabled;
+    }
+
+    if (edits.reminderMinutesBefore !== undefined) {
+      payload.reminderMinutesBefore = edits.reminderMinutesBefore;
+    }
 
     await updateDoc(taskRef, payload);
   };
@@ -382,30 +378,10 @@ export function useTasks(): UseTasksReturn {
   const reorderTasks = async (reorderedTasks: SegmentTask[]): Promise<void> => {
     if (!uid || reorderedTasks.length === 0) return;
 
-    // Optimistic local state update
-    const newOrderMap = new Map<string, number>();
-    reorderedTasks.forEach((t, idx) => newOrderMap.set(t.id, idx));
-
-    const updated = tasks.map((t) => {
-      if (newOrderMap.has(t.id)) {
-        return { ...t, order: newOrderMap.get(t.id)! };
-      }
-      return t;
-    });
-    setTasks(updated);
-    localCache.set(uid, 'segmentTasks', updated);
-
-    // Batch write to Firestore
-    try {
-      const batch = writeBatch(db);
-      reorderedTasks.forEach((t, idx) => {
-        const ref = doc(db, 'users', uid, 'segmentTasks', t.id);
-        batch.update(ref, { order: idx, updatedAt: new Date().toISOString() });
-      });
-      await batch.commit();
-    } catch (err) {
-      console.error('[useTasks] Error committing reorder batch:', err);
-    }
+    // Firestore snapshots provide immediate local feedback and rollback on rejection.
+    await commitTaskUpdates(uid, reorderedTasks.map((task, order) => ({
+      id: task.id, data: { order, updatedAt: new Date().toISOString() },
+    })));
   };
 
   const setTaskQuadrant = async (
@@ -430,56 +406,54 @@ export function useTasks(): UseTasksReturn {
       ...(status === 'finished' ? { completionDates: arrayUnion(now) } : {}),
     };
 
-    // If subtasks exist and parent is finished, mark subtasks finished too
-    // Optimistic local state update
-    setTasks((prev) => {
-      const updated = prev.map((t) => {
-        if (t.id === taskId) {
-          const subtasks =
-            status === 'finished' && t.subtasks
-              ? t.subtasks.map((st) => ({ ...st, completed: true }))
-              : t.subtasks;
-          return {
-            ...t,
-            status,
-            updatedAt: now,
-            completedAt: status === 'finished' ? now : null,
-      ...(status === 'finished' ? { completionDates: arrayUnion(now) } : {}),
-            subtasks,
-          } as SegmentTask;
-        }
-        return t;
-      });
-      if (uid) localCache.set(uid, 'segmentTasks', updated);
-      return updated;
-    });
+    if (status === 'finished' && task.subtasks) {
+      payload.subtasks = task.subtasks.map(subtask => ({ ...subtask, completed: true }));
+    }
 
-    await updateDoc(taskRef, payload);
-
-    // If task has recurrence and is finished, create the next occurrence!
+    // Complete a recurring task and create its next occurrence in one batch.
+    // A stable document ID makes duplicate clicks and multiple tabs idempotent.
     if (status === 'finished' && task.recurrence) {
       const baseDate = task.dateId && task.dateId !== 'inbox' ? task.dateId : getTodayId();
       const nextDate = getNextRecurrenceDate(baseDate, task.recurrence);
       const seriesId = task.recurrence.parentSeriesId || task.id;
-
-      await addTask({
-        title: task.title,
-        dateId: nextDate,
-        segmentId: task.segmentId,
-        segmentName: task.segmentName,
-        estimatedMinutes: task.estimatedMinutes,
-        notes: task.notes,
-        categoryId: task.categoryId,
-        priority: task.priority,
-        subtasks: task.subtasks?.map((st) => ({ ...st, completed: false })),
-        tags: task.tags,
-        goalId: task.goalId,
-        recurrence: {
-          ...task.recurrence,
-          parentSeriesId: seriesId,
-        },
-        scheduledTime: task.scheduledTime,
-      });
+      const occurrenceId = getRecurrenceOccurrenceId(seriesId, nextDate);
+      const occurrenceExists = tasks.some((item) => item.id === occurrenceId);
+      const batch = writeBatch(db);
+      batch.update(taskRef, payload);
+      if (!occurrenceExists) {
+        const nextDateTasks = tasks.filter((item) => item.dateId === nextDate && !item.isInbox);
+        const nextOrder = nextDateTasks.reduce(
+          (lowest, item) => typeof item.order === 'number' ? Math.min(lowest, item.order) : lowest,
+          0,
+        ) - 1;
+        const nextTask = {
+          segmentId: task.segmentId || '',
+          segmentName: task.segmentName || '',
+          dateId: nextDate,
+          title: task.title,
+          status: 'pending',
+          createdAt: now,
+          updatedAt: now,
+          ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
+          ...(task.notes ? { notes: task.notes } : {}),
+          ...(task.categoryId ? { categoryId: task.categoryId } : {}),
+          ...(task.goalId ? { goalId: task.goalId } : {}),
+          ...(task.priority ? { priority: task.priority } : {}),
+          ...(task.dueDate ? { dueDate: nextDate } : {}),
+          ...(task.subtasks ? { subtasks: task.subtasks.map((subtask) => ({ ...subtask, completed: false })) } : {}),
+          ...(task.tags ? { tags: task.tags } : {}),
+          recurrence: { ...task.recurrence, parentSeriesId: seriesId },
+          ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
+          ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
+          ...(task.reminderEnabled ? { reminderEnabled: true } : {}),
+          ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
+          order: nextOrder,
+        };
+        batch.set(doc(db, 'users', uid, 'segmentTasks', occurrenceId), nextTask, { merge: true });
+      }
+      await batch.commit();
+    } else {
+      await updateDoc(taskRef, payload);
     }
   };
 
@@ -562,48 +536,33 @@ export function useTasks(): UseTasksReturn {
   // ── Bulk Actions ──────────────────────────────────────────────────────
   const bulkSetStatus = async (taskIds: string[], status: TaskStatus): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
-    const batch = writeBatch(db);
     const now = new Date().toISOString();
-    taskIds.forEach((id) => {
-      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
-      batch.update(taskRef, {
+    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
         status,
         updatedAt: now,
         completedAt: status === 'finished' ? now : null,
       ...(status === 'finished' ? { completionDates: arrayUnion(now) } : {}),
-      });
-    });
-    await batch.commit();
+      } })));
   };
 
   const bulkMoveDate = async (taskIds: string[], targetDateId: string): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
-    const batch = writeBatch(db);
     const now = new Date().toISOString();
     const dateId = targetDateId && targetDateId !== 'inbox' ? targetDateId : getTodayId();
-    taskIds.forEach((id) => {
-      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
-      batch.update(taskRef, {
+    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
         dateId,
         isInbox: false,
         updatedAt: now,
-      });
-    });
-    await batch.commit();
+      } })));
   };
 
   const bulkSetCategory = async (taskIds: string[], categoryId: string | null): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
-    const batch = writeBatch(db);
     const now = new Date().toISOString();
-    taskIds.forEach((id) => {
-      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
-      batch.update(taskRef, {
+    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
         categoryId: categoryId === null ? deleteField() : categoryId,
         updatedAt: now,
-      });
-    });
-    await batch.commit();
+      } })));
   };
 
   const bulkLinkSegment = async (
@@ -612,17 +571,12 @@ export function useTasks(): UseTasksReturn {
     segmentName: string
   ): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
-    const batch = writeBatch(db);
     const now = new Date().toISOString();
-    taskIds.forEach((id) => {
-      const taskRef = doc(db, 'users', uid, 'segmentTasks', id);
-      batch.update(taskRef, {
+    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
         segmentId,
         segmentName,
         updatedAt: now,
-      });
-    });
-    await batch.commit();
+      } })));
   };
 
   const bulkDelete = async (taskIds: string[]): Promise<void> => {
@@ -677,7 +631,7 @@ export function useTasks(): UseTasksReturn {
   };
 
   // ── Queries & Smart Lists ─────────────────────────────────────────────
-  const todayId = getTodayId();
+  const todayId = useLocalDateId();
   const allTasks = useMemo(() => tasks.map((task) =>
     task.isInbox || !task.dateId || task.dateId === 'inbox'
       ? { ...task, dateId: todayId, isInbox: false }
@@ -883,4 +837,15 @@ export function useTasks(): UseTasksReturn {
     addTaskFromTemplate,
     deleteTaskTemplate,
   };
+}
+
+const TasksContext = createContext<ReturnType<typeof useTasksState> | null>(null);
+export function TasksProvider({ children }: { children: ReactNode }) {
+  const value = useTasksState();
+  return createElement(TasksContext.Provider, { value }, children);
+}
+export function useTasks() {
+  const value = useContext(TasksContext);
+  if (!value) throw new Error("useTasks requires TasksProvider");
+  return value;
 }

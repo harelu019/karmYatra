@@ -47,7 +47,11 @@ const ALL_KEYS: CacheKey[] = [
   'dayRecords',
   'taskTemplates',
 ];
-const QUOTA_LIMIT = 5 * 1024 * 1024; // 5MB in characters/bytes
+// Bound parsed snapshots to avoid decoding large histories on every render.
+// Comparing serialized values keeps reads aware of writes from other tabs.
+const parsedValues = new Map<string, { raw: string; data: unknown }>();
+const MAX_MEMOIZED_ENTRIES = 32;
+let storageWarningShown = false;
 
 function storageKey(uid: string, key: CacheKey): string {
   return `lumina:${uid}:${key}`;
@@ -72,16 +76,11 @@ function set<T>(uid: string, key: CacheKey, data: T): void {
   try {
     const envelope: CacheEnvelope<T> = { uid, data, savedAt: Date.now() };
     localStorage.setItem(storageKey(uid, key), JSON.stringify(envelope));
-
-    // Warn if user cache size exceeds 5MB
-    const currentSize = getCacheSize(uid);
-    if (currentSize > QUOTA_LIMIT) {
-      console.warn(
-        `[Karmyatra Cache Warning] Cache size for user ${uid} exceeds 5MB quota limit (${(currentSize / (1024 * 1024)).toFixed(2)}MB).`
-      );
-    }
   } catch {
-    // Storage full or private-browsing — silently ignore
+    if (!storageWarningShown) {
+      storageWarningShown = true;
+      console.warn('[Karmyatra] Local cache unavailable. Firestore remains responsible for offline writes.');
+    }
   }
 }
 
@@ -89,9 +88,13 @@ function get<T>(uid: string, key: CacheKey): T | null {
   try {
     const raw = localStorage.getItem(storageKey(uid, key));
     if (!raw) return null;
+    const memoized = parsedValues.get(storageKey(uid, key));
+    if (memoized?.raw === raw) return memoized.data as T;
     const envelope = JSON.parse(raw) as CacheEnvelope<T>;
     // Guard: make sure the stored uid matches (safety net)
     if (envelope.uid !== uid) return null;
+    if (parsedValues.size >= MAX_MEMOIZED_ENTRIES) parsedValues.delete(parsedValues.keys().next().value!);
+    parsedValues.set(storageKey(uid, key), { raw, data: envelope.data });
     return envelope.data;
   } catch {
     return null;
@@ -100,6 +103,7 @@ function get<T>(uid: string, key: CacheKey): T | null {
 
 // Clear all cache keys for a specific user (called on sign-out)
 function clear(uid: string): void {
+  for (const key of parsedValues.keys()) if (key.startsWith(`lumina:${uid}:`)) parsedValues.delete(key);
   ALL_KEYS.forEach((k) => {
     try { localStorage.removeItem(storageKey(uid, k)); } catch { /* ignore */ }
   });
@@ -122,6 +126,7 @@ function clear(uid: string): void {
 
 // Clear all cache keys for all users
 function clearAllCache(): void {
+  parsedValues.clear();
   try {
     Object.keys(localStorage).forEach((key) => {
       if (key.startsWith('lumina:')) {

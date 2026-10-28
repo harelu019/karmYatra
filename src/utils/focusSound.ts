@@ -28,6 +28,19 @@ class FocusAudioEngine {
     return this.ctx;
   }
 
+  /** Resume synchronously from a play-button gesture before React effects run. */
+  public async resumeFromUserGesture(): Promise<boolean> {
+    const ctx = this.initContext();
+    if (!ctx) return false;
+    if ((ctx.state as AudioContextState) === "running") return true;
+    try {
+      await ctx.resume();
+      return (ctx.state as AudioContextState) === "running";
+    } catch {
+      return false;
+    }
+  }
+
   public setVolume(volumePercent: number) {
     this.currentVolume = Math.max(0, Math.min(1, volumePercent / 100));
     if (this.ctx && this.masterGain) {

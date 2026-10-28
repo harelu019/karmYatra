@@ -79,6 +79,10 @@ export interface SegmentTask {
   order?: number;
   /** Optional local wall-clock start time (HH:mm) for calendar scheduling. */
   scheduledTime?: string;
+  /** Explicit opt-in to a reminder before this task's scheduled start. */
+  reminderEnabled?: boolean;
+  /** Lead time for the task reminder, in minutes. */
+  reminderMinutesBefore?: 5 | 15 | 30;
   /** Eisenhower Matrix quadrant override */
   matrixQuadrant?: 'do_first' | 'schedule' | 'delegate' | 'eliminate';
   /** Day record attribution for analytics / day cycle */
@@ -106,5 +110,7 @@ export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'da
       | 'matrixQuadrant'
       | 'attributedDayId'
       | 'scheduledTime'
+      | 'reminderEnabled'
+      | 'reminderMinutesBefore'
     >
   >;

@@ -1,3 +1,5 @@
+import { useLocalDateId } from "./useWallClock";
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useState, useEffect, useMemo, useCallback } from "react";
 import {
   collection,
@@ -8,7 +10,7 @@ import {
   query,
   orderBy,
   limit,
-} from "firebase/firestore";
+} from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
@@ -30,10 +32,10 @@ function sanitizeFirestorePayload<T>(obj: T): T {
   return clean as T;
 }
 
-export function useDayCycle() {
+function useDayCycleState() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
-  const todayId = getTodayId();
+  const todayId = useLocalDateId();
 
   const cached = uid ? localCache.get<DayRecord[]>(uid, "dayRecords") : null;
   const [dayRecords, setDayRecords] = useState<DayRecord[]>(cached || []);
@@ -285,4 +287,15 @@ export function useDayCycle() {
     quickCloseDay,
     setTopPriorities,
   };
+}
+
+const DayCycleContext = createContext<ReturnType<typeof useDayCycleState> | null>(null);
+export function DayCycleProvider({ children }: { children: ReactNode }) {
+  const value = useDayCycleState();
+  return createElement(DayCycleContext.Provider, { value }, children);
+}
+export function useDayCycle() {
+  const value = useContext(DayCycleContext);
+  if (!value) throw new Error("useDayCycle requires DayCycleProvider");
+  return value;
 }

@@ -1,3 +1,7 @@
+import { AppDataProviders } from "@/components/AppDataProviders";
+import { NotificationScheduler } from "@/components/NotificationScheduler";
+import { BrandIcon } from "@/components/BrandIcon";
+import { preloadRoutes } from "@/lib/routePreload";
 import { Suspense, lazy, useState, useEffect } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect } from "wouter";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -10,11 +14,13 @@ import { localCache } from "@/lib/localCache";
 import { motion, AnimatePresence, MotionConfig } from "framer-motion";
 import Login from "@/pages/login";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
+import { FocusTimerProvider } from "@/hooks/useFocusTimer";
 import { GlobalFloatingTimer } from "@/components/focus/GlobalFloatingTimer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CommandPalette } from "@/components/capture/CommandPalette";
 import { GlobalQuickAddModal } from "@/components/capture/GlobalQuickAddModal";
 import { MainLayout } from "@/components/layout/MainLayout";
+import { DesktopBridge } from "@/components/desktop/DesktopBridge";
 import { useSettings } from "@/context/SettingsContext";
 
 const queryClient = new QueryClient();
@@ -50,6 +56,13 @@ function PageLoader() {
 
 function Router() {
   const [location] = useLocation();
+  const { settings } = useSettings();
+
+  useEffect(() => preloadRoutes([
+    () => import("@/pages/tasks"),
+    () => import("@/pages/focus"),
+    () => import("@/pages/schedule"),
+  ]), []);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });
@@ -60,10 +73,10 @@ function Router() {
       <AnimatePresence mode="sync" initial={false}>
         <motion.div
           key={location}
-          initial={{ opacity: 0, y: 7 }}
+          initial={settings.reduceMotion ? false : { opacity: 0, y: 7 }}
           animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: -3 }}
-          transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }}
+          exit={settings.reduceMotion ? undefined : { opacity: 0, y: -3, pointerEvents: "none" }}
+          transition={{ duration: settings.reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
           className="col-start-1 row-start-1 w-full min-w-0 self-start"
         >
           <Suspense fallback={<PageLoader />}>
@@ -101,6 +114,8 @@ function Router() {
 // Shown only on the very first-ever open (no cached uid) or when
 // Firebase is taking unexpectedly long to resolve the session.
 function KarmyatraSplash() {
+  const { openDeviceWorkspace, isLocalWorkspace } = useAuth();
+  const [offlineError, setOfflineError] = useState('');
   return (
     <motion.div
       initial={{ opacity: 1 }}
@@ -113,12 +128,7 @@ function KarmyatraSplash() {
         transition={{ duration: 2, repeat: Infinity, ease: "easeInOut" }}
         className="w-10 h-10 rounded-[13px] bg-primary flex items-center justify-center shadow-lg shadow-primary/30"
       >
-        <svg width="18" height="18" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
-          <path
-            d="M11 1.5 L12.8 8 L19.5 6.5 L14.8 11.2 L17.8 18 L11.5 14.8 L8 20 L7.7 13 L1 12.8 L6.2 8.8 L3.8 2.5 L9.8 6.2 Z"
-            fill="white" fillOpacity="0.95"
-          />
-        </svg>
+        <BrandIcon className="h-[18px] w-[18px] text-white" />
       </motion.div>
       <p className="text-xs font-semibold uppercase tracking-[0.18em] text-muted-foreground">
         Karmyatra
@@ -133,7 +143,11 @@ function KarmyatraSplash() {
             className="w-full h-full border-2 border-primary/30 border-t-primary rounded-full"
           />
         </div>
-        <p className="text-xs text-muted-foreground animate-pulse">Checking authentication...</p>
+        <p className="text-xs text-muted-foreground animate-pulse">{isLocalWorkspace ? "Opening your offline workspace..." : "Checking authentication..."}</p>
+        {!isLocalWorkspace && <button type="button" className="mt-3 rounded-xl border border-border px-4 py-2 text-sm text-muted-foreground hover:bg-muted" onClick={() => {
+          void openDeviceWorkspace().catch(error => setOfflineError(error instanceof Error ? error.message : 'Device storage is unavailable'));
+        }}>Open on-device workspace</button>}
+        {offlineError && <p role="alert" className="max-w-sm px-4 text-sm text-destructive">{offlineError}</p>}
       </div>
     </motion.div>
   );
@@ -164,25 +178,31 @@ function AppShell() {
   };
 
   return (
-    <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'}>
+    <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'} transition={settings.reduceMotion ? { duration: 0, delay: 0 } : undefined}>
       <AnimatePresence>
         {loading && <KarmyatraSplash key="splash" />}
       </AnimatePresence>
       {(user || hasCachedSession) && (
-        <WouterRouter base={import.meta.env.BASE_URL.replace(/\/$/, "")}>
+        <WouterRouter base={import.meta.env.BASE_URL === "./" ? "" : import.meta.env.BASE_URL.replace(/\/$/, "")}>
           <ErrorBoundary>
-            <GlobalShortcuts />
-            <GlobalFloatingTimer />
-            <CommandPalette onOpenQuickAdd={handleOpenQuickAdd} />
-            <GlobalQuickAddModal
-              isOpen={quickAddOpen}
-              onClose={() => setQuickAddOpen(false)}
-              initialText={quickAddInitialText}
-              defaultDateId={quickAddDateId}
-            />
-            <MainLayout onOpenQuickAdd={handleOpenQuickAdd}>
-              <Router />
-            </MainLayout>
+            <AppDataProviders key={user?.uid ?? "signed-out"}>
+            <FocusTimerProvider>
+              <NotificationScheduler />
+              <DesktopBridge />
+              <GlobalShortcuts />
+              <GlobalFloatingTimer />
+              <CommandPalette onOpenQuickAdd={handleOpenQuickAdd} />
+              <GlobalQuickAddModal
+                isOpen={quickAddOpen}
+                onClose={() => setQuickAddOpen(false)}
+                initialText={quickAddInitialText}
+                defaultDateId={quickAddDateId}
+              />
+              <MainLayout onOpenQuickAdd={handleOpenQuickAdd}>
+                <Router />
+              </MainLayout>
+            </FocusTimerProvider>
+            </AppDataProviders>
           </ErrorBoundary>
         </WouterRouter>
       )}

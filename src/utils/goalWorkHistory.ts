@@ -1,4 +1,4 @@
-import { doc, FieldPath, getDoc, writeBatch } from 'firebase/firestore';
+import { doc, FieldPath, getDoc, writeBatch } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import type { SegmentTask } from '../types/tasks';
 

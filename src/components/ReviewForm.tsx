@@ -1,4 +1,6 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useAuth } from "@/context/AuthContext";
+import { toast } from "sonner";
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Loader2, Save } from 'lucide-react';
 import {
   EMPTY_WEEKLY_REVIEW_RESPONSES,
@@ -49,7 +51,10 @@ export function ReviewForm({
   onToggleAccomplishments,
   showAccomplishmentsPanel,
 }: ReviewFormProps) {
-  const draftKey = `weekly-review-draft-${weekId}`;
+  const { user } = useAuth();
+  const draftKey = `lumina:${user?.uid ?? ""}:weekly-review-draft:${weekId}`;
+  const pendingSave = useRef<(() => void) | null>(null);
+  const saveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const baseline = useMemo(
     () => initialResponses ?? EMPTY_WEEKLY_REVIEW_RESPONSES,
     [initialResponses]
@@ -80,27 +85,45 @@ export function ReviewForm({
     if (!restored) setResponses(baseline);
   }, [baseline, draftKey]);
 
+  const updateResponses = (next: WeeklyReviewResponses) => {
+    setResponses(next);
+    setSavingDraft(true);
+    if (saveTimer.current) clearTimeout(saveTimer.current);
+    const save = () => {
+      pendingSave.current = null;
+      try {
+        const savedAt = Date.now();
+        localStorage.setItem(draftKey, JSON.stringify({ ...next, savedAt }));
+        setLastDraftSavedAt(savedAt);
+      } catch { toast.error('Review draft could not be saved. Copy your notes before leaving.'); }
+      setSavingDraft(false);
+    };
+    pendingSave.current = save;
+    saveTimer.current = setTimeout(save, 500);
+  };
+
   useEffect(() => {
-    const interval = window.setInterval(() => {
-      const hasText = Object.values(responses).some((value) => value.trim().length > 0);
-      if (!hasText) return;
-
-      setSavingDraft(true);
-      const savedAt = Date.now();
-      localStorage.setItem(draftKey, JSON.stringify({ ...responses, savedAt }));
-      setLastDraftSavedAt(savedAt);
-      window.setTimeout(() => setSavingDraft(false), 350);
-    }, 10000);
-
-    return () => window.clearInterval(interval);
-  }, [draftKey, responses]);
+    const flush = () => { if (saveTimer.current) clearTimeout(saveTimer.current); pendingSave.current?.(); };
+    const hide = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', hide);
+    };
+  }, [draftKey]);
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
     setSaving(true);
     try {
       await onSubmit(responses);
-      localStorage.removeItem(draftKey);
+      if (saveTimer.current) clearTimeout(saveTimer.current);
+      pendingSave.current = null;
+      try { localStorage.removeItem(draftKey); } catch { /* The submitted review is durable. */ }
+    } catch {
+      toast.error("Review could not be saved. Your draft is still available.");
     } finally {
       setSaving(false);
     }
@@ -122,7 +145,7 @@ export function ReviewForm({
             ? 'Saving draft...'
             : lastDraftSavedAt
               ? `Draft saved ${new Date(lastDraftSavedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}`
-              : 'Draft autosaves every 10s'}
+              : 'Draft saves as you write'}
         </p>
       </div>
 
@@ -134,10 +157,10 @@ export function ReviewForm({
           <textarea
             value={responses[field.key]}
             onChange={(event) =>
-              setResponses((current) => ({
-                ...current,
+              updateResponses({
+                ...responses,
                 [field.key]: event.target.value,
-              }))
+              })
             }
             placeholder={field.placeholder}
             rows={3}

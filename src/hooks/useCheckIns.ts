@@ -8,7 +8,7 @@ import {
   serverTimestamp,
   setDoc,
   updateDoc,
-} from 'firebase/firestore';
+} from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import type { CheckInEntry, CheckInSummary } from '../types/goals';

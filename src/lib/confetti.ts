@@ -32,7 +32,7 @@ interface Particle {
 export function fireConfettiBurst(origin: ConfettiOrigin, particleCount = 22): void {
   if (typeof window === 'undefined' || typeof document === 'undefined') return;
   // Respect users who've asked for reduced motion.
-  if (window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+  if (document.documentElement.classList.contains('reduce-motion') || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
 
   const canvas = document.createElement('canvas');
   canvas.style.position = 'fixed';

@@ -1,5 +1,6 @@
+import { applyMotionPreference } from "@/lib/motionPolicy";
 import * as React from "react";
-import { doc, getDoc, onSnapshot, setDoc } from "firebase/firestore";
+import { doc, getDoc, onSnapshot, setDoc } from "@/lib/dataStore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
@@ -33,6 +34,42 @@ interface SettingsContextValue {
 const SettingsContext = React.createContext<SettingsContextValue | null>(null);
 
 const SETTINGS_BROADCAST_CHANNEL = "lumina_settings_sync";
+const DEVICE_SETTINGS_KEY = "karmyatra:device-settings:v1";
+type DeviceSettings = Pick<LuminaSettings,
+  "reduceMotion" | "showSystemTray" | "closeToTray" | "globalQuickCaptureShortcut" | "backupReminderEnabled"
+>;
+
+function readDeviceSettings(uid: string): Partial<DeviceSettings> {
+  try {
+    const raw = localStorage.getItem(`${DEVICE_SETTINGS_KEY}:${uid || "device"}`);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    if (!parsed || typeof parsed !== "object") return {};
+    const result: Partial<DeviceSettings> = {};
+    for (const key of ["reduceMotion", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
+      if (typeof parsed[key] === "boolean") result[key] = parsed[key];
+    }
+    return result;
+  } catch {
+    return {};
+  }
+}
+
+function saveDeviceSettings(uid: string, settings: LuminaSettings): void {
+  const values: DeviceSettings = {
+    reduceMotion: settings.reduceMotion,
+    showSystemTray: settings.showSystemTray,
+    closeToTray: settings.closeToTray,
+    globalQuickCaptureShortcut: settings.globalQuickCaptureShortcut,
+    backupReminderEnabled: settings.backupReminderEnabled,
+  };
+  try { localStorage.setItem(`${DEVICE_SETTINGS_KEY}:${uid || "device"}`, JSON.stringify(values)); }
+  catch { /* IndexedDB / cloud preferences remain available when Web Storage is unavailable. */ }
+}
+
+function withDeviceSettings(uid: string, settings: Partial<LuminaSettings>): LuminaSettings {
+  return sanitizeSettings({ ...settings, ...readDeviceSettings(uid) });
+}
 
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
@@ -41,9 +78,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
 
   // Load from cache first
   const [settings, setSettings] = React.useState<LuminaSettings>(() => {
-    if (!uid) return DEFAULT_SETTINGS;
-    const cached = localCache.get<Partial<LuminaSettings>>(uid, "focusSettings");
-    return sanitizeSettings(cached);
+    const cached = uid ? localCache.get<Partial<LuminaSettings>>(uid, "focusSettings") : null;
+    return withDeviceSettings(uid, cached ?? DEFAULT_SETTINGS);
   });
   const [loading, setLoading] = React.useState(true);
 
@@ -56,12 +92,6 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     if (settings.theme) {
       setTheme(settings.theme);
     }
-    // Reduced motion
-    if (settings.reduceMotion) {
-      document.documentElement.classList.add("reduce-motion");
-    } else {
-      document.documentElement.classList.remove("reduce-motion");
-    }
     // Compact layout density
     if (settings.compactDensity) {
       document.documentElement.classList.add("compact-density");
@@ -70,6 +100,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [settings.theme, settings.reduceMotion, settings.compactDensity, setTheme]);
 
+  React.useLayoutEffect(() => applyMotionPreference(settings.reduceMotion), [settings.reduceMotion]);
+
   // Sync across tabs via BroadcastChannel or storage event
   React.useEffect(() => {
     let bc: BroadcastChannel | null = null;
@@ -77,7 +109,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       bc = new BroadcastChannel(SETTINGS_BROADCAST_CHANNEL);
       bc.onmessage = (event) => {
         if (event.data && event.data.uid === uid && event.data.settings) {
-          setSettings(sanitizeSettings(event.data.settings));
+          setSettings(withDeviceSettings(uid, event.data.settings));
         }
       };
     } catch {
@@ -89,7 +121,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         try {
           const envelope = JSON.parse(e.newValue);
           if (envelope?.data) {
-            setSettings(sanitizeSettings(envelope.data));
+            setSettings(withDeviceSettings(uid, envelope.data));
           }
         } catch {
           // ignore
@@ -107,10 +139,17 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   // Firestore sync
   React.useEffect(() => {
     if (!uid) {
-      setSettings(DEFAULT_SETTINGS);
+      setSettings(withDeviceSettings(uid, DEFAULT_SETTINGS));
       setLoading(false);
       return;
     }
+
+    // Auth can resolve after the app shell mounts (notably in the Tauri
+    // WebView). Hydrate this account's own cached settings immediately instead
+    // of briefly reusing defaults or the previous workspace's preferences.
+    setLoading(true);
+    const cached = localCache.get<Partial<LuminaSettings>>(uid, "focusSettings");
+    if (cached) setSettings(withDeviceSettings(uid, cached));
 
     const docRef = doc(db, "users", uid, "userSettings", "preferences");
     const unsubscribe = onSnapshot(
@@ -118,16 +157,23 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       (snapshot) => {
         if (snapshot.exists()) {
           const data = snapshot.data();
-          const clean = sanitizeSettings(data as Partial<LuminaSettings>);
+          const clean = withDeviceSettings(uid, data as Partial<LuminaSettings>);
           setSettings(clean);
           localCache.set(uid, "focusSettings", clean);
+          setLoading(false);
         } else {
-          // If doc does not exist yet, seed it with defaults
-          setDoc(docRef, DEFAULT_SETTINGS, { merge: true }).catch(() => {});
-          localCache.set(uid, "focusSettings", DEFAULT_SETTINGS);
-          setSettings(DEFAULT_SETTINGS);
+          // An empty local Firestore cache is not proof that the remote account
+          // has no settings. Never seed defaults until the server confirms the
+          // document is absent, or it can overwrite a returning account's data.
+          const cachedSettings = localCache.get<Partial<LuminaSettings>>(uid, "focusSettings");
+          const initial = withDeviceSettings(uid, cachedSettings ?? DEFAULT_SETTINGS);
+          setSettings(initial);
+          if (!snapshot.metadata.fromCache) {
+            setDoc(docRef, initial, { merge: true }).catch(() => {});
+            localCache.set(uid, "focusSettings", initial);
+          }
+          if (cachedSettings || !snapshot.metadata.fromCache) setLoading(false);
         }
-        setLoading(false);
       },
       (err) => {
         console.warn("[Settings] Firestore sync fallback to cache:", err);
@@ -138,15 +184,20 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => unsubscribe();
   }, [uid]);
 
-  const persist = async (nextSettings: LuminaSettings) => {
+  const persist = async (nextSettings: LuminaSettings): Promise<boolean> => {
+    // Motion and desktop behavior are per-device settings. Persist them before
+    // any cloud round-trip so the chosen animation preference is available on
+    // the next Tauri launch, including offline launches.
+    saveDeviceSettings(uid, nextSettings);
+    if (uid) localCache.set(uid, "focusSettings", nextSettings);
     setSettings(nextSettings);
     if (uid) {
-      localCache.set(uid, "focusSettings", nextSettings);
       try {
         const docRef = doc(db, "users", uid, "userSettings", "preferences");
         await setDoc(docRef, nextSettings, { merge: true });
       } catch (err) {
-        console.error("[Settings] Failed to save settings to Firestore", err);
+        console.error("[Settings] Failed to save settings", err);
+        toast.error("Settings are saved on this device, but account sync could not be confirmed.");
       }
       try {
         const bc = new BroadcastChannel(SETTINGS_BROADCAST_CHANNEL);
@@ -156,6 +207,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         // ignore
       }
     }
+    return true;
   };
 
   const updateSetting = async <K extends keyof LuminaSettings>(
@@ -163,12 +215,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     value: LuminaSettings[K]
   ) => {
     const prevValue = settings[key];
-    undoStackRef.current.push({
-      prev: { [key]: prevValue },
-      label: key,
-    });
     const next = { ...settings, [key]: value };
-    await persist(next);
+    if (!(await persist(next))) return;
+    undoStackRef.current.push({ prev: { [key]: prevValue }, label: key });
 
     toast.success("Setting updated", {
       action: {
@@ -186,12 +235,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     for (const k of Object.keys(partial) as (keyof LuminaSettings)[]) {
       (prevSubset as any)[k] = settings[k];
     }
-    undoStackRef.current.push({
-      prev: prevSubset,
-      label: Object.keys(partial).join(", "),
-    });
     const next = sanitizeSettings({ ...settings, ...partial });
-    await persist(next);
+    if (await persist(next)) {
+      undoStackRef.current.push({ prev: prevSubset, label: Object.keys(partial).join(", ") });
+    }
   };
 
   const resetSetting = async (key: keyof LuminaSettings) => {
@@ -213,8 +260,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   };
 
   const resetAllSettings = async () => {
+    if (!(await persist(DEFAULT_SETTINGS))) return;
     undoStackRef.current.push({ prev: settings, label: "all settings" });
-    await persist(DEFAULT_SETTINGS);
     toast.success("All settings reset to defaults");
   };
 
@@ -225,7 +272,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       return;
     }
     const next = sanitizeSettings({ ...settings, ...last.prev });
-    await persist(next);
+    if (!(await persist(next))) {
+      undoStackRef.current.push(last);
+      return;
+    }
     toast.success(`Reverted ${last.label}`);
   };
 
@@ -242,7 +292,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
         return { success: false, message: "Invalid JSON format." };
       }
       const cleaned = sanitizeSettings(parsed);
-      await persist(cleaned);
+      if (!(await persist(cleaned))) return { success: false, message: "Settings could not be saved." };
       return { success: true, message: "Settings imported successfully." };
     } catch (e: any) {
       return { success: false, message: e.message || "Failed to parse JSON." };

@@ -4,16 +4,37 @@ import tailwindcss from "@tailwindcss/vite";
 import path from "path";
 import { VitePWA } from "vite-plugin-pwa";
 
+const tauriBuild = process.env.TAURI_BUILD === "1";
+
 export default defineConfig({
+  // Tauri serves bundled assets from its app-local protocol; the web build uses root paths.
+  base: tauriBuild ? "./" : "/",
   plugins: [
     react(),
     tailwindcss(),
+    // vite-plugin-pwa intentionally omits its virtual registration module from
+    // dev when its dev service worker is disabled. Keep the production import
+    // resolvable in development without registering a worker or polluting caches.
+    {
+      name: "pwa-registration-dev-stub",
+      apply: "serve",
+      enforce: "pre",
+      resolveId(id) {
+        return id === "virtual:pwa-register" ? "\0virtual:pwa-register-dev-stub" : null;
+      },
+      load(id) {
+        return id === "\0virtual:pwa-register-dev-stub"
+          ? "export function registerSW() { return () => {}; }"
+          : null;
+      },
+    },
     VitePWA({
-      registerType: "autoUpdate",
+      disable: tauriBuild,
+      registerType: "prompt",
       manifestFilename: "manifest.webmanifest",
 
       devOptions: {
-        enabled: true,
+        enabled: false,
         type: "module",
       },
 
@@ -169,8 +190,8 @@ export default defineConfig({
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2}"],
         navigateFallback: "/index.html",
         navigateFallbackDenylist: [/^\/(?:__)/, /\.[a-zA-Z0-9]+$/],
-        skipWaiting: true,
-        clientsClaim: true,
+        skipWaiting: false,
+        clientsClaim: false,
 
         runtimeCaching: [
           {
@@ -219,7 +240,6 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          "vendor-react":    ["react", "react-dom"],
           "vendor-firebase": ["firebase/app", "firebase/auth", "firebase/firestore"],
           "vendor-motion":   ["framer-motion"],
           "vendor-ui":       ["lucide-react", "sonner"],

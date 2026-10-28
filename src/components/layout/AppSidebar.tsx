@@ -1,3 +1,4 @@
+import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -249,12 +250,7 @@ export function AppSidebar({
       <div className="flex min-h-14 items-center justify-between p-3.5 border-b border-border/50 shrink-0">
         <Link href="/" className="flex items-center gap-2.5 overflow-hidden">
           <div className="w-8 h-8 rounded-xl bg-primary flex items-center justify-center text-primary-foreground shadow-md shadow-primary/25 shrink-0 hover:scale-105 transition-transform">
-            <svg width="18" height="18" viewBox="0 0 22 22" fill="none" xmlns="http://www.w3.org/2000/svg">
-              <path
-                d="M11 1.5 L12.8 8 L19.5 6.5 L14.8 11.2 L17.8 18 L11.5 14.8 L8 20 L7.7 13 L1 12.8 L6.2 8.8 L3.8 2.5 L9.8 6.2 Z"
-                fill="currentColor"
-              />
-            </svg>
+            <BrandIcon />
           </div>
           <AnimatePresence initial={false}>
             {!isCollapsed && (

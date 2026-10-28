@@ -1,3 +1,4 @@
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useState, useMemo, useCallback } from "react";
 import {
   collection,
@@ -10,13 +11,13 @@ import {
   getDocs,
   writeBatch,
   where,
-} from "firebase/firestore";
+} from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
 import { Category, DEFAULT_CATEGORIES } from "../types/categories";
 
-export function useCategories() {
+function useCategoriesState() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
 
@@ -248,4 +249,15 @@ export function useCategories() {
     reorderCategories,
     mergeCategories,
   };
+}
+
+const CategoriesContext = createContext<ReturnType<typeof useCategoriesState> | null>(null);
+export function CategoriesProvider({ children }: { children: ReactNode }) {
+  const value = useCategoriesState();
+  return createElement(CategoriesContext.Provider, { value }, children);
+}
+export function useCategories() {
+  const value = useContext(CategoriesContext);
+  if (!value) throw new Error("useCategories requires CategoriesProvider");
+  return value;
 }

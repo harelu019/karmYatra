@@ -79,12 +79,29 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
   const [isZenMode, setIsZenMode] = React.useState(false);
   const [isScreenFree, setIsScreenFree] = React.useState(false);
   const [isCycleModalOpen, setIsCycleModalOpen] = React.useState(false);
+  const [breakImmersive, setBreakImmersive] = React.useState(false);
+  const dismissedBreakKeyRef = React.useRef<string | null>(null);
 
   const currentMode: FocusMode = activeSession?.mode || "pomodoro";
   const isRunning = activeSession?.status === "running";
   const isPaused = activeSession?.status === "paused";
   const isIdle = !activeSession || activeSession.status === "idle";
   const phase: FocusPhase = activeSession?.phase || "focus";
+  const isBreakPhase = Boolean(activeSession && phase !== "focus");
+  const breakKey = `${activeSession?.sessionId ?? ''}:${phase}`;
+
+  React.useEffect(() => {
+    if (!isBreakPhase) {
+      setBreakImmersive(false);
+      return;
+    }
+    if (document.visibilityState === 'visible' && dismissedBreakKeyRef.current !== breakKey) setBreakImmersive(true);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible' && dismissedBreakKeyRef.current !== breakKey) setBreakImmersive(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => document.removeEventListener('visibilitychange', onVisibility);
+  }, [isBreakPhase, breakKey]);
   const completedFocusCycles = activeSession?.completedFocusCycles ?? (
     currentMode === "pomodoro" && activeSession
       ? phase === "longBreak" ? settings.pomodoroRoundsBeforeLongBreak : Math.max(0, activeSession.round - 1)
@@ -150,13 +167,15 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
       } else if (shortcutMatches(e, b['focus:zen'] || 'Z')) {
         e.preventDefault();
         setIsZenMode((prev) => !prev);
+      } else if (e.key === "Escape" && breakImmersive) {
+        setBreakImmersive(false);
       } else if (e.key === "Escape" && isZenMode) {
         setIsZenMode(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isIdle, isRunning, isPaused, isZenMode, currentMode, startTimer, pauseTimer, resumeTimer, skipPhase, endEarly, switchMode, settings.keyboardBindings, settings.enableShortcuts]);
+  }, [isIdle, isRunning, isPaused, isZenMode, breakImmersive, currentMode, startTimer, pauseTimer, resumeTimer, skipPhase, endEarly, switchMode, settings.keyboardBindings, settings.enableShortcuts]);
 
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col justify-start gap-6 mx-auto w-full max-w-7xl">
@@ -769,6 +788,51 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
             <div className="text-center text-[11px] font-mono text-muted-foreground/60">
               Press [Space] to pause/resume • [Z] or [Esc] to exit Zen view
             </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      {/* A focused, low-stimulation break screen shown after a completed focus block. */}
+      <AnimatePresence>
+        {breakImmersive && isBreakPhase && (
+          <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="focus-break-title"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-7 bg-[#090b10] px-6 py-10 text-center text-white"
+          >
+            <div className="flex h-20 w-20 items-center justify-center rounded-full border border-teal-300/20 bg-teal-300/10 text-teal-200">
+              <Coffee className="h-9 w-9" />
+            </div>
+            <div className="max-w-lg">
+              <p className="text-[11px] font-bold uppercase tracking-[.24em] text-teal-200/70">Karmyatra · Rest</p>
+              <h2 id="focus-break-title" className="mt-3 font-serif text-3xl font-semibold sm:text-4xl">Take a breath</h2>
+              <p className="mt-2 text-sm text-white/55">Focus block {Math.max(1, activeSession?.completedFocusCycles ?? activeSession?.round ?? 1)} is complete. Let your attention recover before the next one.</p>
+            </div>
+            <div aria-live="off" className="font-mono text-6xl font-light tracking-tight text-teal-100 sm:text-7xl">
+              {formatDigitalTimer(remainingSeconds)}
+            </div>
+            <div className="flex flex-wrap items-center justify-center gap-3">
+              {isRunning ? (
+                <button type="button" onClick={pauseTimer} className="rounded-xl bg-teal-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-teal-100">
+                  <Pause className="mr-2 inline h-4 w-4" />Pause break
+                </button>
+              ) : (
+                <button type="button" onClick={resumeTimer} className="rounded-xl bg-teal-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-teal-100">
+                  <Play className="mr-2 inline h-4 w-4 fill-current" />Start break
+                </button>
+              )}
+              <button type="button" onClick={skipPhase} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/80 transition hover:bg-white/10">
+                <SkipForward className="mr-2 inline h-4 w-4" />Skip break
+              </button>
+              <button type="button" onClick={() => { dismissedBreakKeyRef.current = breakKey; setBreakImmersive(false); }} className="rounded-xl px-4 py-3 text-sm text-white/55 transition hover:text-white">
+                Leave immersion
+              </button>
+            </div>
+            <p className="text-[11px] text-white/35">Esc leaves this screen. Your timer keeps its saved time.</p>
           </motion.div>
         )}
       </AnimatePresence>

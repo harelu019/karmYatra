@@ -2,6 +2,7 @@ import React, { useState } from 'react';
 import { usePWAInstall } from '@/hooks/usePWAInstall';
 import { Download, Share, X } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { isDesktopApp } from '@/lib/platform/runtime';
 
 interface PWAInstallButtonProps {
   variant?: 'navbar' | 'compact' | 'full';
@@ -11,6 +12,8 @@ interface PWAInstallButtonProps {
 export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'navbar', className = '' }) => {
   const { isInstallable, isInstalled, isIOS, install } = usePWAInstall();
   const [showIOSGuide, setShowIOSGuide] = useState(false);
+
+  if (isDesktopApp()) return null;
 
   // If already running as an installed standalone PWA, hide the button
   if (isInstalled) {

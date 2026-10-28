@@ -1,3 +1,6 @@
+import { createContext, createElement, useContext, type ReactNode } from "react";
+import { createCsv } from "../utils/csv";
+import { saveTextFile } from "@/lib/platform/files";
 import { useEffect, useMemo, useState } from "react";
 import {
   collection,
@@ -9,7 +12,7 @@ import {
   query,
   orderBy,
   where,
-} from "firebase/firestore";
+} from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
@@ -19,6 +22,7 @@ import { useSettings } from "../context/SettingsContext";
 import { toast } from "sonner";
 
 export interface NewFocusSessionInput {
+  recordId?: string;
   mode: FocusSession["mode"];
   phase: FocusSession["phase"];
   startedAt: string;
@@ -50,7 +54,7 @@ function cleanFirestoreData<T extends Record<string, any>>(obj: T): Record<strin
   return clean;
 }
 
-export function useFocusSessions() {
+function useFocusSessionsState() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
   const { settings } = useSettings();
@@ -131,7 +135,10 @@ export function useFocusSessions() {
   const addSession = async (input: NewFocusSessionInput): Promise<string> => {
     if (!uid) throw new Error("User not authenticated");
 
-    const newId = `session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
+    if (![input.durationSeconds, input.targetDurationSeconds].every(value => Number.isFinite(value) && value >= 0) ||
+        !Number.isFinite(Date.parse(input.startedAt)) || !Number.isFinite(Date.parse(input.endedAt)) ||
+        Date.parse(input.endedAt) < Date.parse(input.startedAt)) throw new Error("Invalid focus session time");
+    const newId = input.recordId ?? `session_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
     const nowIso = new Date().toISOString();
 
     const rawSession: Record<string, any> = {
@@ -166,9 +173,11 @@ export function useFocusSessions() {
     await setDoc(docRef, newSession);
 
     // Optimistic local update
-    const updated = [newSession, ...sessions.filter((s) => s.id !== newId)];
-    setSessions(updated);
-    localCache.set(uid, "focusSessions", updated);
+    setSessions(previous => {
+      const updated = [newSession, ...previous.filter(s => s.id !== newId)];
+      localCache.set(uid, "focusSessions", updated);
+      return updated;
+    });
 
     return newId;
   };
@@ -186,9 +195,11 @@ export function useFocusSessions() {
     });
     await updateDoc(docRef, payload);
 
-    const updated = sessions.map((s) => (s.id === sessionId ? { ...s, ...payload } : s));
-    setSessions(updated);
-    localCache.set(uid, "focusSessions", updated);
+    setSessions(previous => {
+      const updated = previous.map(s => s.id === sessionId ? { ...s, ...payload } : s);
+      localCache.set(uid, "focusSessions", updated);
+      return updated;
+    });
   };
 
   const deleteSession = async (sessionId: string): Promise<void> => {
@@ -197,9 +208,11 @@ export function useFocusSessions() {
     const docRef = doc(db, "users", uid, "focusSessions", sessionId);
     await deleteDoc(docRef);
 
-    const updated = sessions.filter((s) => s.id !== sessionId);
-    setSessions(updated);
-    localCache.set(uid, "focusSessions", updated);
+    setSessions(previous => {
+      const updated = previous.filter(s => s.id !== sessionId);
+      localCache.set(uid, "focusSessions", updated);
+      return updated;
+    });
   };
 
   const getSessionsForDate = (dateId: string): FocusSession[] => {
@@ -225,19 +238,12 @@ export function useFocusSessions() {
       .reduce((acc, curr) => acc + curr.durationSeconds, 0);
   }, [sessions, todayFocusDateId, settings.dayBoundaryHour]);
 
-  const exportData = (exportFormat: "json" | "csv") => {
-    if (exportFormat === "json") {
-      const dataStr =
-        "data:text/json;charset=utf-8," +
-        encodeURIComponent(JSON.stringify(sessions, null, 2));
-      const downloadAnchor = document.createElement("a");
-      downloadAnchor.setAttribute("href", dataStr);
-      downloadAnchor.setAttribute("download", `lumina_focus_sessions_${Date.now()}.json`);
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-      toast.success("Focus sessions exported as JSON");
-    } else {
+  const exportData = async (exportFormat: "json" | "csv") => {
+    try {
+      if (exportFormat === "json") {
+        const saved = await saveTextFile(`karmyatra_focus_sessions_${Date.now()}.json`, JSON.stringify(sessions, null, 2), { name: "Focus sessions", extensions: ["json"] });
+        if (saved) toast.success("Focus sessions exported as JSON");
+      } else {
       const headers = [
         "ID",
         "Mode",
@@ -261,22 +267,16 @@ export function useFocusSessions() {
         s.durationSeconds,
         s.completed ? "Yes" : "No",
         s.subject || "",
-        (s.taskTitle || "").replace(/"/g, '""'),
-        (s.segmentName || "").replace(/"/g, '""'),
+        s.taskTitle || "",
+        s.segmentName || "",
         s.rating ?? "",
-        (s.notes || "").replace(/"/g, '""'),
+        s.notes || "",
       ]);
-      const csvContent =
-        "data:text/csv;charset=utf-8," +
-        [headers.join(","), ...rows.map((e) => e.map((x) => `"${x}"`).join(","))].join("\n");
-      const encodedUri = encodeURI(csvContent);
-      const downloadAnchor = document.createElement("a");
-      downloadAnchor.setAttribute("href", encodedUri);
-      downloadAnchor.setAttribute("download", `lumina_focus_sessions_${Date.now()}.csv`);
-      document.body.appendChild(downloadAnchor);
-      downloadAnchor.click();
-      downloadAnchor.remove();
-      toast.success("Focus sessions exported as CSV");
+        const saved = await saveTextFile(`karmyatra_focus_sessions_${Date.now()}.csv`, createCsv([headers, ...rows]), { name: "Focus sessions", extensions: ["csv"] }, "text/csv;charset=utf-8");
+        if (saved) toast.success("Focus sessions exported as CSV");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not export focus sessions");
     }
   };
 
@@ -292,4 +292,15 @@ export function useFocusSessions() {
     todayFocusSeconds,
     exportData,
   };
+}
+
+const FocusSessionsContext = createContext<ReturnType<typeof useFocusSessionsState> | null>(null);
+export function FocusSessionsProvider({ children }: { children: ReactNode }) {
+  const value = useFocusSessionsState();
+  return createElement(FocusSessionsContext.Provider, { value }, children);
+}
+export function useFocusSessions() {
+  const value = useContext(FocusSessionsContext);
+  if (!value) throw new Error("useFocusSessions requires FocusSessionsProvider");
+  return value;
 }

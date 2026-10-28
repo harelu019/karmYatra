@@ -179,6 +179,23 @@ export default function TasksPage() {
     return () => window.removeEventListener('lumina_tasks_search', handleSearch);
   }, []);
 
+  useEffect(() => {
+    const requestedTaskId = new URLSearchParams(window.location.search).get('taskId');
+    if (!requestedTaskId) return;
+    const requestedTask = allTasks.find((task) => task.id === requestedTaskId);
+    if (requestedTask) {
+      setInspectingTaskId(requestedTask.id);
+      setInspectorOpen(true);
+      const url = new URL(window.location.href);
+      url.searchParams.delete('taskId');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    } else if (!loading) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete('taskId');
+      window.history.replaceState(window.history.state, '', `${url.pathname}${url.search}${url.hash}`);
+    }
+  }, [allTasks, loading]);
+
   // Compute focus minutes per task
   const taskFocusMinutes = useMemo(() => {
     const map: Record<string, number> = {};

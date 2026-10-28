@@ -1,3 +1,4 @@
+import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import { motion } from 'framer-motion';
 import {
@@ -43,14 +44,14 @@ const FEATURES = [
 ];
 
 export default function Login() {
-  const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, signInAsGuest } = useAuth();
+  const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, signInAsGuest, openDeviceWorkspace } = useAuth();
   const [authModalOpen, setAuthModalOpen] = React.useState(false);
   const [mode, setMode] = React.useState<AuthMode>('signin');
   const [displayName, setDisplayName] = React.useState('');
   const [email, setEmail] = React.useState('');
   const [password, setPassword] = React.useState('');
   const [showPassword, setShowPassword] = React.useState(false);
-  const [loading, setLoading] = React.useState<'google' | 'email' | 'guest' | 'reset' | null>(null);
+  const [loading, setLoading] = React.useState<'google' | 'email' | 'guest' | 'reset' | 'device' | null>(null);
   const [formError, setFormError] = React.useState<string | null>(null);
   const [resetSent, setResetSent] = React.useState(false);
   const modalRef = React.useRef<HTMLDivElement>(null);
@@ -114,6 +115,13 @@ export default function Login() {
     } finally {
       setLoading(null);
     }
+  };
+
+  const handleDeviceWorkspace = async () => {
+    setLoading('device');
+    try { await openDeviceWorkspace(); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Device storage is unavailable'); }
+    finally { setLoading(null); }
   };
 
   const handleGuestAuth = async () => {
@@ -183,8 +191,8 @@ export default function Login() {
       <header className="sticky top-0 z-20 border-b border-border/70 bg-background/75 backdrop-blur-xl">
         <div className="mx-auto flex h-[76px] max-w-[1200px] items-center justify-between gap-5 px-5 sm:px-8">
           <a href="#top" className="flex shrink-0 items-center gap-3" aria-label="Karmyatra home">
-            <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"><Sparkles className="h-5 w-5" /></span>
-            <span className="font-serif text-[26px] font-semibold">Karmyatra</span>
+            <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"><BrandIcon className="h-5 w-5" /></span>
+            <span className="bg-gradient-to-br from-amber-200 via-orange-300 to-rose-400 bg-clip-text font-serif text-[26px] font-black tracking-[0.015em] leading-none text-transparent dark:from-amber-100 dark:via-orange-300 dark:to-rose-400">Karmyatra</span>
             <span className="hidden rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-primary sm:inline-flex">Focus & reflection</span>
           </a>
           <nav aria-label="Main navigation" className="flex items-center gap-2 sm:gap-7">
@@ -210,6 +218,7 @@ export default function Login() {
             <div className="mt-8 flex flex-wrap gap-3">
               <button type="button" onClick={() => openAuth('signup')} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-6 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:brightness-110">Get started <ArrowRight className="h-4 w-4" /></button>
               <button type="button" onClick={() => void handleGuestAuth()} disabled={authBusy} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-5 font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:opacity-50"><Sparkles className="h-4 w-4" />{loading === 'guest' ? 'Opening demo…' : 'Try demo as guest'}</button>
+              <button type="button" onClick={() => void handleDeviceWorkspace()} disabled={authBusy} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card/60 px-5 font-semibold text-foreground transition hover:bg-muted disabled:opacity-50">{loading === 'device' ? 'Opening workspace…' : 'Use on this device · offline'}</button>
             </div>
             <p className="mt-4 text-sm text-muted-foreground">Already have an account? <button type="button" onClick={() => openAuth('signin')} className="text-accent underline decoration-accent/50 underline-offset-4 hover:text-primary">Sign in</button></p>
           </div>

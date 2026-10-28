@@ -1,46 +1,58 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
+import { useState, useEffect, useRef, useCallback, createContext, createElement, useContext, type ReactNode } from "react";
 import { ActiveFocusSession, FocusMode, FocusPhase, FocusSubject } from "../types/focus";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { focusAudio } from "../utils/focusSound";
 import { formatDigitalTimer } from "../utils/focusTime";
-import { doc, onSnapshot, setDoc, deleteDoc } from "firebase/firestore";
+import { doc, onSnapshot, setDoc, deleteDoc } from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { toast } from "sonner";
 import { NewFocusSessionInput } from "./useFocusSessions";
+import { readActiveSession, getElapsedSeconds } from "../utils/activeFocusSession";
 import { useDayCycle } from "./useDayCycle";
+import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
-const CLIENT_DEVICE_ID =
-  typeof window !== "undefined"
-    ? localStorage.getItem("lumina:deviceId") ||
-      (() => {
-        const id = `dev_${Math.random().toString(36).substring(2, 9)}`;
-        localStorage.setItem("lumina:deviceId", id);
-        return id;
-      })()
-    : "server_dev";
+const LEGACY_OWNER_UID = (() => {
+  try { return localStorage.getItem("lumina:cachedUid"); } catch { return null; }
+})();
+const CLIENT_DEVICE_ID = (() => {
+  const fallback = `dev_${Math.random().toString(36).slice(2)}`;
+  try {
+    const existing = localStorage.getItem("lumina:deviceId");
+    if (existing) return existing;
+    localStorage.setItem("lumina:deviceId", fallback);
+  } catch { /* A restricted WebView can still run the timer in memory. */ }
+  return fallback;
+})();
 
-export function useFocusTimer(
-  onSessionComplete?: (sessionInput: NewFocusSessionInput) => Promise<string>
-) {
+function useFocusTimerEngine() {
   const { settings } = useSettings();
   const { user } = useAuth();
   const uid = user?.uid ?? "";
   const { getAttributedDayId } = useDayCycle();
 
-  // Active session state
+  const storageKey = `${STORAGE_KEY}:${uid}`;
+  // The provider is keyed by authenticated uid; state never crosses accounts.
   const [activeSession, setActiveSession] = useState<ActiveFocusSession | null>(() => {
-    if (typeof window === "undefined") return null;
     try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      if (raw) {
-        const parsed = JSON.parse(raw);
-        if (parsed && parsed.schemaVersion === 1) return parsed;
+      const current = readActiveSession(localStorage.getItem(storageKey));
+      if (current) return current;
+      if (uid && uid !== LOCAL_WORKSPACE_UID && LEGACY_OWNER_UID === uid) {
+        const legacy = readActiveSession(localStorage.getItem(STORAGE_KEY));
+        if (legacy) {
+          try {
+            localStorage.setItem(storageKey, JSON.stringify(legacy));
+            localStorage.removeItem(STORAGE_KEY);
+          } catch { /* Keep using the recoverable legacy clock when storage is full. */ }
+          return legacy;
+        }
       }
-    } catch {}
-    return null;
+      return null;
+    }
+    catch { return null; }
   });
 
   // Displayed countdown ticks
@@ -49,7 +61,7 @@ export function useFocusTimer(
     if (activeSession.status === "running") {
       const elapsedSinceTick = (Date.now() - activeSession.lastTickAt) / 1000;
       const totalElapsed = activeSession.elapsedSeconds + elapsedSinceTick;
-      return Math.max(0, Math.round(activeSession.targetDurationSeconds - totalElapsed));
+      return Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
     }
     return Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
   });
@@ -58,33 +70,35 @@ export function useFocusTimer(
   const [currentSound, setCurrentSound] = useState<string>(settings.soundDefault);
   const [soundPlaying, setSoundPlaying] = useState<boolean>(false);
 
-  // Completed session awaiting rating
-  const [pendingRatingSession, setPendingRatingSessionState] = useState<NewFocusSessionInput | null>(null);
+  // Queue completed records so auto-advance cannot overwrite unrated work.
+  const ratingKey = `${PENDING_RATING_KEY}:${uid}`;
+  const [pendingRatings, setPendingRatings] = useState<NewFocusSessionInput[]>(() => {
+    try {
+      const saved = JSON.parse(localStorage.getItem(ratingKey) || "null");
+      return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
+    } catch { return []; }
+  });
+  const pendingRatingsRef = useRef(pendingRatings);
+  const pendingRatingSession = pendingRatings[0] ?? null;
   const setPendingRatingSession = useCallback((record: NewFocusSessionInput | null) => {
-    setPendingRatingSessionState(record);
-    if (!uid || typeof window === 'undefined') return;
-    const key = `${PENDING_RATING_KEY}:${uid}`;
+    const next = record ? [...pendingRatingsRef.current, record] : pendingRatingsRef.current.slice(1);
+    pendingRatingsRef.current = next;
+    setPendingRatings(next);
     try {
-      if (record) localStorage.setItem(key, JSON.stringify(record));
-      else localStorage.removeItem(key);
-    } catch {}
-  }, [uid]);
-
-  useEffect(() => {
-    if (!uid || typeof window === 'undefined') return;
-    try {
-      const saved = localStorage.getItem(`${PENDING_RATING_KEY}:${uid}`);
-      setPendingRatingSessionState(saved ? JSON.parse(saved) as NewFocusSessionInput : null);
-    } catch { setPendingRatingSessionState(null); }
-  }, [uid]);
+      if (next.length) localStorage.setItem(ratingKey, JSON.stringify(next));
+      else localStorage.removeItem(ratingKey);
+    } catch {
+      toast.error("Completed focus time could not be saved on this device. Keep this window open and export your data.");
+    }
+  }, [ratingKey]);
 
   // Conflict detection
   const [remoteConflict, setRemoteConflict] = useState<ActiveFocusSession | null>(null);
 
   // Refs for smooth interval loop
   const originalTitleRef = useRef<string>(typeof document !== "undefined" ? document.title : "Karmyatra");
-  const onCompleteRef = useRef(onSessionComplete);
-  onCompleteRef.current = onSessionComplete;
+
+  const clockStorageWarningRef = useRef(false);
 
   // Save active session to localStorage and emit cross-tab event
   const persistActiveSession = useCallback((sess: ActiveFocusSession | null) => {
@@ -92,16 +106,21 @@ export function useFocusTimer(
     if (typeof window === "undefined") return;
     try {
       if (sess) {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(sess));
+        localStorage.setItem(storageKey, JSON.stringify(sess));
       } else {
-        localStorage.removeItem(STORAGE_KEY);
+        localStorage.removeItem(storageKey);
       }
-    } catch {}
-  }, []);
+    } catch {
+      if (!clockStorageWarningRef.current) {
+        clockStorageWarningRef.current = true;
+        toast.error("Timer state could not be saved on this device. Keep this window open until your session is logged.");
+      }
+    }
+  }, [storageKey]);
 
   // Sync with Firestore active session doc
   useEffect(() => {
-    if (!uid) return;
+    if (!uid || uid === LOCAL_WORKSPACE_UID) return;
     const activeDocRef = doc(db, "users", uid, "focusActive", "current");
 
     const unsub = onSnapshot(activeDocRef, (snap) => {
@@ -120,26 +139,28 @@ export function useFocusTimer(
       } else {
         setRemoteConflict(null);
       }
-    });
+    }, () => { toast.error("Focus timer sync is unavailable. The local timer is still active."); });
 
     return () => unsub();
   }, [uid]);
 
   // Periodic heartbeat sync to Firestore if running
   useEffect(() => {
-    if (!uid || !activeSession || activeSession.status !== "running") return;
+    if (!uid || uid === LOCAL_WORKSPACE_UID || !activeSession) return;
     const activeDocRef = doc(db, "users", uid, "focusActive", "current");
 
-    const interval = setInterval(() => {
+    const heartbeat = () => {
       setDoc(
         activeDocRef,
         {
-          ...activeSession,
+          ...JSON.parse(JSON.stringify(activeSession)),
           lastHeartbeat: Date.now(),
-        },
-        { merge: true }
+        }
       ).catch(() => {});
-    }, 15000);
+    };
+    heartbeat();
+    if (activeSession.status !== "running") return;
+    const interval = setInterval(heartbeat, 15000);
 
     return () => clearInterval(interval);
   }, [uid, activeSession]);
@@ -147,11 +168,10 @@ export function useFocusTimer(
   // Cross-tab synchronization via storage event
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === STORAGE_KEY) {
+      if (e.key === storageKey) {
         try {
           if (e.newValue) {
-            const parsed = JSON.parse(e.newValue);
-            setActiveSession(parsed);
+            setActiveSession(readActiveSession(e.newValue));
           } else {
             setActiveSession(null);
           }
@@ -160,7 +180,7 @@ export function useFocusTimer(
     };
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
-  }, []);
+  }, [storageKey]);
 
   // Main countdown timer interval loop
   // Ref to track fade-out trigger so it runs once per completion cycle
@@ -213,8 +233,7 @@ export function useFocusTimer(
 
     const interval = setInterval(() => {
       const now = Date.now();
-      const elapsedSinceTick = (now - activeSession.lastTickAt) / 1000;
-      const totalElapsed = activeSession.elapsedSeconds + elapsedSinceTick;
+      const totalElapsed = getElapsedSeconds(activeSession, now);
 
       if (isFlowMode) {
         const currentElapsedSec = Math.round(totalElapsed);
@@ -238,7 +257,7 @@ export function useFocusTimer(
           document.title = `🌊 ${formatDigitalTimer(currentElapsedSec)} Flow State | Karmyatra`;
         }
       } else {
-        const rem = Math.max(0, Math.round(activeSession.targetDurationSeconds - totalElapsed));
+        const rem = Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
         setRemainingSeconds(rem);
 
         // Smooth ambient audio fade-out when 4 seconds remain
@@ -264,7 +283,7 @@ export function useFocusTimer(
           handlePhaseComplete();
         }
       }
-    }, 500);
+    }, 1000);
 
     return () => {
       clearInterval(interval);
@@ -283,9 +302,11 @@ export function useFocusTimer(
     }
   }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, currentSound]);
 
+  useEffect(() => () => { focusAudio.stop(); document.title = originalTitleRef.current; }, []);
+
   // Audio player synchronization
   useEffect(() => {
-    if (!soundPlaying || currentSound === "none") {
+    if (!soundPlaying || currentSound === "none" || !settings.soundEnabled) {
       focusAudio.stop();
       return;
     }
@@ -302,7 +323,7 @@ export function useFocusTimer(
     } else {
       focusAudio.playSound(currentSound, settings.soundVolume);
     }
-  }, [soundPlaying, currentSound, activeSession?.phase, settings.soundFollowsTimer, settings.soundVolume]);
+  }, [soundPlaying, currentSound, activeSession?.phase, settings.soundFollowsTimer, settings.soundVolume, settings.soundEnabled]);
 
   // Phase completion logic
   const handlePhaseComplete = useCallback(async () => {
@@ -314,36 +335,13 @@ export function useFocusTimer(
       focusAudio.playChime(settings.chimePreset || "school_bell", 3);
     }
 
-    // 2. Desktop notification
-    if (
-      settings.alertSystemNotification &&
-      settings.notificationsEnabled &&
-      typeof window !== "undefined" &&
-      "Notification" in window &&
-      Notification.permission === "granted"
-    ) {
-      try {
-        const title =
-          activeSession.phase === "focus"
-            ? "Focus Block Complete!"
-            : "Break Finished!";
-        const body =
-          activeSession.phase === "focus"
-            ? "Great work! Time for a well-deserved rest."
-            : "Break is over. Ready to dive back into deep work?";
-        new Notification(title, {
-          body,
-          icon: "/favicon.ico",
-        });
-      } catch {}
-    }
-
     const wasFocus = activeSession.phase === "focus";
     const actualSeconds = activeSession.targetDurationSeconds;
 
     // Create session record if focus phase completed
     if (wasFocus) {
       const sessionRecord: NewFocusSessionInput = {
+        recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
@@ -407,6 +405,7 @@ export function useFocusTimer(
     const nextSession: ActiveFocusSession = {
       ...activeSession,
       phase: nextPhase,
+      startedAt: Date.now(),
       status: nextStatus,
       targetDurationSeconds: nextTargetSeconds,
       elapsedSeconds: 0,
@@ -418,10 +417,33 @@ export function useFocusTimer(
     };
 
     persistActiveSession(nextSession);
+    if (typeof window !== "undefined") {
+      window.dispatchEvent(new CustomEvent("karmyatra:focus-phase-complete", {
+        detail: {
+          sessionId: activeSession.sessionId,
+          phase: activeSession.phase,
+          startedAt: activeSession.startedAt,
+          round: activeSession.round,
+          completedFocusCycles: activeSession.completedFocusCycles,
+          nextPhase,
+          nextTargetSeconds,
+          autoAdvance: settings.autoAdvanceTimer,
+        },
+      }));
+    }
   }, [activeSession, settings, persistActiveSession]);
 
   // User actions
+  const activateSessionAmbientFromGesture = () => {
+    if (!settings.soundEnabled || !settings.playAmbientOnlyInSession || currentSound === "none") return;
+    void focusAudio.resumeFromUserGesture().then((ready) => {
+      if (ready) focusAudio.playSound(currentSound, settings.soundVolume);
+    });
+  };
+
   const startTimer = (mode?: FocusMode, targetMins?: number) => {
+    if (targetMins !== undefined && (!Number.isFinite(targetMins) || targetMins <= 0)) return;
+    activateSessionAmbientFromGesture();
     const selectedMode = mode || activeSession?.mode || "pomodoro";
     const durationMins =
       targetMins ||
@@ -465,24 +487,18 @@ export function useFocusTimer(
     persistActiveSession(newSession);
 
     // Request notification permission if not yet decided
-    if (
-      settings.alertSystemNotification &&
-      typeof window !== "undefined" &&
-      "Notification" in window &&
-      Notification.permission === "default"
-    ) {
-      Notification.requestPermission().catch(() => {});
+    if (settings.alertSystemNotification && settings.notificationsEnabled) {
+      void requestFocusNotificationPermission().catch(() => {});
     }
   };
 
   const pauseTimer = () => {
     if (!activeSession || activeSession.status !== "running") return;
     const now = Date.now();
-    const elapsedSinceTick = (now - activeSession.lastTickAt) / 1000;
     const updated: ActiveFocusSession = {
       ...activeSession,
       status: "paused",
-      elapsedSeconds: activeSession.elapsedSeconds + elapsedSinceTick,
+      elapsedSeconds: getElapsedSeconds(activeSession, now),
       lastTickAt: now,
     };
     persistActiveSession(updated);
@@ -490,10 +506,12 @@ export function useFocusTimer(
 
   const resumeTimer = () => {
     if (!activeSession || activeSession.status === "running") return;
+    activateSessionAmbientFromGesture();
     const now = Date.now();
     const updated: ActiveFocusSession = {
       ...activeSession,
       status: "running",
+      startedAt: activeSession.elapsedSeconds === 0 ? now : activeSession.startedAt,
       lastTickAt: now,
     };
     persistActiveSession(updated);
@@ -530,6 +548,7 @@ export function useFocusTimer(
     };
     const updated: ActiveFocusSession = {
       ...base,
+      startedAt: now,
       targetDurationSeconds: targetMins * 60,
       elapsedSeconds: 0,
       lastTickAt: now,
@@ -548,6 +567,7 @@ export function useFocusTimer(
       ...activeSession,
       elapsedSeconds: 0,
       lastTickAt: Date.now(),
+      startedAt: Date.now(),
     };
     persistActiveSession(updated);
     setRemainingSeconds(activeSession.targetDurationSeconds);
@@ -568,13 +588,12 @@ export function useFocusTimer(
     if (!activeSession || activeSession.mode === "flow") return;
     const wasFocus = activeSession.phase === "focus";
     const now = Date.now();
-    const elapsedSinceTick =
-      activeSession.status === "running" ? (now - activeSession.lastTickAt) / 1000 : 0;
-    const actualSeconds = Math.round(activeSession.elapsedSeconds + elapsedSinceTick);
+    const actualSeconds = Math.round(getElapsedSeconds(activeSession, now));
 
     // If skipping a focus phase and exceeded min duration, prompt rating & log
     if (wasFocus && actualSeconds >= settings.minSessionDurationSeconds) {
       const record: NewFocusSessionInput = {
+        recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
@@ -634,6 +653,7 @@ export function useFocusTimer(
     const updated: ActiveFocusSession = {
       ...activeSession,
       phase: nextPhase,
+      startedAt: Date.now(),
       status: activeSession.status,
       targetDurationSeconds: nextTargetSeconds,
       elapsedSeconds: 0,
@@ -648,9 +668,7 @@ export function useFocusTimer(
   const endEarly = () => {
     if (!activeSession) return;
     const now = Date.now();
-    const elapsedSinceTick =
-      activeSession.status === "running" ? (now - activeSession.lastTickAt) / 1000 : 0;
-    const actualSeconds = Math.round(activeSession.elapsedSeconds + elapsedSinceTick);
+    const actualSeconds = Math.round(getElapsedSeconds(activeSession, now));
 
     // Check minimum duration
     if (
@@ -658,6 +676,7 @@ export function useFocusTimer(
       actualSeconds >= settings.minSessionDurationSeconds
     ) {
       const record: NewFocusSessionInput = {
+        recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
@@ -735,15 +754,14 @@ export function useFocusTimer(
     if (activeSession.mode === newMode) return;
 
     // If session has elapsed focus time, record it before switching
-    const elapsedSinceTick =
-      activeSession.status === "running" ? (now - activeSession.lastTickAt) / 1000 : 0;
-    const actualSeconds = Math.round(activeSession.elapsedSeconds + elapsedSinceTick);
+    const actualSeconds = Math.round(getElapsedSeconds(activeSession, now));
 
     if (
       activeSession.phase === "focus" &&
       actualSeconds >= settings.minSessionDurationSeconds
     ) {
       const record: NewFocusSessionInput = {
+        recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
@@ -775,6 +793,7 @@ export function useFocusTimer(
     const next: ActiveFocusSession = {
       ...activeSession,
       mode: newMode,
+      startedAt: now,
       phase: "focus",
       status: "paused",
       targetDurationSeconds: targetMins * 60,
@@ -897,7 +916,7 @@ export function useFocusTimer(
 
   const resolveConflictAdoptRemote = () => {
     if (remoteConflict) {
-      persistActiveSession(remoteConflict);
+      persistActiveSession({ ...remoteConflict, deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() });
       setRemoteConflict(null);
     }
   };
@@ -930,4 +949,17 @@ export function useFocusTimer(
     resolveConflictOverride,
     resolveConflictAdoptRemote,
   };
+}
+
+const FocusTimerContext = createContext<ReturnType<typeof useFocusTimerEngine> | null>(null);
+
+export function FocusTimerProvider({ children }: { children: ReactNode }) {
+  const timer = useFocusTimerEngine();
+  return createElement(FocusTimerContext.Provider, { value: timer }, children);
+}
+
+export function useFocusTimer() {
+  const timer = useContext(FocusTimerContext);
+  if (!timer) throw new Error("useFocusTimer requires FocusTimerProvider");
+  return timer;
 }

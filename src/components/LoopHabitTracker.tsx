@@ -34,6 +34,7 @@ import {
 import { fireConfettiAtEvent } from "../lib/confetti";
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from "../utils/habitTargets";
 import { HabitIcon } from "./habits/HabitIcon";
+import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
 
 interface LoopHabitTrackerProps {
   habits: HabitDefinition[];
@@ -454,7 +455,6 @@ export function LoopHabitTracker({
   exportBackup,
   restoreBackup,
 }: LoopHabitTrackerProps) {
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [dayCount, setDayCount] = useState(45);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(
@@ -640,32 +640,29 @@ export function LoopHabitTracker({
     await onUpdateHistory(habit.id, date, next);
   }
 
-  function handleExport() {
-    const payload = exportBackup();
-    const blob = new Blob([JSON.stringify(payload, null, 2)], {
-      type: "application/json",
-    });
-    const url = URL.createObjectURL(blob);
-    const anchor = document.createElement("a");
-    anchor.href = url;
-    anchor.download = `loop_backup_${format(new Date(), "yyyy-MM-dd")}.json`;
-    anchor.click();
-    URL.revokeObjectURL(url);
+  async function handleExport() {
+    try {
+      const saved = await saveTextFile(
+        `karmyatra_habits_${format(new Date(), "yyyy-MM-dd")}.json`,
+        JSON.stringify(exportBackup(), null, 2),
+        { name: "Karmyatra habits backup", extensions: ["json"] },
+      );
+      if (saved) toast.success("Habit backup exported");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not export habits");
+    }
   }
 
-  async function handleImport(file: File | undefined) {
-    if (!file) return;
-
+  async function handleImport() {
     try {
-      const text = await file.text();
+      const text = await readTextFileFromUser(".json,application/json", { name: "Karmyatra habits backup", extensions: ["json"] });
+      if (text === null) return;
       await restoreBackup(JSON.parse(text));
       toast.success("Backup Restored Successfully");
     } catch (err) {
       toast.error(
         err instanceof Error ? err.message : "Could not restore backup",
       );
-    } finally {
-      if (fileInputRef.current) fileInputRef.current.value = "";
     }
   }
 
@@ -716,19 +713,12 @@ export function LoopHabitTracker({
           </button>
           <button
             type="button"
-            onClick={() => fileInputRef.current?.click()}
+            onClick={() => void handleImport()}
             className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             aria-label="Import habit backup"
           >
             <Upload className="h-4 w-4" />
           </button>
-          <input
-            ref={fileInputRef}
-            type="file"
-            accept=".json,application/json"
-            className="hidden"
-            onChange={(event) => handleImport(event.target.files?.[0])}
-          />
         </div>
       </div>
 

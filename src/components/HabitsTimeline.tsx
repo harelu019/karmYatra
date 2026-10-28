@@ -1,3 +1,4 @@
+import { useWallClock } from "@/hooks/useWallClock";
 import {
   useEffect,
   useRef,
@@ -331,25 +332,8 @@ function snapClickToHour(
 
 /** Tracks the current time-of-day as decimal hours, refreshing every 30s so the "now" line stays live. */
 function useNowHour(enabled: boolean): number {
-  const [nowHour, setNowHour] = useState(() => {
-    const now = new Date();
-    return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
-  });
-
-  useEffect(() => {
-    if (!enabled) return;
-    const tick = () => {
-      const now = new Date();
-      setNowHour(
-        now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600,
-      );
-    };
-    tick();
-    const id = setInterval(tick, 30_000);
-    return () => clearInterval(id);
-  }, [enabled]);
-
-  return nowHour;
+  const now = new Date(useWallClock(30_000, enabled));
+  return now.getHours() + now.getMinutes() / 60 + now.getSeconds() / 3600;
 }
 
 export function HabitsTimeline({

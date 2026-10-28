@@ -1,3 +1,4 @@
+import { useWallClock } from "./useWallClock";
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useFocusSessions } from './useFocusSessions';
@@ -36,51 +37,30 @@ export function useUntrackedTime(isFocusRunning: boolean = false) {
 
   const [isDismissed, setIsDismissed] = useState<boolean>(false);
 
-  // Initialize start time if missing
+  const wasRunningRef = useRef(isFocusRunning);
+  useEffect(() => {
+    if (!uid) return;
+    try {
+      const key = `${UNTRACKED_STORAGE_KEY}_${uid}`;
+      // Restart at the END of a focus block, so its tracked duration is never
+      // offered a second time as untracked work.
+      if (isFocusRunning || wasRunningRef.current || !localStorage.getItem(key)) {
+        localStorage.setItem(key, String(Date.now()));
+        setUntrackedSeconds(0);
+        setIsDismissed(false);
+      }
+    } catch { /* Nonessential banner remains usable when storage is restricted. */ }
+    wasRunningRef.current = isFocusRunning;
+  }, [uid, isFocusRunning]);
+
+  const now = useWallClock(1000, Boolean(uid) && !isFocusRunning);
   useEffect(() => {
     if (!uid || isFocusRunning) return;
     try {
-      const key = `${UNTRACKED_STORAGE_KEY}_${uid}`;
-      const existing = localStorage.getItem(key);
-      if (!existing) {
-        localStorage.setItem(key, String(Date.now()));
-      }
-    } catch {}
-  }, [uid, isFocusRunning]);
-
-  // Tick interval using Date.now() delta so sleep/background tabs stay accurate
-  useEffect(() => {
-    if (!uid || isFocusRunning) {
-      // If focus is running, clear untracked start
-      if (isFocusRunning && uid) {
-        try {
-          localStorage.setItem(`${UNTRACKED_STORAGE_KEY}_${uid}`, String(Date.now()));
-          setUntrackedSeconds(0);
-          setIsDismissed(false);
-        } catch {}
-      }
-      return;
-    }
-
-    const interval = setInterval(() => {
-      try {
-        const key = `${UNTRACKED_STORAGE_KEY}_${uid}`;
-        const stored = localStorage.getItem(key);
-        if (stored) {
-          const start = parseInt(stored, 10);
-          if (!isNaN(start) && start > 0) {
-            const elapsed = Math.max(0, Math.floor((Date.now() - start) / 1000));
-            setUntrackedSeconds(elapsed);
-          }
-        } else {
-          localStorage.setItem(key, String(Date.now()));
-          setUntrackedSeconds(0);
-        }
-      } catch {}
-    }, 1000);
-
-    return () => clearInterval(interval);
-  }, [uid, isFocusRunning]);
+      const start = Number(localStorage.getItem(`${UNTRACKED_STORAGE_KEY}_${uid}`));
+      setUntrackedSeconds(Number.isFinite(start) && start > 0 ? Math.max(0, Math.floor((now - start) / 1000)) : 0);
+    } catch { /* Optional elapsed display. */ }
+  }, [now, uid, isFocusRunning]);
 
   const dismiss = useCallback(() => {
     setIsDismissed(true);

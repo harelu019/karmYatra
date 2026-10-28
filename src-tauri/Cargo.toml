@@ -1,0 +1,31 @@
+[package]
+name = "karmyatra"
+version = "0.1.1"
+description = "Karmyatra offline-first productivity workspace"
+authors = ["Karmyatra"]
+edition = "2021"
+rust-version = "1.90"
+
+[lib]
+name = "karmyatra_lib"
+crate-type = ["staticlib", "cdylib", "rlib"]
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+tauri = { version = "2", features = ["tray-icon"] }
+tauri-plugin-dialog = "2"
+tauri-plugin-fs = "=2.6.0"
+tauri-plugin-notification = "2"
+tauri-plugin-opener = "2"
+
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-global-shortcut = "2"
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "z"
+panic = "abort"
+strip = true

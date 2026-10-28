@@ -1,3 +1,4 @@
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useState, useEffect } from 'react';
 import {
   collection,
@@ -11,7 +12,7 @@ import {
   deleteField,
   writeBatch,
   type DocumentReference,
-} from 'firebase/firestore';
+} from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -49,7 +50,7 @@ function normalizeCachedGoals(cached: Goal[] | null): Goal[] | null {
   })).sort((a, b) => (Number.isFinite(a.order) ? a.order : 0) - (Number.isFinite(b.order) ? b.order : 0) || a.createdAt.localeCompare(b.createdAt));
 }
 
-export function useGoals() {
+function useGoalsState() {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
 
@@ -322,4 +323,15 @@ export function useGoals() {
     getWishlistGoals,
     reorderGoals,
   };
+}
+
+const GoalsContext = createContext<ReturnType<typeof useGoalsState> | null>(null);
+export function GoalsProvider({ children }: { children: ReactNode }) {
+  const value = useGoalsState();
+  return createElement(GoalsContext.Provider, { value }, children);
+}
+export function useGoals() {
+  const value = useContext(GoalsContext);
+  if (!value) throw new Error("useGoals requires GoalsProvider");
+  return value;
 }

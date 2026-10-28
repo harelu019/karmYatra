@@ -1,14 +1,19 @@
 {
-  "name": "daily-journal",
-  "version": "0.0.0",
+  "name": "karmyatra",
+  "version": "0.1.1",
   "private": true,
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
+    "dev:tauri": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "vite build",
+    "build:tauri": "node scripts/tauri-build.mjs",
     "preview": "vite preview",
+    "tauri:dev": "cargo tauri dev --config src-tauri/tauri.conf.json",
+    "tauri:build": "cargo tauri build --config src-tauri/tauri.conf.json",
     "typecheck": "tsc --noEmit",
-    "lint": "tsc --noEmit"
+    "lint": "tsc --noEmit",
+    "test": "node scripts/test.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",
@@ -41,6 +46,9 @@
     "@radix-ui/react-tooltip": "^1.2.0",
     "@tailwindcss/typography": "^0.5.15",
     "@tanstack/react-query": "^5.71.0",
+    "@tauri-apps/api": "^2.12.1",
+    "@tauri-apps/plugin-dialog": "^2.8.1",
+    "@tauri-apps/plugin-fs": "^2.6.0",
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
@@ -76,6 +84,8 @@
     "tailwindcss": "^4.1.0",
     "typescript": "^6.0.3",
     "vite": "^6.2.0",
-    "vite-plugin-pwa": "^0.21.1"
+    "vite-plugin-pwa": "^0.21.1",
+    "fake-indexeddb": "^6.2.6",
+    "esbuild": "^0.25.12"
   }
 }

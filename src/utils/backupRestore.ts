@@ -1,133 +1,55 @@
-import { collection, getDocs, writeBatch, doc } from "firebase/firestore";
-import { db } from "../lib/firebase";
-import { localCache } from "../lib/localCache";
+import { collection, getDocs, writeBatch, doc } from '@/lib/dataStore';
+import { db } from '../lib/firebase';
+import { BACKUP_COLLECTIONS, chunks, validateBackup, type BackupCollection, type BackupItem } from './backupValidation';
+import { saveTextFile } from '@/lib/platform/files';
 
 export interface KarmyatraFullBackup {
   schemaVersion: 2;
   exportedAt: string;
-  source: "Karmyatra Ecosystem Plan 2";
-  data: {
-    reflections?: any[];
-    goals?: any[];
-    promises?: any[];
-    segmentTasks?: any[];
-    categories?: any[];
-    focusSessions?: any[];
-    dayRecords?: any[];
-    taskTemplates?: any[];
-  };
+  source: 'Karmyatra Ecosystem Plan 2';
+  data: Partial<Record<BackupCollection, BackupItem[]>>;
 }
 
-/**
- * Exports full Karmyatra user data to a downloadable JSON file.
- */
-export async function exportAllUserData(uid: string): Promise<void> {
-  if (!uid) throw new Error("User not authenticated");
-
-  const collections = [
-    "reflections",
-    "goals",
-    "promises",
-    "segmentTasks",
-    "categories",
-    "focusSessions",
-    "dayRecords",
-    "taskTemplates",
-  ] as const;
-
-  const backupData: Record<string, any[]> = {};
-
-  for (const colName of collections) {
-    try {
-      const colRef = collection(db, "users", uid, colName);
-      const snapshot = await getDocs(colRef);
-      backupData[colName] = snapshot.docs.map((d) => ({
-        id: d.id,
-        ...d.data(),
-      }));
-    } catch (e) {
-      console.warn(`[Backup] Failed to export collection ${colName}:`, e);
-      // Fallback to local cache if Firestore is offline
-      const cached = localCache.get<any[]>(uid, colName as any);
-      if (cached) backupData[colName] = cached;
-    }
+export async function exportAllUserData(uid: string): Promise<boolean> {
+  if (!uid) throw new Error('User not authenticated');
+  const data: KarmyatraFullBackup['data'] = {};
+  // Do not label an incomplete cache fallback as a full backup.
+  for (const name of BACKUP_COLLECTIONS) {
+    const snapshot = await getDocs(collection(db, 'users', uid, name));
+    if (snapshot.metadata.fromCache) throw new Error('Connect to the internet to create a verified full backup.');
+    data[name] = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
   }
-
   const payload: KarmyatraFullBackup = {
-    schemaVersion: 2,
-    exportedAt: new Date().toISOString(),
-    source: "Karmyatra Ecosystem Plan 2",
-    data: backupData,
+    schemaVersion: 2, exportedAt: new Date().toISOString(), source: 'Karmyatra Ecosystem Plan 2', data,
   };
-
-  const json = JSON.stringify(payload, null, 2);
-  const blob = new Blob([json], { type: "application/json" });
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = `lumina_full_backup_${Date.now()}.json`;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
-  URL.revokeObjectURL(url);
+  return saveTextFile(
+    `karmyatra_full_backup_${Date.now()}.json`,
+    JSON.stringify(payload, null, 2),
+    { name: 'Karmyatra backup', extensions: ['json'] },
+  );
 }
 
-/**
- * Validates and restores user data from a backup JSON string.
- */
-export async function importUserData(
-  uid: string,
-  jsonString: string
-): Promise<{ success: boolean; message: string }> {
-  if (!uid) throw new Error("User not authenticated");
-
-  let parsed: any;
-  try {
-    parsed = JSON.parse(jsonString);
-  } catch {
-    throw new Error("Invalid JSON file");
-  }
-
-  if (!parsed || (parsed.schemaVersion !== 1 && parsed.schemaVersion !== 2)) {
-    throw new Error("Unrecognized backup schema version");
-  }
-
-  const collections = [
-    "reflections",
-    "goals",
-    "promises",
-    "segmentTasks",
-    "categories",
-    "focusSessions",
-    "dayRecords",
-    "taskTemplates",
-  ];
-
+export async function importUserData(uid: string, jsonString: string): Promise<{ success: boolean; message: string }> {
+  if (!uid) throw new Error('User not authenticated');
+  let parsed: unknown;
+  try { parsed = JSON.parse(jsonString); }
+  catch { throw new Error('Invalid JSON file'); }
+  const data = validateBackup(parsed);
   let totalRestored = 0;
-  const data = parsed.data || parsed;
-
-  for (const colName of collections) {
-    const items = data[colName];
-    if (Array.isArray(items) && items.length > 0) {
-      try {
+  try {
+    for (const name of BACKUP_COLLECTIONS) {
+      for (const group of chunks(data[name] ?? [])) {
         const batch = writeBatch(db);
-        items.forEach((item) => {
-          const docId = item.id || `restored_${Date.now()}_${Math.random()}`;
-          const { id, ...rest } = item;
-          const docRef = doc(db, "users", uid, colName, docId);
-          batch.set(docRef, rest, { merge: true });
-        });
+        for (const { id, ...rest } of group) {
+          batch.set(doc(db, 'users', uid, name, id), rest, { merge: true });
+        }
         await batch.commit();
-        localCache.set(uid, colName as any, items);
-        totalRestored += items.length;
-      } catch (e) {
-        console.warn(`[Restore] Failed to restore ${colName}:`, e);
+        totalRestored += group.length;
       }
     }
+  } catch (error) {
+    throw new Error(`Restore stopped after ${totalRestored} documents. Some data may already be restored. Keep the backup and retry; document IDs are preserved. ${error instanceof Error ? error.message : ''}`);
   }
-
-  return {
-    success: true,
-    message: `Successfully restored ${totalRestored} items across collections.`,
-  };
+  // Firestore listeners repopulate caches; never replace newer listener data with backup snapshots.
+  return { success: true, message: `Successfully restored ${totalRestored} items. Reload to refresh settings and inactive tabs.` };
 }

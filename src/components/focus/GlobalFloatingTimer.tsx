@@ -3,8 +3,8 @@ import { useLocation } from "wouter";
 import { motion, useDragControls } from "framer-motion";
 import { Play, Pause, Maximize2, X, Timer, GripVertical } from "lucide-react";
 import { useFocusTimer } from "@/hooks/useFocusTimer";
-import { useFocusSessions } from "@/hooks/useFocusSessions";
 import { formatDigitalTimer } from "@/utils/focusTime";
+import { clampFloatingPosition } from "@/utils/viewportPosition";
 
 const MINIMIZED_STORAGE_KEY = "focus-floating-timer-minimized";
 let minimizedAcrossMounts = false;
@@ -32,14 +32,19 @@ export function GlobalFloatingTimer() {
   React.useEffect(() => {
     try {
       const saved = localStorage.getItem("focus-floating-timer-position");
-      if (saved) setSavedPosition(JSON.parse(saved));
+      if (saved) {
+        const position: unknown = JSON.parse(saved);
+        if (position && typeof position === 'object' &&
+            Number.isFinite((position as { x?: unknown }).x) && Number.isFinite((position as { y?: unknown }).y)) {
+          const { x, y } = position as { x: number; y: number };
+          // Keep a visible portion of the draggable card inside the viewport after resize/display changes.
+          setSavedPosition(clampFloatingPosition({ x, y }, window.innerWidth, window.innerHeight));
+        }
+      }
     } catch { /* Ignore malformed saved positions. */ }
   }, []);
 
-  const { addSession } = useFocusSessions();
-  const timer = useFocusTimer(async (sessionInput) => {
-    return await addSession(sessionInput);
-  });
+  const timer = useFocusTimer();
 
   const { activeSession, remainingSeconds, startTimer, pauseTimer, resumeTimer } = timer;
 
@@ -63,9 +68,12 @@ export function GlobalFloatingTimer() {
   };
 
   const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: { offset: { x: number; y: number } }) => {
-    const next = { x: savedPosition.x + info.offset.x, y: savedPosition.y + info.offset.y };
+    const next = clampFloatingPosition({
+      x: savedPosition.x + info.offset.x,
+      y: savedPosition.y + info.offset.y,
+    }, window.innerWidth, window.innerHeight);
     setSavedPosition(next);
-    localStorage.setItem("focus-floating-timer-position", JSON.stringify(next));
+    try { localStorage.setItem("focus-floating-timer-position", JSON.stringify(next)); } catch { /* Position is optional. */ }
   };
 
   return (

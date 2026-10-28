@@ -1,7 +1,8 @@
+import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useState, useEffect, useCallback } from "react";
 import {
-  collection, doc, getDocs, setDoc, query, orderBy
-} from "firebase/firestore";
+  collection, doc, onSnapshot, setDoc, query, orderBy
+} from "@/lib/dataStore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
@@ -20,7 +21,7 @@ export interface ReflectionEntry {
   rating?: number;
 }
 
-export function useReflections() {
+function useReflectionsState() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
 
@@ -59,30 +60,18 @@ export function useReflections() {
 
     const reflectionsRef = collection(db, "users", uid, "reflections");
     const q = query(reflectionsRef, orderBy("date", "desc"));
-    let cancelled = false;
-
-    getDocs(q)
-      .then((snapshot) => {
-        if (cancelled) return;
-        const entries: ReflectionEntry[] = snapshot.docs.map(
-          (d) => d.data() as ReflectionEntry
-        );
-        setReflections(entries);
-        localCache.set(uid, 'reflections', entries);
-        setError(null);
-      })
-      .catch((e) => {
-        if (cancelled) return;
-        console.error("Failed to load reflections", e);
-        setError("Your journal entries could not be refreshed. Showing saved entries from this device, if available.");
-      })
-      .finally(() => {
-        if (cancelled) return;
-        setIsLoaded(true);
-        setIsFetching(false);
-      });
-
-    return () => { cancelled = true; };
+    return onSnapshot(q, snapshot => {
+      const entries = snapshot.docs.map(item => item.data() as ReflectionEntry);
+      setReflections(entries);
+      localCache.set(uid, 'reflections', entries);
+      setIsLoaded(true);
+      setIsFetching(false);
+      setError(null);
+    }, () => {
+      setError('Your journal could not be refreshed. Saved entries are still available on this device.');
+      setIsLoaded(true);
+      setIsFetching(false);
+    });
   }, [uid]);
 
   const saveReflection = useCallback(
@@ -113,4 +102,15 @@ export function useReflections() {
   );
 
   return { reflections, isLoaded, isFetching, error, saveReflection, getReflectionByDate };
+}
+
+const ReflectionsContext = createContext<ReturnType<typeof useReflectionsState> | null>(null);
+export function ReflectionsProvider({ children }: { children: ReactNode }) {
+  const value = useReflectionsState();
+  return createElement(ReflectionsContext.Provider, { value }, children);
+}
+export function useReflections() {
+  const value = useContext(ReflectionsContext);
+  if (!value) throw new Error("useReflections requires ReflectionsProvider");
+  return value;
 }

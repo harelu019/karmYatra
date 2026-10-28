@@ -1,71 +1,66 @@
 <!DOCTYPE html>
-<html lang="en">
+<html lang="en" class="reduce-motion">
 
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 
   <!-- ── Primary Meta ── -->
-  <title>Karmyatra — Daily Reflection Journal</title>
+  <title>KarmYatra</title>
   <meta name="description"
     content="Karmyatra — Your private daily reflection journal. Capture what held you back, what you're proud of, and how you'll grow tomorrow." />
   <meta name="robots" content="index, follow" />
 
   <!-- ── PWA Manifest ── -->
-  <link rel="manifest" href="/manifest.webmanifest" />
+  <link rel="manifest" href="%BASE_URL%manifest.webmanifest" />
 
   <!-- ── Theme color (browser chrome, Android) ── -->
   <meta name="theme-color" content="#7c3aed" media="(prefers-color-scheme: light)" />
   <meta name="theme-color" content="#4c1d95" media="(prefers-color-scheme: dark)" />
 
   <!-- ── Favicon & Desktop OS App Icons ── -->
-  <link rel="icon" type="image/x-icon" href="/favicon.ico" />
-  <link rel="shortcut icon" href="/favicon.ico" />
-  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
-  <link rel="icon" type="image/png" sizes="16x16" href="/icon-16.png" />
-  <link rel="icon" type="image/png" sizes="32x32" href="/icon-32.png" />
-  <link rel="icon" type="image/png" sizes="48x48" href="/icon-48.png" />
-  <link rel="icon" type="image/png" sizes="64x64" href="/icon-64.png" />
-  <link rel="icon" type="image/png" sizes="96x96" href="/icon-96.png" />
-  <link rel="icon" type="image/png" sizes="128x128" href="/icon-128.png" />
-  <link rel="icon" type="image/png" sizes="192x192" href="/icon-192.png" />
-  <link rel="icon" type="image/png" sizes="256x256" href="/icon-256.png" />
-  <link rel="icon" type="image/png" sizes="512x512" href="/icon-512.png" />
+  <link rel="icon" type="image/x-icon" href="%BASE_URL%favicon.ico" />
+  <link rel="shortcut icon" href="%BASE_URL%favicon.ico" />
+  <link rel="icon" type="image/svg+xml" href="%BASE_URL%favicon.svg" />
+  <link rel="icon" type="image/png" sizes="16x16" href="%BASE_URL%icon-16.png" />
+  <link rel="icon" type="image/png" sizes="32x32" href="%BASE_URL%icon-32.png" />
+  <link rel="icon" type="image/png" sizes="48x48" href="%BASE_URL%icon-48.png" />
+  <link rel="icon" type="image/png" sizes="64x64" href="%BASE_URL%icon-64.png" />
+  <link rel="icon" type="image/png" sizes="96x96" href="%BASE_URL%icon-96.png" />
+  <link rel="icon" type="image/png" sizes="128x128" href="%BASE_URL%icon-128.png" />
+  <link rel="icon" type="image/png" sizes="192x192" href="%BASE_URL%icon-192.png" />
+  <link rel="icon" type="image/png" sizes="256x256" href="%BASE_URL%icon-256.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="%BASE_URL%icon-512.png" />
 
   <!-- ── Apple iOS Safari ── -->
   <meta name="mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="default" />
   <meta name="apple-mobile-web-app-title" content="Karmyatra" />
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
-  <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
-  <link rel="apple-touch-icon" sizes="192x192" href="/icon-192.png" />
-  <link rel="apple-touch-icon" sizes="512x512" href="/icon-512.png" />
+  <link rel="apple-touch-icon" href="%BASE_URL%apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="180x180" href="%BASE_URL%apple-touch-icon.png" />
+  <link rel="apple-touch-icon" sizes="192x192" href="%BASE_URL%icon-192.png" />
+  <link rel="apple-touch-icon" sizes="512x512" href="%BASE_URL%icon-512.png" />
 
   <!-- ── Microsoft / Windows ── -->
-  <meta name="msapplication-TileImage" content="/icon-512.png" />
+  <meta name="msapplication-TileImage" content="%BASE_URL%icon-512.png" />
   <meta name="msapplication-TileColor" content="#7c3aed" />
-  <meta name="msapplication-square70x70logo" content="/icon-72.png" />
-  <meta name="msapplication-square150x150logo" content="/icon-152.png" />
-  <meta name="msapplication-square310x310logo" content="/icon-384.png" />
+  <meta name="msapplication-square70x70logo" content="%BASE_URL%icon-72.png" />
+  <meta name="msapplication-square150x150logo" content="%BASE_URL%icon-152.png" />
+  <meta name="msapplication-square310x310logo" content="%BASE_URL%icon-384.png" />
 
   <!-- ── Open Graph ── -->
   <meta property="og:title" content="Karmyatra — Daily Reflection Journal" />
   <meta property="og:description" content="Karmyatra — Your private daily reflection journal. Grow every day." />
   <meta property="og:type" content="website" />
-  <meta property="og:image" content="/opengraph.jpg" />
+  <meta property="og:image" content="%BASE_URL%opengraph.jpg" />
 
   <!-- ── Twitter Card ── -->
   <meta name="twitter:card" content="summary_large_image" />
   <meta name="twitter:title" content="Karmyatra — Daily Reflection Journal" />
   <meta name="twitter:description" content="Karmyatra — Your private daily reflection journal. Grow every day." />
 
-  <!-- ── Fonts ── -->
-  <link rel="preconnect" href="https://fonts.googleapis.com">
-  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link
-    href="https://fonts.googleapis.com/css2?family=Playfair+Display:ital,wght@0,600;0,700;1,600;1,700&family=DM+Sans:opsz,wght@9..40,300;9..40,400;9..40,500;9..40,600;9..40,700&display=swap"
-    rel="stylesheet">
+  <link rel="preload" href="%BASE_URL%fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
 </head>
 
 <body>

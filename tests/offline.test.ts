@@ -1,0 +1,111 @@
+import 'fake-indexeddb/auto';
+import { test, after } from 'node:test';
+import assert from 'node:assert/strict';
+import { initializeApp, deleteApp } from 'firebase/app';
+import { getFirestore } from 'firebase/firestore';
+import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, query, orderBy, where, limit, FieldPath, Timestamp, serverTimestamp, arrayUnion, deleteField } from '../src/lib/dataStore';
+import { LOCAL_WORKSPACE_UID, commitLocalMutations, readLocalDocument } from '../src/lib/storage/localDatabase';
+import { getRecurrenceOccurrenceId } from '../src/utils/taskRecurrence';
+
+// Browser channel behavior is separate from storage; do not open Node's persistent channel.
+Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
+const app = initializeApp({ projectId: 'offline-unit-test', apiKey: 'local-test', appId: 'local-test' }, 'offline-tests');
+const db = getFirestore(app);
+const path = (name: string) => `users/${LOCAL_WORKSPACE_UID}/tests/${name}`;
+after(() => deleteApp(app));
+
+test('device writes resolve and survive fresh reads without a server', async () => {
+  const ref = doc(db, path('task'));
+  await setDoc(ref, { title: 'Offline task', createdAt: Timestamp.fromMillis(12345), nested: { keep: true, change: 1 } });
+  await setDoc(ref, { nested: { change: 2 } }, { merge: true });
+  const read = await getDoc(ref);
+  assert.equal(read.data()?.title, 'Offline task');
+  assert.equal(read.data()?.createdAt.toMillis(), 12345);
+  assert.deepEqual(read.data()?.nested, { keep: true, change: 2 });
+});
+test('atomic batch rolls back earlier changes if a later update fails', async () => {
+  const first = doc(db, path('atomic-first'));
+  const batch = writeBatch(db);
+  batch.set(first, { title: 'should roll back' });
+  batch.update(doc(db, path('missing')), { title: 'not found' });
+  await assert.rejects(batch.commit(), /does not exist/);
+  assert.equal((await getDoc(first)).exists(), false);
+});
+test('transforms, literal FieldPath keys and server timestamps persist correctly', async () => {
+  const ref = doc(db, path('fields'));
+  await setDoc(ref, { dates: ['first'], remove: true });
+  await updateDoc(ref, { dates: arrayUnion('first', 'second'), remove: deleteField(), time: serverTimestamp() });
+  await updateDoc(ref, new FieldPath('history', 'habit:with.dot'), { title: 'literal key' });
+  const data = (await getDoc(ref)).data()!;
+  assert.deepEqual(data.dates, ['first', 'second']);
+  assert.equal('remove' in data, false);
+  assert.equal(data.history['habit:with.dot'].title, 'literal key');
+  assert.ok(data.time instanceof Timestamp);
+});
+test('updates replace nested maps while merge writes preserve them', async () => {
+  const ref = doc(db, path('maps'));
+  await setDoc(ref, { nested: { a: 1, b: 2 } });
+  await updateDoc(ref, { nested: { c: 3 } });
+  assert.deepEqual((await getDoc(ref)).data()?.nested, { c: 3 });
+  await updateDoc(ref, { 'nested.d': 4 });
+  assert.deepEqual((await getDoc(ref)).data()?.nested, { c: 3, d: 4 });
+});
+test('collection reads apply filters, ordering and limits', async () => {
+  const tasks = collection(db, 'users', LOCAL_WORKSPACE_UID, 'query-tests');
+  const batch = writeBatch(db);
+  for (const n of [3, 1, 2]) batch.set(doc(tasks, String(n)), { order: n, status: 'pending' });
+  await batch.commit();
+  const result = await getDocs(query(tasks, where('status', '==', 'pending'), orderBy('order', 'desc'), limit(2)));
+  assert.deepEqual(result.docs.map(item => item.id), ['3', '2']);
+});
+test('subscriptions see initial data and committed changes; unsubscribe stops delivery', async () => {
+  const ref = doc(db, path('observe'));
+  await setDoc(ref, { count: 1 });
+  const seen: number[] = [];
+  let changed!: () => void;
+  const change = new Promise<void>(resolve => { changed = resolve; });
+  const initial = new Promise<void>(resolve => {
+    const unsubscribe = onSnapshot(ref, snapshot => {
+      seen.push(snapshot.data()?.count);
+      if (seen.length === 1) resolve();
+      if (snapshot.data()?.count === 2) { unsubscribe(); changed(); }
+    });
+  });
+  await initial;
+  await updateDoc(ref, { count: 2 });
+  await change;
+  await deleteDoc(ref);
+  assert.deepEqual(seen, [1, 2]);
+});
+test('same-document writes in a batch are sequential and database errors do not erase records', async () => {
+  const ref = doc(db, path('sequential'));
+  const batch = writeBatch(db);
+  batch.set(ref, { n: 1 }); batch.update(ref, { n: 2 });
+  await batch.commit();
+  assert.equal((await getDoc(ref)).data()?.n, 2);
+  await assert.rejects(commitLocalMutations([{ path: ref.path, apply: () => { throw new Error('simulated failure'); } }]), /simulated failure/);
+  assert.equal((await readLocalDocument(ref.path))?.data.n, 2);
+});
+
+test('recurring task completion and its stable next occurrence commit atomically offline', async () => {
+  const tasks = collection(db, 'users', LOCAL_WORKSPACE_UID, 'recurring-tests');
+  const parent = doc(tasks, 'series-parent');
+  const nextId = getRecurrenceOccurrenceId('series-parent', '2026-10-29');
+  const next = doc(tasks, nextId);
+  await setDoc(parent, { title: 'Daily review', status: 'pending' });
+
+  const complete = writeBatch(db);
+  complete.update(parent, { status: 'finished' });
+  complete.set(next, { title: 'Daily review', status: 'pending' }, { merge: true });
+  await complete.commit();
+
+  const retry = writeBatch(db);
+  retry.update(parent, { status: 'finished' });
+  retry.set(next, { title: 'Daily review', status: 'pending' }, { merge: true });
+  await retry.commit();
+
+  const result = await getDocs(tasks);
+  assert.equal((await getDoc(parent)).data()?.status, 'finished');
+  assert.equal((await getDoc(next)).data()?.status, 'pending');
+  assert.equal(result.size, 2, 'a repeated completion must reuse the same occurrence ID');
+});

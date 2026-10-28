@@ -1,3 +1,4 @@
+import { toast } from 'sonner';
 import { useState, useEffect, useRef, useCallback } from 'react';
 
 export interface UseDraftJournalReturn {
@@ -17,6 +18,7 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
   const [savingState, setSavingState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [hasDraft, setHasDraft] = useState<boolean>(false);
   const debounceTimerRef = useRef<NodeJS.Timeout | null>(null);
+  const pendingWriteRef = useRef<(() => void) | null>(null);
   const savedStateTimerRef = useRef<NodeJS.Timeout | null>(null);
   // Tracks which storageKey `draft` currently corresponds to, so consumers
   // can tell "draft is for a stale key" apart from "draft is for this key
@@ -56,6 +58,7 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
   }, [uid, storageKey]);
 
   const clearDraft = useCallback(() => {
+    pendingWriteRef.current = null;
     try {
       localStorage.removeItem(storageKey);
     } catch {
@@ -79,7 +82,8 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
     setSavingState('saving');
     setHasDraft(text.length > 0);
 
-    debounceTimerRef.current = setTimeout(() => {
+    const save = () => {
+      pendingWriteRef.current = null;
       try {
         if (text.length > 0) {
           localStorage.setItem(storageKey, text);
@@ -94,17 +98,29 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
         }, 2000);
       } catch {
         setSavingState('idle');
+        toast.error('Draft could not be saved on this device. Copy your text before leaving.');
       }
-    }, 3000);
+    };
+    pendingWriteRef.current = save;
+    debounceTimerRef.current = setTimeout(save, 500);
   }, [uid, storageKey]);
 
-  // Clean up timers on unmount
+  // Flush the exact old uid/date write before switching keys or leaving the page.
   useEffect(() => {
-    return () => {
+    const flush = () => {
       if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+      pendingWriteRef.current?.();
+    };
+    const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
+    window.addEventListener('pagehide', flush);
+    document.addEventListener('visibilitychange', onVisibility);
+    return () => {
+      flush();
+      window.removeEventListener('pagehide', flush);
+      document.removeEventListener('visibilitychange', onVisibility);
       if (savedStateTimerRef.current) clearTimeout(savedStateTimerRef.current);
     };
-  }, []);
+  }, [storageKey]);
 
   return {
     draft,

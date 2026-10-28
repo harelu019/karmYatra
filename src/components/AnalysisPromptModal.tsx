@@ -3,9 +3,10 @@
 // No API keys required — user copies the prompt and pastes into
 // any AI (Claude.ai, ChatGPT, Gemini, etc.)
 
-import { useState, useRef, useEffect } from 'react';
+import { useState, useRef, useEffect, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
+import { toast } from 'sonner';
 import {
   X,
   Copy,
@@ -17,8 +18,7 @@ import {
   Save,
   Loader2,
 } from 'lucide-react';
-import { collection, addDoc, doc, getDoc } from 'firebase/firestore';
-import { getAuth } from 'firebase/auth';
+import { collection, addDoc, doc, getDoc } from '@/lib/dataStore';
 import { db } from '@/lib/firebase'; // 👈 adjust to your firebase init path
 import { useAuth } from '../context/AuthContext';
 import { useGoals } from '../hooks/useGoals';
@@ -27,6 +27,7 @@ import { getLocalTodayId } from '@/utils/localDate';
 import { useReflections } from '../hooks/useReflections';
 import { useFocusSessions } from '../hooks/useFocusSessions';
 import { generateAnalysisPrompt } from '../utils/generateAnalysisPrompt';
+import { isDesktopApp } from '@/lib/platform/runtime';
 
 // ── AI service links ──────────────────────────────────────────────
 
@@ -215,6 +216,18 @@ export function AnalysisPromptModal({
       setTimeout(() => setCopied(false), 2500);
     } catch {
       promptRef.current?.select();
+    }
+  }
+
+  async function handleProviderLink(event: MouseEvent<HTMLAnchorElement>, url: string) {
+    if (!isDesktopApp()) return;
+    event.preventDefault();
+    try {
+      const opener = window.__TAURI__?.opener;
+      if (!opener) throw new Error('Desktop browser integration is unavailable.');
+      await opener.openUrl(url);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not open the AI provider');
     }
   }
 
@@ -494,6 +507,7 @@ export function AnalysisPromptModal({
                       href={service.url}
                       target="_blank"
                       rel="noopener noreferrer"
+                      onClick={(event) => void handleProviderLink(event, service.url)}
                       className={`
                         flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl
                         text-xs font-medium border border-[hsl(var(--border))]

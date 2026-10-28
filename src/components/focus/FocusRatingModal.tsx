@@ -1,32 +1,33 @@
 import * as React from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { Star, X, Check, Sparkles } from "lucide-react";
+import * as Dialog from "@radix-ui/react-dialog";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
 import { formatDurationSeconds } from "@/utils/focusTime";
 
 interface FocusRatingModalProps {
   session: NewFocusSessionInput;
   onSubmit: (rating?: number, note?: string) => Promise<void>;
-  onClose: () => void;
 }
 
 export function FocusRatingModal({
   session,
   onSubmit,
-  onClose,
 }: FocusRatingModalProps) {
   const [rating, setRating] = React.useState<number>(5);
   const [hoverRating, setHoverRating] = React.useState<number>(0);
   const [note, setNote] = React.useState<string>("");
   const [submitting, setSubmitting] = React.useState(false);
+  const [saveError, setSaveError] = React.useState("");
 
   const handleSubmit = async () => {
     if (submitting) return;
     setSubmitting(true);
+    setSaveError("");
     try {
       await onSubmit(rating, note.trim() || undefined);
     } catch {
-      // Keep the completed session available for another save attempt.
+      setSaveError("This session is still queued on this device. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
@@ -35,32 +36,31 @@ export function FocusRatingModal({
   const handleSkip = async () => {
     if (submitting) return;
     setSubmitting(true);
+    setSaveError("");
     try {
       await onSubmit(undefined, undefined);
     } catch {
-      // Keep the completed session available for another save attempt.
+      setSaveError("This session is still queued on this device. Check your connection and try again.");
     } finally {
       setSubmitting(false);
     }
   };
 
   return (
-    <AnimatePresence>
-      <motion.div
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
-        className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4"
-        onClick={handleSkip}
-      >
-        <motion.div
-          initial={{ opacity: 0, scale: 0.95, y: 10 }}
-          animate={{ opacity: 1, scale: 1, y: 0 }}
-          exit={{ opacity: 0, scale: 0.95, y: 10 }}
-          transition={{ duration: 0.2 }}
-          className="relative w-full max-w-md rounded-2xl border border-border/60 bg-card p-6 shadow-2xl overflow-hidden"
-          onClick={(e) => e.stopPropagation()}
-        >
+    <Dialog.Root open onOpenChange={(open) => { if (!open) void handleSkip(); }}>
+      <AnimatePresence>
+        <Dialog.Portal>
+          <Dialog.Overlay asChild>
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+          </Dialog.Overlay>
+          <Dialog.Content asChild>
+            <motion.div
+              initial={{ opacity: 0, scale: 0.95, y: 10 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.95, y: 10 }}
+              transition={{ duration: 0.2 }}
+              className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+            >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-border/50">
             <div className="flex items-center gap-2">
@@ -68,18 +68,21 @@ export function FocusRatingModal({
                 <Sparkles className="w-4 h-4" />
               </div>
               <div>
-                <h3 className="font-semibold text-base text-foreground leading-snug">
-                  Session Complete!
-                </h3>
-                <p className="text-xs text-muted-foreground">
-                  {formatDurationSeconds(session.durationSeconds)} focused
-                  {session.taskTitle ? ` on "${session.taskTitle}"` : ""}
-                </p>
+                <Dialog.Title asChild>
+                  <h3 className="font-semibold text-base text-foreground leading-snug">Session Complete!</h3>
+                </Dialog.Title>
+                <Dialog.Description asChild>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDurationSeconds(session.durationSeconds)} focused
+                    {session.taskTitle ? ` on "${session.taskTitle}"` : ""}
+                  </p>
+                </Dialog.Description>
               </div>
             </div>
             <button
               type="button"
               onClick={handleSkip}
+              aria-label="Skip rating and save session"
               className="text-muted-foreground hover:text-foreground rounded-lg p-1.5 transition-colors"
             >
               <X className="w-4 h-4" />
@@ -126,10 +129,11 @@ export function FocusRatingModal({
 
           {/* Optional one-liner note */}
           <div className="space-y-1.5">
-            <label className="text-xs font-medium text-foreground">
+            <label htmlFor="focus-rating-note" className="text-xs font-medium text-foreground">
               Quick Reflection (Optional)
             </label>
             <input
+              id="focus-rating-note"
               type="text"
               value={note}
               onChange={(e) => setNote(e.target.value)}
@@ -137,6 +141,8 @@ export function FocusRatingModal({
               className="w-full px-3 py-2 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
             />
           </div>
+
+          {saveError && <p role="alert" className="mt-3 text-xs text-destructive">{saveError}</p>}
 
           {/* Action buttons */}
           <div className="mt-6 flex items-center justify-end gap-2.5">
@@ -158,8 +164,10 @@ export function FocusRatingModal({
               Save Record
             </button>
           </div>
-        </motion.div>
-      </motion.div>
-    </AnimatePresence>
+            </motion.div>
+          </Dialog.Content>
+        </Dialog.Portal>
+      </AnimatePresence>
+    </Dialog.Root>
   );
 }

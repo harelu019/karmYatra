@@ -7,6 +7,7 @@ import {
 import { SettingDefinition, SettingsCategory } from "@/types/settings";
 import { REMAPPABLE_SHORTCUTS, shortcutBinding } from "@/hooks/useKeyboardShortcuts";
 import { DEFAULT_SETTINGS } from "@/lib/settingsRegistry";
+import { requestFocusNotificationPermission } from '@/lib/platform/notifications';
 
 function ShortcutRemapper({ bindings, onChange }: { bindings: Record<string, string>; onChange: (id: string, value: string) => void }) {
   const [recording, setRecording] = React.useState<string | null>(null);
@@ -61,6 +62,7 @@ import {
   AlertCircle,
   LogOut,
   ExternalLink,
+  MonitorCog,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
@@ -69,6 +71,9 @@ import { PINModal } from "@/components/PINModal";
 import { Link } from "wouter";
 import { CategoryManager } from "@/components/settings/CategoryManager";
 import { exportAllUserData, importUserData } from "@/utils/backupRestore";
+import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
+import { OfflineDataHealthPanel } from "@/components/settings/OfflineDataHealthPanel";
+import type { LuminaSettings } from "@/types/settings";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   appearance: <Palette className="w-4 h-4" />,
@@ -81,12 +86,14 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   data: <Database className="w-4 h-4" />,
   accountSecurity: <Shield className="w-4 h-4" />,
   about: <Info className="w-4 h-4" />,
+  desktop: <MonitorCog className="w-4 h-4" />,
 };
 
 export default function SettingsPage() {
   const {
     settings,
     updateSetting,
+    updateSettings,
     resetSetting,
     resetCategory,
     resetAllSettings,
@@ -94,7 +101,7 @@ export default function SettingsPage() {
     importSettings,
   } = useSettings();
 
-  const { user, signOut } = useAuth();
+  const { user, isLocalWorkspace, openDeviceWorkspace, switchToAccountWorkspace, signOut } = useAuth();
   const uid = user?.uid ?? "";
 
   const [activeCategory, setActiveCategory] = React.useState<SettingsCategory>("appearance");
@@ -102,12 +109,22 @@ export default function SettingsPage() {
   const [pinModalOpen, setPinModalOpen] = React.useState(false);
   const [pinModalMode, setPinModalMode] = React.useState<"setup" | "change">("setup");
   const [cacheSize, setCacheSize] = React.useState<number>(0);
+  const [lastBackupAt, setLastBackupAt] = React.useState<number | null>(null);
+
+  const backupKey = `karmyatra:last-full-backup:${uid || "device"}`;
 
   React.useEffect(() => {
     if (uid) {
       setCacheSize(localCache.getCacheSize(uid));
     }
   }, [uid]);
+
+  React.useEffect(() => {
+    try {
+      const value = Number(localStorage.getItem(backupKey));
+      setLastBackupAt(Number.isFinite(value) && value > 0 ? value : null);
+    } catch { setLastBackupAt(null); }
+  }, [backupKey]);
 
   React.useEffect(() => {
     if (typeof window === "undefined") return;
@@ -147,39 +164,35 @@ export default function SettingsPage() {
     );
   }, [searchQuery, activeCategory]);
 
-  const handleExportJson = () => {
-    const jsonStr = exportSettings();
-    const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(jsonStr);
-    const downloadAnchor = document.createElement("a");
-    downloadAnchor.setAttribute("href", dataStr);
-    downloadAnchor.setAttribute("download", `lumina_settings_${Date.now()}.json`);
-    document.body.appendChild(downloadAnchor);
-    downloadAnchor.click();
-    downloadAnchor.remove();
-    toast.success("Settings exported as JSON");
+  const handleExportJson = async () => {
+    try {
+      const saved = await saveTextFile(`karmyatra_settings_${Date.now()}.json`, exportSettings(), { name: "Karmyatra settings", extensions: ["json"] });
+      if (saved) toast.success("Settings exported as JSON");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not export settings");
+    }
   };
 
-  const handleImportFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      const content = evt.target?.result as string;
+  const handleImportFile = async () => {
+    try {
+      const content = await readTextFileFromUser(".json,application/json", { name: "Karmyatra settings", extensions: ["json"] });
+      if (content === null) return;
       const res = await importSettings(content);
       if (res.success) {
         toast.success(res.message);
       } else {
         toast.error(res.message);
       }
-    };
-    reader.readAsText(file);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not read settings file");
+    }
   };
 
   const handleClearCache = () => {
     if (!uid) return;
     localCache.clear(uid);
     setCacheSize(0);
-    toast.success("Local cache cleared. Fresh data will reload from cloud.");
+    toast.success("Cached copies cleared. Saved workspace data is unchanged.");
   };
 
   const handleSignOut = async () => {
@@ -191,31 +204,61 @@ export default function SettingsPage() {
     }
   };
 
+  const handleWorkspaceSwitch = async () => {
+    try {
+      if (isLocalWorkspace) {
+        await switchToAccountWorkspace();
+        toast.success("Returning to your signed-in account");
+      } else {
+        await openDeviceWorkspace();
+        toast.success("On-device workspace is ready");
+      }
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Could not switch workspaces");
+    }
+  };
+
   const handleExportAll = async () => {
     if (!uid) return;
     try {
-      await exportAllUserData(uid);
-      toast.success("Full ecosystem backup downloaded");
+      const saved = await exportAllUserData(uid);
+      if (saved) {
+        const savedAt = Date.now();
+        setLastBackupAt(savedAt);
+        try { localStorage.setItem(backupKey, String(savedAt)); } catch { /* The backup file is already safely saved. */ }
+        window.dispatchEvent(new Event('karmyatra:backup-saved'));
+        toast.success("Full ecosystem backup saved");
+      }
     } catch (e: any) {
       toast.error(e?.message || "Failed to export data");
     }
   };
 
-  const handleImportAllFile = (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
-    if (!file || !uid) return;
-    const reader = new FileReader();
-    reader.onload = async (evt) => {
-      try {
-        const text = evt.target?.result as string;
-        const res = await importUserData(uid, text);
-        toast.success(res.message);
-      } catch (err: any) {
-        toast.error(err?.message || "Import failed");
-      }
-    };
-    reader.readAsText(file);
-    e.target.value = "";
+  const changeSetting = (id: string, value: unknown) => {
+    if (id === "closeToTray" && value === true) {
+      void updateSettings({ showSystemTray: true, closeToTray: true });
+      return;
+    }
+    if (id === "showSystemTray" && value === false) {
+      void updateSettings({ showSystemTray: false, closeToTray: false });
+      return;
+    }
+    if ((id === 'taskRemindersEnabled' || id === 'alertSystemNotification') && value === true) {
+      void requestFocusNotificationPermission().catch(() => false);
+    }
+    void updateSetting(id as keyof LuminaSettings, value as never);
+  };
+
+  const handleImportAllFile = async () => {
+    if (!uid) return;
+    try {
+      const text = await readTextFileFromUser(".json,application/json", { name: "Karmyatra backup", extensions: ["json"] });
+      if (text === null) return;
+      const res = await importUserData(uid, text);
+      toast.success(res.message);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Import failed");
+    }
   };
 
   return (
@@ -372,17 +415,21 @@ export default function SettingsPage() {
                         Export Full Ecosystem (JSON)
                       </button>
 
-                      <label className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40">
+                      <button type="button" onClick={handleImportAllFile} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40">
                         <Upload className="w-3.5 h-3.5" />
                         Restore Full Backup
-                        <input
-                          type="file"
-                          accept=".json"
-                          onChange={handleImportAllFile}
-                          className="hidden"
-                        />
-                      </label>
+                      </button>
                     </div>
+                  </div>
+
+                  <OfflineDataHealthPanel lastBackupAt={lastBackupAt} backupReminderEnabled={settings.backupReminderEnabled} />
+
+                  <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/50 bg-card/50 p-4">
+                    <div><p className="text-xs font-semibold">Backup reminder</p><p className="mt-1 text-[11px] text-muted-foreground">Show a quiet reminder here when no full backup has been recorded in the last 30 days.</p></div>
+                    <label className="relative inline-flex shrink-0 cursor-pointer items-center" aria-label="Backup reminder">
+                      <input type="checkbox" checked={settings.backupReminderEnabled} onChange={(event) => changeSetting('backupReminderEnabled', event.target.checked)} className="sr-only peer" />
+                      <span className="h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
+                    </label>
                   </div>
 
                   <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
@@ -400,23 +447,18 @@ export default function SettingsPage() {
                         Export Settings (JSON)
                       </button>
 
-                      <label className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40">
+                      <button type="button" onClick={handleImportFile} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40">
                         <Upload className="w-3.5 h-3.5" />
                         Import Settings
-                        <input
-                          type="file"
-                          accept=".json"
-                          onChange={handleImportFile}
-                          className="hidden"
-                        />
-                      </label>
+                      </button>
                     </div>
                   </div>
 
                   <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
-                    <h4 className="font-semibold text-sm text-foreground">Local Browser Storage</h4>
+                    <h4 className="font-semibold text-sm text-foreground">Local quick cache</h4>
+                    <p className="text-xs leading-relaxed text-muted-foreground">This cache holds recently used account copies. Device workspace data is stored separately, so clearing this cache does not delete saved workspace data.</p>
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-muted-foreground">Current user cached footprint:</span>
+                      <span className="text-muted-foreground">Current account cache size:</span>
                       <span className="font-mono font-bold text-foreground">
                         {(cacheSize / 1024).toFixed(1)} KB / 5 MB quota
                       </span>
@@ -462,7 +504,7 @@ export default function SettingsPage() {
                 /* Special Category: Account & Security */
                 <div className="flex flex-col gap-5">
                   <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
-                    <h4 className="font-semibold text-sm text-foreground">Signed In Account</h4>
+                    <h4 className="font-semibold text-sm text-foreground">{isLocalWorkspace ? "On-device workspace" : "Signed In Account"}</h4>
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold">
                         {user?.displayName?.[0] || user?.email?.[0] || "U"}
@@ -471,18 +513,25 @@ export default function SettingsPage() {
                         <p className="text-xs font-semibold text-foreground">
                           {user?.displayName || "Karmyatra User"}
                         </p>
-                        <p className="text-xs text-muted-foreground">{user?.email}</p>
+                        <p className="text-xs text-muted-foreground">{isLocalWorkspace ? "Stored on this device" : user?.email}</p>
                       </div>
                     </div>
 
-                    <div className="pt-2">
+                    <div className="flex flex-wrap gap-2 pt-2">
+                      <button
+                        type="button"
+                        onClick={() => { void handleWorkspaceSwitch(); }}
+                        className="flex items-center gap-2 rounded-xl border border-border/70 bg-background/50 px-4 py-2 text-xs font-semibold text-foreground transition hover:bg-muted"
+                      >
+                        {isLocalWorkspace ? "Use signed-in account" : "Switch to on-device workspace"}
+                      </button>
                       <button
                         type="button"
                         onClick={handleSignOut}
                         className="flex items-center gap-2 px-4 py-2 rounded-xl bg-destructive/10 text-destructive text-xs font-semibold hover:bg-destructive/20 transition"
                       >
                         <LogOut className="w-3.5 h-3.5" />
-                        Sign Out
+                        {isLocalWorkspace ? "Leave device workspace" : "Sign Out"}
                       </button>
                     </div>
                   </div>
@@ -592,8 +641,9 @@ export default function SettingsPage() {
                               <label className="relative inline-flex items-center cursor-pointer">
                                 <input
                                   type="checkbox"
-                                  checked={Boolean(val)}
-                                  onChange={(e) => updateSetting(def.id as any, e.target.checked)}
+                                  checked={def.id === "reduceMotion" ? !Boolean(val) : Boolean(val)}
+                                  onChange={(e) => changeSetting(def.id, def.id === "reduceMotion" ? !e.target.checked : e.target.checked)}
+                                  aria-label={def.label}
                                   className="sr-only peer"
                                 />
                                 <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary" />
@@ -607,7 +657,7 @@ export default function SettingsPage() {
                                     max={def.max}
                                     step={def.step || 1}
                                     value={Number(val)}
-                                    onChange={(e) => updateSetting(def.id as any, Number(e.target.value))}
+                                    onChange={(e) => changeSetting(def.id, Number(e.target.value))}
                                     className="w-24 accent-primary h-1.5 rounded-lg bg-muted cursor-pointer"
                                   />
                                 )}
@@ -617,7 +667,7 @@ export default function SettingsPage() {
                                   max={def.max}
                                   step={def.step || 1}
                                   value={Number(val)}
-                                  onChange={(e) => updateSetting(def.id as any, Number(e.target.value))}
+                                  onChange={(e) => changeSetting(def.id, Number(e.target.value))}
                                   className="w-16 px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs font-mono text-foreground focus:outline-none"
                                 />
                                 {def.unit && (
@@ -626,10 +676,21 @@ export default function SettingsPage() {
                                   </span>
                                 )}
                               </div>
+                            ) : def.type === "time" ? (
+                              <input
+                                type="time"
+                                value={String(val)}
+                                onChange={(e) => changeSetting(def.id, e.target.value)}
+                                className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs font-mono text-foreground focus:outline-none"
+                                aria-label={def.label}
+                              />
                             ) : def.type === "select" && def.options ? (
                               <select
                                 value={String(val)}
-                                onChange={(e) => updateSetting(def.id as any, e.target.value)}
+                                onChange={(e) => {
+                                  const selected = def.options?.find((option) => String(option.value) === e.target.value);
+                                  changeSetting(def.id, selected?.value ?? e.target.value);
+                                }}
                                 className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground focus:outline-none"
                               >
                                 {def.options.map((opt) => (
@@ -642,7 +703,7 @@ export default function SettingsPage() {
                               <input
                                 type="text"
                                 value={String(val || "")}
-                                onChange={(e) => updateSetting(def.id as any, e.target.value)}
+                                onChange={(e) => changeSetting(def.id, e.target.value)}
                                 className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground focus:outline-none"
                               />
                             )}

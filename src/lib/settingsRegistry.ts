@@ -45,6 +45,11 @@ export const CATEGORY_METADATA: Record<
     description: "Export sessions, clear cache, and backups",
     icon: "Database",
   },
+  desktop: {
+    label: "Desktop",
+    description: "Optional system tray and quick capture controls for the desktop app",
+    icon: "MonitorCog",
+  },
   accountSecurity: {
     label: "Account & Security",
     description: "PIN protection and session security",
@@ -60,7 +65,7 @@ export const CATEGORY_METADATA: Record<
 export const DEFAULT_SETTINGS: LuminaSettings = {
   schemaVersion: 1,
   theme: "system",
-  reduceMotion: false,
+  reduceMotion: true,
   compactDensity: false,
   pomodoroFocusDuration: 25,
   pomodoroShortBreakDuration: 5,
@@ -99,6 +104,20 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   shiftFToggleFocus: true,
   soundEnabled: true,
   notificationsEnabled: true,
+  notificationsPaused: false,
+  breakOneMinuteWarning: false,
+  taskRemindersEnabled: false,
+  taskReminderMinutesBefore: 5,
+  quietHoursEnabled: false,
+  quietHoursStart: "22:00",
+  quietHoursEnd: "08:00",
+  routineRemindersEnabled: false,
+  dailyStartReminderTime: "08:30",
+  dailyReflectionReminderTime: "21:00",
+  weeklyReviewEnabled: false,
+  weeklyReviewDay: "sunday",
+  weeklyReviewTime: "17:00",
+  syncAttentionNotifications: true,
   // Plan 2: Smart Capture Grammar
   symbolDate: "@",
   symbolDuration: "~",
@@ -111,6 +130,10 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   defaultTriageAction: "carry",
   topPrioritiesCount: 3,
   enableHabitsV2: true,
+  showSystemTray: false,
+  closeToTray: false,
+  globalQuickCaptureShortcut: false,
+  backupReminderEnabled: true,
 };
 
 export const SETTINGS_REGISTRY: SettingDefinition[] = [
@@ -131,10 +154,11 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
     id: "reduceMotion",
     category: "appearance",
-    label: "Reduce Motion",
-    description: "Minimizes transitions and micro-animations throughout Karmyatra.",
+    label: "Animations",
+    description: "Enable transitions, motion effects and celebrations. Off by default to save resources; system reduced-motion preferences are respected.",
     type: "boolean",
-    defaultValue: false,
+    defaultValue: true,
+    isPerDevice: true,
   },
   {
     id: "compactDensity",
@@ -143,6 +167,42 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     description: "Uses denser spacing and tighter list views for smaller screens.",
     type: "boolean",
     defaultValue: false,
+  },
+  {
+    id: "showSystemTray",
+    category: "desktop",
+    label: "Show system tray icon",
+    description: "Keep Karmyatra available from the desktop panel. On Linux, this depends on the desktop shell providing a tray area.",
+    type: "boolean",
+    defaultValue: false,
+    isPerDevice: true,
+  },
+  {
+    id: "closeToTray",
+    category: "desktop",
+    label: "Close to tray",
+    description: "Keep Karmyatra running when the window is closed. This also enables the tray icon.",
+    type: "boolean",
+    defaultValue: false,
+    isPerDevice: true,
+  },
+  {
+    id: "globalQuickCaptureShortcut",
+    category: "desktop",
+    label: "Global quick capture shortcut",
+    description: "Press Ctrl+Alt+Space to open quick capture while the app is running. Linux desktop shells may reserve or restrict global shortcuts, especially on Wayland.",
+    type: "boolean",
+    defaultValue: false,
+    isPerDevice: true,
+  },
+  {
+    id: "backupReminderEnabled",
+    category: "data",
+    label: "Backup reminder",
+    description: "Show a quiet reminder in Data & Storage when your last full backup is more than 30 days old.",
+    type: "boolean",
+    defaultValue: true,
+    isPerDevice: true,
   },
 
   // ── Focus ─────────────────────────────────────────────────────────────
@@ -370,7 +430,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "alertSystemNotification",
     category: "focus",
     label: "System Notifications",
-    description: "Triggers a browser desktop notification when timer finishes.",
+    description: "Send one desktop alert for focus and break transitions when Karmyatra is in the background.",
     type: "boolean",
     defaultValue: true,
   },
@@ -541,8 +601,131 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
     id: "notificationsEnabled",
     category: "notificationsSound",
-    label: "Master Notifications Toggle",
-    description: "Allows system browser desktop notifications when focus phases end.",
+    label: "Enable desktop notifications",
+    description: "Allow desktop alerts when Karmyatra is in the background. Reminders run only while the app is open; in-app focus screens still work.",
+    type: "boolean",
+    defaultValue: true,
+  },
+  {
+    id: "notificationsPaused",
+    category: "notificationsSound",
+    label: "Pause notifications",
+    description: "Temporarily pause task, routine, sync, and backup alerts. Focus break screens remain available in the app.",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    id: "breakOneMinuteWarning",
+    category: "notificationsSound",
+    label: "Break ending warning",
+    description: "Send one optional alert one minute before a running break ends.",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    id: "taskRemindersEnabled",
+    category: "notificationsSound",
+    label: "Scheduled task reminders",
+    description: "Allow reminders for individual tasks that have a scheduled start time and reminders enabled.",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    id: "taskReminderMinutesBefore",
+    category: "notificationsSound",
+    label: "Default task reminder lead time",
+    description: "Suggested lead time when you turn on a reminder for a task.",
+    type: "select",
+    defaultValue: 5,
+    options: [
+      { value: 5, label: "5 minutes" },
+      { value: 15, label: "15 minutes" },
+      { value: 30, label: "30 minutes" },
+    ],
+  },
+  {
+    id: "quietHoursEnabled",
+    category: "notificationsSound",
+    label: "Quiet hours",
+    description: "Hold desktop alerts during these local hours. Your operating system’s Do Not Disturb setting remains in control too.",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    id: "quietHoursStart",
+    category: "notificationsSound",
+    label: "Quiet hours start",
+    description: "Local time when desktop alerts are held.",
+    type: "time",
+    defaultValue: "22:00",
+  },
+  {
+    id: "quietHoursEnd",
+    category: "notificationsSound",
+    label: "Quiet hours end",
+    description: "Local time when desktop alerts can resume.",
+    type: "time",
+    defaultValue: "08:00",
+  },
+  {
+    id: "routineRemindersEnabled",
+    category: "notificationsSound",
+    label: "Daily routine reminders",
+    description: "Optional, quiet prompts to start the day and reflect in the evening.",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    id: "dailyStartReminderTime",
+    category: "notificationsSound",
+    label: "Start the day",
+    description: "Local time for the daily planning prompt.",
+    type: "time",
+    defaultValue: "08:30",
+  },
+  {
+    id: "dailyReflectionReminderTime",
+    category: "notificationsSound",
+    label: "End-of-day reflection",
+    description: "Local time for the daily reflection prompt.",
+    type: "time",
+    defaultValue: "21:00",
+  },
+  {
+    id: "weeklyReviewEnabled",
+    category: "notificationsSound",
+    label: "Weekly review reminder",
+    description: "Send one reminder each week to review your progress.",
+    type: "boolean",
+    defaultValue: false,
+  },
+  {
+    id: "weeklyReviewDay",
+    category: "notificationsSound",
+    label: "Weekly review day",
+    description: "Day of the week for your weekly review.",
+    type: "select",
+    defaultValue: "sunday",
+    options: [
+      { value: "monday", label: "Monday" }, { value: "tuesday", label: "Tuesday" },
+      { value: "wednesday", label: "Wednesday" }, { value: "thursday", label: "Thursday" },
+      { value: "friday", label: "Friday" }, { value: "saturday", label: "Saturday" },
+      { value: "sunday", label: "Sunday" },
+    ],
+  },
+  {
+    id: "weeklyReviewTime",
+    category: "notificationsSound",
+    label: "Weekly review time",
+    description: "Local time for the weekly review reminder.",
+    type: "time",
+    defaultValue: "17:00",
+  },
+  {
+    id: "syncAttentionNotifications",
+    category: "notificationsSound",
+    label: "Sync needs attention",
+    description: "Notify once when a connected calendar reports an error that needs your attention.",
     type: "boolean",
     defaultValue: true,
   },
@@ -553,7 +736,7 @@ export function validateSettingValue(def: SettingDefinition, val: unknown): unkn
   if (def.type === "boolean") return Boolean(val);
   if (def.type === "number") {
     const num = Number(val);
-    if (isNaN(num)) return def.defaultValue;
+    if (!Number.isFinite(num)) return def.defaultValue;
     if (def.min !== undefined && num < def.min) return def.min;
     if (def.max !== undefined && num > def.max) return def.max;
     return num;
@@ -561,6 +744,9 @@ export function validateSettingValue(def: SettingDefinition, val: unknown): unkn
   if (def.type === "select" && def.options) {
     const matches = def.options.some((o) => o.value === val);
     return matches ? val : def.defaultValue;
+  }
+  if (def.type === "time") {
+    return typeof val === "string" && /^([01]\d|2[0-3]):[0-5]\d$/.test(val) ? val : def.defaultValue;
   }
   return String(val);
 }

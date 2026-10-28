@@ -1,6 +1,8 @@
 import * as React from "react";
 import { Volume2, VolumeX, Headphones, Play, Square, Sparkles } from "lucide-react";
 import { useSettings } from "@/context/SettingsContext";
+import { focusAudio } from "@/utils/focusSound";
+import { toast } from "sonner";
 
 interface FocusSoundControllerProps {
   currentSound: string;
@@ -29,6 +31,23 @@ export function FocusSoundController({
   const { settings, updateSetting } = useSettings();
   const selectedDef = SOUND_OPTIONS.find((s) => s.id === currentSound) || SOUND_OPTIONS[0];
 
+  const startSound = async (sound: string) => {
+    if (!settings.soundEnabled) {
+      toast.error("Audio is disabled in Settings. Turn on sound feedback to play a focus sound.");
+      return;
+    }
+    // WebKit can leave AudioContext suspended unless resume() is requested in
+    // the same native click that starts playback. A state update + effect is too late.
+    const ready = await focusAudio.resumeFromUserGesture();
+    if (!ready) {
+      toast.error("Audio could not start. Check the system output device and try Play again.");
+      return;
+    }
+    focusAudio.playSound(sound, settings.soundVolume);
+    onSelectSound(sound);
+    onTogglePlay(true);
+  };
+
   return (
     <div className="rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md p-4 flex flex-col gap-3.5">
       <div className="flex items-center justify-between">
@@ -43,7 +62,14 @@ export function FocusSoundController({
 
         <button
           type="button"
-          onClick={() => onTogglePlay(!isPlaying)}
+          onClick={() => {
+            if (isPlaying) {
+              focusAudio.stop();
+              onTogglePlay(false);
+            } else {
+              void startSound(currentSound);
+            }
+          }}
           disabled={currentSound === "none"}
           className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold transition ${
             isPlaying
@@ -82,9 +108,13 @@ export function FocusSoundController({
               key={opt.id}
               type="button"
               onClick={() => {
-                onSelectSound(opt.id);
-                if (opt.id !== "none") onTogglePlay(true);
-                else onTogglePlay(false);
+                if (opt.id === "none") {
+                  focusAudio.stop();
+                  onSelectSound(opt.id);
+                  onTogglePlay(false);
+                } else {
+                  void startSound(opt.id);
+                }
               }}
               className={`px-3 py-1.5 rounded-xl text-xs font-medium transition-all ${
                 isSelected

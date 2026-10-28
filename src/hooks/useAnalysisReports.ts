@@ -6,7 +6,7 @@ import {
   doc,
   query,
   orderBy,
-} from 'firebase/firestore';
+} from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';

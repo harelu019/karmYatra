@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Timestamp, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from 'firebase/firestore';
+import { Timestamp, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';

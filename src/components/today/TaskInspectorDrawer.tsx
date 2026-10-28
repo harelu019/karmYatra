@@ -27,6 +27,8 @@ import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
+import { useSettings } from '@/context/SettingsContext';
+import { requestFocusNotificationPermission } from '@/lib/platform/notifications';
 
 interface TaskInspectorDrawerProps {
   task: SegmentTask | null;
@@ -39,10 +41,13 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
   const { editTask, deleteTask, addSubtask, toggleSubtask, deleteSubtask } = useTasks();
   const { categories } = useCategories();
   const { goals } = useGoals();
+  const { settings } = useSettings();
 
   const [title, setTitle] = useState('');
   const [estimatedMinutes, setEstimatedMinutes] = useState<number>(25);
   const [scheduledTime, setScheduledTime] = useState('');
+  const [reminderEnabled, setReminderEnabled] = useState(false);
+  const [reminderMinutesBefore, setReminderMinutesBefore] = useState<5 | 15 | 30>(5);
   const [priority, setPriority] = useState<TaskPriority | undefined>(undefined);
   const [categoryId, setCategoryId] = useState<string>('');
   const [goalId, setGoalId] = useState<string>('');
@@ -54,13 +59,15 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
       setTitle(task.title || '');
       setEstimatedMinutes(task.estimatedMinutes || 25);
       setScheduledTime(task.scheduledTime || '');
+      setReminderEnabled(Boolean(task.reminderEnabled));
+      setReminderMinutesBefore(task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore);
       setPriority(task.priority);
       setCategoryId(task.categoryId || '');
       setGoalId(task.goalId || '');
       setNotes(task.notes || '');
       setNewSubtaskTitle('');
     }
-  }, [task]);
+  }, [task, settings.taskReminderMinutesBefore]);
 
   if (!task) return null;
 
@@ -74,10 +81,20 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
         goalId: goalId || null,
         notes: notes.trim() || null,
         scheduledTime: scheduledTime || null,
+        reminderEnabled,
+        reminderMinutesBefore,
       });
       toast.success('Task updated');
     } catch {
       toast.error('Failed to update task');
+    }
+  };
+
+  const saveReminder = async (enabled: boolean, leadTime: 5 | 15 | 30) => {
+    try {
+      await editTask(task.id, { reminderEnabled: enabled, reminderMinutesBefore: leadTime });
+    } catch {
+      toast.error('Could not save this reminder');
     }
   };
 
@@ -242,6 +259,45 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
                   className="font-mono text-sm"
                 />
                 <p className="text-[11px] text-muted-foreground">Set a time to place this task on Schedule.</p>
+              </div>
+
+              <div className="rounded-xl border border-border/60 bg-muted/20 p-3">
+                <div className="flex items-center justify-between gap-3">
+                  <div>
+                    <Label htmlFor={`task-reminder-${task.id}`} className="text-xs font-semibold">Remind me before this task</Label>
+                    <p className="mt-1 text-[11px] text-muted-foreground">Uses the scheduled start. Reminders run while Karmyatra is open.</p>
+                  </div>
+                  <input
+                    id={`task-reminder-${task.id}`}
+                    type="checkbox"
+                    checked={reminderEnabled}
+                    onChange={(event) => {
+                      const enabled = event.target.checked;
+                      setReminderEnabled(enabled);
+                      if (enabled && settings.taskRemindersEnabled) void requestFocusNotificationPermission().catch(() => false);
+                      void saveReminder(enabled, reminderMinutesBefore);
+                    }}
+                    className="h-4 w-4 accent-primary"
+                  />
+                </div>
+                <div className="mt-3 flex items-center justify-between gap-3">
+                  <span className="text-[11px] text-muted-foreground">Remind me</span>
+                  <select
+                    value={reminderMinutesBefore}
+                    onChange={(event) => {
+                      const leadTime = Number(event.target.value) as 5 | 15 | 30;
+                      setReminderMinutesBefore(leadTime);
+                      void saveReminder(reminderEnabled, leadTime);
+                    }}
+                    className="rounded-lg border border-border/60 bg-card px-2.5 py-1.5 text-xs text-foreground"
+                    aria-label="Task reminder lead time"
+                  >
+                    <option value={5}>5 minutes before</option>
+                    <option value={15}>15 minutes before</option>
+                    <option value={30}>30 minutes before</option>
+                  </select>
+                </div>
+                {!settings.taskRemindersEnabled && <p className="mt-2 text-[10px] text-amber-300">Turn on Scheduled task reminders in Settings → Audio & Alerts to receive it.</p>}
               </div>
 
               {/* Estimate & Actual Time */}

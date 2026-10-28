@@ -1,0 +1,82 @@
+import * as React from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { useLocation } from 'wouter';
+import { useSettings } from '@/context/SettingsContext';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { isDesktopApp } from '@/lib/platform/runtime';
+import { toast } from 'sonner';
+
+/** Connects the native tray and global shortcut to app actions. */
+export function DesktopBridge() {
+  const { settings, loading } = useSettings();
+  const timer = useFocusTimer();
+  const [, setLocation] = useLocation();
+  const actionRef = React.useRef({ timer, setLocation });
+  const lastDesktopError = React.useRef<string | null>(null);
+  actionRef.current = { timer, setLocation };
+
+  React.useEffect(() => {
+    if (!isDesktopApp() || loading) return;
+    let cancelled = false;
+    invoke('update_desktop_options', {
+      showTray: settings.showSystemTray || settings.closeToTray,
+      closeToTray: settings.closeToTray,
+      globalQuickCapture: settings.globalQuickCaptureShortcut,
+    }).then(() => {
+      if (cancelled) return;
+      lastDesktopError.current = null;
+      const current = actionRef.current.timer;
+      const status = current.activeSession?.status === 'running'
+        ? 'running'
+        : current.activeSession?.status === 'paused' ? 'paused' : 'idle';
+      return invoke('update_tray_focus_state', { status }).catch(() => {});
+    }).catch((error: unknown) => {
+      if (cancelled) return;
+      const message = error instanceof Error ? error.message : String(error);
+      if (lastDesktopError.current !== message) {
+        lastDesktopError.current = message;
+        toast.error(`${message || 'Desktop options could not be enabled'} Your preference is saved and will be retried next launch.`);
+      }
+    });
+    return () => { cancelled = true; };
+  }, [loading, settings.showSystemTray, settings.closeToTray, settings.globalQuickCaptureShortcut]);
+
+  React.useEffect(() => {
+    if (!isDesktopApp() || loading) return;
+    const status = timer.activeSession?.status === 'running'
+      ? 'running'
+      : timer.activeSession?.status === 'paused'
+        ? 'paused'
+        : 'idle';
+    void invoke('update_tray_focus_state', { status }).catch(() => {});
+  }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession?.status, timer.activeSession !== null]);
+
+  React.useEffect(() => {
+    if (!isDesktopApp()) return;
+    let cancelled = false;
+    const unlisten: Array<() => void> = [];
+    const register = async () => {
+      const subscriptions = await Promise.all([
+        listen<string>('desktop:navigate', ({ payload }) => actionRef.current.setLocation(payload)),
+        listen('desktop:quick-capture', () => window.dispatchEvent(new CustomEvent('lumina_open_quick_add', { detail: { initialText: '' } }))),
+        listen('desktop:focus-toggle', () => {
+          const current = actionRef.current.timer;
+          if (!current.activeSession) current.startTimer();
+          else if (current.activeSession.status === 'running') current.pauseTimer();
+          else current.resumeTimer();
+        }),
+        listen('desktop:focus-end', () => {
+          actionRef.current.timer.endEarly();
+          actionRef.current.setLocation('/focus');
+        }),
+      ]);
+      if (cancelled) subscriptions.forEach((stop) => stop());
+      else unlisten.push(...subscriptions);
+    };
+    void register().catch((error) => console.error('[Desktop] Could not listen for tray actions', error));
+    return () => { cancelled = true; unlisten.forEach((stop) => stop()); };
+  }, []);
+
+  return null;
+}
