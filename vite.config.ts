@@ -216,6 +216,11 @@ export default defineConfig({
   build: {
     outDir: "dist",
     emptyOutDir: true,
+    // Firestore is an always-used, independently cached vendor chunk. Its
+    // minified size is ~620 kB (~165 kB gzip); splitting its tightly coupled
+    // internals creates circular vendor chunks without reducing transferred
+    // code. Keep the warning budget just above that measured production cost.
+    chunkSizeWarningLimit: 650,
     rollupOptions: {
       output: {
         manualChunks: {

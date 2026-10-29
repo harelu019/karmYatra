@@ -201,14 +201,27 @@ function useFocusSessionsState() {
 
     const newSession = cleanFirestoreData(rawSession) as FocusSession;
     const docRef = doc(db, "users", uid, "focusSessions", newId);
-    await setDoc(docRef, newSession);
 
-    // Optimistic local update
+    // Reflect the locally durable write immediately. Cloud writes may remain
+    // pending until connectivity returns, but that must not block completion UI.
+    const replacedSession = sessions.find(session => session.id === newId);
     setSessions(previous => {
       const updated = [newSession, ...previous.filter(s => s.id !== newId)];
       localCache.set(uid, "focusSessions", updated);
       return updated;
     });
+
+    try {
+      await setDoc(docRef, newSession);
+    } catch (error) {
+      setSessions(previous => {
+        const withoutFailedWrite = previous.filter(session => session.id !== newId);
+        const updated = replacedSession ? [replacedSession, ...withoutFailedWrite] : withoutFailedWrite;
+        localCache.set(uid, "focusSessions", updated);
+        return updated;
+      });
+      throw error;
+    }
 
     return newId;
   };

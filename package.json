@@ -1,6 +1,6 @@
 {
   "name": "karmyatra",
-  "version": "0.1.1",
+  "version": "1.0.0",
   "private": true,
   "type": "module",
   "scripts": {
@@ -10,7 +10,7 @@
     "build:tauri": "node scripts/tauri-build.mjs",
     "preview": "vite preview",
     "tauri:dev": "cargo tauri dev --config src-tauri/tauri.conf.json",
-    "tauri:build": "cargo tauri build --config src-tauri/tauri.conf.json",
+    "tauri:build": "node scripts/tauri-package.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
     "test": "node scripts/test.mjs"

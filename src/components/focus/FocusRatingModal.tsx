@@ -1,5 +1,5 @@
 import * as React from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { motion } from "framer-motion";
 import { Star, X, Check, Sparkles } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
@@ -7,7 +7,7 @@ import { formatDurationSeconds } from "@/utils/focusTime";
 
 interface FocusRatingModalProps {
   session: NewFocusSessionInput;
-  onSubmit: (rating?: number, note?: string) => Promise<void>;
+  onSubmit: (rating?: number, note?: string) => void;
 }
 
 export function FocusRatingModal({
@@ -17,50 +17,28 @@ export function FocusRatingModal({
   const [rating, setRating] = React.useState<number>(5);
   const [hoverRating, setHoverRating] = React.useState<number>(0);
   const [note, setNote] = React.useState<string>("");
-  const [submitting, setSubmitting] = React.useState(false);
-  const [saveError, setSaveError] = React.useState("");
+  const submittedRef = React.useRef(false);
 
-  const handleSubmit = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    setSaveError("");
-    try {
-      await onSubmit(rating, note.trim() || undefined);
-    } catch {
-      setSaveError("This session is still queued on this device. Check your connection and try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const submitOnce = React.useCallback((nextRating?: number, nextNote?: string) => {
+    if (submittedRef.current) return;
+    submittedRef.current = true;
+    onSubmit(nextRating, nextNote);
+  }, [onSubmit]);
 
-  const handleSkip = async () => {
-    if (submitting) return;
-    setSubmitting(true);
-    setSaveError("");
-    try {
-      await onSubmit(undefined, undefined);
-    } catch {
-      setSaveError("This session is still queued on this device. Check your connection and try again.");
-    } finally {
-      setSubmitting(false);
-    }
-  };
+  const handleSubmit = () => submitOnce(rating, note.trim() || undefined);
+  const handleSkip = () => submitOnce(undefined, undefined);
 
   return (
-    <Dialog.Root open onOpenChange={(open) => { if (!open) void handleSkip(); }}>
-      <AnimatePresence>
-        <Dialog.Portal>
-          <Dialog.Overlay asChild>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm" />
-          </Dialog.Overlay>
-          <Dialog.Content asChild>
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 10 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 10 }}
-              transition={{ duration: 0.2 }}
-              className="fixed left-1/2 top-1/2 z-[10001] max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-card p-6 shadow-2xl [pointer-events:auto]"
-            >
+    <Dialog.Root open onOpenChange={(open) => { if (!open) handleSkip(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[11000] bg-black/60 backdrop-blur-sm data-[state=open]:animate-in data-[state=open]:fade-in-0" />
+        <Dialog.Content className="fixed left-1/2 top-1/2 z-[11001] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain outline-none">
+          <motion.div
+            initial={{ opacity: 0, scale: 0.95, y: 10 }}
+            animate={{ opacity: 1, scale: 1, y: 0 }}
+            transition={{ duration: 0.2 }}
+            className="rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+          >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-border/50">
             <div className="flex items-center gap-2">
@@ -142,14 +120,11 @@ export function FocusRatingModal({
             />
           </div>
 
-          {saveError && <p role="alert" className="mt-3 text-xs text-destructive">{saveError}</p>}
-
           {/* Action buttons */}
           <div className="mt-6 flex items-center justify-end gap-2.5">
             <button
               type="button"
               onClick={handleSkip}
-              disabled={submitting}
               className="px-3.5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
             >
               Skip
@@ -157,17 +132,15 @@ export function FocusRatingModal({
             <button
               type="button"
               onClick={handleSubmit}
-              disabled={submitting}
-              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-sm shadow-primary/25 hover:bg-primary/95 transition-all disabled:opacity-50"
+              className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-sm shadow-primary/25 hover:bg-primary/95 transition-all"
             >
               <Check className="w-3.5 h-3.5" />
               Save Record
             </button>
           </div>
-            </motion.div>
-          </Dialog.Content>
-        </Dialog.Portal>
-      </AnimatePresence>
+          </motion.div>
+        </Dialog.Content>
+      </Dialog.Portal>
     </Dialog.Root>
   );
 }

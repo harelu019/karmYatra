@@ -59,7 +59,7 @@ export function BreakImmersiveOverlay() {
   }, [visible, leave]);
 
   return <AnimatePresence>
-    {visible && breakPhase && <motion.div
+    {visible && breakPhase && !timer.pendingRatingSession && <motion.div
       role="dialog" aria-modal="true" aria-labelledby="focus-break-title"
       data-break-immersive-overlay="true"
       initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}

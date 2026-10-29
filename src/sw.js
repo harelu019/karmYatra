@@ -1,14 +1,38 @@
 import { precacheAndRoute } from 'workbox-precaching';
+import { cleanupOutdatedCaches } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { createHandlerBoundToURL } from 'workbox-precaching';
-import { CacheFirst, NetworkOnly } from 'workbox-strategies';
+import { CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
+import { clientsClaim } from 'workbox-core';
 
 // The PWA shell and notification entry points remain usable without a network.
 precacheAndRoute(self.__WB_MANIFEST);
-registerRoute(new NavigationRoute(createHandlerBoundToURL('/index.html'), {
+cleanupOutdatedCaches();
+clientsClaim();
+
+const offlineShell = createHandlerBoundToURL('/index.html');
+const navigationNetworkFirst = new NetworkFirst({
+  cacheName: 'karmyatra-navigation-v1',
+  networkTimeoutSeconds: 4,
+});
+registerRoute(new NavigationRoute(async (options) => {
+  try {
+    const response = await navigationNetworkFirst.handle(options);
+    if (response) return response;
+  } catch {
+    // The precached shell below is the intentional offline fallback.
+  }
+  return offlineShell(options);
+}, {
   denylist: [/^\/(?:__)/, /\.[a-zA-Z0-9]+$/],
 }));
+
+// Prompted updates stay non-disruptive during editing. Once the user accepts an
+// update (or stale-chunk recovery requests it), activate the complete new build.
+self.addEventListener('message', (event) => {
+  if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
+});
 
 registerRoute(
   ({ url }) => /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i.test(url.href),

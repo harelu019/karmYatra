@@ -20,7 +20,6 @@ export default function FocusPage() {
   const initialTab = searchParams.get("tab") === "stats" ? "stats" : "timer";
   const [activeTab, setActiveTab] = React.useState<"timer" | "stats">(initialTab);
   const [sessionSync, setSessionSync] = React.useState<{ id: string; status: "saving" | "synced" | "error"; attempt: number } | null>(null);
-  const [syncRetryToken, setSyncRetryToken] = React.useState(0);
   const inFlightSessionSaves = React.useRef(new Map<string, Promise<void>>());
   const persistedSessionIds = React.useRef(new Set<string>());
 
@@ -40,8 +39,16 @@ export default function FocusPage() {
 
   const { allTasks } = useTasks();
 
+  React.useEffect(() => {
+    if (sessionSync?.status !== "synced") return;
+    const syncedId = sessionSync.id;
+    const timeout = window.setTimeout(() => {
+      setSessionSync((current) => current?.id === syncedId && current.status === "synced" ? null : current);
+    }, 3_000);
+    return () => window.clearTimeout(timeout);
+  }, [sessionSync]);
+
   const pendingSession = timer.pendingRatingSession;
-  const pendingSessionId = pendingSession?.recordId ?? (pendingSession ? `${pendingSession.startedAt}:${pendingSession.endedAt}` : null);
 
   const persistSessionInBackground = React.useCallback((session: NonNullable<typeof pendingSession>) => {
     const sessionId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
@@ -55,7 +62,7 @@ export default function FocusPage() {
       for (let attempt = 1; attempt <= 3; attempt += 1) {
         setSessionSync({ id: sessionId, status: "saving", attempt });
         try {
-          await addSession({ ...session, recordId: sessionId, rating: undefined, ratingNote: undefined });
+          await addSession({ ...session, recordId: sessionId });
           persistedSessionIds.current.add(sessionId);
           setSessionSync({ id: sessionId, status: "synced", attempt });
           return;
@@ -72,13 +79,6 @@ export default function FocusPage() {
     inFlightSessionSaves.current.set(sessionId, save);
     return save;
   }, [addSession]);
-
-  React.useEffect(() => {
-    if (!pendingSession) return;
-    void persistSessionInBackground(pendingSession).catch(() => {
-      // The sync pill and rating modal provide retry paths without interrupting focus.
-    });
-  }, [pendingSession, pendingSessionId, persistSessionInBackground, syncRetryToken]);
 
   const calendarConflicts = React.useMemo(() => {
     const session = timer.activeSession;
@@ -130,20 +130,25 @@ export default function FocusPage() {
     }
   }, [allTasks, timer.activeSession?.taskId]);
 
-  const handleRatingSubmit = async (rating?: number, note?: string) => {
-    if (!timer.pendingRatingSession) return;
-    try {
-      const session = timer.pendingRatingSession;
-      await persistSessionInBackground(session);
-      const recordId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
-      await editSession(recordId, { rating, ratingNote: note });
-      timer.setPendingRatingSession(null);
-      setSessionSync((current) => current?.id === recordId ? { ...current, status: "synced" } : current);
-      toast.success("Focus session logged!");
-    } catch {
-      toast.error("Failed to save session record");
-      throw new Error("Focus session could not be saved");
-    }
+  const handleRatingSubmit = (rating?: number, note?: string) => {
+    const session = timer.pendingRatingSession;
+    if (!session) return;
+    const completedSession = { ...session, rating, ratingNote: note };
+    const recordId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
+
+    // Invoke the durable write before dismissing the locally persisted prompt,
+    // but never hold the modal hostage to a server acknowledgement. Firestore's
+    // persistent cache (and the device workspace) can queue this while offline.
+    const save = persistSessionInBackground(completedSession);
+    timer.setPendingRatingSession(null);
+    toast.success(navigator.onLine ? "Focus session saved" : "Focus session saved offline and queued to sync");
+    void save.catch(() => {
+      // Restore the complete record, including the chosen rating/reflection, so
+      // a rejected permission/write cannot silently lose completed focus time.
+      timer.setPendingRatingSession(completedSession);
+      setSessionSync({ id: recordId, status: "error", attempt: 3 });
+      toast.error("Focus session could not sync. Your saved record is ready to retry.");
+    });
   };
 
   const viewSwitcher = (
@@ -176,7 +181,7 @@ export default function FocusPage() {
     </div>
   );
 
-  const syncPill = sessionSync && pendingSessionId === sessionSync.id ? (
+  const syncPill = sessionSync ? (
     <div className={`fixed bottom-5 right-5 z-[60] inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-sm ${
       sessionSync.status === "synced"
         ? "border-emerald-500/25 bg-emerald-500/8 text-emerald-300"
@@ -185,15 +190,15 @@ export default function FocusPage() {
           : "border-border/60 bg-card/60 text-muted-foreground"
     }`} role="status" aria-live="polite">
       {sessionSync.status === "synced" ? <CheckCircle2 className="h-3.5 w-3.5" /> : sessionSync.status === "error" ? <CloudOff className="h-3.5 w-3.5" /> : <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-      <span>{sessionSync.status === "synced" ? "Session synced" : sessionSync.status === "error" ? "Sync needs attention" : `Saving session · attempt ${sessionSync.attempt}/3`}</span>
-      {sessionSync.status === "error" && <button type="button" onClick={() => setSyncRetryToken((value) => value + 1)} className="ml-1 inline-flex items-center gap-1 font-semibold underline underline-offset-2"><RotateCw className="h-3 w-3" />Retry</button>}
+      <span>{sessionSync.status === "synced" ? "Session synced" : sessionSync.status === "error" ? "Sync needs attention" : `Saved locally · syncing (attempt ${sessionSync.attempt}/3)`}</span>
+      {sessionSync.status === "error" && pendingSession && <button type="button" onClick={() => handleRatingSubmit(pendingSession.rating, pendingSession.ratingNote)} className="ml-1 inline-flex items-center gap-1 font-semibold underline underline-offset-2"><RotateCw className="h-3 w-3" />Retry</button>}
       {sessionSync.status === "saving" && <Cloud className="h-3 w-3 opacity-50" aria-hidden="true" />}
     </div>
   ) : null;
 
   return (
     <div className="flex flex-col bg-background text-foreground">
-      {pendingSession && syncPill}
+      {syncPill}
       <main className="relative flex flex-1 py-5 sm:py-8">
         <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 sm:px-6 md:px-8">
           {/* Active Tab Content */}

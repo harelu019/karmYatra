@@ -7,6 +7,7 @@ import { localCache } from '../src/lib/localCache.ts';
 import { clampFloatingPosition } from '../src/utils/viewportPosition.ts';
 import { getRecurrenceOccurrenceId } from '../src/utils/taskRecurrence.ts';
 import { normalizeGoogleCalendarSyncInterval } from '../src/utils/googleCalendar.ts';
+import { shouldAttemptDeploymentRecovery } from '../src/lib/deploymentRecovery.ts';
 
 const session = { schemaVersion: 1, sessionId: 'test', mode: 'flow', phase: 'focus', status: 'running', startedAt: 1000, lastTickAt: 2000, elapsedSeconds: 10, targetDurationSeconds: 0, round: 1, notes: '', distractions: [] };
 test('restoration accepts running flow and rejects corrupt clock state', () => {
@@ -38,6 +39,14 @@ test('Google Calendar sync frequency defaults old or invalid settings safely and
   assert.equal(normalizeGoogleCalendarSyncInterval(0), 0);
   assert.equal(normalizeGoogleCalendarSyncInterval(7), 5);
   assert.equal(normalizeGoogleCalendarSyncInterval('15'), 5);
+});
+test('deployment recovery reloads only an online web tab and is guarded against loops', () => {
+  const now = 100_000;
+  assert.equal(shouldAttemptDeploymentRecovery({ isOnline: true, isDesktop: false, lastAttemptAt: null, now }), true);
+  assert.equal(shouldAttemptDeploymentRecovery({ isOnline: false, isDesktop: false, lastAttemptAt: null, now }), false);
+  assert.equal(shouldAttemptDeploymentRecovery({ isOnline: true, isDesktop: true, lastAttemptAt: null, now }), false);
+  assert.equal(shouldAttemptDeploymentRecovery({ isOnline: true, isDesktop: false, lastAttemptAt: now - 1_000, now }), false);
+  assert.equal(shouldAttemptDeploymentRecovery({ isOnline: true, isDesktop: false, lastAttemptAt: now - 60_000, now }), true);
 });
 test('backup validates all collections before allowing a restore', () => {
   assert.throws(() => validateBackup({ schemaVersion: 2, data: { goals: [{ id: 'good' }], segmentTasks: [{ id: '../bad' }] } }));

@@ -3,8 +3,14 @@ import App from "./App";
 import "./index.css";
 import { registerSW } from "virtual:pwa-register";
 import { reportStartupStep } from "@/lib/loadingCoordinator";
+import { installDeploymentRecovery } from "@/lib/deploymentRecovery";
 
 reportStartupStep('runtime', 'complete', 'Application code is running');
+
+// A Vercel deployment can replace content-hashed chunks while an older tab is
+// still open. Recover the entire tab onto one build before a lazy import error
+// reaches React. The handler is disabled in Tauri, whose assets are app-local.
+installDeploymentRecovery();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
