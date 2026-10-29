@@ -4,12 +4,15 @@ import { MotionGlobalConfig } from 'framer-motion';
 // Skip the animation engine entirely until the user explicitly enables motion.
 MotionGlobalConfig.skipAnimations = true;
 
-export function applyMotionPreference(reduceMotion: boolean) {
+export function applyMotionPreference(reduceMotion: boolean, performanceMode = false) {
   const media = window.matchMedia('(prefers-reduced-motion: reduce)');
   const apply = () => {
     const disabled = reduceMotion || media.matches;
+    // Performance mode removes the expensive rendering effects. Motion remains
+    // governed by the user's animation choice and the OS accessibility setting.
     MotionGlobalConfig.skipAnimations = disabled;
     document.documentElement.classList.toggle('reduce-motion', disabled);
+    document.documentElement.classList.toggle('performance-mode', performanceMode);
   };
   apply();
   media.addEventListener('change', apply);

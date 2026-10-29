@@ -219,7 +219,9 @@ export default defineConfig({
     rollupOptions: {
       output: {
         manualChunks: {
-          "vendor-firebase": ["firebase/app", "firebase/auth", "firebase/firestore"],
+          "vendor-firebase-app": ["firebase/app"],
+          "vendor-firebase-auth": ["firebase/auth"],
+          "vendor-firebase-firestore": ["firebase/firestore"],
           "vendor-motion":   ["framer-motion"],
           "vendor-ui":       ["lucide-react", "sonner"],
         },

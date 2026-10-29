@@ -51,7 +51,7 @@ export function FocusRatingModal({
       <AnimatePresence>
         <Dialog.Portal>
           <Dialog.Overlay asChild>
-            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm" />
+            <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-[10000] bg-black/60 backdrop-blur-sm" />
           </Dialog.Overlay>
           <Dialog.Content asChild>
             <motion.div
@@ -59,7 +59,7 @@ export function FocusRatingModal({
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 10 }}
               transition={{ duration: 0.2 }}
-              className="fixed left-1/2 top-1/2 z-50 max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+              className="fixed left-1/2 top-1/2 z-[10001] max-h-[calc(100vh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-card p-6 shadow-2xl [pointer-events:auto]"
             >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-border/50">

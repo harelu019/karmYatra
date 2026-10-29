@@ -64,6 +64,7 @@ import {
   LogOut,
   ExternalLink,
   MonitorCog,
+  Gauge,
 } from "lucide-react";
 import { toast } from "sonner";
 import { useAuth } from "@/context/AuthContext";
@@ -81,6 +82,7 @@ import type { LuminaSettings } from "@/types/settings";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   appearance: <Palette className="w-4 h-4" />,
+  performance: <Gauge className="w-4 h-4" />,
   focus: <Timer className="w-4 h-4" />,
   plannerTasks: <CalendarCheck className="w-4 h-4" />,
   journal: <BookOpen className="w-4 h-4" />,

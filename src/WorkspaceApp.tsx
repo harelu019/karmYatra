@@ -115,6 +115,7 @@ function Router() {
   const { settings } = useSettings();
 
   useEffect(() => {
+    if (!settings.preloadCommonScreens) return;
     const loaders = [
       () => import("@/pages/tasks"),
       () => import("@/pages/focus"),
@@ -166,7 +167,7 @@ function Router() {
       if (preloadActivityTimer !== undefined) window.clearTimeout(preloadActivityTimer);
       preloadActivity.current?.cancel();
     };
-  }, []);
+  }, [settings.preloadCommonScreens]);
 
   useEffect(() => {
     window.scrollTo({ top: 0, behavior: "instant" });

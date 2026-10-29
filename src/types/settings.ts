@@ -1,6 +1,7 @@
 // ── Karmyatra Settings Schema v1.2 ──────────────────────────────────────────
 export type SettingsCategory =
   | "appearance"
+  | "performance"
   | "focus"
   | "plannerTasks"
   | "journal"
@@ -43,6 +44,8 @@ export interface LuminaSettings {
   // Appearance
   theme: "light" | "dark" | "system";
   reduceMotion: boolean;
+  performanceMode: boolean;
+  preloadCommonScreens: boolean;
   compactDensity: boolean;
   // Focus
   pomodoroFocusDuration: number;

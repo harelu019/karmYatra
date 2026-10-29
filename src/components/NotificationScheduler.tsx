@@ -320,10 +320,36 @@ export function NotificationScheduler() {
   const planSignatureRef = useRef('');
   const nativeRecoveryIdsRef = useRef(new Set<string>());
   const nativeScheduleRetryAtRef = useRef(0);
+  const fallbackReconcileTimerRef = useRef<number | null>(null);
+  const reconcileRef = useRef<() => void>(() => {});
   const lastFocusDeliveredRef = useRef(false);
 
   routeRef.current = setLocation;
   currentRef.current = { allTasks, activeSession, settings, uid: user?.uid ?? '', loading: settingsLoading || tasksLoading };
+
+  const scheduleFallbackReconcile = useCallback((delayMs: number) => {
+    if (fallbackReconcileTimerRef.current !== null) {
+      window.clearTimeout(fallbackReconcileTimerRef.current);
+    }
+    fallbackReconcileTimerRef.current = window.setTimeout(() => {
+      fallbackReconcileTimerRef.current = null;
+      const now = Date.now();
+      const { uid } = currentRef.current;
+      if (!isDesktopApp()) {
+        const storeKey = `karmyatra:notification-schedule:v1:${uid || 'device'}`;
+        const store = readStore(storeKey);
+        let changed = false;
+        for (const [id, entry] of Object.entries(store.entries)) {
+          if (entry.status === 'scheduled' && entry.fireAt <= now) {
+            store.entries[id] = { ...entry, status: 'pending', delivery: undefined, updatedAt: now };
+            changed = true;
+          }
+        }
+        if (changed) writeStore(storeKey, store);
+      }
+      reconcileRef.current();
+    }, Math.max(0, delayMs));
+  }, []);
 
   const navigateTo = useCallback((entry: Pick<PlannedNotification, 'route' | 'taskId'>) => {
     routeRef.current(routeFor(entry));
@@ -550,8 +576,6 @@ export function NotificationScheduler() {
           }
           writeStore(storeKey, fallbackStore);
         });
-      } else {
-        replaceWebNotificationAlarms(alarms);
       }
     }
     if (isDesktopApp()) {
@@ -581,7 +605,40 @@ export function NotificationScheduler() {
       }
     }
     deliverDue(now);
-  }, [deliverDue]);
+    const latestStore = readStore(storeKey);
+    const nextScheduledAt = Object.values(latestStore.entries)
+      .filter((entry) => entry.status === 'scheduled')
+      .reduce<number | null>((next, entry) => next === null || entry.fireAt < next ? entry.fireAt : next, null);
+    if (!isDesktopApp()) {
+      const alarms = Object.values(latestStore.entries)
+        .filter((entry) => entry.status === 'scheduled')
+        .map((entry) => ({ id: entry.id, fireAt: entry.fireAt }));
+      const workerOwnsAlarms = replaceWebNotificationAlarms(alarms);
+      if (workerOwnsAlarms || nextScheduledAt === null) {
+        if (fallbackReconcileTimerRef.current !== null) {
+          window.clearTimeout(fallbackReconcileTimerRef.current);
+          fallbackReconcileTimerRef.current = null;
+        }
+      } else {
+        scheduleFallbackReconcile(Math.max(0, nextScheduledAt - now));
+      }
+    } else if (nextScheduledAt !== null) {
+      // Native alarms are primary. A one-shot foreground check recovers alarms
+      // if the native event is delayed or lost while the app remains open.
+      scheduleFallbackReconcile(Math.max(1000, nextScheduledAt - now + 1000));
+    } else if (nativeScheduleRetryAtRef.current > now) {
+      scheduleFallbackReconcile(nativeScheduleRetryAtRef.current - now);
+    } else if (fallbackReconcileTimerRef.current !== null) {
+      window.clearTimeout(fallbackReconcileTimerRef.current);
+      fallbackReconcileTimerRef.current = null;
+    }
+  }, [deliverDue, scheduleFallbackReconcile]);
+
+  reconcileRef.current = reconcileAndDeliver;
+
+  useEffect(() => {
+    reconcileAndDeliver();
+  }, [allTasks, activeSession, settings, settingsLoading, tasksLoading, user?.uid, reconcileAndDeliver]);
 
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -791,10 +848,11 @@ export function NotificationScheduler() {
         if (disposed) stop();
       }).catch((error: unknown) => console.warn('[notifications] Native alarm events are unavailable.', error));
     }
-    const interval = window.setInterval(reconcileAndDeliver, 1000);
-    reconcileAndDeliver();
     return () => {
-      window.clearInterval(interval);
+      if (fallbackReconcileTimerRef.current !== null) {
+        window.clearTimeout(fallbackReconcileTimerRef.current);
+        fallbackReconcileTimerRef.current = null;
+      }
       window.removeEventListener('karmyatra:notification-open', onOpen);
       window.removeEventListener('karmyatra:sync-attention', onSyncAttention);
       window.removeEventListener('karmyatra:sync-recovered', onSyncRecovered);

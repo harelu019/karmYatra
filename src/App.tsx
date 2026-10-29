@@ -12,6 +12,7 @@ import { useSettings } from "@/context/SettingsContext";
 import { StartupProgressScreen } from "@/components/StartupProgressScreen";
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep, completeStartupRun } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
+import { invoke } from "@tauri-apps/api/core";
 
 const queryClient = new QueryClient();
 const WorkspaceApp = lazy(() => import("@/WorkspaceApp"));
@@ -77,7 +78,7 @@ function AppShell() {
       }}><Suspense fallback={null}>
         {IS_FOCUS_OVERLAY_WINDOW ? <FocusOverlayWindow uid={user.uid} /> : <WorkspaceApp uid={user.uid} />}
       </Suspense></ErrorBoundary>}
-      {IS_FOCUS_OVERLAY_WINDOW && !user ? <div className="focus-overlay-window flex h-screen items-center gap-3 rounded-2xl border border-border bg-card px-4 text-xs text-muted-foreground">{loading ? "Connecting to your workspace…" : <>Open Karmyatra and sign in to use the focus pill.<button type="button" className="ml-auto rounded p-1 hover:bg-muted" onClick={() => { void import("@tauri-apps/api/core").then(({ invoke }) => invoke("hide_focus_overlay")); }}>Close</button></>}</div> : !loading && !user ? <Login /> : null}
+      {IS_FOCUS_OVERLAY_WINDOW && !user ? <div className="focus-overlay-window flex h-screen items-center gap-3 rounded-2xl border border-border bg-card px-4 text-xs text-muted-foreground">{loading ? "Connecting to your workspace…" : <>Open Karmyatra and sign in to use the focus pill.<button type="button" className="ml-auto rounded p-1 hover:bg-muted" onClick={() => { void invoke("hide_focus_overlay").catch(() => {}); }}>Close</button></>}</div> : !loading && !user ? <Login /> : null}
     </MotionConfig>
   );
 }

@@ -24,19 +24,43 @@ export function FocusTaskPicker({ linkedTaskId, compact: _compact = false, onSel
   const [isCreating, setIsCreating] = React.useState(false);
   const [newTitle, setNewTitle] = React.useState("");
   const searchRef = React.useRef<HTMLInputElement>(null);
+  const dialogRef = React.useRef<HTMLElement>(null);
   const todayId = getTodayId();
   const linkedTask = allTasks.find((task) => task.id === linkedTaskId);
 
   React.useEffect(() => {
     if (!isOpen) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const frame = requestAnimationFrame(() => searchRef.current?.focus());
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape") setIsOpen(false);
+      if (event.key === "Escape") {
+        event.preventDefault();
+        setIsOpen(false);
+        return;
+      }
+      if (event.key !== "Tab") return;
+      const focusable = Array.from(dialogRef.current?.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+      ) ?? []).filter((element) => element.getClientRects().length > 0);
+      if (!focusable.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && (document.activeElement === first || !dialogRef.current?.contains(document.activeElement))) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !dialogRef.current?.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => {
       cancelAnimationFrame(frame);
       window.removeEventListener("keydown", onKeyDown);
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
     };
   }, [isOpen]);
 
@@ -103,7 +127,7 @@ export function FocusTaskPicker({ linkedTaskId, compact: _compact = false, onSel
       <AnimatePresence>
         {isOpen && (
           <motion.div className="fixed inset-0 z-[90] flex items-start justify-center overflow-y-auto bg-black/60 px-4 pb-8 pt-[min(14vh,7rem)] backdrop-blur-md" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} onMouseDown={(event) => { if (event.target === event.currentTarget) setIsOpen(false); }}>
-            <motion.section role="dialog" aria-modal="true" aria-labelledby="focus-task-dialog-title" initial={{ opacity: 0, y: 18, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: .98 }} transition={{ duration: .2 }} className="w-full max-w-2xl overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] backdrop-blur-2xl" onMouseDown={(event) => event.stopPropagation()}>
+            <motion.section ref={dialogRef} role="dialog" aria-modal="true" aria-labelledby="focus-task-dialog-title" initial={{ opacity: 0, y: 18, scale: .97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: .98 }} transition={{ duration: .2 }} className="w-full max-w-2xl overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] backdrop-blur-2xl" onMouseDown={(event) => event.stopPropagation()}>
               <div className="flex items-center justify-between border-b border-border/60 px-5 py-4 sm:px-6">
                 <div><p id="focus-task-dialog-title" className="font-serif text-xl font-semibold text-foreground">Choose a focus task</p><p className="mt-1 text-xs text-muted-foreground">Browse your task list or create something new.</p></div>
                 <button type="button" onClick={() => setIsOpen(false)} aria-label="Close task picker" className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"><X className="h-4 w-4" /></button>

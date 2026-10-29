@@ -38,29 +38,45 @@ const SettingsContext = React.createContext<SettingsContextValue | null>(null);
 
 const SETTINGS_BROADCAST_CHANNEL = "lumina_settings_sync";
 const DEVICE_SETTINGS_KEY = "karmyatra:device-settings:v1";
+const PERFORMANCE_MODE_KEY = "karmyatra:performance-mode:v1";
+const PRELOAD_COMMON_SCREENS_KEY = "karmyatra:preload-common-screens:v1";
 type DeviceSettings = Pick<LuminaSettings,
-  "reduceMotion" | "showSystemTray" | "closeToTray" | "globalQuickCaptureShortcut" | "backupReminderEnabled"
+  "reduceMotion" | "performanceMode" | "preloadCommonScreens" | "showSystemTray" | "closeToTray" | "globalQuickCaptureShortcut" | "backupReminderEnabled"
 >;
 
 function readDeviceSettings(uid: string): Partial<DeviceSettings> {
+  const result: Partial<DeviceSettings> = {};
+  let parsed: Record<string, unknown> = {};
   try {
     const raw = localStorage.getItem(`${DEVICE_SETTINGS_KEY}:${uid || "device"}`);
-    if (!raw) return {};
-    const parsed = JSON.parse(raw);
-    if (!parsed || typeof parsed !== "object") return {};
-    const result: Partial<DeviceSettings> = {};
-    for (const key of ["reduceMotion", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
-      if (typeof parsed[key] === "boolean") result[key] = parsed[key];
-    }
-    return result;
-  } catch {
-    return {};
+    const value: unknown = raw ? JSON.parse(raw) : null;
+    if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
+  } catch { /* Continue reading independent per-device preferences below. */ }
+  for (const key of ["reduceMotion", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
+    if (typeof parsed[key] === "boolean") result[key] = parsed[key];
   }
+  try {
+    const performanceMode = localStorage.getItem(PERFORMANCE_MODE_KEY);
+    if (performanceMode === "true" || performanceMode === "false") result.performanceMode = performanceMode === "true";
+    else if (typeof parsed.performanceMode === "boolean") result.performanceMode = parsed.performanceMode;
+  } catch {
+    if (typeof parsed.performanceMode === "boolean") result.performanceMode = parsed.performanceMode;
+  }
+  try {
+    const preloadCommonScreens = localStorage.getItem(PRELOAD_COMMON_SCREENS_KEY);
+    if (preloadCommonScreens === "true" || preloadCommonScreens === "false") result.preloadCommonScreens = preloadCommonScreens === "true";
+    else if (typeof parsed.preloadCommonScreens === "boolean") result.preloadCommonScreens = parsed.preloadCommonScreens;
+  } catch {
+    if (typeof parsed.preloadCommonScreens === "boolean") result.preloadCommonScreens = parsed.preloadCommonScreens;
+  }
+  return result;
 }
 
 function saveDeviceSettings(uid: string, settings: LuminaSettings): void {
   const values: DeviceSettings = {
     reduceMotion: settings.reduceMotion,
+    performanceMode: settings.performanceMode,
+    preloadCommonScreens: settings.preloadCommonScreens,
     showSystemTray: settings.showSystemTray,
     closeToTray: settings.closeToTray,
     globalQuickCaptureShortcut: settings.globalQuickCaptureShortcut,
@@ -68,6 +84,10 @@ function saveDeviceSettings(uid: string, settings: LuminaSettings): void {
   };
   try { localStorage.setItem(`${DEVICE_SETTINGS_KEY}:${uid || "device"}`, JSON.stringify(values)); }
   catch { /* IndexedDB / cloud preferences remain available when Web Storage is unavailable. */ }
+  try { localStorage.setItem(PERFORMANCE_MODE_KEY, String(settings.performanceMode)); }
+  catch { /* The default remains low resource mode when local storage is unavailable. */ }
+  try { localStorage.setItem(PRELOAD_COMMON_SCREENS_KEY, String(settings.preloadCommonScreens)); }
+  catch { /* Preloading remains disabled if the local preference cannot be saved. */ }
 }
 
 function withDeviceSettings(uid: string, settings: Partial<LuminaSettings>): LuminaSettings {
@@ -104,7 +124,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     }
   }, [settings.theme, settings.reduceMotion, settings.compactDensity, setTheme]);
 
-  React.useLayoutEffect(() => applyMotionPreference(settings.reduceMotion), [settings.reduceMotion]);
+  React.useLayoutEffect(() => {
+    const removeMotionPreference = applyMotionPreference(settings.reduceMotion, settings.performanceMode);
+    return removeMotionPreference;
+  }, [settings.reduceMotion, settings.performanceMode]);
 
   // Sync across tabs via BroadcastChannel or storage event
   React.useEffect(() => {

@@ -454,6 +454,88 @@ html.reduce-motion *::after {
   transition-duration: 0.01ms !important;
 }
 
+/* Low resource mode is independent from reduced motion. It keeps useful UI
+   animations while avoiding the large background and shadow repaints. */
+html.performance-mode .lumina-app-frame {
+  transition-property: none !important;
+}
+
+html.performance-mode .lumina-app-frame.lumina-mesh-bg::before {
+  display: none !important;
+}
+
+html.performance-mode [class*="backdrop-blur"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+html.performance-mode [class*="backdrop-saturate"] {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+/* Give translucent glass surfaces a stable opaque fallback when their blur is
+   disabled. Overlay scrims retain their darkening purpose. */
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/40"] { background-color: rgb(0 0 0 / 0.40) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/55"] { background-color: rgb(0 0 0 / 0.55) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/60"] { background-color: rgb(0 0 0 / 0.60) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/65"] { background-color: rgb(0 0 0 / 0.65) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/70"] { background-color: rgb(0 0 0 / 0.70) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/75"] { background-color: rgb(0 0 0 / 0.75) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/80"] { background-color: rgb(0 0 0 / 0.80) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-black/85"] { background-color: rgb(0 0 0 / 0.85) !important; }
+html.performance-mode [class*="backdrop-blur"][class*="bg-background/"] {
+  background-color: hsl(var(--background)) !important;
+}
+html.performance-mode [class*="backdrop-blur"][class*="bg-card/"] {
+  background-color: hsl(var(--card)) !important;
+}
+html.performance-mode [class*="backdrop-blur"][class*="bg-sidebar/"] {
+  background-color: hsl(var(--sidebar)) !important;
+}
+html.performance-mode [class*="backdrop-blur"]:not([class*="bg-black/"]):not([class*="bg-background/"]):not([class*="bg-card/"]):not([class*="bg-sidebar/"]) {
+  background-color: hsl(var(--card)) !important;
+}
+
+html.performance-mode [class*="shadow-[0_0_10px"],
+html.performance-mode [class*="shadow-[0_0_30px"],
+html.performance-mode [class*="shadow-[0_0_80px"],
+html.performance-mode [class*="shadow-[0_8px_30px"],
+html.performance-mode [class*="shadow-[0_30px"],
+html.performance-mode [class*="shadow-primary/"],
+html.performance-mode [class*="shadow-violet-"],
+html.performance-mode [class*="shadow-red-"],
+html.performance-mode [class*="shadow-amber-"],
+html.performance-mode [class*="shadow-emerald-"],
+html.performance-mode [class*="shadow-blue-"],
+html.performance-mode [class*="shadow-sky-"],
+html.performance-mode [class*="shadow-cyan-"],
+html.performance-mode [class*="shadow-yellow-"],
+html.performance-mode [class*="shadow-teal-"],
+html.performance-mode [class*="shadow-indigo-"],
+html.performance-mode [class*="shadow-pink-"],
+html.performance-mode [class*="shadow-slate-"] {
+  box-shadow: none !important;
+}
+
+/* Retain opacity/transform/color motion, but don't animate shadow changes on
+   decorative hover glows while low resource mode is enabled. */
+html.performance-mode [class*="hover:shadow-"] {
+  transition-property: color, background-color, border-color, opacity, transform, translate, rotate, scale !important;
+}
+html.performance-mode [class*="box-shadow"] {
+  transition-property: top, height, border-color !important;
+}
+
+/* Theme crossfades may remain enabled, but skip the costly shadow/image
+   properties. The route tint custom property is separately disabled above. */
+html.performance-mode.theme-transitioning,
+html.performance-mode.theme-transitioning *,
+html.performance-mode.theme-transitioning *::before,
+html.performance-mode.theme-transitioning *::after {
+  transition-property: background-color, color, border-color, outline-color, opacity, transform, fill, stroke, text-decoration-color !important;
+}
+
 /* ═══════════════════════════════════════════════
    CUSTOM SCROLLBAR
    Slim, theme-matched scrollbar (violet accent on a
@@ -598,6 +680,11 @@ html[data-focus-zen-mode="true"] [data-focus-zen-overlay] *::after {
 }
 html[data-focus-zen-mode="true"] [data-focus-zen-background] {
   visibility: hidden !important;
+}
+/* Zen owns the full-screen focus surface while active; do not stack the
+   automatic break immersion dialog over it. It can reappear when Zen closes. */
+html[data-focus-zen-mode="true"] [data-break-immersive-overlay] {
+  display: none !important;
 }
 
 /* Keep CSS motion consistent with the system preference used by MotionConfig. */

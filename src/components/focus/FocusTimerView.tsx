@@ -18,6 +18,7 @@ import {
   Settings,
   Sliders,
   Coffee,
+  Headphones,
 } from "lucide-react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
@@ -49,6 +50,12 @@ const ULTRADIAN_PRESETS = [
   { label: "75 / 15", focus: 75, break: 15 },
 ];
 
+function hasVisibleBlockingDialog() {
+  return Array.from(document.querySelectorAll<HTMLElement>(
+    '[role="dialog"]:not([data-focus-zen-overlay])'
+  )).some((dialog) => dialog.getClientRects().length > 0 && getComputedStyle(dialog).visibility !== "hidden");
+}
+
 export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: FocusTimerViewProps) {
   const { settings } = useSettings();
   const {
@@ -78,6 +85,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
 
   const { updateSetting } = useSettings();
   const [isZenMode, setIsZenMode] = React.useState(false);
+  const [isZenSoundOpen, setIsZenSoundOpen] = React.useState(false);
   const zenBackgroundRef = React.useRef<HTMLDivElement>(null);
   const zenClockNow = useWallClock(60_000, isZenMode);
   const zenClockLabel = React.useMemo(() => new Intl.DateTimeFormat(undefined, {
@@ -138,7 +146,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
 
     const trapTabFocus = (event: KeyboardEvent) => {
       if (event.key !== "Tab") return;
-      if (document.querySelector('[role="dialog"]:not([data-focus-zen-overlay])')) return;
+      if (hasVisibleBlockingDialog()) return;
       const focusable = getFocusableElements();
       if (!focusable.length) {
         event.preventDefault();
@@ -185,8 +193,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
 
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      const blockingDialog = document.querySelector('[role="dialog"]:not([data-focus-zen-overlay])');
-      if (!settings.enableShortcuts || isTypingTarget(e.target) || e.defaultPrevented || blockingDialog) return;
+      if (!settings.enableShortcuts || isTypingTarget(e.target) || e.defaultPrevented || hasVisibleBlockingDialog()) return;
       const b = settings.keyboardBindings || {};
       if (shortcutMatches(e, b['focus:toggle'] || 'Space')) {
         e.preventDefault();
@@ -737,7 +744,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
               <div className="flex items-center gap-2">
                 <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.22)]" />
                 <span className="text-xs font-mono font-bold uppercase tracking-widest text-white/45">
-                  Zen Flow Mode
+                  {isBreakPhase ? "Immersive Rest" : "Zen Focus"}
                 </span>
               </div>
 
@@ -764,10 +771,46 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
             {/* Zen Center Timer Ring */}
             <div className="flex flex-col items-center justify-center my-auto gap-4">
               {activeSession?.taskTitle && (
-                <div className="rounded-full border border-white/10 bg-white/[0.035] px-4 py-1.5 text-xs font-semibold text-white/65">
-                  Task: {activeSession.taskTitle}
+                <div className="max-w-[min(90vw,32rem)] truncate rounded-full border border-white/10 bg-white/[0.035] px-4 py-1.5 text-xs font-semibold text-white/65">
+                  Ongoing task · {activeSession.taskTitle}
                 </div>
               )}
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                <FocusTaskPicker
+                  compact
+                  linkedTaskId={activeSession?.taskId}
+                  onSelectTask={setLinkedTask}
+                  getTaskFocusSeconds={getTaskFocusSeconds}
+                />
+                <button
+                  type="button"
+                  aria-expanded={isZenSoundOpen}
+                  aria-controls="zen-sound-controls"
+                  onClick={() => setIsZenSoundOpen((open) => !open)}
+                  className="inline-flex items-center gap-2 rounded-xl border border-white/10 bg-white/[0.035] px-3 py-2 text-xs font-semibold text-white/70 transition hover:bg-white/[0.08] hover:text-white"
+                >
+                  <Headphones className="h-4 w-4" />
+                  {soundPlaying ? `Sound · ${currentSound.replaceAll("_", " ")}` : "Ambient sound"}
+                </button>
+              </div>
+              <AnimatePresence>
+                {isZenSoundOpen && (
+                  <motion.div
+                    id="zen-sound-controls"
+                    initial={{ opacity: 0, y: -6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    className="w-full max-w-xl rounded-2xl border border-white/10 bg-[#11131a]/95 p-2 shadow-2xl"
+                  >
+                    <FocusSoundController
+                      currentSound={currentSound}
+                      isPlaying={soundPlaying}
+                      onSelectSound={setCurrentSound}
+                      onTogglePlay={setSoundPlaying}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
 
               <div className="relative flex h-[72vw] w-[72vw] max-h-72 max-w-72 items-center justify-center rounded-full border border-white/[0.075] bg-white/[0.012] shadow-[0_0_80px_rgba(255,255,255,0.025)] sm:h-96 sm:w-96 sm:max-h-96 sm:max-w-96">
                 <span className="relative z-10 font-mono text-7xl font-medium tabular-nums tracking-tight text-white/90 sm:text-8xl">
@@ -776,7 +819,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
               </div>
 
               <p className="text-xs font-mono text-white/40">
-                {isRunning ? "Deep Concentration in Progress" : isPaused ? "Paused" : "Ready"}
+                {isBreakPhase ? (isRunning ? "Resting · let your attention recover" : isPaused ? "Rest paused" : "Rest ready") : isRunning ? "Deep Concentration in Progress" : isPaused ? "Paused" : "Ready"}
               </p>
 
               {currentMode === "flow" ? (
