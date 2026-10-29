@@ -58,6 +58,7 @@ import {
   Volume2,
   Database,
   Info,
+  Plug,
   Check,
   AlertCircle,
   LogOut,
@@ -73,6 +74,9 @@ import { CategoryManager } from "@/components/settings/CategoryManager";
 import { exportAllUserData, importUserData } from "@/utils/backupRestore";
 import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
 import { OfflineDataHealthPanel } from "@/components/settings/OfflineDataHealthPanel";
+import { PluginsSettings } from "@/components/settings/PluginsSettings";
+import { startBackgroundActivity } from "@/lib/backgroundActivities";
+import { getStartupProgress } from "@/lib/loadingCoordinator";
 import type { LuminaSettings } from "@/types/settings";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
@@ -87,6 +91,7 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   accountSecurity: <Shield className="w-4 h-4" />,
   about: <Info className="w-4 h-4" />,
   desktop: <MonitorCog className="w-4 h-4" />,
+  plugins: <Plug className="w-4 h-4" />,
 };
 
 export default function SettingsPage() {
@@ -110,6 +115,7 @@ export default function SettingsPage() {
   const [pinModalMode, setPinModalMode] = React.useState<"setup" | "change">("setup");
   const [cacheSize, setCacheSize] = React.useState<number>(0);
   const [lastBackupAt, setLastBackupAt] = React.useState<number | null>(null);
+  const [importingBackup, setImportingBackup] = React.useState(false);
 
   const backupKey = `karmyatra:last-full-backup:${uid || "device"}`;
 
@@ -243,21 +249,48 @@ export default function SettingsPage() {
       void updateSettings({ showSystemTray: false, closeToTray: false });
       return;
     }
-    if ((id === 'taskRemindersEnabled' || id === 'alertSystemNotification') && value === true) {
+    if ([
+      'notificationsEnabled', 'taskRemindersEnabled', 'alertSystemNotification',
+      'breakOneMinuteWarning', 'routineRemindersEnabled', 'weeklyReviewEnabled',
+      'syncAttentionNotifications', 'backupReminderEnabled',
+    ].includes(id) && value === true) {
       void requestFocusNotificationPermission().catch(() => false);
     }
     void updateSetting(id as keyof LuminaSettings, value as never);
   };
 
   const handleImportAllFile = async () => {
-    if (!uid) return;
+    if (!uid || importingBackup) return;
+    let activity: ReturnType<typeof startBackgroundActivity> | undefined;
     try {
       const text = await readTextFileFromUser(".json,application/json", { name: "Karmyatra backup", extensions: ["json"] });
       if (text === null) return;
-      const res = await importUserData(uid, text);
+      setImportingBackup(true);
+      const runningActivity = startBackgroundActivity({
+        title: 'Restoring workspace backup',
+        detail: 'Validating backup before making changes.',
+        workspaceKey: getStartupProgress().workspaceKey,
+      });
+      activity = runningActivity;
+      const res = await importUserData(uid, text, (progress) => {
+        if (progress.stage === 'validating') {
+          runningActivity.update({ detail: 'Checking backup structure and records.' });
+        } else {
+          const collection = progress.collection ? ` · ${progress.collection}` : '';
+          runningActivity.update({
+            detail: `Restoring records${collection}`,
+            progress: progress.total ? { current: progress.current, total: progress.total, unit: 'records' } : undefined,
+          });
+        }
+      });
+      runningActivity.complete(res.message);
       toast.success(res.message);
     } catch (error) {
-      toast.error(error instanceof Error ? error.message : "Import failed");
+      const message = error instanceof Error ? error.message : "Import failed";
+      activity?.fail(message);
+      toast.error(message);
+    } finally {
+      setImportingBackup(false);
     }
   };
 
@@ -326,7 +359,7 @@ export default function SettingsPage() {
             {/* Category Content Area */}
             <div className="md:col-span-8 lg:col-span-9 flex flex-col gap-5">
               {/* Category Header with Category Reset */}
-              {!searchQuery && activeCategory !== "data" && activeCategory !== "accountSecurity" && activeCategory !== "about" && (
+              {!searchQuery && activeCategory !== "data" && activeCategory !== "accountSecurity" && activeCategory !== "about" && activeCategory !== "plugins" && (
                 <div className="flex items-center justify-between pb-2 border-b border-border/30">
                   <div>
                     <h3 className="font-semibold text-base text-foreground">
@@ -394,8 +427,10 @@ export default function SettingsPage() {
                 <CategoryManager />
               )}
 
-              {/* Special Category: Data & Storage */}
-              {!searchQuery && activeCategory === "data" ? (
+              {/* Special Categories: Plugins, Data & Storage, Account & Security, and About */}
+              {!searchQuery && activeCategory === "plugins" ? (
+                <PluginsSettings />
+              ) : !searchQuery && activeCategory === "data" ? (
                 <div className="flex flex-col gap-5">
                   <div className="p-5 rounded-3xl border border-primary/40 bg-card/70 backdrop-blur-md flex flex-col gap-4 shadow-sm">
                     <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
@@ -415,9 +450,9 @@ export default function SettingsPage() {
                         Export Full Ecosystem (JSON)
                       </button>
 
-                      <button type="button" onClick={handleImportAllFile} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40">
+                      <button type="button" onClick={handleImportAllFile} disabled={importingBackup} className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition cursor-pointer border border-border/40 disabled:cursor-wait disabled:opacity-60">
                         <Upload className="w-3.5 h-3.5" />
-                        Restore Full Backup
+                        {importingBackup ? 'Restoring…' : 'Restore Full Backup'}
                       </button>
                     </div>
                   </div>

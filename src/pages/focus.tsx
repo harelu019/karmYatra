@@ -8,7 +8,7 @@ import { useFocusTimer } from "@/hooks/useFocusTimer";
 import { useLocation } from "wouter";
 import { useTasks } from "@/hooks/useTasks";
 import type { SegmentTask } from "@/types/tasks";
-import { Timer, BarChart3, Sparkles, CalendarClock } from "lucide-react";
+import { Timer, BarChart3, Sparkles, CalendarClock, Cloud, CheckCircle2, CloudOff, LoaderCircle, RotateCw } from "lucide-react";
 import { formatDurationSeconds } from "@/utils/focusTime";
 import { toast } from "sonner";
 import { useCalendarEvents } from '@/hooks/useCalendarEvents';
@@ -19,6 +19,10 @@ export default function FocusPage() {
   const searchParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
   const initialTab = searchParams.get("tab") === "stats" ? "stats" : "timer";
   const [activeTab, setActiveTab] = React.useState<"timer" | "stats">(initialTab);
+  const [sessionSync, setSessionSync] = React.useState<{ id: string; status: "saving" | "synced" | "error"; attempt: number } | null>(null);
+  const [syncRetryToken, setSyncRetryToken] = React.useState(0);
+  const inFlightSessionSaves = React.useRef(new Map<string, Promise<void>>());
+  const persistedSessionIds = React.useRef(new Set<string>());
 
   const {
     sessions,
@@ -35,6 +39,46 @@ export default function FocusPage() {
   const { settings } = useSettings();
 
   const { allTasks } = useTasks();
+
+  const pendingSession = timer.pendingRatingSession;
+  const pendingSessionId = pendingSession?.recordId ?? (pendingSession ? `${pendingSession.startedAt}:${pendingSession.endedAt}` : null);
+
+  const persistSessionInBackground = React.useCallback((session: NonNullable<typeof pendingSession>) => {
+    const sessionId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
+    if (persistedSessionIds.current.has(sessionId)) return Promise.resolve();
+    const existing = inFlightSessionSaves.current.get(sessionId);
+    if (existing) return existing;
+
+    setSessionSync({ id: sessionId, status: "saving", attempt: 1 });
+    const save = (async () => {
+      let lastError: unknown;
+      for (let attempt = 1; attempt <= 3; attempt += 1) {
+        setSessionSync({ id: sessionId, status: "saving", attempt });
+        try {
+          await addSession({ ...session, recordId: sessionId, rating: undefined, ratingNote: undefined });
+          persistedSessionIds.current.add(sessionId);
+          setSessionSync({ id: sessionId, status: "synced", attempt });
+          return;
+        } catch (error) {
+          lastError = error;
+          if (attempt < 3) await new Promise((resolve) => window.setTimeout(resolve, 700 * 2 ** (attempt - 1)));
+        }
+      }
+      setSessionSync({ id: sessionId, status: "error", attempt: 3 });
+      throw lastError instanceof Error ? lastError : new Error("Session sync failed");
+    })().finally(() => {
+      inFlightSessionSaves.current.delete(sessionId);
+    });
+    inFlightSessionSaves.current.set(sessionId, save);
+    return save;
+  }, [addSession]);
+
+  React.useEffect(() => {
+    if (!pendingSession) return;
+    void persistSessionInBackground(pendingSession).catch(() => {
+      // The sync pill and rating modal provide retry paths without interrupting focus.
+    });
+  }, [pendingSession, pendingSessionId, persistSessionInBackground, syncRetryToken]);
 
   const calendarConflicts = React.useMemo(() => {
     const session = timer.activeSession;
@@ -89,12 +133,12 @@ export default function FocusPage() {
   const handleRatingSubmit = async (rating?: number, note?: string) => {
     if (!timer.pendingRatingSession) return;
     try {
-      await addSession({
-        ...timer.pendingRatingSession,
-        rating,
-        ratingNote: note,
-      });
+      const session = timer.pendingRatingSession;
+      await persistSessionInBackground(session);
+      const recordId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
+      await editSession(recordId, { rating, ratingNote: note });
       timer.setPendingRatingSession(null);
+      setSessionSync((current) => current?.id === recordId ? { ...current, status: "synced" } : current);
       toast.success("Focus session logged!");
     } catch {
       toast.error("Failed to save session record");
@@ -132,8 +176,24 @@ export default function FocusPage() {
     </div>
   );
 
+  const syncPill = sessionSync && pendingSessionId === sessionSync.id ? (
+    <div className={`fixed bottom-5 right-5 z-[60] inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-sm ${
+      sessionSync.status === "synced"
+        ? "border-emerald-500/25 bg-emerald-500/8 text-emerald-300"
+        : sessionSync.status === "error"
+          ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
+          : "border-border/60 bg-card/60 text-muted-foreground"
+    }`} role="status" aria-live="polite">
+      {sessionSync.status === "synced" ? <CheckCircle2 className="h-3.5 w-3.5" /> : sessionSync.status === "error" ? <CloudOff className="h-3.5 w-3.5" /> : <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
+      <span>{sessionSync.status === "synced" ? "Session synced" : sessionSync.status === "error" ? "Sync needs attention" : `Saving session · attempt ${sessionSync.attempt}/3`}</span>
+      {sessionSync.status === "error" && <button type="button" onClick={() => setSyncRetryToken((value) => value + 1)} className="ml-1 inline-flex items-center gap-1 font-semibold underline underline-offset-2"><RotateCw className="h-3 w-3" />Retry</button>}
+      {sessionSync.status === "saving" && <Cloud className="h-3 w-3 opacity-50" aria-hidden="true" />}
+    </div>
+  ) : null;
+
   return (
     <div className="flex flex-col bg-background text-foreground">
+      {pendingSession && syncPill}
       <main className="relative flex flex-1 py-5 sm:py-8">
         <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 sm:px-6 md:px-8">
           {/* Active Tab Content */}

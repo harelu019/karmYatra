@@ -12,6 +12,7 @@ import { NewFocusSessionInput } from "./useFocusSessions";
 import { readActiveSession, getElapsedSeconds } from "../utils/activeFocusSession";
 import { useDayCycle } from "./useDayCycle";
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
+import { isDesktopApp } from "@/lib/platform/runtime";
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
@@ -240,16 +241,19 @@ function useFocusTimerEngine() {
         setRemainingSeconds(currentElapsedSec);
 
         // Check optional Flow State milestone chime
-        const alertIntervalMins = settings.flowAlertIntervalMinutes || 45;
+        const alertIntervalMins = settings.flowAlertIntervalMinutes;
         if (alertIntervalMins > 0) {
           const alertIntervalSec = alertIntervalMins * 60;
           const currentMilestone = Math.floor(currentElapsedSec / alertIntervalSec);
           if (currentMilestone > 0 && currentMilestone > lastFlowMilestoneRef.current) {
             lastFlowMilestoneRef.current = currentMilestone;
-            if (settings.alertChime && settings.soundEnabled) {
-              focusAudio.playChime(settings.chimePreset || "school_bell", 3);
-            }
-            toast.info(`Flow State Milestone: ${currentMilestone * alertIntervalMins} minutes!`);
+            window.dispatchEvent(new CustomEvent("karmyatra:focus-flow-milestone", {
+              detail: {
+                sessionId: activeSession.sessionId,
+                milestone: currentMilestone,
+                minutes: currentMilestone * alertIntervalMins,
+              },
+            }));
           }
         }
 
@@ -331,7 +335,9 @@ function useFocusTimerEngine() {
     fadeOutTriggeredRef.current = false;
 
     // 1. Play configurable multi-strike chime bell (school_bell, singing_bowl, etc.)
-    if (settings.alertChime && settings.soundEnabled) {
+    const canPlayWebChime = !isDesktopApp() || (document.visibilityState === "visible" && document.hasFocus());
+    if (settings.alertChime && settings.soundEnabled && canPlayWebChime) {
+      focusAudio.setVolume(settings.soundVolume);
       focusAudio.playChime(settings.chimePreset || "school_bell", 3);
     }
 
@@ -342,6 +348,7 @@ function useFocusTimerEngine() {
     if (wasFocus) {
       const sessionRecord: NewFocusSessionInput = {
         recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
+        focusRunId: activeSession.sessionId,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
@@ -349,6 +356,7 @@ function useFocusTimerEngine() {
         durationSeconds: actualSeconds,
         targetDurationSeconds: activeSession.targetDurationSeconds,
         completed: true,
+        focusCyclesCompleted: 1,
         taskId: activeSession.taskId,
         taskTitle: activeSession.taskTitle,
         segmentId: activeSession.segmentId,
@@ -435,9 +443,11 @@ function useFocusTimerEngine() {
 
   // User actions
   const activateSessionAmbientFromGesture = () => {
-    if (!settings.soundEnabled || !settings.playAmbientOnlyInSession || currentSound === "none") return;
+    if (!settings.soundEnabled) return;
     void focusAudio.resumeFromUserGesture().then((ready) => {
-      if (ready) focusAudio.playSound(currentSound, settings.soundVolume);
+      if (ready && settings.playAmbientOnlyInSession && currentSound !== "none") {
+        focusAudio.playSound(currentSound, settings.soundVolume);
+      }
     });
   };
 
@@ -594,6 +604,7 @@ function useFocusTimerEngine() {
     if (wasFocus && actualSeconds >= settings.minSessionDurationSeconds) {
       const record: NewFocusSessionInput = {
         recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
+        focusRunId: activeSession.sessionId,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
@@ -677,6 +688,7 @@ function useFocusTimerEngine() {
     ) {
       const record: NewFocusSessionInput = {
         recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
+        focusRunId: activeSession.sessionId,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
@@ -762,6 +774,7 @@ function useFocusTimerEngine() {
     ) {
       const record: NewFocusSessionInput = {
         recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
+        focusRunId: activeSession.sessionId,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),

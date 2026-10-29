@@ -14,6 +14,10 @@ export interface FocusSession {
   durationSeconds: number; // actual elapsed focus time in seconds
   targetDurationSeconds: number;
   completed: boolean;
+  /** Completed focus blocks represented by this record (0 or 1 for timer sessions). */
+  focusCyclesCompleted?: number;
+  /** Stable timer-run identity used to group its focus blocks and break gaps on the schedule. */
+  focusRunId?: string;
   // Task Snapshot
   taskId?: string | null;
   taskTitle?: string | null;

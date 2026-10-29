@@ -30,6 +30,9 @@ export default defineConfig({
     },
     VitePWA({
       disable: tauriBuild,
+      strategies: "injectManifest",
+      srcDir: "src",
+      filename: "sw.js",
       registerType: "prompt",
       manifestFilename: "manifest.webmanifest",
 
@@ -186,33 +189,9 @@ export default defineConfig({
         ],
       },
 
-      workbox: {
+      injectManifest: {
         globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2}"],
-        navigateFallback: "/index.html",
-        navigateFallbackDenylist: [/^\/(?:__)/, /\.[a-zA-Z0-9]+$/],
-        skipWaiting: false,
-        clientsClaim: false,
-
-        runtimeCaching: [
-          {
-            urlPattern: /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i,
-            handler: "CacheFirst",
-            options: {
-              cacheName: "google-fonts",
-              expiration: {
-                maxEntries: 20,
-                maxAgeSeconds: 60 * 60 * 24 * 365,
-              },
-              cacheableResponse: { statuses: [0, 200] },
-            },
-          },
-          // IMPORTANT: firestore.googleapis.com is deliberately NOT registered here.
-          // Firestore already manages its own offline cache/persistence.
-          {
-            urlPattern: /^https:\/\/identitytoolkit\.googleapis\.com\/.*/i,
-            handler: "NetworkOnly",
-          },
-        ],
+        maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
   ],

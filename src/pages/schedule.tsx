@@ -8,7 +8,7 @@ import {
   subMonths,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Play, RefreshCw, Timer, Upload, Trash2,
+  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Play, Timer,
 } from 'lucide-react';
 import { toast } from 'sonner';
 import { useLocation } from 'wouter';
@@ -22,16 +22,15 @@ import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { getSessionFocusDayId } from '@/utils/focusTime';
 import { useSettings } from '@/context/SettingsContext';
 import { CalendarEvent, useCalendarEvents } from '@/hooks/useCalendarEvents';
-import { useGoogleCalendarSync } from '@/hooks/useGoogleCalendarSync';
 import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { SegmentModal } from '@/components/SegmentModal';
 import { useGoals } from '@/hooks/useGoals';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
 import { ScheduleSegmentCard } from '@/components/schedule/ScheduleSegmentCard';
+import { EditSessionModal } from '@/components/focus/EditSessionModal';
+import type { FocusSession } from '@/types/focus';
 import { HabitTemplatesPanel } from '@/pages/habit-templates';
 import type { TimeSegment } from '@/types/habits';
-import { readTextDocumentFromUser } from '@/lib/platform/files';
-import { parseIcsCalendar } from '@/utils/icsImport';
 
 type ScheduleViewMode = 'day' | 'week' | 'month';
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
@@ -104,23 +103,19 @@ export default function SchedulePage() {
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
-  const [importingCalendar, setImportingCalendar] = useState(false);
-  const [removingCalendarId, setRemovingCalendarId] = useState<string | null>(null);
-  const [confirmingCalendarRemoval, setConfirmingCalendarRemoval] = useState<string | null>(null);
-  const [confirmingGoogleDisconnect, setConfirmingGoogleDisconnect] = useState(false);
+  const [editingFocusSession, setEditingFocusSession] = useState<FocusSession | null>(null);
   const timelineScrollRef = React.useRef<HTMLDivElement>(null);
   const dayTaskShelfRef = React.useRef<HTMLDivElement>(null);
   const templatesRef = React.useRef<HTMLDivElement>(null);
   const clock = new Date(useWallClock());
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const [, setLocation] = useLocation();
-  const { sessions } = useFocusSessions();
+  const { sessions, editSession, deleteSession } = useFocusSessions();
   const { allTasks, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { settings } = useSettings();
   const calendarEventState = useCalendarEvents();
-  const { events, loading: calendarEventsLoading, removeEvent, replaceImportedCalendar, removeImportedCalendar } = calendarEventState;
-  const googleCalendar = useGoogleCalendarSync(calendarEventState);
+  const { events, removeEvent } = calendarEventState;
   const { goals } = useGoals();
   const todayId = getTodayId();
 
@@ -180,20 +175,6 @@ export default function SchedulePage() {
   }, [events]);
   const selectedDayTasks = (tasksByDate[selectedDateId] ?? []).filter((task) => task.status !== 'dropped');
   const selectedDayEvents = eventsByDate[selectedDateId] ?? [];
-  const importedCalendars = useMemo(() => {
-    const calendars = new Map<string, { id: string; name: string; eventCount: number }>();
-    for (const event of events) {
-      if (event.source !== 'ics' || !event.sourceCalendarId) continue;
-      const current = calendars.get(event.sourceCalendarId) ?? {
-        id: event.sourceCalendarId,
-        name: event.sourceCalendarName || 'Imported calendar',
-        eventCount: 0,
-      };
-      current.eventCount += 1;
-      calendars.set(event.sourceCalendarId, current);
-    }
-    return [...calendars.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [events]);
   const allDayHeight = viewMode === 'day'
     ? dayTasksExpanded ? Math.max(96, 52 + selectedDayTasks.length * 54 + selectedDayEvents.length * 36) : 48
     : WEEK_ALL_DAY_HEIGHT;
@@ -252,44 +233,6 @@ export default function SchedulePage() {
     setEditingSegment({ id: event.id, name: event.title, startTime: event.startTime, endTime: event.endTime, notes: event.notes, habits: [], goalIds: [], createdAt: event.createdAt });
     setSegmentModalOpen(true);
   };
-  const importCalendarFile = async () => {
-    if (importingCalendar || calendarEventsLoading) return;
-    setImportingCalendar(true);
-    try {
-      const file = await readTextDocumentFromUser('.ics,text/calendar,text/plain', { name: 'iCalendar file', extensions: ['ics'] });
-      if (!file) return;
-      const imported = parseIcsCalendar(file.text, file.name);
-      const result = await replaceImportedCalendar(imported.sourceId, imported.events);
-      const visibleCount = imported.events.length;
-      toast.success(`${imported.calendarName}: ${visibleCount} event${visibleCount === 1 ? '' : 's'} ${result.queuedForSync ? 'saved offline and queued to sync' : 'imported'}`);
-      if (imported.warnings.length) {
-        toast.info(imported.warnings.slice(0, 2).join(' '), { duration: 7000 });
-      }
-      if (result.removed) toast.info(`${result.removed} event${result.removed === 1 ? '' : 's'} removed from the updated calendar snapshot.`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The calendar could not be imported');
-    } finally {
-      setImportingCalendar(false);
-    }
-  };
-
-  const deleteImportedCalendar = async (calendarId: string, calendarName: string) => {
-    if (confirmingCalendarRemoval !== calendarId) {
-      setConfirmingCalendarRemoval(calendarId);
-      return;
-    }
-    setRemovingCalendarId(calendarId);
-    try {
-      const result = await removeImportedCalendar(calendarId);
-      toast.success(`${calendarName} ${result.queuedForSync ? 'removal queued to sync' : 'removed'} (${result.count} event${result.count === 1 ? '' : 's'})`);
-    } catch (error) {
-      toast.error(error instanceof Error ? error.message : 'The imported calendar could not be removed');
-    } finally {
-      setRemovingCalendarId(null);
-      setConfirmingCalendarRemoval(null);
-    }
-  };
-
   const renderEvent = (event: CalendarEvent, onTimeline = false) => {
     if (onTimeline && event.isAllDay) return null;
     const start = timeToMinutes(event.startTime) ?? 0;
@@ -459,7 +402,14 @@ export default function SchedulePage() {
     const timedTasks = tasks.filter((task) => Boolean(task.scheduledTime));
     const daySegments = compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments;
     const dayEvents = eventsByDate[dateId] ?? [];
-    const dayFocus = sessionsByDate[dateId] ?? [];
+    const dayStart = new Date(`${dateId}T00:00:00`).getTime();
+    const dayEnd = dayStart + 24 * 60 * 60 * 1000;
+    const dayFocus = sessions.filter((session) => {
+      if (session.phase !== 'focus') return false;
+      const start = Date.parse(session.startedAt);
+      const end = Date.parse(session.endedAt);
+      return Number.isFinite(start) && Number.isFinite(end) && end > dayStart && start < dayEnd;
+    });
     const isToday = dateId === todayId;
     const minutes = plannedMinutes(dateId);
     const sleepStart = timeToMinutes(settings.sleepBlockStart);
@@ -523,12 +473,41 @@ export default function SchedulePage() {
           })}
           {timedTasks.map((task) => scheduledBlock(task))}
           {dayEvents.map((event) => renderEvent(event, true))}
-          {dayFocus.map((session) => {
-            const start = parseISO(session.startedAt);
-            if (Number.isNaN(start.getTime())) return null;
-            const minute = start.getHours() * 60 + start.getMinutes();
-            return <div key={session.id} className="pointer-events-none absolute left-2 right-2 z-[6] truncate rounded-xl border border-emerald-300/30 bg-emerald-300/15 px-2 py-1 font-mono text-[10px] text-emerald-200 backdrop-blur-sm" style={{ top: minute / 60 * HOUR_HEIGHT + 3, height: 27 }}>{format(start, 'HH:mm')} · {session.taskTitle || 'Focus session'}</div>;
-          })}
+          {(() => {
+            const runs = new Map<string, typeof dayFocus>();
+            for (const session of dayFocus) {
+              const key = session.focusRunId || `legacy:${session.id}`;
+              runs.set(key, [...(runs.get(key) ?? []), session]);
+            }
+            return Array.from(runs.entries()).map(([runId, runSessions]) => {
+              const color = eventColor(runId);
+              const ordered = [...runSessions].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
+              return <React.Fragment key={runId}>{ordered.map((session, index) => {
+                const rawStart = Date.parse(session.startedAt);
+                const rawEnd = Date.parse(session.endedAt);
+                const clippedStart = Math.max(rawStart, dayStart);
+                const clippedEnd = Math.min(rawEnd, dayEnd);
+                if (!Number.isFinite(clippedStart) || !Number.isFinite(clippedEnd) || clippedEnd <= clippedStart) return null;
+                const top = ((clippedStart - dayStart) / 60000) / 60 * HOUR_HEIGHT;
+                const height = ((clippedEnd - clippedStart) / 60000) / 60 * HOUR_HEIGHT;
+                const startLabel = format(new Date(rawStart), 'HH:mm');
+                const endLabel = format(new Date(rawEnd), 'HH:mm');
+                const label = session.taskTitle || 'Focus session';
+                const previous = ordered[index - 1];
+                const previousEnd = previous ? Date.parse(previous.endedAt) : 0;
+                const breakStart = previous ? Math.max(previousEnd, dayStart) : 0;
+                const breakEnd = previous ? Math.min(rawStart, dayEnd) : 0;
+                const breakTop = ((breakStart - dayStart) / 60000) / 60 * HOUR_HEIGHT;
+                const breakHeight = (breakEnd - breakStart) / 60000 / 60 * HOUR_HEIGHT;
+                return <React.Fragment key={session.id}>
+                  {previous && breakHeight > 0 && <div className="pointer-events-none absolute left-3 right-3 z-[6] overflow-hidden rounded-md border border-slate-400/20 bg-slate-400/20" style={{ top: breakTop, height: breakHeight }} aria-label="Break between focus blocks">{breakHeight >= 18 && <span className="px-2 py-0.5 font-mono text-[9px] text-slate-300/80">Break</span>}</div>}
+                  <button type="button" onClick={(event) => { event.stopPropagation(); setEditingFocusSession(session); }} className="absolute left-2 right-2 z-[7] overflow-hidden rounded-lg border px-2 py-1 text-left font-mono text-[10px] shadow-sm transition hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" style={{ top: top + 1, height: Math.max(1, height - 2), borderColor: color.border, backgroundColor: color.background, color: color.text }} title={`${startLabel}–${endLabel} · ${label}`} aria-label={`Edit focus block ${startLabel} to ${endLabel}: ${label}`}>
+                    <span className="block truncate font-semibold">{label}</span><span className="block truncate opacity-80">{startLabel}–{endLabel}</span>
+                  </button>
+                </React.Fragment>;
+              })}</React.Fragment>;
+            });
+          })()}
           {isToday && <div className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span className="h-2.5 w-2.5 rounded-full bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)]" /><span className="h-0.5 flex-1 bg-gradient-to-r from-rose-500 to-rose-500/40" /></div>}
         </div>
       </div>
@@ -545,16 +524,6 @@ export default function SchedulePage() {
     : viewMode === 'week'
       ? weekDateIds.includes(todayId)
       : isSameMonth(selectedDate, new Date());
-  const googleCalendarEventCount = events.filter((event) => event.source === 'google').length;
-  const googleLastSyncedLabel = googleCalendar.connection?.lastSyncedAt && Number.isFinite(new Date(googleCalendar.connection.lastSyncedAt).getTime())
-    ? format(new Date(googleCalendar.connection.lastSyncedAt), 'MMM d, h:mm a')
-    : null;
-  const googleSyncButtonLabel = googleCalendar.status === 'syncing'
-    ? 'Syncing…'
-    : googleCalendar.connection
-      ? googleCalendar.status === 'connected' ? 'Sync now' : 'Reconnect to sync'
-      : 'Connect Google Calendar';
-
   return (
     <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6 lg:px-8">
       <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
@@ -564,9 +533,6 @@ export default function SchedulePage() {
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Plan your days, place tasks on the timeline, and see how focused work adds up.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <button type="button" onClick={() => { void importCalendarFile(); }} disabled={importingCalendar || calendarEventsLoading} className="inline-flex h-10 items-center gap-2 rounded-xl border border-sky-400/30 bg-sky-400/10 px-3 text-xs font-semibold text-sky-200 transition hover:bg-sky-400/20 disabled:cursor-wait disabled:opacity-60">
-            <Upload className="h-3.5 w-3.5" /> {importingCalendar ? 'Importing…' : calendarEventsLoading ? 'Loading calendars…' : 'Import .ics'}
-          </button>
           <div className="flex rounded-xl border border-border bg-card/70 p-1" role="group" aria-label="Schedule view">
             {(['day', 'week', 'month'] as ScheduleViewMode[]).map((mode) => (
               <button key={mode} type="button" onClick={() => setViewMode(mode)} aria-pressed={viewMode === mode}
@@ -582,6 +548,7 @@ export default function SchedulePage() {
         </div>
       </div>
 
+      {editingFocusSession && <EditSessionModal session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />}
       <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={async (id, updates) => {
         if (editingEvent?.id === id) {
           await createSegment({ name: updates.name ?? editingEvent.title, startTime: updates.startTime ?? editingEvent.startTime, endTime: updates.endTime ?? editingEvent.endTime, notes: updates.notes ?? editingEvent.notes, habits: updates.habits ?? [], goalIds: updates.goalIds ?? [], endsNextDay: updates.endsNextDay });
@@ -646,7 +613,7 @@ export default function SchedulePage() {
                     <button type="button" key={dateId} onClick={() => { setSelectedDate(day); setViewMode('day'); }} className={`flex min-h-24 flex-col items-start gap-1 rounded-xl border p-2 text-left transition sm:min-h-32 ${dateId === todayId ? 'border-primary/60 bg-primary/10' : 'border-transparent hover:border-border hover:bg-muted/25'} ${selectedMonth ? '' : 'opacity-40'}`}>
                       <span className={`font-mono text-[11px] ${dateId === todayId ? 'font-bold text-primary' : ''}`}>{format(day, 'd')}</span>
                       {tasks.slice(0, 3).map((task) => <span key={task.id} className="w-full truncate rounded-md bg-primary/10 px-1.5 py-0.5 text-[9px] text-primary">{task.title}</span>)}
-                      {(eventsByDate[dateId] ?? []).slice(0, 2).map((event) => <span key={event.id} className="w-full truncate rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[9px] text-sky-300">{event.startTime} · {event.title}</span>)}
+                      {(eventsByDate[dateId] ?? []).slice(0, 2).map((event) => <span key={event.id} className="w-full truncate rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[9px] text-sky-300">{event.isAllDay ? 'All day' : event.startTime} · {event.title}</span>)}
                       {(segmentsByDate[dateId] ?? []).slice(0, 2).map((segment) => <span key={segment.id} className="w-full truncate rounded-md bg-amber-300/15 px-1.5 py-0.5 text-[9px] text-amber-200">{segment.startTime} · {segment.name}</span>)}
                       {focused > 0 && <span className="mt-auto font-mono text-[9px] text-emerald-300">{formatMinutes(focused)} focus</span>}
                     </button>
@@ -658,47 +625,6 @@ export default function SchedulePage() {
         </section>
 
         <aside className="flex min-w-0 flex-col gap-4">
-          <section className="rounded-2xl border border-border bg-card/80 p-4">
-            <div className="mb-3 flex items-start justify-between gap-2">
-              <div><h2 className="text-sm font-semibold">Imported calendars</h2><p className="mt-1 text-[10px] leading-relaxed text-muted-foreground">Imported events stay available offline. Signed-in calendars sync to your account when online.</p></div>
-              <CalendarClock className="h-4 w-4 shrink-0 text-sky-300" />
-            </div>
-            <div className="mb-3 rounded-xl border border-border/70 bg-background/50 p-3">
-              <div className="flex items-start gap-2.5">
-                <div className="mt-0.5 rounded-lg bg-sky-400/10 p-1.5 text-sky-300"><RefreshCw className={`h-3.5 w-3.5 ${googleCalendar.status === 'syncing' ? 'animate-spin' : ''}`} /></div>
-                <div className="min-w-0 flex-1">
-                  <p className="text-xs font-semibold">Google Calendar</p>
-                  <p className="mt-0.5 text-[10px] leading-relaxed text-muted-foreground">Read-only. Refreshes every 5 minutes while this page is open; cached events remain available offline.</p>
-                  {googleCalendar.connection && <p className="mt-2 truncate text-[10px] text-foreground/80">Connected: {googleCalendar.connection.accountEmail}{googleLastSyncedLabel ? ` · Last synced ${googleLastSyncedLabel}` : ''} · {googleCalendarEventCount} cached event{googleCalendarEventCount === 1 ? '' : 's'}</p>}
-                  {googleCalendar.connection && googleCalendar.status === 'offline' && <p className="mt-1 text-[10px] text-muted-foreground">Offline. Showing cached events; syncing resumes when online.</p>}
-                  {googleCalendar.connection && googleCalendar.status === 'needs-reconnect' && <p className="mt-1 text-[10px] text-muted-foreground">Sign in again to refresh this calendar after a restart or token expiry.</p>}
-                  {!googleCalendar.connection && googleCalendar.status !== 'syncing' && <p className="mt-2 text-[10px] text-muted-foreground">Connect a Google account to show its primary calendar.</p>}
-                  {googleCalendar.lastError && <p role="alert" className="mt-2 text-[10px] text-destructive">{googleCalendar.lastError}</p>}
-                  <div className="mt-2 flex flex-wrap items-center gap-2">
-                    <button type="button" onClick={() => { void googleCalendar.syncNow(); }} disabled={googleCalendar.status === 'syncing'} className="inline-flex h-8 items-center gap-1.5 rounded-lg bg-sky-400/15 px-2.5 text-[10px] font-semibold text-sky-200 transition hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-60">
-                      <RefreshCw className={`h-3 w-3 ${googleCalendar.status === 'syncing' ? 'animate-spin' : ''}`} />{googleSyncButtonLabel}
-                    </button>
-                    {googleCalendar.connection && !confirmingGoogleDisconnect && <button type="button" onClick={() => setConfirmingGoogleDisconnect(true)} className="h-8 rounded-lg px-2.5 text-[10px] font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">Disconnect</button>}
-                    {googleCalendar.connection && confirmingGoogleDisconnect && <>
-                      <span className="text-[10px] text-muted-foreground">Remove cached Google events?</span>
-                      <button type="button" onClick={() => setConfirmingGoogleDisconnect(false)} className="h-8 rounded-lg px-2 text-[10px] font-semibold hover:bg-muted">Keep</button>
-                      <button type="button" onClick={() => { void googleCalendar.disconnect().then(() => setConfirmingGoogleDisconnect(false)).catch((error) => toast.error(error instanceof Error ? error.message : 'Google Calendar could not be disconnected')); }} className="h-8 rounded-lg px-2 text-[10px] font-semibold text-destructive hover:bg-destructive/10">Remove</button>
-                    </>}
-                  </div>
-                </div>
-              </div>
-            </div>
-            {importedCalendars.length ? <div className="space-y-2">
-              {importedCalendars.map((calendar) => <div key={calendar.id} className="rounded-xl border border-border/60 bg-background/40 p-2.5">
-                <div className="flex items-start justify-between gap-2"><div className="min-w-0"><p className="truncate text-xs font-semibold">{calendar.name}</p><p className="mt-0.5 text-[10px] text-muted-foreground">{calendar.eventCount} imported event{calendar.eventCount === 1 ? '' : 's'}</p></div>
-                  <button type="button" onClick={() => { void deleteImportedCalendar(calendar.id, calendar.name); }} disabled={removingCalendarId === calendar.id} className="inline-flex shrink-0 items-center gap-1 rounded-lg px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-60" aria-label={`${confirmingCalendarRemoval === calendar.id ? 'Confirm removal of' : 'Remove'} ${calendar.name}`}>
-                    <Trash2 className="h-3 w-3" />{removingCalendarId === calendar.id ? 'Removing…' : confirmingCalendarRemoval === calendar.id ? 'Confirm?' : 'Remove'}
-                  </button>
-                </div>
-                {confirmingCalendarRemoval === calendar.id && <div className="mt-2 flex items-center justify-end gap-2 text-[10px]"><span className="mr-auto text-muted-foreground">Remove all imported entries?</span><button type="button" onClick={() => setConfirmingCalendarRemoval(null)} className="rounded-md px-2 py-1 font-semibold hover:bg-muted">Keep</button><button type="button" onClick={() => { void deleteImportedCalendar(calendar.id, calendar.name); }} className="rounded-md bg-destructive/10 px-2 py-1 font-semibold text-destructive hover:bg-destructive/20">Remove</button></div>}
-              </div>)}
-            </div> : <div className="rounded-xl border border-dashed border-border/70 px-3 py-4 text-center"><p className="text-[11px] text-muted-foreground">{calendarEventsLoading ? 'Loading imported calendars…' : 'No calendars imported yet.'}</p><button type="button" onClick={() => { void importCalendarFile(); }} disabled={importingCalendar || calendarEventsLoading} className="mt-2 text-[11px] font-semibold text-primary hover:underline disabled:opacity-60">Choose an .ics file</button></div>}
-          </section>
           <section className="rounded-2xl border border-border bg-card/80 p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-semibold">{format(selectedDate, 'MMMM yyyy')}</h2>

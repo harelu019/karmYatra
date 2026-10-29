@@ -1,6 +1,6 @@
 import * as React from 'react';
 import { invoke } from '@tauri-apps/api/core';
-import { listen } from '@tauri-apps/api/event';
+import { emitTo, listen } from '@tauri-apps/api/event';
 import { useLocation } from 'wouter';
 import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -54,6 +54,25 @@ export function DesktopBridge() {
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;
+    const session = timer.activeSession;
+    const shouldSchedule = session?.status === 'running' && session.mode !== 'flow' && session.phase === 'focus';
+    const fireAt = shouldSchedule && session
+      ? Math.max(Date.now(), session.lastTickAt + Math.max(0, session.targetDurationSeconds - session.elapsedSeconds) * 1000)
+      : null;
+    void invoke('replace_break_immersion_alarm', {
+      sessionId: shouldSchedule ? session?.sessionId ?? null : null,
+      fireAt,
+    }).catch((error: unknown) => console.warn('[Desktop] Break presentation could not be scheduled natively.', error));
+  }, [timer.activeSession]);
+
+  React.useEffect(() => () => {
+    if (isDesktopApp()) {
+      void invoke('replace_break_immersion_alarm', { sessionId: null, fireAt: null }).catch(() => {});
+    }
+  }, []);
+
+  React.useEffect(() => {
+    if (!isDesktopApp()) return;
     let cancelled = false;
     const unlisten: Array<() => void> = [];
     const register = async () => {
@@ -70,6 +89,25 @@ export function DesktopBridge() {
           actionRef.current.timer.endEarly();
           actionRef.current.setLocation('/focus');
         }),
+        listen<'toggle' | 'skip'>('desktop:focus-overlay-action', ({ payload }) => {
+          const current = actionRef.current.timer;
+          if (payload === 'skip') {
+            current.skipPhase();
+          } else if (!current.activeSession || current.activeSession.status === 'idle') {
+            current.startTimer();
+          } else if (current.activeSession.status === 'running') {
+            current.pauseTimer();
+          } else {
+            current.resumeTimer();
+          }
+        }),
+        listen('desktop:focus-overlay-request-snapshot', () => {
+          const current = actionRef.current.timer;
+          void emitTo('focus-overlay', 'desktop:focus-snapshot', {
+            activeSession: current.activeSession,
+            remainingSeconds: current.remainingSeconds,
+          }).catch(() => {});
+        }),
       ]);
       if (cancelled) subscriptions.forEach((stop) => stop());
       else unlisten.push(...subscriptions);
@@ -77,6 +115,14 @@ export function DesktopBridge() {
     void register().catch((error) => console.error('[Desktop] Could not listen for tray actions', error));
     return () => { cancelled = true; unlisten.forEach((stop) => stop()); };
   }, []);
+
+  React.useEffect(() => {
+    if (!isDesktopApp()) return;
+    void emitTo('focus-overlay', 'desktop:focus-snapshot', {
+      activeSession: timer.activeSession,
+      remainingSeconds: timer.remainingSeconds,
+    }).catch(() => { /* The compact window is optional and may be closed. */ });
+  }, [timer.activeSession, timer.remainingSeconds]);
 
   return null;
 }

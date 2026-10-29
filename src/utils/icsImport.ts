@@ -665,7 +665,7 @@ function expandEvent(
 export function parseIcsCalendar(text: string, fileName = 'Imported calendar.ics'): IcsImportResult {
   if (text.length > MAX_FILE_CHARS) throw new Error('This calendar file is too large to import (maximum 5 MB).');
   const calendar = parseComponents(text);
-  const calendarName = unescapeText(property(calendar, 'X-WR-CALNAME')?.value || fileName.replace(/\.ics$/i, '') || 'Imported calendar').trim().slice(0, 120);
+  const calendarName = unescapeText(property(calendar, 'X-WR-CALNAME')?.value || fileName.replace(/\.(ics|ical)$/i, '') || 'Imported calendar').trim().slice(0, 120);
   const sourceId = `ics_${hashText(`${calendarName.toLowerCase()}|${fileName.trim().toLowerCase()}`)}`;
   const zones = zoneDefinitions(calendar);
   const warnings = new Set<string>();

@@ -385,6 +385,23 @@
   }
 }
 
+html[data-focus-overlay="true"],
+html[data-focus-overlay="true"] body,
+html[data-focus-overlay="true"] #root {
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: transparent !important;
+}
+
+.focus-overlay-window {
+  -webkit-app-region: drag;
+}
+
+.focus-overlay-window button {
+  -webkit-app-region: no-drag;
+}
+
 /* ═══════════════════════════════════════════════
    LUMINA BACKGROUND MESH
    Subtle ambient color blobs for depth/premium feel
@@ -563,6 +580,24 @@ html.reduce-motion *::after {
   .goal-expand-control { opacity: 0; }
   .group:hover .goal-expand-control,
   .group:focus-within .goal-expand-control { opacity: 1; }
+}
+
+/* Pause site-wide decorative motion behind the opaque Zen surface. */
+html[data-focus-zen-mode="true"] body *,
+html[data-focus-zen-mode="true"] body *::before,
+html[data-focus-zen-mode="true"] body *::after {
+  animation-play-state: paused !important;
+}
+html[data-focus-zen-mode="true"] [data-focus-zen-overlay],
+html[data-focus-zen-mode="true"] [data-focus-zen-overlay] *,
+html[data-focus-zen-mode="true"] [data-focus-zen-overlay]::before,
+html[data-focus-zen-mode="true"] [data-focus-zen-overlay]::after,
+html[data-focus-zen-mode="true"] [data-focus-zen-overlay] *::before,
+html[data-focus-zen-mode="true"] [data-focus-zen-overlay] *::after {
+  animation-play-state: running !important;
+}
+html[data-focus-zen-mode="true"] [data-focus-zen-background] {
+  visibility: hidden !important;
 }
 
 /* Keep CSS motion consistent with the system preference used by MotionConfig. */

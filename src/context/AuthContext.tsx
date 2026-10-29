@@ -14,6 +14,7 @@ import { auth, googleProvider } from "@/lib/firebase";
 import { LOCAL_WORKSPACE_UID, openLocalDatabase } from "@/lib/storage/localDatabase";
 import { localCache } from "@/lib/localCache";
 import { isDesktopApp } from "@/lib/platform/runtime";
+import { adoptStartupWorkspace, beginStartupRun, completeStartupRun, getStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 
 export type AppUser = Pick<User, "uid" | "email" | "displayName" | "photoURL" | "isAnonymous">;
 const LOCAL_MODE_KEY = "karmyatra:workspace-mode:v1";
@@ -35,6 +36,7 @@ interface AuthContextValue {
   openDeviceWorkspace: () => Promise<void>;
   switchToAccountWorkspace: () => Promise<void>;
   loading: boolean;
+  authError: string | null;
   signInWithGoogle: () => Promise<void>;
   signInWithEmail: (email: string, pass: string) => Promise<void>;
   signUpWithEmail: (email: string, pass: string, displayName?: string) => Promise<void>;
@@ -54,26 +56,71 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return getInitialWorkspaceMode();
   });
   const [user, setUser] = React.useState<AppUser | null>(() => isLocalWorkspace ? DEVICE_USER : null);
-  const [loading, setLoading] = React.useState(true);
+  // A new browser session has no workspace to restore. Show sign-in immediately
+  // while Firebase checks persistence; a returning account still uses the gate.
+  const [loading, setLoading] = React.useState(() => isLocalWorkspace || Boolean(localCache.getCachedUid()));
+  const [authError, setAuthError] = React.useState<string | null>(null);
   const [isPINVerified, setPINVerified] = React.useState(false);
+  const startupRunId = React.useRef(0);
+  const startupWorkspaceKey = React.useRef('');
+
+  const ensureStartupRun = React.useCallback((workspaceKey: string) => {
+    const current = getStartupProgress();
+    if (startupWorkspaceKey.current === workspaceKey && current.workspaceKey === workspaceKey) return current.runId;
+    startupWorkspaceKey.current = workspaceKey;
+    startupRunId.current = beginStartupRun(workspaceKey);
+    return startupRunId.current;
+  }, []);
 
   React.useEffect(() => {
     if (isLocalWorkspace) {
+      const runId = ensureStartupRun('device');
+      reportStartupStep('identity', 'complete', 'On-device workspace selected', runId);
+      reportStartupStep('storage', 'running', 'Opening your local database', runId);
       let cancelled = false;
       openLocalDatabase().then(() => {
         if (cancelled) return;
+        setAuthError(null);
         setUser(DEVICE_USER);
         setLoading(false);
+        reportStartupStep('storage', 'complete', 'Local workspace storage is ready', runId);
       }).catch((error) => {
         if (cancelled) return;
         console.error('[Karmyatra] On-device storage could not start', error);
+        setAuthError(error instanceof Error ? error.message : 'On-device storage could not start');
+        reportStartupStep('storage', 'fallback', 'On-device storage could not open', runId);
         setLocalWorkspace(false);
         setUser(null);
         setLoading(false);
       });
       return () => { cancelled = true; };
     }
+    let runId = ensureStartupRun('account');
+    reportStartupStep('identity', 'running', 'Checking your account session', runId);
+    let cancelled = false;
+    let sessionTimedOut = false;
+    const authTimeout = window.setTimeout(() => {
+      if (cancelled) return;
+      sessionTimedOut = true;
+      setAuthError('Account session restoration is taking longer than expected. Sign in again or open the on-device workspace.');
+      setUser(null);
+      setLoading(false);
+      reportStartupStep('identity', 'fallback', 'Account session is taking longer than expected', runId);
+      reportStartupStep('storage', 'complete', 'Sign-in options are available', runId);
+      completeStartupRun('Sign-in options are ready', runId);
+    }, 15_000);
     const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+      if (cancelled) return;
+      window.clearTimeout(authTimeout);
+      const resolvedWorkspace = firebaseUser ? `account:${firebaseUser.uid}` : 'account-login';
+      const currentProgress = getStartupProgress();
+      if (firebaseUser && currentProgress.workspaceKey === 'account' && currentProgress.status === 'loading') {
+        startupWorkspaceKey.current = resolvedWorkspace;
+        runId = adoptStartupWorkspace(resolvedWorkspace, currentProgress.runId);
+        startupRunId.current = runId;
+      } else if (firebaseUser && (currentProgress.workspaceKey !== resolvedWorkspace || currentProgress.status === 'ready')) {
+        runId = ensureStartupRun(resolvedWorkspace);
+      }
       if (firebaseUser) {
         localCache.setCachedUid(firebaseUser.uid);
       } else {
@@ -82,23 +129,46 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         if (prev) localCache.clear(prev);
         localCache.clearCachedUid();
       }
+      if (firebaseUser || !sessionTimedOut) setAuthError(null);
       setUser(firebaseUser);
       setPINVerified(false);
       setLoading(false);
+      reportStartupStep('identity', 'complete', firebaseUser ? 'Account session restored' : 'Sign-in options are ready', runId);
+      reportStartupStep('storage', 'complete', firebaseUser ? 'Cloud workspace is ready' : 'Waiting for a workspace choice', runId);
+      if (!firebaseUser) completeStartupRun('Sign-in options are ready', runId);
+    }, (error) => {
+      if (cancelled) return;
+      window.clearTimeout(authTimeout);
+      const message = error instanceof Error ? error.message : 'Your account session could not be restored.';
+      setAuthError(message);
+      setUser(null);
+      setLoading(false);
+      reportStartupStep('identity', 'fallback', 'Account session could not be restored', runId);
+      reportStartupStep('storage', 'complete', 'Sign-in options are available', runId);
     });
-    return unsubscribe;
-  }, [isLocalWorkspace]);
+    return () => { cancelled = true; window.clearTimeout(authTimeout); unsubscribe(); };
+  }, [isLocalWorkspace, ensureStartupRun]);
 
   const openDeviceWorkspace = async () => {
-    await openLocalDatabase();
+    const runId = ensureStartupRun('device');
+    reportStartupStep('identity', 'complete', 'On-device workspace selected', runId);
+    reportStartupStep('storage', 'running', 'Opening your local database', runId);
+    try {
+      await openLocalDatabase();
+    } catch (error) {
+      reportStartupStep('storage', 'fallback', 'On-device storage could not open', runId);
+      throw error;
+    }
     try {
       localStorage.setItem(LOCAL_MODE_KEY, 'device');
       localStorage.removeItem(LEGACY_LOCAL_MODE_KEY);
     } catch { /* The current session can still use the durable IndexedDB workspace. */ }
     localCache.setCachedUid(LOCAL_WORKSPACE_UID);
     setLocalWorkspace(true);
+    setAuthError(null);
     setUser(DEVICE_USER);
     setLoading(false);
+    reportStartupStep('storage', 'complete', 'Local workspace storage is ready', runId);
   };
 
   const switchToAccountWorkspace = async () => {
@@ -108,6 +178,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     } catch { /* Auth state still determines the account workspace for this session. */ }
     localCache.clearCachedUid();
     setLocalWorkspace(false);
+    setAuthError(null);
     setUser(null);
     setLoading(true);
     setPINVerified(false);
@@ -165,6 +236,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         openDeviceWorkspace,
         switchToAccountWorkspace,
         loading,
+        authError,
         signInWithGoogle,
         signInWithEmail,
         signUpWithEmail,

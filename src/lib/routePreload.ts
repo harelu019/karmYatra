@@ -1,9 +1,14 @@
 /** Load one common route per idle turn, only on an unconstrained connection. */
-export function preloadRoutes(loaders: Array<() => Promise<unknown>>): () => void {
+export function preloadRoutes(
+  loaders: Array<() => Promise<unknown>>,
+  onProgress?: (completed: number, total: number, phase: 'started' | 'completed') => void,
+): () => void {
   const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
   if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? '')) return () => {};
   let cancelled = false;
   let inFlight = false;
+  let completed = 0;
+  const total = loaders.length;
   let cancelScheduled = () => {};
   const schedule = () => {
     if (cancelled || inFlight || !loaders.length) return;
@@ -12,7 +17,13 @@ export function preloadRoutes(loaders: Array<() => Promise<unknown>>): () => voi
       const loader = loaders.shift();
       if (loader) {
         inFlight = true;
-        void loader().catch(() => {}).finally(() => { inFlight = false; schedule(); });
+        onProgress?.(completed, total, 'started');
+        void loader().catch(() => {}).finally(() => {
+          completed += 1;
+          if (!cancelled) onProgress?.(completed, total, 'completed');
+          inFlight = false;
+          schedule();
+        });
       }
     };
     if ('requestIdleCallback' in window) {

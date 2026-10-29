@@ -44,7 +44,7 @@ const FEATURES = [
 ];
 
 export default function Login() {
-  const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, signInAsGuest, openDeviceWorkspace } = useAuth();
+  const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, signInAsGuest, openDeviceWorkspace, authError } = useAuth();
   const [authModalOpen, setAuthModalOpen] = React.useState(false);
   const [mode, setMode] = React.useState<AuthMode>('signin');
   const [displayName, setDisplayName] = React.useState('');
@@ -220,6 +220,7 @@ export default function Login() {
               <button type="button" onClick={() => void handleGuestAuth()} disabled={authBusy} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-5 font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:opacity-50"><Sparkles className="h-4 w-4" />{loading === 'guest' ? 'Opening demo…' : 'Try demo as guest'}</button>
               <button type="button" onClick={() => void handleDeviceWorkspace()} disabled={authBusy} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card/60 px-5 font-semibold text-foreground transition hover:bg-muted disabled:opacity-50">{loading === 'device' ? 'Opening workspace…' : 'Use on this device · offline'}</button>
             </div>
+            {authError && <div role="alert" className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100">Your previous sign-in session could not be restored. Sign in again or use the on-device workspace.</div>}
             <p className="mt-4 text-sm text-muted-foreground">Already have an account? <button type="button" onClick={() => openAuth('signin')} className="text-accent underline decoration-accent/50 underline-offset-4 hover:text-primary">Sign in</button></p>
           </div>
 

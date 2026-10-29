@@ -6,7 +6,7 @@ declare global {
       notification?: {
         isPermissionGranted(): Promise<boolean>;
         requestPermission(): Promise<string>;
-        sendNotification(options: { title: string; body: string; extra?: Record<string, string> }): void;
+        sendNotification(options: { title: string; body: string; extra?: Record<string, string> }): void | Promise<void>;
         onAction?(callback: (event: {
           actionId: string;
           notification?: { extra?: Record<string, unknown> } | null;

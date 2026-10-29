@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { addDoc, collection, deleteDoc, doc, onSnapshot, setDoc, updateDoc, writeBatch } from '@/lib/dataStore';
 import { useAuth } from '@/context/AuthContext';
-import { db } from '@/lib/firebase';
+import { auth, db } from '@/lib/firebase';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import type { ImportedCalendarEvent } from '@/utils/icsImport';
-import type { GoogleCalendarEventInput, GoogleCalendarTombstones } from '@/utils/googleCalendar';
+import type { GoogleCalendarEventInput, GoogleCalendarSyncIntervalMinutes, GoogleCalendarTombstones } from '@/utils/googleCalendar';
 
 export interface CalendarEvent {
   id: string;
@@ -28,11 +28,19 @@ export interface GoogleCalendarConnection {
   syncToken?: string;
   connectedAt: string;
   lastSyncedAt?: string;
+  /** 0 means manual only; existing connections default to five minutes. */
+  autoSyncIntervalMinutes?: GoogleCalendarSyncIntervalMinutes;
 }
 
 export type NewCalendarEvent = Omit<CalendarEvent, 'id' | 'createdAt'>;
 
 const IMPORT_BATCH_SIZE = 400;
+
+export interface CalendarWriteProgress {
+  stage: 'writing' | 'queued';
+  current: number;
+  total: number;
+}
 
 export function useCalendarEvents() {
   const { user } = useAuth();
@@ -57,26 +65,38 @@ export function useCalendarEvents() {
     return () => { unsubscribeEvents(); unsubscribeConnection(); };
   }, [uid]);
 
-  const addEvent = async (input: NewCalendarEvent) => {
-    if (!uid) throw new Error('Sign in to add an event');
-    await addDoc(collection(db, 'users', uid, 'calendarEvents'), { ...input, createdAt: new Date().toISOString() });
-  };
-  const editEvent = async (id: string, changes: Partial<NewCalendarEvent>) => {
-    if (!uid) throw new Error('Sign in to edit an event');
-    await updateDoc(doc(db, 'users', uid, 'calendarEvents', id), changes);
-  };
-  const removeEvent = async (id: string) => {
-    if (!uid) throw new Error('Sign in to delete an event');
-    await deleteDoc(doc(db, 'users', uid, 'calendarEvents', id));
+  const getWritableUid = (message: string) => {
+    if (!uid) throw new Error(message);
+    if (uid !== LOCAL_WORKSPACE_UID && auth.currentUser?.uid !== uid) {
+      throw new Error('Your Firebase account session is not ready for calendar changes. Reopen the correct workspace and try again.');
+    }
+    return uid;
   };
 
-  const commitWrites = async (writes: Array<{ kind: 'set'; id: string; data: Record<string, unknown> } | { kind: 'delete'; id: string }>) => {
-    if (!uid || !writes.length) return false;
+  const addEvent = async (input: NewCalendarEvent) => {
+    const workspaceUid = getWritableUid('Open a workspace before adding an event');
+    await addDoc(collection(db, 'users', workspaceUid, 'calendarEvents'), { ...input, createdAt: new Date().toISOString() });
+  };
+  const editEvent = async (id: string, changes: Partial<NewCalendarEvent>) => {
+    const workspaceUid = getWritableUid('Open a workspace before editing an event');
+    await updateDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id), changes);
+  };
+  const removeEvent = async (id: string) => {
+    const workspaceUid = getWritableUid('Open a workspace before deleting an event');
+    await deleteDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id));
+  };
+
+  const commitWrites = async (
+    writes: Array<{ kind: 'set'; id: string; data: Record<string, unknown> } | { kind: 'delete'; id: string }>,
+    onProgress?: (progress: CalendarWriteProgress) => void,
+  ) => {
+    if (!writes.length) return false;
+    const workspaceUid = getWritableUid('Open a workspace before changing calendar events');
     const batches = [] as Array<ReturnType<typeof writeBatch>>;
     for (let offset = 0; offset < writes.length; offset += IMPORT_BATCH_SIZE) {
       const batch = writeBatch(db);
       for (const operation of writes.slice(offset, offset + IMPORT_BATCH_SIZE)) {
-        const reference = doc(db, 'users', uid, 'calendarEvents', operation.id);
+        const reference = doc(db, 'users', workspaceUid, 'calendarEvents', operation.id);
         if (operation.kind === 'set') batch.set(reference, operation.data);
         else batch.delete(reference);
       }
@@ -86,15 +106,25 @@ export function useCalendarEvents() {
     if (queuedOffline) {
       // Firestore stores these batches in its persistent local cache immediately.
       // Attach a background handler so the UI can return while data health tracks sync.
+      onProgress?.({ stage: 'queued', current: 0, total: writes.length });
       void Promise.all(batches.map((batch) => batch.commit())).catch(() => {});
       return true;
     }
-    for (const batch of batches) await batch.commit();
+    let completed = 0;
+    for (const batch of batches) {
+      await batch.commit();
+      completed += Math.min(IMPORT_BATCH_SIZE, writes.length - completed);
+      onProgress?.({ stage: 'writing', current: completed, total: writes.length });
+    }
     return false;
   };
 
-  const replaceImportedCalendar = async (sourceId: string, imported: ImportedCalendarEvent[]) => {
-    if (!uid) throw new Error('Sign in to import calendar events');
+  const replaceImportedCalendar = async (
+    sourceId: string,
+    imported: ImportedCalendarEvent[],
+    onProgress?: (progress: CalendarWriteProgress) => void,
+  ) => {
+    getWritableUid('Open a workspace before importing calendar events');
     const incomingIds = new Set(imported.map((event) => event.id));
     const previousCalendarEvents = events.filter((event) => event.source === 'ics' && event.sourceCalendarId === sourceId);
     const writes: Array<{ kind: 'set'; id: string; data: Record<string, unknown> } | { kind: 'delete'; id: string }> = [];
@@ -106,12 +136,12 @@ export function useCalendarEvents() {
     for (const oldEvent of previousCalendarEvents) {
       if (!incomingIds.has(oldEvent.id)) writes.push({ kind: 'delete', id: oldEvent.id });
     }
-    const queuedForSync = await commitWrites(writes);
+    const queuedForSync = await commitWrites(writes, onProgress);
     return { addedOrUpdated: imported.length, removed: previousCalendarEvents.filter((event) => !incomingIds.has(event.id)).length, queuedForSync };
   };
 
   const removeImportedCalendar = async (sourceId: string) => {
-    if (!uid) throw new Error('Sign in to remove an imported calendar');
+    getWritableUid('Open a workspace before removing an imported calendar');
     const imported = events.filter((event) => event.source === 'ics' && event.sourceCalendarId === sourceId);
     const writes = imported.map((event) => ({ kind: 'delete' as const, id: event.id }));
     const queuedForSync = await commitWrites(writes);
@@ -119,17 +149,17 @@ export function useCalendarEvents() {
   };
 
   const saveGoogleCalendarConnection = async (connection: GoogleCalendarConnection) => {
-    if (!uid) throw new Error('Open a workspace before connecting Google Calendar');
-    await setDoc(doc(db, 'users', uid, 'calendarConnections', 'google'), connection, { merge: true });
+    const workspaceUid = getWritableUid('Open a workspace before connecting Google Calendar');
+    await setDoc(doc(db, 'users', workspaceUid, 'calendarConnections', 'google'), connection, { merge: true });
   };
 
   const removeGoogleCalendarConnection = async () => {
-    if (!uid) throw new Error('Open a workspace before disconnecting Google Calendar');
+    const workspaceUid = getWritableUid('Open a workspace before disconnecting Google Calendar');
     const current = currentEvents.current;
     const sourceIds = new Set(current.filter((event) => event.source === 'google' && event.sourceCalendarId).map((event) => event.sourceCalendarId!));
     if (googleCalendarConnection?.sourceCalendarId) sourceIds.add(googleCalendarConnection.sourceCalendarId);
     for (const sourceId of sourceIds) await removeGoogleCalendarEvents(sourceId);
-    await deleteDoc(doc(db, 'users', uid, 'calendarConnections', 'google'));
+    await deleteDoc(doc(db, 'users', workspaceUid, 'calendarConnections', 'google'));
   };
 
   const applyGoogleCalendarSync = async (
@@ -137,8 +167,9 @@ export function useCalendarEvents() {
     imported: GoogleCalendarEventInput[],
     tombstones: GoogleCalendarTombstones,
     fullSync: boolean,
+    onProgress?: (progress: CalendarWriteProgress) => void,
   ) => {
-    if (!uid) throw new Error('Open a workspace before syncing Google Calendar');
+    getWritableUid('Open a workspace before syncing Google Calendar');
     const previousCalendarEvents = currentEvents.current.filter((event) => event.source === 'google' && event.sourceCalendarId === sourceId);
     const incomingIds = new Set(imported.map((event) => event.id));
     const changedOccurrences = new Set([...tombstones.deletedOccurrenceIds, ...imported.map((event) => event.sourceOccurrenceId)]);
@@ -155,13 +186,13 @@ export function useCalendarEvents() {
       const absentFromFullSync = fullSync && !incomingIds.has(oldEvent.id);
       if (wasUpdatedOrDeleted || seriesWasDeleted || absentFromFullSync) writes.push({ kind: 'delete', id: oldEvent.id });
     }
-    const queuedForSync = await commitWrites(writes);
+    const queuedForSync = await commitWrites(writes, onProgress);
     const removed = writes.filter((write) => write.kind === 'delete').length;
     return { addedOrUpdated: imported.length, removed, queuedForSync };
   };
 
   const removeGoogleCalendarEvents = async (sourceId: string) => {
-    if (!uid) throw new Error('Open a workspace before removing Google Calendar events');
+    getWritableUid('Open a workspace before removing Google Calendar events');
     const imported = currentEvents.current.filter((event) => event.source === 'google' && event.sourceCalendarId === sourceId);
     const writes = imported.map((event) => ({ kind: 'delete' as const, id: event.id }));
     const queuedForSync = await commitWrites(writes);

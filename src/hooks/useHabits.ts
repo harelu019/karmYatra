@@ -1268,21 +1268,24 @@ export function useHabits(dateId = getTodayId()): UseHabitsReturn {
     }
 
     const candidate = backup as Partial<HabitTrackerBackup>;
-    const habits = normalizeHabits(candidate.habits);
-    const history = normalizeHistory(candidate.history);
-    const validHabitIds = new Set(habits.map((habit) => habit.id));
-
-    if (!Array.isArray(candidate.habits) || !candidate.history || habits.length === 0) {
-      throw new Error('Backup must include non-empty habits and history keys.');
+    if (!Array.isArray(candidate.habits)) {
+      throw new Error('Backup must include a habits list.');
+    }
+    if (!candidate.history || typeof candidate.history !== 'object' || Array.isArray(candidate.history)) {
+      throw new Error('Backup must include a valid habit history object.');
     }
 
-    const hasInvalidHistory = Object.keys(history).some((habitId) => !validHabitIds.has(habitId));
-    if (hasInvalidHistory) {
-      throw new Error('Backup history contains records for unknown habit IDs.');
+    const habits = normalizeHabits(candidate.habits);
+    const history = normalizeHistory(candidate.history);
+    if (candidate.habits.length > 0 && habits.length === 0) {
+      throw new Error('Backup does not contain any valid habits.');
     }
 
     // Only habits + history come from a backup — segment/day templates are unrelated,
-    // so keep the user's existing templates instead of wiping them. Written atomically
+    // so keep the user's existing templates instead of wiping them. History may include
+    // archived or deleted habits because exports preserve historical records; keep those
+    // entries rather than making the app's own backup fail validation. Empty habit lists
+    // are also valid (for example, when every habit has been archived). Written atomically
     // so a restore can't partially apply (habits updated but history left stale, or vice versa).
     await persistHabitsAndTemplates([], [], habits, segmentTemplates, dayTemplates, history);
   };

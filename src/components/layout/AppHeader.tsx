@@ -42,6 +42,7 @@ import { getLocalTodayId } from '@/utils/localDate';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { isHabitTargetMet } from '@/utils/habitTargets';
 import { toast } from 'sonner';
+import { BackgroundActivityCenter } from '@/components/BackgroundActivityCenter';
 
 interface AppHeaderProps {
   onOpenMobileMenu: () => void;
@@ -206,6 +207,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
 
           {/* Center: Offline Status & Active Timer Bar */}
           <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
+            <BackgroundActivityCenter />
             {/* Offline Indicator */}
             {(isLocalWorkspace || !isOnline) && (
               <div

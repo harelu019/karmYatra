@@ -29,6 +29,7 @@ import { FocusSoundController } from "./FocusSoundController";
 import { FocusTaskPicker } from "./FocusTaskPicker";
 import { CycleConfigModal } from "./CycleConfigModal";
 import { isTypingTarget, shortcutMatches } from "@/hooks/useKeyboardShortcuts";
+import { useWallClock } from "@/hooks/useWallClock";
 
 interface FocusTimerViewProps {
   timer: any;
@@ -77,10 +78,15 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
 
   const { updateSetting } = useSettings();
   const [isZenMode, setIsZenMode] = React.useState(false);
+  const zenBackgroundRef = React.useRef<HTMLDivElement>(null);
+  const zenClockNow = useWallClock(60_000, isZenMode);
+  const zenClockLabel = React.useMemo(() => new Intl.DateTimeFormat(undefined, {
+    hour: settings.timeFormat === "24h" ? "2-digit" : "numeric",
+    minute: "2-digit",
+    hourCycle: settings.timeFormat === "12h" ? "h12" : "h23",
+  }).format(zenClockNow), [zenClockNow, settings.timeFormat]);
   const [isScreenFree, setIsScreenFree] = React.useState(false);
   const [isCycleModalOpen, setIsCycleModalOpen] = React.useState(false);
-  const [breakImmersive, setBreakImmersive] = React.useState(false);
-  const dismissedBreakKeyRef = React.useRef<string | null>(null);
 
   const currentMode: FocusMode = activeSession?.mode || "pomodoro";
   const isRunning = activeSession?.status === "running";
@@ -88,20 +94,6 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
   const isIdle = !activeSession || activeSession.status === "idle";
   const phase: FocusPhase = activeSession?.phase || "focus";
   const isBreakPhase = Boolean(activeSession && phase !== "focus");
-  const breakKey = `${activeSession?.sessionId ?? ''}:${phase}`;
-
-  React.useEffect(() => {
-    if (!isBreakPhase) {
-      setBreakImmersive(false);
-      return;
-    }
-    if (document.visibilityState === 'visible' && dismissedBreakKeyRef.current !== breakKey) setBreakImmersive(true);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible' && dismissedBreakKeyRef.current !== breakKey) setBreakImmersive(true);
-    };
-    document.addEventListener('visibilitychange', onVisibility);
-    return () => document.removeEventListener('visibilitychange', onVisibility);
-  }, [isBreakPhase, breakKey]);
   const completedFocusCycles = activeSession?.completedFocusCycles ?? (
     currentMode === "pomodoro" && activeSession
       ? phase === "longBreak" ? settings.pomodoroRoundsBeforeLongBreak : Math.max(0, activeSession.round - 1)
@@ -117,6 +109,57 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
   const zenCycleSlots = currentMode === "pomodoro"
     ? Math.max(1, settings.pomodoroRoundsBeforeLongBreak)
     : 8;
+
+  React.useEffect(() => {
+    const background = zenBackgroundRef.current;
+    if (isZenMode) {
+      document.documentElement.dataset.focusZenMode = "true";
+      background?.setAttribute("inert", "");
+    } else {
+      delete document.documentElement.dataset.focusZenMode;
+      background?.removeAttribute("inert");
+    }
+    return () => {
+      delete document.documentElement.dataset.focusZenMode;
+      background?.removeAttribute("inert");
+    };
+  }, [isZenMode]);
+
+  React.useEffect(() => {
+    if (!isZenMode) return;
+    const overlay = document.querySelector<HTMLElement>("[data-focus-zen-overlay]");
+    if (!overlay) return;
+    const previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const getFocusableElements = () => Array.from(overlay.querySelectorAll<HTMLElement>(
+      'button:not([disabled]), a[href], input:not([disabled]), textarea:not([disabled]), select:not([disabled]), [tabindex]:not([tabindex="-1"])'
+    ));
+    const initialFocus = getFocusableElements()[0];
+    initialFocus?.focus({ preventScroll: true });
+
+    const trapTabFocus = (event: KeyboardEvent) => {
+      if (event.key !== "Tab") return;
+      if (document.querySelector('[role="dialog"]:not([data-focus-zen-overlay])')) return;
+      const focusable = getFocusableElements();
+      if (!focusable.length) {
+        event.preventDefault();
+        return;
+      }
+      const first = focusable[0];
+      const last = focusable[focusable.length - 1];
+      if (event.shiftKey && document.activeElement === first) {
+        event.preventDefault();
+        last.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !overlay.contains(document.activeElement))) {
+        event.preventDefault();
+        first.focus();
+      }
+    };
+    document.addEventListener("keydown", trapTabFocus);
+    return () => {
+      document.removeEventListener("keydown", trapTabFocus);
+      if (previousFocus?.isConnected) previousFocus.focus({ preventScroll: true });
+    };
+  }, [isZenMode]);
 
   const totalTargetSec = activeSession
     ? activeSession.targetDurationSeconds
@@ -142,7 +185,8 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
 
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (!settings.enableShortcuts || isTypingTarget(e.target) || e.defaultPrevented || document.querySelector('[role="dialog"]')) return;
+      const blockingDialog = document.querySelector('[role="dialog"]:not([data-focus-zen-overlay])');
+      if (!settings.enableShortcuts || isTypingTarget(e.target) || e.defaultPrevented || blockingDialog) return;
       const b = settings.keyboardBindings || {};
       if (shortcutMatches(e, b['focus:toggle'] || 'Space')) {
         e.preventDefault();
@@ -167,18 +211,22 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
       } else if (shortcutMatches(e, b['focus:zen'] || 'Z')) {
         e.preventDefault();
         setIsZenMode((prev) => !prev);
-      } else if (e.key === "Escape" && breakImmersive) {
-        setBreakImmersive(false);
       } else if (e.key === "Escape" && isZenMode) {
         setIsZenMode(false);
       }
     }
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isIdle, isRunning, isPaused, isZenMode, breakImmersive, currentMode, startTimer, pauseTimer, resumeTimer, skipPhase, endEarly, switchMode, settings.keyboardBindings, settings.enableShortcuts]);
+  }, [isIdle, isRunning, isPaused, isZenMode, currentMode, startTimer, pauseTimer, resumeTimer, skipPhase, endEarly, switchMode, settings.keyboardBindings, settings.enableShortcuts]);
 
   return (
     <div className="relative flex min-h-[calc(100dvh-10rem)] flex-col justify-start gap-6 mx-auto w-full max-w-7xl">
+      <div
+        ref={zenBackgroundRef}
+        data-focus-zen-background="true"
+        aria-hidden={isZenMode}
+        className="contents"
+      >
       {/* Remote conflict banner */}
       {remoteConflict && (
         <div className="flex items-center justify-between p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 text-amber-200">
@@ -668,82 +716,87 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
           />
         </div>
       </section>
+      </div>
+
       {/* Immersive Zen Mode Overlay */}
       <AnimatePresence>
         {isZenMode && (
           <motion.div
-            initial={{ opacity: 0, scale: 0.98 }}
-            animate={{ opacity: 1, scale: 1 }}
-            exit={{ opacity: 0, scale: 0.98 }}
-            className="fixed inset-0 z-50 bg-background/95 backdrop-blur-2xl flex flex-col justify-between p-6 sm:p-10 select-none overflow-x-hidden overflow-y-auto"
+            role="dialog"
+            aria-modal="true"
+            aria-label="Zen focus timer"
+            data-focus-zen-overlay="true"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.24, ease: "easeOut" }}
+            className="fixed inset-0 z-50 flex flex-col justify-between overflow-x-hidden overflow-y-auto bg-black p-6 text-white selection:bg-white/20 sm:p-10"
           >
             {/* Zen Header */}
-            <div className="flex items-center justify-between">
+            <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-3">
               <div className="flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500 animate-pulse" />
-                <span className="text-xs font-mono font-bold uppercase tracking-widest text-muted-foreground">
+                <span className="h-2 w-2 rounded-full bg-emerald-400 shadow-[0_0_10px_rgba(52,211,153,0.22)]" />
+                <span className="text-xs font-mono font-bold uppercase tracking-widest text-white/45">
                   Zen Flow Mode
                 </span>
               </div>
 
+              <time
+                dateTime={new Date(zenClockNow).toISOString()}
+                aria-label={`Current time ${zenClockLabel}`}
+                className="justify-self-center whitespace-nowrap font-mono text-xl font-semibold tabular-nums tracking-[0.14em] text-white/40 [text-shadow:0_2px_20px_rgba(255,255,255,0.12)] sm:text-2xl"
+              >
+                {zenClockLabel}
+              </time>
+
               <button
                 type="button"
                 onClick={() => setIsZenMode(false)}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-card border border-border/60 text-xs font-semibold text-foreground hover:bg-muted transition"
+                aria-label="Exit Zen mode"
+                className="flex items-center justify-self-end gap-1.5 rounded-xl border border-white/10 bg-white/[0.035] px-3 py-1.5 text-xs font-semibold text-white/70 transition duration-200 ease-out hover:bg-white/[0.08] hover:text-white"
               >
                 <Minimize2 className="w-3.5 h-3.5" />
-                <span>Exit Zen (Esc / Z)</span>
+                <span className="hidden sm:inline">Exit Zen (Esc / Z)</span>
+                <span className="sm:hidden">Exit</span>
               </button>
             </div>
 
             {/* Zen Center Timer Ring */}
             <div className="flex flex-col items-center justify-center my-auto gap-4">
               {activeSession?.taskTitle && (
-                <div className="px-4 py-1.5 rounded-full bg-primary/10 border border-primary/20 text-primary text-xs font-semibold">
+                <div className="rounded-full border border-white/10 bg-white/[0.035] px-4 py-1.5 text-xs font-semibold text-white/65">
                   Task: {activeSession.taskTitle}
                 </div>
               )}
 
-              {isPaused && activeSession && (
-                <div className="w-full max-w-md">
-                  <FocusTaskPicker
-                    compact
-                    linkedTaskId={activeSession.taskId}
-                    onSelectTask={setLinkedTask}
-                    getTaskFocusSeconds={getTaskFocusSeconds}
-                  />
-                </div>
-              )}
-
-              <div className="relative w-72 h-72 sm:w-96 sm:h-96 flex items-center justify-center">
-                <div className="absolute inset-0 rounded-full bg-primary/10 blur-3xl animate-pulse" />
-                <span className="font-mono text-7xl sm:text-8xl font-bold tracking-tight text-foreground relative z-10">
+              <div className="relative flex h-[72vw] w-[72vw] max-h-72 max-w-72 items-center justify-center rounded-full border border-white/[0.075] bg-white/[0.012] shadow-[0_0_80px_rgba(255,255,255,0.025)] sm:h-96 sm:w-96 sm:max-h-96 sm:max-w-96">
+                <span className="relative z-10 font-mono text-7xl font-medium tabular-nums tracking-tight text-white/90 sm:text-8xl">
                   {formatDigitalTimer(remainingSeconds)}
                 </span>
               </div>
 
-              <p className="text-xs font-mono text-muted-foreground">
+              <p className="text-xs font-mono text-white/40">
                 {isRunning ? "Deep Concentration in Progress" : isPaused ? "Paused" : "Ready"}
               </p>
 
               {currentMode === "flow" ? (
-                <p className="rounded-xl border border-sky-500/20 bg-sky-500/5 px-4 py-2 text-xs text-sky-300">
+                <p className="rounded-xl border border-sky-300/15 bg-sky-300/[0.04] px-4 py-2 text-xs text-sky-100/65">
                   Open-ended Flow has no scheduled focus or break cycles.
                 </p>
               ) : (
-                <div className="w-full max-w-md space-y-3 rounded-2xl border border-border/50 bg-card/45 p-4">
+                <div className="w-full max-w-md space-y-3 rounded-2xl border border-white/[0.075] bg-white/[0.025] p-4">
                   {[
-                    { label: "Focus blocks", count: completedFocusCycles, tone: "bg-primary" },
-                    { label: "Breaks", count: completedBreakCycles, tone: "bg-emerald-400" },
+                    { label: "Focus blocks", count: completedFocusCycles, tone: "bg-white/75" },
+                    { label: "Breaks", count: completedBreakCycles, tone: "bg-emerald-300/75" },
                   ].map(({ label, count, tone }) => (
                     <div key={label}>
                       <div className="mb-1.5 flex items-center justify-between text-[11px]">
-                        <span className="font-semibold text-foreground">{label} completed</span>
-                        <span className="font-mono text-muted-foreground">{count}{currentMode === "pomodoro" ? ` / ${zenCycleSlots}` : " total"}</span>
+                        <span className="font-semibold text-white/65">{label} completed</span>
+                        <span className="font-mono text-white/40">{count}{currentMode === "pomodoro" ? ` / ${zenCycleSlots}` : " total"}</span>
                       </div>
                       <div className="grid gap-1" style={{ gridTemplateColumns: `repeat(${zenCycleSlots}, minmax(0, 1fr))` }} aria-label={`${label}: ${count} completed`}>
                         {Array.from({ length: zenCycleSlots }, (_, index) => (
-                          <span key={index} className={`h-1.5 rounded-full ${index < Math.min(count, zenCycleSlots) ? tone : "bg-muted"}`} />
+                          <span key={index} className={`h-1.5 rounded-full ${index < Math.min(count, zenCycleSlots) ? tone : "bg-white/[0.08]"}`} />
                         ))}
                       </div>
                     </div>
@@ -757,7 +810,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
                   <button
                     type="button"
                     onClick={pauseTimer}
-                    className="p-4 rounded-2xl bg-primary text-primary-foreground font-bold shadow-xl hover:scale-105 transition"
+                    className="rounded-2xl bg-white px-4 py-4 font-bold text-black shadow-[0_8px_30px_rgba(255,255,255,0.08)] transition duration-200 ease-out hover:bg-white/90 active:scale-[0.98]"
                   >
                     <Pause className="w-6 h-6 fill-current" />
                   </button>
@@ -765,7 +818,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
                   <button
                     type="button"
                     onClick={() => (isPaused ? resumeTimer() : startTimer())}
-                    className="p-4 rounded-2xl bg-primary text-primary-foreground font-bold shadow-xl hover:scale-105 transition"
+                    className="rounded-2xl bg-white px-4 py-4 font-bold text-black shadow-[0_8px_30px_rgba(255,255,255,0.08)] transition duration-200 ease-out hover:bg-white/90 active:scale-[0.98]"
                   >
                     <Play className="w-6 h-6 fill-current ml-0.5" />
                   </button>
@@ -776,7 +829,7 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
                   onClick={skipPhase}
                   disabled={isIdle}
                   title="End this phase and continue to the next one"
-                  className="flex items-center gap-2 rounded-2xl border border-border bg-card px-4 py-3 text-sm font-semibold text-foreground transition hover:bg-muted disabled:opacity-30"
+                  className="flex items-center gap-2 rounded-2xl border border-white/10 bg-white/[0.035] px-4 py-3 text-sm font-semibold text-white/65 transition duration-200 ease-out hover:bg-white/[0.08] hover:text-white disabled:opacity-30"
                 >
                   <SkipForward className="h-5 w-5" />
                   <span>Next phase</span>
@@ -785,54 +838,9 @@ export function FocusTimerView({ timer, getTaskFocusSeconds, viewSwitcher }: Foc
             </div>
 
             {/* Zen Footer Hint */}
-            <div className="text-center text-[11px] font-mono text-muted-foreground/60">
+            <div className="text-center text-[11px] font-mono text-white/25">
               Press [Space] to pause/resume • [Z] or [Esc] to exit Zen view
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-
-      {/* A focused, low-stimulation break screen shown after a completed focus block. */}
-      <AnimatePresence>
-        {breakImmersive && isBreakPhase && (
-          <motion.div
-            role="dialog"
-            aria-modal="true"
-            aria-labelledby="focus-break-title"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
-            className="fixed inset-0 z-[100] flex flex-col items-center justify-center gap-7 bg-[#090b10] px-6 py-10 text-center text-white"
-          >
-            <div className="flex h-20 w-20 items-center justify-center rounded-full border border-teal-300/20 bg-teal-300/10 text-teal-200">
-              <Coffee className="h-9 w-9" />
-            </div>
-            <div className="max-w-lg">
-              <p className="text-[11px] font-bold uppercase tracking-[.24em] text-teal-200/70">Karmyatra · Rest</p>
-              <h2 id="focus-break-title" className="mt-3 font-serif text-3xl font-semibold sm:text-4xl">Take a breath</h2>
-              <p className="mt-2 text-sm text-white/55">Focus block {Math.max(1, activeSession?.completedFocusCycles ?? activeSession?.round ?? 1)} is complete. Let your attention recover before the next one.</p>
-            </div>
-            <div aria-live="off" className="font-mono text-6xl font-light tracking-tight text-teal-100 sm:text-7xl">
-              {formatDigitalTimer(remainingSeconds)}
-            </div>
-            <div className="flex flex-wrap items-center justify-center gap-3">
-              {isRunning ? (
-                <button type="button" onClick={pauseTimer} className="rounded-xl bg-teal-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-teal-100">
-                  <Pause className="mr-2 inline h-4 w-4" />Pause break
-                </button>
-              ) : (
-                <button type="button" onClick={resumeTimer} className="rounded-xl bg-teal-200 px-5 py-3 text-sm font-semibold text-slate-950 transition hover:bg-teal-100">
-                  <Play className="mr-2 inline h-4 w-4 fill-current" />Start break
-                </button>
-              )}
-              <button type="button" onClick={skipPhase} className="rounded-xl border border-white/15 px-5 py-3 text-sm font-semibold text-white/80 transition hover:bg-white/10">
-                <SkipForward className="mr-2 inline h-4 w-4" />Skip break
-              </button>
-              <button type="button" onClick={() => { dismissedBreakKeyRef.current = breakKey; setBreakImmersive(false); }} className="rounded-xl px-4 py-3 text-sm text-white/55 transition hover:text-white">
-                Leave immersion
-              </button>
-            </div>
-            <p className="text-[11px] text-white/35">Esc leaves this screen. Your timer keeps its saved time.</p>
           </motion.div>
         )}
       </AnimatePresence>

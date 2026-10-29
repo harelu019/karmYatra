@@ -11,6 +11,13 @@ interface EditSessionModalProps {
   onDelete: (sessionId: string) => Promise<void>;
 }
 
+function toLocalDateTimeInput(value: string): string {
+  const date = new Date(value);
+  if (!Number.isFinite(date.getTime())) return '';
+  const pad = (part: number) => String(part).padStart(2, '0');
+  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
 export function EditSessionModal({
   session,
   onClose,
@@ -19,7 +26,8 @@ export function EditSessionModal({
 }: EditSessionModalProps) {
   const { allTasks } = useTasks();
 
-  const [durationMins, setDurationMins] = React.useState<number>(0);
+  const [startedAt, setStartedAt] = React.useState('');
+  const [endedAt, setEndedAt] = React.useState('');
   const [subject, setSubject] = React.useState<FocusSubject>("other");
   const [taskId, setTaskId] = React.useState<string>("");
   const [rating, setRating] = React.useState<number>(4);
@@ -29,7 +37,8 @@ export function EditSessionModal({
 
   React.useEffect(() => {
     if (session) {
-      setDurationMins(Math.round(session.durationSeconds / 60));
+      setStartedAt(toLocalDateTimeInput(session.startedAt));
+      setEndedAt(toLocalDateTimeInput(session.endedAt));
       setSubject((session.subject as FocusSubject) || "other");
       setTaskId(session.taskId || "");
       setRating(session.rating || 4);
@@ -42,15 +51,19 @@ export function EditSessionModal({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (durationMins <= 0) {
-      toast.error("Please enter a valid duration");
+    const startMs = new Date(startedAt).getTime();
+    const endMs = new Date(endedAt).getTime();
+    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
+      toast.error("End time must be after start time");
       return;
     }
     setSubmitting(true);
     try {
       const linked = allTasks.find((t) => t.id === taskId);
       await onSave(session.id, {
-        durationSeconds: durationMins * 60,
+        startedAt: new Date(startMs).toISOString(),
+        endedAt: new Date(endMs).toISOString(),
+        durationSeconds: Math.round((endMs - startMs) / 1000),
         subject,
         taskId: linked ? linked.id : null,
         taskTitle: linked ? linked.title : null,
@@ -102,16 +115,18 @@ export function EditSessionModal({
         <form onSubmit={handleSave} className="flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Duration (Minutes)</label>
-              <input
-                type="number"
-                min="1"
-                max="720"
-                value={durationMins}
-                onChange={(e) => setDurationMins(Number(e.target.value))}
-                className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground font-mono"
-                required
-              />
+              <label className="text-xs text-muted-foreground">Started</label>
+              <input type="datetime-local" value={startedAt} onChange={(e) => setStartedAt(e.target.value)} className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground font-mono" required />
+            </div>
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground">Ended</label>
+              <input type="datetime-local" value={endedAt} onChange={(e) => setEndedAt(e.target.value)} className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground font-mono" required />
+            </div>
+          </div>
+          <div className="grid grid-cols-2 gap-3">
+            <div className="space-y-1">
+              <label className="text-xs text-muted-foreground">Duration (derived)</label>
+              <p className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs font-mono text-foreground">{Math.max(0, Math.round((new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 60000))} minutes</p>
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Focus category</label>

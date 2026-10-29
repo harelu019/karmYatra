@@ -6,6 +6,7 @@ import { validateBackup, chunks, BACKUP_COLLECTIONS } from '../src/utils/backupV
 import { localCache } from '../src/lib/localCache.ts';
 import { clampFloatingPosition } from '../src/utils/viewportPosition.ts';
 import { getRecurrenceOccurrenceId } from '../src/utils/taskRecurrence.ts';
+import { normalizeGoogleCalendarSyncInterval } from '../src/utils/googleCalendar.ts';
 
 const session = { schemaVersion: 1, sessionId: 'test', mode: 'flow', phase: 'focus', status: 'running', startedAt: 1000, lastTickAt: 2000, elapsedSeconds: 10, targetDurationSeconds: 0, round: 1, notes: '', distractions: [] };
 test('restoration accepts running flow and rejects corrupt clock state', () => {
@@ -30,6 +31,13 @@ test('recurrence occurrence IDs are stable and safe for document paths', () => {
   assert.notEqual(occurrenceId, getRecurrenceOccurrenceId('series/with slash', '2026-10-30'));
   assert.throws(() => getRecurrenceOccurrenceId('', '2026-10-29'));
   assert.throws(() => getRecurrenceOccurrenceId('series', 'tomorrow'));
+});
+test('Google Calendar sync frequency defaults old or invalid settings safely and supports manual mode', () => {
+  assert.equal(normalizeGoogleCalendarSyncInterval(undefined), 5);
+  assert.equal(normalizeGoogleCalendarSyncInterval(15), 15);
+  assert.equal(normalizeGoogleCalendarSyncInterval(0), 0);
+  assert.equal(normalizeGoogleCalendarSyncInterval(7), 5);
+  assert.equal(normalizeGoogleCalendarSyncInterval('15'), 5);
 });
 test('backup validates all collections before allowing a restore', () => {
   assert.throws(() => validateBackup({ schemaVersion: 2, data: { goals: [{ id: 'good' }], segmentTasks: [{ id: '../bad' }] } }));

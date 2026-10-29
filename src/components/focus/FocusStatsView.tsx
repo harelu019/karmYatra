@@ -100,6 +100,16 @@ export function FocusStatsView({
     return calculateFocusStreaks(sessions, settings.dayBoundaryHour);
   }, [sessions, settings.dayBoundaryHour]);
 
+  const totalFocusCycles = React.useMemo(() => sessions.reduce((total, session) => {
+    const storedCount = session.focusCyclesCompleted;
+    const completedCycles = session.isManual || !session.completed || session.phase !== "focus"
+      ? 0
+      : typeof storedCount === "number" && Number.isFinite(storedCount)
+        ? Math.min(1, Math.max(0, Math.floor(storedCount)))
+        : 1;
+    return total + completedCycles;
+  }, 0), [sessions]);
+
   // Navigate range
   const handlePrev = () => {
     if (granularity === "day") setAnchorDate((d) => subDays(d, 1));
@@ -281,7 +291,7 @@ export function FocusStatsView({
       </div>
 
       {/* Summary KPI Cards Grid */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Focus Time */}
         <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
@@ -337,6 +347,20 @@ export function FocusStatsView({
             <p className="text-[11px] text-muted-foreground mt-0.5">
               Best: {streaks.longestStreak} days
             </p>
+          </div>
+        </div>
+
+        {/* All-time completed focus blocks, derived from synced session records. */}
+        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col justify-between">
+          <div className="flex items-center justify-between text-muted-foreground">
+            <span className="text-xs font-medium uppercase tracking-wider">Focus Cycles</span>
+            <CheckCircle className="w-4 h-4 text-teal-500" />
+          </div>
+          <div className="mt-2">
+            <p className="font-mono text-2xl font-bold text-foreground">
+              {totalFocusCycles.toLocaleString()}
+            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">completed focus blocks · all time</p>
           </div>
         </div>
 

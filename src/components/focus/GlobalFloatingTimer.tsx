@@ -1,10 +1,13 @@
 import * as React from "react";
 import { useLocation } from "wouter";
 import { motion, useDragControls } from "framer-motion";
-import { Play, Pause, Maximize2, X, Timer, GripVertical } from "lucide-react";
+import { Play, Pause, Maximize2, X, Timer, GripVertical, Pin } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import { useFocusTimer } from "@/hooks/useFocusTimer";
 import { formatDigitalTimer } from "@/utils/focusTime";
 import { clampFloatingPosition } from "@/utils/viewportPosition";
+import { isDesktopApp } from "@/lib/platform/runtime";
+import { toast } from "sonner";
 
 const MINIMIZED_STORAGE_KEY = "focus-floating-timer-minimized";
 let minimizedAcrossMounts = false;
@@ -47,14 +50,18 @@ export function GlobalFloatingTimer() {
   const timer = useFocusTimer();
 
   const { activeSession, remainingSeconds, startTimer, pauseTimer, resumeTimer } = timer;
+  const desktop = isDesktopApp();
 
-  // Do not render if on the focus page itself, or if there is no active session
+  // The standalone desktop overlay has its own compact timer surface.
+  if (new URLSearchParams(window.location.search).get("window") === "focus-overlay") return null;
+  // Do not render on the focus page itself. Desktop users can pin a quick-start pill
+  // before a session exists; browser behavior remains unchanged.
   if (location === "/focus") return null;
-  if (!activeSession || activeSession.status === "idle") return null;
+  if ((!activeSession || activeSession.status === "idle") && !desktop) return null;
 
-  const isRunning = activeSession.status === "running";
-  const isPaused = activeSession.status === "paused";
-  const phase = activeSession.phase;
+  const isRunning = activeSession?.status === "running";
+  const isPaused = activeSession?.status === "paused";
+  const phase = activeSession?.phase;
 
   const handleTogglePlay = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -65,6 +72,17 @@ export function GlobalFloatingTimer() {
 
   const handleOpenFocusPage = () => {
     setLocation("/focus");
+  };
+
+  const handlePinToDesktop = async (event: React.MouseEvent) => {
+    event.stopPropagation();
+    try {
+      const status = await invoke<{ pinned: boolean; visibleOnAllWorkspaces: boolean }>("show_focus_overlay");
+      if (!status.pinned) toast.error("The desktop focus pill opened, but this desktop session does not support always-on-top windows.");
+      else if (!status.visibleOnAllWorkspaces) toast.info("The pill is on top of other apps. Cross-workspace visibility depends on your desktop system and may be unavailable.");
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "The desktop focus pill could not be opened.");
+    }
   };
 
   const handleDragEnd = (_event: MouseEvent | TouchEvent | PointerEvent, info: { offset: { x: number; y: number } }) => {
@@ -94,19 +112,29 @@ export function GlobalFloatingTimer() {
       >
         {minimized ? (
           /* Minimized Badge Bubble */
-          <button
-            type="button"
-            onClick={() => setMinimizedAndPersist(false)}
-            onPointerDown={(event) => dragControls.start(event)}
-            className="group flex items-center gap-2.5 px-3.5 py-2.5 rounded-full bg-card/90 border border-primary/40 backdrop-blur-xl shadow-2xl hover:scale-105 transition-all"
-            title="Drag to move · click to expand"
-          >
-            <span className={`w-2.5 h-2.5 rounded-full ${isRunning ? "bg-emerald-500 animate-pulse" : "bg-amber-400"}`} />
-            <span className="font-mono text-xs font-bold text-foreground tabular-nums">
-              {formatDigitalTimer(remainingSeconds)}
-            </span>
-            <Timer className="w-3.5 h-3.5 text-primary group-hover:rotate-12 transition-transform" />
-          </button>
+          <div className="group flex items-center gap-2 rounded-full border border-primary/40 bg-card/90 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl transition-all hover:scale-105">
+            <button
+              type="button"
+              onClick={() => setMinimizedAndPersist(false)}
+              onPointerDown={(event) => dragControls.start(event)}
+              className="flex items-center gap-2.5 py-1 text-left"
+              title="Drag to move · click to expand"
+            >
+              <span className={`h-2.5 w-2.5 rounded-full ${isRunning ? "animate-pulse bg-emerald-500" : "bg-amber-400"}`} />
+              <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+                {activeSession ? formatDigitalTimer(remainingSeconds) : "Focus"}
+              </span>
+              <Timer className="h-3.5 w-3.5 text-primary transition-transform group-hover:rotate-12" />
+            </button>
+            {desktop && <button
+              type="button"
+              onClick={handlePinToDesktop}
+              onPointerDown={(event) => event.stopPropagation()}
+              className="rounded-full p-1.5 text-primary hover:bg-primary/15"
+              title="Pin focus pill above your other apps"
+              aria-label="Pin focus pill above other apps"
+            ><Pin className="h-3 w-3" /></button>}
+          </div>
         ) : (
           /* Full Floating Card */
           <div className="w-72 rounded-2xl border border-primary/30 bg-card/90 backdrop-blur-xl p-3.5 shadow-2xl shadow-black/20 flex flex-col gap-2.5">
@@ -120,7 +148,7 @@ export function GlobalFloatingTimer() {
                 <GripVertical className="w-3.5 h-3.5 text-muted-foreground/60" />
                 <span className={`w-2 h-2 rounded-full ${isRunning ? "bg-emerald-500 animate-pulse" : "bg-amber-400"}`} />
                 <span className="text-[10px] font-mono font-bold uppercase tracking-wider text-muted-foreground">
-                  {phase === "focus" ? `${activeSession.mode} Focus` : "Break Time"}
+                  {activeSession ? phase === "focus" ? `${activeSession.mode} Focus` : "Break Time" : "Focus timer"}
                 </span>
               </div>
 
@@ -133,6 +161,13 @@ export function GlobalFloatingTimer() {
                 >
                   <X className="w-3.5 h-3.5" />
                 </button>
+                {desktop && <button
+                  type="button"
+                  onClick={handlePinToDesktop}
+                  className="rounded-lg p-1 text-primary transition hover:bg-primary/10"
+                  title="Pin focus pill above your other apps"
+                  aria-label="Pin focus pill above other apps"
+                ><Pin className="h-3.5 w-3.5" /></button>}
               </div>
             </div>
 
@@ -143,7 +178,7 @@ export function GlobalFloatingTimer() {
                   {formatDigitalTimer(remainingSeconds)}
                 </span>
                 <span className="text-xs text-muted-foreground truncate font-medium">
-                  {activeSession.taskTitle || "Unlinked Focus Session"}
+                  {activeSession?.taskTitle || (activeSession ? "Unlinked Focus Session" : "Ready when you are")}
                 </span>
               </div>
 

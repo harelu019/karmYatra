@@ -30,6 +30,8 @@ export interface NewFocusSessionInput {
   durationSeconds: number;
   targetDurationSeconds: number;
   completed: boolean;
+  focusCyclesCompleted?: number;
+  focusRunId?: string;
   taskId?: string | null;
   taskTitle?: string | null;
   segmentId?: string | null;
@@ -52,6 +54,26 @@ function cleanFirestoreData<T extends Record<string, any>>(obj: T): Record<strin
     }
   }
   return clean;
+}
+
+function resolveFocusCyclesCompleted(session: {
+  focusCyclesCompleted?: number;
+  completed?: boolean;
+  isManual?: boolean;
+  phase?: FocusSession["phase"];
+}): number {
+  if (session.isManual || !session.completed || (session.phase && session.phase !== "focus")) return 0;
+  if (typeof session.focusCyclesCompleted === "number" && Number.isFinite(session.focusCyclesCompleted)) {
+    return Math.min(1, Math.max(0, Math.floor(session.focusCyclesCompleted)));
+  }
+  // Legacy focus records represent one completed block; manual time entries do not.
+  return !session.isManual && session.completed ? 1 : 0;
+}
+
+function inferLegacyFocusRunId(documentId: string): string | undefined {
+  // Older timer records used focus_<timerRunId>_<startedAtEpoch> as their stable ID.
+  const match = /^focus_(.+)_\d{10,16}$/.exec(documentId);
+  return match?.[1];
 }
 
 function useFocusSessionsState() {
@@ -100,6 +122,13 @@ function useFocusSessionsState() {
             targetDurationSeconds:
               typeof data.targetDurationSeconds === "number" ? data.targetDurationSeconds : 1500,
             completed: Boolean(data.completed),
+            focusCyclesCompleted: resolveFocusCyclesCompleted({
+              focusCyclesCompleted: data.focusCyclesCompleted,
+              completed: Boolean(data.completed),
+              isManual: Boolean(data.isManual),
+              phase: data.phase || "focus",
+            }),
+            focusRunId: typeof data.focusRunId === "string" ? data.focusRunId : inferLegacyFocusRunId(docSnap.id),
             taskId: data.taskId ?? null,
             taskTitle: data.taskTitle ?? null,
             segmentId: data.segmentId ?? null,
@@ -152,6 +181,8 @@ function useFocusSessionsState() {
       durationSeconds: Math.max(0, Math.floor(input.durationSeconds)),
       targetDurationSeconds: Math.max(0, Math.floor(input.targetDurationSeconds)),
       completed: input.completed,
+      focusCyclesCompleted: resolveFocusCyclesCompleted(input),
+      focusRunId: input.focusRunId,
       taskId: input.taskId ?? null,
       taskTitle: input.taskTitle ?? null,
       segmentId: input.segmentId ?? null,
@@ -189,8 +220,18 @@ function useFocusSessionsState() {
     if (!uid) throw new Error("User not authenticated");
 
     const docRef = doc(db, "users", uid, "focusSessions", sessionId);
+    const existing = sessions.find((session) => session.id === sessionId);
+    const merged = { ...existing, ...edits };
+    const cycleCountChanged = "completed" in edits || "isManual" in edits;
+    const focusCyclesCompleted = edits.focusCyclesCompleted === undefined && cycleCountChanged
+      ? !merged.isManual && merged.completed ? 1 : 0
+      : resolveFocusCyclesCompleted(merged);
     const payload = cleanFirestoreData({
       ...edits,
+      ...(typeof edits.startedAt === "string" && Number.isFinite(Date.parse(edits.startedAt))
+        ? { attributedDayId: getFocusDateId(new Date(edits.startedAt), settings.dayBoundaryHour) }
+        : {}),
+      focusCyclesCompleted,
       updatedAt: new Date().toISOString(),
     });
     await updateDoc(docRef, payload);
@@ -252,6 +293,7 @@ function useFocusSessionsState() {
         "Ended At",
         "Duration (Seconds)",
         "Completed",
+        "Focus Cycles Completed",
         "Focus Category",
         "Task Title",
         "Segment Name",
@@ -266,6 +308,7 @@ function useFocusSessionsState() {
         s.endedAt,
         s.durationSeconds,
         s.completed ? "Yes" : "No",
+        resolveFocusCyclesCompleted(s),
         s.subject || "",
         s.taskTitle || "",
         s.segmentName || "",

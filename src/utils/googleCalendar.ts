@@ -24,6 +24,15 @@ export interface GoogleCalendarSyncResult {
   nextSyncToken: string;
 }
 
+export const GOOGLE_CALENDAR_SYNC_INTERVALS = [0, 5, 15, 30] as const;
+export type GoogleCalendarSyncIntervalMinutes = typeof GOOGLE_CALENDAR_SYNC_INTERVALS[number];
+
+export function normalizeGoogleCalendarSyncInterval(value: unknown): GoogleCalendarSyncIntervalMinutes {
+  return typeof value === 'number' && GOOGLE_CALENDAR_SYNC_INTERVALS.includes(value as GoogleCalendarSyncIntervalMinutes)
+    ? value as GoogleCalendarSyncIntervalMinutes
+    : 5;
+}
+
 export interface GoogleCalendarEventResource {
   id?: string;
   status?: string;
@@ -45,6 +54,7 @@ interface GoogleEventsListResponse {
 const API_ROOT = 'https://www.googleapis.com/calendar/v3/calendars/primary/events';
 const MAX_PAGES = 500;
 const MAX_EVENTS = 25_000;
+const MAX_EVENT_SEGMENTS = 15_000;
 
 function hashText(value: string): string {
   let a = 0x811c9dc5;
@@ -98,7 +108,8 @@ function materializeEvent(
     const end = parseCivilDate(event.end.date);
     if (!start || !end || end <= start) return [];
     const cursor = new Date(start);
-    while (cursor < end && segments.length < 40) {
+    while (cursor < end) {
+      if (segments.length >= MAX_EVENT_SEGMENTS) throw new Error('A Google Calendar event spans too many dates to import safely.');
       const day = dateId(cursor);
       segments.push({ id: makeEventId(sourceCalendarId, event.id, day), title, dateId: day, startTime: '', endTime: '', notes,
         source: 'google', sourceCalendarId, sourceCalendarName, sourceEventUid, sourceOccurrenceId, isAllDay: true });
@@ -112,7 +123,8 @@ function materializeEvent(
   const end = new Date(event.end.dateTime);
   if (!Number.isFinite(start.getTime()) || !Number.isFinite(end.getTime()) || end <= start) return [];
   const cursor = new Date(start.getFullYear(), start.getMonth(), start.getDate());
-  while (cursor < end && segments.length < 40) {
+  while (cursor < end) {
+    if (segments.length >= MAX_EVENT_SEGMENTS) throw new Error('A Google Calendar event spans too many dates to import safely.');
     const nextDay = new Date(cursor);
     nextDay.setDate(nextDay.getDate() + 1);
     const segmentStart = start > cursor ? start : cursor;
@@ -136,8 +148,21 @@ async function fetchPage(accessToken: string, query: URLSearchParams): Promise<G
   try { body = await response.json() as GoogleEventsListResponse; }
   catch { body = {}; }
   if (!response.ok) {
-    if (response.status === 401 || response.status === 403) {
+    if (response.status === 410) {
+      throw new Error(`Google Calendar sync failed (410): ${body.error?.message || 'The sync cursor expired.'}`);
+    }
+    if (response.status === 401) {
       throw new Error('Google Calendar access expired or was declined. Reconnect to continue syncing.');
+    }
+    if (response.status === 403) {
+      const detail = body.error?.message ?? '';
+      if (/accessNotConfigured|calendar.*api.*(disabled|not been used)|has not been used/i.test(detail)) {
+        throw new Error('Google Calendar API is disabled for this Google Cloud project. Enable the Calendar API, then reconnect.');
+      }
+      if (/insufficientPermissions|insufficient authentication scopes/i.test(detail)) {
+        throw new Error('Google Calendar read access was not granted. Reconnect and approve the requested Calendar permission.');
+      }
+      throw new Error(detail || 'Google Calendar denied this request. Check the granted Calendar access and try again.');
     }
     throw new Error(body.error?.message || `Google Calendar sync failed (${response.status}).`);
   }

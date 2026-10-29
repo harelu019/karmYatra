@@ -1,27 +1,33 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   GoogleAuthProvider,
-  linkWithPopup,
-  reauthenticateWithPopup,
+  inMemoryPersistence,
   signInWithPopup,
+  setPersistence,
   signOut,
 } from 'firebase/auth';
 import { toast } from 'sonner';
-import { useAuth } from '@/context/AuthContext';
-import { auth } from '@/lib/firebase';
+import { getStartupProgress } from '@/lib/loadingCoordinator';
+import { calendarOAuthAuth } from '@/lib/firebase';
+import { startBackgroundActivity } from '@/lib/backgroundActivities';
 import type { useCalendarEvents } from '@/hooks/useCalendarEvents';
-import { fetchGoogleCalendarChanges, googleCalendarSourceId } from '@/utils/googleCalendar';
+import {
+  fetchGoogleCalendarChanges,
+  googleCalendarSourceId,
+  GOOGLE_CALENDAR_SYNC_INTERVALS,
+  normalizeGoogleCalendarSyncInterval,
+  type GoogleCalendarSyncIntervalMinutes,
+} from '@/utils/googleCalendar';
 
 const GOOGLE_CALENDAR_SCOPE = 'https://www.googleapis.com/auth/calendar.events.owned.readonly';
-const AUTO_SYNC_INTERVAL_MS = 5 * 60 * 1000;
 
 type SyncStatus = 'idle' | 'syncing' | 'connected' | 'offline' | 'needs-reconnect' | 'error';
+type GoogleCalendarSyncFrequency = GoogleCalendarSyncIntervalMinutes;
 type CalendarActions = Pick<ReturnType<typeof useCalendarEvents>,
-  'googleCalendarConnection' | 'saveGoogleCalendarConnection' | 'removeGoogleCalendarConnection' | 'applyGoogleCalendarSync'>;
+  'googleCalendarConnection' | 'saveGoogleCalendarConnection' | 'removeGoogleCalendarConnection' | 'removeGoogleCalendarEvents' | 'applyGoogleCalendarSync'>;
 
 export function useGoogleCalendarSync(calendar: CalendarActions) {
-  const { isLocalWorkspace } = useAuth();
-  const { googleCalendarConnection, saveGoogleCalendarConnection, removeGoogleCalendarConnection, applyGoogleCalendarSync } = calendar;
+  const { googleCalendarConnection, saveGoogleCalendarConnection, removeGoogleCalendarConnection, removeGoogleCalendarEvents, applyGoogleCalendarSync } = calendar;
   const [accessToken, setAccessToken] = useState<string | null>(null);
   const [status, setStatus] = useState<SyncStatus>('idle');
   const [lastError, setLastError] = useState('');
@@ -37,17 +43,18 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     isSyncing.current = true;
     setStatus('syncing');
     setLastError('');
+    const activity = startBackgroundActivity({ title: 'Google Calendar sync', detail: 'Checking for calendar changes.', workspaceKey: getStartupProgress().workspaceKey });
     try {
       const currentConnection = googleCalendarConnection;
       const accountEmail = expectedEmail || currentConnection?.accountEmail;
       if (!accountEmail) throw new Error('Connect a Google account before syncing.');
       const sourceId = googleCalendarSourceId(accountEmail);
       const sameAccount = currentConnection?.accountEmail.trim().toLowerCase() === accountEmail.trim().toLowerCase();
-      if (currentConnection?.sourceCalendarId && !sameAccount) {
-        // Replacing the linked Google account also replaces the old primary-calendar snapshot.
-        await removeGoogleCalendarConnection();
-      }
+      const previousSourceId = currentConnection?.sourceCalendarId && !sameAccount
+        ? currentConnection.sourceCalendarId
+        : undefined;
       const syncToken = sameAccount ? currentConnection?.syncToken : undefined;
+      activity.update({ detail: 'Fetching calendar changes.' });
       let result = await fetchGoogleCalendarChanges({
         accessToken: token,
         sourceCalendarId: sourceId,
@@ -56,6 +63,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       });
       let fullSync = !syncToken;
       if ('invalidSyncToken' in result) {
+        activity.update({ detail: 'Refreshing the calendar snapshot.' });
         result = await fetchGoogleCalendarChanges({
           accessToken: token,
           sourceCalendarId: sourceId,
@@ -65,7 +73,20 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       }
       if ('invalidSyncToken' in result) throw new Error('Google Calendar needs a fresh sync. Try again.');
 
-      const applied = await applyGoogleCalendarSync(sourceId, result.events, result.tombstones, fullSync);
+      activity.update({ detail: `Applying ${result.events.length.toLocaleString()} calendar changes.` });
+      const applied = await applyGoogleCalendarSync(sourceId, result.events, result.tombstones, fullSync, (progress) => {
+        if (progress.stage === 'queued') {
+          activity.update({ status: 'queued', detail: 'Calendar changes are saved on this device and waiting for cloud confirmation.' });
+        } else {
+          activity.update({
+            detail: 'Saving calendar changes.',
+            progress: progress.total ? { current: progress.current, total: progress.total, unit: 'events' } : undefined,
+          });
+        }
+      });
+      // Keep the old snapshot intact until the replacement account has synced
+      // successfully, so a failed account switch cannot erase cached events.
+      if (previousSourceId) await removeGoogleCalendarEvents(previousSourceId);
       const now = new Date().toISOString();
       await saveGoogleCalendarConnection({
         accountEmail,
@@ -76,11 +97,15 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       });
       consecutiveFailures.current = 0;
       setStatus('connected');
+      activity.complete(applied.queuedForSync
+        ? 'Calendar changes are saved on this device; cloud sync is still pending.'
+        : `${applied.addedOrUpdated.toLocaleString()} calendar changes applied.`);
       if (typeof window !== 'undefined') window.dispatchEvent(new Event('karmyatra:sync-recovered'));
       return applied;
     } catch (error) {
       const message = error instanceof Error ? error.message : 'Google Calendar could not be synced.';
       setLastError(message);
+      activity.fail(message);
       const needsReconnect = /access expired|declined|reconnect/i.test(message);
       setStatus(needsReconnect ? 'needs-reconnect' : 'error');
       consecutiveFailures.current += 1;
@@ -91,51 +116,71 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     } finally {
       isSyncing.current = false;
     }
-  }, [applyGoogleCalendarSync, googleCalendarConnection, removeGoogleCalendarConnection, saveGoogleCalendarConnection]);
+  }, [applyGoogleCalendarSync, googleCalendarConnection, removeGoogleCalendarEvents, saveGoogleCalendarConnection]);
 
   const connectAndSync = useCallback(async () => {
     const provider = new GoogleAuthProvider();
     provider.addScope(GOOGLE_CALENDAR_SCOPE);
     provider.setCustomParameters({ prompt: 'consent select_account' });
-    let temporaryLocalSignIn = false;
+    setStatus('syncing');
+    setLastError('');
     try {
-      const currentUser = auth.currentUser;
-      let credentialResult: Awaited<ReturnType<typeof signInWithPopup>>;
-      if (!currentUser) {
-        if (!isLocalWorkspace) throw new Error('Sign in to your Karmyatra account before connecting Google Calendar.');
-        credentialResult = await signInWithPopup(auth, provider);
-        temporaryLocalSignIn = true;
-      } else if (currentUser.providerData.some((item) => item.providerId === 'google.com')) {
-        credentialResult = await reauthenticateWithPopup(currentUser, provider);
-      } else {
-        credentialResult = await linkWithPopup(currentUser, provider);
-      }
+      // A separate in-memory Auth instance avoids auth/user-mismatch and keeps
+      // Calendar account selection independent from the Karmyatra login.
+      await setPersistence(calendarOAuthAuth, inMemoryPersistence);
+      const credentialResult = await signInWithPopup(calendarOAuthAuth, provider);
       const credential = GoogleAuthProvider.credentialFromResult(credentialResult);
       if (!credential?.accessToken) throw new Error('Google did not return Calendar access. Try connecting again.');
-      const email = credentialResult.user.email || auth.currentUser?.email;
+      const email = credentialResult.user.email;
       if (!email) throw new Error('Google did not provide an account email. Try connecting again.');
-      setAccessToken(credential.accessToken);
       const applied = await syncWithToken(credential.accessToken, email);
+      setAccessToken(credential.accessToken);
       toast.success(`Google Calendar connected${applied ? ` · ${applied.addedOrUpdated} event${applied.addedOrUpdated === 1 ? '' : 's'} synced` : ''}`);
       return true;
     } catch (error) {
       const code = (error as { code?: string })?.code;
-      const message = code === 'auth/credential-already-in-use' || code === 'auth/account-exists-with-different-credential'
-        ? 'That Google account is linked to a different Karmyatra account. Sign in to that account to connect its calendar.'
-        : error instanceof Error ? error.message : 'Google Calendar could not be connected.';
+      const pendingCredential = typeof code === 'string'
+        ? GoogleAuthProvider.credentialFromError(error as Parameters<typeof GoogleAuthProvider.credentialFromError>[0])
+        : null;
+      const pendingEmail = (error as { customData?: { email?: string } })?.customData?.email;
+      if (pendingCredential?.accessToken && pendingEmail) {
+        try {
+          // Firebase may reject an OAuth identity because of a Karmyatra account
+          // collision even though the Google Calendar grant itself is valid.
+          // Use the returned Google token directly; do not link or switch users.
+          const applied = await syncWithToken(pendingCredential.accessToken, pendingEmail);
+          setAccessToken(pendingCredential.accessToken);
+          toast.success(`Google Calendar connected${applied ? ` · ${applied.addedOrUpdated} event${applied.addedOrUpdated === 1 ? '' : 's'} synced` : ''}`);
+          return true;
+        } catch (recoveryError) {
+          error = recoveryError;
+        }
+      }
+      const authMessages: Record<string, string> = {
+        'auth/unauthorized-domain': 'Firebase Auth rejected this app domain. Add it to the project’s authorized domains, then reconnect Google Calendar.',
+        'auth/operation-not-allowed': 'Google sign-in is disabled for this Firebase project. Enable the Google provider, then reconnect.',
+        'auth/popup-blocked': 'The Google sign-in window was blocked. Allow popups for this app and try again.',
+        'auth/network-request-failed': 'Could not reach Firebase Auth. Check your connection and try again.',
+        'auth/credential-already-in-use': 'Firebase could not use this Google identity for Calendar. Your Karmyatra sign-in was left unchanged; choose the Google account you want to sync and try again.',
+        'auth/account-exists-with-different-credential': 'Firebase could not use this Google identity for Calendar. Your Karmyatra sign-in was left unchanged; choose the Google account you want to sync and try again.',
+        'auth/user-mismatch': 'Google could not confirm the selected Calendar account. Your Karmyatra sign-in was left unchanged; choose the Google account you want to sync and try again.',
+        'auth/popup-closed-by-user': 'The Google Calendar sign-in window was closed before linking completed.',
+      };
+      const message = (code && authMessages[code]) || (error instanceof Error ? error.message : 'Google Calendar could not be connected.');
+      setLastError(message);
+      setStatus(/access expired|declined|reconnect/i.test(message) ? 'needs-reconnect' : 'error');
       toast.error(message);
       return false;
     } finally {
-      // The device-only workspace uses a temporary Firebase OAuth session only to obtain
-      // the short-lived Google token. The token itself stays in memory and is never saved.
-      if (temporaryLocalSignIn && auth.currentUser) {
-        try { await signOut(auth); } catch { /* Keep the local workspace usable if cleanup fails. */ }
+      // The short-lived OAuth identity and token are never persisted by Firebase.
+      if (calendarOAuthAuth.currentUser) {
+        try { await signOut(calendarOAuthAuth); } catch { /* The main workspace auth remains separate. */ }
       }
     }
-  }, [isLocalWorkspace, syncWithToken]);
+  }, [syncWithToken]);
 
   const syncNow = useCallback(async () => {
-    if (!accessToken) return connectAndSync();
+    if (!accessToken || status === 'needs-reconnect') return connectAndSync();
     try {
       const result = await syncWithToken(accessToken);
       if (result) toast.success(`${result.addedOrUpdated} Google Calendar event${result.addedOrUpdated === 1 ? '' : 's'} updated`);
@@ -143,7 +188,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     } catch {
       return false;
     }
-  }, [accessToken, connectAndSync, syncWithToken]);
+  }, [accessToken, connectAndSync, status, syncWithToken]);
 
   const disconnect = useCallback(async () => {
     setAccessToken(null);
@@ -153,23 +198,43 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     toast.success('Google Calendar disconnected and its cached events removed');
   }, [removeGoogleCalendarConnection]);
 
+  const setAutoSyncIntervalMinutes = useCallback(async (minutes: number) => {
+    if (!GOOGLE_CALENDAR_SYNC_INTERVALS.includes(minutes as GoogleCalendarSyncFrequency)) {
+      throw new Error('Choose one of the available sync frequencies.');
+    }
+    if (!googleCalendarConnection) throw new Error('Connect Google Calendar before changing its sync frequency.');
+    await saveGoogleCalendarConnection({ ...googleCalendarConnection, autoSyncIntervalMinutes: minutes as GoogleCalendarSyncFrequency });
+  }, [googleCalendarConnection, saveGoogleCalendarConnection]);
+
   useEffect(() => {
     if (!accessToken || !googleCalendarConnection) return;
-    const interval = window.setInterval(() => {
+    const intervalMinutes = normalizeGoogleCalendarSyncInterval(googleCalendarConnection.autoSyncIntervalMinutes);
+    if (intervalMinutes === 0) return;
+    const intervalMs = intervalMinutes * 60 * 1000;
+    const syncIfDue = () => {
+      if (!navigator.onLine || status === 'needs-reconnect') return;
+      const lastSyncedAt = Date.parse(googleCalendarConnection.lastSyncedAt ?? '');
+      if (Number.isFinite(lastSyncedAt) && Date.now() - lastSyncedAt < intervalMs) return;
       void syncWithToken(accessToken).catch(() => {});
-    }, AUTO_SYNC_INTERVAL_MS);
-    const syncOnReturn = () => {
-      if (document.visibilityState === 'visible' && navigator.onLine) void syncWithToken(accessToken).catch(() => {});
     };
-    const syncOnReconnect = () => { void syncWithToken(accessToken).catch(() => {}); };
-    document.addEventListener('visibilitychange', syncOnReturn);
-    window.addEventListener('online', syncOnReconnect);
+    const lastSyncedAt = Date.parse(googleCalendarConnection.lastSyncedAt ?? '');
+    const firstDelay = Number.isFinite(lastSyncedAt)
+      ? Math.max(0, lastSyncedAt + intervalMs - Date.now())
+      : 0;
+    let interval: number | undefined;
+    const firstRun = window.setTimeout(() => {
+      syncIfDue();
+      interval = window.setInterval(syncIfDue, intervalMs);
+    }, firstDelay);
+    document.addEventListener('visibilitychange', syncIfDue);
+    window.addEventListener('online', syncIfDue);
     return () => {
-      window.clearInterval(interval);
-      document.removeEventListener('visibilitychange', syncOnReturn);
-      window.removeEventListener('online', syncOnReconnect);
+      window.clearTimeout(firstRun);
+      if (interval !== undefined) window.clearInterval(interval);
+      document.removeEventListener('visibilitychange', syncIfDue);
+      window.removeEventListener('online', syncIfDue);
     };
-  }, [accessToken, googleCalendarConnection, syncWithToken]);
+  }, [accessToken, googleCalendarConnection, status, syncWithToken]);
 
   useEffect(() => {
     if (googleCalendarConnection && status === 'idle') setStatus(navigator.onLine ? 'needs-reconnect' : 'offline');
@@ -182,5 +247,6 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     connectAndSync,
     syncNow,
     disconnect,
+    setAutoSyncIntervalMinutes,
   };
 }

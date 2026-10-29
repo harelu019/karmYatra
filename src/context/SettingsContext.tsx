@@ -15,7 +15,10 @@ import { useTheme } from "next-themes";
 
 interface SettingsContextValue {
   settings: LuminaSettings;
+  /** True only while no usable settings value exists. Defaults/cache are usable immediately. */
   loading: boolean;
+  /** True while account settings still need server reconciliation. */
+  refreshing: boolean;
   updateSetting: <K extends keyof LuminaSettings>(
     key: K,
     value: LuminaSettings[K]
@@ -81,7 +84,8 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     const cached = uid ? localCache.get<Partial<LuminaSettings>>(uid, "focusSettings") : null;
     return withDeviceSettings(uid, cached ?? DEFAULT_SETTINGS);
   });
-  const [loading, setLoading] = React.useState(true);
+  const [loading, setLoading] = React.useState(false);
+  const [refreshing, setRefreshing] = React.useState(Boolean(uid));
 
   // Undo history stack
   const undoStackRef = React.useRef<{ prev: Partial<LuminaSettings>; label: string }[]>([]);
@@ -137,19 +141,21 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   }, [uid]);
 
   // Firestore sync
-  React.useEffect(() => {
+  React.useLayoutEffect(() => {
     if (!uid) {
       setSettings(withDeviceSettings(uid, DEFAULT_SETTINGS));
       setLoading(false);
+      setRefreshing(false);
       return;
     }
 
     // Auth can resolve after the app shell mounts (notably in the Tauri
     // WebView). Hydrate this account's own cached settings immediately instead
     // of briefly reusing defaults or the previous workspace's preferences.
-    setLoading(true);
     const cached = localCache.get<Partial<LuminaSettings>>(uid, "focusSettings");
-    if (cached) setSettings(withDeviceSettings(uid, cached));
+    setSettings(withDeviceSettings(uid, cached ?? DEFAULT_SETTINGS));
+    setLoading(false);
+    setRefreshing(true);
 
     const docRef = doc(db, "users", uid, "userSettings", "preferences");
     const unsubscribe = onSnapshot(
@@ -161,6 +167,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
           setSettings(clean);
           localCache.set(uid, "focusSettings", clean);
           setLoading(false);
+          if (!snapshot.metadata.fromCache) setRefreshing(false);
         } else {
           // An empty local Firestore cache is not proof that the remote account
           // has no settings. Never seed defaults until the server confirms the
@@ -172,12 +179,14 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
             setDoc(docRef, initial, { merge: true }).catch(() => {});
             localCache.set(uid, "focusSettings", initial);
           }
-          if (cachedSettings || !snapshot.metadata.fromCache) setLoading(false);
+          setLoading(false);
+          if (!snapshot.metadata.fromCache) setRefreshing(false);
         }
       },
       (err) => {
         console.warn("[Settings] Firestore sync fallback to cache:", err);
         setLoading(false);
+        setRefreshing(false);
       }
     );
 
@@ -304,6 +313,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       value={{
         settings,
         loading,
+        refreshing,
         updateSetting,
         updateSettings,
         resetSetting,

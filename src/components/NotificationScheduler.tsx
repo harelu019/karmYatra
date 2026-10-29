@@ -1,18 +1,23 @@
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation } from 'wouter';
 import { toast } from 'sonner';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useTasks } from '@/hooks/useTasks';
 import { sendAppNotification, listenForNotificationActions } from '@/lib/platform/notifications';
+import { replaceWebNotificationAlarms } from '@/lib/platform/notificationAlarms';
+import { isDesktopApp } from '@/lib/platform/runtime';
+import { focusAudio } from '@/utils/focusSound';
 import type { ActiveFocusSession } from '@/types/focus';
 import type { LuminaSettings } from '@/types/settings';
 import type { SegmentTask } from '@/types/tasks';
 
-type NotificationKind = 'focus' | 'focus-warning' | 'task' | 'routine' | 'backup' | 'sync';
-type DeliveryState = 'pending' | 'delivered' | 'cancelled' | 'snoozed';
-type NotificationRoute = '/' | '/focus' | '/tasks' | '/schedule' | '/accomplishments' | '/analysis' | '/settings?category=data';
+type NotificationKind = 'focus' | 'focus-warning' | 'flow' | 'task' | 'routine' | 'backup' | 'sync';
+type DeliveryState = 'pending' | 'scheduled' | 'delivered' | 'cancelled' | 'snoozed';
+type NotificationRoute = '/' | '/focus' | '/tasks' | '/schedule' | '/accomplishments' | '/analysis' | '/settings?category=data' | '/settings?category=plugins';
 
 interface PlannedNotification {
   id: string;
@@ -25,7 +30,9 @@ interface PlannedNotification {
   taskId?: string;
   status: DeliveryState;
   updatedAt: number;
-  delivery?: 'in-app' | 'desktop' | 'muted' | 'quiet-hours';
+  delivery?: 'in-app' | 'scheduled' | 'system' | 'desktop' | 'muted' | 'quiet-hours';
+  systemNotification?: boolean;
+  alarmSound?: boolean;
 }
 
 interface NotificationStore {
@@ -72,6 +79,43 @@ function readStore(storageKey: string): NotificationStore {
 function writeStore(storageKey: string, store: NotificationStore): void {
   try { localStorage.setItem(storageKey, JSON.stringify(store)); }
   catch { console.warn('[notifications] Could not persist the local reminder ledger.'); }
+}
+
+/** Serialize browser-tab deliveries so two open tabs cannot emit the same reminder. */
+function withNotificationDispatchLock(dispatch: () => void): void {
+  const locks = (navigator as Navigator & {
+    locks?: { request<T>(name: string, options: { mode: 'exclusive'; ifAvailable: true }, callback: (lock: unknown | null) => T): Promise<T> };
+  }).locks;
+  if (locks) {
+    void locks.request('karmyatra:notification-dispatch', { mode: 'exclusive', ifAvailable: true }, (lock) => {
+      if (lock) dispatch();
+    }).catch((error) => console.warn('[notifications] Cross-tab notification lock failed.', error));
+    return;
+  }
+
+  const key = 'karmyatra:notification-dispatch-lock';
+  const owner = `${Date.now()}:${Math.random().toString(36).slice(2)}`;
+  let claimed = false;
+  try {
+    const current = JSON.parse(localStorage.getItem(key) || 'null') as { owner?: string; expiresAt?: number } | null;
+    if (current?.owner && (current.expiresAt ?? 0) > Date.now()) return;
+    localStorage.setItem(key, JSON.stringify({ owner, expiresAt: Date.now() + 5000 }));
+    const savedLock = JSON.parse(localStorage.getItem(key) || 'null') as { owner?: string } | null;
+    claimed = savedLock?.owner === owner;
+  } catch {
+    // Storage can be disabled in restrictive browser modes; allow the reminder
+    // through instead of turning a storage restriction into a lost alert.
+    dispatch();
+    return;
+  }
+  if (!claimed) return;
+  try { dispatch(); }
+  finally {
+    try {
+      const latest = JSON.parse(localStorage.getItem(key) || 'null') as { owner?: string } | null;
+      if (latest?.owner === owner) localStorage.removeItem(key);
+    } catch { /* Expiry releases a lock if storage disappears during delivery. */ }
+  }
 }
 
 function focusEndTime(session: ActiveFocusSession): number {
@@ -137,6 +181,21 @@ function buildPlan(
         });
       }
     }
+  }
+
+  if (session?.status === 'running' && session.mode === 'flow' && settings.flowAlertIntervalMinutes > 0) {
+    const intervalSeconds = settings.flowAlertIntervalMinutes * 60;
+    const elapsedSeconds = session.elapsedSeconds + Math.max(0, now - session.lastTickAt) / 1000;
+    const milestone = Math.floor(elapsedSeconds / intervalSeconds) + 1;
+    const milestoneMinutes = milestone * settings.flowAlertIntervalMinutes;
+    add({
+      id: `flow:${session.sessionId}:${milestone}`,
+      kind: 'flow',
+      title: `Flow State milestone: ${milestoneMinutes} minutes`,
+      body: `You have been focused for ${milestoneMinutes} minutes.`,
+      fireAt: session.lastTickAt + Math.max(0, milestone * intervalSeconds - session.elapsedSeconds) * 1000,
+      route: '/focus',
+    });
   }
 
   if (settings.taskRemindersEnabled) {
@@ -232,6 +291,24 @@ function getBackupAt(uid: string): number | null {
   } catch { return null; }
 }
 
+function sendSystemNotification(entry: PlannedNotification, storeKey: string, priority: 'normal' | 'high'): void {
+  void sendAppNotification({
+    title: entry.title,
+    body: entry.body,
+    route: entry.route,
+    taskId: entry.taskId,
+    id: entry.id,
+    priority,
+  }).then((sent) => {
+    if (sent) return;
+    const store = readStore(storeKey);
+    const saved = store.entries[entry.id];
+    if (saved?.status !== 'delivered' || (saved.delivery !== 'system' && saved.delivery !== 'desktop')) return;
+    store.entries[entry.id] = { ...saved, delivery: 'muted', updatedAt: Date.now() };
+    writeStore(storeKey, store);
+  }).catch((error) => console.warn('[notifications] System notification could not be delivered.', error));
+}
+
 export function NotificationScheduler() {
   const { user } = useAuth();
   const { settings, loading: settingsLoading } = useSettings();
@@ -241,6 +318,8 @@ export function NotificationScheduler() {
   const routeRef = useRef(setLocation);
   const currentRef = useRef({ allTasks, activeSession, settings, uid: user?.uid ?? '', loading: settingsLoading || tasksLoading });
   const planSignatureRef = useRef('');
+  const nativeRecoveryIdsRef = useRef(new Set<string>());
+  const nativeScheduleRetryAtRef = useRef(0);
   const lastFocusDeliveredRef = useRef(false);
 
   routeRef.current = setLocation;
@@ -258,6 +337,7 @@ export function NotificationScheduler() {
     if (!entry) return;
     store.entries[id] = { ...entry, status: 'snoozed', fireAt: Date.now() + 5 * 60_000, updatedAt: Date.now() };
     writeStore(storeKey, store);
+    planSignatureRef.current = '';
   }, []);
 
   const deliverDue = useCallback((now = Date.now()) => {
@@ -265,59 +345,89 @@ export function NotificationScheduler() {
     if (current.loading) return;
     const { uid, settings: currentSettings } = current;
     const storeKey = `karmyatra:notification-schedule:v1:${uid || 'device'}`;
-    const store = readStore(storeKey);
-    let changed = false;
-    for (const entry of Object.values(store.entries)) {
-      if ((entry.status !== 'pending' && entry.status !== 'snoozed') || entry.fireAt > now) continue;
-      const visible = document.visibilityState === 'visible';
-      if (entry.kind !== 'focus' && currentSettings.notificationsPaused) continue;
-      if (currentSettings.quietHoursEnabled && !(visible && entry.kind === 'focus')) {
-        const until = quietHoursEnd(now, currentSettings.quietHoursStart, currentSettings.quietHoursEnd);
-        if (until) {
-          if (entry.eventAt && entry.eventAt <= until) {
-            store.entries[entry.id] = { ...entry, status: 'cancelled', delivery: 'quiet-hours', updatedAt: now };
-          } else {
-            store.entries[entry.id] = { ...entry, status: 'pending', fireAt: until, updatedAt: now };
+    const dispatch = () => {
+      const store = readStore(storeKey);
+      let changed = false;
+      // A tab can suspend its worker under memory pressure. On the web, overdue
+      // scheduled entries are safe to recover here because only the page shows
+      // them; the native Tauri queue owns its own delivery and must not be replayed.
+      if (!isDesktopApp()) {
+        for (const [id, entry] of Object.entries(store.entries)) {
+          if (entry.status === 'scheduled' && entry.fireAt <= now) {
+            store.entries[id] = { ...entry, status: 'pending', updatedAt: now };
+            changed = true;
           }
-          changed = true;
-          continue;
         }
       }
+      for (const entry of Object.values(store.entries)) {
+        if ((entry.status !== 'pending' && entry.status !== 'snoozed') || entry.fireAt > now) continue;
+        const visible = document.visibilityState === 'visible';
+        if (entry.kind !== 'focus' && entry.kind !== 'flow' && currentSettings.notificationsPaused) continue;
+        if (currentSettings.quietHoursEnabled && !(visible && entry.kind === 'focus')) {
+          const until = quietHoursEnd(now, currentSettings.quietHoursStart, currentSettings.quietHoursEnd);
+          if (until) {
+            if (entry.eventAt && entry.eventAt <= until) {
+              store.entries[entry.id] = { ...entry, status: 'cancelled', delivery: 'quiet-hours', updatedAt: now };
+            } else {
+              store.entries[entry.id] = { ...entry, status: 'pending', fireAt: until, updatedAt: now };
+              planSignatureRef.current = '';
+            }
+            changed = true;
+            continue;
+          }
+        }
 
-      let delivery: PlannedNotification['delivery'] = 'in-app';
-      if (entry.kind === 'focus') {
-        lastFocusDeliveredRef.current = !visible;
-        if (visible) {
-          routeRef.current('/focus');
-        } else if (currentSettings.notificationsEnabled && !currentSettings.notificationsPaused && currentSettings.alertSystemNotification) {
-          delivery = 'desktop';
-          void sendAppNotification({ title: entry.title, body: entry.body, route: entry.route });
-        } else {
+        let delivery: PlannedNotification['delivery'] = 'in-app';
+        if (entry.kind === 'focus') {
+          lastFocusDeliveredRef.current = !visible;
+          if (visible) {
+            routeRef.current('/focus');
+          } else if (currentSettings.notificationsEnabled && !currentSettings.notificationsPaused && currentSettings.alertSystemNotification) {
+            delivery = 'system';
+            sendSystemNotification(entry, storeKey, 'high');
+          } else {
+            delivery = 'muted';
+          }
+        } else if (entry.kind === 'flow') {
+          const canPlayWebChime = !isDesktopApp() || (document.visibilityState === 'visible' && document.hasFocus());
+          if (currentSettings.alertChime && currentSettings.soundEnabled && canPlayWebChime) {
+            focusAudio.setVolume(currentSettings.soundVolume);
+            focusAudio.playChime(currentSettings.chimePreset || 'school_bell', 3);
+          }
+          if (visible) {
+            toast.info(entry.title);
+          } else if (currentSettings.notificationsEnabled && currentSettings.alertSystemNotification) {
+            delivery = 'system';
+            sendSystemNotification(entry, storeKey, 'high');
+          } else {
+            delivery = 'muted';
+          }
+        } else if (entry.kind === 'focus-warning' && !currentSettings.alertSystemNotification) {
           delivery = 'muted';
-        }
-      } else if (entry.kind === 'focus-warning' && !currentSettings.alertSystemNotification) {
-        delivery = 'muted';
-      } else if (visible) {
-        const open = () => navigateTo(entry);
-        const snooze = () => snoozeEntry(entry.id);
-        toast(entry.title, {
-          description: entry.body,
-          duration: 9000,
-          action: { label: 'Open', onClick: open },
-          ...(entry.kind === 'task' ? { cancel: { label: 'Snooze 5m', onClick: snooze } } : {}),
-        });
-      } else {
-        if (!currentSettings.notificationsEnabled) {
-          delivery = 'muted';
+        } else if (visible) {
+          const open = () => navigateTo(entry);
+          const snooze = () => snoozeEntry(entry.id);
+          toast(entry.title, {
+            description: entry.body,
+            duration: 9000,
+            action: { label: 'Open', onClick: open },
+            ...(entry.kind === 'task' ? { cancel: { label: 'Snooze 5m', onClick: snooze } } : {}),
+          });
         } else {
-          delivery = 'desktop';
-          void sendAppNotification({ title: entry.title, body: entry.body, route: entry.route, taskId: entry.taskId });
+          if (!currentSettings.notificationsEnabled) {
+            delivery = 'muted';
+          } else {
+            delivery = 'system';
+            sendSystemNotification(entry, storeKey, entry.kind === 'focus-warning' ? 'high' : 'normal');
+          }
         }
+        store.entries[entry.id] = { ...entry, status: 'delivered', delivery, updatedAt: now };
+        changed = true;
       }
-      store.entries[entry.id] = { ...entry, status: 'delivered', delivery, updatedAt: now };
-      changed = true;
-    }
-    if (changed) writeStore(storeKey, store);
+      if (changed) writeStore(storeKey, store);
+    };
+    if (isDesktopApp()) dispatch();
+    else withNotificationDispatchLock(dispatch);
   }, [navigateTo, snoozeEntry]);
 
   const reconcileAndDeliver = useCallback(() => {
@@ -326,9 +436,17 @@ export function NotificationScheduler() {
     const now = Date.now();
     const lastBackupAt = getBackupAt(current.uid);
     const plan = buildPlan(current.allTasks, current.activeSession, current.settings, current.uid, lastBackupAt, now);
-    const signature = JSON.stringify(plan.map(({ id, fireAt, title, body, route, taskId }) => [id, fireAt, title, body, route, taskId]));
+    const signature = JSON.stringify({
+      uid: current.uid,
+      plan: plan.map(({ id, fireAt, title, body, route, taskId }) => [id, fireAt, title, body, route, taskId]),
+      preferences: [current.settings.notificationsEnabled, current.settings.notificationsPaused,
+        current.settings.alertSystemNotification, current.settings.quietHoursEnabled,
+        current.settings.quietHoursStart, current.settings.quietHoursEnd,
+        current.settings.alertChime, current.settings.soundEnabled,
+        current.settings.chimePreset, current.settings.soundVolume],
+    });
     const storeKey = `karmyatra:notification-schedule:v1:${current.uid || 'device'}`;
-    if (signature !== planSignatureRef.current) {
+    if (signature !== planSignatureRef.current && now >= nativeScheduleRetryAtRef.current) {
       planSignatureRef.current = signature;
       const store = readStore(storeKey);
       const desired = new Map(plan.map((entry) => [entry.id, entry]));
@@ -338,21 +456,129 @@ export function NotificationScheduler() {
           store.entries[id] = { ...entry, status: 'delivered', delivery: existing.delivery, updatedAt: existing.updatedAt };
         } else if (existing?.status === 'snoozed' && existing.fireAt > now) {
           store.entries[id] = { ...entry, status: 'snoozed', fireAt: existing.fireAt, updatedAt: existing.updatedAt };
+        } else if (existing?.status === 'pending' && existing.fireAt > entry.fireAt) {
+          store.entries[id] = { ...entry, status: 'pending', fireAt: existing.fireAt, updatedAt: existing.updatedAt };
         } else {
           store.entries[id] = { ...entry, status: 'pending', updatedAt: existing?.updatedAt ?? now };
         }
       }
       for (const entry of Object.values(store.entries)) {
-        if (entry.status === 'pending' || entry.status === 'snoozed') {
+        if (entry.status === 'pending' || entry.status === 'scheduled' || entry.status === 'snoozed') {
           if (!desired.has(entry.id) && entry.kind !== 'sync') {
             store.entries[entry.id] = { ...entry, status: 'cancelled', updatedAt: now };
           }
+        }
+      }
+
+      const futureEntries: PlannedNotification[] = [];
+      for (const entry of plan) {
+        const saved = store.entries[entry.id];
+        if (!saved || saved.status === 'delivered' || saved.status === 'cancelled') continue;
+        let fireAt = saved.status === 'snoozed' || saved.fireAt > entry.fireAt ? saved.fireAt : entry.fireAt;
+        if (fireAt <= now) continue;
+        if (isDesktopApp() && current.settings.quietHoursEnabled) {
+          const quietUntil = quietHoursEnd(fireAt, current.settings.quietHoursStart, current.settings.quietHoursEnd);
+          if (quietUntil) {
+            if (entry.eventAt && entry.eventAt <= quietUntil) continue;
+            fireAt = quietUntil;
+          }
+        }
+        let canSchedule = true;
+        let systemNotification = true;
+        let alarmSound = false;
+        if (isDesktopApp()) {
+          const notificationMasterEnabled = current.settings.notificationsEnabled;
+          if (entry.kind === 'focus' || entry.kind === 'focus-warning' || entry.kind === 'flow') {
+            systemNotification = notificationMasterEnabled
+              && current.settings.alertSystemNotification
+              && (entry.kind === 'flow' || !current.settings.notificationsPaused);
+            alarmSound = (entry.kind === 'focus' || entry.kind === 'flow')
+              && current.settings.alertChime
+              && current.settings.soundEnabled;
+            // Focus chimes are independent of OS banners, so keep the native
+            // deadline even when the user has disabled notification banners.
+            canSchedule = systemNotification || alarmSound;
+          } else {
+            systemNotification = notificationMasterEnabled && !current.settings.notificationsPaused;
+            canSchedule = systemNotification;
+          }
+        }
+        if (canSchedule) futureEntries.push({ ...entry, fireAt, systemNotification, alarmSound });
+      }
+      const scheduledIds = new Set(futureEntries.map((entry) => entry.id));
+      for (const entry of plan) {
+        const saved = store.entries[entry.id];
+        if (!saved || saved.status === 'delivered' || saved.status === 'cancelled') continue;
+        if (scheduledIds.has(entry.id)) {
+          const scheduled = futureEntries.find((candidate) => candidate.id === entry.id)!;
+          store.entries[entry.id] = { ...saved, status: 'scheduled', fireAt: scheduled.fireAt, delivery: 'scheduled', updatedAt: saved.updatedAt };
+        } else if (saved.status === 'scheduled') {
+          store.entries[entry.id] = { ...saved, status: 'pending', delivery: undefined, updatedAt: now };
         }
       }
       for (const [id, entry] of Object.entries(store.entries)) {
         if (now - entry.updatedAt > 90 * DAY_MS && (entry.status === 'delivered' || entry.status === 'cancelled')) delete store.entries[id];
       }
       writeStore(storeKey, store);
+
+      const alarms = futureEntries.map((entry) => ({ id: entry.id, fireAt: entry.fireAt }));
+      if (isDesktopApp()) {
+        void invoke('replace_scheduled_notifications', {
+          alarms: futureEntries.map((entry) => ({
+            id: entry.id,
+            title: entry.title,
+            body: entry.body,
+            fireAt: entry.fireAt,
+            route: entry.route,
+            taskId: entry.taskId ?? '',
+            highPriority: entry.kind === 'focus' || entry.kind === 'focus-warning' || entry.kind === 'flow',
+            systemNotification: entry.systemNotification ?? true,
+            alarmSound: entry.alarmSound ?? (current.settings.alertChime && current.settings.soundEnabled && (entry.kind === 'focus' || entry.kind === 'flow')),
+            chimePreset: current.settings.chimePreset,
+            soundVolume: current.settings.soundVolume / 100,
+          })),
+        }).catch((error: unknown) => {
+          console.warn('[notifications] Native alarm scheduling is unavailable; falling back to the app clock.', error);
+          planSignatureRef.current = '';
+          nativeScheduleRetryAtRef.current = Date.now() + 5000;
+          const fallbackStore = readStore(storeKey);
+          for (const entry of futureEntries) {
+            const saved = fallbackStore.entries[entry.id];
+            if (saved?.status === 'scheduled') {
+              fallbackStore.entries[entry.id] = { ...saved, status: 'pending', delivery: undefined, updatedAt: Date.now() };
+            }
+          }
+          writeStore(storeKey, fallbackStore);
+        });
+      } else {
+        replaceWebNotificationAlarms(alarms);
+      }
+    }
+    if (isDesktopApp()) {
+      // Native deadlines can fire before the async Tauri event listener is
+      // ready (for example on startup). Re-claim overdue entries so a fired
+      // notification can replay its completion event, or fall back to JS if
+      // the native queue no longer owns it.
+      const store = readStore(storeKey);
+      for (const entry of Object.values(store.entries)) {
+        if (entry.status !== 'scheduled' || entry.fireAt > now || nativeRecoveryIdsRef.current.has(entry.id)) continue;
+        nativeRecoveryIdsRef.current.add(entry.id);
+        const fallback = () => {
+          const latest = readStore(storeKey);
+          if (latest.entries[entry.id]?.status === 'scheduled') {
+            latest.entries[entry.id] = { ...latest.entries[entry.id], status: 'pending', delivery: undefined, updatedAt: Date.now() };
+            writeStore(storeKey, latest);
+            deliverDue(Date.now());
+          }
+        };
+        void invoke<boolean>('fire_scheduled_notification', { id: entry.id })
+          .then((handled) => { if (!handled) fallback(); })
+          .catch((error: unknown) => {
+            console.warn('[notifications] Recovering an overdue native alarm in the app scheduler.', error);
+            fallback();
+          })
+          .finally(() => nativeRecoveryIdsRef.current.delete(entry.id));
+      }
     }
     deliverDue(now);
   }, [deliverDue]);
@@ -374,11 +600,11 @@ export function NotificationScheduler() {
       const dateId = localDateId(new Date(now));
       const title = detail?.needsReconnect ? 'Google Calendar needs reconnecting' : 'Google Calendar sync needs attention';
       const body = detail?.needsReconnect
-        ? 'Reconnect Google Calendar in Schedule to resume updates.'
-        : 'Open Schedule to review the calendar sync and retry.';
+        ? 'Reconnect Google Calendar in Settings → Plugins to resume updates.'
+        : 'Open Settings → Plugins to review the calendar sync and retry.';
       const entry: PlannedNotification = {
         id: `sync:${dateId}:${detail?.needsReconnect ? 'reconnect' : 'error'}`,
-        kind: 'sync', title, body, fireAt: now, route: '/schedule', status: 'pending', updatedAt: now,
+        kind: 'sync', title, body, fireAt: now, route: '/settings?category=plugins', status: 'pending', updatedAt: now,
       };
       const { uid } = currentRef.current;
       const storeKey = `karmyatra:notification-schedule:v1:${uid || 'device'}`;
@@ -422,6 +648,65 @@ export function NotificationScheduler() {
       };
       const store = readStore(storeKey);
       if (store.entries[id]?.status === 'delivered') return;
+      // Ask the native queue to own a scheduled phase alert. This also closes
+      // the boundary race between the timer tick and the native deadline worker.
+      if (isDesktopApp() && store.entries[id]?.status === 'scheduled') {
+        const deliverFallback = () => {
+          const latest = readStore(storeKey);
+          if (latest.entries[id]?.status !== 'scheduled') return;
+          latest.entries[id] = { ...entry, status: 'pending', updatedAt: Date.now() };
+          writeStore(storeKey, latest);
+          deliverDue(Date.now());
+        };
+        void invoke<boolean>('fire_scheduled_notification', { id }).then((handled) => {
+          if (!handled) deliverFallback();
+        }).catch((error: unknown) => {
+          console.warn('[notifications] Native focus alarm handoff failed.', error);
+          deliverFallback();
+        });
+        return;
+      }
+      store.entries[id] = entry;
+      writeStore(storeKey, store);
+      deliverDue(now);
+    };
+    const onFocusFlowMilestone = (event: Event) => {
+      const detail = (event as CustomEvent<{ sessionId?: string; milestone?: number; minutes?: number }>).detail;
+      if (!detail?.sessionId || !Number.isFinite(detail.milestone)) return;
+      const id = `flow:${detail.sessionId}:${detail.milestone}`;
+      const now = Date.now();
+      const storeKey = `karmyatra:notification-schedule:v1:${currentRef.current.uid || 'device'}`;
+      const store = readStore(storeKey);
+      const existing = store.entries[id];
+      if (existing?.status === 'delivered') return;
+      const minutes = detail.minutes ?? currentRef.current.settings.flowAlertIntervalMinutes * (detail.milestone ?? 1);
+      const entry: PlannedNotification = {
+        id,
+        kind: 'flow',
+        title: `Flow State milestone: ${minutes} minutes`,
+        body: `You have been focused for ${minutes} minutes.`,
+        fireAt: now,
+        route: '/focus',
+        status: 'pending',
+        updatedAt: now,
+      };
+      if (isDesktopApp() && existing?.status === 'scheduled') {
+        const deliverFallback = () => {
+          const latest = readStore(storeKey);
+          if (latest.entries[id]?.status !== 'scheduled') return;
+          latest.entries[id] = entry;
+          writeStore(storeKey, latest);
+          deliverDue(Date.now());
+        };
+        void invoke<boolean>('fire_scheduled_notification', { id }).then((handled) => {
+          if (!handled) deliverFallback();
+        }).catch((error: unknown) => {
+          console.warn('[notifications] Native Flow State alarm handoff failed.', error);
+          deliverFallback();
+        });
+        return;
+      }
+      if (existing?.status === 'scheduled') return;
       store.entries[id] = entry;
       writeStore(storeKey, store);
       deliverDue(now);
@@ -432,12 +717,16 @@ export function NotificationScheduler() {
       const store = readStore(storeKey);
       let changed = false;
       for (const entry of Object.values(store.entries)) {
-        if (entry.kind === 'sync' && (entry.status === 'pending' || entry.status === 'snoozed')) {
+        if (entry.kind === 'sync' && (entry.status === 'pending' || entry.status === 'scheduled' || entry.status === 'snoozed')) {
           store.entries[entry.id] = { ...entry, status: 'cancelled', updatedAt: Date.now() };
           changed = true;
         }
       }
-      if (changed) writeStore(storeKey, store);
+      if (changed) {
+        writeStore(storeKey, store);
+        planSignatureRef.current = '';
+        reconcileAndDeliver();
+      }
     };
     const onBackupSaved = () => {
       planSignatureRef.current = '';
@@ -450,12 +739,58 @@ export function NotificationScheduler() {
       }
       reconcileAndDeliver();
     };
+    const onWebAlarmDue = (event: Event) => {
+      if (isDesktopApp()) return;
+      const ids = (event as CustomEvent<{ ids?: string[] }>).detail?.ids;
+      if (!Array.isArray(ids)) return;
+      const { uid } = currentRef.current;
+      const storeKey = `karmyatra:notification-schedule:v1:${uid || 'device'}`;
+      const store = readStore(storeKey);
+      const now = Date.now();
+      let changed = false;
+      for (const id of ids) {
+        const entry = store.entries[id];
+        if (entry?.status !== 'scheduled') continue;
+        store.entries[id] = { ...entry, status: 'pending', updatedAt: now };
+        changed = true;
+      }
+      if (changed) writeStore(storeKey, store);
+      deliverDue(now);
+    };
+    const onNativeAlarmDue = (event: Event) => {
+      if (!isDesktopApp()) return;
+      const detail = (event as CustomEvent<{ id?: string; delivered?: boolean }>).detail;
+      if (!detail?.id) return;
+      const { uid } = currentRef.current;
+      const storeKey = `karmyatra:notification-schedule:v1:${uid || 'device'}`;
+      const store = readStore(storeKey);
+      const entry = store.entries[detail.id];
+      if (entry?.status !== 'scheduled') return;
+      const now = Date.now();
+      store.entries[detail.id] = detail.delivered
+        ? { ...entry, status: 'delivered', delivery: 'system', updatedAt: now }
+        : { ...entry, status: 'pending', delivery: undefined, updatedAt: now };
+      writeStore(storeKey, store);
+      if (!detail.delivered) deliverDue(now);
+    };
     window.addEventListener('karmyatra:notification-open', onOpen);
     window.addEventListener('karmyatra:sync-attention', onSyncAttention);
     window.addEventListener('karmyatra:sync-recovered', onSyncRecovered);
     window.addEventListener('karmyatra:focus-phase-complete', onFocusPhaseComplete);
+    window.addEventListener('karmyatra:focus-flow-milestone', onFocusFlowMilestone);
     window.addEventListener('karmyatra:backup-saved', onBackupSaved);
+    window.addEventListener('karmyatra:alarms-due', onWebAlarmDue);
     document.addEventListener('visibilitychange', onVisibility);
+    let nativeAlarmUnlisten: (() => void) | undefined;
+    let disposed = false;
+    if (isDesktopApp()) {
+      void listen<{ id?: string; delivered?: boolean }>('desktop:notification-fired', (event) => {
+        onNativeAlarmDue(new CustomEvent('desktop:notification-fired', { detail: event.payload }));
+      }).then((stop) => {
+        nativeAlarmUnlisten = stop;
+        if (disposed) stop();
+      }).catch((error: unknown) => console.warn('[notifications] Native alarm events are unavailable.', error));
+    }
     const interval = window.setInterval(reconcileAndDeliver, 1000);
     reconcileAndDeliver();
     return () => {
@@ -464,8 +799,12 @@ export function NotificationScheduler() {
       window.removeEventListener('karmyatra:sync-attention', onSyncAttention);
       window.removeEventListener('karmyatra:sync-recovered', onSyncRecovered);
       window.removeEventListener('karmyatra:focus-phase-complete', onFocusPhaseComplete);
+      window.removeEventListener('karmyatra:focus-flow-milestone', onFocusFlowMilestone);
       window.removeEventListener('karmyatra:backup-saved', onBackupSaved);
+      window.removeEventListener('karmyatra:alarms-due', onWebAlarmDue);
       document.removeEventListener('visibilitychange', onVisibility);
+      disposed = true;
+      nativeAlarmUnlisten?.();
       onNativeAction();
     };
   }, [deliverDue, reconcileAndDeliver]);

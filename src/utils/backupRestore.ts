@@ -1,6 +1,7 @@
 import { collection, getDocs, writeBatch, doc } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
-import { BACKUP_COLLECTIONS, chunks, validateBackup, type BackupCollection, type BackupItem } from './backupValidation';
+import { BACKUP_COLLECTIONS, chunks, type BackupCollection, type BackupItem } from './backupValidation';
+import { validateBackupText } from './backupValidationClient';
 import { saveTextFile } from '@/lib/platform/files';
 
 export interface KarmyatraFullBackup {
@@ -29,22 +30,35 @@ export async function exportAllUserData(uid: string): Promise<boolean> {
   );
 }
 
-export async function importUserData(uid: string, jsonString: string): Promise<{ success: boolean; message: string }> {
+export interface BackupRestoreProgress {
+  stage: 'validating' | 'restoring';
+  current: number;
+  total: number;
+  collection?: BackupCollection;
+}
+
+export async function importUserData(
+  uid: string,
+  jsonString: string,
+  onProgress?: (progress: BackupRestoreProgress) => void,
+): Promise<{ success: boolean; message: string }> {
   if (!uid) throw new Error('User not authenticated');
-  let parsed: unknown;
-  try { parsed = JSON.parse(jsonString); }
-  catch { throw new Error('Invalid JSON file'); }
-  const data = validateBackup(parsed);
+  onProgress?.({ stage: 'validating', current: 0, total: 0 });
+  const data = await validateBackupText(jsonString);
+  const totalItems = BACKUP_COLLECTIONS.reduce((total, name) => total + (data[name]?.length ?? 0), 0);
   let totalRestored = 0;
   try {
     for (const name of BACKUP_COLLECTIONS) {
-      for (const group of chunks(data[name] ?? [])) {
+      const items = data[name] ?? [];
+      if (items.length) onProgress?.({ stage: 'restoring', current: totalRestored, total: totalItems, collection: name });
+      for (const group of chunks(items)) {
         const batch = writeBatch(db);
         for (const { id, ...rest } of group) {
           batch.set(doc(db, 'users', uid, name, id), rest, { merge: true });
         }
         await batch.commit();
         totalRestored += group.length;
+        onProgress?.({ stage: 'restoring', current: totalRestored, total: totalItems, collection: name });
       }
     }
   } catch (error) {

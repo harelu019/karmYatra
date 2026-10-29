@@ -15,6 +15,7 @@ import {
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
+import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { Category, DEFAULT_CATEGORIES } from "../types/categories";
 
 function useCategoriesState() {
@@ -43,6 +44,15 @@ function useCategoriesState() {
       q,
       async (snapshot) => {
         if (snapshot.empty) {
+          // A cache-only empty snapshot is not proof that the account has no
+          // remote categories. Keep usable defaults on screen, then wait for
+          // server confirmation before creating remote documents.
+          if (snapshot.metadata.fromCache && uid !== LOCAL_WORKSPACE_UID) {
+            const cachedCategories = localCache.get<Category[]>(uid, 'categories');
+            setCategories(cachedCategories && cachedCategories.length ? cachedCategories : DEFAULT_CATEGORIES);
+            setLoading(false);
+            return;
+          }
           // Auto-seed default categories if user has none
           try {
             const batch = writeBatch(db);

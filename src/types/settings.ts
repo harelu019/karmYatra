@@ -9,6 +9,7 @@ export type SettingsCategory =
   | "notificationsSound"
   | "data"
   | "desktop"
+  | "plugins"
   | "accountSecurity"
   | "about";
 

@@ -2,6 +2,16 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { registerSW } from "virtual:pwa-register";
+import { reportStartupStep } from "@/lib/loadingCoordinator";
+
+reportStartupStep('runtime', 'complete', 'Application code is running');
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.addEventListener('message', (event: MessageEvent) => {
+    if (event.data?.type !== 'karmyatra:notification-open') return;
+    window.dispatchEvent(new CustomEvent('karmyatra:notification-open', { detail: event.data }));
+  });
+}
 
 // A native host owns its update lifecycle. Web updates require an explicit action
 // so an arriving service worker never reloads a journal or rating form mid-edit.

@@ -4,7 +4,7 @@ import {
   persistentLocalCache,
   persistentMultipleTabManager,
 } from "firebase/firestore";
-import { initializeApp } from "firebase/app";
+import { getApps, initializeApp } from "firebase/app";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -16,9 +16,15 @@ const firebaseConfig = {
   appId: import.meta.env.VITE_FIREBASE_APP_ID || "1:664744074166:web:b4b51db779c4d5c5a67f17",
 };
 
-const app = initializeApp(firebaseConfig);
+const app = getApps().find((candidate) => candidate.name === '[DEFAULT]') ?? initializeApp(firebaseConfig);
 
 export const auth = getAuth(app);
+
+// Google Calendar OAuth runs in an isolated, in-memory Firebase Auth instance.
+// It must never link, replace, or reauthenticate the user's Karmyatra identity.
+const calendarOAuthApp = getApps().find((candidate) => candidate.name === 'karmyatra-calendar-oauth')
+  ?? initializeApp(firebaseConfig, 'karmyatra-calendar-oauth');
+export const calendarOAuthAuth = getAuth(calendarOAuthApp);
 
 // Modern Firestore offline cache setup replacing deprecated enableIndexedDbPersistence()
 export const db = initializeFirestore(app, {

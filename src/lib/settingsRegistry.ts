@@ -50,6 +50,11 @@ export const CATEGORY_METADATA: Record<
     description: "Optional system tray and quick capture controls for the desktop app",
     icon: "MonitorCog",
   },
+  plugins: {
+    label: "Plugins",
+    description: "Connect calendars and manage imported calendar files",
+    icon: "Plug",
+  },
   accountSecurity: {
     label: "Account & Security",
     description: "PIN protection and session security",
@@ -430,7 +435,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "alertSystemNotification",
     category: "focus",
     label: "System Notifications",
-    description: "Send one desktop alert for focus and break transitions when Karmyatra is in the background.",
+    description: "Send a system alert for focus and break transitions when the app is in the background. Karmyatra prioritizes these alarms; notification prominence and sound follow your operating system settings.",
     type: "boolean",
     defaultValue: true,
   },
@@ -601,8 +606,8 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
     id: "notificationsEnabled",
     category: "notificationsSound",
-    label: "Enable desktop notifications",
-    description: "Allow desktop alerts when Karmyatra is in the background. Reminders run only while the app is open; in-app focus screens still work.",
+    label: "Enable system notifications",
+    description: "Allow system alerts while the app is in the background. Tauri alarms work while the app is running in the tray; web and PWA alarms need the browser app to remain open and may be delayed if the browser suspends it.",
     type: "boolean",
     defaultValue: true,
   },

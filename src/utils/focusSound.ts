@@ -1,6 +1,8 @@
-// ── Procedural Web Audio Engine for Focus Sounds & Chimes ──────────────────
-// 100% offline, procedural sound generator using Web Audio API.
-// No external MP3 downloads or CDNs required.
+// Procedural Audio Engine for Focus Sounds & Chimes
+// Native Tauri playback with a browser Web Audio implementation/fallback.
+// Both backends are 100% offline; no media downloads or codecs are required.
+
+import { invoke } from "@tauri-apps/api/core";
 
 class FocusAudioEngine {
   private ctx: AudioContext | null = null;
@@ -9,6 +11,21 @@ class FocusAudioEngine {
   private currentInterval: number | null = null;
   private currentType: string = "none";
   private currentVolume: number = 0.5;
+  private backend: "none" | "web" | "native" = "none";
+  private pendingType: string | null = null;
+  private operation = 0;
+  private nativeQueue: Promise<unknown> = Promise.resolve();
+
+  private isTauriRuntime() {
+    return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+  }
+
+  private queueNative<T>(command: string, args?: Record<string, unknown>): Promise<T> {
+    const request = this.nativeQueue.then(() => invoke<T>(command, args));
+    // Preserve command ordering after a failed request so Stop/Play recovery works.
+    this.nativeQueue = request.catch(() => undefined);
+    return request;
+  }
 
   private initContext(): AudioContext | null {
     if (typeof window === "undefined") return null;
@@ -16,9 +33,6 @@ class FocusAudioEngine {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
-    }
-    if (this.ctx.state === "suspended") {
-      this.ctx.resume().catch(() => {});
     }
     if (!this.masterGain && this.ctx) {
       this.masterGain = this.ctx.createGain();
@@ -30,6 +44,9 @@ class FocusAudioEngine {
 
   /** Resume synchronously from a play-button gesture before React effects run. */
   public async resumeFromUserGesture(): Promise<boolean> {
+    // Desktop playback is native and intentionally does not depend on a WebView
+    // user-activation token. The browser path still explicitly resumes Web Audio.
+    if (this.isTauriRuntime()) return true;
     const ctx = this.initContext();
     if (!ctx) return false;
     if ((ctx.state as AudioContextState) === "running") return true;
@@ -50,9 +67,23 @@ class FocusAudioEngine {
         0.05
       );
     }
+    if (this.backend === "native" || this.pendingType) {
+      void this.queueNative("set_ambient_sound_volume", { volume: this.currentVolume });
+    }
   }
 
   public stop() {
+    this.operation += 1;
+    this.pendingType = null;
+    if (this.backend === "native" || this.isTauriRuntime()) {
+      void this.queueNative("stop_ambient_sound").catch(() => {});
+    }
+    this.stopWebAudio();
+    this.backend = "none";
+    this.currentType = "none";
+  }
+
+  private stopWebAudio() {
     if (this.currentInterval) {
       window.clearInterval(this.currentInterval);
       this.currentInterval = null;
@@ -66,24 +97,73 @@ class FocusAudioEngine {
       }
       this.currentSourceNode = null;
     }
-    this.currentType = "none";
   }
 
-  public playSound(soundType: string, volumePercent?: number) {
+  public async playSound(soundType: string, volumePercent?: number): Promise<boolean> {
     if (volumePercent !== undefined) {
       this.setVolume(volumePercent);
     }
-    if (soundType === this.currentType && this.currentSourceNode) {
-      return; // already playing
+    if (soundType === this.currentType && this.backend !== "none") {
+      return true; // already playing
     }
-    this.stop();
 
-    if (soundType === "none") return;
+    if (soundType === "none") {
+      this.stop();
+      return true;
+    }
 
+    const operation = ++this.operation;
+    this.pendingType = soundType;
+    this.stopWebAudio();
+    this.backend = "none";
+
+    if (this.isTauriRuntime()) {
+      try {
+        await this.queueNative("start_ambient_sound", {
+          soundType,
+          volume: this.currentVolume,
+        });
+        if (operation !== this.operation) {
+          return false;
+        }
+        this.pendingType = null;
+        this.currentType = soundType;
+        this.backend = "native";
+        return true;
+      } catch (error) {
+        // A browser-quality fallback is useful on systems without an available
+        // native output device, and keeps future Tauri platforms functional.
+        if (operation !== this.operation) return false;
+        // A timed-out worker may still finish opening the device. Confirm that
+        // it has stopped before falling back, otherwise both backends could play.
+        if (String(error).includes("did not respond")) {
+          try {
+            await this.queueNative("stop_ambient_sound");
+          } catch {
+            return false;
+          }
+        }
+      }
+    }
+
+    return this.playWebSound(soundType, operation);
+  }
+
+  private async playWebSound(soundType: string, operation: number): Promise<boolean> {
     const ctx = this.initContext();
-    if (!ctx || !this.masterGain) return;
+    if (!ctx || !this.masterGain) return false;
+    if (ctx.state !== "running") {
+      try {
+        await ctx.resume();
+      } catch {
+        return false;
+      }
+    }
+    if (ctx.state !== "running" || operation !== this.operation) return false;
 
     this.currentType = soundType;
+    this.pendingType = null;
+    this.backend = "web";
 
     switch (soundType) {
       case "white":
@@ -108,8 +188,11 @@ class FocusAudioEngine {
         this.playIsochronic(ctx, 220, 10); // 10 Hz pulses
         break;
       default:
-        break;
+        this.backend = "none";
+        this.currentType = "none";
+        return false;
     }
+    return true;
   }
 
   private playNoise(ctx: AudioContext, type: "white" | "pink" | "brown") {
@@ -229,23 +312,37 @@ class FocusAudioEngine {
     } as any;
   }
 
-  public fadeAmbientSound(durationSeconds: number = 3): Promise<void> {
-    return new Promise((resolve) => {
-      if (!this.ctx || !this.masterGain || this.currentType === "none") {
-        resolve();
-        return;
+  public async fadeAmbientSound(durationSeconds: number = 3): Promise<void> {
+    if (this.currentType === "none" || this.backend === "none") return;
+
+    const durationMs = Math.max(0, durationSeconds * 1000);
+    const operation = ++this.operation;
+
+    if (this.backend === "native") {
+      const steps = Math.max(1, Math.ceil(durationMs / 100));
+      for (let step = 1; step <= steps; step += 1) {
+        await new Promise((resolve) => window.setTimeout(resolve, durationMs / steps));
+        if (operation !== this.operation || this.backend !== "native") return;
+        const volume = this.currentVolume * (1 - step / steps);
+        try {
+          await this.queueNative("set_ambient_sound_volume", { volume });
+        } catch {
+          break;
+        }
       }
+    } else if (this.ctx && this.masterGain) {
       try {
         const now = this.ctx.currentTime;
         this.masterGain.gain.cancelScheduledValues(now);
         this.masterGain.gain.setValueAtTime(this.currentVolume, now);
-        this.masterGain.gain.linearRampToValueAtTime(0.0001, now + durationSeconds);
+        this.masterGain.gain.linearRampToValueAtTime(0.0001, now + durationMs / 1000);
       } catch {}
-      setTimeout(() => {
-        this.stop();
-        resolve();
-      }, durationSeconds * 1000);
-    });
+      await new Promise((resolve) => window.setTimeout(resolve, durationMs));
+    }
+
+    // A newly-started sound invalidates this fade, preventing a stale timer
+    // from stopping playback after the user has already selected another sound.
+    if (operation === this.operation) this.stop();
   }
 
   public playChime(presetName: string = "school_bell", repeatCount: number = 3) {

@@ -17,11 +17,48 @@ function publishCloudWriteHealth() {
   const snapshot = { ...cloudWriteHealth };
   for (const listener of cloudWriteListeners) listener(snapshot);
 }
-export function getCloudWriteHealth(): CloudWriteHealth { return { ...cloudWriteHealth }; }
+export function getCloudWriteHealth(): CloudWriteHealth { return cloudWriteHealth; }
 export function subscribeCloudWriteHealth(listener: (health: CloudWriteHealth) => void): () => void {
   cloudWriteListeners.add(listener);
   listener(getCloudWriteHealth());
   return () => cloudWriteListeners.delete(listener);
+}
+
+export type CloudReadHealth = {
+  pendingServerReads: number;
+  failedReads: number;
+  pendingLocalReads: number;
+  failedLocalReads: number;
+};
+let cloudReadHealth: CloudReadHealth = { pendingServerReads: 0, failedReads: 0, pendingLocalReads: 0, failedLocalReads: 0 };
+let nextCloudReadId = 0;
+const cloudReadStates = new Map<number, 'pending' | 'failed'>();
+let nextLocalReadId = 0;
+const localReadStates = new Map<number, 'pending' | 'failed'>();
+const cloudReadListeners = new Set<(health: CloudReadHealth) => void>();
+function publishCloudReadHealth() {
+  let pendingServerReads = 0;
+  let failedReads = 0;
+  let pendingLocalReads = 0;
+  let failedLocalReads = 0;
+  for (const state of cloudReadStates.values()) {
+    if (state === 'pending') pendingServerReads += 1;
+    else failedReads += 1;
+  }
+  for (const state of localReadStates.values()) {
+    if (state === 'pending') pendingLocalReads += 1;
+    else failedLocalReads += 1;
+  }
+  if (pendingServerReads === cloudReadHealth.pendingServerReads && failedReads === cloudReadHealth.failedReads &&
+      pendingLocalReads === cloudReadHealth.pendingLocalReads && failedLocalReads === cloudReadHealth.failedLocalReads) return;
+  cloudReadHealth = { pendingServerReads, failedReads, pendingLocalReads, failedLocalReads };
+  for (const listener of cloudReadListeners) listener(cloudReadHealth);
+}
+export function getCloudReadHealth(): CloudReadHealth { return cloudReadHealth; }
+export function subscribeCloudReadHealth(listener: (health: CloudReadHealth) => void): () => void {
+  cloudReadListeners.add(listener);
+  listener(getCloudReadHealth());
+  return () => cloudReadListeners.delete(listener);
 }
 function trackCloudWrite<T>(promise: Promise<T>): Promise<T> {
   cloudWriteHealth = { ...cloudWriteHealth, pendingWrites: cloudWriteHealth.pendingWrites + 1 };
@@ -155,15 +192,53 @@ function notify(paths: string[]) {
 }
 function getChannel() {
   if (!channel && typeof BroadcastChannel !== 'undefined') {
-    channel = new BroadcastChannel('karmyatra-local-data');
-    channel.onmessage = event => { if (Array.isArray(event.data) && event.data.every(path => typeof path === 'string')) notify(event.data); };
+    try {
+      channel = new BroadcastChannel('karmyatra-local-data');
+      channel.onmessage = event => { if (Array.isArray(event.data) && event.data.every(path => typeof path === 'string')) notify(event.data); };
+    } catch {
+      // IndexedDB remains usable when the WebView/browser blocks cross-tab messaging.
+      channel = undefined;
+    }
   }
   return channel;
 }
 export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Listener['next'], error?: Listener['error']) => {
   const selection = selections.get(ref);
   const path = selection?.path ?? (ref as cloud.DocumentReference).path;
-  if (!localPath(path)) return cloud.onSnapshot(ref as cloud.DocumentReference, next, error);
+  if (!localPath(path)) {
+    const readId = ++nextCloudReadId;
+    cloudReadStates.set(readId, 'pending');
+    publishCloudReadHealth();
+    let unsubscribe = () => {};
+    try {
+      unsubscribe = (cloud.onSnapshot as (...args: any[]) => () => void)(
+        ref,
+        { includeMetadataChanges: true },
+        (snapshot: any) => {
+          if (snapshot?.metadata?.fromCache) cloudReadStates.set(readId, 'pending');
+          else cloudReadStates.delete(readId);
+          publishCloudReadHealth();
+          next(snapshot);
+        },
+        (failure: Error) => {
+          cloudReadStates.set(readId, 'failed');
+          publishCloudReadHealth();
+          error?.(failure);
+        },
+      );
+    } catch (failure) {
+      cloudReadStates.set(readId, 'failed');
+      publishCloudReadHealth();
+      error?.(failure instanceof Error ? failure : new Error('Cloud data listener could not start.'));
+    }
+    return () => {
+      unsubscribe();
+      if (cloudReadStates.delete(readId)) publishCloudReadHealth();
+    };
+  }
+  const readId = ++nextLocalReadId;
+  localReadStates.set(readId, 'pending');
+  publishCloudReadHealth();
   getChannel();
   const key = `${ref.type}:${path}:${JSON.stringify(selection?.constraints ?? [])}`;
   let subscription = subscriptions.get(key);
@@ -187,12 +262,26 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
     subscription = created;
     subscriptions.set(key, subscription);
   }
-  const listener = { next, error };
+  const listener = {
+    next: (snapshot: any) => {
+      if (localReadStates.delete(readId)) publishCloudReadHealth();
+      next(snapshot);
+    },
+    error: (failure: Error) => {
+      localReadStates.set(readId, 'failed');
+      publishCloudReadHealth();
+      error?.(failure);
+    },
+  };
   subscription.listeners.add(listener);
   const current = subscription;
   if (current.snapshot) queueMicrotask(() => { if (current.listeners.has(listener)) next(current.snapshot); });
   else current.refresh();
-  return () => { current.listeners.delete(listener); if (!current.listeners.size) subscriptions.delete(key); };
+  return () => {
+    current.listeners.delete(listener);
+    if (!current.listeners.size) subscriptions.delete(key);
+    if (localReadStates.delete(readId)) publishCloudReadHealth();
+  };
 }) as typeof cloud.onSnapshot;
 
 function mutation(ref: cloud.DocumentReference, kind: 'set' | 'update' | 'delete', value?: unknown, options?: cloud.SetOptions): LocalMutation {

@@ -43,7 +43,11 @@ export function FocusSoundController({
       toast.error("Audio could not start. Check the system output device and try Play again.");
       return;
     }
-    focusAudio.playSound(sound, settings.soundVolume);
+    const started = await focusAudio.playSound(sound, settings.soundVolume);
+    if (!started) {
+      toast.error("Audio could not start. Check the system output device and try Play again.");
+      return;
+    }
     onSelectSound(sound);
     onTogglePlay(true);
   };

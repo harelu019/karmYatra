@@ -5,6 +5,7 @@ interface Props {
   children: ReactNode;
   fallbackTitle?: string;
   fallbackAction?: "reset" | "reload";
+  onError?: (error: Error) => void;
 }
 
 interface State {
@@ -23,6 +24,7 @@ export class ErrorBoundary extends Component<Props, State> {
 
   public componentDidCatch(error: Error, errorInfo: ErrorInfo) {
     console.error("[ErrorBoundary] Uncaught component error:", error, errorInfo);
+    this.props.onError?.(error);
   }
 
   private handleReset = () => {

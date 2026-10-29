@@ -1,7 +1,7 @@
 {
   "$schema": "../gen/schemas/desktop-schema.json",
   "identifier": "main-capability",
-  "description": "Native file dialogs and focus notifications for the main window.",
+  "description": "Native dialogs, notifications, and focus pill controls for app windows.",
   "windows": ["main"],
   "permissions": [
     "core:default",

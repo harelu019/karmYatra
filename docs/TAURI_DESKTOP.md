@@ -7,31 +7,77 @@ same React application inside a local WebView.
 
 ## Desktop data and offline behavior
 
-On first launch, the desktop app opens the existing on-device workspace and
-stores productivity documents transactionally in the WebView's IndexedDB
-origin. The browser app remains available and unchanged as a separate target.
-Desktop data is local to that installation and is not silently copied to or
-from a Firebase account. Users can use the full backup and restore flow to move
-their own data between workspaces. Cloud sign-in and sync remain optional
-connected features; an on-device workspace does not require an account or
-network connection.
+On first launch, the desktop app restores a signed-in Firebase account session
+when one is available. Otherwise it opens the sign-in screen, where the user can
+choose an account or explicitly open the on-device workspace. A saved on-device
+workspace choice is remembered across launches. Device data is stored
+transactionally in the WebView's IndexedDB origin and is not silently copied to
+or from a Firebase account. Users can use the full backup and restore flow to
+move their own data between workspaces. An on-device workspace does not require
+an account or network connection.
 
 Focus elapsed time is derived from persisted wall-clock timestamps, so it stays
-accurate when a desktop window is minimized or the computer sleeps. Completion
-handling and notifications require the app process to be running; closing the
-app does not run a background timer.
+accurate when a desktop window is minimized or the computer sleeps. A native
+notification queue delivers scheduled alerts while the process remains running,
+including when the window is minimized or hidden to the tray. Closing the app
+process stops timer completion handling and scheduled notifications; no network
+connection is required while the app remains open.
+
+## Immersive break presentation
+
+The break screen is mounted above the route switch, so it appears regardless of
+which Karmyatra page is open. Each browser tab can show the overlay while that
+tab is visible; when a background tab becomes visible, it catches up from the
+persisted timer clock. Browsers do not let a website take over another tab or
+application, so a hidden web tab relies on the configured browser/PWA system
+notification and displays the full-screen overlay when the user returns.
+
+In the desktop app, a native alarm queue tracks the active focus phase while
+the process remains running, including when the main window is hidden to the
+tray. At the due time it asks the main window to show, become fullscreen,
+remain above other windows, and span workspaces where supported. Dismissing or
+finishing the break restores the window's previous fullscreen, visibility,
+minimized, and always-on-top state. If the operating system refuses one of the
+foreground or workspace requests, the app also sends a native break
+notification. Desktop environment focus-stealing rules can still prevent a
+window from appearing over another application; no desktop API can guarantee
+that behavior across every compositor. The app process must remain running.
+
+## Pinned focus pill
+
+The focus pill can open as a separate, compact native window from the floating
+timer. It shows the current phase and time, and sends start/pause/resume and skip
+actions to the main timer engine. Keeping one timer engine prevents multiple
+windows from independently completing or recording the same focus phase. The
+pill stays available while the main window is hidden and is hidden, rather than
+destroyed, when its close control is used.
+
+Always-on-top and cross-workspace visibility depend on the operating system and
+window manager. The app requests both where Tauri supports them and reports
+when the desktop cannot provide them. Windows does not expose cross-virtual-
+desktop visibility through Tauri's shared API; Linux Wayland does not support
+Tauri's always-on-top/window-workspace hints. The pill remains a normal compact
+window in those cases. This feature is desktop-only; browser floating timers
+remain inside the browser window.
 
 ## Native integration and permissions
 
+- Ambient focus sounds use a dedicated native audio worker on desktop rather
+  than the embedded WebView's suspendable Web Audio context. All seven sound
+  modes are generated offline, volume/start/stop operations stay ordered, and
+  the browser build retains Web Audio with the same controls.
 - The platform layer uses native open/save dialogs and text-file access for
   settings, focus-session, habit, and full-workspace backup files. Browser
   builds continue to use browser download and file-selection flows.
-- Focus alerts use native system notifications on desktop and browser
-  notifications on the web.
+- Focus, task, routine, backup, and calendar-sync alerts use native system
+  notifications on desktop and browser/PWA notifications on the web. PWA local
+  alarms require the browser app to remain open; service workers cannot provide
+  a reliable offline alarm after the user closes the app.
 - AI prompt provider links open in the user's default browser from desktop;
   the opener permission is limited to the four provider domains used by the UI.
-- The main capability grants only dialog access, text-file read/write, and
-  notifications. No arbitrary command execution, shell, unrestricted file
+- The desktop capability grants dialog access, text-file read/write,
+  notifications, and the window/event APIs used by the main window and compact
+  focus pill. No arbitrary command execution, shell, unrestricted file
   access, or remote navigation permission is configured. File operations are
   initiated by the user through a file dialog.
 - The app uses local fonts and does not require a remote page or service worker
