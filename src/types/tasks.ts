@@ -14,6 +14,9 @@ export interface TaskRecurrence {
   daysOfWeek?: number[]; // [0..6] (0 = Sunday, 1 = Monday, ..., 6 = Saturday)
   intervalDays?: number;
   parentSeriesId?: string;
+  endsOnDate?: string | null;
+  endsAfterOccurrences?: number | null;
+  occurrenceCount?: number;
 }
 
 export interface TaskTemplate {

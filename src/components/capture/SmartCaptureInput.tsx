@@ -12,6 +12,9 @@ import {
   ArrowRight,
   Plus,
   SlidersHorizontal,
+  ChevronRight,
+  Flag,
+  Layers,
 } from "lucide-react";
 import {
   parseSmartCapture,
@@ -22,6 +25,12 @@ import { useCategories } from "../../hooks/useCategories";
 import { useHabits, getTodayId } from "../../hooks/useHabits";
 import { TimeSegment } from "../../types/habits";
 import { NewSegmentTask, TaskPriority, TaskRecurrence } from "../../types/tasks";
+import { getRecurrenceLabel } from "../../utils/taskRecurrence";
+import { DurationDialModal } from "../modals/DurationDialModal";
+import { RecurrencePickerModal } from "../modals/RecurrencePickerModal";
+import { CategoryManagerModal } from "../modals/CategoryManagerModal";
+import { SegmentPickerModal } from "../modals/SegmentPickerModal";
+import { PriorityPickerModal } from "../modals/PriorityPickerModal";
 
 interface SmartCaptureInputProps {
   placeholder?: string;
@@ -53,13 +62,33 @@ export function SmartCaptureInput({
   const [rawText, setRawText] = useState(initialValue);
   const [showDetails, setShowDetails] = useState(Boolean(defaultScheduledTime));
   const [fields, setFields] = useState<{
-    dateId?: string; scheduledTime?: string; estimatedMinutes?: number;
-    categoryId?: string; segmentId?: string; priority?: TaskPriority;
-    recurrence?: TaskRecurrence; notes?: string;
-  }>({ scheduledTime: defaultScheduledTime });
+    dateId?: string;
+    scheduledTime?: string;
+    estimatedMinutes?: number;
+    categoryId?: string;
+    segmentId?: string;
+    segmentName?: string;
+    priority?: TaskPriority;
+    recurrence?: TaskRecurrence;
+    notes?: string;
+  }>({
+    scheduledTime: defaultScheduledTime,
+    segmentId: defaultSegmentId,
+    segmentName: defaultSegmentName,
+    categoryId: defaultCategoryId,
+  });
+
+  // Spotlight Modals state
+  const [isDurationModalOpen, setIsDurationModalOpen] = useState(false);
+  const [isRecurrenceModalOpen, setIsRecurrenceModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
+  const [isSegmentModalOpen, setIsSegmentModalOpen] = useState(false);
+  const [isPriorityModalOpen, setIsPriorityModalOpen] = useState(false);
+
   const inputRef = useRef<HTMLInputElement>(null);
-  const { categories, addCategory } = useCategories();
+  const { categories } = useCategories();
   const { segments } = useHabits();
+  const availableSegments: TimeSegment[] = segments || [];
 
   useEffect(() => {
     if (autoFocus && inputRef.current) {
@@ -67,14 +96,7 @@ export function SmartCaptureInput({
     }
   }, [autoFocus]);
 
-  // Extract available segments for target date
-  const availableSegments = useMemo(() => {
-    return (segments || []).map((s: TimeSegment) => ({
-      id: s.id,
-      name: s.name,
-    }));
-  }, [segments]);
-
+  // Parse on the fly
   const parsed: ParsedCaptureResult = useMemo(() => {
     return parseSmartCapture(rawText, {
       availableCategories: categories,
@@ -82,62 +104,56 @@ export function SmartCaptureInput({
     });
   }, [rawText, categories, availableSegments]);
 
-  // Quick insertion helpers for symbols
+  const effectiveEstimatedMinutes =
+    fields.estimatedMinutes ?? parsed.estimatedMinutes;
+  const effectiveRecurrence = fields.recurrence ?? parsed.recurrence;
+  const effectiveCategoryId =
+    fields.categoryId ?? parsed.categoryId ?? defaultCategoryId;
+  const effectiveCategory = categories.find((c) => c.id === effectiveCategoryId);
+  const effectivePriority = fields.priority ?? parsed.priority;
+  const effectiveSegmentId =
+    fields.segmentId ?? parsed.segmentId ?? defaultSegmentId;
+  const effectiveSegment = availableSegments.find((s) => s.id === effectiveSegmentId);
+
   const insertSymbol = (sym: string) => {
-    if (!inputRef.current) return;
-    const input = inputRef.current;
-    const start = input.selectionStart || rawText.length;
-    const end = input.selectionEnd || rawText.length;
-    const textBefore = rawText.slice(0, start);
-    const textAfter = rawText.slice(end);
-    const needLeadingSpace = textBefore.length > 0 && !textBefore.endsWith(" ");
-    const inserted = `${needLeadingSpace ? " " : ""}${sym}`;
-    const nextText = `${textBefore}${inserted}${textAfter}`;
-    setRawText(nextText);
-
-    setTimeout(() => {
-      input.focus();
-      const pos = start + inserted.length;
-      input.setSelectionRange(pos, pos);
-    }, 10);
-  };
-
-  // Remove a specific token from the input
-  const removeToken = (token: ParsedCaptureToken) => {
-    const nextText = rawText.replace(token.raw, "").replace(/\s+/g, " ").trim();
-    setRawText(nextText);
-  };
-
-  const handleSave = async (e?: React.FormEvent) => {
-    if (e) e.preventDefault();
-    const title = parsed.title.trim();
-    if (!title || !onAddTask) return;
-
-    let finalCategoryId = parsed.categoryId || defaultCategoryId;
-
-    // If new category was requested (#name), create it on the fly!
-    if (parsed.isNewCategory && parsed.categoryName) {
-      try {
-        const created = await addCategory({
-          name: parsed.categoryName,
-          color: "#8b5cf6",
-          icon: "Bookmark",
-          isSubject: false,
-        });
-        finalCategoryId = created.id;
-      } catch (err) {
-        console.warn("Failed to create category on the fly:", err);
+    // Also trigger modal immediately if relevant
+    if (sym === "~") setIsDurationModalOpen(true);
+    else if (sym === "^") setIsRecurrenceModalOpen(true);
+    else if (sym === "#") setIsCategoryModalOpen(true);
+    else if (sym === ">") setIsSegmentModalOpen(true);
+    else if (sym === "!") setIsPriorityModalOpen(true);
+    else {
+      setRawText((prev) => {
+        const spacer = prev.length > 0 && !prev.endsWith(" ") ? " " : "";
+        return `${prev}${spacer}${sym}`;
+      });
+      if (inputRef.current) {
+        inputRef.current.focus();
       }
+    }
+  };
+
+  const handleSave = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const finalTitle = parsed.title || rawText.trim();
+    if (!finalTitle || !onAddTask) return;
+
+    let finalSegmentId = fields.segmentId || parsed.segmentId || defaultSegmentId || "";
+    let finalSegmentName = fields.segmentName || parsed.segmentName || defaultSegmentName || "";
+
+    if (finalSegmentId && !finalSegmentName) {
+      const match = availableSegments.find((s) => s.id === finalSegmentId);
+      if (match) finalSegmentName = match.name;
     }
 
     const newTask: NewSegmentTask = {
-      title,
+      title: finalTitle,
       dateId: fields.dateId ?? parsed.dateId ?? defaultDateId ?? getTodayId(),
-      segmentId: fields.segmentId ?? parsed.segmentId ?? defaultSegmentId ?? "",
-      segmentName: availableSegments.find((s) => s.id === fields.segmentId)?.name ?? parsed.segmentName ?? defaultSegmentName ?? "",
       scheduledTime: fields.scheduledTime ?? defaultScheduledTime,
       estimatedMinutes: fields.estimatedMinutes ?? parsed.estimatedMinutes,
-      categoryId: fields.categoryId ?? finalCategoryId,
+      segmentId: finalSegmentId,
+      segmentName: finalSegmentName,
+      categoryId: fields.categoryId ?? effectiveCategoryId,
       priority: fields.priority ?? parsed.priority,
       notes: fields.notes ?? parsed.notes,
       recurrence: fields.recurrence ?? parsed.recurrence,
@@ -149,207 +165,379 @@ export function SmartCaptureInput({
     if (onClose) onClose();
   };
 
-  const pomodoros = parsed.estimatedMinutes
-    ? (parsed.estimatedMinutes / 25).toFixed(1)
-    : null;
+  const priorityLabel =
+    effectivePriority === 1
+      ? "P1 · High"
+      : effectivePriority === 2
+      ? "P2 · Medium"
+      : effectivePriority === 3
+      ? "P3 · Low"
+      : "No Priority";
 
   return (
-    <div
-      className={`rounded-2xl border border-border/70 bg-card/90 backdrop-blur-xl p-3 shadow-xl transition-all ${className}`}
-    >
-      <form onSubmit={handleSave} className="space-y-2.5">
-        <div className="relative flex items-center">
-          <input
-            ref={inputRef}
-            type="text"
-            value={rawText}
-            onChange={(e) => setRawText(e.target.value)}
-            placeholder={placeholder}
-            className="w-full rounded-xl bg-background/50 border border-border/50 px-3.5 py-2.5 text-sm font-medium text-foreground placeholder:text-muted-foreground/60 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/20 transition pr-10"
-          />
-          {rawText.trim().length > 0 && (
-            <button
-              type="submit"
-              className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm"
-              title="Add task (Enter)"
-            >
-              <ArrowRight className="w-4 h-4" />
-            </button>
-          )}
-        </div>
-
-        {showDetails && <div className="grid gap-3 rounded-2xl border border-border/60 bg-background/45 p-3 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Day
-            <input type="date" value={fields.dateId ?? parsed.dateId ?? defaultDateId ?? getTodayId()} onChange={(e) => setFields((f) => ({ ...f, dateId: e.target.value || getTodayId() }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" />
-          </label>
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Start time
-            <input type="time" value={fields.scheduledTime ?? defaultScheduledTime ?? ''} onChange={(e) => setFields((f) => ({ ...f, scheduledTime: e.target.value }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" />
-          </label>
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Estimate (minutes)
-            <input type="number" min="1" max="1440" value={fields.estimatedMinutes ?? parsed.estimatedMinutes ?? ''} onChange={(e) => setFields((f) => ({ ...f, estimatedMinutes: e.target.value ? Number(e.target.value) : undefined }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" />
-          </label>
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Priority
-            <select value={fields.priority ?? parsed.priority ?? ''} onChange={(e) => setFields((f) => ({ ...f, priority: e.target.value ? Number(e.target.value) as TaskPriority : undefined }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">None</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option></select>
-          </label>
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Category
-            <select value={fields.categoryId ?? parsed.categoryId ?? defaultCategoryId ?? ''} onChange={(e) => setFields((f) => ({ ...f, categoryId: e.target.value }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">None</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select>
-          </label>
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Segment
-            <select value={fields.segmentId ?? parsed.segmentId ?? defaultSegmentId ?? ''} onChange={(e) => setFields((f) => ({ ...f, segmentId: e.target.value }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">No segment</option>{availableSegments.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}</select>
-          </label>
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Repeat
-            <select value={fields.recurrence?.type ?? parsed.recurrence?.type ?? ''} onChange={(e) => setFields((f) => ({ ...f, recurrence: e.target.value ? { type: e.target.value as TaskRecurrence['type'], ...(e.target.value === 'interval' ? { intervalDays: 2 } : {}), ...(e.target.value === 'specific_days' ? { daysOfWeek: [new Date().getDay()] } : {}) } : undefined }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground"><option value="">Never</option><option value="daily">Daily</option><option value="weekdays">Weekdays</option><option value="specific_days">Selected days</option><option value="interval">Every few days</option></select>
-          </label>
-          {(fields.recurrence?.type === 'interval') && <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">Every N days<input type="number" min="2" max="365" value={fields.recurrence.intervalDays ?? 2} onChange={(e) => setFields((f) => ({ ...f, recurrence: { type: 'interval', intervalDays: Math.max(2, Number(e.target.value) || 2) } }))} className="h-9 w-full rounded-lg border border-border bg-card px-2 text-xs text-foreground" /></label>}
-          {(fields.recurrence?.type === 'specific_days') && <fieldset className="space-y-1 sm:col-span-2"><legend className="text-[11px] font-semibold text-muted-foreground">Repeat on</legend><div className="flex gap-1">{['S','M','T','W','T','F','S'].map((day, index) => <button key={index} type="button" aria-label={['Sunday','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday'][index]} aria-pressed={fields.recurrence?.daysOfWeek?.includes(index) ?? false} onClick={() => setFields((f) => { const days = f.recurrence?.daysOfWeek ?? []; return { ...f, recurrence: { type: 'specific_days', daysOfWeek: days.includes(index) ? days.filter((d) => d !== index) : [...days, index].sort() } }; })} className={`h-8 w-8 rounded-lg border text-xs ${fields.recurrence?.daysOfWeek?.includes(index) ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-card text-muted-foreground'}`}>{day}</button>)}</div></fieldset>}
-          <label className="space-y-1 text-[11px] font-semibold text-muted-foreground sm:col-span-2 lg:col-span-4">Note
-            <textarea rows={2} value={fields.notes ?? parsed.notes ?? ''} onChange={(e) => setFields((f) => ({ ...f, notes: e.target.value }))} placeholder="A little context for future you…" className="w-full resize-y rounded-lg border border-border bg-card p-2 text-xs text-foreground" />
-          </label>
-        </div>}
-
-        {/* Quick Symbol Toolbar for Touch/Mobile & Desktop */}
-        <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs text-muted-foreground">
-          <span className="text-[10px] uppercase font-semibold text-muted-foreground/60 mr-1 select-none">
-            Add:
-          </span>
-          <button
-            type="button"
-            onClick={() => insertSymbol("@")}
-            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-            title="Date (@today, @tmrw, @mon)"
-          >
-            <Calendar className="w-3 h-3 text-sky-400" /> @date
-          </button>
-          <button
-            type="button"
-            onClick={() => insertSymbol("~")}
-            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-            title="Duration (~1h30m, ~45m)"
-          >
-            <Clock className="w-3 h-3 text-amber-400" /> ~time
-          </button>
-          <button
-            type="button"
-            onClick={() => insertSymbol("#")}
-            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-            title="Category (#work, #personal)"
-          >
-            <Tag className="w-3 h-3 text-purple-400" /> #cat
-          </button>
-          <button
-            type="button"
-            onClick={() => insertSymbol(">")}
-            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-            title="Segment (>morning, >focus)"
-          >
-            <FolderGit2 className="w-3 h-3 text-emerald-400" /> &gt;seg
-          </button>
-          <button
-            type="button"
-            onClick={() => insertSymbol("!")}
-            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-            title="Priority (!1 high, !2 med, !3 low)"
-          >
-            <AlertCircle className="w-3 h-3 text-rose-400" /> !priority
-          </button>
-          <button
-            type="button"
-            onClick={() => insertSymbol("^")}
-            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-            title="Recurrence (^daily, ^weekdays)"
-          >
-            <Repeat className="w-3 h-3 text-indigo-400" /> ^recur
-          </button>
-          <button
-            type="button"
-            onClick={() => insertSymbol("// ")}
-            className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-            title="Note (// your note here)"
-          >
-            <FileText className="w-3 h-3 text-muted-foreground" /> // note
-          </button>
-          <button type="button" onClick={() => setShowDetails((open) => !open)} aria-expanded={showDetails} className="ml-auto flex shrink-0 items-center gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3 py-2 text-xs font-semibold text-primary transition hover:bg-primary/10">
-            <SlidersHorizontal className="h-3.5 w-3.5" /> {showDetails ? 'Hide task details' : 'Set date, time and details'}
-            {(fields.dateId || fields.scheduledTime || fields.priority || fields.recurrence || fields.notes) && <span className="rounded-full bg-primary/15 px-1.5">Set</span>}
-          </button>
-        </div>
-
-        {/* Live Parsed Token Chips */}
-        {parsed.tokens.length > 0 && (
-          <div className="flex flex-wrap items-center gap-1.5 pt-1 border-t border-border/40">
-            <span className="text-[10px] text-muted-foreground/70 font-semibold uppercase tracking-wider mr-1">
-              Parsed:
-            </span>
-
-            {parsed.tokens.map((token, idx) => {
-              let chipColor = "bg-muted text-foreground border-border/60";
-              let Icon = Sparkles;
-
-              if (token.type === "date") {
-                chipColor =
-                  "bg-sky-500/15 text-sky-400 border-sky-500/30 font-medium";
-                Icon = Calendar;
-              } else if (token.type === "duration") {
-                chipColor =
-                  "bg-amber-500/15 text-amber-400 border-amber-500/30 font-medium";
-                Icon = Clock;
-              } else if (token.type === "category") {
-                chipColor =
-                  "bg-purple-500/15 text-purple-400 border-purple-500/30 font-medium";
-                Icon = Tag;
-              } else if (token.type === "segment") {
-                chipColor = token.warning
-                  ? "bg-rose-500/15 text-rose-400 border-rose-500/30"
-                  : "bg-emerald-500/15 text-emerald-400 border-emerald-500/30";
-                Icon = FolderGit2;
-              } else if (token.type === "priority") {
-                chipColor =
-                  "bg-rose-500/15 text-rose-400 border-rose-500/30 font-medium";
-                Icon = AlertCircle;
-              } else if (token.type === "recurrence") {
-                chipColor =
-                  "bg-indigo-500/15 text-indigo-400 border-indigo-500/30 font-medium";
-                Icon = Repeat;
-              } else if (token.type === "note") {
-                chipColor = "bg-muted text-muted-foreground border-border/60";
-                Icon = FileText;
-              }
-
-              return (
-                <span
-                  key={idx}
-                  className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs border ${chipColor}`}
-                >
-                  <Icon className="w-3 h-3" />
-                  <span>{token.label}</span>
-                  <button
-                    type="button"
-                    onClick={() => removeToken(token)}
-                    className="hover:opacity-75 transition ml-0.5"
-                    title="Remove token"
-                  >
-                    <X className="w-3 h-3" />
-                  </button>
-                </span>
-              );
-            })}
-
-            {pomodoros && (
-              <span className="text-[11px] text-muted-foreground/70 font-mono ml-auto">
-                ≈ {pomodoros} Pomodoro{Number(pomodoros) === 1 ? "" : "s"}
-              </span>
+    <>
+      <div
+        className={`rounded-2xl border border-border/70 bg-card/90 backdrop-blur-xl p-3 shadow-xl transition-all ${className}`}
+      >
+        <form onSubmit={handleSave} className="space-y-2.5">
+          <div className="relative flex items-center">
+            <input
+              ref={inputRef}
+              type="text"
+              value={rawText}
+              onChange={(e) => setRawText(e.target.value)}
+              placeholder={placeholder}
+              className="w-full rounded-xl bg-background/50 border border-border/50 px-3.5 py-2.5 text-sm font-medium text-foreground placeholder:text-muted-foreground/60 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/20 transition pr-10"
+            />
+            {rawText.trim().length > 0 && (
+              <button
+                type="submit"
+                className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm"
+                title="Add task (Enter)"
+              >
+                <ArrowRight className="w-4 h-4" />
+              </button>
             )}
           </div>
-        )}
 
-        {/* Warnings */}
-        {parsed.warnings.length > 0 && (
-          <div className="text-[11px] text-amber-400/90 flex items-center gap-1.5 pt-1">
-            <AlertCircle className="w-3.5 h-3.5 shrink-0" />
-            <span>{parsed.warnings.join("; ")}</span>
+          {/* Feature-Full Attribute Grid */}
+          {showDetails && (
+            <div className="grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3 sm:grid-cols-2 lg:grid-cols-4 animate-in fade-in">
+              {/* Day input */}
+              <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
+                Scheduled Day
+                <input
+                  type="date"
+                  value={
+                    fields.dateId ??
+                    parsed.dateId ??
+                    defaultDateId ??
+                    getTodayId()
+                  }
+                  onChange={(e) =>
+                    setFields((f) => ({
+                      ...f,
+                      dateId: e.target.value || getTodayId(),
+                    }))
+                  }
+                  className="h-9 w-full rounded-xl border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+              </label>
+
+              {/* Start time */}
+              <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
+                Start Time
+                <input
+                  type="time"
+                  value={fields.scheduledTime ?? defaultScheduledTime ?? ""}
+                  onChange={(e) =>
+                    setFields((f) => ({ ...f, scheduledTime: e.target.value }))
+                  }
+                  className="h-9 w-full rounded-xl border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+              </label>
+
+              {/* Estimated Duration Dial Trigger */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-muted-foreground block">
+                  Estimated Duration
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsDurationModalOpen(true)}
+                  className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition ${
+                    effectiveEstimatedMinutes
+                      ? "border-amber-500/50 bg-amber-500/10 text-amber-400 font-bold"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <Clock className="w-3.5 h-3.5 text-amber-500" />
+                    <span>
+                      {effectiveEstimatedMinutes
+                        ? `${effectiveEstimatedMinutes}m (~${(
+                            effectiveEstimatedMinutes / 25
+                          ).toFixed(1)} Pomo)`
+                        : "Set duration..."}
+                    </span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                </button>
+              </div>
+
+              {/* Recurrence Rule Trigger */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-muted-foreground block">
+                  Recurrence
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsRecurrenceModalOpen(true)}
+                  className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition truncate ${
+                    effectiveRecurrence
+                      ? "border-purple-500/50 bg-purple-500/10 text-purple-400 font-bold"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <Repeat className="w-3.5 h-3.5 text-purple-500 shrink-0" />
+                    <span className="truncate">
+                      {getRecurrenceLabel(effectiveRecurrence)}
+                    </span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60 shrink-0" />
+                </button>
+              </div>
+
+              {/* Category Manager Trigger */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-muted-foreground block">
+                  Category
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsCategoryModalOpen(true)}
+                  className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition ${
+                    effectiveCategory
+                      ? "border-purple-500/50 bg-purple-500/10 text-foreground font-bold"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    {effectiveCategory ? (
+                      <span
+                        className="w-2.5 h-2.5 rounded-full shrink-0"
+                        style={{ backgroundColor: effectiveCategory.color }}
+                      />
+                    ) : (
+                      <Tag className="w-3.5 h-3.5 text-muted-foreground" />
+                    )}
+                    <span className="truncate">
+                      {effectiveCategory ? effectiveCategory.name : "Select category..."}
+                    </span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                </button>
+              </div>
+
+              {/* Priority Picker Trigger */}
+              <div className="space-y-1">
+                <span className="text-[11px] font-semibold text-muted-foreground block">
+                  Priority
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsPriorityModalOpen(true)}
+                  className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition ${
+                    effectivePriority
+                      ? effectivePriority === 1
+                        ? "border-rose-500/50 bg-rose-500/10 text-rose-400 font-bold"
+                        : effectivePriority === 2
+                        ? "border-amber-500/50 bg-amber-500/10 text-amber-400 font-bold"
+                        : "border-sky-500/50 bg-sky-500/10 text-sky-400 font-bold"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <Flag className="w-3.5 h-3.5" />
+                    <span>{priorityLabel}</span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                </button>
+              </div>
+
+              {/* Segment Picker Trigger */}
+              <div className="space-y-1 sm:col-span-2">
+                <span className="text-[11px] font-semibold text-muted-foreground block">
+                  Time Segment
+                </span>
+                <button
+                  type="button"
+                  onClick={() => setIsSegmentModalOpen(true)}
+                  className={`w-full h-9 px-3 rounded-xl border text-xs font-semibold flex items-center justify-between transition ${
+                    effectiveSegment
+                      ? "border-emerald-500/50 bg-emerald-500/10 text-emerald-400 font-bold"
+                      : "border-border bg-card text-muted-foreground hover:text-foreground"
+                  }`}
+                >
+                  <div className="flex items-center gap-1.5 truncate">
+                    <Layers className="w-3.5 h-3.5 text-emerald-500" />
+                    <span className="truncate">
+                      {effectiveSegment
+                        ? `${effectiveSegment.name} (${effectiveSegment.startTime} - ${effectiveSegment.endTime})`
+                        : "No segment attached"}
+                    </span>
+                  </div>
+                  <ChevronRight className="w-3.5 h-3.5 opacity-60" />
+                </button>
+              </div>
+
+              {/* Note input */}
+              <label className="space-y-1 text-[11px] font-semibold text-muted-foreground sm:col-span-2 lg:col-span-4">
+                Task Note
+                <textarea
+                  rows={2}
+                  value={fields.notes ?? parsed.notes ?? ""}
+                  onChange={(e) =>
+                    setFields((f) => ({ ...f, notes: e.target.value }))
+                  }
+                  placeholder="Context, formulas, or links for future you…"
+                  className="w-full resize-y rounded-xl border border-border bg-card p-2 text-xs text-foreground focus:outline-none focus:border-primary"
+                />
+              </label>
+            </div>
+          )}
+
+          {/* Quick Symbol Toolbar for Touch/Mobile & Desktop */}
+          <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs text-muted-foreground">
+            <span className="text-[10px] uppercase font-semibold text-muted-foreground/60 mr-1 select-none">
+              Options:
+            </span>
+            <button
+              type="button"
+              onClick={() => insertSymbol("@")}
+              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+              title="Date (@today, @tmrw, @mon)"
+            >
+              <Calendar className="w-3 h-3 text-sky-400" /> @date
+            </button>
+            <button
+              type="button"
+              onClick={() => insertSymbol("~")}
+              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+              title="Duration Dial (~45m, ~1h30m)"
+            >
+              <Clock className="w-3 h-3 text-amber-400" /> ~time dial
+            </button>
+            <button
+              type="button"
+              onClick={() => insertSymbol("#")}
+              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+              title="Manage Categories (#work, #study)"
+            >
+              <Tag className="w-3 h-3 text-purple-400" /> #category
+            </button>
+            <button
+              type="button"
+              onClick={() => insertSymbol(">")}
+              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+              title="Segment (>morning, >focus)"
+            >
+              <FolderGit2 className="w-3 h-3 text-emerald-400" /> &gt;segment
+            </button>
+            <button
+              type="button"
+              onClick={() => insertSymbol("!")}
+              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+              title="Priority (!1 high, !2 med, !3 low)"
+            >
+              <AlertCircle className="w-3 h-3 text-rose-400" /> !priority
+            </button>
+            <button
+              type="button"
+              onClick={() => insertSymbol("^")}
+              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+              title="Recurrence Modal (^daily, ^weekdays)"
+            >
+              <Repeat className="w-3 h-3 text-purple-400" /> ^repeat
+            </button>
+            <button
+              type="button"
+              onClick={() => insertSymbol("//")}
+              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
+              title="Note (//context)"
+            >
+              <FileText className="w-3 h-3 text-muted-foreground" /> //note
+            </button>
+
+            <div className="ml-auto flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => setShowDetails(!showDetails)}
+                className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 ${
+                  showDetails
+                    ? "bg-primary text-primary-foreground"
+                    : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-foreground"
+                }`}
+                title="Toggle full details panel"
+              >
+                <SlidersHorizontal className="w-3 h-3" />
+                <span>{showDetails ? "Collapse" : "Attributes"}</span>
+                {(fields.dateId ||
+                  fields.scheduledTime ||
+                  fields.priority ||
+                  fields.recurrence ||
+                  fields.notes ||
+                  fields.estimatedMinutes ||
+                  fields.categoryId ||
+                  fields.segmentId) && (
+                  <span className="rounded-full bg-white/20 px-1 text-[9px]">
+                    Set
+                  </span>
+                )}
+              </button>
+
+              {onClose && (
+                <button
+                  type="button"
+                  onClick={onClose}
+                  className="p-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted transition"
+                  title="Close"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
           </div>
-        )}
-      </form>
-    </div>
+        </form>
+      </div>
+
+      {/* Spotlight Modals */}
+      <DurationDialModal
+        isOpen={isDurationModalOpen}
+        initialMinutes={effectiveEstimatedMinutes || 25}
+        onClose={() => setIsDurationModalOpen(false)}
+        onSave={(mins) => {
+          setFields((f) => ({ ...f, estimatedMinutes: mins }));
+        }}
+      />
+
+      <RecurrencePickerModal
+        isOpen={isRecurrenceModalOpen}
+        initialRecurrence={effectiveRecurrence}
+        onClose={() => setIsRecurrenceModalOpen(false)}
+        onSave={(rec) => {
+          setFields((f) => ({ ...f, recurrence: rec }));
+        }}
+      />
+
+      <CategoryManagerModal
+        isOpen={isCategoryModalOpen}
+        selectedCategoryId={effectiveCategoryId}
+        onClose={() => setIsCategoryModalOpen(false)}
+        onSelectCategory={(catId) => {
+          setFields((f) => ({ ...f, categoryId: catId || undefined }));
+        }}
+      />
+
+      <SegmentPickerModal
+        isOpen={isSegmentModalOpen}
+        availableSegments={availableSegments}
+        selectedSegmentId={effectiveSegmentId}
+        onClose={() => setIsSegmentModalOpen(false)}
+        onSelectSegment={(segId, segName) => {
+          setFields((f) => ({ ...f, segmentId: segId, segmentName: segName }));
+        }}
+      />
+
+      <PriorityPickerModal
+        isOpen={isPriorityModalOpen}
+        selectedPriority={effectivePriority}
+        onClose={() => setIsPriorityModalOpen(false)}
+        onSelectPriority={(prio) => {
+          setFields((f) => ({ ...f, priority: prio }));
+        }}
+      />
+    </>
   );
 }

@@ -36,6 +36,7 @@ import { useReflections } from '@/hooks/useReflections';
 import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { useAuth } from '@/context/AuthContext';
 import { TodayJournalModal } from '@/components/today/TodayJournalModal';
+import { OverdueTasksCard } from '@/components/day/OverdueTasksCard';
 import type { TimeSegment } from '@/types/habits';
 
 function minuteOfDay(value: string): number | null {
@@ -289,6 +290,9 @@ export default function HomePage() {
           </Reorder.Group>
         )}
       </div>
+
+      {/* ── Overdue Tasks From Previous Days ── */}
+      <OverdueTasksCard />
 
       {/* ── 6. Completed Tasks Accordion ── */}
       {completedTasks.length > 0 && (

@@ -1,6 +1,6 @@
 import { useLocalDateId } from "./useWallClock";
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import { useEffect, useMemo, useState, useCallback } from 'react';
+import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
   collection,
   arrayUnion,
@@ -30,7 +30,12 @@ import type {
   TaskTemplate,
 } from '../types/tasks';
 import type { TimeSegment } from '../types/habits';
-import { getNextRecurrenceDate, getRecurrenceOccurrenceId } from '../utils/taskRecurrence';
+import {
+  getNextRecurrenceDate,
+  getRecurrenceOccurrenceId,
+  findMissingRecurringOccurrencesForToday,
+  isRecurrenceEnded,
+} from '../utils/taskRecurrence';
 
 import { deleteTasksWithGoalTrace } from '../utils/goalWorkHistory';
 
@@ -146,6 +151,7 @@ function useTasksState(): UseTasksReturn {
   const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(cachedTemplates ?? []);
   const [loading, setLoading] = useState(cached === null);
   const [error, setError] = useState<string | null>(null);
+  const todayId = useLocalDateId();
 
   useEffect(() => {
     if (!uid) {
@@ -210,6 +216,75 @@ function useTasksState(): UseTasksReturn {
       unsubscribeTemplates();
     };
   }, [uid]);
+
+  // Synchronize recurring tasks for today:
+  // If a task repeats today and has no instance for today, auto-spawn it,
+  // leaving yesterday's (or older) instances untouched as overdue!
+  const hasSyncedRecurrenceRef = useRef<string>('');
+  useEffect(() => {
+    if (!uid || loading || tasks.length === 0) return;
+    const syncKey = `${uid}_${todayId}`;
+    if (hasSyncedRecurrenceRef.current === syncKey) return;
+
+    const missingPlans = findMissingRecurringOccurrencesForToday(tasks, todayId);
+    if (missingPlans.length === 0) {
+      hasSyncedRecurrenceRef.current = syncKey;
+      return;
+    }
+
+    hasSyncedRecurrenceRef.current = syncKey;
+    const now = new Date().toISOString();
+    const batch = writeBatch(db);
+    const newItems: SegmentTask[] = [];
+
+    for (const plan of missingPlans) {
+      const task = plan.sourceTask;
+      const nextDateTasks = tasks.filter((item) => item.dateId === todayId && !item.isInbox);
+      const nextOrder = nextDateTasks.reduce(
+        (lowest, item) => typeof item.order === 'number' ? Math.min(lowest, item.order) : lowest,
+        0
+      ) - 1;
+
+      const nextTask: Omit<SegmentTask, 'id'> = {
+        segmentId: task.segmentId || '',
+        segmentName: task.segmentName || '',
+        dateId: todayId,
+        title: task.title,
+        status: 'pending',
+        createdAt: now,
+        updatedAt: now,
+        ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
+        ...(task.notes ? { notes: task.notes } : {}),
+        ...(task.categoryId ? { categoryId: task.categoryId } : {}),
+        ...(task.goalId ? { goalId: task.goalId } : {}),
+        ...(task.priority ? { priority: task.priority } : {}),
+        ...(task.dueDate ? { dueDate: todayId } : {}),
+        ...(task.subtasks ? { subtasks: task.subtasks.map((subtask) => ({ ...subtask, completed: false })) } : {}),
+        ...(task.tags ? { tags: task.tags } : {}),
+        recurrence: { ...task.recurrence!, parentSeriesId: plan.seriesId },
+        ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
+        ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
+        ...(task.reminderEnabled ? { reminderEnabled: true } : {}),
+        ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
+        order: nextOrder,
+      };
+
+      batch.set(doc(db, 'users', uid, 'segmentTasks', plan.occurrenceId), nextTask, { merge: true });
+      newItems.push({ id: plan.occurrenceId, ...nextTask });
+    }
+
+    batch.commit().catch((err) => {
+      console.warn('[useTasks] Error syncing recurring tasks for today:', err);
+    });
+
+    if (newItems.length > 0) {
+      setTasks((prev) => {
+        const existingIds = new Set(prev.map((t) => t.id));
+        const toAdd = newItems.filter((item) => !existingIds.has(item.id));
+        return [...toAdd, ...prev];
+      });
+    }
+  }, [uid, loading, tasks, todayId]);
 
   const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
     if (!uid) throw new Error('User not authenticated');
@@ -420,7 +495,9 @@ function useTasksState(): UseTasksReturn {
       const occurrenceExists = tasks.some((item) => item.id === occurrenceId);
       const batch = writeBatch(db);
       batch.update(taskRef, payload);
-      if (!occurrenceExists) {
+      const totalSeriesOccurrences = tasks.filter((item) => (item.recurrence?.parentSeriesId || item.id) === seriesId).length;
+      const isEnded = isRecurrenceEnded(nextDate, task.recurrence, totalSeriesOccurrences);
+      if (!occurrenceExists && !isEnded) {
         const nextDateTasks = tasks.filter((item) => item.dateId === nextDate && !item.isInbox);
         const nextOrder = nextDateTasks.reduce(
           (lowest, item) => typeof item.order === 'number' ? Math.min(lowest, item.order) : lowest,
@@ -631,7 +708,6 @@ function useTasksState(): UseTasksReturn {
   };
 
   // ── Queries & Smart Lists ─────────────────────────────────────────────
-  const todayId = useLocalDateId();
   const allTasks = useMemo(() => tasks.map((task) =>
     task.isInbox || !task.dateId || task.dateId === 'inbox'
       ? { ...task, dateId: todayId, isInbox: false }

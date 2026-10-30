@@ -15,13 +15,18 @@ import {
   FileText,
   ListChecks,
   Sun,
+  Repeat,
 } from 'lucide-react';
 import { useLocation } from 'wouter';
-import { SegmentTask, TaskPriority } from '@/types/tasks';
+import { SegmentTask, TaskPriority, TaskRecurrence } from '@/types/tasks';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { getTodayId } from '@/hooks/useHabits';
+import { getRecurrenceLabel } from '@/utils/taskRecurrence';
+import { DurationDialModal } from '@/components/modals/DurationDialModal';
+import { RecurrencePickerModal } from '@/components/modals/RecurrencePickerModal';
+import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
@@ -53,6 +58,9 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
   const [goalId, setGoalId] = useState<string>('');
   const [notes, setNotes] = useState('');
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
+  const [isDurationModalOpen, setIsDurationModalOpen] = useState(false);
+  const [isRecurrenceModalOpen, setIsRecurrenceModalOpen] = useState(false);
+  const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
 
   useEffect(() => {
     if (task) {
@@ -303,18 +311,37 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
               {/* Estimate & Actual Time */}
               <div className="grid grid-cols-2 gap-3">
                 <div className="space-y-1.5">
-                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
-                    <Clock className="w-3.5 h-3.5" /> Estimate (min)
-                  </Label>
-                  <Input
-                    type="number"
-                    min="1"
-                    max="600"
-                    value={estimatedMinutes}
-                    onChange={(e) => setEstimatedMinutes(parseInt(e.target.value, 10) || 25)}
-                    onBlur={handleSave}
-                    className="font-mono text-sm font-bold"
-                  />
+                  <div className="flex items-center justify-between">
+                    <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1">
+                      <Clock className="w-3.5 h-3.5" /> Estimate (min)
+                    </Label>
+                    <button
+                      type="button"
+                      onClick={() => setIsDurationModalOpen(true)}
+                      className="text-[10px] text-amber-500 hover:text-amber-400 font-bold"
+                    >
+                      Rotary Dial
+                    </button>
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <Input
+                      type="number"
+                      min="1"
+                      max="600"
+                      value={estimatedMinutes}
+                      onChange={(e) => setEstimatedMinutes(parseInt(e.target.value, 10) || 25)}
+                      onBlur={handleSave}
+                      className="font-mono text-sm font-bold"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setIsDurationModalOpen(true)}
+                      className="h-9 px-2.5 rounded-lg border border-border/60 bg-muted/30 text-amber-500 hover:bg-amber-500/10 transition shrink-0"
+                      title="Open interactive duration dial"
+                    >
+                      <Clock className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
 
                 <div className="space-y-1.5">
@@ -325,6 +352,34 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
                     {task.actualMinutes || 0} mins
                   </div>
                 </div>
+              </div>
+
+              {/* Recurrence Pattern */}
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <Repeat className="w-3.5 h-3.5" /> Recurrence Pattern
+                  </Label>
+                  <button
+                    type="button"
+                    onClick={() => setIsRecurrenceModalOpen(true)}
+                    className="text-[10px] text-purple-400 hover:text-purple-300 font-bold"
+                  >
+                    Configure
+                  </button>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setIsRecurrenceModalOpen(true)}
+                  className="w-full p-2.5 rounded-xl border border-border/60 bg-muted/20 hover:bg-muted/40 text-left text-xs transition flex items-center justify-between"
+                >
+                  <span className="text-foreground font-semibold">
+                    {getRecurrenceLabel(task.recurrence)}
+                  </span>
+                  <span className="text-[10px] text-purple-400 font-bold bg-purple-500/15 px-2 py-0.5 rounded-md">
+                    {task.recurrence ? 'Active Rule' : 'Set Rule'}
+                  </span>
+                </button>
               </div>
 
               {/* Priority */}
@@ -379,9 +434,18 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
 
               {/* Category */}
               <div className="space-y-1.5">
-                <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
-                  <Tag className="w-3.5 h-3.5" /> Category
-                </Label>
+                <div className="flex items-center justify-between">
+                  <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider flex items-center gap-1.5">
+                    <Tag className="w-3.5 h-3.5" /> Category
+                  </Label>
+                  <button
+                    type="button"
+                    onClick={() => setIsCategoryModalOpen(true)}
+                    className="text-[10px] text-purple-400 hover:text-purple-300 font-bold"
+                  >
+                    + Manage
+                  </button>
+                </div>
                 <div className="flex flex-wrap gap-1.5">
                   {categories.map((c) => (
                     <button
@@ -499,6 +563,40 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
             </div>
           </motion.div>
         </div>
+      )}
+
+      {/* Spotlight Modals */}
+      {task && (
+        <>
+          <DurationDialModal
+            isOpen={isDurationModalOpen}
+            initialMinutes={estimatedMinutes}
+            onClose={() => setIsDurationModalOpen(false)}
+            onSave={(mins) => {
+              setEstimatedMinutes(mins);
+              editTask(task.id, { estimatedMinutes: mins });
+            }}
+          />
+
+          <RecurrencePickerModal
+            isOpen={isRecurrenceModalOpen}
+            initialRecurrence={task.recurrence}
+            onClose={() => setIsRecurrenceModalOpen(false)}
+            onSave={(rec) => {
+              editTask(task.id, { recurrence: rec ?? null });
+            }}
+          />
+
+          <CategoryManagerModal
+            isOpen={isCategoryModalOpen}
+            selectedCategoryId={categoryId}
+            onClose={() => setIsCategoryModalOpen(false)}
+            onSelectCategory={(catId) => {
+              setCategoryId(catId || '');
+              editTask(task.id, { categoryId: catId || null });
+            }}
+          />
+        </>
       )}
     </AnimatePresence>
   );

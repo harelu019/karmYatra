@@ -1,0 +1,168 @@
+import React, { useState } from 'react';
+import {
+  AlertCircle,
+  Calendar,
+  Clock,
+  CheckCircle2,
+  ArrowRight,
+  Repeat,
+  ChevronRight,
+} from 'lucide-react';
+import { useTasks } from '../../hooks/useTasks';
+import { useCategories } from '../../hooks/useCategories';
+import { useLocalDateId } from '../../hooks/useWallClock';
+import { OverdueReviewModal } from '../modals/OverdueReviewModal';
+import { toast } from 'sonner';
+
+export function OverdueTasksCard() {
+  const { overdueTasks, editTask, setTaskStatus } = useTasks();
+  const { categories } = useCategories();
+  const todayId = useLocalDateId();
+
+  const [modalOpen, setModalOpen] = useState(false);
+
+  if (overdueTasks.length === 0) return null;
+
+  const handleMoveToToday = async (taskId: string, title: string) => {
+    try {
+      await editTask(taskId, { dateId: todayId });
+      toast.success(`Moved "${title}" to Today`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to move task');
+    }
+  };
+
+  const handleFinish = async (taskId: string, title: string) => {
+    try {
+      await setTaskStatus(taskId, 'finished');
+      toast.success(`Completed "${title}"`);
+    } catch (err: any) {
+      toast.error(err?.message || 'Failed to complete task');
+    }
+  };
+
+  const getDaysOverdue = (dateId?: string) => {
+    if (!dateId) return 'Overdue';
+    const [y, m, d] = dateId.split('-').map(Number);
+    const [ty, tm, td] = todayId.split('-').map(Number);
+    const past = new Date(y, m - 1, d).getTime();
+    const now = new Date(ty, tm - 1, td).getTime();
+    const diffDays = Math.round((now - past) / (1000 * 60 * 60 * 24));
+    if (diffDays <= 0) return 'Due today';
+    if (diffDays === 1) return 'Yesterday';
+    return `${diffDays}d ago`;
+  };
+
+  return (
+    <>
+      <div className="rounded-3xl border border-rose-500/25 bg-rose-500/[0.04] p-5 space-y-3.5 shadow-sm">
+        {/* Top Header */}
+        <div className="flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-rose-500/15 text-rose-400">
+              <AlertCircle className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                Overdue Tasks From Previous Days
+                <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 text-[10px] font-mono font-bold">
+                  {overdueTasks.length}
+                </span>
+              </h3>
+              <p className="text-[11px] text-muted-foreground">
+                Incomplete tasks carried over from yesterday &amp; earlier
+              </p>
+            </div>
+          </div>
+
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="py-1.5 px-3 rounded-xl bg-rose-500/10 hover:bg-rose-500/20 text-rose-400 text-xs font-semibold transition flex items-center gap-1 border border-rose-500/30"
+          >
+            <span>Review Hub</span>
+            <ChevronRight className="w-3.5 h-3.5" />
+          </button>
+        </div>
+
+        {/* Top 3 Overdue Task Previews */}
+        <div className="space-y-2">
+          {overdueTasks.slice(0, 3).map((task) => {
+            const cat = categories.find((c) => c.id === task.categoryId);
+            const overdueLabel = getDaysOverdue(task.dateId);
+
+            return (
+              <div
+                key={task.id}
+                className="flex items-center justify-between p-2.5 rounded-2xl bg-background/70 border border-border/50 gap-2 text-xs hover:border-rose-500/30 transition"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <button
+                    type="button"
+                    onClick={() => handleFinish(task.id, task.title)}
+                    className="w-4 h-4 rounded-md border border-muted-foreground/40 hover:border-emerald-500 hover:bg-emerald-500/15 flex items-center justify-center shrink-0 transition"
+                    title="Mark Completed"
+                  >
+                    <CheckCircle2 className="w-3.5 h-3.5 text-transparent hover:text-emerald-500" />
+                  </button>
+                  <div className="min-w-0 truncate">
+                    <span className="font-semibold text-foreground truncate block">
+                      {task.title}
+                    </span>
+                    <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-mono">
+                      <span className="text-rose-400 font-semibold">
+                        {overdueLabel} ({task.dateId})
+                      </span>
+                      {task.estimatedMinutes && (
+                        <>
+                          <span>·</span>
+                          <span>{task.estimatedMinutes}m</span>
+                        </>
+                      )}
+                      {cat && (
+                        <>
+                          <span>·</span>
+                          <span style={{ color: cat.color }}>{cat.name}</span>
+                        </>
+                      )}
+                      {task.recurrence && (
+                        <span className="text-purple-400 flex items-center gap-0.5">
+                          <Repeat className="w-2.5 h-2.5" /> Recur
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                </div>
+
+                <button
+                  type="button"
+                  onClick={() => handleMoveToToday(task.id, task.title)}
+                  className="py-1 px-2.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold transition flex items-center gap-1 shrink-0"
+                >
+                  <span>Move Today</span>
+                  <ArrowRight className="w-3 h-3" />
+                </button>
+              </div>
+            );
+          })}
+        </div>
+
+        {/* View all button if > 3 */}
+        {overdueTasks.length > 3 && (
+          <button
+            type="button"
+            onClick={() => setModalOpen(true)}
+            className="w-full py-2 rounded-xl border border-dashed border-rose-500/30 text-rose-400 text-xs font-semibold hover:bg-rose-500/5 transition text-center"
+          >
+            + {overdueTasks.length - 3} more overdue tasks · Click to review all
+          </button>
+        )}
+      </div>
+
+      <OverdueReviewModal
+        isOpen={modalOpen}
+        onClose={() => setModalOpen(false)}
+      />
+    </>
+  );
+}
