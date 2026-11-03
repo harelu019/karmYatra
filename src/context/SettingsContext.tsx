@@ -1,3 +1,4 @@
+import { restoreMotionPreference } from '@/utils/motionPreference';
 import { applyMotionPreference } from "@/lib/motionPolicy";
 import * as React from "react";
 import { doc, getDoc, onSnapshot, setDoc } from "@/lib/dataStore";
@@ -69,6 +70,7 @@ function readDeviceSettings(uid: string): Partial<DeviceSettings> {
   } catch {
     if (typeof parsed.preloadCommonScreens === "boolean") result.preloadCommonScreens = parsed.preloadCommonScreens;
   }
+  try { const restored = restoreMotionPreference(localStorage, uid); if (restored !== undefined) result.reduceMotion = restored; } catch { result.reduceMotion = false; }
   return result;
 }
 

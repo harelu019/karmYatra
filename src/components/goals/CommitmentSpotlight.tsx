@@ -1,3 +1,4 @@
+import { motion } from 'framer-motion';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { CommitmentCarousel } from './CommitmentCarousel';
 import { useState, type ReactNode } from 'react';
@@ -21,12 +22,13 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
   };
   const broken = item.status === 'broken';
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-50 bg-black/75 surface-tint" />
-      <Dialog.Content aria-describedby="commitment-notes" onCloseAutoFocus={event => {
+    <Dialog.Portal forceMount>
+      <Dialog.Overlay forceMount asChild><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: 0.22 }} className="fixed inset-0 z-50 bg-black/75 surface-tint" /></Dialog.Overlay>
+      <Dialog.Content forceMount asChild aria-describedby="commitment-notes" onCloseAutoFocus={event => {
         event.preventDefault();
         document.querySelector<HTMLElement>(`[data-goal-id="${CSS.escape(item.id)}"] button`)?.focus();
-      }} className="fixed left-1/2 top-1/2 z-50 max-h-[90dvh] w-[min(94vw,900px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl sm:p-8">
+      }}>
+      <motion.div layoutId={`${kind}-block-${item.id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 280, damping: 30, opacity: { duration: 0.18 } }} className="fixed inset-x-0 top-[5dvh] z-50 mx-auto max-h-[90dvh] w-[min(94vw,900px)] overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl sm:p-8">
         {!!item.images?.length && <CommitmentCarousel images={item.images} title={item.title} broken={broken} className="mb-5 h-[min(32dvh,300px)]" />}
         <div className="flex items-start justify-between gap-4">
           <div><p className={`mb-2 text-[10px] font-bold uppercase tracking-[.2em] ${broken ? 'text-muted-foreground' : 'text-primary'}`}>{kind} · {item.status === 'active' ? ['at-risk', 'off-track', 'medium'].includes(item.health) ? 'At risk' : 'On track' : item.status}</p>
@@ -46,6 +48,7 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
           <button disabled={busy} type="button" onClick={() => void changeStatus(item.status === 'completed' || broken ? 'active' : 'completed')} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{item.status === 'completed' || broken ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}{busy ? 'Saving…' : broken ? `Restore ${kind}` : item.status === 'completed' ? `Reopen ${kind}` : `Complete ${kind}`}</button>
           {item.status === 'active' && <button disabled={busy} type="button" onClick={() => void changeStatus('broken')} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted disabled:opacity-50"><Unplug className="h-4 w-4" />Mark as broken</button>}
         </div>
+      </motion.div>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;

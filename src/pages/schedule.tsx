@@ -1,3 +1,4 @@
+import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
@@ -22,7 +23,7 @@ import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { getSessionFocusDayId } from '@/utils/focusTime';
 import { useSettings } from '@/context/SettingsContext';
-import { CalendarEvent, useCalendarEvents } from '@/hooks/useCalendarEvents';
+import type { CalendarEvent } from '@/hooks/useCalendarEvents';
 import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { SegmentModal } from '@/components/SegmentModal';
 import { useGoals } from '@/hooks/useGoals';
@@ -118,7 +119,7 @@ export default function SchedulePage() {
   const { allTasks, getTasksForDates, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { settings } = useSettings();
-  const calendarEventState = useCalendarEvents();
+  const { calendar: calendarEventState } = useCalendarIntegration();
   const { events, removeEvent } = calendarEventState;
   const { goals } = useGoals();
   const todayId = getTodayId();

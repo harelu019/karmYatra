@@ -57,7 +57,7 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
   const plain = 'rounded-md px-1.5 py-1 text-[10px] font-medium opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100 disabled:opacity-20';
   return <>
     <div className={`focus-task-reveal group relative z-20 mx-auto w-full max-w-lg ${minimal ? 'min-h-[44px]' : ''}`}>
-      {minimal ? <p title={task?.title ?? session?.taskTitle ?? ''} className="min-h-5 truncate text-sm font-bold opacity-45">{task?.title ?? session?.taskTitle ?? ''}</p> : null}
+      {minimal ? <p title={task?.title ?? session?.taskTitle ?? 'No task linked'} className="min-h-5 truncate text-sm font-bold opacity-45">{task?.title ?? session?.taskTitle ?? 'No task linked'}</p> : null}
       {currentProgress && <p className="mt-1 text-[10px] font-mono tabular-nums opacity-50">{formatDigitalTimer(currentProgress.runSeconds)}{currentTarget ? ` / ${formatDigitalTimer(currentTarget)} target` : ' this run'} <span aria-hidden="true">·</span> {formatDigitalTimer(currentProgress.totalSeconds)} total</p>}
       <div className={`${minimal ? 'focus-task-options flex flex-wrap items-center justify-center transition-opacity' : 'flex flex-wrap items-center gap-2'}`}>
         <button type="button" onClick={openPicker} className={plain}>{minimal ? 'Change task' : 'Choose tasks & order'}</button>

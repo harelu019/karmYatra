@@ -69,7 +69,7 @@ export async function clearDeviceGoogleCalendar(uid: string): Promise<void> {
 /** Save a durable local copy before the migration adapter is allowed to delete old cloud copies. */
 export async function preserveLegacyGoogleCalendar(uid: string, events: CalendarEvent[], connection: GoogleCalendarConnection | null): Promise<void> {
   await updateCache(uid, cache => {
-    if (cache.connection || cache.events.length) return { cache, result: undefined };
+    if (cache.revision > 0 || cache.connection || cache.events.length) return { cache, result: undefined };
     // A fresh Google sync repairs any incomplete snapshot left by the old importer.
     const { syncToken: _legacyCursor, ...metadata } = connection ?? {};
     return { cache: { ...cache, events: events.filter(event => event.source === 'google'), connection: connection ? metadata as GoogleCalendarConnection : null }, result: undefined };

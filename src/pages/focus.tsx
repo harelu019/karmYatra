@@ -12,7 +12,7 @@ import type { SegmentTask } from "@/types/tasks";
 import { Timer, BarChart3, Sparkles, CalendarClock, Cloud, CheckCircle2, CloudOff, LoaderCircle, RotateCw } from "lucide-react";
 import { formatDurationSeconds } from "@/utils/focusTime";
 import { toast } from "sonner";
-import { useCalendarEvents } from '@/hooks/useCalendarEvents';
+import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { useSettings } from '@/context/SettingsContext';
 
 export default function FocusPage() {
@@ -35,7 +35,7 @@ export default function FocusPage() {
   } = useFocusSessions();
 
   const timer = useFocusTimer();
-  const { events } = useCalendarEvents();
+  const { calendar: { events } } = useCalendarIntegration();
   const { settings } = useSettings();
 
   const { allTasks } = useTasks();

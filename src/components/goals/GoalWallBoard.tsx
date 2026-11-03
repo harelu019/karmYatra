@@ -19,7 +19,7 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
   const [drag, setDrag] = useState<Drag | null>(null);
   const dragRef = useRef<Drag | null>(null);
   const [saving, setSaving] = useState(false);
-  const dragContext = useRef({ goals, base: packGoalWall(goals), cell: 80, onDrop });
+  const dragContext = useRef({ goals, base: packGoalWall(goals, undefined, kind), cell: 80, onDrop, kind });
   useEffect(() => {
     const observer = new ResizeObserver(([entry]) => setWidth(entry.contentRect.width));
     if (board.current) observer.observe(board.current);
@@ -27,14 +27,14 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
   }, []);
   const cell = width / WALL_COLUMNS;
   const goalMap = useMemo(() => new Map(goals.map(goal => [goal.id, goal])), [goals]);
-  const base = useMemo(() => packGoalWall(goals), [goals]);
-  dragContext.current = { goals, base, cell, onDrop };
+  const base = useMemo(() => packGoalWall(goals, undefined, kind), [goals, kind]);
+  dragContext.current = { goals, base, cell, onDrop, kind };
   useEffect(() => {
     if (dragRef.current && !goalMap.has(dragRef.current.id)) { dragRef.current = null; setDrag(null); }
   }, [goalMap]);
   const validDrag = drag && goalMap.has(drag.id) ? drag : null;
   const ordered = validDrag ? validDrag.ids.map(id => goalMap.get(id)!).filter(Boolean) : goals;
-  const layout = validDrag?.inside ? packGoalWall(ordered, { id: validDrag.id, column: validDrag.column }) : base;
+  const layout = validDrag?.inside ? packGoalWall(ordered, { id: validDrag.id, column: validDrag.column }, kind) : base;
   const cancel = () => { dragRef.current = null; setDrag(null); };
   useEffect(() => {
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') cancel(); };
@@ -51,7 +51,7 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
   useEffect(() => {
     const update = (event: globalThis.PointerEvent) => {
       const current = dragRef.current;
-      const { goals: currentGoals, base: currentBase, cell: currentCell } = dragContext.current;
+      const { goals: currentGoals, base: currentBase, cell: currentCell, kind: currentKind } = dragContext.current;
       if (!current || current.pointerId !== event.pointerId || !board.current) return;
       const rect = board.current.getBoundingClientRect();
       const inside = event.clientX >= rect.left && event.clientX <= rect.right && event.clientY >= rect.top && event.clientY <= rect.bottom;
@@ -59,7 +59,7 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
       if (!source) return;
       const x = (event.clientX - rect.left) / currentCell;
       const y = (event.clientY - rect.top) / currentCell;
-      const column = Math.max(0, Math.min(WALL_COLUMNS - goalSize(source).width, Math.round((event.clientX - current.offsetX - rect.left) / currentCell)));
+      const column = Math.max(0, Math.min(WALL_COLUMNS - goalSize(source, currentKind).width, Math.round((event.clientX - current.offsetX - rect.left) / currentCell)));
       const candidates = currentBase.blocks.filter(block => block.id !== current.id && currentGoals.find(goal => goal.id === block.id)?.status === source.status);
       const target = candidates.sort((a, b) => Math.hypot(a.x + a.width / 2 - x, a.y + a.height / 2 - y) - Math.hypot(b.x + b.width / 2 - x, b.y + b.height / 2 - y))[0];
       const ids = currentGoals.filter(goal => goal.id !== current.id).map(goal => goal.id);
@@ -115,7 +115,7 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
         const titleStyle = { fontSize: `${sizeRange.titleMin + sizeProgress * (sizeRange.titleMax - sizeRange.titleMin)}px`, lineHeight: `${1.08 + sizeProgress * 0.16}` };
         const noteStyle = { marginTop: `${6 + sizeProgress * 10}px`, fontSize: `${sizeRange.noteMin + sizeProgress * (sizeRange.noteMax - sizeRange.noteMin)}px`, lineHeight: `${1.35 + sizeProgress * 0.15}` };
         const box = { left: position.x * cell + 5, top: position.y * cell + 5, width: position.width * cell - 10, height: position.height * cell - 10 };
-        return <motion.article key={goal.id} layoutId={`${kind}-block-${goal.id}`} data-goal-id={goal.id} initial={false} animate={{ ...box, opacity: drag?.id === goal.id ? 0 : 1 }} transition={{ type: 'spring', stiffness: 290, damping: 32 }} data-wall-status={goal.status} className={`commitment-block group absolute flex flex-col justify-between overflow-hidden rounded-xl border p-3 ${broken ? 'commitment-block-broken border-zinc-500/40 bg-zinc-950 text-zinc-200' : completed ? 'border-emerald-500/40 bg-gradient-to-br from-emerald-500/20 via-card to-teal-500/10' : risk ? 'border-red-400/70 bg-gradient-to-br from-red-500/25 via-card to-orange-500/15 shadow-lg shadow-red-500/15' : 'border-amber-400/45 bg-gradient-to-br from-amber-400/20 via-card to-yellow-500/10'}`}>
+        return <motion.article key={goal.id} layoutId={`${kind}-block-${goal.id}`} data-goal-id={goal.id} initial={{ ...box, opacity: 0, scale: 0.97 }} animate={{ ...box, scale: 1, opacity: drag?.id === goal.id ? 0 : 1 }} transition={{ type: 'spring', stiffness: 290, damping: 32, opacity: { duration: 0.2 } }} data-wall-status={goal.status} className={`commitment-block group absolute flex flex-col justify-between overflow-hidden rounded-xl border p-3 ${broken ? 'commitment-block-broken border-zinc-500/40 bg-zinc-950 text-zinc-200' : completed ? 'border-emerald-500/40 bg-gradient-to-br from-emerald-500/20 via-card to-teal-500/10' : risk ? 'border-red-400/70 bg-gradient-to-br from-red-500/25 via-card to-orange-500/15 shadow-lg shadow-red-500/15' : 'border-amber-400/45 bg-gradient-to-br from-amber-400/20 via-card to-yellow-500/10'}`}>
           <div className="relative z-10 flex min-h-0 flex-1 flex-col"><div className="mb-1 flex h-6 shrink-0 items-center justify-end gap-1">
             <span className="mr-auto flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider opacity-70">{completed && <CheckCircle2 className="h-3 w-3" />}{goal.term === 'long' ? 'Long quest' : goal.type === 'stretch' ? 'Stretch quest' : kind === 'promise' ? 'Promise' : 'Short quest'}</span>
             <button type="button" onClick={() => onExpand(goal)} aria-label={`Expand ${goal.title}`} className="goal-expand-control rounded p-1 transition-opacity hover:bg-foreground/10"><Expand className="h-4 w-4" /></button>

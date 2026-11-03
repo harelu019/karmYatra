@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from 'react';
 import { FocusTaskPicker } from './FocusTaskPicker';
 import { Coffee, Pause, Play, RotateCcw, SkipForward, Plus, StopCircle, Sparkles } from 'lucide-react';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -11,6 +12,16 @@ export function openImmersion() { window.dispatchEvent(new Event('karmyatra:open
 /** One responsive stage for the focus page and immersive focus / rest. */
 export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; immersive?: boolean }) {
   const { settings } = useSettings();
+  const stage = useRef<HTMLElement>(null);
+  const [density, setDensity] = useState('relaxed');
+  useEffect(() => {
+    const observer = new ResizeObserver(([entry]) => {
+      const height = entry.contentRect.height;
+      setDensity(height < 240 ? 'tight' : height < 340 ? 'compact' : height < 430 ? 'cozy' : 'relaxed');
+    });
+    if (stage.current) observer.observe(stage.current);
+    return () => observer.disconnect();
+  }, []);
   const now = useWallClock(60_000);
   const clockLabel = new Intl.DateTimeFormat(undefined, {
     hour: settings.timeFormat === '24h' ? '2-digit' : 'numeric', minute: '2-digit',
@@ -26,16 +37,16 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
   const breakCount = session?.completedBreakCycles ?? 0;
   const total = session?.mode === 'pomodoro' ? Math.max(1, settings.pomodoroRoundsBeforeLongBreak) : 0;
   const progress = flow ? 0 : Math.min(100, Math.max(0, 100 * (1 - timer.remainingSeconds / (session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60))));
-  return <section aria-label={resting ? 'Rest timer' : 'Focus timer'} data-resting={resting} data-immersive={immersive} className="focus-stage relative grid min-h-0 flex-1 grid-cols-[32px_minmax(0,1fr)_32px] overflow-hidden sm:grid-cols-[64px_minmax(0,1fr)_64px]">
+  return <section ref={stage} data-density={density} aria-label={resting ? 'Rest timer' : 'Focus timer'} data-resting={resting} data-immersive={immersive} className="focus-stage relative grid min-h-0 flex-1 grid-cols-[32px_minmax(0,1fr)_32px] overflow-hidden sm:grid-cols-[64px_minmax(0,1fr)_64px]">
     <aside className="relative flex min-h-0 items-center justify-center border-r border-current/10 text-muted-foreground">
       <time dateTime={new Date(now).toISOString()} aria-label={`Current time ${clockLabel}`} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 whitespace-nowrap font-mono text-lg font-medium tabular-nums tracking-[.15em] opacity-60 sm:text-2xl">{clockLabel}</time>
     </aside>
     <div className="focus-stage-content flex min-h-0 flex-col items-center justify-center gap-[clamp(8px,2dvh,22px)] px-3 py-3 text-center sm:px-8">
-      <div className="focus-stage-heading">
+      {!immersive && <div className="focus-stage-heading">
         <div className="focus-stage-emblem mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-current/15 bg-current/5">{resting ? <Coffee className="h-6 w-6" /> : <Sparkles className="h-6 w-6" />}</div>
-        <p className="text-[10px] font-bold uppercase tracking-[.24em] opacity-60">Karmyatra · {resting ? session?.phase === 'longBreak' ? 'Long rest' : 'Rest' : flow ? 'Open-ended flow' : 'Deep work'}</p>
+        <p className="text-[10px] font-bold uppercase tracking-[.24em] opacity-60">{resting ? session?.phase === 'longBreak' ? 'Long rest' : 'Rest' : flow ? 'Open-ended flow' : 'Deep work'}</p>
         <h2 className="mt-2 font-serif text-[clamp(20px,3.5dvh,36px)] font-semibold">{title}</h2>
-      </div>
+      </div>}
       <FocusTaskPicker minimal />
       <div className="w-full max-w-md">
         <div className="focus-stage-digits font-mono text-[clamp(42px,min(12vw,13dvh),112px)] font-light leading-none tabular-nums tracking-tighter">{formatDigitalTimer(timer.remainingSeconds)}</div>

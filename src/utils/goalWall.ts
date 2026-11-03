@@ -14,7 +14,7 @@ export type WallItem = Pick<Goal, 'id' | 'title' | 'description' | 'images' | 's
 
 export const WALL_COLUMNS = 10;
 export interface WallBlock { id: string; x: number; y: number; width: number; height: number }
-export function goalSize(goal: WallItem) {
+export function goalSize(goal: WallItem, kind: 'goal' | 'promise' = 'goal') {
   let seed = 0;
   for (const char of goal.id) seed = (seed * 31 + char.charCodeAt(0)) >>> 0;
   // Spread each goal across independent dimensions so neighboring blocks get
@@ -26,7 +26,7 @@ export function goalSize(goal: WallItem) {
     value ^= value + Math.imul(value ^ (value >>> 7), value | 61);
     return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
   };
-  const range = goal.term !== 'long'
+  const range = kind === 'promise' ? { width: [4, 5], height: [3, 3] } : goal.term !== 'long'
     ? { width: [2, 4], height: [2, 3] }
     : { width: [4, 7], height: [4, 5] };
   const size = {
@@ -38,13 +38,13 @@ export function goalSize(goal: WallItem) {
 
 // Build from the floor upward. A block stops at the highest occupied cell
 // under its footprint, so it cannot float above empty space or overlap a neighbor.
-export function packGoalWall(goals: WallItem[], placement?: { id: string; column: number }) {
+export function packGoalWall(goals: WallItem[], placement?: { id: string; column: number }, kind: 'goal' | 'promise' = 'goal') {
   const skyline = Array(WALL_COLUMNS).fill(0) as number[];
   const blocks: WallBlock[] = [];
   const active = goals.filter(goal => goal.status !== 'completed');
   const completed = goals.filter(goal => goal.status === 'completed');
   for (const goal of [...completed].reverse().concat([...active].reverse())) {
-    const size = goalSize(goal);
+    const size = goalSize(goal, kind);
     const support = (x: number) => Math.max(...skyline.slice(x, x + size.width));
     const preferred = placement?.id === goal.id ? placement.column : goal.wallColumn;
     let x = typeof preferred === 'number' && Number.isFinite(preferred)

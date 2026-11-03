@@ -51,24 +51,28 @@ export function useCalendarEvents() {
   const [legacyEvents, setLegacyEvents] = useState<CalendarEvent[]>([]);
   const [deviceCache, setDeviceCache] = useState<GoogleCalendarCache | null>(null);
   const [loading, setLoading] = useState(true);
-  const [googleCalendarCacheError, setCacheError] = useState('');
+  const [cacheReadError, setCacheReadError] = useState('');
+  const [cacheMigrationError, setCacheMigrationError] = useState('');
+  const googleCalendarCacheError = cacheReadError || cacheMigrationError;
   const googleCalendarConnection = deviceCache?.connection ?? null;
   const events = [...new Map([...legacyEvents, ...nativeEvents, ...(deviceCache?.events ?? [])].map(event => [event.id, event])).values()];
   const currentEvents = useRef<CalendarEvent[]>([]);
   currentEvents.current = events;
 
   useEffect(() => {
-    setNativeEvents([]); setLegacyEvents([]); setDeviceCache(null); setCacheError('');
+    setNativeEvents([]); setLegacyEvents([]); setDeviceCache(null); setCacheReadError(''); setCacheMigrationError('');
     if (!uid) { setLoading(false); return; }
     let active = true, reading = 0, migrating = false;
     setLoading(true);
     const refresh = async () => {
       const request = ++reading;
-      try { const cache = await readGoogleCalendarCache(uid); if (active && request === reading) { setDeviceCache(cache); setCacheError(''); } }
-      catch { if (active) setCacheError('Google Calendar could not open its cache on this device.'); }
+      try { const cache = await readGoogleCalendarCache(uid); if (active && request === reading) { setDeviceCache(cache); setCacheReadError(''); } }
+      catch { if (active) setCacheReadError('Google Calendar could not open its cache on this device.'); }
     };
     const unsubscribeLocal = subscribeGoogleCalendarCache(uid, () => { void refresh(); });
     void refresh();
+    const refreshOnFocus = () => { void refresh(); };
+    window.addEventListener('focus', refreshOnFocus);
     // The live cloud query can never read Google cache documents, including old copies.
     const unsubscribeEvents = onSnapshot(query(collection(db, 'users', uid, 'calendarEvents'), where('source', 'in', ['manual', 'ics'])), snapshot => {
       if (active) { setNativeEvents(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as CalendarEvent))); setLoading(false); }
@@ -101,12 +105,13 @@ export function useCalendarEvents() {
             if (hadConnection) await deleteDoc(doc(db, 'users', uid, 'calendarConnections', 'google'));
           },
         });
-      } catch (error) { if (active) setCacheError(error instanceof Error ? error.message : 'Older calendar copies could not be moved to this device.'); }
+        if (active) { setCacheMigrationError(''); setLegacyEvents([]); }
+      } catch (error) { if (active) setCacheMigrationError(error instanceof Error ? error.message : 'Older calendar copies could not be moved to this device.'); }
       finally { migrating = false; if (active) setLoading(false); }
     };
     void migrate();
     window.addEventListener('online', migrate);
-    return () => { active = false; unsubscribeEvents(); unsubscribeLocal(); window.removeEventListener('online', migrate); };
+    return () => { active = false; unsubscribeEvents(); unsubscribeLocal(); window.removeEventListener('online', migrate); window.removeEventListener('focus', refreshOnFocus); };
   }, [uid]);
 
   const getWritableUid = (message: string) => {

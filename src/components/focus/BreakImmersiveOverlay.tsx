@@ -70,9 +70,10 @@ export function BreakImmersiveOverlay() {
     <Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10000] bg-[#090b10]" />
       <Dialog.Content data-break-immersive-overlay="true" aria-describedby="immersion-hint" className="focus-immersion fixed inset-0 z-[10001] flex h-[100dvh] min-h-0 flex-col overflow-hidden bg-[#090b10] text-white outline-none">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-white/5 px-4 py-3 sm:px-8 sm:py-5">
-          <Dialog.Title className="text-[10px] font-bold uppercase tracking-[.22em] text-white/45">{breakPhase ? 'Immersive rest' : 'Immersive focus'}</Dialog.Title>
-          <button type="button" onClick={leave} className="inline-flex items-center gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs text-white/65 hover:bg-white/5"><Minimize2 className="h-3.5 w-3.5" />Leave immersion</button>
+        <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-white/5 px-4 py-3 sm:px-8 sm:py-5">
+          <Dialog.Title className="text-[10px] font-bold uppercase tracking-[.22em] text-white/45">{breakPhase ? 'Rest' : 'Focus'}</Dialog.Title>
+          <span className="text-[9px] font-semibold uppercase tracking-[.25em] text-white/25">Karmyatra</span>
+          <button type="button" onClick={leave} className="inline-flex items-center justify-self-end gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs text-white/65 hover:bg-white/5"><Minimize2 className="h-3.5 w-3.5" />Leave immersion</button>
         </header>
         <FocusStage timer={timer} immersive />
         <div className="shrink-0 pb-1 pt-2"><AmbientSoundPill immersive /></div>

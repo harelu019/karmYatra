@@ -218,3 +218,13 @@ export async function fetchGoogleCalendarChanges(options: {
 export function googleCalendarSourceId(email: string): string {
   return `google_${hashText(email.trim().toLowerCase())}`;
 }
+
+/** A token from another open window's older account must never be used for the newly selected account. */
+export function googleCalendarAccountForSync(currentEmail?: string, tokenEmail?: string | null, requestedEmail?: string): string {
+  if (!requestedEmail && currentEmail && tokenEmail && currentEmail.trim().toLowerCase() !== tokenEmail.trim().toLowerCase()) {
+    throw new Error('Google Calendar account changed in another window. Reconnect to continue syncing.');
+  }
+  const email = requestedEmail || tokenEmail || currentEmail;
+  if (!email) throw new Error('Connect a Google account before syncing.');
+  return email;
+}

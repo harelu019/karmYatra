@@ -148,3 +148,12 @@ test('recurring task completion and its stable next occurrence commit atomically
   assert.equal((await getDoc(next)).data()?.status, 'pending');
   assert.equal(result.size, 2, 'a repeated completion must reuse the same occurrence ID');
 });
+
+test('native calendar source queries exclude derived Google documents in a device workspace', async () => {
+  const root = collection(db, 'users', LOCAL_WORKSPACE_UID, 'calendarEvents');
+  await setDoc(doc(root, 'manual-source'), { source: 'manual' });
+  await setDoc(doc(root, 'ics-source'), { source: 'ics' });
+  await setDoc(doc(root, 'old-google-source'), { source: 'google' });
+  const snapshot = await getDocs(query(root, where('source', 'in', ['manual', 'ics'])));
+  assert.deepEqual(snapshot.docs.map(item => item.id).sort(), ['ics-source', 'manual-source']);
+});

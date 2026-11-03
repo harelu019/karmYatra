@@ -10,7 +10,7 @@ The shared carousel shuffles its initial image order, crossfades every seven sec
 
 ## Focus
 
-`FocusStage` is shared by the regular focus page and the single immersive dialog. The current clock rotates left; cycle counts rotate right. Focus tools live in a separate dialog. Container-height rules simplify the stage on short screens; sound choices open above the bottom pill without changing layout.
+`FocusStage` is shared by the regular focus page and the single immersive dialog. The current clock rotates left; cycle counts rotate right. Focus tools live in a separate dialog. Measured-height rules simplify the stage on short screens; sound choices open above the bottom pill without changing layout.
 
 `FocusTaskPicker` stores a queue of up to 50 unique task snapshots in the active session. Users can reorder, focus any queued task, advance, mark a task finished, unlink, or create a task using the same `GlobalQuickAddModal` as Q. Advancing does not mark a task finished. Dropped/deleted tasks are skipped when choosing the next target. Task creation from focus adds and links the new task.
 

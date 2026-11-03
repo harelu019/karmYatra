@@ -176,7 +176,7 @@ function Router() {
   }, [location]);
 
   return (
-    <div className="grid min-h-full w-full min-w-0">
+    <div data-fit-viewport={location.startsWith("/focus")} className={`workspace-route-frame grid w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0 grid-rows-[minmax(0,1fr)]" : "min-h-full"}`}>
       <AnimatePresence mode="sync" initial={false}>
         <motion.div
           key={location}
@@ -184,7 +184,7 @@ function Router() {
           animate={{ opacity: 1, y: 0 }}
           exit={settings.reduceMotion ? undefined : { opacity: 0, y: -3, pointerEvents: "none" }}
           transition={{ duration: settings.reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className="col-start-1 row-start-1 w-full min-w-0 self-start"
+          className={`workspace-route-panel col-start-1 row-start-1 w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0 self-stretch" : "self-start"}`}
         >
           <Suspense fallback={<PageLoader />}>
             <ErrorBoundary key={location} fallbackTitle="This tab could not load" fallbackAction="reload" onError={() => {

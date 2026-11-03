@@ -213,7 +213,9 @@ export function GoalPyramid() {
         <WishlistSection wishlistGoals={wishlistGoals} onEdit={openEdit} onAddWishlist={() => openAdd('short', 'wishlist')} />
       </div>
     </div>
-    {spotlightId && goals.find(goal => goal.id === spotlightId) && <GoalSpotlight goal={goals.find(goal => goal.id === spotlightId)!} goals={goals} tasks={allTasks} onClose={() => setSpotlightId(null)} onEdit={openEdit} onStatus={changeStatus} />}
+    <AnimatePresence>
+    {spotlightId && goals.find(goal => goal.id === spotlightId) && <GoalSpotlight key={spotlightId} goal={goals.find(goal => goal.id === spotlightId)!} goals={goals} tasks={allTasks} onClose={() => setSpotlightId(null)} onEdit={openEdit} onStatus={changeStatus} />}
+    </AnimatePresence>
     <GoalEditModal isOpen={modalOpen} goal={editingGoal} presetTerm={addingTerm} presetStatus={addingStatus} allGoals={goals} onSave={async (goal) => { await addGoal(goal); toast.success(goal.status === 'wishlist' ? 'Idea saved to wishlist.' : 'Goal added.'); }} onUpdate={async (id, updates) => { await updateGoal(id, updates); toast.success('Goal updated.'); }} onArchive={async (id) => { await archiveGoal(id); toast.success('Goal archived.'); }} onClose={() => { setModalOpen(false); setEditingGoal(null); }} />
     <WeeklyCheckInModal isOpen={checkInOpen} goals={getCheckInGoals()} onSave={checkInSave} onClose={() => setCheckInOpen(false)} saving={checkInSaving} />
   </>;

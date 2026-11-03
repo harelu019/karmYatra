@@ -14,6 +14,7 @@ import type { useCalendarEvents } from '@/hooks/useCalendarEvents';
 import {
   fetchGoogleCalendarChanges,
   googleCalendarSourceId,
+  googleCalendarAccountForSync,
   GOOGLE_CALENDAR_SYNC_INTERVALS,
   normalizeGoogleCalendarSyncInterval,
   type GoogleCalendarSyncIntervalMinutes,
@@ -34,6 +35,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
   const isSyncing = useRef(false);
   const consecutiveFailures = useRef(0);
   const operation = useRef(0);
+  const tokenEmail = useRef<string | null>(null);
   const request = useRef<AbortController | null>(null);
   useEffect(() => () => { operation.current++; request.current?.abort(); }, []);
 
@@ -53,8 +55,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     try {
       const currentCache = await getGoogleCalendarCacheState();
       const currentConnection = currentCache.connection;
-      const accountEmail = expectedEmail || currentConnection?.accountEmail;
-      if (!accountEmail) throw new Error('Connect a Google account before syncing.');
+      const accountEmail = googleCalendarAccountForSync(currentConnection?.accountEmail, tokenEmail.current, expectedEmail);
       const sourceId = googleCalendarSourceId(accountEmail);
       const sameAccount = currentConnection?.accountEmail.trim().toLowerCase() === accountEmail.trim().toLowerCase();
       const syncToken = sameAccount ? currentConnection?.syncToken : undefined;
@@ -132,22 +133,25 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       if (connectTicket !== operation.current) return false;
       const applied = await syncWithToken(token, email);
       if (!applied) return false;
+      tokenEmail.current = email;
       setAccessToken(token);
       toast.success(`Google Calendar connected${applied ? ` · ${applied.addedOrUpdated} event${applied.addedOrUpdated === 1 ? '' : 's'} synced` : ''}`);
       return true;
     } catch (error) {
+      if (connectTicket !== operation.current) return false;
       const code = (error as { code?: string })?.code;
       const pendingCredential = typeof code === 'string'
         ? GoogleAuthProvider.credentialFromError(error as Parameters<typeof GoogleAuthProvider.credentialFromError>[0])
         : null;
       const pendingEmail = (error as { customData?: { email?: string } })?.customData?.email;
-      if (pendingCredential?.accessToken && pendingEmail) {
+      if (pendingCredential?.accessToken && pendingEmail && connectTicket === operation.current) {
         try {
           // Firebase may reject an OAuth identity because of a Karmyatra account
           // collision even though the Google Calendar grant itself is valid.
           // Use the returned Google token directly; do not link or switch users.
           const applied = await syncWithToken(pendingCredential.accessToken, pendingEmail);
           if (!applied) return false;
+          tokenEmail.current = pendingEmail;
           setAccessToken(pendingCredential.accessToken);
           toast.success(`Google Calendar connected${applied ? ` · ${applied.addedOrUpdated} event${applied.addedOrUpdated === 1 ? '' : 's'} synced` : ''}`);
           return true;
@@ -191,6 +195,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
 
   const disconnect = useCallback(async () => {
     operation.current++; request.current?.abort(); request.current = null; isSyncing.current = false;
+    tokenEmail.current = null;
     setAccessToken(null);
     await removeGoogleCalendarConnection();
     setStatus('idle');

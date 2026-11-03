@@ -9,8 +9,8 @@ export interface LegacyCalendarAdapter {
 export async function migrateLegacyGoogleCalendar(uid: string, adapter: LegacyCalendarAdapter): Promise<void> {
   if ((await readGoogleCalendarCache(uid)).legacyMigrationComplete) return;
   const legacy = await adapter.read();
-  if (!legacy.authoritative) throw new Error('Connect to the internet to finish moving older calendar copies to this device.');
   await preserveLegacyGoogleCalendar(uid, legacy.events.filter(event => event.source === 'google'), legacy.connection);
+  if (!legacy.authoritative) throw new Error('Connect to the internet to finish moving older calendar copies to this device.');
   await adapter.finish(legacy.events, Boolean(legacy.connection));
   await markGoogleCalendarMigrationComplete(uid);
 }

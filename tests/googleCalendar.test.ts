@@ -41,3 +41,11 @@ test('expired Google Calendar sync tokens request a safe full refresh', async ()
     globalThis.fetch = originalFetch;
   }
 });
+
+test('a token for an old Calendar account cannot overwrite a newly selected account cache', async () => {
+  const { googleCalendarAccountForSync } = await import('../src/utils/googleCalendar');
+  assert.throws(() => googleCalendarAccountForSync('new@example.com', 'old@example.com'), /Reconnect/);
+  assert.equal(googleCalendarAccountForSync('NEW@example.com', 'new@example.com'), 'new@example.com');
+  assert.equal(googleCalendarAccountForSync('old@example.com', 'old@example.com', 'new@example.com'), 'new@example.com');
+  assert.throws(() => googleCalendarAccountForSync(), /Connect/);
+});

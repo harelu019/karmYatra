@@ -1,6 +1,6 @@
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useState, useEffect } from 'react';
-import { motion } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
 import { doc, getDoc } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
@@ -343,11 +343,13 @@ export default function PromisesPage() {
         }}
       />
 
-      {hasPIN && isPINVerified && spotlightId && promises.find(item => item.id === spotlightId) && <CommitmentSpotlight
+      <AnimatePresence>
+      {hasPIN && isPINVerified && spotlightId && promises.find(item => item.id === spotlightId) && <CommitmentSpotlight key={spotlightId}
         item={promises.find(item => item.id === spotlightId)!} kind="promise" onClose={() => setSpotlightId(null)}
         onEdit={item => { setSelectedPromise(item); setEditModalOpen(true); }}
         onStatus={async (item, status) => { await updatePromise(item.id, commitmentStatusUpdate(status)); toast.success(status === 'broken' ? 'Marked as broken. You can restore this promise any time.' : 'Promise updated.'); }}
       ><dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-border p-4 text-sm"><div><dt className="text-xs text-muted-foreground">Deadline</dt><dd>{promises.find(item => item.id === spotlightId)?.deadline ? formatCommitmentDate(promises.find(item => item.id === spotlightId)?.deadline, false) : 'No deadline'}</dd></div><div><dt className="text-xs text-muted-foreground">Commitment</dt><dd className="capitalize">{promises.find(item => item.id === spotlightId)?.type}</dd></div></dl></CommitmentSpotlight>}
+      </AnimatePresence>
 
       {/* Promise Edit/Add Modal */}
       <PromiseEditModal

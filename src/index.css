@@ -855,22 +855,32 @@ html.performance-mode .sidebar-glass {
   .focus-task-reveal:focus-within .focus-task-options { opacity: 1; pointer-events: auto; }
 }
 
-.focus-stage { container: focus-stage / size; }
-@container focus-stage (max-height: 430px) {
-  .focus-stage-emblem { display: none; }
-  .focus-stage-content { gap: 8px; padding-block: 8px; }
-  .focus-stage-heading h2 { font-size: 22px; margin-top: 4px; }
+/* Measure the allocated stage; size containment must not collapse its intrinsic height. */
+.focus-stage[data-density="cozy"] .focus-stage-emblem,
+.focus-stage[data-density="compact"] .focus-stage-emblem,
+.focus-stage[data-density="tight"] .focus-stage-emblem { display: none; }
+.focus-stage:not([data-density="relaxed"]) .focus-stage-content { gap: 8px; padding-block: 8px; }
+.focus-stage:not([data-density="relaxed"]) .focus-stage-heading h2 { font-size: 22px; margin-top: 4px; }
+.focus-stage[data-density="compact"] .focus-stage-heading,
+.focus-stage[data-density="tight"] .focus-stage-heading { display: none; }
+.focus-stage[data-density="compact"] .focus-stage-digits,
+.focus-stage[data-density="tight"] .focus-stage-digits { font-size: clamp(36px, 10dvh, 72px); }
+.focus-stage:not([data-density="relaxed"]) [role="progressbar"] { margin-top: 10px; }
+.focus-stage[data-density="tight"] .focus-stage-hint,
+.focus-stage[data-density="tight"] .focus-stage-extra { display: none; }
+.focus-stage[data-density="tight"] .focus-stage-content { gap: 5px; }
+.focus-stage[data-density="tight"] .focus-stage-content button { padding-block: 6px; }
+.focus-stage[data-density="tight"] .focus-task-reveal { min-height: 36px; }
+.focus-stage[data-density="tight"] aside > div { font-size: 8px; gap: 6px; }
+.focus-stage[data-density="tight"] aside time { font-size: 16px; }
+
+.focus-immersion button, .focus-immersive-controls button {
+  transition: transform 220ms cubic-bezier(.22,1,.36,1), color 180ms ease, background-color 180ms ease, border-color 180ms ease, box-shadow 220ms ease, opacity 180ms ease;
 }
-@container focus-stage (max-height: 340px) {
-  .focus-stage-heading { display: none; }
-  .focus-stage-digits { font-size: clamp(36px, 12cqh, 72px); }
-  .focus-stage-content [role="progressbar"] { margin-top: 10px; }
+@media (hover: hover) and (pointer: fine) {
+  .focus-immersion button:not(:disabled):hover, .focus-immersive-controls button:not(:disabled):hover { transform: translateY(-2px) scale(1.025); }
+  .focus-immersion .focus-stage-primary:hover { box-shadow: 0 6px 28px -12px currentColor; }
 }
-@container focus-stage (max-height: 240px) {
-  .focus-stage-hint, .focus-stage-extra { display: none; }
-  .focus-stage-content { gap: 5px; }
-  .focus-stage-content button { padding-block: 6px; }
-  .focus-task-reveal { min-height: 36px; }
-  .focus-stage aside > div { font-size: 8px; gap: 6px; }
-  .focus-stage aside time { font-size: 16px; }
-}
+.focus-immersion button:not(:disabled):active, .focus-immersive-controls button:not(:disabled):active { transform: scale(.97); }
+html.reduce-motion .focus-immersion button, html.reduce-motion .focus-immersive-controls button { transform: none !important; }
+@media (prefers-reduced-motion: reduce) { .focus-immersion button, .focus-immersive-controls button { transform: none !important; } }

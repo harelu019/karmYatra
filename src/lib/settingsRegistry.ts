@@ -75,7 +75,7 @@ export const CATEGORY_METADATA: Record<
 export const DEFAULT_SETTINGS: LuminaSettings = {
   schemaVersion: 1,
   theme: "system",
-  reduceMotion: true,
+  reduceMotion: false,
   performanceMode: true,
   preloadCommonScreens: false,
   compactDensity: false,
@@ -169,7 +169,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     label: "Animations",
     description: "Allow decorative animations and celebrations. The system reduced-motion preference always takes precedence.",
     type: "boolean",
-    defaultValue: true,
+    defaultValue: false,
     isPerDevice: true,
   },
   {
