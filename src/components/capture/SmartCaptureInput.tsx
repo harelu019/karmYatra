@@ -133,10 +133,12 @@ export function SmartCaptureInput({
     }
   };
 
+  const [savingTask, setSavingTask] = React.useState(false);
+  const [saveError, setSaveError] = React.useState('');
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
     const finalTitle = parsed.title || rawText.trim();
-    if (!finalTitle || !onAddTask) return;
+    if (!finalTitle || !onAddTask || savingTask) return;
 
     let finalSegmentId = fields.segmentId || parsed.segmentId || defaultSegmentId || "";
     let finalSegmentName = fields.segmentName || parsed.segmentName || defaultSegmentName || "";
@@ -159,10 +161,14 @@ export function SmartCaptureInput({
       recurrence: fields.recurrence ?? parsed.recurrence,
     };
 
-    await onAddTask(newTask);
-    setRawText("");
-    setFields({});
-    if (onClose) onClose();
+    setSavingTask(true); setSaveError('');
+    try {
+      await onAddTask(newTask);
+      setRawText("");
+      setFields({});
+      if (onClose) onClose();
+    } catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save the task. Please try again.'); }
+    finally { setSavingTask(false); }
   };
 
   const priorityLabel =
@@ -176,8 +182,9 @@ export function SmartCaptureInput({
 
   return (
     <>
+      {saveError && <p role="alert" className="mb-2 text-xs text-destructive">{saveError}</p>}
       <div
-        className={`rounded-2xl border border-border/70 bg-card/90 backdrop-blur-xl p-3 shadow-xl transition-all ${className}`}
+        className={`rounded-2xl border border-border/70 bg-card/90 surface-tint p-3 shadow-xl transition-all ${className}`}
       >
         <form onSubmit={handleSave} className="space-y-2.5">
           <div className="relative flex items-center">
@@ -192,6 +199,7 @@ export function SmartCaptureInput({
             {rawText.trim().length > 0 && (
               <button
                 type="submit"
+                disabled={savingTask}
                 className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm"
                 title="Add task (Enter)"
               >

@@ -140,9 +140,9 @@ function materializeEvent(
   return segments;
 }
 
-async function fetchPage(accessToken: string, query: URLSearchParams): Promise<GoogleEventsListResponse> {
+async function fetchPage(accessToken: string, query: URLSearchParams, signal?: AbortSignal): Promise<GoogleEventsListResponse> {
   const response = await fetch(`${API_ROOT}?${query}`, {
-    headers: { Authorization: `Bearer ${accessToken}` },
+    headers: { Authorization: `Bearer ${accessToken}` }, signal,
   });
   let body: GoogleEventsListResponse;
   try { body = await response.json() as GoogleEventsListResponse; }
@@ -171,6 +171,7 @@ async function fetchPage(accessToken: string, query: URLSearchParams): Promise<G
 
 export async function fetchGoogleCalendarChanges(options: {
   accessToken: string;
+  signal?: AbortSignal;
   sourceCalendarId: string;
   sourceCalendarName: string;
   syncToken?: string;
@@ -185,7 +186,7 @@ export async function fetchGoogleCalendarChanges(options: {
     if (options.syncToken) query.set('syncToken', options.syncToken);
     if (pageToken) query.set('pageToken', pageToken);
     let result: GoogleEventsListResponse;
-    try { result = await fetchPage(options.accessToken, query); }
+    try { result = await fetchPage(options.accessToken, query, options.signal); }
     catch (error) {
       if (options.syncToken && error instanceof Error && error.message.includes('(410)')) return { invalidSyncToken: true };
       throw error;

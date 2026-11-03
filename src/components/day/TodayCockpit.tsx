@@ -61,7 +61,7 @@ export function TodayCockpit({
   return (
     <div className="space-y-4 mb-6">
       {/* Cockpit Header Card */}
-      <div className="rounded-3xl border border-border/70 bg-card/70 backdrop-blur-xl p-4 sm:p-5 shadow-lg">
+      <div className="rounded-3xl border border-border/70 bg-card/70 surface-tint p-4 sm:p-5 shadow-lg">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/40">
           {/* Day Status Indicator */}
           <div className="flex items-center gap-2.5">

@@ -87,11 +87,11 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
           onExpandSidebar={() => window.dispatchEvent(new Event('lumina_sidebar_expand'))}
           sidebarCollapsed={sidebarCollapsed}
         />
-        <main ref={mainScrollRef} className="flex-1 min-h-0 overflow-y-auto overscroll-contain pb-16 md:pb-8">
+        <main ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain ${location.startsWith('/focus') ? 'overflow-hidden pb-16 md:pb-0' : 'overflow-y-auto pb-16 md:pb-8'}`}>
           {children}
         </main>
       </div>
-      <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border/70 bg-card/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1 backdrop-blur-xl md:hidden">
+      <nav aria-label="Primary navigation" className="fixed inset-x-0 bottom-0 z-40 grid grid-cols-5 border-t border-border/70 bg-card/95 px-1 pb-[env(safe-area-inset-bottom)] pt-1 surface-tint md:hidden">
         {mobileItems.map(({ href, label, icon: Icon }) => {
           const active = location === href || (href !== '/' && location.startsWith(href));
           return <Link key={href} href={href} aria-current={active ? 'page' : undefined} className={`flex min-h-14 flex-col items-center justify-center gap-1 rounded-xl text-[10px] font-semibold transition-colors ${active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'}`}><Icon className="h-4 w-4" /><span>{label}</span></Link>;

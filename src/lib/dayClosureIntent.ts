@@ -1,0 +1,78 @@
+import type { SegmentTask } from '../types/tasks';
+import type { DaySummarySnapshot } from '../types/dayCycle';
+import type { FocusSession } from '../types/focus';
+
+export type ClosureData = Record<string, unknown>;
+export interface ClosureWrite {
+  collection: 'segmentTasks' | 'reflections' | 'dayRecords' | 'focusSessions' | 'focusActive';
+  id: string;
+  before: ClosureData | null;
+  patch: ClosureData;
+  /** Full document used only when materializing a projected occurrence. */
+  create?: ClosureData;
+  /** Read-only series precondition for a projected occurrence. */
+  guard?: boolean;
+}
+export interface PendingDayClosure {
+  version: 1;
+  id: string;
+  uid: string;
+  dateId: string;
+  createdAt: string;
+  writes: ClosureWrite[];
+  state: 'pending' | 'failed' | 'conflict';
+  error?: string;
+}
+
+/** Plain, stable values work in IndexedDB and compare Firestore Timestamp values fairly. */
+export function closureData(value: unknown): any {
+  if (value === undefined) return undefined;
+  if (value === null || typeof value !== 'object') return value;
+  if (typeof (value as { toDate?: unknown }).toDate === 'function') return (value as { toDate(): Date }).toDate().toISOString();
+  if (value instanceof Date) return value.toISOString();
+  if (Array.isArray(value)) return value.map(item => closureData(item) ?? null);
+  return Object.fromEntries(Object.entries(value).filter(([, item]) => item !== undefined)
+    .sort(([a], [b]) => a.localeCompare(b)).map(([key, item]) => [key, closureData(item)]));
+}
+
+export class DayClosureConflict extends Error {
+  constructor() { super('This day changed after your review was queued. Reopen the review to check the latest tasks and save again.'); this.name = 'DayClosureConflict'; }
+}
+
+export const MAX_CLOSURE_TASKS = 498;
+export function validateClosureTaskCount(count: number, extraWrites = 0): void {
+  const maximum = MAX_CLOSURE_TASKS - extraWrites;
+  if (count > maximum) throw new Error(`This review has ${count} unfinished tasks. Move or drop some tasks first; this day review can safely include up to ${maximum}.`);
+}
+
+export function validateClosureWriteCount(intent: PendingDayClosure): void {
+  if (intent.writes.filter(write => !write.guard).length > 500) throw new Error('This review has too many changes to save together. Move or drop some tasks first.');
+}
+
+export function taskTriagePatch(task: SegmentTask, action: 'carry' | 'drop', tomorrowId: string, now: string): ClosureData {
+  if (action === 'drop') return { status: 'dropped', updatedAt: now };
+  return {
+    dateId: tomorrowId, isInbox: false, segmentId: '', segmentName: '', scheduledTime: null, updatedAt: now,
+    ...((task.recurrence || task.recurrenceSeriesId) ? { recurrenceDateId: task.recurrenceDateId ?? (task.id.startsWith('rec_') ? task.id.slice(-10) : task.dateId) } : {}),
+  };
+}
+
+/** Check every precondition before writing anything. The id marker makes retries idempotent. */
+export function validateClosureReplay(intent: PendingDayClosure, documents: Array<ClosureData | null>): 'apply' | 'already-saved' {
+  const dayIndex = intent.writes.findIndex(write => write.collection === 'dayRecords');
+  if (documents[dayIndex]?.lastClosureId === intent.id) return 'already-saved';
+  if (documents.length !== intent.writes.length) throw new DayClosureConflict();
+  intent.writes.forEach((write, index) => {
+    if (JSON.stringify(closureData(write.before)) !== JSON.stringify(closureData(documents[index]))) throw new DayClosureConflict();
+  });
+  return 'apply';
+}
+
+export interface DayReviewInput {
+  dateId: string;
+  tasks: SegmentTask[];
+  triage: Record<string, 'carry' | 'drop'>;
+  reflection: { good: string; wrong: string; improve: string; rating: number; createdAt?: string };
+  snapshot: DaySummarySnapshot;
+  pausedFocus?: FocusSession;
+}

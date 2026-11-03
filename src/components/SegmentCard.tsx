@@ -284,7 +284,7 @@ export const SegmentCard = React.memo(function SegmentCard({
       role={isLogged ? undefined : 'button'}
       tabIndex={isLogged ? undefined : 0}
       aria-label={isLogged ? undefined : `Track ${segment.name}`}
-      className={`group relative h-full min-h-[58px] overflow-hidden rounded-2xl backdrop-blur-xl shadow-lg shadow-black/5 transition-opacity ${
+      className={`group relative h-full min-h-[58px] overflow-hidden rounded-2xl surface-tint shadow-lg shadow-black/5 transition-opacity ${
         isLogged ? '' : 'cursor-pointer'
       } ${
         onMoveStart ? 'active:cursor-grabbing' : ''

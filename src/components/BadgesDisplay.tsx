@@ -369,7 +369,7 @@ export function BadgesDisplay() {
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               onClick={() => setSelectedTrophy(null)}
-              className="fixed inset-0 z-50 bg-black/60 backdrop-blur-md"
+              className="fixed inset-0 z-50 bg-black/60 surface-tint"
             />
             {/* Modal Sheet */}
             <motion.div

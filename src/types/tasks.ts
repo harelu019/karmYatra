@@ -19,6 +19,14 @@ export interface TaskRecurrence {
   occurrenceCount?: number;
 }
 
+export type RecurrenceEditScope = 'occurrence' | 'future' | 'series';
+export interface RecurrenceRuleChange {
+  fromDate: string;
+  rule: TaskRecurrence | null;
+  /** Past history at edit time is preserved; canceled future tasks stay canceled. */
+  preserveBeforeDate?: string;
+}
+
 export interface TaskTemplate {
   id: string;
   title: string;
@@ -76,6 +84,13 @@ export interface SegmentTask {
   actualMinutes?: number;
   /** Recurrence rule for recurring tasks */
   recurrence?: TaskRecurrence;
+  /** Original date of this occurrence; moving it must not shift the series. */
+  recurrenceDateId?: string;
+  recurrenceSeriesId?: string;
+  recurrenceException?: boolean;
+  recurrenceRules?: RecurrenceRuleChange[];
+  deletedAt?: string;
+  lastTaskMutationId?: string;
   /** If created from a template, reference template id */
   templateId?: string;
   /** Custom display or drag order */

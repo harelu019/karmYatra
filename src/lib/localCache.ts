@@ -23,6 +23,7 @@ export type CacheKey =
   | 'categories'
   | 'dayRecords'
   | 'taskTemplates'
+  | `endDayDraft:${string}`
   | `habits:${string}`;
 
 interface CacheEnvelope<T> {

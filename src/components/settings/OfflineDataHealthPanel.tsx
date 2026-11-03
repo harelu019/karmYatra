@@ -75,7 +75,7 @@ export function OfflineDataHealthPanel({ lastBackupAt, backupReminderEnabled }: 
           : { label: 'Saved and synced', detail: 'No cloud changes are waiting to sync.', icon: CheckCircle2, color: 'text-emerald-300' };
   const StatusIcon = saveStatus.icon;
 
-  return <section className="rounded-3xl border border-border/60 bg-card/70 p-5 backdrop-blur-md">
+  return <section className="rounded-3xl border border-border/60 bg-card/70 p-5 surface-tint">
     <div className="mb-4 flex items-center gap-2"><HardDrive className="h-4 w-4 text-primary" /><h4 className="text-sm font-semibold">Offline and data health</h4></div>
     <div className="grid gap-4 md:grid-cols-2">
       <div className="rounded-2xl border border-border/50 bg-background/40 p-4">

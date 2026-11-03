@@ -1,3 +1,5 @@
+import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
+import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Star, Trash2, Save, Loader2, CheckCircle2, Layers } from 'lucide-react';
@@ -37,6 +39,8 @@ export function GoalEditModal({
 }: GoalEditModalProps) {
   const isEditMode = Boolean(goal);
 
+  const [images, setImages] = useState<CommitmentImage[]>([]);
+  const [imagesBusy, setImagesBusy] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [type, setType] = useState<GoalCommitmentType>('committed');
@@ -57,6 +61,7 @@ export function GoalEditModal({
     if (isOpen) {
       if (goal) {
         setTitle(goal.title);
+        setImages(goal.images ?? []);
         setDescription(goal.description ?? '');
         setType(goal.type);
         setDeadline(goal.deadline ?? '');
@@ -70,6 +75,7 @@ export function GoalEditModal({
         setProgressUnit(goal.progressUnit ?? '');
       } else {
         setTitle('');
+        setImages([]);
         setDescription('');
         setType('committed');
         setDeadline('');
@@ -83,6 +89,7 @@ export function GoalEditModal({
         setProgressUnit('');
       }
       setError('');
+      setImagesBusy(false);
     }
   }, [goal, isOpen, presetTerm, presetStatus]);
 
@@ -101,8 +108,6 @@ export function GoalEditModal({
 
   function validate(): string | null {
     if (!title.trim()) return 'Goal title is required.';
-    if (title.trim().length > 80) return 'Title must be 80 characters or less.';
-    if (description.length > 200) return 'Notes must be 200 characters or less.';
     if ((currentValue && !targetValue) || (!currentValue && targetValue)) return 'Enter both a current value and a target to track progress.';
     if (currentValue && (!Number.isFinite(Number(currentValue)) || !Number.isFinite(Number(targetValue)) || Number(targetValue) <= 0)) return 'Progress values must be valid numbers and the target must be greater than zero.';
     if (parentGoalId && !parentCandidates.some((candidate) => candidate.id === parentGoalId)) return 'Choose an active long goal, or clear the alignment.';
@@ -111,6 +116,7 @@ export function GoalEditModal({
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (imagesBusy) return;
     const validationError = validate();
     if (validationError) {
       setError(validationError);
@@ -123,6 +129,7 @@ export function GoalEditModal({
     try {
       if (isEditMode && goal) {
         const updates: GoalUpdate = {};
+        if (JSON.stringify(images) !== JSON.stringify(goal.images ?? [])) updates.images = images;
         
         if (title.trim() !== goal.title) {
           updates.title = title.trim();
@@ -182,6 +189,7 @@ export function GoalEditModal({
       } else {
         const payload: NewGoal = {
           title: title.trim(),
+          images,
           description: description.trim() || undefined,
           type,
           status,
@@ -225,7 +233,7 @@ export function GoalEditModal({
         <>
           <motion.div
             key="backdrop"
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl"
+            className="fixed inset-0 z-50 bg-black/75 surface-tint"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -280,6 +288,8 @@ export function GoalEditModal({
             {/* Form */}
             <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4 overflow-y-auto flex-1">
 
+              <CommitmentImageEditor key={goal?.id ?? "new-goal"} images={images} onChange={setImages} onBusyChange={setImagesBusy} disabled={saving} />
+
               {/* Title */}
               <div>
                 <label
@@ -295,7 +305,6 @@ export function GoalEditModal({
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
                   placeholder="What do you want to achieve?"
-                  maxLength={80}
                   className="
                     w-full px-3.5 py-2.5 rounded-xl text-sm
                     bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
@@ -304,9 +313,6 @@ export function GoalEditModal({
                     transition-colors
                   "
                 />
-                <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1 text-right">
-                  {title.length}/80
-                </p>
               </div>
 
               {/* Goal size */}
@@ -362,7 +368,7 @@ export function GoalEditModal({
                   </label>
                   <label className="min-w-0">
                     <span className="mb-1 block text-[10px] text-[hsl(var(--muted-foreground))]">Unit</span>
-                    <input value={progressUnit} onChange={(event) => setProgressUnit(event.target.value)} maxLength={16} placeholder="hours" className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-2.5 py-2 text-sm text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-violet-500" />
+                    <input value={progressUnit} onChange={(event) => setProgressUnit(event.target.value)} placeholder="hours" className="w-full rounded-lg border border-[hsl(var(--border))] bg-[hsl(var(--muted))] px-2.5 py-2 text-sm text-[hsl(var(--foreground))] focus:outline-none focus:ring-2 focus:ring-violet-500" />
                   </label>
                 </div>
                 <p className="mt-2 text-[10px] text-[hsl(var(--muted-foreground))]">Progress is calculated only from the values you enter.</p>
@@ -445,7 +451,6 @@ export function GoalEditModal({
                   value={description}
                   onChange={(e) => setDescription(e.target.value)}
                   placeholder="Context, why it matters, key steps…"
-                  maxLength={200}
                   rows={2}
                   className="
                     w-full px-3.5 py-2.5 rounded-xl text-sm resize-none
@@ -455,9 +460,6 @@ export function GoalEditModal({
                     transition-colors
                   "
                 />
-                <p className="text-[10px] text-[hsl(var(--muted-foreground))] mt-1 text-right">
-                  {description.length}/200
-                </p>
               </div>
 
               {/* Deadline */}
@@ -523,26 +525,9 @@ export function GoalEditModal({
                     </button>
                   </div>
                 ) : (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setStatus((s) => (s === 'active' ? 'completed' : 'active'))
-                    }
-                    className={`
-                      flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border w-full text-xs font-semibold
-                      transition-all duration-150
-                      ${
-                        status === 'completed'
-                          ? 'border-emerald-500 bg-emerald-500/10 text-emerald-400 font-bold'
-                          : 'border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:border-violet-400/40 hover:text-[hsl(var(--foreground))]'
-                      }
-                    `}
-                  >
-                    <CheckCircle2
-                      className={`w-4 h-4 ${status === 'completed' ? 'text-emerald-400' : 'text-[hsl(var(--muted-foreground))]'}`}
-                    />
-                    {status === 'completed' ? 'Marked as Completed' : 'Active (Click to Mark Completed)'}
-                  </button>
+                  <select aria-label="Goal status" value={status} onChange={event => setStatus(event.target.value as GoalStatus)} className="h-11 w-full rounded-xl border border-border bg-popover px-3 text-sm">
+                    <option value="active">Active</option><option value="completed">Completed</option><option value="broken">Broken · can be restored</option><option value="archived">Archived</option>
+                  </select>
                 )}
               </div>
 
@@ -588,7 +573,7 @@ export function GoalEditModal({
                 <button
                   type="button"
                   onClick={onClose}
-                  disabled={saving || archiving}
+                  disabled={imagesBusy || saving || archiving}
                   className="
                     flex-1 h-11 rounded-xl text-xs font-semibold
                     border border-[hsl(var(--border))]
@@ -603,7 +588,7 @@ export function GoalEditModal({
 
                 <button
                   type="submit"
-                  disabled={saving || archiving}
+                  disabled={imagesBusy || saving || archiving}
                   className="
                     flex-1 h-11 rounded-xl text-xs font-bold
                     bg-violet-600 hover:bg-violet-500 text-white

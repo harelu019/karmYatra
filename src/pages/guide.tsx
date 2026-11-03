@@ -11,7 +11,7 @@ function GuideCard({ section, defaultOpen }: { section: GuideSection; defaultOpe
   return (
     <motion.div
       layout
-      className="rounded-2xl border border-border/60 bg-card/60 backdrop-blur-sm overflow-hidden"
+      className="rounded-2xl border border-border/60 bg-card/60 surface-tint overflow-hidden"
     >
       <button
         type="button"

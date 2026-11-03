@@ -23,6 +23,8 @@ src-tauri/gen/schemas/
 .env.development.local
 .env.test.local
 .env.production.local
+client_secret*.json
+google-oauth-client.json
 
 # Editor / System files
 .vscode/

@@ -107,7 +107,7 @@ function App() {
           <AuthProvider>
             <SettingsProvider>
               <AppShell />
-              <Toaster position="top-right" richColors />
+              <Toaster position="bottom-right" />
             </SettingsProvider>
           </AuthProvider>
         </TooltipProvider>

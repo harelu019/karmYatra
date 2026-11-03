@@ -1,3 +1,4 @@
+import { validateCommitmentImages, type CommitmentImage } from './commitmentImages';
 export const BACKUP_COLLECTIONS = [
   'reflections', 'goals', 'promises', 'segmentTasks', 'categories', 'focusSessions',
   'dayRecords', 'taskTemplates', 'dailyHabits', 'habitTemplates', 'userSettings',
@@ -24,9 +25,10 @@ export function validateBackup(parsed: unknown): Partial<Record<BackupCollection
           item.id === '.' || item.id === '..' || new TextEncoder().encode(item.id).length > 1500 || ids.has(item.id)) {
         throw new Error(`Invalid or duplicate document ID in ${name}`);
       }
+      if ((name === 'goals' || name === 'promises') && 'images' in item) validateCommitmentImages(item.images as CommitmentImage[]);
       ids.add(item.id);
       return item as BackupItem;
-    });
+    }).filter(item => name !== 'calendarEvents' || item.source !== 'google').map(item => name === 'calendarEvents' && !item.source ? { ...item, source: 'manual' } : item);
   }
   if (!Object.keys(validated).length) throw new Error('Backup contains no recognized collections');
   return validated;

@@ -124,11 +124,12 @@ export function PluginsSettings() {
           </div>
         </div>
         <div className="rounded-2xl border border-border/60 bg-background/40 p-4">
-          <p className="text-[11px] text-muted-foreground">Current workspace: <span className="font-medium text-foreground">{isLocalWorkspace ? 'On-device' : 'Signed-in account'}</span>. Calendar events are saved to this workspace.</p>
+          <p className="text-[11px] text-muted-foreground">Current workspace: <span className="font-medium text-foreground">{isLocalWorkspace ? 'On-device' : 'Signed-in account'}</span>. Google Calendar events and sync settings are stored only on this device, separately for each workspace. They are never uploaded to Firebase.</p>
           {googleCalendar.connection && <p className="mt-2 truncate text-xs text-foreground">Connected: {googleCalendar.connection.accountEmail}{lastSyncedLabel ? ` · Last synced ${lastSyncedLabel}` : ''} · {googleEventCount} cached event{googleEventCount === 1 ? '' : 's'}</p>}
           {googleCalendar.connection && googleCalendar.status === 'offline' && <p className="mt-2 text-[11px] text-muted-foreground">Offline. Cached events remain available; syncing resumes when online.</p>}
           {googleCalendar.connection && googleCalendar.status === 'needs-reconnect' && <p className="mt-2 text-[11px] text-muted-foreground">Reconnect to refresh this calendar after a restart or token expiry.</p>}
           {!googleCalendar.connection && googleCalendar.status !== 'syncing' && <p className="mt-2 text-[11px] text-muted-foreground">Connect a Google account to show its primary calendar.</p>}
+          {calendar.googleCalendarCacheError && <p role="alert" className="mt-2 text-[11px] text-destructive">{calendar.googleCalendarCacheError}</p>}
           {googleCalendar.lastError && <p role="alert" className="mt-2 text-[11px] text-destructive">{googleCalendar.lastError}</p>}
           {googleCalendar.connection && <div className="mt-3 flex flex-wrap items-center gap-2">
             <label htmlFor="google-calendar-sync-frequency" className="text-xs text-muted-foreground">Auto-sync frequency</label>

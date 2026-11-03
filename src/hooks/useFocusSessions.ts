@@ -1,3 +1,4 @@
+import { normalizeTaskWork, scaleTaskWork } from '@/utils/focusQueue';
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { createCsv } from "../utils/csv";
 import { saveTextFile } from "@/lib/platform/files";
@@ -16,13 +17,14 @@ import {
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
-import { FocusSession } from "../types/focus";
+import { FocusSession, type FocusTaskWork } from "../types/focus";
 import { getFocusDateId, getSessionFocusDayId } from "../utils/focusTime";
 import { useSettings } from "../context/SettingsContext";
 import { toast } from "sonner";
 
 export interface NewFocusSessionInput {
   recordId?: string;
+  taskAttributions?: FocusTaskWork[];
   mode: FocusSession["mode"];
   phase: FocusSession["phase"];
   startedAt: string;
@@ -129,6 +131,7 @@ function useFocusSessionsState() {
               phase: data.phase || "focus",
             }),
             focusRunId: typeof data.focusRunId === "string" ? data.focusRunId : inferLegacyFocusRunId(docSnap.id),
+            taskAttributions: Array.isArray(data.taskAttributions) ? normalizeTaskWork(data.taskAttributions) : undefined,
             taskId: data.taskId ?? null,
             taskTitle: data.taskTitle ?? null,
             segmentId: data.segmentId ?? null,
@@ -183,6 +186,7 @@ function useFocusSessionsState() {
       completed: input.completed,
       focusCyclesCompleted: resolveFocusCyclesCompleted(input),
       focusRunId: input.focusRunId,
+      taskAttributions: input.taskAttributions,
       taskId: input.taskId ?? null,
       taskTitle: input.taskTitle ?? null,
       segmentId: input.segmentId ?? null,
@@ -239,8 +243,13 @@ function useFocusSessionsState() {
     const focusCyclesCompleted = edits.focusCyclesCompleted === undefined && cycleCountChanged
       ? !merged.isManual && merged.completed ? 1 : 0
       : resolveFocusCyclesCompleted(merged);
+    const attributionEdits = !edits.taskAttributions && existing?.taskAttributions?.length
+      ? edits.taskId !== undefined && edits.taskId !== existing.taskId ? { taskAttributions: [] }
+        : edits.durationSeconds !== undefined ? { taskAttributions: scaleTaskWork(existing.taskAttributions, edits.durationSeconds) } : {}
+      : {};
     const payload = cleanFirestoreData({
       ...edits,
+      ...attributionEdits,
       ...(typeof edits.startedAt === "string" && Number.isFinite(Date.parse(edits.startedAt))
         ? { attributedDayId: getFocusDateId(new Date(edits.startedAt), settings.dayBoundaryHour) }
         : {}),
@@ -277,8 +286,8 @@ function useFocusSessionsState() {
 
   const getFocusSecondsForTask = (taskId: string): number => {
     return sessions
-      .filter((s) => s.taskId === taskId && s.phase === "focus")
-      .reduce((sum, s) => sum + s.durationSeconds, 0);
+      .filter((s) => s.phase === "focus")
+      .reduce((sum, s) => sum + (s.taskAttributions?.length ? s.taskAttributions.filter(part => part.taskId === taskId).reduce((seconds, part) => seconds + part.durationSeconds, 0) : s.taskId === taskId ? s.durationSeconds : 0), 0);
   };
 
   const todayFocusDateId = getFocusDateId(new Date(), settings.dayBoundaryHour);
@@ -309,6 +318,7 @@ function useFocusSessionsState() {
         "Focus Cycles Completed",
         "Focus Category",
         "Task Title",
+        "Task Time Breakdown",
         "Segment Name",
         "Rating (1-5)",
         "Notes",
@@ -324,6 +334,7 @@ function useFocusSessionsState() {
         resolveFocusCyclesCompleted(s),
         s.subject || "",
         s.taskTitle || "",
+        s.taskAttributions?.map(part => `${part.taskTitle || "Unlinked"}: ${part.durationSeconds}s`).join("; ") || "",
         s.segmentName || "",
         s.rating ?? "",
         s.notes || "",

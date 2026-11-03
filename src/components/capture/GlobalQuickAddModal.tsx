@@ -1,13 +1,14 @@
-import React, { useEffect } from "react";
-import { X, Sparkles, CheckSquare } from "lucide-react";
+import React from "react";
+import * as Dialog from "@radix-ui/react-dialog";
+import { X, Sparkles } from "lucide-react";
 import { SmartCaptureInput } from "./SmartCaptureInput";
-import { motion, AnimatePresence } from "framer-motion";
 import { useTasks } from "../../hooks/useTasks";
 import { toast } from "sonner";
-import { NewSegmentTask } from "../../types/tasks";
+import { NewSegmentTask, type SegmentTask } from "../../types/tasks";
 
 interface GlobalQuickAddModalProps {
   isOpen: boolean;
+  onCreated?: (task: SegmentTask) => void;
   onClose: () => void;
   defaultDateId?: string;
   defaultSegmentId?: string;
@@ -22,32 +23,26 @@ export function GlobalQuickAddModal({
   defaultSegmentId,
   defaultScheduledTime,
   initialText,
+  onCreated,
 }: GlobalQuickAddModalProps) {
   const { addTask } = useTasks();
 
-  useEffect(() => {
-    if (!isOpen) return;
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [isOpen, onClose]);
-
   const handleAddTask = async (task: NewSegmentTask) => {
     try {
-      await addTask(task);
+      const created = await addTask(task);
+      if (created) onCreated?.(created);
       toast.success("Task created");
       onClose();
     } catch (e: any) {
       toast.error(e?.message || "Failed to create task");
+      throw e;
     }
   };
 
   return (
-    <AnimatePresence>
-    {isOpen && <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-background/55 p-4 pt-[16vh] backdrop-blur-md" onMouseDown={(event) => { if (event.target === event.currentTarget) onClose(); }}>
-      <motion.div role="dialog" aria-modal="true" aria-labelledby="quick-task-title" initial={{ opacity: 0, y: -18, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -12, scale: 0.98 }} transition={{ type: 'spring', stiffness: 360, damping: 30 }} className="relative w-full max-w-5xl rounded-3xl border border-border/70 bg-card p-5 sm:p-6 shadow-2xl space-y-4">
+    <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/65" />
+      <Dialog.Content aria-describedby="quick-task-description" className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,1024px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border/70 bg-card p-5 text-foreground shadow-2xl sm:p-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2.5">
@@ -55,12 +50,12 @@ export function GlobalQuickAddModal({
               <Sparkles className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="quick-task-title" className="text-base font-bold text-foreground">
+              <Dialog.Title id="quick-task-title" className="text-base font-bold text-foreground">
                 Quick Task Capture
-              </h2>
-              <p className="text-xs text-muted-foreground">
+              </Dialog.Title>
+              <Dialog.Description id="quick-task-description" className="text-xs text-muted-foreground">
                 Capture tasks with natural typed grammar (@today ~45m #work !1)
-              </p>
+              </Dialog.Description>
             </div>
           </div>
           <button
@@ -92,8 +87,7 @@ export function GlobalQuickAddModal({
             or use the symbol buttons. Press <kbd className="font-mono bg-muted px-1 rounded">Enter</kbd> to save.
           </div>
         </div>
-      </motion.div>
-    </motion.div>}
-    </AnimatePresence>
+      </Dialog.Content>
+    </Dialog.Portal></Dialog.Root>
   );
 }

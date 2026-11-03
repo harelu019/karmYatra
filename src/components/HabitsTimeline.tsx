@@ -714,7 +714,7 @@ export function HabitsTimeline({
 
   return (
     <section className="relative -mx-3 sm:mx-0">
-      <div className="sticky top-14 z-20 flex items-center justify-between gap-3 border-y border-border/50 bg-background/85 px-3 py-3 backdrop-blur-xl sm:top-16 sm:rounded-2xl sm:border">
+      <div className="sticky top-14 z-20 flex items-center justify-between gap-3 border-y border-border/50 bg-background/85 px-3 py-3 surface-tint sm:top-16 sm:rounded-2xl sm:border">
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
             Daily Timeline
@@ -735,18 +735,18 @@ export function HabitsTimeline({
 
       <div
         ref={scrollContainerRef}
-        className="h-[calc(100vh-14rem)] min-h-[560px] select-none overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 backdrop-blur-sm sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border"
+        className="h-[calc(100vh-14rem)] min-h-[560px] select-none overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 surface-tint sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border"
       >
         <div className="relative" style={{ height: TIMELINE_HEIGHT }}>
           <div className="absolute left-0 right-0 top-0 border-b border-border/50 bg-background/40">
             <div className="flex min-h-[112px] gap-3">
-              <div className="sticky left-0 z-[1] flex w-16 shrink-0 items-start bg-background/75 px-3 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground backdrop-blur-sm sm:w-20 sm:px-4">
+              <div className="sticky left-0 z-[1] flex w-16 shrink-0 items-start bg-background/75 px-3 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground surface-tint sm:w-20 sm:px-4">
                 All Day
               </div>
               <button
                 type="button"
                 onClick={onTrackAllDay ?? (() => {})}
-                className="my-3 mr-3 flex min-w-0 flex-1 flex-col items-start justify-center rounded-2xl border border-border/60 bg-card/70 px-4 py-3 text-left shadow-lg shadow-black/5 backdrop-blur-xl transition-colors hover:border-primary/35"
+                className="my-3 mr-3 flex min-w-0 flex-1 flex-col items-start justify-center rounded-2xl border border-border/60 bg-card/70 px-4 py-3 text-left shadow-lg shadow-black/5 surface-tint transition-colors hover:border-primary/35"
               >
                 <div className="flex w-full items-center justify-between gap-3">
                   <div className="min-w-0">
@@ -804,7 +804,7 @@ export function HabitsTimeline({
                 }}
               >
                 <div
-                  className={`sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide backdrop-blur-sm sm:w-20 sm:px-4 ${
+                  className={`sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide surface-tint sm:w-20 sm:px-4 ${
                     hourIsPast
                       ? "text-muted-foreground/40"
                       : "text-muted-foreground"
@@ -832,7 +832,7 @@ export function HabitsTimeline({
               >
                 {band.height >= 28 && (
                   <>
-                    <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-400/80 backdrop-blur-sm">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-background/60 px-2 py-0.5 text-[9px] font-bold uppercase tracking-wide text-indigo-400/80 surface-tint">
                       <Moon className="h-2.5 w-2.5" />
                       {isPrimaryBand && totalSleepMinutes > 0
                         ? `Sleep · ${formatHoursMinutes(totalSleepMinutes)}`
@@ -845,7 +845,7 @@ export function HabitsTimeline({
                           event.stopPropagation();
                           onOpenSleepSettings();
                         }}
-                        className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-background/75 px-2 py-0.5 text-[9px] font-semibold text-indigo-300 backdrop-blur-sm transition-colors hover:bg-indigo-400/20 hover:text-indigo-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-300"
+                        className="pointer-events-auto inline-flex items-center gap-1 rounded-full bg-background/75 px-2 py-0.5 text-[9px] font-semibold text-indigo-300 surface-tint transition-colors hover:bg-indigo-400/20 hover:text-indigo-200 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-indigo-300"
                         aria-label="Open default sleep block settings"
                         title="Edit default sleep block settings"
                       >
@@ -881,7 +881,7 @@ export function HabitsTimeline({
                 return (
                   <div
                     key={`incoming-${segment.id}`}
-                    className="pointer-events-none absolute z-[8] overflow-hidden rounded-2xl border border-dashed border-primary/30 bg-primary/[0.06] backdrop-blur-sm"
+                    className="pointer-events-none absolute z-[8] overflow-hidden rounded-2xl border border-dashed border-primary/30 bg-primary/[0.06] surface-tint"
                     style={{
                       top: 0,
                       height: Math.max(28, endHour * HOUR_HEIGHT),
@@ -926,7 +926,7 @@ export function HabitsTimeline({
                   <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center backdrop-blur-xl"
+                    className="pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center surface-tint"
                   >
                     <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                       <CalendarPlus className="h-5 w-5" />
@@ -1070,7 +1070,7 @@ export function HabitsTimeline({
 
                 {dragPreview && (
                   <div
-                    className="pointer-events-none absolute left-16 right-2 z-30 flex items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary backdrop-blur-sm sm:left-20"
+                    className="pointer-events-none absolute left-16 right-2 z-30 flex items-center gap-1.5 rounded-lg border border-primary/50 bg-primary/10 px-2 py-0.5 text-[10px] font-bold text-primary surface-tint sm:left-20"
                     style={{
                       top:
                         Math.max(0, dragPreview.startHour * HOUR_HEIGHT) - 20,
@@ -1100,7 +1100,7 @@ export function HabitsTimeline({
                       className={`group absolute left-0 right-0 z-[5] flex items-center justify-center px-2 ${onQuickLog ? "cursor-pointer" : "pointer-events-none"} ${gapIsPast ? "opacity-40 grayscale" : ""}`}
                       style={{ top: gap.top, height: gap.height }}
                     >
-                      <span className="flex max-w-full items-center gap-1 rounded-full border border-dashed border-border/60 bg-background/70 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground backdrop-blur-sm transition-colors group-hover:border-primary/40 group-hover:text-primary">
+                      <span className="flex max-w-full items-center gap-1 rounded-full border border-dashed border-border/60 bg-background/70 px-2.5 py-1 text-[10px] font-semibold text-muted-foreground surface-tint transition-colors group-hover:border-primary/40 group-hover:text-primary">
                         <ArrowUpDown className="h-3 w-3 shrink-0" />
                         <span className="truncate">
                           {formatGapDuration(gap.minutes)} free · tap to log
@@ -1119,7 +1119,7 @@ export function HabitsTimeline({
                   onClick={() => setQuickLog(null)}
                 />
                 <div
-                  className="absolute left-2 right-2 z-40 rounded-2xl border border-primary/40 bg-card/95 p-2.5 shadow-xl shadow-black/10 backdrop-blur-xl"
+                  className="absolute left-2 right-2 z-40 rounded-2xl border border-primary/40 bg-card/95 p-2.5 shadow-xl shadow-black/10 surface-tint"
                   style={{
                     top: Math.min(quickLog.top, HOUR_HEIGHT * 24 - 170),
                   }}
@@ -1184,7 +1184,7 @@ export function HabitsTimeline({
 
       {!loading && (
         <div className="mt-3 flex flex-wrap items-center justify-center gap-2 px-3 sm:px-0">
-          <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-sm">
+          <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground surface-tint">
             <Hourglass className="h-3 w-3 shrink-0 text-muted-foreground/70" />
             <span className="font-bold text-foreground">
               {formatHoursMinutes(untrackedMinutes)}
@@ -1192,7 +1192,7 @@ export function HabitsTimeline({
             untracked {dateLabel}
           </span>
           {isToday && (
-            <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground backdrop-blur-sm">
+            <span className="inline-flex items-center gap-1.5 rounded-full border border-dashed border-border/70 bg-card/60 px-3 py-1.5 text-[11px] font-semibold text-muted-foreground surface-tint">
               <Hourglass className="h-3 w-3 shrink-0 text-muted-foreground/70" />
               <span className="font-bold text-foreground">
                 {formatHoursMinutes(minutesLeftToday)}

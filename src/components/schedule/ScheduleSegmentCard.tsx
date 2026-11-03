@@ -93,7 +93,7 @@ export function ScheduleSegmentCard({ segment, hourHeight, interactive, onEdit, 
 
   return (
     <div
-      className={`absolute left-2 right-2 rounded-2xl border border-amber-300/35 bg-amber-300/12 text-amber-100 shadow-sm backdrop-blur-md transition-[top,height,box-shadow,border-color] duration-75 ease-out hover:border-amber-300/60 hover:shadow-lg ${menuOpen ? 'z-30' : 'z-[2]'} ${interactive ? 'group' : ''}`}
+      className={`absolute left-2 right-2 rounded-2xl border border-amber-300/35 bg-amber-300/12 text-amber-100 shadow-sm surface-tint transition-[top,height,box-shadow,border-color] duration-75 ease-out hover:border-amber-300/60 hover:shadow-lg ${menuOpen ? 'z-30' : 'z-[2]'} ${interactive ? 'group' : ''}`}
       style={{ top: start / 60 * hourHeight + 3, height: Math.max(34, visibleLength / 60 * hourHeight - 6) }}
       onClick={(event) => event.stopPropagation()}
     >

@@ -1,3 +1,5 @@
+import { TaskRecoveryControls } from '@/components/TaskRecoveryControls';
+import { DayClosureRecovery } from '@/components/day/DayClosureRecovery';
 import { AppDataProviders } from "@/components/AppDataProviders";
 import { NotificationScheduler } from "@/components/NotificationScheduler";
 import { preloadRoutes } from "@/lib/routePreload";
@@ -249,6 +251,8 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
     }}>
       <AppDataProviders key={uid}>
         <FocusTimerProvider>
+          <DayClosureRecovery />
+          <TaskRecoveryControls />
           <BreakImmersiveOverlay />
           <NotificationScheduler />
           <DesktopBridge />

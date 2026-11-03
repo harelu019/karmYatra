@@ -1,3 +1,5 @@
+import type { CommitmentImage } from '@/utils/commitmentImages';
+
 export type GoalHorizon =
   | 'ultimate'
   | 'yearly'
@@ -12,7 +14,7 @@ export function termFromHorizon(horizon?: GoalHorizon): GoalTerm {
   return horizon === 'ultimate' || horizon === 'yearly' || horizon === 'halfYearly' ? 'long' : 'short';
 }
 
-export type GoalStatus = 'active' | 'completed' | 'archived' | 'wishlist';
+export type GoalStatus = 'active' | 'completed' | 'archived' | 'wishlist' | 'broken';
 
 export type GoalHealth = 'on-track' | 'at-risk' | 'completed';
 
@@ -33,6 +35,7 @@ export interface Goal {
   workHistory?: Record<string, GoalWorkTrace>;
   title: string;
   description?: string;
+  images?: CommitmentImage[];
   type: GoalCommitmentType;
   status: GoalStatus;
   health: GoalHealth;

@@ -52,7 +52,7 @@ export function AccomplishmentsPanel({
   if (!isOpen) return null;
 
   return (
-    <aside className="rounded-2xl border border-border/60 bg-background/45 p-3 backdrop-blur-xl md:sticky md:top-4 flex flex-col gap-3">
+    <aside className="rounded-2xl border border-border/60 bg-background/45 p-3 surface-tint md:sticky md:top-4 flex flex-col gap-3">
       {/* ── Focus Summary Card for the Week ── */}
       {totalFocusSec > 0 && (
         <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 flex flex-col gap-2">

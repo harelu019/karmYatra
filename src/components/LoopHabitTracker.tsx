@@ -671,7 +671,7 @@ export function LoopHabitTracker({
     : null;
 
   return (
-    <section className="flex h-[65vh] min-h-[300px] max-h-[800px] flex-none flex-col overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+    <section className="flex h-[65vh] min-h-[300px] max-h-[800px] flex-none flex-col overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
       <div className="flex flex-col gap-3 border-b border-border/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 shrink-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
@@ -750,16 +750,16 @@ export function LoopHabitTracker({
             gridTemplateColumns: `68px minmax(230px, 280px) repeat(${dates.length}, 44px)`,
           }}
         >
-          <div className="sticky left-0 top-0 z-30 border-b border-r border-border bg-card/95 px-2 py-2 text-center text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground backdrop-blur">
+          <div className="sticky left-0 top-0 z-30 border-b border-r border-border bg-card/95 px-2 py-2 text-center text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground surface-tint">
             Streak
           </div>
-          <div className="sticky left-[68px] top-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground backdrop-blur">
+          <div className="sticky left-[68px] top-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground surface-tint">
             Habit
           </div>
           {dates.map((date, index) => (
             <div
               key={date}
-              className="sticky top-0 z-10 border-b border-border bg-card/95 px-1 py-2 text-center backdrop-blur"
+              className="sticky top-0 z-10 border-b border-border bg-card/95 px-1 py-2 text-center surface-tint"
             >
               <p className="text-[10px] font-bold text-foreground">
                 {index === 0
@@ -791,7 +791,7 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => setSelectedHabit(habit)}
-                    className={`sticky left-0 z-20 flex min-h-11 items-center justify-center border-b border-r border-border bg-card/95 px-1.5 text-left backdrop-blur transition-colors hover:bg-muted ${
+                    className={`sticky left-0 z-20 flex min-h-11 items-center justify-center border-b border-r border-border bg-card/95 px-1.5 text-left surface-tint transition-colors hover:bg-muted ${
                       isWeeklyBroken
                         ? "ring-1 ring-red-400/70"
                         : isWeeklyAtRisk
@@ -814,7 +814,7 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => setSelectedHabit(habit)}
-                    className="sticky left-[68px] z-20 flex min-h-11 min-w-0 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left backdrop-blur transition-colors hover:bg-muted"
+                    className="sticky left-[68px] z-20 flex min-h-11 min-w-0 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left surface-tint transition-colors hover:bg-muted"
                     title={`Open ${habit.name} details`}
                   >
                     <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-primary" />
@@ -899,7 +899,7 @@ export function LoopHabitTracker({
         numericEditorState &&
         createPortal(
           <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 backdrop-blur-lg"
+            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 surface-tint"
             onClick={() => setNumericEditor(null)}
           >
             <div
@@ -1015,14 +1015,14 @@ export function LoopHabitTracker({
 
       {selectedHabit && (
         <div
-          className="fixed inset-0 z-50 bg-black/65 backdrop-blur-xl"
+          className="fixed inset-0 z-50 bg-black/65 surface-tint"
           onClick={() => setSelectedHabit(null)}
         >
           <aside
             className="ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 backdrop-blur">
+            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 surface-tint">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
                   Analytics
@@ -1431,7 +1431,7 @@ export function LoopHabitTracker({
 
       {overrideEditor && (
         <div
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 backdrop-blur-lg"
+          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 surface-tint"
           onClick={() => setOverrideEditor(null)}
         >
           <div

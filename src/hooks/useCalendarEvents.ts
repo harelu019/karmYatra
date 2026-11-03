@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from 'react';
-import { addDoc, collection, deleteDoc, doc, onSnapshot, setDoc, updateDoc, writeBatch } from '@/lib/dataStore';
+import { applyDeviceGoogleCalendarSync, clearDeviceGoogleCalendar, readGoogleCalendarCache, setDeviceGoogleCalendarInterval, subscribeGoogleCalendarCache, type GoogleCalendarCache } from '@/lib/storage/googleCalendarCache';
+import { migrateLegacyGoogleCalendar } from '@/lib/storage/googleCalendarMigration';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { addDoc, collection, deleteDoc, doc, onSnapshot, getDoc, getDocs, query, where, updateDoc, writeBatch } from '@/lib/dataStore';
 import { useAuth } from '@/context/AuthContext';
 import { auth, db } from '@/lib/firebase';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
@@ -14,7 +16,7 @@ export interface CalendarEvent {
   endTime: string;
   notes?: string;
   createdAt: string;
-  source?: 'ics' | 'google';
+  source?: 'manual' | 'ics' | 'google';
   sourceCalendarId?: string;
   sourceCalendarName?: string;
   sourceEventUid?: string;
@@ -45,24 +47,66 @@ export interface CalendarWriteProgress {
 export function useCalendarEvents() {
   const { user } = useAuth();
   const uid = user?.uid;
-  const [events, setEvents] = useState<CalendarEvent[]>([]);
+  const [nativeEvents, setNativeEvents] = useState<CalendarEvent[]>([]);
+  const [legacyEvents, setLegacyEvents] = useState<CalendarEvent[]>([]);
+  const [deviceCache, setDeviceCache] = useState<GoogleCalendarCache | null>(null);
   const [loading, setLoading] = useState(true);
-  const [googleCalendarConnection, setGoogleCalendarConnection] = useState<GoogleCalendarConnection | null>(null);
+  const [googleCalendarCacheError, setCacheError] = useState('');
+  const googleCalendarConnection = deviceCache?.connection ?? null;
+  const events = [...new Map([...legacyEvents, ...nativeEvents, ...(deviceCache?.events ?? [])].map(event => [event.id, event])).values()];
   const currentEvents = useRef<CalendarEvent[]>([]);
-
-  useEffect(() => { currentEvents.current = events; }, [events]);
+  currentEvents.current = events;
 
   useEffect(() => {
-    if (!uid) { setEvents([]); setGoogleCalendarConnection(null); setLoading(false); return; }
+    setNativeEvents([]); setLegacyEvents([]); setDeviceCache(null); setCacheError('');
+    if (!uid) { setLoading(false); return; }
+    let active = true, reading = 0, migrating = false;
     setLoading(true);
-    const unsubscribeEvents = onSnapshot(collection(db, 'users', uid, 'calendarEvents'), (snapshot) => {
-      setEvents(snapshot.docs.map((item) => ({ ...item.data(), id: item.id } as CalendarEvent)));
-      setLoading(false);
-    }, () => setLoading(false));
-    const unsubscribeConnection = onSnapshot(doc(db, 'users', uid, 'calendarConnections', 'google'), (snapshot) => {
-      setGoogleCalendarConnection(snapshot.exists() ? snapshot.data() as GoogleCalendarConnection : null);
-    }, () => setGoogleCalendarConnection(null));
-    return () => { unsubscribeEvents(); unsubscribeConnection(); };
+    const refresh = async () => {
+      const request = ++reading;
+      try { const cache = await readGoogleCalendarCache(uid); if (active && request === reading) { setDeviceCache(cache); setCacheError(''); } }
+      catch { if (active) setCacheError('Google Calendar could not open its cache on this device.'); }
+    };
+    const unsubscribeLocal = subscribeGoogleCalendarCache(uid, () => { void refresh(); });
+    void refresh();
+    // The live cloud query can never read Google cache documents, including old copies.
+    const unsubscribeEvents = onSnapshot(query(collection(db, 'users', uid, 'calendarEvents'), where('source', 'in', ['manual', 'ics'])), snapshot => {
+      if (active) { setNativeEvents(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as CalendarEvent))); setLoading(false); }
+    }, () => { if (active) setLoading(false); });
+    const migrate = async () => {
+      if (migrating || !active) return;
+      migrating = true;
+      try {
+        await migrateLegacyGoogleCalendar(uid, {
+          read: async () => {
+            const [snapshot, connection] = await Promise.all([
+              getDocs(collection(db, 'users', uid, 'calendarEvents')),
+              getDoc(doc(db, 'users', uid, 'calendarConnections', 'google')),
+            ]);
+            const old = snapshot.docs.map(item => ({ ...item.data(), id: item.id } as CalendarEvent));
+            if (active) setLegacyEvents(old.filter(event => !event.source));
+            return { events: old, connection: connection.exists() ? connection.data() as GoogleCalendarConnection : null, authoritative: !snapshot.metadata.fromCache && !connection.metadata.fromCache };
+          },
+          finish: async (old, hadConnection) => {
+            const operations = old.filter(event => event.source === 'google' || !event.source);
+            for (let start = 0; start < operations.length; start += IMPORT_BATCH_SIZE) {
+              const batch = writeBatch(db);
+              for (const event of operations.slice(start, start + IMPORT_BATCH_SIZE)) {
+                const ref = doc(db, 'users', uid, 'calendarEvents', event.id);
+                if (event.source === 'google') batch.delete(ref);
+                else batch.update(ref, { source: 'manual' });
+              }
+              await batch.commit();
+            }
+            if (hadConnection) await deleteDoc(doc(db, 'users', uid, 'calendarConnections', 'google'));
+          },
+        });
+      } catch (error) { if (active) setCacheError(error instanceof Error ? error.message : 'Older calendar copies could not be moved to this device.'); }
+      finally { migrating = false; if (active) setLoading(false); }
+    };
+    void migrate();
+    window.addEventListener('online', migrate);
+    return () => { active = false; unsubscribeEvents(); unsubscribeLocal(); window.removeEventListener('online', migrate); };
   }, [uid]);
 
   const getWritableUid = (message: string) => {
@@ -75,14 +119,17 @@ export function useCalendarEvents() {
 
   const addEvent = async (input: NewCalendarEvent) => {
     const workspaceUid = getWritableUid('Open a workspace before adding an event');
-    await addDoc(collection(db, 'users', workspaceUid, 'calendarEvents'), { ...input, createdAt: new Date().toISOString() });
+    if (input.source === 'google') throw new Error('Use the device cache for Google Calendar events.');
+    await addDoc(collection(db, 'users', workspaceUid, 'calendarEvents'), { ...input, source: input.source === 'ics' ? 'ics' : 'manual', createdAt: new Date().toISOString() });
   };
   const editEvent = async (id: string, changes: Partial<NewCalendarEvent>) => {
     const workspaceUid = getWritableUid('Open a workspace before editing an event');
-    await updateDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id), changes);
+    if (changes.source === 'google' || currentEvents.current.find(event => event.id === id)?.source === 'google') throw new Error('Google Calendar events are read-only. Edit them in Google Calendar.');
+    await updateDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id), { ...changes, source: changes.source === 'ics' ? 'ics' : 'manual' });
   };
   const removeEvent = async (id: string) => {
     const workspaceUid = getWritableUid('Open a workspace before deleting an event');
+    if (currentEvents.current.find(event => event.id === id)?.source === 'google') throw new Error('Google Calendar events are read-only. Remove them in Google Calendar.');
     await deleteDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id));
   };
 
@@ -148,60 +195,31 @@ export function useCalendarEvents() {
     return { count: imported.length, queuedForSync };
   };
 
-  const saveGoogleCalendarConnection = async (connection: GoogleCalendarConnection) => {
-    const workspaceUid = getWritableUid('Open a workspace before connecting Google Calendar');
-    await setDoc(doc(db, 'users', workspaceUid, 'calendarConnections', 'google'), connection, { merge: true });
-  };
-
-  const removeGoogleCalendarConnection = async () => {
-    const workspaceUid = getWritableUid('Open a workspace before disconnecting Google Calendar');
-    const current = currentEvents.current;
-    const sourceIds = new Set(current.filter((event) => event.source === 'google' && event.sourceCalendarId).map((event) => event.sourceCalendarId!));
-    if (googleCalendarConnection?.sourceCalendarId) sourceIds.add(googleCalendarConnection.sourceCalendarId);
-    for (const sourceId of sourceIds) await removeGoogleCalendarEvents(sourceId);
-    await deleteDoc(doc(db, 'users', workspaceUid, 'calendarConnections', 'google'));
-  };
-
-  const applyGoogleCalendarSync = async (
-    sourceId: string,
-    imported: GoogleCalendarEventInput[],
-    tombstones: GoogleCalendarTombstones,
-    fullSync: boolean,
-    onProgress?: (progress: CalendarWriteProgress) => void,
+  const getGoogleCalendarCacheState = useCallback(() => {
+    if (!uid) throw new Error('Open a workspace before syncing Google Calendar.');
+    return readGoogleCalendarCache(uid);
+  }, [uid]);
+  const saveGoogleCalendarSyncInterval = useCallback(async (minutes: GoogleCalendarSyncIntervalMinutes) => {
+    if (!uid) throw new Error('Open a workspace before changing Google Calendar.');
+    await setDeviceGoogleCalendarInterval(uid, minutes);
+  }, [uid]);
+  const removeGoogleCalendarConnection = useCallback(async () => {
+    if (!uid) throw new Error('Open a workspace before disconnecting Google Calendar.');
+    await clearDeviceGoogleCalendar(uid);
+  }, [uid]);
+  const applyGoogleCalendarSync = useCallback(async (
+    sourceId: string, imported: GoogleCalendarEventInput[], tombstones: GoogleCalendarTombstones, fullSync: boolean,
+    connection: GoogleCalendarConnection, expectedRevision: number, onProgress?: (progress: CalendarWriteProgress) => void,
   ) => {
-    getWritableUid('Open a workspace before syncing Google Calendar');
-    const previousCalendarEvents = currentEvents.current.filter((event) => event.source === 'google' && event.sourceCalendarId === sourceId);
-    const incomingIds = new Set(imported.map((event) => event.id));
-    const changedOccurrences = new Set([...tombstones.deletedOccurrenceIds, ...imported.map((event) => event.sourceOccurrenceId)]);
-    const deletedSeries = new Set(tombstones.deletedSeriesIds);
-    const writes: Array<{ kind: 'set'; id: string; data: Record<string, unknown> } | { kind: 'delete'; id: string }> = [];
-    for (const event of imported) {
-      const previous = currentEvents.current.find((item) => item.id === event.id);
-      const { id, ...values } = event;
-      writes.push({ kind: 'set', id, data: { ...values, createdAt: previous?.createdAt ?? new Date().toISOString() } });
-    }
-    for (const oldEvent of previousCalendarEvents) {
-      const wasUpdatedOrDeleted = !!oldEvent.sourceOccurrenceId && changedOccurrences.has(oldEvent.sourceOccurrenceId);
-      const seriesWasDeleted = !!oldEvent.sourceEventUid && deletedSeries.has(oldEvent.sourceEventUid);
-      const absentFromFullSync = fullSync && !incomingIds.has(oldEvent.id);
-      if (wasUpdatedOrDeleted || seriesWasDeleted || absentFromFullSync) writes.push({ kind: 'delete', id: oldEvent.id });
-    }
-    const queuedForSync = await commitWrites(writes, onProgress);
-    const removed = writes.filter((write) => write.kind === 'delete').length;
-    return { addedOrUpdated: imported.length, removed, queuedForSync };
-  };
-
-  const removeGoogleCalendarEvents = async (sourceId: string) => {
-    getWritableUid('Open a workspace before removing Google Calendar events');
-    const imported = currentEvents.current.filter((event) => event.source === 'google' && event.sourceCalendarId === sourceId);
-    const writes = imported.map((event) => ({ kind: 'delete' as const, id: event.id }));
-    const queuedForSync = await commitWrites(writes);
-    return { count: imported.length, queuedForSync };
-  };
+    if (!uid) throw new Error('Open a workspace before syncing Google Calendar.');
+    const result = await applyDeviceGoogleCalendarSync(uid, { sourceId, imported, tombstones, fullSync, connection, expectedRevision });
+    onProgress?.({ stage: 'writing', current: imported.length, total: imported.length });
+    return result;
+  }, [uid]);
 
   return {
     events, loading, addEvent, editEvent, removeEvent, replaceImportedCalendar, removeImportedCalendar,
-    googleCalendarConnection, saveGoogleCalendarConnection, removeGoogleCalendarConnection,
-    applyGoogleCalendarSync, removeGoogleCalendarEvents,
+    googleCalendarConnection, googleCalendarCacheError, getGoogleCalendarCacheState, saveGoogleCalendarSyncInterval, removeGoogleCalendarConnection,
+    applyGoogleCalendarSync,
   };
 }

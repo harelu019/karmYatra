@@ -167,7 +167,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
   return (
     <AnimatePresence>
       <motion.div
-        className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xl"
+        className="fixed inset-0 z-50 bg-black/70 surface-tint"
         initial={{ opacity: 0 }}
         animate={{ opacity: 1 }}
         exit={{ opacity: 0 }}
@@ -444,7 +444,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
       {pendingTargetChange && (
         <>
           <motion.div
-            className="fixed inset-0 z-[60] bg-black/70 backdrop-blur-xl"
+            className="fixed inset-0 z-[60] bg-black/70 surface-tint"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

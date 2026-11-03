@@ -1,17 +1,17 @@
+import { CommitmentCarousel } from './CommitmentCarousel';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as Pointer } from 'react';
 import { createPortal } from 'react-dom';
 import { motion } from 'framer-motion';
 import { CheckCircle2, Expand, GripVertical } from 'lucide-react';
-import type { Goal } from '../../types/goals';
-import { goalSize, packGoalWall, WALL_COLUMNS } from '../../utils/goalWall';
+import { goalSize, packGoalWall, WALL_COLUMNS, type WallItem } from '../../utils/goalWall';
 
 interface Drag {
   id: string; x: number; y: number; offsetX: number; offsetY: number;
   width: number; height: number; column: number; ids: string[]; inside: boolean;
   pointerId: number;
 }
-export function GoalWallBoard({ goals, onExpand, onDrop }: {
-  goals: Goal[]; onExpand: (goal: Goal) => void;
+export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kind = 'goal' }: {
+  goals: T[]; onExpand: (goal: T) => void; kind?: 'goal' | 'promise';
   onDrop: (ids: string[], placement: { goalId: string; column: number }) => Promise<void>;
 }) {
   const board = useRef<HTMLDivElement>(null);
@@ -26,17 +26,22 @@ export function GoalWallBoard({ goals, onExpand, onDrop }: {
     return () => observer.disconnect();
   }, []);
   const cell = width / WALL_COLUMNS;
+  const goalMap = useMemo(() => new Map(goals.map(goal => [goal.id, goal])), [goals]);
   const base = useMemo(() => packGoalWall(goals), [goals]);
   dragContext.current = { goals, base, cell, onDrop };
-  const ordered = drag ? drag.ids.map(id => goals.find(goal => goal.id === id)!).filter(Boolean) : goals;
-  const layout = drag?.inside ? packGoalWall(ordered, { id: drag.id, column: drag.column }) : base;
+  useEffect(() => {
+    if (dragRef.current && !goalMap.has(dragRef.current.id)) { dragRef.current = null; setDrag(null); }
+  }, [goalMap]);
+  const validDrag = drag && goalMap.has(drag.id) ? drag : null;
+  const ordered = validDrag ? validDrag.ids.map(id => goalMap.get(id)!).filter(Boolean) : goals;
+  const layout = validDrag?.inside ? packGoalWall(ordered, { id: validDrag.id, column: validDrag.column }) : base;
   const cancel = () => { dragRef.current = null; setDrag(null); };
   useEffect(() => {
     const escape = (event: KeyboardEvent) => { if (event.key === 'Escape') cancel(); };
     window.addEventListener('keydown', escape);
     return () => window.removeEventListener('keydown', escape);
   }, []);
-  const start = (goal: Goal, event: Pointer<HTMLButtonElement>) => {
+  const start = (goal: T, event: Pointer<HTMLButtonElement>) => {
     if (saving || (event.pointerType === 'mouse' && event.button !== 0)) return;
     event.preventDefault();
     const rect = event.currentTarget.closest('article')!.getBoundingClientRect();
@@ -93,30 +98,33 @@ export function GoalWallBoard({ goals, onExpand, onDrop }: {
       window.removeEventListener('pointercancel', cancelPointer);
     };
   }, []);
-  const source = drag ? goals.find(goal => goal.id === drag.id) : undefined;
-  return <div className="overflow-x-auto rounded-xl" aria-label="Goal graph. Drag a block by its handle; press Escape to cancel.">
-    <p id="goal-wall-drag-help" className="sr-only">Drag to place a block. Arrow left and right change its column. Arrow up and down change its priority. Escape cancels a drag.</p>
+  const source = drag ? goalMap.get(drag.id) : undefined;
+  return <div className="overflow-x-auto rounded-xl" aria-label={`${kind === 'goal' ? 'Goals' : 'Promises'} wall. Drag a block by its handle; press Escape to cancel.`}>
+    <p id={`${kind}-wall-drag-help`} className="sr-only">Drag to place a block. Arrow left and right change its column. Arrow up and down change its priority. Escape cancels a drag.</p>
+    <p className="mb-3 px-1 text-[10px] text-muted-foreground" role="status">{saving ? 'Saving your wall…' : 'Build your world, one commitment at a time. Drag a handle to rearrange.'}</p>
     <div ref={board} className="goal-cartesian relative min-w-[680px]" style={{ height: layout.rows * cell, backgroundSize: `${cell}px ${cell}px` }}>
       {layout.blocks.map(position => {
-        const goal = goals.find(item => item.id === position.id)!;
+        const goal = goalMap.get(position.id)!;
         const completed = goal.status === 'completed';
-        const risk = goal.health === 'at-risk';
+        const broken = goal.status === 'broken';
+        const risk = ['at-risk', 'off-track', 'medium'].includes(goal.health);
+        const label = broken ? 'Broken' : completed ? 'Completed' : risk ? 'At risk' : 'On track';
         const area = position.width * position.height;
         const sizeRange = goal.term === 'long' ? { min: 16, max: 35, titleMin: 18, titleMax: 26, noteMin: 15, noteMax: 18 } : { min: 4, max: 12, titleMin: 14, titleMax: 19, noteMin: 13, noteMax: 16 };
         const sizeProgress = Math.max(0, Math.min(1, (area - sizeRange.min) / (sizeRange.max - sizeRange.min)));
         const titleStyle = { fontSize: `${sizeRange.titleMin + sizeProgress * (sizeRange.titleMax - sizeRange.titleMin)}px`, lineHeight: `${1.08 + sizeProgress * 0.16}` };
         const noteStyle = { marginTop: `${6 + sizeProgress * 10}px`, fontSize: `${sizeRange.noteMin + sizeProgress * (sizeRange.noteMax - sizeRange.noteMin)}px`, lineHeight: `${1.35 + sizeProgress * 0.15}` };
         const box = { left: position.x * cell + 5, top: position.y * cell + 5, width: position.width * cell - 10, height: position.height * cell - 10 };
-        return <motion.article key={goal.id} layoutId={`goal-block-${goal.id}`} data-goal-id={goal.id} initial={false} animate={{ ...box, opacity: drag?.id === goal.id ? 0 : completed ? 0.7 : 1 }} transition={{ type: 'spring', stiffness: 290, damping: 32 }} className={`group absolute flex flex-col justify-between overflow-hidden rounded-xl border p-3 ${completed ? 'border-slate-500/40 bg-slate-900/65 text-slate-200' : risk ? 'border-red-400/70 bg-gradient-to-br from-red-500/25 via-card to-orange-500/15 shadow-lg shadow-red-500/15' : 'border-amber-400/45 bg-gradient-to-br from-amber-400/20 via-card to-yellow-500/10'}`}>
-          <div className="flex min-h-0 flex-1 flex-col"><div className="mb-1 flex h-6 shrink-0 items-center justify-end gap-1">
-            {completed && <CheckCircle2 className="mr-auto h-3.5 w-3.5" />}
+        return <motion.article key={goal.id} layoutId={`${kind}-block-${goal.id}`} data-goal-id={goal.id} initial={false} animate={{ ...box, opacity: drag?.id === goal.id ? 0 : 1 }} transition={{ type: 'spring', stiffness: 290, damping: 32 }} data-wall-status={goal.status} className={`commitment-block group absolute flex flex-col justify-between overflow-hidden rounded-xl border p-3 ${broken ? 'commitment-block-broken border-zinc-500/40 bg-zinc-950 text-zinc-200' : completed ? 'border-emerald-500/40 bg-gradient-to-br from-emerald-500/20 via-card to-teal-500/10' : risk ? 'border-red-400/70 bg-gradient-to-br from-red-500/25 via-card to-orange-500/15 shadow-lg shadow-red-500/15' : 'border-amber-400/45 bg-gradient-to-br from-amber-400/20 via-card to-yellow-500/10'}`}>
+          <div className="relative z-10 flex min-h-0 flex-1 flex-col"><div className="mb-1 flex h-6 shrink-0 items-center justify-end gap-1">
+            <span className="mr-auto flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider opacity-70">{completed && <CheckCircle2 className="h-3 w-3" />}{goal.term === 'long' ? 'Long quest' : goal.type === 'stretch' ? 'Stretch quest' : kind === 'promise' ? 'Promise' : 'Short quest'}</span>
             <button type="button" onClick={() => onExpand(goal)} aria-label={`Expand ${goal.title}`} className="goal-expand-control rounded p-1 transition-opacity hover:bg-foreground/10"><Expand className="h-4 w-4" /></button>
-            <button type="button" disabled={saving} aria-label={`Drag ${goal.title}`} aria-describedby="goal-wall-drag-help" onPointerDown={event => start(goal, event)} onKeyDown={event => {
-              if (!['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
+            <button type="button" disabled={saving} aria-label={`Drag ${goal.title}`} aria-describedby={`${kind}-wall-drag-help`} onPointerDown={event => start(goal, event)} onKeyDown={event => {
+              if (saving || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
               event.preventDefault();
               const ids = goals.map(item => item.id);
               let column = position.x;
-              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') column = Math.max(0, Math.min(10 - position.width, column + (event.key === 'ArrowLeft' ? -1 : 1)));
+              if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') column = Math.max(0, Math.min(WALL_COLUMNS - position.width, column + (event.key === 'ArrowLeft' ? -1 : 1)));
               else {
                 const siblings = goals.filter(item => item.status === goal.status);
                 const other = siblings[siblings.findIndex(item => item.id === goal.id) + (event.key === 'ArrowUp' ? -1 : 1)];
@@ -127,15 +135,17 @@ export function GoalWallBoard({ goals, onExpand, onDrop }: {
               setSaving(true);
               void onDrop(ids, { goalId: goal.id, column }).catch(() => {}).finally(() => setSaving(false));
             }} className="touch-none cursor-grab rounded p-1 text-muted-foreground hover:bg-foreground/10 active:cursor-grabbing"><GripVertical className="h-4 w-4" /></button>
-          </div><h3 style={titleStyle} className="line-clamp-2 shrink-0 font-serif font-bold">{goal.title}</h3>{goal.description && <p style={noteStyle} className="min-h-0 flex-1 overflow-y-auto whitespace-pre-wrap text-muted-foreground">{goal.description}</p>}</div>
-          <p className={`mt-2 text-[10px] ${completed ? 'text-slate-400' : risk ? 'text-red-300' : 'text-amber-300'}`}>{completed ? 'Completed' : risk ? 'At risk' : 'On track'}</p>
+          </div>{!!goal.images?.length && <CommitmentCarousel images={goal.images} title={goal.title} broken={broken} className="mb-2 h-[38%] min-h-[72px] max-h-44" />}<h3 style={titleStyle} className="line-clamp-2 shrink-0 font-serif font-bold">{goal.title}</h3>{goal.description && <p style={noteStyle} className={`min-h-0 flex-1 overflow-hidden whitespace-pre-wrap ${broken ? 'text-zinc-400' : 'text-muted-foreground'}`}>{goal.description}</p>}</div>
+          {goal.targetValue != null && goal.targetValue > 0 && <div role="progressbar" aria-label={`${goal.title} progress`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(100, Math.max(0, (goal.currentValue ?? 0) / goal.targetValue * 100)))} className="relative z-10 mt-2 h-1 shrink-0 overflow-hidden rounded-full bg-foreground/10"><div className={`h-full rounded-full ${broken ? 'bg-zinc-500' : completed ? 'bg-emerald-400' : 'bg-amber-400'}`} style={{ width: `${Math.min(100, Math.max(0, (goal.currentValue ?? 0) / goal.targetValue * 100))}%` }} /></div>}
+          <div className="relative z-10 mt-2 flex shrink-0 items-center justify-between gap-2 text-[10px] font-semibold"><span className={broken ? 'text-zinc-400' : completed ? 'text-emerald-700 dark:text-emerald-300' : risk ? 'text-red-700 dark:text-red-300' : 'text-amber-800 dark:text-amber-300'}>{label}</span>{goal.deadline && <span className={broken ? 'text-zinc-400' : 'text-muted-foreground'}>{goal.deadline}</span>}</div>
+          {broken && <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full opacity-30" viewBox="0 0 200 200" preserveAspectRatio="none"><path d="M122 0 103 43 119 66 82 105 99 130 61 200 M119 66 158 84 200 73 M82 105 45 89 0 103 M99 130 140 157 132 200" fill="none" stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" /></svg>}
         </motion.article>;
       })}
-      {drag?.inside && (() => {
-        const slot = layout.blocks.find(block => block.id === drag.id)!;
+      {validDrag?.inside && (() => {
+        const slot = layout.blocks.find(block => block.id === validDrag.id)!;
         return <motion.div aria-hidden="true" className="pointer-events-none absolute rounded-xl border-2 border-dashed border-violet-300 bg-violet-400/20 shadow-inner" animate={{ left: slot.x * cell + 5, top: slot.y * cell + 5, width: slot.width * cell - 10, height: slot.height * cell - 10 }} transition={{ type: 'spring', stiffness: 350, damping: 35 }} />;
       })()}
     </div>
-    {drag && source && createPortal(<div className="pointer-events-none fixed z-[100] overflow-hidden rounded-xl border border-violet-300/70 bg-card/90 p-3 shadow-2xl shadow-black/40 backdrop-blur" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width, height: drag.height, transform: 'rotate(1.5deg)' }}><h3 className="font-serif text-lg font-bold">{source.title}</h3><p className="mt-2 text-xs text-muted-foreground">{source.description}</p></div>, document.body)}
+    {drag && source && createPortal(<div className="pointer-events-none fixed z-[100] overflow-hidden rounded-xl border border-violet-300/70 bg-card/90 p-3 shadow-2xl shadow-black/40 surface-tint" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width, height: drag.height, transform: 'rotate(1.5deg)' }}><h3 className="font-serif text-lg font-bold">{source.title}</h3><p className="mt-2 text-xs text-muted-foreground">{source.description}</p></div>, document.body)}
   </div>;
 }

@@ -15,7 +15,7 @@ export function WeeklyReviewButton({ streakCount, onOpen, isLoading }: WeeklyRev
       initial={{ opacity: 0, y: 8 }}
       animate={{ opacity: 1, y: 0 }}
       whileTap={{ scale: 0.985 }}
-      className="w-full rounded-2xl border border-border/60 bg-card/60 p-4 text-left shadow-sm backdrop-blur-xl transition-all hover:border-primary/35 hover:shadow-md"
+      className="w-full rounded-2xl border border-border/60 bg-card/60 p-4 text-left shadow-sm surface-tint transition-all hover:border-primary/35 hover:shadow-md"
     >
       <div className="flex items-center gap-3">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">

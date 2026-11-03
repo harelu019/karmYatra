@@ -1,3 +1,4 @@
+import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
 import { useEffect, useMemo, useState } from 'react';
@@ -99,6 +100,8 @@ export default function SchedulePage() {
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('day');
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [dayTasksExpanded, setDayTasksExpanded] = useState(true);
+  const [measuredShelfHeight, setMeasuredShelfHeight] = useState(96);
+  const [weekShelfHeight, setWeekShelfHeight] = useState(WEEK_ALL_DAY_HEIGHT);
   const [segmentModalOpen, setSegmentModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
@@ -106,12 +109,13 @@ export default function SchedulePage() {
   const [editingFocusSession, setEditingFocusSession] = useState<FocusSession | null>(null);
   const timelineScrollRef = React.useRef<HTMLDivElement>(null);
   const dayTaskShelfRef = React.useRef<HTMLDivElement>(null);
+  const weekShelfContents = React.useRef(new Map<string, HTMLDivElement>());
   const templatesRef = React.useRef<HTMLDivElement>(null);
   const clock = new Date(useWallClock());
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const [, setLocation] = useLocation();
   const { sessions, editSession, deleteSession } = useFocusSessions();
-  const { allTasks, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
+  const { allTasks, getTasksForDates, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { settings } = useSettings();
   const calendarEventState = useCalendarEvents();
@@ -162,12 +166,12 @@ export default function SchedulePage() {
 
   const tasksByDate = useMemo(() => {
     const result: Record<string, SegmentTask[]> = {};
-    for (const task of allTasks) {
+    for (const task of getTasksForDates(visibleDateIds)) {
       if (!task.dateId || task.dateId === 'inbox') continue;
       (result[task.dateId] ??= []).push(task);
     }
     return result;
-  }, [allTasks]);
+  }, [getTasksForDates, visibleDateIds]);
   const eventsByDate = useMemo(() => {
     const result: Record<string, CalendarEvent[]> = {};
     for (const event of events) (result[event.dateId] ??= []).push(event);
@@ -176,8 +180,17 @@ export default function SchedulePage() {
   const selectedDayTasks = (tasksByDate[selectedDateId] ?? []).filter((task) => task.status !== 'dropped');
   const selectedDayEvents = eventsByDate[selectedDateId] ?? [];
   const allDayHeight = viewMode === 'day'
-    ? dayTasksExpanded ? Math.max(96, 52 + selectedDayTasks.length * 54 + selectedDayEvents.length * 36) : 48
-    : WEEK_ALL_DAY_HEIGHT;
+    ? dayTasksExpanded ? measuredShelfHeight : 48
+    : weekShelfHeight;
+  useEffect(() => {
+    if (viewMode !== 'week' || !window.ResizeObserver) return;
+    const measure = () => setWeekShelfHeight(Math.max(WEEK_ALL_DAY_HEIGHT,
+      ...Array.from(weekShelfContents.current.values(), (node) => Math.ceil(node.getBoundingClientRect().height) + 44)));
+    const observer = new ResizeObserver(measure);
+    weekShelfContents.current.forEach((node) => observer.observe(node));
+    measure();
+    return () => observer.disconnect();
+  }, [viewMode, weekDateIds, tasksByDate, eventsByDate]);
   useEffect(() => {
     if (viewMode === 'month') return;
     const frame = window.requestAnimationFrame(() => {
@@ -197,18 +210,20 @@ export default function SchedulePage() {
     if (!shelf || !scroller) return;
 
     let previousHeight = shelf.getBoundingClientRect().height;
+    if (dayTasksExpanded) setMeasuredShelfHeight(previousHeight);
     const observer = new ResizeObserver(() => {
       const nextHeight = shelf.getBoundingClientRect().height;
       const delta = nextHeight - previousHeight;
       const oldHeight = previousHeight;
       previousHeight = nextHeight;
+      if (dayTasksExpanded) setMeasuredShelfHeight(nextHeight);
       if (Math.abs(delta) < 0.5) return;
       // Keep the same hour under the user's eyes as the shelf opens or closes.
       if (scroller.scrollTop >= 80 + oldHeight - 4) scroller.scrollTop += delta;
     });
     observer.observe(shelf);
     return () => observer.disconnect();
-  }, [viewMode, selectedDateId]);
+  }, [viewMode, selectedDateId, dayTasksExpanded]);
 
   const sessionsByDate = useMemo(() => {
     const result: Record<string, typeof sessions> = {};
@@ -240,16 +255,16 @@ export default function SchedulePage() {
     const color = eventColor(event.id);
     const timeLabel = event.isAllDay ? 'All day' : event.startTime;
     const content = <><CalendarClock className="h-3 w-3 shrink-0" /><span className="truncate">{timeLabel ? `${timeLabel} · ` : ''}{event.title}</span></>;
-    const className = `z-20 flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border px-2 py-1 text-left text-[10px] font-medium shadow-sm ${onTimeline ? 'absolute left-1 right-1' : 'w-full'} ${event.source ? 'cursor-default' : 'hover:brightness-110'}`;
+    const className = `z-20 flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border px-2 py-1 text-left text-[10px] font-medium shadow-sm ${onTimeline ? 'absolute left-1 right-1' : 'w-full'} ${event.source && event.source !== 'manual' ? 'cursor-default' : 'hover:brightness-110'}`;
     const style = { borderColor: color.border, backgroundColor: color.background, color: color.text, ...(onTimeline ? { top: start / 60 * HOUR_HEIGHT, height: Math.max(25, (end - start) / 60 * HOUR_HEIGHT) } : {}) };
-    if (event.source) return <div key={event.id} className={className} style={style} title={event.notes || event.title}>{content}</div>;
+    if (event.source && event.source !== 'manual') return <div key={event.id} className={className} style={style} title={event.notes || event.title}>{content}</div>;
     return <button key={event.id} type="button" onClick={(click) => { click.stopPropagation(); openEventEditor(event); }} className={`${className} hover:brightness-110`} style={style}>{content}</button>;
   };
 
   const handleDropOnDay = async (event: React.DragEvent<HTMLElement>, dateId: string, top: number, height: number) => {
     event.preventDefault();
     const taskId = event.dataTransfer.getData('text/plain');
-    const task = allTasks.find((item) => item.id === taskId);
+    const task = [...allTasks, ...Object.values(tasksByDate).flat()].find((item) => item.id === taskId);
     if (!taskId || !task) return;
     const localY = Math.max(0, Math.min(height, event.clientY - top));
     const minuteOffset = (localY / height) * (DAY_END_MINUTES - DAY_START_MINUTES);
@@ -273,7 +288,7 @@ export default function SchedulePage() {
     event.preventDefault();
     event.stopPropagation();
     const taskId = event.dataTransfer.getData('text/plain');
-    if (!taskId || !allTasks.some((task) => task.id === taskId)) return;
+    if (!taskId || ![...allTasks, ...Object.values(tasksByDate).flat()].some((task) => task.id === taskId)) return;
     const scheduledTime = `${String(hour).padStart(2, '0')}:00`;
     const targetSegment = findSegmentForTime(segmentsByDate[dateId] ?? [], hour * 60);
     try {
@@ -294,7 +309,7 @@ export default function SchedulePage() {
     event.preventDefault();
     event.stopPropagation();
     const taskId = event.dataTransfer.getData('text/plain');
-    if (!taskId || !allTasks.some((task) => task.id === taskId)) return;
+    if (!taskId || ![...allTasks, ...Object.values(tasksByDate).flat()].some((task) => task.id === taskId)) return;
     try {
       await editTask(taskId, { dateId, isInbox: false, scheduledTime: '', segmentId: '', segmentName: '' });
       toast.success('Task moved to this day without a time');
@@ -339,9 +354,10 @@ export default function SchedulePage() {
           >{task.status === 'finished' && <Check className="h-3 w-3" />}</span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block truncate font-medium ${task.status === 'finished' ? 'line-through' : ''}`}>{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}{task.title}</span>
+          <span className={`block task-title font-medium ${task.status === 'finished' ? 'line-through' : ''}`}>{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}{task.title}</span>
+          {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{task.status === 'finished' ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
-            <span className="mt-0.5 flex items-center gap-1.5 truncate text-[10px] opacity-80">
+            <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
               {task.priority && <span className="font-mono">P{task.priority}</span>}
               {task.priority && category && <span aria-hidden="true">·</span>}
               {category && <span>{category.name}</span>}
@@ -428,7 +444,7 @@ export default function SchedulePage() {
         <button
           type="button"
           onClick={() => { setSelectedDate(date); setViewMode('day'); }}
-          className={`sticky top-0 z-30 flex h-20 w-full flex-col items-start justify-center border-b border-border/55 px-3 text-left backdrop-blur-xl transition-colors hover:bg-primary/10 ${isToday ? 'bg-primary/15' : 'bg-card/95'}`}
+          className={`sticky top-0 z-30 flex h-20 w-full flex-col items-start justify-center border-b border-border/55 px-3 text-left surface-tint transition-colors hover:bg-primary/10 ${isToday ? 'bg-primary/15' : 'bg-card/95'}`}
         >
           <span className={`text-[10px] font-bold uppercase tracking-[.15em] ${isToday ? 'text-primary' : 'text-muted-foreground'}`}>{format(date, 'EEEE')}</span>
           <span className="mt-0.5 flex w-full items-baseline justify-between gap-2">
@@ -441,14 +457,19 @@ export default function SchedulePage() {
         <div
           ref={compact ? undefined : dayTaskShelfRef}
           className={`flex flex-col gap-1.5 border-b border-border/55 bg-background/35 p-2.5 ${compact ? 'overflow-y-auto' : 'overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none'}`}
-          style={{ height: compact ? WEEK_ALL_DAY_HEIGHT : allDayHeight }}
+          style={{ height: compact ? weekShelfHeight : dayTasksExpanded ? 'auto' : 48, minHeight: !compact && dayTasksExpanded ? 96 : undefined }}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => { void handleDropOnDate(event, dateId); }}
         >
           <div className="flex items-center justify-between gap-2">
             {compact ? <span className="text-[10px] font-bold uppercase tracking-[.13em] text-muted-foreground">Unscheduled · {floatingTasks.length}</span> : <button type="button" aria-expanded={dayTasksExpanded} aria-controls="schedule-day-tasks" onClick={() => setDayTasksExpanded((value) => !value)} className="flex min-w-0 items-center gap-1.5 rounded-lg px-1 py-1 text-[10px] font-bold uppercase tracking-[.13em] text-muted-foreground transition hover:bg-primary/10 hover:text-foreground"><ChevronDown className={`h-3.5 w-3.5 shrink-0 transition-transform duration-200 ${dayTasksExpanded ? '' : '-rotate-90'}`} />Tasks · {tasks.length}</button>}
           </div>
-          <div id={compact ? undefined : 'schedule-day-tasks'} aria-hidden={!compact && !dayTasksExpanded} ref={compact ? undefined : (node) => { if (node) node.inert = !dayTasksExpanded; }} className={`flex min-h-0 flex-col gap-1.5 ${compact ? '' : `transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${dayTasksExpanded ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0 pointer-events-none'}`}`}>
+          <div id={compact ? undefined : 'schedule-day-tasks'} aria-hidden={!compact && !dayTasksExpanded} ref={(node) => {
+            if (compact) {
+              if (node) weekShelfContents.current.set(dateId, node);
+              else weekShelfContents.current.delete(dateId);
+            } else if (node) node.inert = !dayTasksExpanded;
+          }} className={`flex shrink-0 flex-col gap-1.5 ${compact ? '' : `transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${dayTasksExpanded ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0 pointer-events-none'}`}`}>
             {(compact ? floatingTasks : tasks).map((task) => renderCalendarTask(task, compact))}
             {dayEvents.map((event) => renderEvent(event))}
             {tasks.length === 0 && dayEvents.length === 0 && <span className="text-[10px] text-muted-foreground">Drop a task here to assign this day</span>}
@@ -561,7 +582,7 @@ export default function SchedulePage() {
         <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card/70 shadow-xl shadow-black/10">
           {(viewMode === 'day' || viewMode === 'week') && (
             <div key={`${viewMode}-${selectedDateId}`} className="animate-in fade-in slide-in-from-bottom-1 duration-200">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 backdrop-blur-xl">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 surface-tint">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">{viewMode === 'day' ? 'Daily Timeline' : 'Weekly Timeline'}</p>
                   <p className="text-xs text-muted-foreground">Drag tasks to a time. Use Add task to create a task.</p>
@@ -574,7 +595,7 @@ export default function SchedulePage() {
                   </>}
                 </div>
               </div>
-              <div ref={timelineScrollRef} style={{ overflowAnchor: 'none' }} className="h-[calc(100dvh-15rem)] min-h-[560px] overflow-auto overscroll-contain bg-background/45 backdrop-blur-sm">
+              <div ref={timelineScrollRef} style={{ overflowAnchor: 'none' }} className="h-[calc(100dvh-15rem)] min-h-[560px] overflow-auto overscroll-contain bg-background/45 surface-tint">
                 <div
                   className="grid"
                   style={{
@@ -582,7 +603,7 @@ export default function SchedulePage() {
                     gridTemplateColumns: viewMode === 'week' ? '80px repeat(7, minmax(180px, 1fr))' : '80px minmax(0, 1fr)',
                   }}
                 >
-                  <div className="sticky left-0 z-40 border-r border-border/55 bg-background/90 backdrop-blur-xl transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: 80 + allDayHeight + HOURS.length * HOUR_HEIGHT }}>
+                  <div className="sticky left-0 z-40 border-r border-border/55 bg-background/90 surface-tint transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: 80 + allDayHeight + HOURS.length * HOUR_HEIGHT }}>
                     <div className="sticky top-0 z-10 flex h-20 items-center justify-center border-b border-border/55 bg-background/95 px-2 text-center text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">Time</div>
                     <div className="flex items-start justify-center border-b border-border/55 px-2 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: allDayHeight }}>All Day</div>
                     <div className="pointer-events-none absolute inset-x-0 transition-[top] duration-300 ease-out motion-reduce:transition-none" style={{ top: 80 + allDayHeight, height: HOURS.length * HOUR_HEIGHT }}>
@@ -599,6 +620,8 @@ export default function SchedulePage() {
             </div>
           )}
 
+          {viewMode === 'day' && <div className="px-3 pt-3"><PlanningFeedback tasks={selectedDayTasks} dateId={selectedDateId} /></div>}
+
           {viewMode === 'month' && (
             <div key={`${viewMode}-${selectedDateId}`} className="p-3 sm:p-5 animate-in fade-in slide-in-from-bottom-1 duration-200">
               <div className="grid grid-cols-7 border-b border-border pb-2 text-center font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}</div>
@@ -612,7 +635,9 @@ export default function SchedulePage() {
                   return (
                     <button type="button" key={dateId} onClick={() => { setSelectedDate(day); setViewMode('day'); }} className={`flex min-h-24 flex-col items-start gap-1 rounded-xl border p-2 text-left transition sm:min-h-32 ${dateId === todayId ? 'border-primary/60 bg-primary/10' : 'border-transparent hover:border-border hover:bg-muted/25'} ${selectedMonth ? '' : 'opacity-40'}`}>
                       <span className={`font-mono text-[11px] ${dateId === todayId ? 'font-bold text-primary' : ''}`}>{format(day, 'd')}</span>
-                      {tasks.slice(0, 3).map((task) => <span key={task.id} className="w-full truncate rounded-md bg-primary/10 px-1.5 py-0.5 text-[9px] text-primary">{task.title}</span>)}
+                      {tasks.slice(0, 3).map((task) => <span key={task.id} className={`task-title w-full rounded-md px-1.5 py-0.5 text-[9px] ${task.status === 'finished' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 line-through' : 'bg-primary/10 text-primary'}`}>{task.status === 'finished' ? '✓ ' : task.recurrence ? '↻ ' : ''}{task.title}</span>)}
+                      {tasks.length > 3 && <span className="text-[9px] text-muted-foreground">+{tasks.length - 3} more</span>}
+                      {tasks.length > 0 && <span className="text-[9px] text-muted-foreground">{tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
                       {(eventsByDate[dateId] ?? []).slice(0, 2).map((event) => <span key={event.id} className="w-full truncate rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[9px] text-sky-300">{event.isAllDay ? 'All day' : event.startTime} · {event.title}</span>)}
                       {(segmentsByDate[dateId] ?? []).slice(0, 2).map((segment) => <span key={segment.id} className="w-full truncate rounded-md bg-amber-300/15 px-1.5 py-0.5 text-[9px] text-amber-200">{segment.startTime} · {segment.name}</span>)}
                       {focused > 0 && <span className="mt-auto font-mono text-[9px] text-emerald-300">{formatMinutes(focused)} focus</span>}

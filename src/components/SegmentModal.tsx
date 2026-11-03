@@ -297,7 +297,7 @@ export function SegmentModal({
         <>
           <motion.div
             key="habits-backdrop"
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl"
+            className="fixed inset-0 z-50 bg-black/75 surface-tint"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

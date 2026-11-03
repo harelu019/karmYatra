@@ -184,7 +184,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "performanceMode",
     category: "performance",
     label: "Low resource mode",
-    description: "Turn off backdrop blur, animated ambient backgrounds and large glow shadows to reduce graphics work. Animation preferences, essential timers, reminders and syncing continue to work independently.",
+    description: "Turn off animated ambient backgrounds and large glow shadows to reduce graphics work. Animation preferences, essential timers, reminders and syncing continue to work independently.",
     type: "boolean",
     defaultValue: true,
     isPerDevice: true,

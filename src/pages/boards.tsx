@@ -253,7 +253,7 @@ export default function BoardsPage() {
                 key={quadrant.id}
                 onDragOver={handleDragOver}
                 onDrop={(e) => handleDropToQuadrant(e, quadrant.id)}
-                className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between min-h-[280px] transition-all backdrop-blur-xl ${quadrant.borderClass}`}
+                className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between min-h-[280px] transition-all surface-tint ${quadrant.borderClass}`}
               >
                 <div>
                   {/* Quadrant Title Header */}
@@ -362,7 +362,7 @@ export default function BoardsPage() {
           ].map((col) => (
             <div
               key={col.id}
-              className="rounded-2xl border border-border/60 bg-card/60 backdrop-blur-xl p-4 flex flex-col justify-between min-h-[360px]"
+              className="rounded-2xl border border-border/60 bg-card/60 surface-tint p-4 flex flex-col justify-between min-h-[360px]"
             >
               <div>
                 <div className="flex items-center justify-between pb-3 border-b border-border/40 mb-3">

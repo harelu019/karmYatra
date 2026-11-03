@@ -23,7 +23,7 @@ export function DistractionParkingLot({
   };
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md p-4 flex flex-col gap-3">
+    <div className="rounded-2xl border border-border/60 bg-card/70 surface-tint p-4 flex flex-col gap-3">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center">

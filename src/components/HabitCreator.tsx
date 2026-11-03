@@ -112,7 +112,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card/65 p-4 shadow-sm backdrop-blur-xl">
+    <section className="overflow-hidden rounded-2xl border border-border bg-card/65 p-4 shadow-sm surface-tint">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <div className="flex items-start justify-between gap-3 pt-1">
           <div className="min-w-0">

@@ -1,3 +1,21 @@
+export interface FocusTaskTarget {
+  taskId: string;
+  taskTitle: string;
+  /** Optional focus budget for this task in the current queued run. */
+  targetSeconds?: number;
+  segmentId?: string | null;
+  segmentName?: string | null;
+  categoryId?: string | null;
+}
+export interface FocusTaskWork {
+  taskId: string | null;
+  taskTitle: string | null;
+  segmentId?: string | null;
+  segmentName?: string | null;
+  categoryId?: string | null;
+  durationSeconds: number;
+}
+
 // ── Focus Schema v1.2 ──────────────────────────────────────────────
 export type FocusMode = "pomodoro" | "ultradian" | "flow";
 export type FocusPhase = "focus" | "shortBreak" | "longBreak" | "recovery";
@@ -18,6 +36,7 @@ export interface FocusSession {
   focusCyclesCompleted?: number;
   /** Stable timer-run identity used to group its focus blocks and break gaps on the schedule. */
   focusRunId?: string;
+  taskAttributions?: FocusTaskWork[];
   // Task Snapshot
   taskId?: string | null;
   taskTitle?: string | null;
@@ -47,6 +66,8 @@ export interface ActiveFocusSession {
   phase: FocusPhase;
   status: "idle" | "running" | "paused";
   startedAt: number; // timestamp ms
+  /** Stable phase identity, including while a fresh paused phase is resumed. */
+  phaseStartedAt?: number;
   targetDurationSeconds: number;
   elapsedSeconds: number; // accumulated elapsed focus time in seconds
   lastTickAt: number; // timestamp ms of when the timer started or resumed
@@ -54,6 +75,10 @@ export interface ActiveFocusSession {
   /** Completed focus and break phases in the current focus session. */
   completedFocusCycles?: number;
   completedBreakCycles?: number;
+  focusQueue?: FocusTaskTarget[];
+  taskWork?: FocusTaskWork[];
+  taskRunTotals?: Record<string, number>;
+  taskElapsedAtLink?: number;
   flowAlertIntervalMinutes?: number; // optional periodic milestone alert interval for Flow mode
   /** The current phase uses a duration explicitly chosen in the timer UI. */
   durationOverride?: boolean;

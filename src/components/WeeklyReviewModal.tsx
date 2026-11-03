@@ -47,7 +47,7 @@ export function WeeklyReviewModal({
         {isOpen && (
           <>
             <motion.div
-              className="fixed inset-0 z-50 bg-black/75 backdrop-blur-xl"
+              className="fixed inset-0 z-50 bg-black/75 surface-tint"
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}

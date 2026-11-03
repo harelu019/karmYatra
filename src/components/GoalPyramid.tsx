@@ -10,6 +10,7 @@ import { WeeklyCheckInModal } from './WeeklyCheckInModal';
 import type { CheckInEntry, Goal, GoalTerm } from '../types/goals';
 import { GoalWallBoard } from './goals/GoalWallBoard';
 import { GoalSpotlight } from './goals/GoalSpotlight';
+import { commitmentStatusUpdate } from '@/utils/commitmentStatus';
 
 function ArchiveSection({ goals, onRestore, onDelete }: { goals: Goal[]; onRestore: (goal: Goal) => Promise<void>; onDelete: (goal: Goal) => Promise<void> }) {
   const [expanded, setExpanded] = useState(false);
@@ -137,6 +138,7 @@ export function GoalPyramid() {
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
   const handledGoalSearch = useRef<string | null>(null);
   const activeGoals = goals.filter((goal) => goal.status === 'active');
+  const brokenGoals = goals.filter(goal => goal.status === 'broken');
   const completedGoals = getCompletedGoals();
   const archivedGoals = getArchivedGoals();
   const wishlistGoals = getWishlistGoals();
@@ -164,9 +166,9 @@ export function GoalPyramid() {
     return () => window.removeEventListener('lumina_goal_open', handle);
   }, [goals, openEdit]);
 
-  const completeGoal = async (goal: Goal) => {
-    try { await updateGoal(goal.id, { status: 'completed', health: 'completed', completedAt: new Date().toISOString(), archivedAt: null }); toast.success('Added to your foundation.'); }
-    catch (err) { toast.error(err instanceof Error ? err.message : 'Could not complete goal.'); }
+  const changeStatus = async (goal: Goal, status: 'active' | 'completed' | 'broken') => {
+    await updateGoal(goal.id, commitmentStatusUpdate(status));
+    toast.success(status === 'broken' ? 'Marked as broken. You can restore this goal any time.' : status === 'completed' ? 'Added to your foundation.' : 'Goal restored.');
   };
   const restore = async (goal: Goal) => {
     try { await restoreGoal(goal.id); toast.success('Goal restored.'); }
@@ -201,17 +203,17 @@ export function GoalPyramid() {
       {activeGoals.length >= 5 && activeGoals.length > focusNudgeDismissedCount && <div className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p className="flex-1">You have {activeGoals.length} active goals. Choosing one main focus may help you make steadier progress. You can still add as many goals as you need.</p><button type="button" onClick={() => setFocusNudgeDismissedCount(activeGoals.length)} aria-label="Dismiss focus reminder"><X className="h-3.5 w-3.5" /></button></div>}
       <section aria-label="Goal wall" className="rounded-2xl border border-border/60 bg-background/25 p-2.5 sm:p-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] text-muted-foreground">
-          <div className="flex flex-wrap items-center gap-3"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />On track</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500" />At risk</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-slate-500" />Completed</span></div>
+          <div className="flex flex-wrap items-center gap-3"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />On track</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500" />At risk</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />Completed</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-zinc-500" />Broken · restorable</span></div>
           <button type="button" onClick={() => setCheckInOpen(true)} className="flex items-center gap-1 font-medium hover:text-foreground"><CalendarDays className="h-3 w-3" /> Daily checkup</button>
         </div>
-        {activeGoals.length + completedGoals.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">Add a goal to start your wall.</p> : <GoalWallBoard goals={[...activeGoals, ...completedGoals]} onExpand={goal => setSpotlightId(goal.id)} onDrop={async (ids, placement) => { try { await reorderGoals(ids, placement); } catch (error) { toast.error('Could not save the new layout.'); throw error; } }} />}
+        {activeGoals.length + completedGoals.length + brokenGoals.length === 0 ? <p className="py-12 text-center text-sm text-muted-foreground">Add a goal to start your wall.</p> : <GoalWallBoard goals={[...activeGoals, ...brokenGoals, ...completedGoals]} onExpand={goal => setSpotlightId(goal.id)} onDrop={async (ids, placement) => { try { await reorderGoals(ids, placement); } catch (error) { toast.error('Could not save the new layout.'); throw error; } }} />}
       </section>
       <div className="grid items-start gap-4 md:grid-cols-2">
         <ArchiveSection goals={archivedGoals} onRestore={restore} onDelete={remove} />
         <WishlistSection wishlistGoals={wishlistGoals} onEdit={openEdit} onAddWishlist={() => openAdd('short', 'wishlist')} />
       </div>
     </div>
-    {spotlightId && goals.find(goal => goal.id === spotlightId) && <GoalSpotlight goal={goals.find(goal => goal.id === spotlightId)!} goals={goals} tasks={allTasks} onClose={() => setSpotlightId(null)} onEdit={openEdit} onComplete={completeGoal} onRestore={restore} />}
+    {spotlightId && goals.find(goal => goal.id === spotlightId) && <GoalSpotlight goal={goals.find(goal => goal.id === spotlightId)!} goals={goals} tasks={allTasks} onClose={() => setSpotlightId(null)} onEdit={openEdit} onStatus={changeStatus} />}
     <GoalEditModal isOpen={modalOpen} goal={editingGoal} presetTerm={addingTerm} presetStatus={addingStatus} allGoals={goals} onSave={async (goal) => { await addGoal(goal); toast.success(goal.status === 'wishlist' ? 'Idea saved to wishlist.' : 'Goal added.'); }} onUpdate={async (id, updates) => { await updateGoal(id, updates); toast.success('Goal updated.'); }} onArchive={async (id) => { await archiveGoal(id); toast.success('Goal archived.'); }} onClose={() => { setModalOpen(false); setEditingGoal(null); }} />
     <WeeklyCheckInModal isOpen={checkInOpen} goals={getCheckInGoals()} onSave={checkInSave} onClose={() => setCheckInOpen(false)} saving={checkInSaving} />
   </>;

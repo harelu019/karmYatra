@@ -1,3 +1,4 @@
+import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { Link } from 'wouter';
 import { useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion';
@@ -305,6 +306,8 @@ export default function TasksPage() {
             </div>
           </div>
 
+          <PlanningFeedback tasks={todayTasks} dateId={getTodayId()} />
+
           {/* Task Templates Drawer (if open) */}
           <AnimatePresence>
             {templatesExpanded && (
@@ -485,7 +488,7 @@ export default function TasksPage() {
                         if (selectionMode) toggleSelectTask(task.id);
                         else { setInspectingTaskId(task.id); setInspectorOpen(true); }
                       }}
-                      className={`cursor-pointer rounded-2xl border p-3.5 transition shadow-sm backdrop-blur-xl space-y-2 ${isDraggable ? 'pl-11' : ''} ${
+                      className={`cursor-pointer rounded-2xl border p-3.5 transition shadow-sm surface-tint space-y-2 ${isDraggable ? 'pl-11' : ''} ${
                         isDone
                           ? 'border-emerald-500/25 bg-emerald-500/5'
                           : isDropped
@@ -532,7 +535,7 @@ export default function TasksPage() {
                         {/* Title & Metadata */}
                         <div className="min-w-0 flex-1">
                           <p
-                            className={`text-sm font-bold leading-tight ${
+                            className={`task-title text-sm font-bold leading-relaxed ${
                               isDone
                                 ? 'line-through text-muted-foreground'
                                 : isDropped
@@ -640,7 +643,7 @@ export default function TasksPage() {
                                       className="h-3.5 w-3.5 accent-primary rounded"
                                     />
                                     <span
-                                      className={`truncate ${
+                                      className={`task-title ${
                                         st.completed
                                           ? 'line-through text-muted-foreground'
                                           : 'text-foreground font-medium'
@@ -726,7 +729,7 @@ export default function TasksPage() {
                                 <DropdownMenuItem
                                   onClick={async () => {
                                     await skipRecurrenceOccurrence(task.id);
-                                    toast.success('Skipped to next occurrence');
+                                    toast.success('Occurrence skipped');
                                   }}
                                   className="gap-2 cursor-pointer rounded-xl text-xs"
                                 >
@@ -749,7 +752,7 @@ export default function TasksPage() {
                                 onClick={() => {
                                   if (confirm(`Delete "${task.title}"?`)) {
                                     deleteTask(task.id);
-                                    toast.success('Task deleted');
+                                    toast.success('Task moved to Trash');
                                   }
                                 }}
                                 className="gap-2 cursor-pointer rounded-xl text-xs text-rose-500 focus:text-rose-500"
@@ -772,7 +775,7 @@ export default function TasksPage() {
           </motion.div>
 
           {/* Finished Tasks Drawer */}
-          <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl mt-4">
+          <section className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint mt-4">
             <button
               type="button"
               onClick={() => setFinishedExpanded((c) => !c)}
@@ -816,7 +819,7 @@ export default function TasksPage() {
                         key={t.id}
                         className="flex items-center justify-between p-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-xs text-muted-foreground"
                       >
-                        <span className="line-through truncate pr-2 font-medium">
+                        <span className="line-through task-title pr-2 font-medium">
                           {t.title}
                         </span>
                         <span className="text-[10px] font-mono shrink-0">
@@ -839,7 +842,7 @@ export default function TasksPage() {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 30 }}
-            className="fixed bottom-6 inset-x-4 max-w-2xl mx-auto z-50 rounded-2xl border border-primary/40 bg-card/95 backdrop-blur-2xl p-3 shadow-2xl flex flex-wrap items-center justify-between gap-2.5"
+            className="fixed bottom-6 inset-x-4 max-w-2xl mx-auto z-50 rounded-2xl border border-primary/40 bg-card/95 surface-tint p-3 shadow-2xl flex flex-wrap items-center justify-between gap-2.5"
           >
             <div className="flex items-center gap-2 text-xs font-bold text-foreground">
               <span className="w-2 h-2 rounded-full bg-primary" />

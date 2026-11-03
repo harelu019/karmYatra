@@ -14,6 +14,8 @@ import {
 import { SegmentTask } from '@/types/tasks';
 import { Category } from '@/types/categories';
 import { fireConfettiAtEvent } from '@/lib/confetti';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { getRecordedMinutesByTask } from '@/utils/planningFeedback';
 
 interface TodayTaskItemProps {
   task: SegmentTask;
@@ -44,6 +46,8 @@ export function TodayTaskItem({
   isDraggable = true,
 }: TodayTaskItemProps) {
   const dragControls = useDragControls();
+  const { sessions } = useFocusSessions();
+  const recordedMinutes = getRecordedMinutesByTask(sessions).get(task.id) ?? 0;
   const dragEndedAt = React.useRef(0);
   const isCompleted = task.status === 'finished';
   const canDrag = isDraggable && !isCompleted;
@@ -106,9 +110,9 @@ export function TodayTaskItem({
 
         {/* Title & Chips */}
         <div className="flex flex-col min-w-0 flex-1">
-          <div className="flex items-center gap-2">
+          <div className="flex items-start gap-2">
             <span
-              className={`text-xs sm:text-sm font-medium tracking-tight truncate ${
+              className={`text-xs sm:text-sm font-medium tracking-tight task-title flex-1 ${
                 isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'
               }`}
             >
@@ -170,7 +174,7 @@ export function TodayTaskItem({
         {/* Time Tracking numbers (Super Productivity style) */}
         <div className="flex flex-col items-end text-right">
           <span className="text-xs font-mono font-bold text-foreground tabular-nums">
-            {task.actualMinutes ? `${task.actualMinutes}m` : '-'}
+            {recordedMinutes ? `${Math.round(recordedMinutes)}m` : '-'}
           </span>
           <span className="text-[10px] font-mono text-muted-foreground tabular-nums">
             {formatMinutes(task.estimatedMinutes)}

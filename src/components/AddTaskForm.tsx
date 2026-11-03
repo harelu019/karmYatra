@@ -106,7 +106,7 @@ export function AddTaskForm({
   return (
     <form
       onSubmit={handleSubmit}
-      className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card/55 p-3 shadow-sm backdrop-blur-xl"
+      className="flex flex-col gap-2.5 rounded-2xl border border-border bg-card/55 p-3 shadow-sm surface-tint"
     >
       {/* Title */}
       <input

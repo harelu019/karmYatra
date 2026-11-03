@@ -2,12 +2,14 @@ import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
 import path from "path";
+import { readFileSync } from "node:fs";
 import { VitePWA } from "vite-plugin-pwa";
 
 const tauriBuild = process.env.TAURI_BUILD === "1";
 
 export default defineConfig({
   // Tauri serves bundled assets from its app-local protocol; the web build uses root paths.
+  define: { __APP_VERSION__: JSON.stringify(JSON.parse(readFileSync(new URL("./package.json", import.meta.url), "utf8")).version) },
   base: tauriBuild ? "./" : "/",
   plugins: [
     react(),

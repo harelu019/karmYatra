@@ -112,7 +112,7 @@ export function GlobalFloatingTimer() {
       >
         {minimized ? (
           /* Minimized Badge Bubble */
-          <div className="group flex items-center gap-2 rounded-full border border-primary/40 bg-card/90 px-2.5 py-1.5 shadow-2xl backdrop-blur-xl transition-all hover:scale-105">
+          <div className="group flex items-center gap-2 rounded-full border border-primary/40 bg-card/90 px-2.5 py-1.5 shadow-2xl surface-tint transition-all hover:scale-105">
             <button
               type="button"
               onClick={() => setMinimizedAndPersist(false)}
@@ -137,7 +137,7 @@ export function GlobalFloatingTimer() {
           </div>
         ) : (
           /* Full Floating Card */
-          <div className="w-72 rounded-2xl border border-primary/30 bg-card/90 backdrop-blur-xl p-3.5 shadow-2xl shadow-black/20 flex flex-col gap-2.5">
+          <div className="w-72 rounded-2xl border border-primary/30 bg-card/90 surface-tint p-3.5 shadow-2xl shadow-black/20 flex flex-col gap-2.5">
             {/* Top Bar */}
             <div className="flex items-center justify-between">
               <div

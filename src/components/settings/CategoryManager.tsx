@@ -94,7 +94,7 @@ export function CategoryManager() {
   };
 
   return (
-    <div className="rounded-3xl border border-border/70 bg-card/70 backdrop-blur-md p-5 space-y-5">
+    <div className="rounded-3xl border border-border/70 bg-card/70 surface-tint p-5 space-y-5">
       <div className="flex items-center justify-between pb-3 border-b border-border/40">
         <div>
           <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
@@ -290,7 +290,7 @@ export function CategoryManager() {
 
       {/* Merge Modal / Drawer */}
       {mergeSourceId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-md">
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint">
           <div className="w-full max-w-md rounded-3xl border border-border bg-card p-5 shadow-2xl space-y-4">
             <h4 className="font-bold text-sm text-foreground flex items-center gap-2">
               <GitMerge className="w-4 h-4 text-primary" />

@@ -1,6 +1,6 @@
 import { useLocalDateId } from "./useWallClock";
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import { useState, useEffect, useMemo, useCallback } from "react";
+import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   collection,
   doc,
@@ -16,6 +16,7 @@ import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
 import { getTodayId } from "./useHabits";
 import { DayRecord, DayState, DaySummarySnapshot } from "../types/dayCycle";
+import { getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
 
 function sanitizeFirestorePayload<T>(obj: T): T {
   if (obj === undefined) return null as unknown as T;
@@ -35,7 +36,55 @@ function sanitizeFirestorePayload<T>(obj: T): T {
 function useDayCycleState() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
+  const activeUid = useRef(uid);
+  activeUid.current = uid;
+  useEffect(() => { activeUid.current = uid; return () => { activeUid.current = ''; }; }, [uid]);
   const todayId = useLocalDateId();
+  const [pendingReviews, setPendingReviews] = useState<PendingDayClosure[]>([]);
+  const [reviewRecoveryError, setReviewRecoveryError] = useState<string | null>(null);
+
+  useEffect(() => {
+    let cancelled = false;
+    const current = () => !cancelled && activeUid.current === uid;
+    const refresh = async (recover = false) => {
+      if (!uid) { setPendingReviews([]); return; }
+      try {
+        const intents = await getPendingDayClosures(uid);
+        if (!current()) return;
+        setPendingReviews(intents);
+        setReviewRecoveryError(null);
+        if (recover) {
+          for (const intent of intents) {
+            if (!current()) break;
+            // Conflicts require a fresh review, not an automatic overwrite.
+            if (intent.state !== 'conflict') void retryDayClosure(intent, current).catch(() => {});
+          }
+        }
+      } catch {
+        if (current()) setReviewRecoveryError('Saved reviews could not be read from this device. Reopen the app to retry.');
+      }
+    };
+    void refresh(true);
+    const unsubscribe = subscribeDayClosureQueue(() => { void refresh(); });
+    const reconnect = () => { void refresh(true); };
+    window.addEventListener('online', reconnect);
+    return () => { cancelled = true; unsubscribe(); window.removeEventListener('online', reconnect); };
+  }, [uid]);
+
+  const queueDayReview = async (input: DayReviewInput, validateTimer?: () => void): Promise<void> => {
+    const owner = uid;
+    const current = () => Boolean(owner) && activeUid.current === owner;
+    const intent = await prepareDayClosure(owner, input, current);
+    if (!current()) throw new Error('Your workspace changed. Open the review again.');
+    validateTimer?.();
+    await persistDayClosure(intent);
+    if (current()) void retryDayClosure(intent, current).catch(() => {});
+  };
+
+  const retryPendingReview = async (intent: PendingDayClosure): Promise<void> => {
+    if (intent.uid !== uid || activeUid.current !== uid) throw new Error('This review belongs to another workspace.');
+    await retryDayClosure(intent, () => activeUid.current === intent.uid);
+  };
 
   const cached = uid ? localCache.get<DayRecord[]>(uid, "dayRecords") : null;
   const [dayRecords, setDayRecords] = useState<DayRecord[]>(cached || []);
@@ -194,6 +243,9 @@ function useDayCycleState() {
         await setDoc(docRef, sanitizeFirestorePayload(updatedRecord), { merge: true });
       } catch (e) {
         console.error("[useDayCycle] Failed to end day:", e);
+        setDayRecords(dayRecords);
+        localCache.set(uid, "dayRecords", dayRecords);
+        throw e;
       }
     }
   };
@@ -286,6 +338,10 @@ function useDayCycleState() {
     reopenDay,
     quickCloseDay,
     setTopPriorities,
+    pendingReviews,
+    reviewRecoveryError,
+    queueDayReview,
+    retryPendingReview,
   };
 }
 

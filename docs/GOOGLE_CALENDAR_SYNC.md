@@ -9,6 +9,10 @@ Karmyatra reads events from the connected Google account's primary calendar. It 
 3. In Firebase Authentication, enable the Google provider and add each web origin to Authorized domains.
 4. Make sure the OAuth consent screen is published or the test Google accounts are listed as test users.
 
+Desktop apps open the default browser using the Desktop OAuth client described in
+`TAURI_DESKTOP.md`; web apps use a Firebase popup. The Calendar identity remains
+isolated from the main workspace account.
+
 The app asks for Calendar access only when the user presses **Connect Google Calendar**. Users who signed into Karmyatra with email and password may be asked to link their Google account to their Karmyatra account. Local workspace users use a temporary Google sign-in only to obtain the short-lived access token.
 
 ## Sync behavior and privacy

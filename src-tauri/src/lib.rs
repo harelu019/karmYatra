@@ -1,4 +1,7 @@
 #[cfg(desktop)]
+mod google_oauth;
+
+#[cfg(desktop)]
 mod desktop {
     use rodio::{buffer::SamplesBuffer, OutputStream, Sink, Source};
     use std::sync::{
@@ -1083,6 +1086,7 @@ pub fn run() {
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(desktop::DesktopState::default())
         .invoke_handler(tauri::generate_handler![
+            google_oauth::google_oauth,
             desktop::update_desktop_options,
             desktop::update_tray_focus_state,
             desktop::show_focus_overlay,

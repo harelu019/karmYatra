@@ -261,7 +261,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
 
   return (
     <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 surface-tint">
         {/* Backdrop clickable */}
         <div className="absolute inset-0" onClick={onClose} />
 

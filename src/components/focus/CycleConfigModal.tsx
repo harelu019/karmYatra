@@ -102,7 +102,7 @@ export function CycleConfigModal({
       : focusMins + longBreakMins;
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-md flex items-center justify-center p-4 overflow-y-auto">
+    <div className="fixed inset-0 z-50 bg-black/70 surface-tint flex items-center justify-center p-4 overflow-y-auto">
       <div className="w-full max-w-lg rounded-3xl border border-border/80 bg-card p-6 shadow-2xl flex flex-col gap-6 relative animate-in fade-in zoom-in-95 duration-200">
         {/* Close button */}
         <button

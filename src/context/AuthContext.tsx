@@ -1,7 +1,6 @@
 import * as React from "react";
 import {
   onAuthStateChanged,
-  signInWithPopup,
   signInWithEmailAndPassword,
   createUserWithEmailAndPassword,
   sendPasswordResetEmail,
@@ -11,6 +10,7 @@ import {
   type User,
 } from "firebase/auth";
 import { auth, googleProvider } from "@/lib/firebase";
+import { authenticateGoogle } from "@/lib/platform/googleAuth";
 import { LOCAL_WORKSPACE_UID, openLocalDatabase } from "@/lib/storage/localDatabase";
 import { localCache } from "@/lib/localCache";
 import { isDesktopApp } from "@/lib/platform/runtime";
@@ -185,7 +185,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInWithGoogle = async () => {
-    await signInWithPopup(auth, googleProvider);
+    await authenticateGoogle(auth, googleProvider);
   };
 
   const signInWithEmail = async (email: string, pass: string) => {

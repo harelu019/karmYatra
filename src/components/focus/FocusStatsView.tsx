@@ -176,7 +176,7 @@ export function FocusStatsView({
       if (modeFilter !== "all" && s.mode !== modeFilter) return false;
       if (subjectFilter !== "all" && (s.subject || "other").toLowerCase() !== subjectFilter) return false;
       if (q) {
-        const matchTitle = s.taskTitle?.toLowerCase().includes(q);
+        const matchTitle = s.taskTitle?.toLowerCase().includes(q) || s.taskAttributions?.some(part => part.taskTitle?.toLowerCase().includes(q));
         const matchNotes = s.notes?.toLowerCase().includes(q);
         const matchSubj = s.subject?.toLowerCase().includes(q);
         if (!matchTitle && !matchNotes && !matchSubj) return false;
@@ -190,12 +190,15 @@ export function FocusStatsView({
     const map = new Map<string, { title: string; seconds: number; count: number }>();
     sessions.forEach((s) => {
       if (s.phase === "focus") {
-        const key = s.taskId || "unlinked";
-        const title = s.taskTitle || "Unlinked Focus";
-        const curr = map.get(key) || { title, seconds: 0, count: 0 };
-        curr.seconds += s.durationSeconds;
-        curr.count += 1;
-        map.set(key, curr);
+        const parts = s.taskAttributions?.length ? s.taskAttributions : [{ taskId: s.taskId, taskTitle: s.taskTitle, durationSeconds: s.durationSeconds }];
+        parts.forEach(part => {
+          const key = part.taskId || "unlinked";
+          const title = part.taskTitle || "Unlinked Focus";
+          const curr = map.get(key) || { title, seconds: 0, count: 0 };
+          curr.seconds += part.durationSeconds;
+          curr.count += 1;
+          map.set(key, curr);
+        });
       }
     });
     return Array.from(map.values()).sort((a, b) => b.seconds - a.seconds);
@@ -293,7 +296,7 @@ export function FocusStatsView({
       {/* Summary KPI Cards Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Focus Time */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Total Focus</span>
             <Clock className="w-4 h-4 text-primary" />
@@ -314,7 +317,7 @@ export function FocusStatsView({
         </div>
 
         {/* Daily Goal Progress */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Today's Goal</span>
             <Target className="w-4 h-4 text-emerald-500" />
@@ -335,7 +338,7 @@ export function FocusStatsView({
         </div>
 
         {/* Focus Streak */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Focus Streak</span>
             <Flame className="w-4 h-4 text-amber-500" />
@@ -351,7 +354,7 @@ export function FocusStatsView({
         </div>
 
         {/* All-time completed focus blocks, derived from synced session records. */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Focus Cycles</span>
             <CheckCircle className="w-4 h-4 text-teal-500" />
@@ -365,7 +368,7 @@ export function FocusStatsView({
         </div>
 
         {/* Sessions & Completion */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Completion</span>
             <Award className="w-4 h-4 text-violet-500" />
@@ -384,7 +387,7 @@ export function FocusStatsView({
       {/* Visualizations Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Primary Activity Bar Chart */}
-        <div className="lg:col-span-8 p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+        <div className="lg:col-span-8 p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h4 className="font-semibold text-sm text-foreground">
               {granularity === "day"
@@ -435,7 +438,7 @@ export function FocusStatsView({
         {/* Subject & Peak Performance Highlights */}
         <div className="lg:col-span-4 flex flex-col gap-4">
           {/* Subject Distribution Donut */}
-          <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-3">
+          <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-3">
             <h4 className="font-semibold text-sm text-foreground">Focus Categories</h4>
             <div className="h-40 w-full flex items-center justify-center">
               <ResponsiveContainer width="100%" height="100%">
@@ -484,7 +487,7 @@ export function FocusStatsView({
           </div>
 
           {/* Peak Insight Cards */}
-          <div className="p-4 rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md flex items-center justify-between text-xs">
+          <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex items-center justify-between text-xs">
             <div className="space-y-0.5">
               <span className="text-[11px] text-muted-foreground uppercase font-semibold">Peak Flow Hour</span>
               <p className="text-sm font-bold text-foreground">{metrics.bestHour}:00 - {metrics.bestHour + 1}:00</p>
@@ -499,7 +502,7 @@ export function FocusStatsView({
 
       {/* Task Time Breakdown Table */}
       {taskBreakdown.length > 0 && (
-        <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-3">
+        <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-3">
           <h4 className="font-semibold text-sm text-foreground">Task Time Allocation</h4>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -527,7 +530,7 @@ export function FocusStatsView({
       )}
 
       {/* Session History Log Section */}
-      <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+      <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
             <h4 className="font-semibold text-base text-foreground">Session History</h4>
@@ -600,7 +603,7 @@ export function FocusStatsView({
                     <div className="min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
                         <span className="font-semibold text-foreground">
-                          {s.taskTitle || "Unlinked Focus"}
+                          {s.taskAttributions?.length ? s.taskAttributions.map(part => part.taskTitle || "Unlinked Focus").join(" → ") : s.taskTitle || "Unlinked Focus"}
                         </span>
                         {s.subject && (
                           <span className="px-2 py-0.5 rounded-md text-[10px] uppercase font-bold bg-muted text-muted-foreground border border-border/40">

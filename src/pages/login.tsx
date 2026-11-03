@@ -183,12 +183,12 @@ export default function Login() {
   return (
     <main className="lumina-public relative min-h-screen overflow-hidden bg-background text-foreground">
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 overflow-hidden">
-        <div className="absolute -left-48 -top-64 h-[650px] w-[650px] rounded-full bg-primary/20 blur-[150px]" />
-        <div className="absolute -right-48 top-0 h-[620px] w-[620px] rounded-full bg-amber-400/10 blur-[160px]" />
-        <div className="absolute bottom-[-360px] left-[35%] h-[560px] w-[560px] rounded-full bg-violet-500/10 blur-[160px]" />
+        <div className="absolute -left-48 -top-64 h-[650px] w-[650px] rounded-full bg-primary/20 ambient-tint" />
+        <div className="absolute -right-48 top-0 h-[620px] w-[620px] rounded-full bg-amber-400/10 ambient-tint" />
+        <div className="absolute bottom-[-360px] left-[35%] h-[560px] w-[560px] rounded-full bg-violet-500/10 ambient-tint" />
       </div>
 
-      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/75 backdrop-blur-xl">
+      <header className="sticky top-0 z-20 border-b border-border/70 bg-background/75 surface-tint">
         <div className="mx-auto flex h-[76px] max-w-[1200px] items-center justify-between gap-5 px-5 sm:px-8">
           <a href="#top" className="flex shrink-0 items-center gap-3" aria-label="Karmyatra home">
             <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"><BrandIcon className="h-5 w-5" /></span>
@@ -225,7 +225,7 @@ export default function Login() {
           </div>
 
           <div aria-label="A preview of Karmyatra focus and daily planning tools" className="relative mx-auto h-[510px] w-full max-w-[440px] sm:h-[540px]">
-            <div aria-hidden="true" className="absolute left-1/2 top-1/2 h-[410px] w-[410px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 blur-3xl" />
+            <div aria-hidden="true" className="absolute left-1/2 top-1/2 h-[410px] w-[410px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 ambient-tint" />
             <div className="absolute left-0 top-2 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><Flame className="h-4 w-4 text-amber-300" />12 day streak</div>
             <div className="absolute right-0 top-12 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><LockKeyhole className="h-4 w-4 text-accent" />PIN locked</div>
             <div className="absolute left-7 top-[112px] w-[280px] rounded-3xl border border-border bg-card p-5 shadow-2xl shadow-black/40 sm:left-9">
@@ -300,7 +300,7 @@ export default function Login() {
       </div>
 
       {authModalOpen && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/65 px-3 py-5 backdrop-blur-sm sm:px-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthModalOpen(false); }}>
+        <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/65 px-3 py-5 surface-tint sm:px-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthModalOpen(false); }}>
           <div className="pointer-events-none absolute inset-0 hidden overflow-hidden opacity-25 md:block" aria-hidden="true">
             <div className="mx-auto max-w-[1200px] px-20 pt-8"><div className="flex items-center gap-3"><span className="h-10 w-10 rounded-xl bg-primary" /><span className="font-serif text-2xl">Karmyatra</span></div><p className="mt-24 max-w-xl font-serif text-6xl leading-tight">Plan with intention.<br />Focus without noise.</p></div>
           </div>

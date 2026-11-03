@@ -11,7 +11,7 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+    <section className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
       <div className="flex items-center justify-between gap-3 border-b border-border/40 px-4 py-3">
         <button
           type="button"

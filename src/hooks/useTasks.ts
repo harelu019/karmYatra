@@ -15,6 +15,7 @@ import {
   orderBy,
   deleteField,
   writeBatch,
+  runTransaction,
 } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -28,6 +29,7 @@ import type {
   TaskSubtask,
   TaskRecurrence,
   TaskTemplate,
+  RecurrenceEditScope,
 } from '../types/tasks';
 import type { TimeSegment } from '../types/habits';
 import {
@@ -35,9 +37,13 @@ import {
   getRecurrenceOccurrenceId,
   findMissingRecurringOccurrencesForToday,
   isRecurrenceEnded,
+  projectRecurringTasks,
+  getTaskSeriesId,
+  getOccurrenceDate,
 } from '../utils/taskRecurrence';
 
-import { deleteTasksWithGoalTrace } from '../utils/goalWorkHistory';
+import { toast } from 'sonner';
+import { makeTaskUndo, taskUndoPatch, assertTaskUndoAllowed, type TaskUndoAction } from '../utils/taskRecovery';
 
 const FINISHED_HISTORY_LIMIT = 50;
 const migratedInboxUsers = new Set<string>();
@@ -61,17 +67,6 @@ async function migrateLegacyInboxTasks(uid: string, legacyTasks: SegmentTask[]):
   } catch (error) {
     migratedInboxUsers.delete(uid);
     console.warn('[useTasks] Could not move former Inbox tasks to Today', error);
-  }
-}
-
-/** Large selections may span batches; propagate failures instead of claiming success. */
-async function commitTaskUpdates(uid: string, updates: Array<{ id: string; data: Record<string, unknown> }>): Promise<void> {
-  for (let index = 0; index < updates.length; index += 400) {
-    const batch = writeBatch(db);
-    for (const update of updates.slice(index, index + 400)) {
-      batch.update(doc(db, 'users', uid, 'segmentTasks', update.id), update.data);
-    }
-    await batch.commit();
   }
 }
 
@@ -101,7 +96,13 @@ export interface TaskEdits {
 
 export interface UseTasksReturn {
   allTasks: SegmentTask[];
+  trashedTasks: SegmentTask[];
+  canUndoTaskAction: boolean;
+  undoLastTaskAction: () => Promise<void>;
+  restoreTask: (taskId: string) => Promise<void>;
+  editTaskRecurrence: (taskId: string, recurrence: TaskRecurrence | null, scope: RecurrenceEditScope) => Promise<void>;
   getTasksForDate: (dateId: string) => SegmentTask[];
+  getTasksForDates: (dateIds: string[]) => SegmentTask[];
   getTasksForSegment: (segmentId: string) => SegmentTask[];
   todayTasks: SegmentTask[];
   pastTasks: SegmentTask[];
@@ -147,7 +148,37 @@ function useTasksState(): UseTasksReturn {
   const cached = uid ? localCache.get<SegmentTask[]>(uid, 'segmentTasks') : null;
   const cachedTemplates = uid ? localCache.get<TaskTemplate[]>(uid, 'taskTemplates') : null;
 
-  const [tasks, setTasks] = useState<SegmentTask[]>(cached ?? []);
+  const [storedTasks, setTasks] = useState<SegmentTask[]>(cached ?? []);
+  const tasks = useMemo(() => storedTasks.filter((task) => !task.deletedAt), [storedTasks]);
+  const trashedTasks = useMemo(() => storedTasks.filter((task) => task.deletedAt), [storedTasks]);
+  const undoStack = useRef<TaskUndoAction[]>([]);
+  const [undoCount, setUndoCount] = useState(0);
+  const activeUid = useRef(uid); activeUid.current = uid;
+  useEffect(() => { undoStack.current = []; setUndoCount(0); }, [uid]);
+
+  async function undoLastTaskAction(requested?: TaskUndoAction): Promise<void> {
+    const action = requested ?? undoStack.current.at(-1);
+    if (!action || action.uid !== uid) return;
+    await runTransaction(db, async (tx) => {
+      if (activeUid.current !== action.uid) throw new Error('Workspace changed. Return to the original workspace to undo.');
+      const saved = await Promise.all(action.changes.map((change) => tx.get(doc(db, 'users', uid, 'segmentTasks', change.id))));
+      saved.forEach((snapshot, i) => assertTaskUndoAllowed(snapshot.data(), action.changes[i]));
+      action.changes.forEach((change) => tx.update(doc(db, 'users', uid, 'segmentTasks', change.id), {
+        ...taskUndoPatch(change), updatedAt: new Date().toISOString(), lastTaskMutationId: crypto.randomUUID(),
+      }));
+    }, { workspaceUid: uid });
+    undoStack.current = undoStack.current.filter((item) => item !== action);
+    setUndoCount(undoStack.current.length);
+    toast.success('Task action undone');
+  }
+  function rememberUndo(action: TaskUndoAction) {
+    if (activeUid.current !== action.uid || !action.changes.length) return;
+    undoStack.current = [...undoStack.current.slice(-19), action];
+    setUndoCount(undoStack.current.length);
+    toast.success(action.label, { action: { label: 'Undo', onClick: () => {
+      void undoLastTaskAction(action).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not undo this action'));
+    } } });
+  }
   const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(cachedTemplates ?? []);
   const [loading, setLoading] = useState(cached === null);
   const [error, setError] = useState<string | null>(null);
@@ -223,68 +254,43 @@ function useTasksState(): UseTasksReturn {
   const hasSyncedRecurrenceRef = useRef<string>('');
   useEffect(() => {
     if (!uid || loading || tasks.length === 0) return;
-    const syncKey = `${uid}_${todayId}`;
+    const syncKey = `${uid}_${todayId}_${tasks.filter((task) => task.recurrence).map((task) => `${task.id}:${task.dateId}:${JSON.stringify([task.recurrence, task.recurrenceRules])}`).sort().join('|')}`;
     if (hasSyncedRecurrenceRef.current === syncKey) return;
 
-    const missingPlans = findMissingRecurringOccurrencesForToday(tasks, todayId);
+    const missingPlans = findMissingRecurringOccurrencesForToday(storedTasks, todayId);
     if (missingPlans.length === 0) {
       hasSyncedRecurrenceRef.current = syncKey;
       return;
     }
 
     hasSyncedRecurrenceRef.current = syncKey;
-    const now = new Date().toISOString();
-    const batch = writeBatch(db);
-    const newItems: SegmentTask[] = [];
-
-    for (const plan of missingPlans) {
-      const task = plan.sourceTask;
-      const nextDateTasks = tasks.filter((item) => item.dateId === todayId && !item.isInbox);
-      const nextOrder = nextDateTasks.reduce(
-        (lowest, item) => typeof item.order === 'number' ? Math.min(lowest, item.order) : lowest,
-        0
-      ) - 1;
-
-      const nextTask: Omit<SegmentTask, 'id'> = {
-        segmentId: task.segmentId || '',
-        segmentName: task.segmentName || '',
-        dateId: todayId,
-        title: task.title,
-        status: 'pending',
-        createdAt: now,
-        updatedAt: now,
-        ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
-        ...(task.notes ? { notes: task.notes } : {}),
-        ...(task.categoryId ? { categoryId: task.categoryId } : {}),
-        ...(task.goalId ? { goalId: task.goalId } : {}),
-        ...(task.priority ? { priority: task.priority } : {}),
-        ...(task.dueDate ? { dueDate: todayId } : {}),
-        ...(task.subtasks ? { subtasks: task.subtasks.map((subtask) => ({ ...subtask, completed: false })) } : {}),
-        ...(task.tags ? { tags: task.tags } : {}),
-        recurrence: { ...task.recurrence!, parentSeriesId: plan.seriesId },
-        ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
-        ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
-        ...(task.reminderEnabled ? { reminderEnabled: true } : {}),
-        ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
-        order: nextOrder,
-      };
-
-      batch.set(doc(db, 'users', uid, 'segmentTasks', plan.occurrenceId), nextTask, { merge: true });
-      newItems.push({ id: plan.occurrenceId, ...nextTask });
-    }
-
-    batch.commit().catch((err) => {
-      console.warn('[useTasks] Error syncing recurring tasks for today:', err);
-    });
-
-    if (newItems.length > 0) {
-      setTasks((prev) => {
-        const existingIds = new Set(prev.map((t) => t.id));
-        const toAdd = newItems.filter((item) => !existingIds.has(item.id));
-        return [...toAdd, ...prev];
-      });
-    }
-  }, [uid, loading, tasks, todayId]);
+    let cancelled = false;
+    void (async () => {
+      try {
+        for (const plan of missingPlans) {
+          if (cancelled) return;
+          const nextTask = { ...plan.sourceTask, id: plan.occurrenceId };
+          const { id, ...data } = nextTask;
+          await runTransaction(db, async (tx) => {
+            const existing = await tx.get(doc(db, 'users', uid, 'segmentTasks', id));
+            const root = await tx.get(doc(db, 'users', uid, 'segmentTasks', plan.seriesId));
+            const current = root.exists() ? { ...root.data(), id: plan.seriesId } as SegmentTask : null;
+            const fresh = current ? projectRecurringTasks([...storedTasks.filter((task) => task.id !== plan.seriesId), current], [todayId], todayId).find((task) => task.id === id) : null;
+            if (!existing.exists() && fresh) {
+              const { id: ignored, ...value } = fresh;
+              tx.set(doc(db, 'users', uid, 'segmentTasks', id), value);
+            }
+          }, { workspaceUid: uid });
+        }
+      } catch (error) {
+        hasSyncedRecurrenceRef.current = '';
+        console.warn('[useTasks] Recurrence sync will retry when connected', error);
+      }
+    })();
+    const retry = () => { hasSyncedRecurrenceRef.current = ''; setTasks((items) => [...items]); };
+    window.addEventListener('online', retry);
+    return () => { cancelled = true; window.removeEventListener('online', retry); };
+  }, [uid, loading, storedTasks, todayId]);
 
   const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
     if (!uid) throw new Error('User not authenticated');
@@ -342,8 +348,90 @@ function useTasksState(): UseTasksReturn {
     return newTask;
   };
 
+  const resolveTask = (taskId: string): SegmentTask | undefined => {
+    const existing = tasks.find((task) => task.id === taskId);
+    if (existing) return existing;
+    if (!taskId.startsWith('rec_')) return;
+    const dateId = taskId.slice(-10);
+    return projectRecurringTasks(tasks, [dateId], todayId).find((task) => task.id === taskId);
+  };
+
+  const materializing = useRef(new Map<string, Promise<SegmentTask | undefined>>());
+  const materializeTask = async (taskId: string): Promise<SegmentTask | undefined> => {
+    const existing = tasks.find((task) => task.id === taskId);
+    if (existing) return existing;
+    const key = `${uid}:${taskId}`;
+    const pending = materializing.current.get(key);
+    if (pending) return pending;
+    const task = resolveTask(taskId);
+    if (!task) throw new Error('This task is no longer available');
+    const operation = (async () => {
+      const ref = doc(db, 'users', uid, 'segmentTasks', taskId);
+      return runTransaction(db, async (tx) => {
+        const saved = await tx.get(ref);
+        if (saved.exists()) return { ...saved.data(), id: taskId } as SegmentTask;
+        const seriesId = getTaskSeriesId(task);
+        const root = await tx.get(doc(db, 'users', uid, 'segmentTasks', seriesId));
+        const canonical = root.exists() ? projectRecurringTasks([
+          ...storedTasks.filter((item) => item.id !== seriesId), { ...root.data(), id: seriesId } as SegmentTask,
+        ], [task.dateId], todayId).find((item) => item.id === taskId) : null;
+        if (!canonical) throw new Error('The repeat schedule changed. Refresh this day before editing.');
+        const { id, ...data } = canonical;
+        tx.set(ref, data);
+        return canonical;
+      }, { workspaceUid: uid });
+    })();
+    materializing.current.set(key, operation);
+    try { return await operation; }
+    finally { materializing.current.delete(key); }
+  };
+
+  const changeTasks = async (updates: Array<{ id: string; data: Record<string, unknown> }>, label = 'Tasks updated') => {
+    if (!uid) throw new Error('User not authenticated');
+    if (updates.length > 450) throw new Error('Select up to 450 tasks per action to keep changes atomic.');
+    const batch = writeBatch(db);
+    const changes = [];
+    for (const update of updates) {
+      const task = storedTasks.find((item) => item.id === update.id) ?? await materializeTask(update.id);
+      if (!task) throw new Error('Task no longer available');
+      const token = crypto.randomUUID();
+      const payload: Record<string, unknown> = { ...update.data, lastTaskMutationId: token, updatedAt: new Date().toISOString() };
+      if (update.data.dateId && (task.recurrence || task.recurrenceSeriesId)) payload.recurrenceDateId = getOccurrenceDate(task);
+      changes.push(makeTaskUndo(task, payload, token));
+      batch.update(doc(db, 'users', uid, 'segmentTasks', task.id), payload);
+    }
+    await batch.commit();
+    rememberUndo({ uid, label, changes });
+  };
+
+  const editTaskRecurrence = async (taskId: string, rule: TaskRecurrence | null, scope: RecurrenceEditScope): Promise<void> => {
+    const task = await materializeTask(taskId);
+    if (!task) return;
+    const seriesId = getTaskSeriesId(task);
+    const rootRef = doc(db, 'users', uid, 'segmentTasks', seriesId);
+    const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
+    await runTransaction(db, async (tx) => {
+      const rootSnapshot = await tx.get(rootRef);
+      const currentSnapshot = taskId === seriesId ? rootSnapshot : await tx.get(taskRef);
+      if (!rootSnapshot.exists() || !currentSnapshot.exists()) throw new Error('This recurring series is no longer available');
+      const root = { ...rootSnapshot.data(), id: seriesId } as SegmentTask;
+      const current = { ...currentSnapshot.data(), id: taskId } as SegmentTask;
+      const anchor = getOccurrenceDate(root);
+      const originalRules = root.recurrenceRules ?? (root.recurrence ? [{ fromDate: anchor, rule: root.recurrence }] : []);
+      const date = scope === 'series' ? anchor : getOccurrenceDate(current);
+      const normalized = rule ? Object.fromEntries(Object.entries(rule).filter(([key, value]) => key !== 'parentSeriesId' && value !== undefined)) as unknown as TaskRecurrence : null;
+      const rootPatch: Record<string, unknown> = { recurrenceSeriesId: seriesId, lastTaskMutationId: crypto.randomUUID(), updatedAt: new Date().toISOString() };
+      if (scope === 'occurrence') rootPatch.recurrenceRules = originalRules;
+      else rootPatch.recurrenceRules = [...(scope === 'series' ? [] : originalRules.filter((item) => item.fromDate < date)), { fromDate: date, rule: normalized, preserveBeforeDate: todayId }];
+      const occurrencePatch = { recurrenceSeriesId: seriesId, recurrenceException: scope === 'occurrence', recurrence: normalized ? { ...normalized, parentSeriesId: seriesId } : deleteField() };
+      tx.update(rootRef, { ...rootPatch, ...(taskId === seriesId ? occurrencePatch : {}) });
+      if (taskId !== seriesId) tx.update(taskRef, { ...occurrencePatch, updatedAt: new Date().toISOString() });
+    }, { workspaceUid: uid });
+  };
+
   const editTask = async (taskId: string, edits: TaskEdits): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    const currentTask = await materializeTask(taskId);
     if (edits.isInbox || edits.dateId === 'inbox') {
       edits = { ...edits, dateId: getTodayId(), isInbox: false };
     }
@@ -416,6 +504,10 @@ function useTasksState(): UseTasksReturn {
 
     if (edits.dateId !== undefined) {
       payload.dateId = edits.dateId;
+      if (currentTask && (currentTask.recurrence || currentTask.recurrenceSeriesId) && edits.dateId !== currentTask.dateId) {
+        payload.recurrenceDateId = currentTask.recurrenceDateId ??
+          (currentTask.id.startsWith('rec_') ? currentTask.id.slice(-10) : currentTask.dateId);
+      }
       if (edits.dateId !== 'inbox') {
         payload.isInbox = false;
       } else {
@@ -447,14 +539,14 @@ function useTasksState(): UseTasksReturn {
       payload.reminderMinutesBefore = edits.reminderMinutesBefore;
     }
 
-    await updateDoc(taskRef, payload);
+    await changeTasks([{ id: taskId, data: payload }], edits.dateId ? 'Task moved' : 'Task updated');
   };
 
   const reorderTasks = async (reorderedTasks: SegmentTask[]): Promise<void> => {
     if (!uid || reorderedTasks.length === 0) return;
 
     // Firestore snapshots provide immediate local feedback and rollback on rejection.
-    await commitTaskUpdates(uid, reorderedTasks.map((task, order) => ({
+    await changeTasks( reorderedTasks.map((task, order) => ({
       id: task.id, data: { order, updatedAt: new Date().toISOString() },
     })));
   };
@@ -468,7 +560,7 @@ function useTasksState(): UseTasksReturn {
 
   const setTaskStatus = async (taskId: string, status: TaskStatus): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
-    const task = tasks.find((item) => item.id === taskId);
+    const task = await materializeTask(taskId);
     if (!task) return;
 
     const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
@@ -485,79 +577,52 @@ function useTasksState(): UseTasksReturn {
       payload.subtasks = task.subtasks.map(subtask => ({ ...subtask, completed: true }));
     }
 
-    // Complete a recurring task and create its next occurrence in one batch.
-    // A stable document ID makes duplicate clicks and multiple tabs idempotent.
-    if (status === 'finished' && task.recurrence) {
-      const baseDate = task.dateId && task.dateId !== 'inbox' ? task.dateId : getTodayId();
-      const nextDate = getNextRecurrenceDate(baseDate, task.recurrence);
-      const seriesId = task.recurrence.parentSeriesId || task.id;
-      const occurrenceId = getRecurrenceOccurrenceId(seriesId, nextDate);
-      const occurrenceExists = tasks.some((item) => item.id === occurrenceId);
-      const batch = writeBatch(db);
-      batch.update(taskRef, payload);
-      const totalSeriesOccurrences = tasks.filter((item) => (item.recurrence?.parentSeriesId || item.id) === seriesId).length;
-      const isEnded = isRecurrenceEnded(nextDate, task.recurrence, totalSeriesOccurrences);
-      if (!occurrenceExists && !isEnded) {
-        const nextDateTasks = tasks.filter((item) => item.dateId === nextDate && !item.isInbox);
-        const nextOrder = nextDateTasks.reduce(
-          (lowest, item) => typeof item.order === 'number' ? Math.min(lowest, item.order) : lowest,
-          0,
-        ) - 1;
-        const nextTask = {
-          segmentId: task.segmentId || '',
-          segmentName: task.segmentName || '',
-          dateId: nextDate,
-          title: task.title,
-          status: 'pending',
-          createdAt: now,
-          updatedAt: now,
-          ...(typeof task.estimatedMinutes === 'number' ? { estimatedMinutes: task.estimatedMinutes } : {}),
-          ...(task.notes ? { notes: task.notes } : {}),
-          ...(task.categoryId ? { categoryId: task.categoryId } : {}),
-          ...(task.goalId ? { goalId: task.goalId } : {}),
-          ...(task.priority ? { priority: task.priority } : {}),
-          ...(task.dueDate ? { dueDate: nextDate } : {}),
-          ...(task.subtasks ? { subtasks: task.subtasks.map((subtask) => ({ ...subtask, completed: false })) } : {}),
-          ...(task.tags ? { tags: task.tags } : {}),
-          recurrence: { ...task.recurrence, parentSeriesId: seriesId },
-          ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
-          ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
-          ...(task.reminderEnabled ? { reminderEnabled: true } : {}),
-          ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
-          order: nextOrder,
-        };
-        batch.set(doc(db, 'users', uid, 'segmentTasks', occurrenceId), nextTask, { merge: true });
-      }
-      await batch.commit();
+    const token = crypto.randomUUID();
+    payload.lastTaskMutationId = token;
+    let before = task;
+    if (task.recurrence && (typeof navigator === 'undefined' || navigator.onLine)) {
+      await runTransaction(db, async (tx) => {
+        const current = await tx.get(taskRef);
+        if (!current.exists()) throw new Error('Task is no longer available');
+        before = { ...current.data(), id: taskId } as SegmentTask;
+        if (before.deletedAt) throw new Error('Restore this task from Trash first');
+        const seriesId = getTaskSeriesId(before);
+        const root = seriesId === taskId ? current : await tx.get(doc(db, 'users', uid, 'segmentTasks', seriesId));
+        const freshTasks = [...storedTasks.filter((item) => item.id !== seriesId && item.id !== taskId), before,
+          ...(seriesId !== taskId && root.exists() ? [{ ...root.data(), id: seriesId } as SegmentTask] : [])];
+        const nextDate = getNextRecurrenceDate(getOccurrenceDate(before), before.recurrence ?? task.recurrence!);
+        const nextTask = projectRecurringTasks(freshTasks, [nextDate], getOccurrenceDate(before))
+          .find((item) => getTaskSeriesId(item) === seriesId && item.dateId === nextDate);
+        const nextRef = nextTask ? doc(db, 'users', uid, 'segmentTasks', nextTask.id) : null;
+        const existing = nextRef ? await tx.get(nextRef) : null;
+        if (before.status === status) return;
+        tx.update(taskRef, payload);
+        if (status === 'finished' && nextTask && nextRef && !existing?.exists()) {
+          const { id, ...data } = nextTask; tx.set(nextRef, data);
+        }
+      }, { workspaceUid: uid });
+      if (before.status !== status) rememberUndo({ uid, label: status === 'finished' ? 'Task completed' : 'Task status updated', changes: [makeTaskUndo(before, payload, token)] });
     } else {
-      await updateDoc(taskRef, payload);
+      await changeTasks([{ id: taskId, data: payload }], status === 'finished' ? 'Task completed' : 'Task status updated');
     }
   };
 
   const toggleTaskStatus = async (taskId: string): Promise<void> => {
-    const task = tasks.find((item) => item.id === taskId);
+    const task = resolveTask(taskId);
     if (!task) return;
     const nextStatus: TaskStatus = task.status === 'finished' ? 'pending' : 'finished';
     await setTaskStatus(taskId, nextStatus);
   };
 
   const skipRecurrenceOccurrence = async (taskId: string): Promise<void> => {
-    const task = tasks.find((item) => item.id === taskId);
-    if (!task || !task.recurrence) return;
-
-    const baseDate = task.dateId && task.dateId !== 'inbox' ? task.dateId : getTodayId();
-    const nextDate = getNextRecurrenceDate(baseDate, task.recurrence);
-    await editTask(taskId, { dateId: nextDate });
+    await setTaskStatus(taskId, 'dropped');
   };
 
   const deleteTask = async (taskId: string): Promise<void> => {
-    if (!uid) throw new Error('User not authenticated');
-    await deleteTasksWithGoalTrace(uid, [taskId]);
-    setTasks(prev => {
-      const updated = prev.filter(task => task.id !== taskId);
-      localCache.set(uid, 'segmentTasks', updated);
-      return updated;
-    });
+    await changeTasks([{ id: taskId, data: { deletedAt: new Date().toISOString() } }], 'Task moved to Trash');
+  };
+  const restoreTask = async (taskId: string): Promise<void> => {
+    await changeTasks([{ id: taskId, data: { deletedAt: deleteField(), ...(storedTasks.find((task) => task.id === taskId)?.recurrenceSeriesId ? { recurrenceException: true } : {}) } }], 'Task restored');
   };
 
   const assignTaskToTodaySegment = async (
@@ -581,7 +646,7 @@ function useTasksState(): UseTasksReturn {
 
   // ── Subtasks ──────────────────────────────────────────────────────────
   const toggleSubtask = async (taskId: string, subtaskId: string): Promise<void> => {
-    const task = tasks.find((t) => t.id === taskId);
+    const task = await materializeTask(taskId);
     if (!task || !task.subtasks) return;
     const updatedSubtasks = task.subtasks.map((st) =>
       st.id === subtaskId ? { ...st, completed: !st.completed } : st
@@ -590,7 +655,7 @@ function useTasksState(): UseTasksReturn {
   };
 
   const addSubtask = async (taskId: string, title: string): Promise<void> => {
-    const task = tasks.find((t) => t.id === taskId);
+    const task = await materializeTask(taskId);
     if (!task) return;
     const trimmed = title.trim();
     if (!trimmed) return;
@@ -604,7 +669,7 @@ function useTasksState(): UseTasksReturn {
   };
 
   const deleteSubtask = async (taskId: string, subtaskId: string): Promise<void> => {
-    const task = tasks.find((t) => t.id === taskId);
+    const task = await materializeTask(taskId);
     if (!task || !task.subtasks) return;
     const updatedSubtasks = task.subtasks.filter((st) => st.id !== subtaskId);
     await editTask(taskId, { subtasks: updatedSubtasks });
@@ -614,7 +679,7 @@ function useTasksState(): UseTasksReturn {
   const bulkSetStatus = async (taskIds: string[], status: TaskStatus): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
     const now = new Date().toISOString();
-    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
+    await changeTasks( [...new Set(taskIds)].map(id => ({ id, data: {
         status,
         updatedAt: now,
         completedAt: status === 'finished' ? now : null,
@@ -626,7 +691,7 @@ function useTasksState(): UseTasksReturn {
     if (!uid || taskIds.length === 0) return;
     const now = new Date().toISOString();
     const dateId = targetDateId && targetDateId !== 'inbox' ? targetDateId : getTodayId();
-    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
+    await changeTasks( [...new Set(taskIds)].map(id => ({ id, data: {
         dateId,
         isInbox: false,
         updatedAt: now,
@@ -636,7 +701,7 @@ function useTasksState(): UseTasksReturn {
   const bulkSetCategory = async (taskIds: string[], categoryId: string | null): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
     const now = new Date().toISOString();
-    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
+    await changeTasks( [...new Set(taskIds)].map(id => ({ id, data: {
         categoryId: categoryId === null ? deleteField() : categoryId,
         updatedAt: now,
       } })));
@@ -649,7 +714,7 @@ function useTasksState(): UseTasksReturn {
   ): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
     const now = new Date().toISOString();
-    await commitTaskUpdates(uid, [...new Set(taskIds)].map(id => ({ id, data: {
+    await changeTasks( [...new Set(taskIds)].map(id => ({ id, data: {
         segmentId,
         segmentName,
         updatedAt: now,
@@ -657,8 +722,7 @@ function useTasksState(): UseTasksReturn {
   };
 
   const bulkDelete = async (taskIds: string[]): Promise<void> => {
-    if (!uid || taskIds.length === 0) return;
-    await deleteTasksWithGoalTrace(uid, taskIds);
+    await changeTasks([...new Set(taskIds)].map((id) => ({ id, data: { deletedAt: new Date().toISOString() } })), 'Tasks moved to Trash');
   };
 
   // ── Task Templates ────────────────────────────────────────────────────
@@ -708,15 +772,19 @@ function useTasksState(): UseTasksReturn {
   };
 
   // ── Queries & Smart Lists ─────────────────────────────────────────────
-  const allTasks = useMemo(() => tasks.map((task) =>
+  const allTasks = useMemo(() => projectRecurringTasks(storedTasks, [...new Set(tasks.map((task) => task.dateId))], todayId, false).map((task) =>
     task.isInbox || !task.dateId || task.dateId === 'inbox'
       ? { ...task, dateId: todayId, isInbox: false }
       : task
-  ), [tasks, todayId]);
+  ), [storedTasks, tasks, todayId]);
 
+  const getTasksForDates = useCallback(
+    (dateIds: string[]): SegmentTask[] => projectRecurringTasks(storedTasks, dateIds, todayId),
+    [storedTasks, todayId]
+  );
   const getTasksForDate = useCallback(
-    (dateId: string): SegmentTask[] => allTasks.filter((task) => task.dateId === dateId),
-    [allTasks]
+    (dateId: string): SegmentTask[] => getTasksForDates([dateId]),
+    [getTasksForDates]
   );
 
   const getTasksForSegment = useCallback(
@@ -741,7 +809,7 @@ function useTasksState(): UseTasksReturn {
 
   const pastTasks = useMemo(
     () =>
-      tasks.filter(
+      allTasks.filter(
         (task) =>
           task.status === 'pending' &&
           task.dateId &&
@@ -749,12 +817,12 @@ function useTasksState(): UseTasksReturn {
           !task.isInbox &&
           task.dateId < todayId
       ),
-    [tasks, todayId]
+    [allTasks, todayId]
   );
 
   const futureTasks = useMemo(
     () =>
-      tasks
+      allTasks
         .filter(
           (task) =>
             task.dateId &&
@@ -763,24 +831,24 @@ function useTasksState(): UseTasksReturn {
             task.dateId > todayId
         )
         .sort((a, b) => a.dateId.localeCompare(b.dateId)),
-    [tasks, todayId]
+    [allTasks, todayId]
   );
 
   const overdueTasks = useMemo(
     () =>
-      tasks.filter(
+      allTasks.filter(
         (task) =>
           task.status === 'pending' &&
           !task.isInbox &&
           ((task.dateId && task.dateId !== 'inbox' && task.dateId < todayId) ||
             (task.dueDate && task.dueDate < todayId))
       ),
-    [tasks, todayId]
+    [allTasks, todayId]
   );
 
   const upcomingTasks = useMemo(
     () =>
-      tasks
+      allTasks
         .filter(
           (task) =>
             task.status === 'pending' &&
@@ -790,27 +858,27 @@ function useTasksState(): UseTasksReturn {
             task.dateId > todayId
         )
         .sort((a, b) => a.dateId.localeCompare(b.dateId)),
-    [tasks, todayId]
+    [allTasks, todayId]
   );
 
   const noEstimateTasks = useMemo(
     () =>
-      tasks.filter(
+      allTasks.filter(
         (task) =>
           task.status === 'pending' &&
           (!task.estimatedMinutes || task.estimatedMinutes === 0)
       ),
-    [tasks]
+    [allTasks]
   );
 
   const droppedTasks = useMemo(
-    () => tasks.filter((task) => task.status === 'dropped'),
-    [tasks]
+    () => allTasks.filter((task) => task.status === 'dropped'),
+    [allTasks]
   );
 
   const recentFinishedTasks = useMemo(
     () =>
-      tasks
+      allTasks
         .filter((task) => task.status === 'finished')
         .sort((a, b) => {
           const aTime = new Date((a.completedAt as string) ?? (a.createdAt as string)).getTime();
@@ -818,7 +886,7 @@ function useTasksState(): UseTasksReturn {
           return bTime - aTime;
         })
         .slice(0, FINISHED_HISTORY_LIMIT),
-    [tasks]
+    [allTasks]
   );
 
   // ── Resolve arrived future tasks ────────────────────────────────────
@@ -879,7 +947,13 @@ function useTasksState(): UseTasksReturn {
 
   return {
     allTasks,
+    trashedTasks,
+    restoreTask,
+    canUndoTaskAction: undoCount > 0,
+    undoLastTaskAction,
+    editTaskRecurrence,
     getTasksForDate,
+    getTasksForDates,
     getTasksForSegment,
     todayTasks,
     pastTasks,

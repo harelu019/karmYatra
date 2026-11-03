@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from "react";
+import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   MoonStar,
   CheckCircle2,
@@ -21,18 +21,27 @@ import { useFocusSessions } from "../../hooks/useFocusSessions";
 import { useFocusTimer } from "../../hooks/useFocusTimer";
 import { useCategories } from "../../hooks/useCategories";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
-import { useHabits, getTodayId } from "../../hooks/useHabits";
-import { TimeSegment, HabitDefinition } from "../../types/habits";
+import { useHabits } from "../../hooks/useHabits";
 import { formatDurationSeconds } from "../../utils/focusTime";
-import { DaySummarySnapshot } from "../../types/dayCycle";
-import { SegmentTask, TaskStatus } from "../../types/tasks";
 import { toast } from "sonner";
 import { AutoResizeTextarea } from "../ui/auto-resize-textarea";
 import { format, parseISO } from "date-fns";
+import { useAuth } from "../../context/AuthContext";
+import { localCache } from "../../lib/localCache";
+import { fireDayCelebration } from "../../lib/confetti";
+import { isDaySaving } from "../../lib/dayClosure";
+import { validateClosureTaskCount } from "../../lib/dayClosureIntent";
+import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from "../../utils/dayReviewSummary";
+import { useSettings } from "../../context/SettingsContext";
+import { doc, onSnapshot } from '@/lib/dataStore';
+import { db } from '@/lib/firebase';
+import type { DayRecord } from '@/types/dayCycle';
+import { blocksDayReview, pausedFocusForDayReview } from '@/utils/dayReviewTimer';
 
 interface EndDayModalProps {
   isOpen: boolean;
   onClose: () => void;
+  dateId?: string;
 }
 
 const RATING_DESCRIPTIONS = [
@@ -44,21 +53,41 @@ const RATING_DESCRIPTIONS = [
   "Amazing day – peak flow & conquered goals!",
 ];
 
-export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
-  const { openDay, todayId, endDay, todayRecord } = useDayCycle();
-  const { todayTasks, editTask, setTaskStatus } = useTasks();
-  const { sessions } = useFocusSessions();
-  const { activeSession } = useFocusTimer();
+export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
+  const { user } = useAuth();
+  const { openDay, todayId, queueDayReview, dayRecords, pendingReviews } = useDayCycle();
+  const reviewDate = useRef<string | null>(null);
+  if (!isOpen) reviewDate.current = null;
+  else if (!reviewDate.current || dateId && dateId !== reviewDate.current) reviewDate.current = dateId || openDay?.dateId || todayId;
+  const targetDateId = reviewDate.current || dateId || openDay?.dateId || todayId;
+  const [targetDay, setTargetDay] = useState<{ dateId: string; record?: DayRecord; loaded: boolean; error?: string }>({ dateId: targetDateId, loaded: false });
+  const targetDayRecord = targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find(record => record.dateId === targetDateId);
+  const { getTasksForDate, loading: tasksLoading, error: tasksError } = useTasks();
+  const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
+  const { activeSession, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
   const { categories } = useCategories();
-  const { segments, historyLogs } = useHabits();
-  const { reflections, saveReflection } = useReflections();
+  const { segments, allDayHabits, historyLogs, loading: habitsLoading, templatesLoading, error: habitsError } = useHabits(targetDateId);
+  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
+  const { settings } = useSettings();
+  const pausedFocus = useMemo(() => {
+    const record = pausedFocusForDayReview(activeSession, user?.uid ?? '');
+    const [start, end] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
+    return record && focusSecondsWithin(record, start, end) > 0 ? record : undefined;
+  }, [activeSession, user?.uid, targetDateId, settings.dayBoundaryHour]);
+  const pausedFocusToSave = pausedFocus && !sessions.some(session => session.id === pausedFocus.id && session.durationSeconds >= pausedFocus.durationSeconds) ? pausedFocus : undefined;
+  const reviewSessions = useMemo(() => pausedFocusToSave
+    ? [...sessions.filter(session => session.id !== pausedFocusToSave.id), pausedFocusToSave]
+    : sessions, [sessions, pausedFocusToSave]);
 
   const [dayRating, setDayRating] = useState<number>(4);
   const [hoverRating, setHoverRating] = useState<number | null>(null);
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
+  const submittingRef = useRef(false);
+  const [isClosing, setIsClosing] = useState(false);
 
   // Journal reflection states
-  const targetDateId = openDay?.dateId || todayId;
+  const todayTasks = useMemo(() => getTasksForDate(targetDateId), [getTasksForDate, targetDateId]);
   const existingReflection = useMemo(
     () => reflections.find((e: ReflectionEntry) => e.date === targetDateId),
     [reflections, targetDateId]
@@ -77,12 +106,41 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
     Record<string, "carry" | "drop">
   >({});
 
+  useEffect(() => {
+    if (!isOpen || !user?.uid) return;
+    setTargetDay({ dateId: targetDateId, loaded: false });
+    return onSnapshot(doc(db, 'users', user.uid, 'dayRecords', targetDateId), snapshot => {
+      setTargetDay({ dateId: targetDateId, loaded: true, record: snapshot.exists() ? snapshot.data() as DayRecord : undefined });
+    }, () => setTargetDay({ dateId: targetDateId, loaded: true, error: 'This day’s priorities could not be loaded. Reopen the review to retry.' }));
+  }, [isOpen, user?.uid, targetDateId]);
+
+  useEffect(() => {
+    if (!isOpen) return;
+    const draft = user?.uid ? localCache.get<{
+      good: string; wrong: string; improve: string; rating: number;
+      triage: Record<string, "carry" | "drop">;
+    }>(user.uid, `endDayDraft:${targetDateId}`) : null;
+    const queued = pendingReviews.find(review => review.dateId === targetDateId);
+    const reflection = queued?.writes.find(write => write.collection === 'reflections')?.patch;
+    setGoodText(draft?.good ?? (typeof reflection?.good === 'string' ? reflection.good : existingReflection?.good) ?? "");
+    setWrongText(draft?.wrong ?? (typeof reflection?.wrong === 'string' ? reflection.wrong : existingReflection?.wrong) ?? "");
+    setImproveText(draft?.improve ?? (typeof reflection?.improve === 'string' ? reflection.improve : existingReflection?.improve) ?? "");
+    setDayRating(draft?.rating ?? (typeof reflection?.rating === 'number' ? reflection.rating : existingReflection?.rating) ?? 4);
+    setTriageActions(draft?.triage ?? Object.fromEntries((queued?.writes ?? [])
+      .filter(write => write.collection === 'segmentTasks')
+      .map(write => [write.id, write.patch.status === 'dropped' ? 'drop' as const : 'carry' as const])));
+    setIsSubmitting(false);
+    setIsClosing(false);
+    setSubmitError(null);
+    submittingRef.current = false;
+  }, [isOpen, targetDateId, user?.uid]);
+
   if (!isOpen) return null;
 
   // Active Timer Guard
-  if (activeSession?.status === "running") {
+  if (blocksDayReview(activeSession)) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 backdrop-blur-md">
+      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint">
         <div className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-4 text-center">
           <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 mx-auto flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />
@@ -91,9 +149,8 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
             Focus Timer Running
           </h2>
           <p className="text-xs text-muted-foreground leading-relaxed">
-            A focus session is currently in progress. Please stop or complete
-            the timer before ending your day so all minutes are properly
-            accounted for.
+            Pause or complete your running timer to review and finish your day.
+            Paused focus time will be included in your evening review.
           </p>
           <button
             onClick={onClose}
@@ -106,82 +163,15 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
     );
   }
 
-  // Calculate stats for today
-  const daySessions = sessions.filter(
-    (s) => s.attributedDayId === targetDateId || s.startedAt.startsWith(targetDateId)
-  );
-
-  const totalFocusSeconds = daySessions.reduce(
-    (acc, s) => acc + s.durationSeconds,
-    0
-  );
-
-  const longestSessionSeconds = daySessions.reduce(
-    (max, s) => Math.max(max, s.durationSeconds),
-    0
-  );
-
-  // Group focus time by category
-  const focusTimePerCategory: Record<string, number> = {};
-  daySessions.forEach((s) => {
-    const catId = s.categoryId || "cat_general";
-    focusTimePerCategory[catId] =
-      (focusTimePerCategory[catId] || 0) + s.durationSeconds;
+  const snapshot = buildDayReviewSummary({
+    dateId: targetDateId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions,
+    tasks: todayTasks, habits: [...allDayHabits, ...segments.flatMap(segment => segment.habits)],
+    history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: dayRating,
   });
-
-  // Calculate best focus hour
-  const hourCounts: Record<number, number> = {};
-  daySessions.forEach((s) => {
-    const h = new Date(s.startedAt).getHours();
-    hourCounts[h] = (hourCounts[h] || 0) + s.durationSeconds;
-  });
-  let bestFocusHour: number | null = null;
-  let maxHourSecs = 0;
-  Object.entries(hourCounts).forEach(([hStr, secs]) => {
-    if (secs > maxHourSecs) {
-      maxHourSecs = secs;
-      bestFocusHour = Number(hStr);
-    }
-  });
-
-  // Tasks numbers
-  const tasksPlanned = todayTasks.length;
-  const tasksCompleted = todayTasks.filter((t) => t.status === "finished").length;
-
-  // Habits numbers
-  const allHabits = (segments || []).flatMap((s: TimeSegment) => s.habits);
-  const habitsTotal = allHabits.length;
-  const dayLogs = historyLogs?.[targetDateId] || {};
-  const habitsCompleted = allHabits.filter(
-    (h: HabitDefinition) => dayLogs[h.id]?.status === "finished"
-  ).length;
-
-  // Top priorities
-  const priorities = todayRecord?.topPriorities || [];
-  const topPrioritiesTotal = priorities.length;
-  const topPrioritiesCompleted = todayTasks.filter(
-    (t) => priorities.includes(t.id) && t.status === "finished"
-  ).length;
-
-  // Compute tomorrow ID
-  const [y, m, d] = targetDateId.split("-").map(Number);
-  const nextDate = new Date(y, m - 1, d);
-  nextDate.setDate(nextDate.getDate() + 1);
-  const tomorrowId = `${nextDate.getFullYear()}-${String(
-    nextDate.getMonth() + 1
-  ).padStart(2, "0")}-${String(nextDate.getDate()).padStart(2, "0")}`;
-
-  // Execute triage actions
-  const applyTriage = async () => {
-    for (const task of pendingTasks) {
-      const action = triageActions[task.id] || "carry"; // default carry to tomorrow
-      if (action === "carry") {
-        await editTask(task.id, { dateId: tomorrowId, isInbox: false });
-      } else if (action === "drop") {
-        await setTaskStatus(task.id, "dropped");
-      }
-    }
-  };
+  const { totalFocusSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
+    topPrioritiesTotal, topPrioritiesCompleted, longestSessionSeconds, bestFocusHour, focusTimePerCategory } = snapshot;
+  const statsLoading = tasksLoading || sessionsLoading || habitsLoading || templatesLoading || !reflectionsLoaded || targetDay.dateId !== targetDateId || !targetDay.loaded;
+  const statsError = tasksError || sessionsError || habitsError || reflectionsError || targetDay.error;
 
   const handleCarryAll = () => {
     const newActions: Record<string, "carry" | "drop"> = {};
@@ -193,54 +183,37 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
   };
 
   const handleFinishEndDay = async () => {
-    if (isSubmitting) return;
-    setIsSubmitting(true);
+    if (submittingRef.current) return;
+    const uid = user?.uid;
+    if (!uid) { setSubmitError("Sign in before saving your review."); return; }
+    if (isDaySaving(`${uid}:${targetDateId}`)) {
+      toast.info("Your review is already saving. Its progress appears in the saved reviews panel.");
+      return;
+    }
     try {
-      // 1. Apply triage decisions
-      await applyTriage();
-
-      // 2. Save reflection / journal
-      if (goodText || wrongText || improveText || dayRating) {
-        await saveReflection({
-          date: targetDateId,
-          good: goodText,
-          wrong: wrongText,
-          improve: improveText,
-          rating: dayRating,
-          createdAt: existingReflection?.createdAt || new Date().toISOString(),
-        });
-      }
-
-      // 3. Snapshot summary with safe null fallbacks
-      const snapshot: DaySummarySnapshot = {
-        totalFocusSeconds,
-        sessionsCount: daySessions.length,
-        longestSessionSeconds,
-        bestFocusHour: bestFocusHour ?? null,
-        focusTimePerCategory,
-        tasksPlanned,
-        tasksCompleted,
-        habitsCompleted,
-        habitsTotal,
-        topPrioritiesCompleted,
-        topPrioritiesTotal,
-        rating: dayRating,
-      };
-
-      // 4. Close day
-      await endDay({
-        dateId: targetDateId,
-        intentionsForTomorrow: improveText,
-        snapshot,
+      validateClosureTaskCount(pendingTasks.length, pausedFocusToSave ? 1 : 0);
+      assertPausedTimerForDayReview(activeSession);
+      if (statsLoading || statsError) throw new Error(statsError || "Wait for this day's saved records to finish loading.");
+      submittingRef.current = true;
+      setIsSubmitting(true);
+      setSubmitError(null);
+      localCache.set(uid, `endDayDraft:${targetDateId}`, {
+        good: goodText, wrong: wrongText, improve: improveText, rating: dayRating, triage: triageActions,
       });
-
-      toast.success("Day ended successfully. Rest well and recharge for tomorrow!");
-      onClose();
-    } catch (e: any) {
-      console.error("[EndDayModal] Failed to end day:", e);
-      toast.error(e?.message || "Failed to end day");
-    } finally {
+      // The dialog closes only after its full recovery intent is in IndexedDB.
+      await queueDayReview({
+        dateId: targetDateId, tasks: pendingTasks, triage: triageActions, snapshot, pausedFocus: pausedFocusToSave,
+        reflection: { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating,
+          createdAt: existingReflection?.createdAt },
+      }, () => assertPausedTimerForDayReview(activeSession));
+      if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
+      setIsClosing(true);
+      window.setTimeout(() => { onClose(); fireDayCelebration(); }, 360);
+      toast.success("Review kept safely on this device. Your day is saving in the background.");
+    } catch (error) {
+      setSubmitError(error instanceof Error ? error.message : "Could not keep your review safely. Your draft is still available; please retry.");
       setIsSubmitting(false);
+      submittingRef.current = false;
     }
   };
 
@@ -252,11 +225,11 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
   } catch {}
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-background/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
+    <div role="dialog" aria-modal="true" aria-label="Evening review" ref={(node) => { if (node) node.inert = isClosing; }} className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-background/80 surface-tint ${isClosing ? 'end-day-closing pointer-events-none' : 'animate-in fade-in duration-200'}`}>
+      <div className="end-day-panel relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
         
         {/* ── Sticky Header ── */}
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-border/50 bg-card/95 backdrop-blur-md">
+        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-indigo-500/15 text-indigo-400 shadow-xs">
               <MoonStar className="w-5 h-5" />
@@ -273,6 +246,8 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
           <button
             type="button"
             onClick={onClose}
+            disabled={isSubmitting}
+            aria-label="Close evening review"
             className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
           >
             <X className="w-4 h-4" />
@@ -280,14 +255,17 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
         </div>
 
         {/* ── Scrollable Single Ultimate Column Body ── */}
-        <div className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-7">
+        <div ref={node => { if (node) node.inert = isSubmitting; }} className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-7">
+          {pausedFocusToSave && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+            Your paused {formatDurationSeconds(pausedFocusToSave.durationSeconds)} focus session is included below. Completing this review will log it and clear the paused timer.
+          </p>}
           
           {/* Section 1: Focus & Productivity Metrics */}
           <div className="space-y-3">
             <div className="flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-primary" />
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Today's Focus & Productivity
+                  Focus & Productivity
               </h3>
             </div>
 
@@ -301,7 +279,7 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
                   {formatDurationSeconds(totalFocusSeconds)}
                 </span>
                 <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                  {daySessions.length} {daySessions.length === 1 ? "session" : "sessions"}
+                  {snapshot.sessionsCount} {snapshot.sessionsCount === 1 ? "session" : "sessions"} · local day boundary
                 </span>
               </div>
 
@@ -432,7 +410,7 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
                             style={{ backgroundColor: category.color || "#6366f1" }}
                           />
                         )}
-                        <span className="text-xs font-semibold text-foreground truncate">
+                        <span className="text-xs font-semibold text-foreground task-title">
                           {task.title}
                         </span>
                         {task.estimatedMinutes && (
@@ -592,8 +570,10 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
           </div>
         </div>
 
+        {statsLoading && <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">Loading the saved records for this day…</p>}
+        {(submitError || statsError) && <p role="alert" className="px-6 pb-3 text-xs text-rose-500">{submitError || statsError} Your review stays open so you can retry.</p>}
         {/* ── Sticky Footer ── */}
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 backdrop-blur-md">
+        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
           <button
             type="button"
             onClick={onClose}
@@ -606,11 +586,11 @@ export function EndDayModal({ isOpen, onClose }: EndDayModalProps) {
           <button
             type="button"
             onClick={handleFinishEndDay}
-            disabled={isSubmitting}
+            disabled={isSubmitting || statsLoading || Boolean(statsError)}
             className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-bold shadow-lg shadow-primary/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50"
           >
             <MoonStar className="w-4 h-4" />
-            <span>{isSubmitting ? "Saving & Closing..." : "🌙 Complete Day & Rest"}</span>
+            <span>{isSubmitting ? "Keeping your review safe…" : "🌙 Complete Day & Rest"}</span>
           </button>
         </div>
 

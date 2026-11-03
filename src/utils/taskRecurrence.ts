@@ -112,6 +112,91 @@ export function formatDateId(date: Date): string {
   return `${y}-${m}-${d}`;
 }
 
+export const getTaskSeriesId = (task: SegmentTask): string => task.recurrenceSeriesId || task.recurrence?.parentSeriesId || task.id;
+export const getOccurrenceDate = (task: SegmentTask): string => task.recurrenceDateId ?? (task.id.startsWith('rec_') ? task.id.slice(-10) : task.dateId);
+const calendarNumber = (date: string) => { const [y, m, d] = date.split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
+
+/** Zero-based occurrence index; at most six weekday checks, even years ahead. */
+export function recurrenceIndex(anchor: string, target: string, rule: TaskRecurrence): number {
+  const days = calendarNumber(target) - calendarNumber(anchor);
+  if (days < 0 || !Number.isFinite(days)) return -1;
+  if (days === 0) return 0;
+  if (rule.type === 'daily') return days;
+  if (rule.type === 'interval') { const interval = Math.max(1, rule.intervalDays || 1); return days % interval === 0 ? days / interval : -1; }
+  const allowed = rule.type === 'weekdays' ? [1, 2, 3, 4, 5] : [...new Set(rule.daysOfWeek ?? [])];
+  const startDay = new Date(`${anchor}T12:00:00`).getDay();
+  if (!allowed.includes((startDay + days) % 7)) return -1;
+  let count = Math.floor(days / 7) * allowed.length;
+  for (let offset = 1; offset <= days % 7; offset++) if (allowed.includes((startDay + offset) % 7)) count++;
+  return count;
+}
+
+const projectors = new WeakMap<SegmentTask[], (dates: string[], today: string, previews: boolean) => SegmentTask[]>();
+/** Indexed once per task snapshot; navigation never writes future documents. */
+export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], todayId: string, includePreviews = true): SegmentTask[] {
+  let project = projectors.get(tasks);
+  if (!project) {
+    const groups = new Map<string, SegmentTask[]>();
+    const byDate = new Map<string, SegmentTask[]>();
+    for (const task of tasks) {
+      const bucket = byDate.get(task.dateId) ?? []; bucket.push(task); byDate.set(task.dateId, bucket);
+      if ((!task.recurrence && !task.recurrenceSeriesId && !task.recurrenceRules) || task.isInbox || !/^\d{4}-\d{2}-\d{2}$/.test(task.dateId)) continue;
+      const id = getTaskSeriesId(task); const items = groups.get(id) ?? []; items.push(task); groups.set(id, items);
+    }
+    const series = Array.from(groups, ([id, items]) => {
+      const sorted = [...items].sort((a, b) => getOccurrenceDate(a).localeCompare(getOccurrenceDate(b)));
+      const root = items.find((task) => task.id === id) ?? sorted[0];
+      const anchor = getOccurrenceDate(root);
+      const rules = [...(root.recurrenceRules ?? (root.recurrence ? [{ fromDate: anchor, rule: root.recurrence }] : []))].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+      return { id, root, anchor, rules, occupied: new Set(items.flatMap((task) => [task.dateId, getOccurrenceDate(task)])), ids: new Set(items.map((task) => task.id)) };
+    });
+    const policyById = new Map(series.map((item) => [item.id, item]));
+    const cache = new Map<string, SegmentTask[]>();
+    project = (dates, today, previews) => {
+      const key = `${previews}:${today}:${[...new Set(dates)].sort().join(',')}`;
+      const cached = cache.get(key); if (cached) return cached;
+      const result: SegmentTask[] = [];
+      for (const date of new Set(dates)) {
+        for (const task of byDate.get(date) ?? []) {
+          if (task.deletedAt) continue;
+          const policy = policyById.get(getTaskSeriesId(task));
+          const original = getOccurrenceDate(task);
+          const change = policy?.rules.filter((item) => item.fromDate <= original).at(-1);
+          if (change && date >= (change.preserveBeforeDate ?? today) && task.status === 'pending' && policy?.root.recurrenceRules && !task.recurrenceException) {
+            const index = change.rule ? recurrenceIndex(change.fromDate, original, change.rule) : -1;
+            if (original !== change.fromDate && (index < 0 || !change.rule || isRecurrenceEnded(original, change.rule, index))) continue;
+            result.push({ ...task, recurrence: change.rule ? { ...change.rule, parentSeriesId: policy.id } : undefined });
+          } else result.push(task);
+        }
+        if (!previews || date < today || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
+        for (const policy of series) {
+          if (policy.occupied.has(date) || policy.ids.has(getRecurrenceOccurrenceId(policy.id, date))) continue;
+          const change = policy.rules.filter((item) => item.fromDate <= date).at(-1);
+          if (!change?.rule) continue;
+          const index = recurrenceIndex(change.fromDate, date, change.rule);
+          if (index < 0 || isRecurrenceEnded(date, change.rule, index)) continue;
+          result.push(createRecurringOccurrence({ ...policy.root, recurrence: change.rule }, policy.id, date));
+        }
+      }
+      if (cache.size >= 24) cache.delete(cache.keys().next().value!);
+      cache.set(key, result); return result;
+    };
+    projectors.set(tasks, project);
+  }
+  return project(dateIds, todayId, includePreviews);
+}
+
+export function createRecurringOccurrence(source: SegmentTask, seriesId: string, dateId: string): SegmentTask {
+  const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId, recurrenceRules, recurrenceException, ...template } = source;
+  return {
+    ...template, id: getRecurrenceOccurrenceId(seriesId, dateId), dateId, recurrenceDateId: dateId,
+    recurrenceSeriesId: seriesId, status: 'pending', isInbox: false, createdAt: new Date().toISOString(),
+    recurrence: { ...source.recurrence!, parentSeriesId: seriesId },
+    ...(source.dueDate ? { dueDate: dateId } : {}),
+    ...(source.subtasks ? { subtasks: source.subtasks.map((task) => ({ ...task, completed: false })) } : {}),
+  };
+}
+
 /**
  * Generates a human-friendly label for the recurrence rule.
  */
@@ -162,58 +247,13 @@ export function findMissingRecurringOccurrencesForToday(
   allTasks: SegmentTask[],
   todayId: string
 ): MissingOccurrencePlan[] {
-  const recurringTasks = allTasks.filter((t) => t.recurrence && t.status !== 'dropped');
-  if (recurringTasks.length === 0) return [];
-
-  // Group by series
-  const seriesMap = new Map<string, SegmentTask[]>();
-  for (const task of recurringTasks) {
-    const seriesId = task.recurrence?.parentSeriesId || task.id;
-    const existing = seriesMap.get(seriesId) || [];
-    existing.push(task);
-    seriesMap.set(seriesId, existing);
-  }
-
-  const missingPlans: MissingOccurrencePlan[] = [];
-
-  for (const [seriesId, seriesTasks] of seriesMap.entries()) {
-    // Check if an occurrence already exists for today
-    const alreadyHasToday = seriesTasks.some((t) => t.dateId === todayId && !t.isInbox);
-    if (alreadyHasToday) continue;
-
-    // Sort series tasks chronologically to find the master/latest template
-    const sorted = [...seriesTasks].sort((a, b) => {
-      const aDate = a.dateId || '1970-01-01';
-      const bDate = b.dateId || '1970-01-01';
-      return aDate.localeCompare(bDate);
-    });
-
-    const masterTask = sorted[0];
-    const latestTask = sorted[sorted.length - 1];
-    const recurrence = latestTask.recurrence || masterTask.recurrence;
-    if (!recurrence) continue;
-
-    const seriesStartDate = masterTask.dateId && masterTask.dateId !== 'inbox' ? masterTask.dateId : todayId;
-
-    // Check if recurrence matches today
-    const isTodayScheduled = isDateMatchingRecurrence(todayId, recurrence, seriesStartDate);
-    if (!isTodayScheduled) continue;
-
-    // Check if recurrence ended
-    const totalOccurrencesSoFar = seriesTasks.length;
-    if (isRecurrenceEnded(todayId, recurrence, totalOccurrencesSoFar)) continue;
-
-    const occurrenceId = getRecurrenceOccurrenceId(seriesId, todayId);
-    // Double check it's not present under this ID
-    if (allTasks.some((t) => t.id === occurrenceId)) continue;
-
-    missingPlans.push({
-      occurrenceId,
-      seriesId,
-      sourceTask: latestTask,
+  const existingIds = new Set(allTasks.map((task) => task.id));
+  return projectRecurringTasks(allTasks, [todayId], todayId)
+    .filter((task) => task.recurrence && !existingIds.has(task.id))
+    .map((task) => ({
+      occurrenceId: task.id,
+      seriesId: task.recurrence!.parentSeriesId!,
+      sourceTask: task,
       dateId: todayId,
-    });
-  }
-
-  return missingPlans;
+    }));
 }

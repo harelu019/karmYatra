@@ -1,3 +1,4 @@
+import { normalizeCommitmentImages, validateCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
 import {
   collection,
@@ -8,6 +9,7 @@ import {
   query,
   deleteField,
   deleteDoc,
+  writeBatch,
 } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -83,10 +85,12 @@ export function usePromises() {
             userId: uid,
             title: data.title || '',
             description: data.description || undefined,
+            images: normalizeCommitmentImages(data.images),
             type: data.type || 'committed',
             status: data.status || 'active',
             health: data.health || 'on-track',
             order: typeof data.order === 'number' && !isNaN(data.order) ? data.order : 0,
+            wallColumn: typeof data.wallColumn === 'number' ? data.wallColumn : undefined,
             deadline: data.deadline || undefined,
             completedAt: data.completedAt || undefined,
             archivedAt: data.archivedAt || undefined,
@@ -104,7 +108,7 @@ export function usePromises() {
         });
 
         setPromises(sorted);
-        localCache.set(uid, 'promises', sorted);
+        localCache.set(uid, 'promises', sorted.map(({ images: _images, ...metadata }) => metadata));
         setLoading(false);
         setError(null);
       },
@@ -120,6 +124,7 @@ export function usePromises() {
 
   const addPromise = async (newPromise: NewPromise): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    if (newPromise.images) validateCommitmentImages(newPromise.images);
     const promisesRef = collection(db, 'users', uid, 'promises');
     const nextOrder = promises.length > 0 
       ? Math.max(0, ...promises.map(p => (typeof p.order === 'number' && !isNaN(p.order) ? p.order : 0))) + 1 
@@ -151,10 +156,12 @@ export function usePromises() {
       updatedAt: new Date().toISOString(),
     };
 
+    if (updates.images !== undefined) payload.images = validateCommitmentImages(updates.images);
     if (updates.title !== undefined) payload.title = updates.title;
     if (updates.type !== undefined) payload.type = updates.type;
     if (updates.health !== undefined) payload.health = updates.health;
     if (updates.status !== undefined) payload.status = updates.status;
+    if (updates.wallColumn !== undefined) payload.wallColumn = updates.wallColumn;
     if (updates.order !== undefined) payload.order = updates.order;
     
     if (updates.description !== undefined) {
@@ -171,6 +178,21 @@ export function usePromises() {
     }
 
     await updateDoc(promiseRef, payload);
+  };
+
+  const reorderPromises = async (orderedIds: string[], placement: { goalId: string; column: number }): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const now = new Date().toISOString();
+    for (let start = 0; start < orderedIds.length; start += 450) {
+      const batch = writeBatch(db);
+      orderedIds.slice(start, start + 450).forEach((id, index) => {
+        batch.update(doc(db, 'users', uid, 'promises', id), {
+          order: start + index, updatedAt: now,
+          ...(placement.goalId === id ? { wallColumn: placement.column } : {}),
+        });
+      });
+      await batch.commit();
+    }
   };
 
   const deletePromise = async (promiseId: string): Promise<void> => {
@@ -210,6 +232,7 @@ export function usePromises() {
     deletePromise,
     archivePromise,
     restorePromise,
+    reorderPromises,
     getActivePromises,
     getArchivedPromises,
   };

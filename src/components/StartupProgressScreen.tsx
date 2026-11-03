@@ -43,7 +43,7 @@ export function StartupProgressScreen({ reduceMotion }: { reduceMotion: boolean 
           <p className="mt-2 min-h-5 text-sm text-muted-foreground" aria-live="polite">{progress.currentLabel}</p>
         </div>
 
-        <div className="mt-8 rounded-2xl border border-border/70 bg-card/65 p-4 shadow-sm backdrop-blur-xl">
+        <div className="mt-8 rounded-2xl border border-border/70 bg-card/65 p-4 shadow-sm surface-tint">
           <div className="mb-2 flex items-center justify-between gap-3">
             <span className="text-xs font-medium text-muted-foreground">Loading</span>
             <span className="font-mono text-sm font-semibold tabular-nums text-foreground">{progress.percent}%</span>

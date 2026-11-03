@@ -198,7 +198,7 @@ export default function HomePage() {
       <YesterdayReflectionBanner />
 
       {/* ── 2. Time & Day Metrics Bar (Super Productivity Style) ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 rounded-2xl bg-card/60 border border-border/60 backdrop-blur-xl shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 rounded-2xl bg-card/60 border border-border/60 surface-tint shadow-xs">
         <div className="flex items-center gap-2">
           <span className="text-sm font-bold text-foreground">
             {format(new Date(), 'EEEE, MMMM d')}
@@ -349,14 +349,14 @@ export default function HomePage() {
       </div>
 
       <aside className="flex flex-col gap-4 xl:sticky xl:top-4 xl:self-start">
-        <section className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm backdrop-blur-xl">
+        <section className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm surface-tint">
           <div className="mb-4 flex items-center justify-between"><p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Focus</p><span className="text-[10px] font-semibold text-primary">Today</span></div>
           <div className="flex items-center gap-4">
             <div className="flex h-[76px] w-[76px] shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/70 bg-primary/5 font-mono tabular-nums text-foreground"><span className="text-lg font-bold leading-none">{totalWorkingTodayMinutes}</span><span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">min</span></div>
             <div className="min-w-0"><p className="text-sm font-semibold text-foreground">Focused today</p><p className="mt-1 text-xs text-muted-foreground">{todaySessions.length === 0 ? 'No focus sessions yet' : `${todaySessions.length} focus ${todaySessions.length === 1 ? 'session' : 'sessions'} logged`}</p></div>
           </div>
         </section>
-        <section aria-live="polite" className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm backdrop-blur-xl">
+        <section aria-live="polite" className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm surface-tint">
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Current block</p>
             {currentBlock && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" /> Live</span>}
@@ -399,7 +399,7 @@ export default function HomePage() {
             </>
           )}
         </section>
-        <section className="rounded-2xl border border-primary/20 bg-card/60 p-5 shadow-sm backdrop-blur-xl">
+        <section className="rounded-2xl border border-primary/20 bg-card/60 p-5 shadow-sm surface-tint">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/12 text-primary"><BookOpen className="h-4 w-4" /></span>

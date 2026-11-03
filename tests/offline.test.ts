@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, onSnapshot, query, orderBy, where, limit, FieldPath, Timestamp, serverTimestamp, arrayUnion, deleteField } from '../src/lib/dataStore';
+import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, onSnapshot, query, orderBy, where, limit, FieldPath, Timestamp, serverTimestamp, arrayUnion, deleteField } from '../src/lib/dataStore';
 import { LOCAL_WORKSPACE_UID, commitLocalMutations, readLocalDocument } from '../src/lib/storage/localDatabase';
 import { getRecurrenceOccurrenceId } from '../src/utils/taskRecurrence';
 
@@ -13,6 +13,45 @@ const app = initializeApp({ projectId: 'offline-unit-test', apiKey: 'local-test'
 const db = getFirestore(app);
 const path = (name: string) => `users/${LOCAL_WORKSPACE_UID}/tests/${name}`;
 after(() => deleteApp(app));
+
+test('device transactions serialize concurrent create-if-absent operations', async () => {
+  const ref = doc(db, path('transaction-create'));
+  const results = await Promise.all(Array.from({ length: 6 }, (_, i) => runTransaction(db, async (tx) => {
+    const saved = await tx.get(ref);
+    if (saved.exists()) return false;
+    tx.set(ref, { winner: i, status: 'finished' });
+    return true;
+  }, { workspaceUid: LOCAL_WORKSPACE_UID })));
+  assert.equal(results.filter(Boolean).length, 1);
+  assert.equal((await getDoc(ref)).data()?.status, 'finished');
+});
+test('device transactions roll back all writes and reject reads after writes', async () => {
+  const ref = doc(db, path('transaction-rollback'));
+  await setDoc(ref, { n: 1 });
+  await assert.rejects(runTransaction(db, async (tx) => {
+    await tx.get(ref);
+    tx.update(ref, { n: 2 });
+    tx.update(doc(db, path('not-created')), { n: 3 });
+  }, { workspaceUid: LOCAL_WORKSPACE_UID }), /does not exist/);
+  assert.equal((await getDoc(ref)).data()?.n, 1);
+  await assert.rejects(runTransaction(db, async (tx) => {
+    tx.update(ref, { n: 2 });
+    await tx.get(ref);
+  }, { workspaceUid: LOCAL_WORKSPACE_UID }), /reads must precede writes/);
+  assert.equal((await getDoc(ref)).data()?.n, 1);
+});
+test('device transactions preserve increments and isolate workspaces', async () => {
+  const ref = doc(db, path('transaction-counter'));
+  await setDoc(ref, { n: 0 });
+  await Promise.all(Array.from({ length: 8 }, () => runTransaction(db, async (tx) => {
+    const saved = await tx.get(ref);
+    tx.update(ref, { n: saved.data()!.n + 1 });
+  }, { workspaceUid: LOCAL_WORKSPACE_UID })));
+  assert.equal((await getDoc(ref)).data()?.n, 8);
+  await assert.rejects(runTransaction(db, async (tx) => {
+    await tx.get(doc(db, 'users/another-user/tasks/private'));
+  }, { workspaceUid: LOCAL_WORKSPACE_UID }), /mix device and cloud/);
+});
 
 test('device writes resolve and survive fresh reads without a server', async () => {
   const ref = doc(db, path('task'));

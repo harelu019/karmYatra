@@ -434,7 +434,7 @@ export default function SettingsPage() {
                 <PluginsSettings />
               ) : !searchQuery && activeCategory === "data" ? (
                 <div className="flex flex-col gap-5">
-                  <div className="p-5 rounded-3xl border border-primary/40 bg-card/70 backdrop-blur-md flex flex-col gap-4 shadow-sm">
+                  <div className="p-5 rounded-3xl border border-primary/40 bg-card/70 surface-tint flex flex-col gap-4 shadow-sm">
                     <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
                       <Database className="w-4 h-4 text-primary" />
                       Full Ecosystem Backup & Restore
@@ -469,7 +469,7 @@ export default function SettingsPage() {
                     </label>
                   </div>
 
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">Settings Only Backup</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       Export your configured Karmyatra preferences to a JSON file or restore them from a previous backup.
@@ -491,7 +491,7 @@ export default function SettingsPage() {
                     </div>
                   </div>
 
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">Local quick cache</h4>
                     <p className="text-xs leading-relaxed text-muted-foreground">This cache holds recently used account copies. Device workspace data is stored separately, so clearing this cache does not delete saved workspace data.</p>
                     <div className="flex items-center justify-between text-xs">
@@ -540,7 +540,7 @@ export default function SettingsPage() {
               ) : !searchQuery && activeCategory === "accountSecurity" ? (
                 /* Special Category: Account & Security */
                 <div className="flex flex-col gap-5">
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">{isLocalWorkspace ? "On-device workspace" : "Signed In Account"}</h4>
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold">
@@ -573,7 +573,7 @@ export default function SettingsPage() {
                     </div>
                   </div>
 
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
                     <div className="flex items-center justify-between">
                       <h4 className="font-semibold text-sm text-foreground">Promises access PIN</h4>
                       <Shield className="w-4 h-4 text-primary" />
@@ -608,14 +608,14 @@ export default function SettingsPage() {
               ) : !searchQuery && activeCategory === "about" ? (
                 /* Special Category: About */
                 <div className="flex flex-col gap-5">
-                  <div className="p-6 rounded-3xl border border-border/60 bg-card/70 backdrop-blur-md flex flex-col gap-4">
+                  <div className="p-6 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center font-bold">
                         L
                       </div>
                       <div>
                         <h4 className="font-serif text-lg font-bold text-foreground">Karmyatra</h4>
-                        <p className="text-xs text-muted-foreground">Version 1.2 (Focus Ecosystem & Settings Hub)</p>
+                        <p className="text-xs text-muted-foreground">Version {__APP_VERSION__} · Planner & Daily Review</p>
                       </div>
                     </div>
 
@@ -649,7 +649,7 @@ export default function SettingsPage() {
                         <div
                           key={def.id}
                           id={def.id === "sleepBlockEnabled" ? "sleep-block-settings" : undefined}
-                          className="p-4 rounded-2xl border border-border/50 bg-card/60 backdrop-blur-md flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition"
+                          className="p-4 rounded-2xl border border-border/50 bg-card/60 surface-tint flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition"
                         >
                           <div className="space-y-0.5 max-w-md">
                             <div className="flex items-center gap-2">

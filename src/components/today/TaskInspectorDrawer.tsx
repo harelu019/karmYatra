@@ -18,7 +18,7 @@ import {
   Repeat,
 } from 'lucide-react';
 import { useLocation } from 'wouter';
-import { SegmentTask, TaskPriority, TaskRecurrence } from '@/types/tasks';
+import { SegmentTask, TaskPriority, TaskRecurrence, RecurrenceEditScope } from '@/types/tasks';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
@@ -41,9 +41,10 @@ interface TaskInspectorDrawerProps {
   onClose: () => void;
 }
 
-export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDrawerProps) {
+export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: TaskInspectorDrawerProps) {
   const [, setLocation] = useLocation();
-  const { editTask, deleteTask, addSubtask, toggleSubtask, deleteSubtask } = useTasks();
+  const { allTasks, editTaskRecurrence, editTask, deleteTask, addSubtask, toggleSubtask, deleteSubtask } = useTasks();
+  const task = initialTask ? allTasks.find((item) => item.id === initialTask.id) ?? initialTask : null;
   const { categories } = useCategories();
   const { goals } = useGoals();
   const { settings } = useSettings();
@@ -60,6 +61,7 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
   const [newSubtaskTitle, setNewSubtaskTitle] = useState('');
   const [isDurationModalOpen, setIsDurationModalOpen] = useState(false);
   const [isRecurrenceModalOpen, setIsRecurrenceModalOpen] = useState(false);
+  const [repeatScope, setRepeatScope] = useState<RecurrenceEditScope>('future');
   const [isCategoryModalOpen, setIsCategoryModalOpen] = useState(false);
 
   useEffect(() => {
@@ -76,6 +78,8 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
       setNewSubtaskTitle('');
     }
   }, [task, settings.taskReminderMinutesBefore]);
+
+  useEffect(() => { setRepeatScope('future'); }, [task?.id]);
 
   if (!task) return null;
 
@@ -117,9 +121,14 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
     }
   };
 
-  const handleStartFocus = () => {
-    onClose();
-    setLocation(`/focus?taskId=${task.id}`);
+  const handleStartFocus = async () => {
+    try {
+      await editTask(task.id, {});
+      onClose();
+      setLocation(`/focus?taskId=${task.id}`);
+    } catch {
+      toast.error('Could not prepare this task for focus');
+    }
   };
 
   const handleMoveTo = async (destination: 'today' | 'tomorrow') => {
@@ -142,10 +151,10 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
   };
 
   const handleDelete = async () => {
-    if (confirm('Delete this task?')) {
+    if (confirm('Move this task to Trash? You can restore it later.')) {
       await deleteTask(task.id);
       onClose();
-      toast.success('Task deleted');
+      toast.success('Task moved to Trash');
     }
   };
 
@@ -172,7 +181,7 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
             onClick={onClose}
-            className="fixed inset-0 bg-black/40 backdrop-blur-xs"
+            className="fixed inset-0 bg-black/40 surface-tint-xs"
           />
 
           {/* Drawer content */}
@@ -354,6 +363,14 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
                 </div>
               </div>
 
+              {(task.recurrence || task.recurrenceSeriesId) && <div className="space-y-1.5">
+                <Label htmlFor="repeat-edit-scope" className="text-xs text-muted-foreground">Apply repeat changes to</Label>
+                <select id="repeat-edit-scope" value={repeatScope} onChange={(event) => setRepeatScope(event.target.value as RecurrenceEditScope)} className="w-full rounded-xl border border-border bg-background p-2 text-sm">
+                  <option value="occurrence">Only this occurrence</option>
+                  <option value="future">This and future occurrences</option>
+                  <option value="series">Entire series</option>
+                </select>
+              </div>}
               {/* Recurrence Pattern */}
               <div className="space-y-1.5">
                 <div className="flex items-center justify-between">
@@ -583,7 +600,7 @@ export function TaskInspectorDrawer({ task, isOpen, onClose }: TaskInspectorDraw
             initialRecurrence={task.recurrence}
             onClose={() => setIsRecurrenceModalOpen(false)}
             onSave={(rec) => {
-              editTask(task.id, { recurrence: rec ?? null });
+              void editTaskRecurrence(task.id, rec ?? null, task.recurrence || task.recurrenceSeriesId ? repeatScope : 'series').then(() => toast.success('Repeat schedule updated')).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not update repeat schedule'));
             }}
           />
 

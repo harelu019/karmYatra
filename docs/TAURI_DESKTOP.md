@@ -92,6 +92,40 @@ WebKitGTK 4.1. On Arch Linux, Tauri's current prerequisites include
 `webkit2gtk-4.1`, `base-devel`, `openssl`, `libappindicator-gtk3`, `librsvg`,
 `xdotool`, `curl`, `wget`, `file`, and `appmenu-gtk-module`.
 
+On Fedora, install the corresponding build prerequisites, including
+`webkit2gtk4.1-devel`, `gtk3-devel`, `alsa-lib-devel`, `librsvg2-devel`,
+`openssl-devel`, `libappindicator-gtk3-devel`, and `rpm-build`. The tray
+also needs the appindicator runtime and a desktop shell with tray support.
+`npm run tauri:build` selects an RPM on Fedora; install the resulting RPM
+with `sudo dnf install ./src-tauri/target/release/bundle/rpm/*.rpm`.
+
+Google sign-in on desktop opens the system browser and receives the authorization
+code through an ephemeral `127.0.0.1` callback. The native flow validates state,
+uses PKCE S256, times out after three minutes, and exchanges the code over HTTPS.
+Only the main app window may initiate it; simultaneous attempts are rejected.
+The web app continues to use Firebase popups. Google Calendar uses an isolated,
+in-memory Firebase identity and requests Calendar read access only on connection.
+Google tokens remain in memory; normal Firebase session persistence handles
+subsequent app launches. No Google refresh token is requested or saved.
+
+This installation uses Desktop OAuth client
+`664744074166-ii0vgp26al0r0msmhd7musqol7kuae2e.apps.googleusercontent.com`
+in project `journalsabhitak`. Google requires its Desktop client secret for the
+token exchange. Download that client's JSON and save it privately at
+`~/.config/app.karmyatra.desktop/google-oauth-client.json` (mode 600). The app
+validates the JSON's `installed.client_id` before using it and reads the secret
+only in native code. Do not put the JSON in source control or a `VITE_` variable.
+A distributor may alternatively set `KARMYATRA_GOOGLE_CLIENT_SECRET` at build time;
+desktop client secrets cannot be treated as confidential in distributed binaries.
+
+Enable the Google provider in Firebase Authentication. If Firebase reports an
+invalid Google credential, check the Google provider's list of allowed external
+OAuth client IDs and add this Desktop client if needed. Configure the Google
+OAuth consent audience/test users. For Calendar, also enable Google Calendar API
+and approve `calendar.events.owned.readonly`. Real account consent and Firebase
+acceptance must be checked with the user; passing callback tests cannot verify
+those console settings.
+
 Install the Tauri v2 CLI once with `cargo install tauri-cli --version '^2'`.
 Then use:
 

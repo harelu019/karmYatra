@@ -1,5 +1,7 @@
 "use client"
 
+import "sonner/dist/styles.css"
+
 import { useTheme } from "next-themes"
 import { Toaster as Sonner } from "sonner"
 
@@ -12,11 +14,17 @@ const Toaster = ({ ...props }: ToasterProps) => {
     <Sonner
       theme={theme as ToasterProps["theme"]}
       className="toaster group"
+      closeButton
+      visibleToasts={3}
+      gap={12}
+      offset={{ bottom: 172, right: 20 }}
+      mobileOffset={{ bottom: 84, right: 12, left: 12 }}
       toastOptions={{
+        style: { background: "hsl(var(--card))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))", borderRadius: "18px", padding: "16px", boxShadow: "0 12px 36px -12px rgb(0 0 0 / .4)" },
         classNames: {
           toast:
             "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",
-          description: "group-[.toast]:text-muted-foreground",
+          description: "break-words line-clamp-4 group-[.toast]:text-muted-foreground",
           actionButton:
             "group-[.toast]:bg-primary group-[.toast]:text-primary-foreground",
           cancelButton:

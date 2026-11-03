@@ -19,7 +19,7 @@ export function SegmentHabits({ entries, onEdit }: SegmentHabitsProps) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+    <section className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}

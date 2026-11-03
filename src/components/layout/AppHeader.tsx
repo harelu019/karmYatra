@@ -176,7 +176,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
 
   return (
     <>
-      <header className="sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 backdrop-blur-xl">
+      <header className="sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 surface-tint">
         <DayProgressBar />
         <div className="relative flex items-center justify-between h-14 px-3 sm:px-6">
           {/* Left: Mobile hamburger & Page Title */}
@@ -193,7 +193,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
               onClick={onExpandSidebar}
               title="Expand sidebar (Press ])"
               aria-label="Expand sidebar"
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground shadow-sm backdrop-blur-md transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:flex"
+              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground shadow-sm surface-tint transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:flex"
             >
               <ChevronRight className="h-4 w-4" />
             </button>}

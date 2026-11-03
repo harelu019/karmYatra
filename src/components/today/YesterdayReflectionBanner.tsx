@@ -87,7 +87,7 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
 
   return (
     <div className="w-full mb-6">
-      <div className="rounded-2xl border border-border/70 bg-card/60 backdrop-blur-xl shadow-sm overflow-hidden transition-all">
+      <div className="rounded-2xl border border-border/70 bg-card/60 surface-tint shadow-sm overflow-hidden transition-all">
         {/* Header Ribbon (always visible) */}
         <div
           onClick={toggleCollapse}

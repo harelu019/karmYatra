@@ -53,7 +53,7 @@ export function FocusSoundController({
   };
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-card/70 backdrop-blur-md p-4 flex flex-col gap-3.5">
+    <div className="rounded-2xl border border-border/60 bg-card/70 surface-tint p-4 flex flex-col gap-3.5">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-lg bg-primary/10 text-primary flex items-center justify-center">
@@ -142,6 +142,7 @@ export function FocusSoundController({
             {settings.soundVolume === 0 ? <VolumeX className="w-4 h-4" /> : <Volume2 className="w-4 h-4" />}
           </button>
           <input
+            aria-label="Ambient sound volume"
             type="range"
             min="0"
             max="100"

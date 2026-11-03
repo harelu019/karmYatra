@@ -1,3 +1,5 @@
+import { taskTargetAlarm } from '@/utils/taskFocusProgress';
+import { formatDurationSeconds } from '@/utils/focusTime';
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation } from 'wouter';
 import { toast } from 'sonner';
@@ -15,7 +17,7 @@ import type { ActiveFocusSession } from '@/types/focus';
 import type { LuminaSettings } from '@/types/settings';
 import type { SegmentTask } from '@/types/tasks';
 
-type NotificationKind = 'focus' | 'focus-warning' | 'flow' | 'task' | 'routine' | 'backup' | 'sync';
+type NotificationKind = 'focus' | 'focus-warning' | 'focus-task' | 'flow' | 'task' | 'routine' | 'backup' | 'sync';
 type DeliveryState = 'pending' | 'scheduled' | 'delivered' | 'cancelled' | 'snoozed';
 type NotificationRoute = '/' | '/focus' | '/tasks' | '/schedule' | '/accomplishments' | '/analysis' | '/settings?category=data' | '/settings?category=plugins';
 
@@ -136,6 +138,11 @@ function buildPlan(
     if (!Number.isFinite(entry.fireAt)) return;
     plan.push({ ...entry, status: 'pending', updatedAt: now });
   };
+
+  const taskTarget = taskTargetAlarm(session);
+  if (taskTarget) add({ id: taskTarget.id, kind: 'focus-task', title: 'Task focus target reached',
+    body: `${taskTarget.title} has reached ${formatDurationSeconds(taskTarget.targetSeconds)} of focus in this run. Your timer keeps going until you choose to switch or stop.`,
+    fireAt: taskTarget.fireAt, route: '/focus', taskId: taskTarget.taskId });
 
   if (session?.status === 'running' && session.mode !== 'flow') {
     const endAt = focusEndTime(session);
@@ -281,6 +288,7 @@ function quietHoursEnd(now: number, start: string, end: string): number | null {
 }
 
 function routeFor(entry: Pick<PlannedNotification, 'route' | 'taskId'>): string {
+  if (entry.route === '/focus') return '/focus';
   return entry.taskId ? `/tasks?taskId=${encodeURIComponent(entry.taskId)}` : entry.route;
 }
 
@@ -388,8 +396,8 @@ export function NotificationScheduler() {
       for (const entry of Object.values(store.entries)) {
         if ((entry.status !== 'pending' && entry.status !== 'snoozed') || entry.fireAt > now) continue;
         const visible = document.visibilityState === 'visible';
-        if (entry.kind !== 'focus' && entry.kind !== 'flow' && currentSettings.notificationsPaused) continue;
-        if (currentSettings.quietHoursEnabled && !(visible && entry.kind === 'focus')) {
+        if (entry.kind !== 'focus' && entry.kind !== 'focus-task' && entry.kind !== 'flow' && currentSettings.notificationsPaused) continue;
+        if (currentSettings.quietHoursEnabled && !(visible && (entry.kind === 'focus' || entry.kind === 'focus-task'))) {
           const until = quietHoursEnd(now, currentSettings.quietHoursStart, currentSettings.quietHoursEnd);
           if (until) {
             if (entry.eventAt && entry.eventAt <= until) {
@@ -414,6 +422,15 @@ export function NotificationScheduler() {
           } else {
             delivery = 'muted';
           }
+        } else if (entry.kind === 'focus-task') {
+          const canPlayChime = !isDesktopApp() || (visible && document.hasFocus());
+          if (currentSettings.alertChime && currentSettings.soundEnabled && canPlayChime) {
+            focusAudio.setVolume(currentSettings.soundVolume);
+            focusAudio.playChime(currentSettings.chimePreset || 'school_bell', 3);
+          }
+          if (visible) toast.info(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => navigateTo(entry) } });
+          else if (currentSettings.notificationsEnabled && !currentSettings.notificationsPaused && currentSettings.alertSystemNotification) { delivery = 'system'; sendSystemNotification(entry, storeKey, 'high'); }
+          else delivery = 'muted';
         } else if (entry.kind === 'flow') {
           const canPlayWebChime = !isDesktopApp() || (document.visibilityState === 'visible' && document.hasFocus());
           if (currentSettings.alertChime && currentSettings.soundEnabled && canPlayWebChime) {
@@ -514,11 +531,11 @@ export function NotificationScheduler() {
         let alarmSound = false;
         if (isDesktopApp()) {
           const notificationMasterEnabled = current.settings.notificationsEnabled;
-          if (entry.kind === 'focus' || entry.kind === 'focus-warning' || entry.kind === 'flow') {
+          if (entry.kind === 'focus' || entry.kind === 'focus-task' || entry.kind === 'focus-warning' || entry.kind === 'flow') {
             systemNotification = notificationMasterEnabled
               && current.settings.alertSystemNotification
               && (entry.kind === 'flow' || !current.settings.notificationsPaused);
-            alarmSound = (entry.kind === 'focus' || entry.kind === 'flow')
+            alarmSound = (entry.kind === 'focus' || entry.kind === 'focus-task' || entry.kind === 'flow')
               && current.settings.alertChime
               && current.settings.soundEnabled;
             // Focus chimes are independent of OS banners, so keep the native
@@ -557,9 +574,9 @@ export function NotificationScheduler() {
             fireAt: entry.fireAt,
             route: entry.route,
             taskId: entry.taskId ?? '',
-            highPriority: entry.kind === 'focus' || entry.kind === 'focus-warning' || entry.kind === 'flow',
+            highPriority: entry.kind === 'focus' || entry.kind === 'focus-task' || entry.kind === 'focus-warning' || entry.kind === 'flow',
             systemNotification: entry.systemNotification ?? true,
-            alarmSound: entry.alarmSound ?? (current.settings.alertChime && current.settings.soundEnabled && (entry.kind === 'focus' || entry.kind === 'flow')),
+            alarmSound: entry.alarmSound ?? (current.settings.alertChime && current.settings.soundEnabled && (entry.kind === 'focus' || entry.kind === 'focus-task' || entry.kind === 'flow')),
             chimePreset: current.settings.chimePreset,
             soundVolume: current.settings.soundVolume / 100,
           })),
@@ -828,6 +845,9 @@ export function NotificationScheduler() {
         ? { ...entry, status: 'delivered', delivery: 'system', updatedAt: now }
         : { ...entry, status: 'pending', delivery: undefined, updatedAt: now };
       writeStore(storeKey, store);
+      if (detail.delivered && entry.kind === 'focus-task' && document.visibilityState === 'visible') {
+        toast.info(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => routeRef.current('/focus') } });
+      }
       if (!detail.delivered) deliverDue(now);
     };
     window.addEventListener('karmyatra:notification-open', onOpen);

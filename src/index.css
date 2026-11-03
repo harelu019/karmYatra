@@ -464,37 +464,33 @@ html.performance-mode .lumina-app-frame.lumina-mesh-bg::before {
   display: none !important;
 }
 
-html.performance-mode [class*="backdrop-blur"] {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
+/* Translucent neutral surfaces use only a tint: no backdrop sampling. */
+.surface-tint {
+  background-color: hsl(var(--card) / 0.92);
+}
+.surface-tint[class*="bg-background/"] {
+  background-color: hsl(var(--background) / 0.90);
+}
+.surface-tint[class*="bg-sidebar/"] {
+  background-color: hsl(var(--sidebar) / 0.92);
+}
+.surface-tint[class*="bg-black/"] {
+  background-color: rgb(25 28 34 / 0.60);
+}
+.surface-tint[class*="bg-popover/"] {
+  background-color: hsl(var(--popover) / 0.97);
+}
+/* Titles determine row height, including long words and pasted URLs. */
+.task-title {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  line-height: 1.5;
+  min-width: 0;
 }
 
-html.performance-mode [class*="backdrop-saturate"] {
-  -webkit-backdrop-filter: none !important;
-  backdrop-filter: none !important;
-}
-
-/* Give translucent glass surfaces a stable opaque fallback when their blur is
-   disabled. Overlay scrims retain their darkening purpose. */
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/40"] { background-color: rgb(0 0 0 / 0.40) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/55"] { background-color: rgb(0 0 0 / 0.55) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/60"] { background-color: rgb(0 0 0 / 0.60) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/65"] { background-color: rgb(0 0 0 / 0.65) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/70"] { background-color: rgb(0 0 0 / 0.70) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/75"] { background-color: rgb(0 0 0 / 0.75) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/80"] { background-color: rgb(0 0 0 / 0.80) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-black/85"] { background-color: rgb(0 0 0 / 0.85) !important; }
-html.performance-mode [class*="backdrop-blur"][class*="bg-background/"] {
-  background-color: hsl(var(--background)) !important;
-}
-html.performance-mode [class*="backdrop-blur"][class*="bg-card/"] {
-  background-color: hsl(var(--card)) !important;
-}
-html.performance-mode [class*="backdrop-blur"][class*="bg-sidebar/"] {
-  background-color: hsl(var(--sidebar)) !important;
-}
-html.performance-mode [class*="backdrop-blur"]:not([class*="bg-black/"]):not([class*="bg-background/"]):not([class*="bg-card/"]):not([class*="bg-sidebar/"]) {
-  background-color: hsl(var(--card)) !important;
+/* Soft ambient colour without an expensive filter layer. */
+.ambient-tint {
+  background: radial-gradient(ellipse, hsl(var(--primary) / .09), transparent 68%);
 }
 
 html.performance-mode [class*="shadow-[0_0_10px"],
@@ -664,28 +660,31 @@ html.performance-mode.theme-transitioning *::after {
   .group:focus-within .goal-expand-control { opacity: 1; }
 }
 
-/* Pause site-wide decorative motion behind the opaque Zen surface. */
-html[data-focus-zen-mode="true"] body *,
-html[data-focus-zen-mode="true"] body *::before,
-html[data-focus-zen-mode="true"] body *::after {
-  animation-play-state: paused !important;
+/* The immersive timer owns a single opaque, viewport-sized surface. */
+html[data-focus-immersive="true"] .lumina-app-frame * { animation-play-state: paused !important; }
+.focus-stage { color: hsl(var(--foreground)); }
+.focus-stage[data-resting="true"] { color: hsl(165 45% 42%); }
+.dark .focus-stage[data-resting="true"] { color: hsl(165 55% 76%); }
+.focus-stage[data-immersive="true"] { color: #e7e1ff; }
+.focus-stage[data-immersive="true"][data-resting="true"] { color: #bdf2df; }
+.focus-stage[data-immersive="true"] aside { color: inherit; }
+.focus-stage[data-immersive="true"] .focus-stage-primary { background: #e7e1ff; color: #161322; }
+.focus-stage[data-immersive="true"][data-resting="true"] .focus-stage-primary { background: #bdf2df; color: #0b2018; }
+.focus-stage-secondary:hover { background: hsl(var(--foreground) / .06); }
+@media (max-height: 700px) {
+  .focus-stage-emblem { display: none; }
+  .focus-stage-content { gap: 8px; }
+  .focus-stage-heading h2 { font-size: 22px; margin-top: 4px; }
+  .focus-stage-digits { font-size: clamp(36px, 10dvh, 72px); }
 }
-html[data-focus-zen-mode="true"] [data-focus-zen-overlay],
-html[data-focus-zen-mode="true"] [data-focus-zen-overlay] *,
-html[data-focus-zen-mode="true"] [data-focus-zen-overlay]::before,
-html[data-focus-zen-mode="true"] [data-focus-zen-overlay]::after,
-html[data-focus-zen-mode="true"] [data-focus-zen-overlay] *::before,
-html[data-focus-zen-mode="true"] [data-focus-zen-overlay] *::after {
-  animation-play-state: running !important;
+@media (max-height: 480px) {
+  .focus-stage-heading, .focus-stage-cycles { display: none; }
+  .focus-stage-content { gap: 4px; padding-block: 4px; }
+  .focus-stage-content button { padding-block: 7px; }
 }
-html[data-focus-zen-mode="true"] [data-focus-zen-background] {
-  visibility: hidden !important;
-}
-/* Zen owns the full-screen focus surface while active; do not stack the
-   automatic break immersion dialog over it. It can reappear when Zen closes. */
-html[data-focus-zen-mode="true"] [data-break-immersive-overlay] {
-  display: none !important;
-}
+.commitment-block { box-shadow: inset 0 1px 0 hsl(var(--foreground) / .08), 0 4px 0 hsl(var(--foreground) / .06), 0 8px 16px -12px #0006; }
+.commitment-block:focus-within { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.commitment-block-broken { box-shadow: inset 0 0 35px #0009, 0 4px 0 #0005; }
 
 /* Keep CSS motion consistent with the system preference used by MotionConfig. */
 @media (prefers-reduced-motion: reduce) {
@@ -695,4 +694,183 @@ html[data-focus-zen-mode="true"] [data-break-immersive-overlay] {
     transition-duration: 0.01ms !important;
     scroll-behavior: auto !important;
   }
+}
+
+/* End the review before waiting for its background save. */
+@keyframes end-day-fade { to { opacity: 0; } }
+@keyframes end-day-rest { to { opacity: 0; transform: translateY(18px) scale(.97); } }
+.end-day-closing { animation: end-day-fade 360ms ease-in forwards; }
+.end-day-closing .end-day-panel { animation: end-day-rest 360ms cubic-bezier(.22,.61,.36,1) forwards; }
+@media (prefers-reduced-motion: reduce) {
+  .end-day-closing, .end-day-closing .end-day-panel { animation-duration: 1ms; transform: none; }
+}
+html.reduce-motion .end-day-closing,
+html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; transform: none; }
+
+/* Sidebar glass: a single translucent sheet, crisp edges and finite motion. */
+.sidebar-shell {
+  --sidebar-motion: cubic-bezier(.22, 1, .36, 1);
+  background: radial-gradient(ellipse at 0% 16%, hsl(var(--primary) / .13), transparent 64%);
+}
+.sidebar-glass {
+  height: 100%;
+  width: calc(100% - 8px);
+  margin: 0 8px 0 0;
+  border: 1px solid hsl(var(--sidebar-border) / .8);
+  border-left: 0;
+  border-radius: 0 26px 26px 0;
+  background:
+    linear-gradient(155deg, rgb(255 255 255 / .16), transparent 34%),
+    linear-gradient(180deg, hsl(var(--primary) / .055), transparent 58%),
+    hsl(var(--background) / .94);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .8), inset 1px 0 0 rgb(255 255 255 / .45), 0 12px 28px -24px rgb(20 16 40 / .4);
+  animation: sidebar-sheet-arrive 440ms var(--sidebar-motion) both;
+  transition: margin 380ms var(--sidebar-motion), width 380ms var(--sidebar-motion), border-radius 380ms var(--sidebar-motion), border-color 260ms ease;
+}
+.dark .sidebar-glass {
+  border-color: rgb(255 255 255 / .12);
+  background:
+    linear-gradient(155deg, rgb(255 255 255 / .025), transparent 34%),
+    linear-gradient(180deg, hsl(var(--primary) / .075), transparent 58%),
+    hsl(var(--background) / .96);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .13), inset 1px 0 0 rgb(255 255 255 / .045), 0 14px 30px -24px rgb(0 0 0 / .65);
+}
+.sidebar-glass::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: inherit;
+  background: linear-gradient(116deg, transparent 22%, rgb(255 255 255 / .035) 23%, transparent 47%);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html:not(.performance-mode) .sidebar-glass {
+    -webkit-backdrop-filter: blur(6px);
+    backdrop-filter: blur(6px);
+  }
+}
+.sidebar-header, .sidebar-navigation, .sidebar-footer {
+  transition: padding 380ms var(--sidebar-motion), border-color 260ms ease;
+}
+.sidebar-brandmark {
+  border: 1px solid rgb(255 255 255 / .3);
+  background: linear-gradient(145deg, hsl(var(--primary) / .8), hsl(var(--primary)) 62%, hsl(var(--primary) / .72));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .4), 0 4px 10px -5px hsl(var(--primary) / .4);
+  transition: transform 320ms var(--sidebar-motion);
+}
+.sidebar-wordmark { color: hsl(var(--foreground)); }
+.dark .sidebar-wordmark { color: #ffdbb0; }
+.sidebar-section-label { color: hsl(var(--muted-foreground) / .88); }
+.sidebar-link {
+  color: hsl(var(--sidebar-foreground) / .76);
+  border: 1px solid transparent;
+  transition: color 220ms ease, background-color 220ms ease, border-color 220ms ease, padding 380ms var(--sidebar-motion), transform 300ms var(--sidebar-motion);
+}
+.sidebar-link:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.sidebar-icon {
+  border: 1px solid hsl(var(--sidebar-border) / .42);
+  color: hsl(var(--sidebar-foreground) / .74);
+  background: hsl(var(--background) / .36);
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .12);
+  transition: color 220ms ease, background-color 220ms ease, border-color 220ms ease, transform 320ms var(--sidebar-motion);
+}
+.sidebar-link[aria-current="page"] {
+  color: hsl(var(--sidebar-foreground));
+  border-color: hsl(var(--primary) / .3);
+  font-weight: 800;
+}
+.sidebar-active-sheen {
+  overflow: hidden;
+  background: linear-gradient(112deg, hsl(var(--primary) / .19), hsl(var(--primary) / .075));
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .16);
+}
+.sidebar-active-sheen::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(110deg, transparent 22%, rgb(255 255 255 / .11) 48%, transparent 72%);
+  animation: sidebar-selection-glint 650ms var(--sidebar-motion) both;
+}
+.sidebar-link[aria-current="page"]::before {
+  content: '';
+  position: absolute;
+  top: 50%;
+  left: -1px;
+  height: 19px;
+  width: 3px;
+  border-radius: 0 4px 4px 0;
+  background: hsl(var(--primary));
+  transform: translateY(-50%);
+}
+.sidebar-link[aria-current="page"] .sidebar-icon {
+  background: hsl(var(--primary));
+  color: hsl(var(--primary-foreground));
+  border-color: hsl(var(--primary) / .7);
+}
+.sidebar-badge { border: 1px solid hsl(var(--primary) / .15); }
+.sidebar-footer { background: linear-gradient(180deg, transparent, hsl(var(--background) / .24)); }
+.sidebar-review-toggle { transition: color 200ms ease; }
+.sidebar-review-toggle svg { transition: transform 320ms var(--sidebar-motion); }
+.sidebar-glass[data-collapsed="true"] {
+  margin: 0 6px 0 0;
+  width: calc(100% - 6px);
+  border-radius: 0 20px 20px 0;
+}
+.sidebar-glass[data-collapsed="true"] .sidebar-header { justify-content: center; padding-inline: 6px; }
+.sidebar-glass[data-collapsed="true"] .sidebar-navigation,
+.sidebar-glass[data-collapsed="true"] .sidebar-footer { padding-inline: 4px; }
+.sidebar-glass[data-collapsed="true"] .sidebar-link { padding-inline: 4px; }
+@media (hover: hover) and (pointer: fine) {
+  .sidebar-brand:hover .sidebar-brandmark { transform: translateY(-1px) rotate(-3deg); }
+  .sidebar-link:hover {
+    color: hsl(var(--sidebar-foreground));
+    background-color: hsl(var(--background) / .33);
+    border-color: hsl(var(--sidebar-border) / .7);
+  }
+  .sidebar-link:hover .sidebar-icon { transform: translateY(-1px) scale(1.045); border-color: hsl(var(--primary) / .3); }
+}
+.sidebar-link:active { transform: scale(.975); transition-duration: 100ms; }
+.sidebar-link:active .sidebar-icon { transform: scale(.96); }
+@keyframes sidebar-sheet-arrive {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+@keyframes sidebar-selection-glint {
+  from { opacity: .7; transform: translateX(-100%); }
+  to { opacity: 0; transform: translateX(100%); }
+}
+html.performance-mode .sidebar-glass {
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-shadow: inset 0 1px 0 rgb(255 255 255 / .15);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .sidebar-glass, .dark .sidebar-glass { background: hsl(var(--background)); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+/* Reveal quiet timer controls for pointer, keyboard and touch users. */
+@media (hover: hover) {
+  .focus-task-options { opacity: 0; pointer-events: none; }
+  .focus-task-reveal:hover .focus-task-options,
+  .focus-task-reveal:focus-within .focus-task-options { opacity: 1; pointer-events: auto; }
+}
+
+.focus-stage { container: focus-stage / size; }
+@container focus-stage (max-height: 430px) {
+  .focus-stage-emblem { display: none; }
+  .focus-stage-content { gap: 8px; padding-block: 8px; }
+  .focus-stage-heading h2 { font-size: 22px; margin-top: 4px; }
+}
+@container focus-stage (max-height: 340px) {
+  .focus-stage-heading { display: none; }
+  .focus-stage-digits { font-size: clamp(36px, 12cqh, 72px); }
+  .focus-stage-content [role="progressbar"] { margin-top: 10px; }
+}
+@container focus-stage (max-height: 240px) {
+  .focus-stage-hint, .focus-stage-extra { display: none; }
+  .focus-stage-content { gap: 5px; }
+  .focus-stage-content button { padding-block: 6px; }
+  .focus-task-reveal { min-height: 36px; }
+  .focus-stage aside > div { font-size: 8px; gap: 6px; }
+  .focus-stage aside time { font-size: 16px; }
 }

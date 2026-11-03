@@ -1,3 +1,4 @@
+import { useAuth } from '@/context/AuthContext';
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { FocusTimerView } from "@/components/focus/FocusTimerView";
@@ -15,6 +16,7 @@ import { useCalendarEvents } from '@/hooks/useCalendarEvents';
 import { useSettings } from '@/context/SettingsContext';
 
 export default function FocusPage() {
+  const { isLocalWorkspace } = useAuth();
   const [, setLocation] = useLocation();
   const searchParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
   const initialTab = searchParams.get("tab") === "stats" ? "stats" : "timer";
@@ -28,7 +30,6 @@ export default function FocusPage() {
     addSession,
     editSession,
     deleteSession,
-    getFocusSecondsForTask,
     todayFocusSeconds,
     exportData,
   } = useFocusSessions();
@@ -181,38 +182,31 @@ export default function FocusPage() {
     </div>
   );
 
-  const syncPill = sessionSync ? (
-    <div className={`fixed bottom-5 right-5 z-[60] inline-flex items-center gap-2 rounded-full border px-3 py-1.5 text-[11px] font-medium shadow-lg backdrop-blur-sm ${
-      sessionSync.status === "synced"
-        ? "border-emerald-500/25 bg-emerald-500/8 text-emerald-300"
-        : sessionSync.status === "error"
-          ? "border-amber-500/30 bg-amber-500/10 text-amber-200"
-          : "border-border/60 bg-card/60 text-muted-foreground"
-    }`} role="status" aria-live="polite">
-      {sessionSync.status === "synced" ? <CheckCircle2 className="h-3.5 w-3.5" /> : sessionSync.status === "error" ? <CloudOff className="h-3.5 w-3.5" /> : <LoaderCircle className="h-3.5 w-3.5 animate-spin" />}
-      <span>{sessionSync.status === "synced" ? "Session synced" : sessionSync.status === "error" ? "Sync needs attention" : `Saved locally · syncing (attempt ${sessionSync.attempt}/3)`}</span>
-      {sessionSync.status === "error" && pendingSession && <button type="button" onClick={() => handleRatingSubmit(pendingSession.rating, pendingSession.ratingNote)} className="ml-1 inline-flex items-center gap-1 font-semibold underline underline-offset-2"><RotateCw className="h-3 w-3" />Retry</button>}
-      {sessionSync.status === "saving" && <Cloud className="h-3 w-3 opacity-50" aria-hidden="true" />}
-    </div>
-  ) : null;
+  React.useEffect(() => {
+    const id = 'focus-session-sync';
+    if (!sessionSync) return;
+    if (sessionSync.status === 'saving') toast.loading('Saving your focus session', { id, description: `Your session is saved on this device. Sync attempt ${sessionSync.attempt} of 3.`, duration: Infinity });
+    else if (sessionSync.status === 'synced') toast.success(isLocalWorkspace ? 'Focus session saved' : 'Focus session synced', { id, description: 'Your focus time and task breakdown are up to date.', duration: 4000 });
+    else toast.error('Focus sync needs attention', { id, description: 'Your session is kept on this device. Retry when you are ready.', duration: Infinity,
+      ...(pendingSession ? { action: { label: 'Retry', onClick: () => handleRatingSubmit(pendingSession.rating, pendingSession.ratingNote) } } : {}) });
+  }, [sessionSync, pendingSession, isLocalWorkspace]);
 
   return (
-    <div className="flex flex-col bg-background text-foreground">
-      {syncPill}
-      <main className="relative flex flex-1 py-5 sm:py-8">
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-6 px-4 sm:px-6 md:px-8">
+    <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
+      <main className="relative flex min-h-0 flex-1 py-3 sm:py-4">
+        <div className="mx-auto flex w-full max-w-7xl min-h-0 flex-1 flex-col gap-3 px-3 sm:px-5">
           {/* Active Tab Content */}
           <AnimatePresence mode="wait" initial={false}>
             {activeTab === "timer" ? (
-              <motion.div key="focus-timer" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-                {calendarConflicts.length > 0 && <section role="status" className="mb-5 flex flex-col gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
+              <motion.div className="flex min-h-0 flex-1 flex-col gap-2" key="focus-timer" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
+                {calendarConflicts.length > 0 && <section role="status" className="flex shrink-0 flex-col gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                  <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
                   <button type="button" onClick={() => setLocation('/schedule')} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
                 </section>}
-                <FocusTimerView timer={timer} getTaskFocusSeconds={getFocusSecondsForTask} viewSwitcher={viewSwitcher} />
+                <FocusTimerView timer={timer} viewSwitcher={viewSwitcher} />
               </motion.div>
             ) : (
-              <motion.div key="focus-stats" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex flex-col items-start gap-6">
+              <motion.div key="focus-stats" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">
                 {viewSwitcher}
                 <React.Suspense fallback={<div role="status" className="p-8 text-muted-foreground">Loading focus history…</div>}><FocusStatsView sessions={sessions} onAddSession={addSession} onEditSession={editSession} onDeleteSession={deleteSession} onExport={exportData} todayFocusSeconds={todayFocusSeconds} /></React.Suspense>
               </motion.div>

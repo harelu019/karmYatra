@@ -67,3 +67,64 @@ export async function commitLocalMutations(mutations: LocalMutation[]): Promise<
     step(0);
   });
 }
+
+/** Serializes a read/modify/write operation across windows in one IDB transaction. */
+export async function transactLocalDocuments<T>(
+  update: (read: (path: string) => Promise<StoredDocument | undefined>) => Promise<{ value: T; mutations: LocalMutation[] }>,
+): Promise<T> {
+  const db = await openLocalDatabase();
+  return new Promise<T>((resolve, reject) => {
+    const transaction = db.transaction('documents', 'readwrite');
+    const store = transaction.objectStore('documents');
+    let failure: unknown;
+    let value: T;
+    let finished = false;
+    let aborted = false;
+    const abort = (error: unknown) => {
+      failure = error;
+      aborted = true;
+      try { transaction.abort(); } catch { /* Already aborted. */ }
+    };
+    const timeout = setTimeout(() => abort(new Error('Device transaction timed out')), 30_000);
+    transaction.oncomplete = () => {
+      clearTimeout(timeout);
+      if (finished) resolve(value);
+      else reject(new Error('Device transaction closed before the operation completed'));
+    };
+    transaction.onabort = () => {
+      clearTimeout(timeout);
+      reject(failure ?? transaction.error ?? new Error('Device transaction failed'));
+    };
+    // Keep the transaction active across promise continuations until all reads
+    // and queued writes finish. It never escapes to a second IDB transaction.
+    const keepAlive = () => {
+      if (finished || aborted) return;
+      try { store.get('__karmyatra_transaction__').onsuccess = keepAlive; }
+      catch (error) { abort(error); }
+    };
+    const read = (path: string) => new Promise<StoredDocument | undefined>((done, fail) => {
+      try {
+        const request = store.get(path);
+        request.onsuccess = () => done(request.result as StoredDocument | undefined);
+        request.onerror = () => fail(request.error ?? new Error('Device transaction read failed'));
+      } catch (error) { fail(error); }
+    });
+    const write = async (mutations: LocalMutation[]) => {
+      for (const mutation of mutations) {
+        const previous = await read(mutation.path);
+        const data = mutation.apply(previous?.data);
+        await new Promise<void>((done, fail) => {
+          const request = data === undefined ? store.delete(mutation.path) : store.put({ path: mutation.path, data });
+          request.onsuccess = () => done();
+          request.onerror = () => fail(request.error ?? new Error('Device transaction write failed'));
+        });
+      }
+    };
+    keepAlive();
+    void Promise.resolve().then(() => update(read)).then(async (result) => {
+      value = result.value;
+      await write(result.mutations);
+      finished = true;
+    }).catch(abort);
+  });
+}

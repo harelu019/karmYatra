@@ -1,3 +1,5 @@
+import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
+import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
@@ -24,6 +26,8 @@ export function PromiseEditModal({
 }: PromiseEditModalProps) {
   const isEditMode = Boolean(promise);
 
+  const [images, setImages] = useState<CommitmentImage[]>([]);
+  const [imagesBusy, setImagesBusy] = useState(false);
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [type, setType] = useState<'committed' | 'stretch'>('committed');
@@ -38,6 +42,7 @@ export function PromiseEditModal({
     if (isOpen) {
       if (promise) {
         setTitle(promise.title);
+        setImages(promise.images ?? []);
         setDescription(promise.description ?? '');
         setType(promise.type);
         setDeadline(promise.deadline ?? '');
@@ -45,6 +50,7 @@ export function PromiseEditModal({
         setHealth(promise.health ?? 'on-track');
       } else {
         setTitle('');
+        setImages([]);
         setDescription('');
         setType('committed');
         setDeadline('');
@@ -52,6 +58,7 @@ export function PromiseEditModal({
         setHealth('on-track');
       }
       setError('');
+      setImagesBusy(false);
     }
   }, [promise, isOpen]);
 
@@ -65,13 +72,12 @@ export function PromiseEditModal({
 
   function validate(): string | null {
     if (!title.trim()) return 'Promise title is required.';
-    if (title.trim().length > 80) return 'Title must be 80 characters or less.';
-    if (description.length > 200) return 'Description must be 200 characters or less.';
     return null;
   }
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (imagesBusy) return;
     const validationError = validate();
     if (validationError) {
       setError(validationError);
@@ -84,6 +90,7 @@ export function PromiseEditModal({
     try {
       if (isEditMode && promise) {
         const updates: PromiseUpdate = {};
+        if (JSON.stringify(images) !== JSON.stringify(promise.images ?? [])) updates.images = images;
         
         if (title.trim() !== promise.title) updates.title = title.trim();
         
@@ -125,6 +132,7 @@ export function PromiseEditModal({
       } else {
         const payload: NewPromise = {
           title: title.trim(),
+          images,
           description: description.trim() || undefined,
           type,
           status,
@@ -165,7 +173,7 @@ export function PromiseEditModal({
           {/* Backdrop */}
           <motion.div
             key="backdrop"
-            className="fixed inset-0 z-50 bg-black/75 backdrop-blur-2xl"
+            className="fixed inset-0 z-50 bg-black/75 surface-tint"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
@@ -210,6 +218,8 @@ export function PromiseEditModal({
                 </div>
               )}
 
+              <CommitmentImageEditor key={promise?.id ?? "new-promise"} images={images} onChange={setImages} onBusyChange={setImagesBusy} disabled={saving} />
+
               {/* Title */}
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Title</label>
@@ -218,7 +228,6 @@ export function PromiseEditModal({
                   required
                   placeholder="I promise to..."
                   value={title}
-                  maxLength={80}
                   onChange={(e) => setTitle(e.target.value)}
                   className="h-11 px-4 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground"
                 />
@@ -230,7 +239,6 @@ export function PromiseEditModal({
                 <textarea
                   placeholder="Details, parameters, or rules..."
                   value={description}
-                  maxLength={200}
                   onChange={(e) => setDescription(e.target.value)}
                   rows={2}
                   className="p-3 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary focus:ring-1 focus:ring-primary text-foreground resize-none"
@@ -316,6 +324,7 @@ export function PromiseEditModal({
                     className="h-11 px-3.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary text-foreground"
                   >
                     <option value="active" className="bg-[hsl(var(--popover))] text-foreground">Active</option>
+                    <option value="broken" className="bg-popover text-foreground">Broken · can be restored</option>
                     <option value="completed" className="bg-[hsl(var(--popover))] text-foreground">Completed</option>
                     <option value="archived" className="bg-[hsl(var(--popover))] text-foreground">Archived</option>
                   </select>
@@ -328,7 +337,7 @@ export function PromiseEditModal({
                   <button
                     type="button"
                     onClick={handleDelete}
-                    disabled={saving || deleting}
+                    disabled={imagesBusy || saving || deleting}
                     className="w-12 h-12 rounded-xl border border-rose-500/30 bg-rose-500/5 hover:bg-rose-500/10 text-rose-500 transition-colors flex items-center justify-center shrink-0"
                   >
                     {deleting ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
@@ -336,7 +345,7 @@ export function PromiseEditModal({
                 )}
                 <button
                   type="submit"
-                  disabled={saving || deleting}
+                  disabled={imagesBusy || saving || deleting}
                   className="flex-1 h-12 rounded-xl bg-primary hover:bg-primary/95 disabled:opacity-40 font-bold text-xs text-white shadow-lg shadow-primary/25 transition-all flex items-center justify-center gap-1.5"
                 >
                   {saving ? (

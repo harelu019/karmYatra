@@ -94,7 +94,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
   return (
     <main
       onPointerDown={(event) => { void startDragging(event); }}
-      className="focus-overlay-window flex h-screen w-screen select-none items-center gap-3 rounded-2xl border border-primary/35 bg-card/95 px-3 py-2.5 text-foreground shadow-2xl backdrop-blur-xl"
+      className="focus-overlay-window flex h-screen w-screen select-none items-center gap-3 rounded-2xl border border-primary/35 bg-card/95 px-3 py-2.5 text-foreground shadow-2xl surface-tint"
       aria-label="Pinned focus timer"
     >
       <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${isRunning ? "animate-pulse bg-emerald-500" : "bg-amber-400"}`} />

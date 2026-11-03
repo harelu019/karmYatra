@@ -435,7 +435,7 @@ export default function Habits() {
 
             <div className="flex flex-col items-end gap-1.5 sm:w-[260px]">
               <div
-                className={`grid w-full gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm backdrop-blur-xl ${
+                className={`grid w-full gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm surface-tint ${
                   dayOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
                 }`}
               >
@@ -469,7 +469,7 @@ export default function Habits() {
 
           <div className="flex flex-col gap-4 sm:gap-6">
             <div className="flex flex-col gap-4 sm:gap-6">
-              <section className="rounded-2xl border border-border bg-card/55 p-4 shadow-sm backdrop-blur-xl">
+              <section className="rounded-2xl border border-border bg-card/55 p-4 shadow-sm surface-tint">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     <CalendarDays className="h-4 w-4" />
@@ -503,7 +503,7 @@ export default function Habits() {
                 transition={{ duration: 0.35, delay: 0.1 }}
                 className="flex flex-col gap-4"
               >
-            <section id="habit-templates" hidden className="scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl">
+            <section id="habit-templates" hidden className="scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
               <button
                 type="button"
                 onClick={() => setTemplatesExpanded((current) => !current)}
@@ -657,7 +657,7 @@ export default function Habits() {
               </motion.div>
             </div>
 
-            <section className="rounded-3xl border border-border/70 bg-card/55 p-4 shadow-sm backdrop-blur-xl sm:p-5">
+            <section className="rounded-3xl border border-border/70 bg-card/55 p-4 shadow-sm surface-tint sm:p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Daily blocks</p>

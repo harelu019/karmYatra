@@ -1,3 +1,4 @@
+import { normalizeCommitmentImages, validateCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useState, useEffect } from 'react';
 import {
@@ -20,6 +21,7 @@ import type { Goal, GoalTerm, NewGoal } from '../types/goals';
 import { normalizeGoalHealth, termFromHorizon } from '../types/goals';
 
 export interface GoalUpdate {
+  images?: CommitmentImage[];
   title?: string;
   term?: GoalTerm;
   showInHeader?: boolean;
@@ -114,6 +116,7 @@ function useGoalsState() {
             userId: uid,
             title: data.title || '',
             description: data.description || undefined,
+            images: normalizeCommitmentImages(data.images),
             type: data.type || 'committed',
             status: data.status || 'active',
             health: normalizeGoalHealth(data.health),
@@ -142,7 +145,7 @@ function useGoalsState() {
         });
 
         setGoals(sorted);
-        localCache.set(uid, 'goals', sorted);
+        localCache.set(uid, 'goals', sorted.map(({ images: _images, ...metadata }) => metadata));
         setLoading(false);
         setError(null);
       },
@@ -158,6 +161,7 @@ function useGoalsState() {
 
   const addGoal = async (goal: NewGoal): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    if (goal.images) validateCommitmentImages(goal.images);
     const goalsRef = collection(db, 'users', uid, 'goals');
     
     // Prune undefined values to prevent Firestore validation crashes
@@ -188,6 +192,7 @@ function useGoalsState() {
       updatedAt: new Date().toISOString(),
     };
 
+    if (updates.images !== undefined) payload.images = validateCommitmentImages(updates.images);
     if (updates.title !== undefined) payload.title = updates.title;
     if (updates.term !== undefined) {
       payload.term = updates.term;

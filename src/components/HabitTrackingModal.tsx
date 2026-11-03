@@ -181,7 +181,7 @@ function TaskRow({
           />
         ) : (
           <p
-            className={`min-w-0 flex-1 truncate text-sm font-semibold ${
+            className={`min-w-0 flex-1 task-title text-sm font-semibold ${
               isDone ? 'text-muted-foreground line-through' : 'text-foreground'
             }`}
           >
@@ -381,7 +381,7 @@ export function HabitTrackingModal({
       {isOpen && (
         <>
           <motion.div
-            className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xl"
+            className="fixed inset-0 z-50 bg-black/70 surface-tint"
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}

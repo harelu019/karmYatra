@@ -18,7 +18,7 @@ export async function exportAllUserData(uid: string): Promise<boolean> {
   for (const name of BACKUP_COLLECTIONS) {
     const snapshot = await getDocs(collection(db, 'users', uid, name));
     if (snapshot.metadata.fromCache) throw new Error('Connect to the internet to create a verified full backup.');
-    data[name] = snapshot.docs.map(item => ({ ...item.data(), id: item.id }));
+    data[name] = snapshot.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => name !== 'calendarEvents' || (item as BackupItem).source !== 'google');
   }
   const payload: KarmyatraFullBackup = {
     schemaVersion: 2, exportedAt: new Date().toISOString(), source: 'Karmyatra Ecosystem Plan 2', data,

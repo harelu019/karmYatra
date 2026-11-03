@@ -1,3 +1,4 @@
+import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useState, useEffect } from 'react';
 import { motion } from 'framer-motion';
 import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
@@ -6,6 +7,9 @@ import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { usePromises, type PromiseUpdate } from '../hooks/usePromises';
 import { PromiseStack } from '../components/PromiseStack';
+import { GoalWallBoard } from '@/components/goals/GoalWallBoard';
+import { CommitmentSpotlight } from '@/components/goals/CommitmentSpotlight';
+import { commitmentStatusUpdate } from '@/utils/commitmentStatus';
 import { PromiseEditModal } from '../components/PromiseEditModal';
 import { PINModal } from '../components/PINModal';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
@@ -17,6 +21,8 @@ export default function PromisesPage() {
 
   const {
     promises,
+    error: promisesError,
+    reorderPromises,
     loading: promisesLoading,
     addPromise,
     updatePromise,
@@ -27,6 +33,7 @@ export default function PromisesPage() {
     getArchivedPromises,
   } = usePromises();
 
+  const [spotlightId, setSpotlightId] = useState<string | null>(null);
   const [hasPIN, setHasPIN] = useState<boolean | null>(null);
   const [checkingPIN, setCheckingPIN] = useState(true);
   const [pinModalOpen, setPinModalOpen] = useState(false);
@@ -80,6 +87,7 @@ export default function PromisesPage() {
       toast.success('Promise added to stack!');
     } catch (err) {
       toast.error('Failed to add promise.');
+      throw err;
     }
   };
 
@@ -89,6 +97,7 @@ export default function PromisesPage() {
       toast.success('Promise updated!');
     } catch (err) {
       toast.error('Failed to update promise.');
+      throw err;
     }
   };
 
@@ -135,6 +144,7 @@ export default function PromisesPage() {
       toast.success('Promise deleted permanently.');
     } catch (err) {
       toast.error('Failed to delete promise.');
+      throw err;
     }
   };
 
@@ -142,7 +152,7 @@ export default function PromisesPage() {
     <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
       <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+        <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
           
           {/* Header Hero */}
           <motion.div
@@ -257,7 +267,7 @@ export default function PromisesPage() {
                       tab === 'active' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
-                    Active
+                    The Promises Wall
                   </button>
                   <button
                     onClick={() => setTab('archived')}
@@ -294,15 +304,13 @@ export default function PromisesPage() {
                   ))}
                 </div>
               ) : tab === 'active' ? (
-                <PromiseStack
-                  promises={getActivePromises()}
-                  onEdit={(promise) => {
-                    setSelectedPromise(promise);
-                    setEditModalOpen(true);
-                  }}
-                  onArchive={handleArchivePromise}
-                  onCheckIn={handleCheckIn}
-                />
+                <section aria-label="Promises wall" className="rounded-2xl border border-border/60 bg-background/25 p-3">
+                  <h2 className="mb-1 font-serif text-2xl font-semibold">Keep your word. Build your world.</h2>
+                  <p className="mb-4 text-xs text-muted-foreground">Every promise has a place. Completed promises form your foundation; broken ones can be rebuilt.</p>
+                  {promisesError ? <p role="alert" className="p-4 text-sm text-destructive">{promisesError}</p> : getActivePromises().length === 0 ? <p className="py-14 text-center text-sm text-muted-foreground">Add your first promise to start building.</p> : <GoalWallBoard kind="promise" goals={getActivePromises()} onExpand={item => setSpotlightId(item.id)} onDrop={async (ids, placement) => {
+                    try { await reorderPromises(ids, placement); } catch (error) { toast.error('Could not save the new layout.'); throw error; }
+                  }} />}
+                </section>
               ) : (
                 <PromiseStack
                   promises={getArchivedPromises()}
@@ -335,9 +343,15 @@ export default function PromisesPage() {
         }}
       />
 
+      {hasPIN && isPINVerified && spotlightId && promises.find(item => item.id === spotlightId) && <CommitmentSpotlight
+        item={promises.find(item => item.id === spotlightId)!} kind="promise" onClose={() => setSpotlightId(null)}
+        onEdit={item => { setSelectedPromise(item); setEditModalOpen(true); }}
+        onStatus={async (item, status) => { await updatePromise(item.id, commitmentStatusUpdate(status)); toast.success(status === 'broken' ? 'Marked as broken. You can restore this promise any time.' : 'Promise updated.'); }}
+      ><dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-border p-4 text-sm"><div><dt className="text-xs text-muted-foreground">Deadline</dt><dd>{promises.find(item => item.id === spotlightId)?.deadline ? formatCommitmentDate(promises.find(item => item.id === spotlightId)?.deadline, false) : 'No deadline'}</dd></div><div><dt className="text-xs text-muted-foreground">Commitment</dt><dd className="capitalize">{promises.find(item => item.id === spotlightId)?.type}</dd></div></dl></CommitmentSpotlight>}
+
       {/* Promise Edit/Add Modal */}
       <PromiseEditModal
-        isOpen={editModalOpen}
+        isOpen={editModalOpen && hasPIN === true && isPINVerified}
         promise={selectedPromise}
         onSave={handleCreatePromise}
         onUpdate={handleUpdatePromise}

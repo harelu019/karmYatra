@@ -141,7 +141,7 @@ export default function HabitTrackerPage() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, delay: 0.12 }}
-              className="overflow-hidden rounded-2xl border border-border bg-card/45 backdrop-blur-xl"
+              className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint"
             >
             <button
               type="button"
@@ -205,7 +205,7 @@ export default function HabitTrackerPage() {
           {isCreatingHabit && (
             <AnimatePresence>
               <motion.div
-                className="fixed inset-0 z-50 bg-black/70 backdrop-blur-xl"
+                className="fixed inset-0 z-50 bg-black/70 surface-tint"
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}

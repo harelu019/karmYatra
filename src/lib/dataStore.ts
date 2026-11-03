@@ -2,7 +2,7 @@
  * Keep platform storage choices here rather than in productivity components.
  */
 import * as cloud from 'firebase/firestore';
-import { LOCAL_WORKSPACE_UID, commitLocalMutations, readLocalCollection, readLocalDocument, type LocalMutation } from './storage/localDatabase';
+import { LOCAL_WORKSPACE_UID, commitLocalMutations, transactLocalDocuments, readLocalCollection, readLocalDocument, type LocalMutation } from './storage/localDatabase';
 import { mergeLocalValues, updateLocalFields, type LocalTransform } from './storage/localValues';
 export { Timestamp } from 'firebase/firestore';
 export type { DocumentReference } from 'firebase/firestore';
@@ -156,6 +156,7 @@ async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): P
       const value = fieldValue(revive(item.data), spec.field);
       switch (spec.op) {
         case '==': return value === spec.value;
+        case 'in': return Array.isArray(spec.value) && spec.value.includes(value);
         case '>=': return value >= (spec.value as any);
         case '<=': return value <= (spec.value as any);
         default: throw new Error(`Unsupported application filter: ${spec.op}`);
@@ -178,6 +179,7 @@ async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): P
   return { docs, empty: !docs.length, size: docs.length, forEach: (fn: (value: unknown) => void) => docs.forEach(fn), metadata: { fromCache: false, hasPendingWrites: false } };
 }
 export const getDoc = ((ref: cloud.DocumentReference) => localPath(ref.path) ? readSnapshot(ref) : cloud.getDoc(ref)) as typeof cloud.getDoc;
+export const getDocFromCache = ((ref: cloud.DocumentReference) => localPath(ref.path) ? readSnapshot(ref) : cloud.getDocFromCache(ref)) as typeof cloud.getDocFromCache;
 export const getDocs = ((ref: cloud.Query) => {
   const path = selections.get(ref)?.path ?? (ref as cloud.CollectionReference).path;
   return localPath(path) ? readSnapshot(ref) : cloud.getDocs(ref);
@@ -347,3 +349,66 @@ export const writeBatch = ((db: cloud.Firestore) => {
   };
   return batch;
 }) as typeof cloud.writeBatch;
+
+export type ApplicationTransaction = Pick<cloud.Transaction, 'get' | 'set' | 'update' | 'delete'>;
+export type ApplicationTransactionOptions = cloud.TransactionOptions & { workspaceUid?: string };
+
+/** Cloud transactions are server-confirmed; device transactions are fully offline. */
+export async function runTransaction<T>(
+  db: cloud.Firestore,
+  update: (transaction: ApplicationTransaction) => Promise<T>,
+  options: ApplicationTransactionOptions = {},
+): Promise<T> {
+  const { workspaceUid, ...cloudOptions } = options;
+  const validate = (ref: cloud.DocumentReference, local: boolean) => {
+    if (localPath(ref.path) !== local) throw new Error('Cannot mix device and cloud transaction records');
+    if (workspaceUid && !ref.path.startsWith(`users/${workspaceUid}/`)) throw new Error('Transaction belongs to another workspace');
+  };
+  if (workspaceUid !== LOCAL_WORKSPACE_UID) {
+    return trackCloudWrite(cloud.runTransaction(db, async (native) => {
+      let writing = false;
+      const transaction = {
+        get(ref: cloud.DocumentReference) {
+          validate(ref, false);
+          if (writing) throw new Error('Transaction reads must precede writes');
+          return native.get(ref);
+        },
+        set(ref: cloud.DocumentReference, data: cloud.DocumentData, setOptions?: cloud.SetOptions) {
+          validate(ref, false); writing = true;
+          if (setOptions) native.set(ref, data, setOptions); else native.set(ref, data);
+          return transaction;
+        },
+        update(ref: cloud.DocumentReference, ...args: unknown[]) {
+          validate(ref, false); writing = true;
+          (native.update as (...values: any[]) => unknown)(ref, ...args);
+          return transaction;
+        },
+        delete(ref: cloud.DocumentReference) { validate(ref, false); writing = true; native.delete(ref); return transaction; },
+      };
+      return update(transaction as unknown as ApplicationTransaction);
+    }, cloudOptions));
+  }
+  const pending: LocalMutation[] = [];
+  const result = await transactLocalDocuments(async (read) => {
+    let writing = false;
+    const transaction = {
+      async get(ref: cloud.DocumentReference) {
+        validate(ref, true);
+        if (writing) throw new Error('Transaction reads must precede writes');
+        return documentSnapshot(ref, (await read(ref.path))?.data);
+      },
+      set(ref: cloud.DocumentReference, data: cloud.DocumentData, setOptions?: cloud.SetOptions) {
+        validate(ref, true); writing = true; pending.push(mutation(ref, 'set', data, setOptions)); return transaction;
+      },
+      update(ref: cloud.DocumentReference, ...args: unknown[]) {
+        validate(ref, true); writing = true; pending.push(mutation(ref, 'update', updateArgs(args))); return transaction;
+      },
+      delete(ref: cloud.DocumentReference) { validate(ref, true); writing = true; pending.push(mutation(ref, 'delete')); return transaction; },
+    };
+    return { value: await update(transaction as unknown as ApplicationTransaction), mutations: pending };
+  });
+  const paths = pending.map((item) => item.path);
+  notify(paths);
+  getChannel()?.postMessage(paths);
+  return result;
+}

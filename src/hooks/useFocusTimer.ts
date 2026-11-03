@@ -1,3 +1,6 @@
+import { accumulateTaskRun } from '@/utils/taskFocusProgress';
+import { normalizeFocusQueue, recordTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
+import type { FocusTaskTarget } from '@/types/focus';
 import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
 import { useState, useEffect, useRef, useCallback, createContext, createElement, useContext, type ReactNode } from "react";
 import { ActiveFocusSession, FocusMode, FocusPhase, FocusSubject } from "../types/focus";
@@ -13,6 +16,7 @@ import { readActiveSession, getElapsedSeconds } from "../utils/activeFocusSessio
 import { useDayCycle } from "./useDayCycle";
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
+import { samePausedTimer } from '@/utils/dayReviewTimer';
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
@@ -56,6 +60,9 @@ function useFocusTimerEngine() {
     catch { return null; }
   });
 
+  const activeSessionRef = useRef(activeSession);
+  activeSessionRef.current = activeSession;
+
   // Displayed countdown ticks
   const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
     if (!activeSession) return settings.pomodoroFocusDuration * 60;
@@ -82,7 +89,10 @@ function useFocusTimerEngine() {
   const pendingRatingsRef = useRef(pendingRatings);
   const pendingRatingSession = pendingRatings[0] ?? null;
   const setPendingRatingSession = useCallback((record: NewFocusSessionInput | null) => {
-    const next = record ? [...pendingRatingsRef.current, record] : pendingRatingsRef.current.slice(1);
+    const active = activeSessionRef.current;
+    const enriched = record && !record.taskAttributions && active && record.focusRunId === active.sessionId && record.startedAt === new Date(active.startedAt).toISOString()
+      ? { ...record, taskAttributions: finalizeTaskWork(active, record.durationSeconds) } : record;
+    const next = enriched ? [...pendingRatingsRef.current, enriched] : pendingRatingsRef.current.slice(1);
     pendingRatingsRef.current = next;
     setPendingRatings(next);
     try {
@@ -103,6 +113,7 @@ function useFocusTimerEngine() {
 
   // Save active session to localStorage and emit cross-tab event
   const persistActiveSession = useCallback((sess: ActiveFocusSession | null) => {
+    activeSessionRef.current = sess;
     setActiveSession(sess);
     if (typeof window === "undefined") return;
     try {
@@ -118,6 +129,23 @@ function useFocusTimerEngine() {
       }
     }
   }, [storageKey]);
+
+  const assertPausedTimerForDayReview = (expected: ActiveFocusSession | null) => {
+    let current = activeSessionRef.current;
+    try {
+      const saved = localStorage.getItem(storageKey);
+      if (saved) current = readActiveSession(saved);
+    } catch { /* The in-memory clock still protects this window. */ }
+    if (current?.status === 'running') throw new Error('Your focus timer is running. Pause it before finishing your day.');
+    if (!samePausedTimer(current, expected)) throw new Error('Your timer changed while the review was open. Close and reopen the review to refresh it.');
+  };
+
+  // Called only after the closure owns a durable copy of any elapsed focus.
+  const releasePausedTimerForDayReview = (expected: ActiveFocusSession | null) => {
+    try { assertPausedTimerForDayReview(expected); }
+    catch { return; }
+    if (expected?.status === 'paused') { persistActiveSession(null); setSoundPlaying(false); }
+  };
 
   // Sync with Firestore active session doc
   useEffect(() => {
@@ -412,8 +440,12 @@ function useFocusTimerEngine() {
     const nextStatus = settings.autoAdvanceTimer ? "running" : "paused";
     const nextSession: ActiveFocusSession = {
       ...activeSession,
+      taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
       phase: nextPhase,
       startedAt: Date.now(),
+      phaseStartedAt: Date.now(),
+      taskWork: [],
+      taskElapsedAtLink: 0,
       status: nextStatus,
       targetDurationSeconds: nextTargetSeconds,
       elapsedSeconds: 0,
@@ -471,12 +503,16 @@ function useFocusTimerEngine() {
       phase: "focus",
       status: "running",
       startedAt: now,
+      phaseStartedAt: now,
+      taskWork: [],
+      taskElapsedAtLink: 0,
       targetDurationSeconds: durationMins * 60,
       elapsedSeconds: 0,
       lastTickAt: now,
       round: 1,
       completedFocusCycles: activeSession?.completedFocusCycles ?? 0,
       completedBreakCycles: activeSession?.completedBreakCycles ?? 0,
+      focusQueue: activeSession?.focusQueue ?? [],
       taskId: activeSession?.taskId ?? null,
       taskTitle: activeSession?.taskTitle ?? null,
       segmentId: activeSession?.segmentId ?? null,
@@ -516,12 +552,14 @@ function useFocusTimerEngine() {
 
   const resumeTimer = () => {
     if (!activeSession || activeSession.status === "running") return;
+    if (settings.alertSystemNotification && settings.notificationsEnabled) void requestFocusNotificationPermission().catch(() => {});
     activateSessionAmbientFromGesture();
     const now = Date.now();
     const updated: ActiveFocusSession = {
       ...activeSession,
       status: "running",
       startedAt: activeSession.elapsedSeconds === 0 ? now : activeSession.startedAt,
+      phaseStartedAt: activeSession.phaseStartedAt ?? activeSession.startedAt,
       lastTickAt: now,
     };
     persistActiveSession(updated);
@@ -539,6 +577,9 @@ function useFocusTimerEngine() {
       phase: "focus",
       status: "paused",
       startedAt: now,
+      phaseStartedAt: now,
+      taskWork: [],
+      taskElapsedAtLink: 0,
       targetDurationSeconds: targetMins * 60,
       elapsedSeconds: 0,
       lastTickAt: now,
@@ -558,7 +599,11 @@ function useFocusTimerEngine() {
     };
     const updated: ActiveFocusSession = {
       ...base,
+      taskRunTotals: accumulateTaskRun(base, getElapsedSeconds(base, now)),
       startedAt: now,
+      phaseStartedAt: now,
+      taskWork: [],
+      taskElapsedAtLink: 0,
       targetDurationSeconds: targetMins * 60,
       elapsedSeconds: 0,
       lastTickAt: now,
@@ -575,9 +620,13 @@ function useFocusTimerEngine() {
     if (!activeSession) return;
     const updated: ActiveFocusSession = {
       ...activeSession,
+      taskRunTotals: accumulateTaskRun(activeSession, getElapsedSeconds(activeSession)),
       elapsedSeconds: 0,
       lastTickAt: Date.now(),
       startedAt: Date.now(),
+      phaseStartedAt: Date.now(),
+      taskWork: [],
+      taskElapsedAtLink: 0,
     };
     persistActiveSession(updated);
     setRemainingSeconds(activeSession.targetDurationSeconds);
@@ -663,8 +712,12 @@ function useFocusTimerEngine() {
 
     const updated: ActiveFocusSession = {
       ...activeSession,
+      taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
       phase: nextPhase,
       startedAt: Date.now(),
+      phaseStartedAt: Date.now(),
+      taskWork: [],
+      taskElapsedAtLink: 0,
       status: activeSession.status,
       targetDurationSeconds: nextTargetSeconds,
       elapsedSeconds: 0,
@@ -739,6 +792,9 @@ function useFocusTimerEngine() {
         phase: "focus",
         status: "paused",
         startedAt: now,
+      phaseStartedAt: now,
+      taskWork: [],
+      taskElapsedAtLink: 0,
         targetDurationSeconds: targetMins * 60,
         elapsedSeconds: 0,
         lastTickAt: now,
@@ -806,7 +862,11 @@ function useFocusTimerEngine() {
     const next: ActiveFocusSession = {
       ...activeSession,
       mode: newMode,
+      taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
       startedAt: now,
+      phaseStartedAt: now,
+      taskWork: [],
+      taskElapsedAtLink: 0,
       phase: "focus",
       status: "paused",
       targetDurationSeconds: targetMins * 60,
@@ -827,7 +887,8 @@ function useFocusTimerEngine() {
     taskTitle: string | null,
     segmentId: string | null = null,
     segmentName: string | null = null,
-    categoryId: string | null = null
+    categoryId: string | null = null,
+    focusQueue?: FocusTaskTarget[]
   ) => {
     const base: ActiveFocusSession = activeSession ?? {
       schemaVersion: 1,
@@ -836,6 +897,9 @@ function useFocusTimerEngine() {
       phase: "focus",
       status: "paused",
       startedAt: Date.now(),
+      phaseStartedAt: Date.now(),
+      taskWork: [],
+      taskElapsedAtLink: 0,
       targetDurationSeconds: settings.pomodoroFocusDuration * 60,
       elapsedSeconds: 0,
       lastTickAt: Date.now(),
@@ -857,6 +921,8 @@ function useFocusTimerEngine() {
     };
     const updated: ActiveFocusSession = {
       ...base,
+      ...(base.taskId !== taskId ? recordTaskSwitch(base, getElapsedSeconds(base, Date.now())) : {}),
+      ...(focusQueue ? { focusQueue: normalizeFocusQueue(focusQueue) } : {}),
       taskId,
       taskTitle,
       segmentId,
@@ -865,6 +931,12 @@ function useFocusTimerEngine() {
     };
     persistActiveSession(updated);
     toast.success(taskId ? `Linked to "${taskTitle}"` : "Task unlinked");
+  };
+
+  const setFocusQueue = (queue: FocusTaskTarget[], currentId?: string | null) => {
+    const clean = normalizeFocusQueue(queue);
+    const target = clean.find(task => task.taskId === currentId) ?? clean[0];
+    setLinkedTask(target?.taskId ?? null, target?.taskTitle ?? null, target?.segmentId, target?.segmentName, target?.categoryId ?? null, clean);
   };
 
   const setCategory = (categoryId: string | null) => {
@@ -936,10 +1008,13 @@ function useFocusTimerEngine() {
 
   return {
     activeSession,
+    assertPausedTimerForDayReview,
+    releasePausedTimerForDayReview,
     remainingSeconds,
     currentSound,
     soundPlaying,
     pendingRatingSession,
+    pendingFocusRecords: pendingRatings,
     remoteConflict,
     setCurrentSound,
     setSoundPlaying,
@@ -953,6 +1028,7 @@ function useFocusTimerEngine() {
     endEarly,
     switchMode,
     setLinkedTask,
+    setFocusQueue,
     setSubject,
     setCategory,
     updateNotes,
