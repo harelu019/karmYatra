@@ -554,15 +554,15 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
     id: "dayBoundaryHour",
     category: "dayTime",
-    label: "Day Boundary Hour",
-    description: "Focus sessions before this hour (default 4 AM) count towards the prior calendar date.",
+    label: "My day ends at",
+    description: "Before this hour, Today, tasks, habits, journals and calendar crosses belong to the previous day. Events and deadline countdowns keep their calendar dates. Choose 0 for midnight.",
     type: "number",
     defaultValue: 4,
     min: 0,
     max: 6,
     step: 1,
     unit: "AM",
-    badge: "Rule 11/28",
+    badge: "Late night",
   },
   {
     id: "weekStartsOn",

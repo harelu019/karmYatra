@@ -80,6 +80,7 @@ const Boards          = trackedLazyPage("Matrix", () => import("@/pages/boards")
 const Schedule        = trackedLazyPage("Schedule", () => import("@/pages/schedule"));
 const Planner         = trackedLazyPage("Planner", () => import("@/pages/planner"));
 const Accomplishments = trackedLazyPage("Archive", () => import("@/pages/accomplishments"));
+const Kaalchakra      = trackedLazyPage("Kaalchakra", () => import("@/pages/kaalchakra"));
 const Goals           = trackedLazyPage("Goals", () => import("@/pages/goals"));
 const Promises        = trackedLazyPage("Promises", () => import("@/pages/promises"));
 const Habits          = trackedLazyPage("Daily blocks", () => import("@/pages/habits"));
@@ -99,7 +100,7 @@ function PageLoader() {
   if (startupStatus === 'loading') return null;
   const pageName = ({
     '/': 'Today', '/tasks': 'Tasks', '/boards': 'Matrix', '/schedule': 'Schedule',
-    '/planner': 'Planner', '/accomplishments': 'Archive', '/goals': 'Goals',
+    '/kaalchakra': 'Kaalchakra', '/planner': 'Planner', '/accomplishments': 'Archive', '/goals': 'Goals',
     '/promises': 'Promises', '/daily-blocks': 'Daily blocks', '/habit-tracker': 'Habit tracker',
     '/analysis': 'Analysis', '/flashback': 'Flashback', '/trophies': 'Trophies',
     '/focus': 'Focus', '/settings': 'Settings', '/guide': 'Guide',
@@ -199,6 +200,7 @@ function Router() {
                 <Route path="/schedule"        component={Schedule} />
                 <Route path="/planner"         component={Planner} />
                 <Route path="/accomplishments" component={Accomplishments} />
+                <Route path="/kaalchakra"      component={Kaalchakra} />
                 <Route path="/goals"           component={Goals} />
                 <Route path="/promises"        component={Promises} />
                 <Route path="/habits"><Redirect to="/habit-tracker" /></Route>

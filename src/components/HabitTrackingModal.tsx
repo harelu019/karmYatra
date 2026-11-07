@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, Hash, ListChecks, Minus, NotebookPen, Pencil, SkipForward, Timer, Trash2, X } from 'lucide-react';
@@ -357,7 +358,7 @@ export function HabitTrackingModal({
   subtitle,
   habits,
   historyLogs,
-  dateId = getTodayId(),
+  dateId: requestedDateId,
   onUpdateState,
   onClose,
   tasks,
@@ -369,6 +370,8 @@ export function HabitTrackingModal({
   notes,
   onUpdateNotes,
 }: HabitTrackingModalProps) {
+  const { todayId } = useActivityDay();
+  const dateId = requestedDateId ?? todayId;
   const activeHabits = habits.filter((habit) => !habit.archivedAt);
   const scheduleDate = new Date(`${dateId}T00:00:00`);
   const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));

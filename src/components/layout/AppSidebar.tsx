@@ -13,6 +13,7 @@ import {
   Activity,
   BarChart2,
   Target,
+  Orbit,
   ShieldCheck,
   Sparkles,
   Trophy,
@@ -46,6 +47,7 @@ export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
   '/habit-tracker': () => import('@/pages/habit-tracker'),
   '/analysis': () => import('@/pages/analysis'),
   '/settings': () => import('@/pages/settings'),
+  '/kaalchakra': () => import('@/pages/kaalchakra'),
   '/goals': () => import('@/pages/goals'),
   '/promises': () => import('@/pages/promises'),
   '/flashback': () => import('@/pages/flashback'),
@@ -155,6 +157,7 @@ export function AppSidebar({
   const SECONDARY_NAV = [
     { href: '/habit-tracker', label: 'Habits', icon: Activity },
     { href: '/goals', label: 'Goals', icon: Target },
+    { href: '/kaalchakra', label: 'Kaalchakra', icon: Orbit },
     { href: '/promises', label: 'Promises', icon: ShieldCheck },
   ];
 

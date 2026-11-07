@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import * as React from 'react';
 import { useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -81,6 +82,7 @@ export default function BoardsPage() {
   const { allTasks, editTask, addTask, toggleTaskStatus, setTaskQuadrant } = useTasks();
   const { categories } = useCategories();
 
+  const { todayId: activityTodayId } = useActivityDay();
   const [viewMode, setViewMode] = useState<BoardViewMode>('eisenhower');
   const [autoSort, setAutoSort] = useState<boolean>(true);
   const [range, setRange] = useState<MatrixRange>('week');
@@ -184,7 +186,7 @@ export default function BoardsPage() {
     try {
       await addTask({
         title: title.trim(),
-        dateId: getLocalTodayId(),
+        dateId: activityTodayId,
         segmentId: '',
         segmentName: '',
         priority: qConfig?.defaultPriority,

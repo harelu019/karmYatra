@@ -16,6 +16,7 @@ import {
   Flame,
   Trophy,
   Target,
+  Orbit,
   Sparkles,
   Settings,
   HelpCircle,
@@ -261,6 +262,7 @@ export function CommandPalette({
         <CommandSeparator />
 
         <CommandGroup heading="Navigation">
+          <CommandItem value="Kaalchakra lifetime life calendar goal countdown day closure" onSelect={() => runCommand(() => setLocation('/kaalchakra'))} className="flex cursor-pointer items-center gap-2"><Orbit className="h-4 w-4 text-amber-500" /><span>Kaalchakra · Goals & days ahead</span></CommandItem>
           <CommandItem
             onSelect={() => runCommand(() => setLocation("/"))}
             className="flex items-center gap-2 cursor-pointer"

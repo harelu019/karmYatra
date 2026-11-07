@@ -1,3 +1,4 @@
+import { EventEditor } from '@/components/schedule/EventEditor';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useWallClock } from "@/hooks/useWallClock";
@@ -246,8 +247,7 @@ export default function SchedulePage() {
     setSelectedDate(parseISO(event.dateId));
     setViewMode('day');
     setEditingEvent(event);
-    setEditingSegment({ id: event.id, name: event.title, startTime: event.startTime, endTime: event.endTime, notes: event.notes, habits: [], goalIds: [], createdAt: event.createdAt });
-    setSegmentModalOpen(true);
+
   };
   const renderEvent = (event: CalendarEvent, onTimeline = false) => {
     if (onTimeline && event.isAllDay) return null;
@@ -571,12 +571,8 @@ export default function SchedulePage() {
       </div>
 
       {editingFocusSession && <EditSessionModal session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />}
-      <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={async (id, updates) => {
-        if (editingEvent?.id === id) {
-          await createSegment({ name: updates.name ?? editingEvent.title, startTime: updates.startTime ?? editingEvent.startTime, endTime: updates.endTime ?? editingEvent.endTime, notes: updates.notes ?? editingEvent.notes, habits: updates.habits ?? [], goalIds: updates.goalIds ?? [], endsNextDay: updates.endsNextDay });
-          await removeEvent(id);
-        } else await updateSegment(id, updates);
-      }} onDelete={async (id) => { if (editingEvent?.id === id) await removeEvent(id); else await deleteSegment(id); }} availableHabits={savedHabits} availableGoals={goals} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); setEditingEvent(null); }} />
+      <EventEditor open={Boolean(editingEvent)} event={editingEvent} initial={{ title: '', dateId: selectedDateId, startTime: '09:00', endTime: '09:30', isAllDay: false }} goals={goals} onClose={() => setEditingEvent(null)} onSave={async value => { if (editingEvent) await calendarEventState.editEvent(editingEvent.id, value); }} onDelete={editingEvent ? () => removeEvent(editingEvent.id) : undefined} />
+      <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
       <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} tasks={trackingSegment ? selectedDayTasks.filter((task) => task.segmentId === trackingSegment.id) : undefined} onAddTask={trackingSegment ? async (values) => { await addTask({ dateId: selectedDateId, segmentId: trackingSegment.id, segmentName: trackingSegment.name, ...values }); } : undefined} onEditTask={(taskId, edits) => editTask(taskId, edits)} onToggleTask={toggleTaskStatus} onDeleteTask={deleteTask} trackingSegmentRange={trackingSegment ? { id: trackingSegment.id, name: trackingSegment.name, startTime: trackingSegment.startTime, endTime: trackingSegment.endTime } : undefined} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
 
       <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1fr)_290px]">

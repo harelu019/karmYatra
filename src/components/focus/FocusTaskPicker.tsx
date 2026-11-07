@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { formatDigitalTimer } from '@/utils/focusTime';
 import * as React from 'react';
@@ -32,7 +33,8 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
   const queue = session?.focusQueue ?? [];
   const availableQueue = queue.filter(target => allTasks.some(item => item.id === target.taskId && item.status !== 'dropped'));
   const next = nextFocusTarget(availableQueue, session?.taskId);
-  const today = getLocalTodayId();
+  const { todayId: activityTodayId } = useActivityDay();
+  const today = activityTodayId;
   const classify = (item: SegmentTask) => item.status === 'finished' ? 'Completed' : item.isInbox || !item.dateId || item.dateId === 'inbox' ? 'Unscheduled' : item.dateId < today ? 'Overdue' : item.dateId === today ? 'Today' : 'Upcoming';
   const tasks = allTasks.filter(item => item.status !== 'dropped' && (bucket === 'All' || classify(item) === bucket) && `${item.title} ${item.segmentName}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.dateId.localeCompare(b.dateId) || a.title.localeCompare(b.title));
   const openPicker = () => {

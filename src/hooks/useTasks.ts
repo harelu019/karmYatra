@@ -1,4 +1,4 @@
-import { useLocalDateId } from "./useWallClock";
+import { useActivityDay } from "./useActivityDay";
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
@@ -20,7 +20,6 @@ import {
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
-import { getTodayId } from './useHabits';
 import type {
   NewSegmentTask,
   SegmentTask,
@@ -48,11 +47,10 @@ import { makeTaskUndo, taskUndoPatch, assertTaskUndoAllowed, type TaskUndoAction
 const FINISHED_HISTORY_LIMIT = 50;
 const migratedInboxUsers = new Set<string>();
 
-async function migrateLegacyInboxTasks(uid: string, legacyTasks: SegmentTask[]): Promise<void> {
+async function migrateLegacyInboxTasks(uid: string, legacyTasks: SegmentTask[], todayId: string): Promise<void> {
   if (!legacyTasks.length || migratedInboxUsers.has(uid)) return;
   migratedInboxUsers.add(uid);
   try {
-    const todayId = getTodayId();
     for (let index = 0; index < legacyTasks.length; index += 450) {
       const batch = writeBatch(db);
       for (const task of legacyTasks.slice(index, index + 450)) {
@@ -182,7 +180,7 @@ function useTasksState(): UseTasksReturn {
   const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(cachedTemplates ?? []);
   const [loading, setLoading] = useState(cached === null);
   const [error, setError] = useState<string | null>(null);
-  const todayId = useLocalDateId();
+  const { todayId } = useActivityDay();
 
   useEffect(() => {
     if (!uid) {
@@ -211,7 +209,7 @@ function useTasksState(): UseTasksReturn {
           id: docSnap.id,
           ...(docSnap.data() as Omit<SegmentTask, 'id'>),
         }));
-        void migrateLegacyInboxTasks(uid, fetched.filter((task) => task.isInbox || !task.dateId || task.dateId === 'inbox'));
+        void migrateLegacyInboxTasks(uid, fetched.filter((task) => task.isInbox || !task.dateId || task.dateId === 'inbox'), todayId);
         setTasks(fetched);
         localCache.set(uid, 'segmentTasks', fetched);
         setLoading(false);
@@ -298,7 +296,7 @@ function useTasksState(): UseTasksReturn {
     if (!title) return;
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
 
-    const dateId = task.dateId && task.dateId !== 'inbox' ? task.dateId : getTodayId();
+    const dateId = task.dateId && task.dateId !== 'inbox' ? task.dateId : todayId;
     const dateTasks = tasks.filter((existing) => existing.dateId === dateId && !existing.isInbox);
     const nextOrder = dateTasks.reduce(
       (lowest, existing) => typeof existing.order === 'number' ? Math.min(lowest, existing.order) : lowest,
@@ -433,7 +431,7 @@ function useTasksState(): UseTasksReturn {
     if (!uid) throw new Error('User not authenticated');
     const currentTask = await materializeTask(taskId);
     if (edits.isInbox || edits.dateId === 'inbox') {
-      edits = { ...edits, dateId: getTodayId(), isInbox: false };
+      edits = { ...edits, dateId: todayId, isInbox: false };
     }
     const taskRef = doc(db, 'users', uid, 'segmentTasks', taskId);
     const payload: Record<string, unknown> = { updatedAt: new Date().toISOString() };
@@ -635,7 +633,7 @@ function useTasksState(): UseTasksReturn {
     await updateDoc(taskRef, {
       segmentId,
       segmentName,
-      dateId: getTodayId(),
+      dateId: todayId,
       isInbox: false,
       updatedAt: new Date().toISOString(),
       linkedTemplateId: deleteField(),
@@ -690,7 +688,7 @@ function useTasksState(): UseTasksReturn {
   const bulkMoveDate = async (taskIds: string[], targetDateId: string): Promise<void> => {
     if (!uid || taskIds.length === 0) return;
     const now = new Date().toISOString();
-    const dateId = targetDateId && targetDateId !== 'inbox' ? targetDateId : getTodayId();
+    const dateId = targetDateId && targetDateId !== 'inbox' ? targetDateId : todayId;
     await changeTasks( [...new Set(taskIds)].map(id => ({ id, data: {
         dateId,
         isInbox: false,
@@ -753,7 +751,7 @@ function useTasksState(): UseTasksReturn {
     if (!template) return;
     await addTask({
       title: template.title,
-      dateId: targetDateId || getTodayId(),
+      dateId: targetDateId || todayId,
       segmentId: '',
       segmentName: '',
       estimatedMinutes: template.estimatedMinutes,

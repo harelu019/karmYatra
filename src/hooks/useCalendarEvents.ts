@@ -1,3 +1,4 @@
+import { normalizeEventInput } from '@/utils/kaalchakra';
 import { applyDeviceGoogleCalendarSync, clearDeviceGoogleCalendar, readGoogleCalendarCache, setDeviceGoogleCalendarInterval, subscribeGoogleCalendarCache, type GoogleCalendarCache } from '@/lib/storage/googleCalendarCache';
 import { migrateLegacyGoogleCalendar } from '@/lib/storage/googleCalendarMigration';
 import { useCallback, useEffect, useRef, useState } from 'react';
@@ -22,6 +23,7 @@ export interface CalendarEvent {
   sourceEventUid?: string;
   sourceOccurrenceId?: string;
   isAllDay?: boolean;
+  goalIds?: string[];
 }
 
 export interface GoogleCalendarConnection {
@@ -51,6 +53,7 @@ export function useCalendarEvents() {
   const [legacyEvents, setLegacyEvents] = useState<CalendarEvent[]>([]);
   const [deviceCache, setDeviceCache] = useState<GoogleCalendarCache | null>(null);
   const [loading, setLoading] = useState(true);
+  const [eventError, setEventError] = useState('');
   const [cacheReadError, setCacheReadError] = useState('');
   const [cacheMigrationError, setCacheMigrationError] = useState('');
   const googleCalendarCacheError = cacheReadError || cacheMigrationError;
@@ -60,7 +63,7 @@ export function useCalendarEvents() {
   currentEvents.current = events;
 
   useEffect(() => {
-    setNativeEvents([]); setLegacyEvents([]); setDeviceCache(null); setCacheReadError(''); setCacheMigrationError('');
+    setEventError(''); setNativeEvents([]); setLegacyEvents([]); setDeviceCache(null); setCacheReadError(''); setCacheMigrationError('');
     if (!uid) { setLoading(false); return; }
     let active = true, reading = 0, migrating = false;
     setLoading(true);
@@ -75,8 +78,8 @@ export function useCalendarEvents() {
     window.addEventListener('focus', refreshOnFocus);
     // The live cloud query can never read Google cache documents, including old copies.
     const unsubscribeEvents = onSnapshot(query(collection(db, 'users', uid, 'calendarEvents'), where('source', 'in', ['manual', 'ics'])), snapshot => {
-      if (active) { setNativeEvents(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as CalendarEvent))); setLoading(false); }
-    }, () => { if (active) setLoading(false); });
+      if (active) { setNativeEvents(snapshot.docs.map(item => ({ ...item.data(), id: item.id } as CalendarEvent))); setEventError(''); setLoading(false); }
+    }, () => { if (active) { setLoading(false); setEventError('Calendar events could not refresh. Saved events are still shown.'); } });
     const migrate = async () => {
       if (migrating || !active) return;
       migrating = true;
@@ -125,12 +128,18 @@ export function useCalendarEvents() {
   const addEvent = async (input: NewCalendarEvent) => {
     const workspaceUid = getWritableUid('Open a workspace before adding an event');
     if (input.source === 'google') throw new Error('Use the device cache for Google Calendar events.');
-    await addDoc(collection(db, 'users', workspaceUid, 'calendarEvents'), { ...input, source: input.source === 'ics' ? 'ics' : 'manual', createdAt: new Date().toISOString() });
+    await addDoc(collection(db, 'users', workspaceUid, 'calendarEvents'), { ...normalizeEventInput(input), source: input.source === 'ics' ? 'ics' : 'manual', createdAt: new Date().toISOString() });
   };
   const editEvent = async (id: string, changes: Partial<NewCalendarEvent>) => {
     const workspaceUid = getWritableUid('Open a workspace before editing an event');
     if (changes.source === 'google' || currentEvents.current.find(event => event.id === id)?.source === 'google') throw new Error('Google Calendar events are read-only. Edit them in Google Calendar.');
-    await updateDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id), { ...changes, source: changes.source === 'ics' ? 'ics' : 'manual' });
+    const previous = currentEvents.current.find(event => event.id === id);
+    if (!previous) throw new Error('This event is no longer available. Reopen the calendar.');
+    const value = normalizeEventInput({ ...previous, ...changes });
+    await updateDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id), {
+      title: value.title, dateId: value.dateId, startTime: value.startTime, endTime: value.endTime,
+      notes: value.notes, isAllDay: value.isAllDay === true, goalIds: value.goalIds,
+    });
   };
   const removeEvent = async (id: string) => {
     const workspaceUid = getWritableUid('Open a workspace before deleting an event');
@@ -223,7 +232,7 @@ export function useCalendarEvents() {
   }, [uid]);
 
   return {
-    events, loading, addEvent, editEvent, removeEvent, replaceImportedCalendar, removeImportedCalendar,
+    events, loading, eventError, addEvent, editEvent, removeEvent, replaceImportedCalendar, removeImportedCalendar,
     googleCalendarConnection, googleCalendarCacheError, getGoogleCalendarCacheState, saveGoogleCalendarSyncInterval, removeGoogleCalendarConnection,
     applyGoogleCalendarSync,
   };

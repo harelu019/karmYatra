@@ -12,6 +12,7 @@ import {
   where,
   deleteField,
   writeBatch,
+  arrayRemove,
   type DocumentReference,
 } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
@@ -25,6 +26,8 @@ export interface GoalUpdate {
   title?: string;
   term?: GoalTerm;
   showInHeader?: boolean;
+  showInKaalchakra?: boolean;
+  kaalchakraPinnedAt?: string | null;
   wallColumn?: number;
   health?: Goal['health'];
   status?: Goal['status'];
@@ -49,6 +52,7 @@ function normalizeCachedGoals(cached: Goal[] | null): Goal[] | null {
     term: goal.term === 'short' || goal.term === 'long' ? goal.term : termFromHorizon(goal.horizon),
     health: normalizeGoalHealth(goal.health),
     showInHeader: goal.showInHeader === true,
+    showInKaalchakra: goal.showInKaalchakra === true,
   })).sort((a, b) => (Number.isFinite(a.order) ? a.order : 0) - (Number.isFinite(b.order) ? b.order : 0) || a.createdAt.localeCompare(b.createdAt));
 }
 
@@ -123,6 +127,8 @@ function useGoalsState() {
             horizon: data.horizon || 'weekly',
             term: data.term === 'short' || data.term === 'long' ? data.term : termFromHorizon(data.horizon),
             showInHeader: data.showInHeader === true,
+            showInKaalchakra: data.showInKaalchakra === true,
+            kaalchakraPinnedAt: typeof data.kaalchakraPinnedAt === "string" ? data.kaalchakraPinnedAt : undefined,
             wallColumn: typeof data.wallColumn === 'number' ? data.wallColumn : undefined,
             workHistory: data.workHistory ?? undefined,
             deadline: data.deadline || undefined,
@@ -198,6 +204,8 @@ function useGoalsState() {
       payload.term = updates.term;
       payload.horizon = updates.term === 'long' ? 'ultimate' : 'weekly';
     }
+    if (updates.showInKaalchakra !== undefined) payload.showInKaalchakra = updates.showInKaalchakra;
+    if (updates.kaalchakraPinnedAt !== undefined) payload.kaalchakraPinnedAt = updates.kaalchakraPinnedAt || deleteField();
     if (updates.showInHeader !== undefined) payload.showInHeader = updates.showInHeader;
     if (updates.wallColumn !== undefined) payload.wallColumn = updates.wallColumn;
     if (updates.health !== undefined) payload.health = updates.health;
@@ -284,7 +292,10 @@ function useGoalsState() {
   const deleteGoal = async (goalId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
     const now = new Date().toISOString();
-    const linkedTasks = await getDocs(query(collection(db, 'users', uid, 'segmentTasks'), where('goalId', '==', goalId)));
+    const [linkedTasks, linkedEvents] = await Promise.all([
+      getDocs(query(collection(db, 'users', uid, 'segmentTasks'), where('goalId', '==', goalId))),
+      getDocs(query(collection(db, 'users', uid, 'calendarEvents'), where('goalIds', 'array-contains', goalId))),
+    ]);
     const operations: Array<
       | { kind: 'update'; ref: DocumentReference; data: Record<string, unknown> }
       | { kind: 'delete'; ref: DocumentReference }
@@ -299,6 +310,7 @@ function useGoalsState() {
         ref: task.ref,
         data: { goalId: deleteField(), updatedAt: now },
       })),
+      ...linkedEvents.docs.map(event => ({ kind: 'update' as const, ref: event.ref, data: { goalIds: arrayRemove(goalId) } })),
       { kind: 'delete' as const, ref: doc(db, 'users', uid, 'goals', goalId) },
     ];
 

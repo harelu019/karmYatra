@@ -1,3 +1,5 @@
+import { LateNightNotice } from './LateNightNotice';
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { useAuth } from "@/context/AuthContext";
 import * as React from 'react';
 import { useMemo, useState } from 'react';
@@ -22,6 +24,7 @@ import {
   Activity,
   BarChart2,
   Target,
+  Orbit,
   ShieldCheck,
   Trophy,
   Archive,
@@ -52,6 +55,7 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
+  const { todayId } = useActivityDay();
   const [location, setLocation] = useLocation();
   const { isLocalWorkspace } = useAuth();
   const { isOnline, justReconnected } = useOnlineStatus();
@@ -90,7 +94,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
   const headerGoals = goals.filter((goal) => goal.status === 'active' && goal.showInHeader);
 
   const markHeaderHabit = async (habit: HabitDefinition) => {
-    const today = getLocalTodayId();
+    const today = todayId;
     if (!isScheduledOnDate(habit, new Date(`${today}T00:00:00`))) {
       toast.info(`${habit.name} is not scheduled today`);
       return;
@@ -147,6 +151,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     if (loc.startsWith('/focus')) return { title: 'Focus', icon: Timer, color: 'text-rose-400' };
     if (loc.startsWith('/habit-tracker')) return { title: 'Habits · Tracker', icon: Activity, color: 'text-teal-400' };
     if (loc.startsWith('/analysis')) return { title: 'Analysis', icon: BarChart2, color: 'text-violet-400' };
+    if (loc.startsWith('/kaalchakra')) return { title: 'Kaalchakra', icon: Orbit, color: 'text-amber-500 dark:text-amber-300' };
     if (loc.startsWith('/goals')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
     if (loc.startsWith('/promises')) return { title: 'Promises', icon: ShieldCheck, color: 'text-blue-400' };
     if (loc.startsWith('/flashback')) return { title: 'Flashback', icon: Sparkles, color: 'text-pink-400' };
@@ -178,6 +183,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     <>
       <header className="sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 surface-tint">
         <DayProgressBar />
+        <LateNightNotice />
         <div className="relative flex items-center justify-between h-14 px-3 sm:px-6">
           {/* Left: Mobile hamburger & Page Title */}
           <div className="flex items-center gap-3">
@@ -268,7 +274,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
               {headerHabits.length > 0 && (
                 <div className="flex min-w-0 max-w-[18vw] items-center justify-end gap-1 overflow-x-auto py-1 [scrollbar-width:none] sm:max-w-[22vw] lg:max-w-[28vw] lg:gap-1.5 [&::-webkit-scrollbar]:hidden" aria-label="Habit shortcuts">
                   {headerHabits.map((habit) => (
-                    <button key={habit.id} type="button" onClick={() => { void markHeaderHabit(habit); }} title={habit.name} aria-label={`Mark ${habit.name}`} className={`group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${historyLogs[habit.id]?.[getLocalTodayId()]?.status === 'finished' || (habit.type !== 'checkmark' && (historyLogs[habit.id]?.[getLocalTodayId()]?.value ?? 0) > 0) ? 'border-emerald-400/70 bg-emerald-500/30 text-emerald-300 shadow-sm shadow-emerald-500/20' : 'border-teal-400/20 bg-teal-500/5 hover:border-teal-400/45 hover:bg-teal-500/10'}`}>
+                    <button key={habit.id} type="button" onClick={() => { void markHeaderHabit(habit); }} title={habit.name} aria-label={`Mark ${habit.name}`} className={`group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${historyLogs[habit.id]?.[todayId]?.status === 'finished' || (habit.type !== 'checkmark' && (historyLogs[habit.id]?.[todayId]?.value ?? 0) > 0) ? 'border-emerald-400/70 bg-emerald-500/30 text-emerald-300 shadow-sm shadow-emerald-500/20' : 'border-teal-400/20 bg-teal-500/5 hover:border-teal-400/45 hover:bg-teal-500/10'}`}>
                       <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-teal-400 transition-transform group-hover:scale-110" />
                     </button>
                   ))}

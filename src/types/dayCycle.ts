@@ -20,7 +20,8 @@ export interface DayRecord {
   dateId: string; // "YYYY-MM-DD"
   status: DayState;
   startedAt?: string; // ISO
-  endedAt?: string; // ISO
+  endedAt?: string;
+  closureRitual?: { kind: 'kaalchakra'; acknowledgedAt: string } | null; // ISO; null explicitly opts out
   reopenedAt?: string; // ISO
   topPriorities?: string[]; // Up to 3 task IDs or priority texts
   intentionsForTomorrow?: string;

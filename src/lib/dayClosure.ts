@@ -1,3 +1,4 @@
+import { assertTodayRitual } from '@/utils/kaalchakra';
 import type { Firestore } from 'firebase/firestore';
 import { startBackgroundActivity } from './backgroundActivities';
 import { commitLocalMutations, readLocalCollection } from './storage/localDatabase';
@@ -64,6 +65,10 @@ async function updateQueuedIntent(intent: PendingDayClosure, replacement: Pendin
 export async function prepareDayClosure(uid: string, input: DayReviewInput, isCurrentUser: () => boolean): Promise<PendingDayClosure> {
   if (!uid || !isCurrentUser()) throw new Error('Your workspace changed. Open the review again.');
   validateClosureTaskCount(input.tasks.length, input.pausedFocus ? 1 : 0);
+  if (input.ritual) {
+    if (input.ritual.dateId !== input.dateId) throw new Error('The ritual must belong to the day being reviewed.');
+    assertTodayRitual(input.ritual.dateId, new Date(), input.dayBoundaryHour ?? 4);
+  }
   const [{ doc, getDocFromCache }, { db }] = await Promise.all([import('./dataStore'), import('./firebase')]);
   // Never wait for a cloud round trip before preserving and dismissing a review.
   // Missing cache entries become strict preconditions checked on replay.
@@ -132,6 +137,8 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
     patch: {
       id: input.dateId, dateId: input.dateId, status: 'closed', endedAt: now, updatedAt: now,
       ...(!daySnapshot.exists() ? { createdAt: now } : {}),
+      // Clear an earlier gesture when a reopened review is saved without opting in.
+      closureRitual: input.ritual ? { kind: 'kaalchakra', acknowledgedAt: now } : null,
       intentionsForTomorrow: input.reflection.improve, summarySnapshot: closureData(input.snapshot), lastClosureId: id,
     },
   });

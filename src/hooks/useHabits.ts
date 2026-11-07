@@ -1,3 +1,4 @@
+import { useActivityDay } from './useActivityDay';
 import { useEffect, useMemo, useState } from 'react';
 import { Timestamp, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
@@ -477,7 +478,9 @@ function templateToSegment(template: SegmentTemplate, seenIds: Set<string>): Tim
   };
 }
 
-export function useHabits(dateId = getTodayId()): UseHabitsReturn {
+export function useHabits(selectedDateId?: string): UseHabitsReturn {
+  const { todayId } = useActivityDay();
+  const dateId = selectedDateId ?? todayId;
   const { user } = useAuth();
   const uid = user?.uid ?? '';
   const cacheKey = `habits:${dateId}` as const;

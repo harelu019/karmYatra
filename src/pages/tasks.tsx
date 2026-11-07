@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { Link } from 'wouter';
 import { useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
@@ -65,8 +66,8 @@ function formatCompletedAt(value: SegmentTask['completedAt']): string {
   return date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
 }
 
-function getTomorrowId(): string {
-  const [year, month, day] = getTodayId().split('-').map(Number);
+function getTomorrowId(todayId: string): string {
+  const [year, month, day] = todayId.split('-').map(Number);
   const date = new Date(year, (month || 1) - 1, day || 1);
   date.setDate(date.getDate() + 1);
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
@@ -116,6 +117,7 @@ function DraggableTaskCard({ task, onReorderEnd, children }: {
 }
 
 export default function TasksPage() {
+  const { todayId } = useActivityDay();
   const {
     allTasks,
     todayTasks,
@@ -306,7 +308,7 @@ export default function TasksPage() {
             </div>
           </div>
 
-          <PlanningFeedback tasks={todayTasks} dateId={getTodayId()} />
+          <PlanningFeedback tasks={todayTasks} dateId={todayId} />
 
           {/* Task Templates Drawer (if open) */}
           <AnimatePresence>
@@ -854,7 +856,7 @@ export default function TasksPage() {
               <button
                 type="button"
                 onClick={async () => {
-                  await bulkMoveDate(selectedTaskIds, getTomorrowId());
+                  await bulkMoveDate(selectedTaskIds, getTomorrowId(todayId));
                   toast.success(`Moved ${selectedTaskIds.length} tasks to tomorrow`);
                   setSelectedTaskIds([]);
                 }}

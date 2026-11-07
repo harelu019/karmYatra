@@ -1,4 +1,5 @@
-import { useLocalDateId } from "./useWallClock";
+import { assertTodayRitual } from '@/utils/kaalchakra';
+import { useActivityDay } from "./useActivityDay";
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
@@ -39,7 +40,7 @@ function useDayCycleState() {
   const activeUid = useRef(uid);
   activeUid.current = uid;
   useEffect(() => { activeUid.current = uid; return () => { activeUid.current = ''; }; }, [uid]);
-  const todayId = useLocalDateId();
+  const { todayId, boundaryHour } = useActivityDay();
   const [pendingReviews, setPendingReviews] = useState<PendingDayClosure[]>([]);
   const [reviewRecoveryError, setReviewRecoveryError] = useState<string | null>(null);
 
@@ -74,9 +75,10 @@ function useDayCycleState() {
   const queueDayReview = async (input: DayReviewInput, validateTimer?: () => void): Promise<void> => {
     const owner = uid;
     const current = () => Boolean(owner) && activeUid.current === owner;
-    const intent = await prepareDayClosure(owner, input, current);
+    const intent = await prepareDayClosure(owner, { ...input, dayBoundaryHour: boundaryHour }, current);
     if (!current()) throw new Error('Your workspace changed. Open the review again.');
     validateTimer?.();
+    if (input.ritual) assertTodayRitual(input.ritual.dateId, new Date(), boundaryHour);
     await persistDayClosure(intent);
     if (current()) void retryDayClosure(intent, current).catch(() => {});
   };

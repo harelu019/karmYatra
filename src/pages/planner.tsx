@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -17,8 +18,10 @@ const dateId = (date: Date) => format(date, 'yyyy-MM-dd');
 const duration = (minutes: number) => minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` : `${minutes}m`;
 
 export default function PlannerPage() {
-  const [weekDate, setWeekDate] = useState(new Date());
-  const [selectedDay, setSelectedDay] = useState(() => dateId(new Date()));
+  const { todayId: today } = useActivityDay();
+  const activeDate = new Date(`${today}T12:00:00`);
+  const [weekDate, setWeekDate] = useState(activeDate);
+  const [selectedDay, setSelectedDay] = useState(() => today);
   const [calendarOpen, setCalendarOpen] = useState(false);
   const [draggedTask, setDraggedTask] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
@@ -28,8 +31,7 @@ export default function PlannerPage() {
   const { categories } = useCategories();
   const weekStart = useMemo(() => startOfWeek(weekDate, { weekStartsOn: 1 }), [weekDate]);
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)), [weekStart]);
-  const today = dateId(new Date());
-  const isCurrentWeek = dateId(weekStart) === dateId(startOfWeek(new Date(), { weekStartsOn: 1 }));
+  const isCurrentWeek = dateId(weekStart) === dateId(startOfWeek(activeDate, { weekStartsOn: 1 }));
   const weekLabel = `${format(weekStart, 'MMM d')} – ${format(endOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d')}`;
   const plannedTasks = useMemo(() => getTasksForDates(days.map(dateId)).filter((task) => task.status !== 'dropped'), [getTasksForDates, days]);
 
@@ -59,7 +61,7 @@ export default function PlannerPage() {
       <header className="flex flex-col gap-4 border-b border-border/50 pb-5 sm:flex-row sm:items-end sm:justify-between">
         <div><p className="mb-1 font-serif text-xl font-semibold tracking-tight text-foreground">What’s ahead</p><p className="max-w-2xl text-sm text-muted-foreground">Plan your week, review finished work, and move tasks between days.</p></div>
         <div className="flex flex-wrap items-center gap-2">
-          {!isCurrentWeek && <button type="button" onClick={() => { const now = new Date(); setWeekDate(now); setSelectedDay(dateId(now)); }} className="h-10 rounded-xl border border-border bg-card px-4 text-xs font-semibold hover:bg-muted">Jump to today</button>}
+          {!isCurrentWeek && <button type="button" onClick={() => { const now = activeDate; setWeekDate(now); setSelectedDay(dateId(now)); }} className="h-10 rounded-xl border border-border bg-card px-4 text-xs font-semibold hover:bg-muted">Jump to today</button>}
           <button type="button" onClick={() => setWeekDate((current) => subWeeks(current, 1))} aria-label="Previous week" className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-transform duration-150 hover:text-foreground motion-safe:hover:scale-110 motion-safe:active:scale-95 motion-reduce:transition-none"><ChevronLeft className="h-4 w-4" /></button>
           <Popover open={calendarOpen} onOpenChange={setCalendarOpen}><PopoverTrigger asChild><button type="button" className="flex h-10 min-w-36 items-center justify-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 text-sm font-semibold text-primary hover:bg-primary/10"><CalendarDays className="h-4 w-4" />{weekLabel}</button></PopoverTrigger><PopoverContent align="end" className="w-auto rounded-2xl p-2"><p className="px-3 pt-2 text-xs font-semibold text-muted-foreground">Jump to any day</p><Calendar mode="single" selected={weekDate} onSelect={(day) => { if (!day) return; setWeekDate(day); setSelectedDay(dateId(day)); setCalendarOpen(false); }} captionLayout="dropdown" startMonth={new Date(2020, 0)} endMonth={new Date(2035, 11)} /></PopoverContent></Popover>
           <button type="button" onClick={() => setWeekDate((current) => addWeeks(current, 1))} aria-label="Next week" className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-transform duration-150 hover:text-foreground motion-safe:hover:scale-110 motion-safe:active:scale-95 motion-reduce:transition-none"><ChevronRight className="h-4 w-4" /></button>
@@ -68,7 +70,7 @@ export default function PlannerPage() {
 
       <div className="min-w-0">
         <div className="min-w-0 space-y-4">
-          {overdueTasks.length > 0 && <section className="flex flex-col gap-3 rounded-2xl border border-rose-400/25 bg-rose-400/[.06] p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-400/10 text-rose-300"><Zap className="h-4 w-4" /></div><div><p className="text-xs font-bold text-foreground">{overdueTasks.length} overdue {overdueTasks.length === 1 ? 'task' : 'tasks'}</p><p className="text-xs text-muted-foreground">Bring one forward to keep your week clear.</p></div></div><div className="flex flex-wrap gap-2">{overdueTasks.slice(0, 2).map((task) => <button key={task.id} type="button" onClick={() => void moveTask(task.id, new Date())} className="rounded-lg border border-rose-400/20 bg-background/50 px-3 py-2 text-xs font-semibold text-foreground hover:border-rose-300/60">{task.title} · Move to today</button>)}</div></section>}
+          {overdueTasks.length > 0 && <section className="flex flex-col gap-3 rounded-2xl border border-rose-400/25 bg-rose-400/[.06] p-4 sm:flex-row sm:items-center sm:justify-between"><div className="flex items-center gap-3"><div className="flex h-9 w-9 items-center justify-center rounded-xl bg-rose-400/10 text-rose-300"><Zap className="h-4 w-4" /></div><div><p className="text-xs font-bold text-foreground">{overdueTasks.length} overdue {overdueTasks.length === 1 ? 'task' : 'tasks'}</p><p className="text-xs text-muted-foreground">Bring one forward to keep your week clear.</p></div></div><div className="flex flex-wrap gap-2">{overdueTasks.slice(0, 2).map((task) => <button key={task.id} type="button" onClick={() => void moveTask(task.id, activeDate)} className="rounded-lg border border-rose-400/20 bg-background/50 px-3 py-2 text-xs font-semibold text-foreground hover:border-rose-300/60">{task.title} · Move to today</button>)}</div></section>}
 
           <AnimatePresence mode="wait" initial={false}>
             <motion.div key={weekLabel} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.18 }} className="flex flex-col gap-3">

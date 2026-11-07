@@ -2,7 +2,7 @@ import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
-import { doc, getDoc } from '@/lib/dataStore';
+import { doc, onSnapshot } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { usePromises, type PromiseUpdate } from '../hooks/usePromises';
@@ -36,6 +36,8 @@ export default function PromisesPage() {
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
   const [hasPIN, setHasPIN] = useState<boolean | null>(null);
   const [checkingPIN, setCheckingPIN] = useState(true);
+  const [securityError, setSecurityError] = useState<string | null>(null);
+  const [securityAttempt, setSecurityAttempt] = useState(0);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinModalMode, setPinModalMode] = useState<'verify' | 'setup' | 'change'>('verify');
 
@@ -46,33 +48,39 @@ export default function PromisesPage() {
   // Tab state: 'active' | 'archived'
   const [tab, setTab] = useState<'active' | 'archived'>('active');
 
-  const securityRef = doc(db, 'users', uid, 'userSettings', 'security');
-
-  const checkPinConfig = async () => {
-    if (!uid) return;
-    setCheckingPIN(true);
-    try {
-      const snap = await getDoc(securityRef);
-      if (snap.exists() && snap.data().pinHash) {
-        setHasPIN(true);
-        if (!isPINVerified) {
-          setPinModalMode('verify');
-          setPinModalOpen(true);
-        }
-      } else {
-        setHasPIN(false);
-      }
-    } catch (err) {
-      console.error(err);
-      toast.error('Failed to load security settings.');
-    } finally {
-      setCheckingPIN(false);
-    }
-  };
-
   useEffect(() => {
-    checkPinConfig();
-  }, [uid, isPINVerified]);
+    let active = true;
+    let resolved = false;
+    setHasPIN(null);
+    setCheckingPIN(true);
+    setSecurityError(null);
+    setPinModalOpen(false);
+    if (!uid) { setCheckingPIN(false); setSecurityError('Sign in to open Promises.'); return; }
+    const timer = window.setTimeout(() => {
+      if (!active) return;
+      stop();
+      if (resolved) return;
+      setCheckingPIN(false);
+      setSecurityError('Security preferences could not be confirmed. Check your connection and retry.');
+    }, 8000);
+    const stop = onSnapshot(doc(db, 'users', uid, 'userSettings', 'security'), snapshot => {
+      // An absent cloud cache entry is not proof that an existing PIN was removed.
+      if (!active || (!snapshot.exists() && snapshot.metadata.fromCache)) return;
+      resolved = true;
+      if (!snapshot.metadata.fromCache) window.clearTimeout(timer);
+      setHasPIN(Boolean(snapshot.data()?.pinHash));
+      setCheckingPIN(false);
+      setSecurityError(null);
+    }, () => {
+      if (!active) return;
+      window.clearTimeout(timer);
+      setCheckingPIN(false);
+      setSecurityError('Could not load security preferences. Please retry.');
+    });
+    return () => { active = false; window.clearTimeout(timer); stop(); };
+  }, [uid, securityAttempt]);
+
+  const canAccess = !checkingPIN && !securityError && (hasPIN === false || isPINVerified);
 
   const handlePINSuccess = () => {
     setPinModalOpen(false);
@@ -171,22 +179,22 @@ export default function PromisesPage() {
               </div>
 
               {/* Settings button to change PIN */}
-              {isPINVerified && hasPIN && (
+              {canAccess && (
                 <button
                   onClick={() => {
-                    setPinModalMode('change');
+                    setPinModalMode(hasPIN ? 'change' : 'setup');
                     setPinModalOpen(true);
                   }}
                   className="p-2 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 text-xs font-semibold"
-                  title="Change PIN"
+                  title={hasPIN ? "Change PIN" : "Add optional PIN"}
                 >
                   <Settings className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">Change PIN</span>
+                  <span className="hidden sm:inline">{hasPIN ? "Change PIN" : "Add optional PIN"}</span>
                 </button>
               )}
             </div>
             <p className="text-sm text-muted-foreground mt-2 font-normal leading-relaxed">
-              Promises and commitments you make to yourself. The PIN is an in-app access prompt; it does not encrypt synced or cached content.
+              Promises and commitments you make to yourself. An optional access PIN can be added whenever you choose.
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
           </motion.div>
@@ -196,34 +204,9 @@ export default function PromisesPage() {
               <div className="w-6 h-6 rounded-full border-2 border-primary/30 border-t-primary animate-spin" />
               <p className="text-xs text-muted-foreground">Checking security preferences...</p>
             </div>
-          ) : !hasPIN ? (
-            /* PIN SETUP SCREEN */
-            <motion.div
-              initial={{ opacity: 0, y: 15 }}
-              animate={{ opacity: 1, y: 0 }}
-              className="rounded-3xl border border-border bg-card p-6 sm:p-8 flex flex-col items-center text-center gap-5 mt-2 shadow-sm"
-            >
-              <div className="w-14 h-14 rounded-2xl bg-primary/10 flex items-center justify-center text-primary">
-                <Lock className="w-7 h-7" />
-              </div>
-              <div className="flex flex-col gap-1.5 max-w-sm">
-                  <h3 className="font-bold text-lg text-foreground">Add a Promises access PIN</h3>
-                <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-                  Set a 4 to 6 digit PIN to add an access prompt before opening this tab. This does not encrypt your synced or cached data.
-                </p>
-              </div>
-              <button
-                onClick={() => {
-                  setPinModalMode('setup');
-                  setPinModalOpen(true);
-                }}
-                className="h-12 w-full max-w-[240px] rounded-2xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-lg shadow-primary/20 hover:shadow-primary/35 transition-all flex items-center justify-center gap-1.5"
-              >
-                <Key className="w-3.5 h-3.5" />
-                Set Access PIN
-              </button>
-            </motion.div>
-          ) : !isPINVerified ? (
+          ) : securityError ? (
+            <div role="alert" className="rounded-2xl border border-border bg-card p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-4 rounded-xl border border-border px-4 py-2 text-sm" onClick={() => setSecurityAttempt(value => value + 1)}>Retry</button></div>
+          ) : hasPIN && !isPINVerified ? (
             /* PIN LOCKED STATE */
             <motion.div
               initial={{ opacity: 0, y: 10 }}
@@ -336,15 +319,12 @@ export default function PromisesPage() {
         onSuccess={handlePINSuccess}
         onClose={() => {
           setPinModalOpen(false);
-          // If user hasn't verified yet, navigate them away from the protected page
-          if (hasPIN && !isPINVerified) {
-            window.history.back();
-          }
+
         }}
       />
 
       <AnimatePresence>
-      {hasPIN && isPINVerified && spotlightId && promises.find(item => item.id === spotlightId) && <CommitmentSpotlight key={spotlightId}
+      {canAccess && spotlightId && promises.find(item => item.id === spotlightId) && <CommitmentSpotlight key={spotlightId}
         item={promises.find(item => item.id === spotlightId)!} kind="promise" onClose={() => setSpotlightId(null)}
         onEdit={item => { setSelectedPromise(item); setEditModalOpen(true); }}
         onStatus={async (item, status) => { await updatePromise(item.id, commitmentStatusUpdate(status)); toast.success(status === 'broken' ? 'Marked as broken. You can restore this promise any time.' : 'Promise updated.'); }}
@@ -353,7 +333,7 @@ export default function PromisesPage() {
 
       {/* Promise Edit/Add Modal */}
       <PromiseEditModal
-        isOpen={editModalOpen && hasPIN === true && isPINVerified}
+        isOpen={editModalOpen && canAccess}
         promise={selectedPromise}
         onSave={handleCreatePromise}
         onUpdate={handleUpdatePromise}

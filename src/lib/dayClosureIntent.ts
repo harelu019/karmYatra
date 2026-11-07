@@ -69,10 +69,13 @@ export function validateClosureReplay(intent: PendingDayClosure, documents: Arra
 }
 
 export interface DayReviewInput {
+  dayBoundaryHour?: number;
   dateId: string;
   tasks: SegmentTask[];
   triage: Record<string, 'carry' | 'drop'>;
   reflection: { good: string; wrong: string; improve: string; rating: number; createdAt?: string };
   snapshot: DaySummarySnapshot;
   pausedFocus?: FocusSession;
+  /** Optional gesture, checked against the local date before durable queuing. */
+  ritual?: { dateId: string };
 }

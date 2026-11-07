@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { addDays, format, startOfWeek, subMonths } from "date-fns";
@@ -58,8 +59,8 @@ interface NumericEditor {
   date: string;
 }
 
-function dateIdFromOffset(offset: number): string {
-  return format(addDays(new Date(), -offset), "yyyy-MM-dd");
+function dateIdFromOffset(offset: number, anchor = new Date()): string {
+  return format(addDays(anchor, -offset), "yyyy-MM-dd");
 }
 
 function getState(
@@ -239,10 +240,11 @@ function buildRangeSeries(
   habit: HabitDefinition,
   historyLogs: HabitHistory,
   range: AnalysisRange,
+  todayId: string,
 ): SeriesPoint[] {
   const days = range === "week" ? 7 : range === "month" ? 30 : 365;
   const chronological = Array.from({ length: days }, (_, index) =>
-    dateIdFromOffset(days - 1 - index),
+    dateIdFromOffset(days - 1 - index, new Date(`${todayId}T12:00:00`)),
   );
 
   if (range === "week") {
@@ -455,6 +457,8 @@ export function LoopHabitTracker({
   exportBackup,
   restoreBackup,
 }: LoopHabitTrackerProps) {
+  const { todayId } = useActivityDay();
+  const activityAnchor = new Date(`${todayId}T12:00:00`);
   const [dayCount, setDayCount] = useState(45);
   const [searchQuery, setSearchQuery] = useState("");
   const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(
@@ -473,21 +477,21 @@ export function LoopHabitTracker({
 
   const dates = useMemo(
     () =>
-      Array.from({ length: dayCount }, (_, index) => dateIdFromOffset(index)),
-    [dayCount],
+      Array.from({ length: dayCount }, (_, index) => dateIdFromOffset(index, activityAnchor)),
+    [dayCount, todayId],
   );
   const monthDates = useMemo(
-    () => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index)),
-    [],
+    () => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index, activityAnchor)),
+    [todayId],
   );
   const previousMonthDates = useMemo(
     () =>
-      Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index + 30)),
-    [],
+      Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index + 30, activityAnchor)),
+    [todayId],
   );
   const yearDates = useMemo(
-    () => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index)),
-    [],
+    () => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index, activityAnchor)),
+    [todayId],
   );
   const selectedHabitStats = selectedHabit
     ? selectedHabit.trackStreaks === false ? null : getHabitStreakStats(selectedHabit, historyLogs)
@@ -499,19 +503,18 @@ export function LoopHabitTracker({
   const scoreSeries = useMemo(
     () =>
       selectedHabit
-        ? buildRangeSeries(selectedHabit, historyLogs, scoreRange)
+        ? buildRangeSeries(selectedHabit, historyLogs, scoreRange, todayId)
         : [],
-    [selectedHabit, historyLogs, scoreRange],
+    [selectedHabit, historyLogs, scoreRange, todayId],
   );
   const historySeries = useMemo(
     () =>
       selectedHabit
-        ? buildRangeSeries(selectedHabit, historyLogs, historyRange)
+        ? buildRangeSeries(selectedHabit, historyLogs, historyRange, todayId)
         : [],
-    [selectedHabit, historyLogs, historyRange],
+    [selectedHabit, historyLogs, historyRange, todayId],
   );
 
-  const todayId = dateIdFromOffset(0);
   const calendarScrollRef = useRef<HTMLDivElement | null>(null);
 
   const calendarWeeks = useMemo(() => {

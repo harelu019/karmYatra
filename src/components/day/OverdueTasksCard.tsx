@@ -10,14 +10,14 @@ import {
 } from 'lucide-react';
 import { useTasks } from '../../hooks/useTasks';
 import { useCategories } from '../../hooks/useCategories';
-import { useLocalDateId } from '../../hooks/useWallClock';
+import { useActivityDay } from '../../hooks/useActivityDay';
 import { OverdueReviewModal } from '../modals/OverdueReviewModal';
 import { toast } from 'sonner';
 
 export function OverdueTasksCard() {
   const { overdueTasks, editTask, setTaskStatus } = useTasks();
   const { categories } = useCategories();
-  const todayId = useLocalDateId();
+  const { todayId } = useActivityDay();
 
   const [modalOpen, setModalOpen] = useState(false);
 

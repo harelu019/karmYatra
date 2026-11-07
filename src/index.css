@@ -660,7 +660,72 @@ html.performance-mode.theme-transitioning *::after {
   .group:focus-within .goal-expand-control { opacity: 1; }
 }
 
-/* The immersive timer owns a single opaque, viewport-sized surface. */
+/* A finite ink curtain covers the workspace before the immersive controls arrive.
+   Only transforms move the clouds; no animated filters or canvas render loop. */
+.focus-immersion-backdrop { --immersion-ink: #090b10; background: var(--immersion-ink); }
+.focus-immersion-cloud {
+  position: absolute;
+  left: 50%; top: 50%;
+  width: 160vmax; height: 160vmax;
+  margin: -80vmax;
+  border-radius: 46% 54% 48% 52% / 54% 45% 55% 46%;
+  background: var(--immersion-ink);
+  pointer-events: none;
+}
+.focus-immersion-cloud-near { --ink-x: 48vw; --ink-y: 46vh; --ink-turn: -24deg; }
+.focus-immersion-cloud-middle { --ink-x: 54vw; --ink-y: -38vh; --ink-turn: 32deg; border-radius: 58% 42% 62% 38%; }
+.focus-immersion-cloud-far { --ink-x: -44vw; --ink-y: 52vh; --ink-turn: -38deg; border-radius: 42% 58% 39% 61%; }
+@keyframes immersion-ink-spread {
+  from { transform: translate(var(--ink-x), var(--ink-y)) rotate(var(--ink-turn)) scale(.001); }
+  to { transform: translate(0, 0) rotate(0deg) scale(1); }
+}
+@keyframes immersion-backdrop-enter {
+  0%, 65% { background: transparent; }
+  100% { background: var(--immersion-ink); }
+}
+@keyframes immersion-backdrop-leave {
+  0% { background: var(--immersion-ink); }
+  24%, 100% { background: transparent; }
+}
+@keyframes immersion-content-enter { from, to { opacity: 1; } }
+@keyframes immersion-content-leave { from, to { opacity: 1; } }
+@keyframes immersion-scene-enter {
+  from { opacity: 0; transform: translateY(26px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes immersion-scene-leave {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(16px); }
+}
+.focus-immersion-backdrop[data-state="open"] { animation: immersion-backdrop-enter 920ms both; }
+.focus-immersion-backdrop[data-state="open"] .focus-immersion-cloud { animation: immersion-ink-spread 760ms cubic-bezier(.32, .04, .24, 1) both; }
+.focus-immersion-backdrop[data-state="open"] .focus-immersion-cloud-middle { animation-delay: 75ms; }
+.focus-immersion-backdrop[data-state="open"] .focus-immersion-cloud-far { animation-delay: 130ms; }
+.focus-immersion[data-state="open"] { animation: immersion-content-enter 920ms both; }
+.focus-immersion[data-state="open"] .focus-immersion-scene { animation: immersion-scene-enter 460ms 460ms cubic-bezier(.22, 1, .36, 1) both; }
+.focus-immersion-backdrop[data-state="closed"] { animation: immersion-backdrop-leave 720ms both; }
+.focus-immersion-backdrop[data-state="closed"] .focus-immersion-cloud { animation: immersion-ink-spread 540ms 180ms cubic-bezier(.45, 0, .65, 1) reverse both; }
+.focus-immersion[data-state="closed"] { pointer-events: none; animation: immersion-content-leave 720ms both; }
+.focus-immersion[data-state="closed"] .focus-immersion-scene { animation: immersion-scene-leave 180ms ease-in both; }
+/* Smaller render cost on devices that request performance mode. */
+@keyframes immersion-simple-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes immersion-simple-leave { from { opacity: 1; } to { opacity: 0; } }
+html.performance-mode .focus-immersion-cloud { display: none; }
+html.performance-mode .focus-immersion-backdrop[data-state="open"] { animation: immersion-simple-enter 300ms both; }
+html.performance-mode .focus-immersion-backdrop[data-state="closed"] { animation: immersion-simple-leave 240ms both; }
+html.performance-mode .focus-immersion[data-state="open"] { animation-duration: 300ms; }
+html.performance-mode .focus-immersion[data-state="closed"] { animation-duration: 240ms; }
+html.performance-mode .focus-immersion[data-state="open"] .focus-immersion-scene { animation-duration: 240ms; animation-delay: 60ms; }
+/* Clear delays too: the global reduced-motion rule shortens durations only. */
+html.reduce-motion .focus-immersion-backdrop,
+html.reduce-motion .focus-immersion,
+html.reduce-motion .focus-immersion-cloud,
+html.reduce-motion .focus-immersion-scene { animation-delay: 0ms !important; animation-duration: .01ms !important; }
+@media (prefers-reduced-motion: reduce) {
+  .focus-immersion-backdrop, .focus-immersion, .focus-immersion-cloud, .focus-immersion-scene { animation-delay: 0ms !important; animation-duration: .01ms !important; }
+}
+
+/* Keep the workspace at rest for the complete dialog lifetime, including exit. */
 html[data-focus-immersive="true"] .lumina-app-frame * { animation-play-state: paused !important; }
 .focus-stage { color: hsl(var(--foreground)); }
 .focus-stage[data-resting="true"] { color: hsl(165 45% 42%); }
@@ -884,3 +949,158 @@ html.performance-mode .sidebar-glass {
 .focus-immersion button:not(:disabled):active, .focus-immersive-controls button:not(:disabled):active { transform: scale(.97); }
 html.reduce-motion .focus-immersion button, html.reduce-motion .focus-immersive-controls button { transform: none !important; }
 @media (prefers-reduced-motion: reduce) { .focus-immersion button, .focus-immersive-controls button { transform: none !important; } }
+
+/* Kaalchakra: quiet calendar surfaces with finite, purposeful motion. */
+.kc-page, .kc-view { --kc-amber: 36 85% 44%; --kc-ease: cubic-bezier(.22,1,.36,1); }
+.dark .kc-page, .dark .kc-view { --kc-amber: 38 80% 70%; }
+.kc-eyebrow { font-size: 9px; font-weight: 700; letter-spacing: .17em; text-transform: uppercase; color: hsl(var(--muted-foreground)); line-height: 1.6; }
+.kc-experience { position: relative; border: 1px solid hsl(var(--border)/.8); border-radius: 26px; background: hsl(var(--card)/.92); box-shadow: 0 20px 60px -50px #0005; }
+.kc-experience[data-expanded="true"] { visibility: hidden; }
+.kc-view { padding: clamp(14px,2.4vw,30px); background: radial-gradient(ellipse at 70% 0%,hsl(var(--kc-amber)/.055),transparent 42%); border-radius: inherit; }
+.kc-goal-pill { display: flex; align-items: center; max-width: 100%; border: 1px solid hsl(var(--border)); border-radius: 999px; background: linear-gradient(120deg,hsl(var(--foreground)/.035),transparent),hsl(var(--background)/.82); box-shadow: inset 0 1px 0 hsl(var(--foreground)/.05),0 8px 25px -20px #0007; }
+.kc-pill-orbit { display: grid; place-items: center; width: 26px; height: 26px; border: 1px solid hsl(var(--kc-amber)/.25); border-radius: 50%; color: hsl(var(--kc-amber)); }
+.kc-icon-button { display: inline-flex; align-items: center; justify-content: center; width: 36px; height: 36px; border-radius: 12px; color: hsl(var(--muted-foreground)); flex-shrink: 0; transition: background 160ms,color 160ms,transform 180ms; }
+.kc-icon-button:hover { color: hsl(var(--foreground)); background: hsl(var(--muted)/.65); }
+.kc-primary, .kc-secondary { display: inline-flex; align-items: center; justify-content: center; min-height: 38px; border-radius: 12px; padding: 9px 14px; font-size: 11px; line-height: 1.3; font-weight: 650; transition: transform 180ms,background 180ms,border-color 180ms; }
+.kc-primary { background: hsl(35 76% 36%); color: #fff9ed; border: 1px solid hsl(35 76% 36%); }
+.dark .kc-primary { background: #e7c58e; color: #241b0d; border-color: #e7c58e; }
+.kc-secondary { border: 1px solid hsl(var(--border)); color: hsl(var(--foreground)); background: hsl(var(--background)/.5); }
+.kc-primary:hover, .kc-secondary:hover { transform: translateY(-1px); }
+.kc-primary:disabled, .kc-secondary:disabled, .kc-icon-button:disabled { opacity: .45; cursor: default; transform: none; }
+.kc-view button:focus-visible, .kc-field:focus-visible, .kc-calendar:focus-visible, .kc-month-input:focus-visible { outline: 2px solid hsl(var(--kc-amber,36 85% 44%)); outline-offset: 3px; }
+.kc-countdown { margin-top: 7px; font-family: var(--font-serif,Georgia,serif); font-size: clamp(28px,3.3vw,47px); line-height: 1.15; letter-spacing: -.035em; font-weight: 450; font-variant-numeric: tabular-nums; }
+.kc-content-grid { display: grid; grid-template-columns: minmax(0,1fr) clamp(280px,26%,340px); align-items: start; gap: 22px; }
+.kc-calendar-toolbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; min-height: 40px; margin-bottom: 16px; }
+.kc-calendar-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.kc-month-input { max-width: 150px; background: hsl(var(--background)/.7); border: 1px solid hsl(var(--border)); border-radius: 10px; padding: 7px; font-size: 11px; color: hsl(var(--foreground)); color-scheme: light; }
+.dark .kc-month-input { color-scheme: dark; }
+.kc-calendar { --kc-month-height: 620px; border-radius: 19px; border: 1px solid hsl(var(--border)/.8); background: hsl(var(--background)/.48); }
+.kc-calendar-scroll { height: min(76dvh,900px); min-height: 460px; overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; scroll-padding-top: 12px; overflow-anchor: none; }
+.kc-month { display: flex; flex-direction: column; position: relative; height: var(--kc-month-height); padding: 18px 16px 26px; box-sizing: border-box; border-bottom: 1px solid hsl(var(--border)/.6); }
+.kc-month:last-child { border-bottom-color: transparent; }
+.kc-month-heading { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; height: 65px; padding-bottom: 13px; }
+.kc-weekdays { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); align-items: center; flex-shrink: 0; height: 25px; text-align: center; font-size: 11px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.kc-days { display: grid; grid-template-columns: repeat(7,minmax(0,1fr)); grid-template-rows: repeat(6,minmax(0,1fr)); gap: 5px; flex: 1; min-height: 0; }
+.kc-day { position: relative; display: flex; flex-direction: column; align-items: start; min-width: 0; min-height: 0; border: 1px solid hsl(var(--border)/.65); border-radius: 10px; padding: 7px; background: hsl(var(--card)/.6); text-align: left; transition: background 180ms,border-color 180ms,box-shadow 180ms; }
+.kc-day:hover { background: hsl(var(--kc-amber)/.07); border-color: hsl(var(--kc-amber)/.4); }
+.kc-day-number { font-size: 13px; font-weight: 600; line-height: 1; font-variant-numeric: tabular-nums; }
+.kc-day[data-past="true"] { color: hsl(var(--muted-foreground)); background: hsl(var(--muted)/.2); }
+.kc-day[aria-pressed="true"] { box-shadow: inset 0 0 0 1px hsl(var(--kc-amber)/.55); border-color: hsl(var(--kc-amber)/.4); }
+.kc-day[data-today="true"] { border-color: hsl(var(--kc-amber)/.7); background: hsl(var(--kc-amber)/.09); color: hsl(var(--foreground)); }
+.kc-today-label { position: absolute; top: 6px; right: 5px; font-size: 7px; font-weight: 700; text-transform: uppercase; letter-spacing: .02em; color: hsl(var(--kc-amber)); }
+.kc-day-cross { position: absolute; top: 50%; left: 50%; width: min(75%,48px); height: 75%; transform: translate(-50%,-50%); fill: none; stroke: hsl(var(--kc-amber)/.65); stroke-width: 2; stroke-linecap: round; pointer-events: none; }
+.kc-day-cross[data-prepared="true"] { stroke: hsl(var(--kc-amber)); stroke-dasharray: 60; stroke-dashoffset: 0; }
+.kc-day-cross[data-prepared="true"] path { animation: kc-cross-write 300ms var(--kc-ease) both; }
+.kc-day-cross[data-prepared="true"] path+path { animation-delay: 160ms; }
+.kc-day-cross[data-pending="true"] { stroke-dasharray: 3 4; opacity: .75; }
+.kc-day[data-drop="true"] { box-shadow: 0 0 0 3px hsl(var(--kc-amber)/.22),inset 0 0 25px hsl(var(--kc-amber)/.12); }
+.kc-day-marks { display: flex; align-items: center; gap: 4px; position: absolute; bottom: 6px; left: 7px; }
+.kc-work-dot, .kc-event-dot, .kc-goal-marker { display: inline-block; width: 5px; height: 5px; border-radius: 50%; background: #458b78; flex-shrink: 0; }
+.kc-event-dot { background: #7b87b9; }
+.kc-goal-marker { background: hsl(var(--kc-amber)); }
+.kc-day-event { display: flex; width: 100%; align-items: center; gap: 2px; margin-top: auto; margin-bottom: 11px; font-size: 10px; line-height: 1.3; color: hsl(var(--muted-foreground)); }
+.kc-history-status { position: absolute; bottom: 7px; left: 16px; right: 16px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 8px; color: hsl(var(--muted-foreground)); }
+.kc-legend { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14px; padding: 13px 0 2px; font-size: 9px; color: hsl(var(--muted-foreground)); }
+.kc-legend > span { display: inline-flex; align-items: center; gap: 5px; }
+.kc-legend-x { font-style: normal; font-size: 17px; line-height: 10px; color: hsl(var(--kc-amber)); }
+.kc-aside { display: flex; flex-direction: column; gap: 16px; min-width: 0; }
+.kc-goal-overview { min-width: 0; border: 1px solid hsl(var(--kc-amber)/.22); border-radius: 19px; padding: 18px; background: linear-gradient(145deg,hsl(var(--kc-amber)/.05),transparent),hsl(var(--background)/.4); }
+.kc-goal-overview .kc-goal-pill { width: 100%; min-width: 0; }
+.kc-goal-overview .kc-pill-orbit { flex-shrink: 0; }
+.kc-goal-summary { margin-top: 20px; }
+.kc-goal-title { margin-top: 7px; font-size: 16px; font-weight: 600; line-height: 1.5; overflow-wrap: anywhere; }
+.kc-goal-overview .kc-countdown { max-width: 100%; margin-top: 10px; font-size: clamp(25px,2.2vw,34px); line-height: 1.25; }
+.kc-goal-overview .kc-countdown > span { min-width: 0; overflow-wrap: anywhere; }
+.kc-goal-deadline { margin-top: 16px; padding-top: 14px; border-top: 1px solid hsl(var(--border)/.65); font-size: 13px; }
+.kc-goal-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 18px; }
+.kc-goal-actions > button { flex: 1; }
+.kc-linked-goals { margin-top: 18px; padding-top: 16px; border-top: 1px solid hsl(var(--border)/.65); }
+.kc-linked-goal { display: flex; align-items: start; gap: 9px; width: 100%; border-radius: 10px; padding: 10px 4px; text-align: left; }
+.kc-linked-goal:hover { background: hsl(var(--muted)/.45); }
+.kc-view-compact > .kc-goal-overview { margin-top: 16px; }
+.kc-day-details { border: 1px solid hsl(var(--border)/.7); border-radius: 19px; padding: 18px; background: hsl(var(--background)/.35); }
+.kc-detail-event { display: flex; align-items: start; gap: 9px; width: 100%; padding: 11px 0; text-align: left; }
+.kc-add-moment { display: flex; align-items: center; justify-content: center; gap: 8px; width: 100%; padding: 14px 7px; border: 1px dashed hsl(var(--border)); border-radius: 12px; color: hsl(var(--muted-foreground)); font-size: 11px; }
+.kc-ritual-dock { position: relative; display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 16px; }
+.kc-ritual-dock[data-dragging="true"] { z-index: 30; }
+.kc-cross-token { position: relative; z-index: 10; display: grid; place-items: center; width: 45px; height: 45px; flex-shrink: 0; border-radius: 14px; border: 1px solid hsl(var(--kc-amber)/.45); background: hsl(var(--background)); color: hsl(var(--kc-amber)); cursor: grab; touch-action: none; user-select: none; box-shadow: 0 4px 15px -8px #0006; }
+.kc-cross-token[data-dragging="false"] { transition: transform 300ms var(--kc-ease),box-shadow 180ms; }
+.kc-cross-token[data-dragging="true"] { cursor: grabbing; box-shadow: 0 10px 25px -10px #0008; }
+.kc-cross-token:disabled { cursor: default; opacity: .7; }
+.kc-view-compact { padding: 15px; }
+.kc-view-compact .kc-countdown { font-size: clamp(23px,4vw,32px); }
+.kc-view-compact .kc-content-grid { display: block; }
+.kc-calendar-compact { --kc-month-height: 370px; }
+.kc-calendar-compact .kc-month { padding: 13px 12px 23px; }
+.kc-calendar-compact .kc-month-heading { height: 52px; }
+.kc-calendar-compact .kc-month-heading h3 { font-size: 23px; }
+.kc-calendar-compact .kc-day { padding: 7px; }
+.kc-compact-details { margin-top: 12px; }
+.kc-compact-details summary { padding: 9px 3px; font-size: 10px; font-weight: 600; color: hsl(var(--muted-foreground)); cursor: pointer; }
+.kc-compact-details .kc-day-details { margin-top: 5px; }
+.kc-spotlight-header { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 18px 24px; border-bottom: 1px solid hsl(var(--border)/.6); }
+.kc-spotlight .kc-calendar-scroll { height: min(72dvh,820px); min-height: 420px; }
+.kc-label { display: block; font-size: 11px; font-weight: 600; color: hsl(var(--muted-foreground)); }
+.kc-field { display: block; width: 100%; min-height: 40px; margin-top: 6px; border: 1px solid hsl(var(--border)); border-radius: 12px; padding: 9px 12px; background: hsl(var(--background)); color: hsl(var(--foreground)); font-size: 13px; font-weight: 400; color-scheme: light; }
+.dark .kc-field { color-scheme: dark; }
+.kc-text-link { color: hsl(var(--foreground)); text-decoration: underline; text-underline-offset: 3px; }
+@keyframes kc-cross-write { from { stroke-dashoffset: 60; } to { stroke-dashoffset: 0; } }
+@keyframes kc-shade-enter { from { opacity: 0; } to { opacity: 1; } }
+@keyframes kc-shade-leave { to { opacity: 0; } }
+.kc-dialog-shade[data-state="open"] { animation: kc-shade-enter 220ms both; }
+.kc-dialog-shade[data-state="closed"] { animation: kc-shade-leave 180ms both; }
+@supports (backdrop-filter: blur(10px)) {
+  html:not(.performance-mode) .kc-goal-pill { backdrop-filter: blur(12px); }
+}
+@media (max-width: 1100px) { .kc-content-grid { gap: 16px; } .kc-day-details, .kc-goal-overview { padding: 16px; } }
+@media (max-width: 800px) {
+  .kc-content-grid { grid-template-columns: minmax(0,1fr); }
+  .kc-aside { display: grid; grid-template-columns: minmax(0,1fr); gap: 16px; }
+  .kc-calendar { --kc-month-height: 540px; }
+  .kc-calendar-compact { --kc-month-height: 360px; }
+}
+@media (max-width: 480px) {
+  .kc-goal-pill button:first-child { padding-left: 10px; padding-right: 10px; }
+  .kc-pill-orbit { display: none; }
+  .kc-calendar { --kc-month-height: 460px; }
+  .kc-calendar-compact { --kc-month-height: 325px; }
+  .kc-month { padding-left: 9px; padding-right: 9px; }
+  .kc-days { gap: 3px; }
+  .kc-day { padding: 7px 5px; border-radius: 8px; }
+  .kc-today-label { top: auto; bottom: 6px; right: 3px; font-size: 6px; }
+  .kc-day-marks { left: 5px; gap: 3px; }
+  .kc-day-event { display: none; }
+  .kc-aside { grid-template-columns: minmax(0,1fr); }
+  .kc-ritual-dock { flex-wrap: wrap; padding: 12px; }
+  .kc-calendar-scroll { min-height: 420px; }
+  .kc-calendar-actions { gap: 4px; }
+  .kc-spotlight-header { padding: 14px; }
+}
+html.reduce-motion .kc-day-cross path { animation-delay: 0ms !important; }
+@media (prefers-reduced-motion: reduce) { .kc-day-cross path { animation-delay: 0ms !important; } }
+html.performance-mode .kc-experience, html.performance-mode .kc-goal-pill, html.performance-mode .kc-ritual-dock { box-shadow: none; }
+.kc-deadline-marker { animation: kc-shade-enter 180ms both; }
+
+
+
+.kc-experience, .kc-spotlight { container-type: inline-size; }
+@container (max-width: 860px) {
+  .kc-content-grid { grid-template-columns: minmax(0,1fr); }
+  .kc-aside { display: grid; grid-template-columns: minmax(0,1fr); }
+}
+
+/* Centering belongs to the viewport layout; panel motion never positions a modal. */
+@keyframes kc-panel-enter { from { opacity: 0; transform: translateY(12px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes kc-panel-leave { to { opacity: 0; transform: translateY(8px) scale(.98); } }
+.kc-modal-frame[data-state="open"] { animation: kc-shade-enter 260ms both; }
+.kc-modal-frame[data-state="closed"] { animation: kc-shade-leave 180ms both; }
+.kc-modal-frame .kc-small-dialog { animation: kc-panel-enter 260ms cubic-bezier(.22,1,.36,1) both; }
+.kc-modal-frame[data-state="closed"] .kc-small-dialog { animation: kc-panel-leave 180ms ease-in both; }
+.kc-countdown-trigger { display: inline-flex; align-items: center; gap: 10px; text-align: left; border-radius: 8px; }
+.kc-countdown-trigger svg { opacity: .5; flex-shrink: 0; }
+.kc-countdown-trigger:hover svg { opacity: 1; }
+.kc-countdown-detail { border: 1px solid hsl(var(--border)); border-radius: 20px; padding: 20px; background: hsl(var(--background)/.5); }
+.kc-countdown-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.kc-countdown-metrics dd { font-family: Georgia,serif; font-size: clamp(26px,5vw,42px); font-variant-numeric: tabular-nums; }
+.kc-countdown-metrics dt { margin-top: 5px; font-size: 10px; color: hsl(var(--muted-foreground)); }
+@media (max-width: 400px) { .kc-countdown-detail { padding: 14px; } }

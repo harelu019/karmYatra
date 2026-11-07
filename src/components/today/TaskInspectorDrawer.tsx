@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -42,6 +43,7 @@ interface TaskInspectorDrawerProps {
 }
 
 export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: TaskInspectorDrawerProps) {
+  const { todayId: activityTodayId } = useActivityDay();
   const [, setLocation] = useLocation();
   const { allTasks, editTaskRecurrence, editTask, deleteTask, addSubtask, toggleSubtask, deleteSubtask } = useTasks();
   const task = initialTask ? allTasks.find((item) => item.id === initialTask.id) ?? initialTask : null;
@@ -134,11 +136,11 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
   const handleMoveTo = async (destination: 'today' | 'tomorrow') => {
     try {
       if (destination === 'today') {
-        const todayId = getTodayId();
+        const todayId = activityTodayId;
         await editTask(task.id, { dateId: todayId, isInbox: false });
         toast.success('Moved to Today');
       } else if (destination === 'tomorrow') {
-        const [y, m, d] = getTodayId().split('-').map(Number);
+        const [y, m, d] = activityTodayId.split('-').map(Number);
         const next = new Date(y, m - 1, d);
         next.setDate(next.getDate() + 1);
         const tomorrowId = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
@@ -158,7 +160,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
     }
   };
 
-  const todayId = getTodayId();
+  const todayId = activityTodayId;
   const [y, m, d] = todayId.split('-').map(Number);
   const next = new Date(y, m - 1, d);
   next.setDate(next.getDate() + 1);

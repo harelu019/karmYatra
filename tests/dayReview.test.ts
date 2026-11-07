@@ -10,6 +10,8 @@ import { closureData, taskTriagePatch, validateClosureReplay, validateClosureTas
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from '../src/utils/dayReviewSummary';
 import type { SegmentTask } from '../src/types/tasks';
 import type { FocusSession } from '../src/types/focus';
+import { hasKaalchakraCross } from '../src/utils/kaalchakra';
+import type { DayRecord } from '../src/types/dayCycle';
 
 Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
 const app = initializeApp({ projectId: 'day-review-tests', apiKey: 'local-test', appId: 'local-test' }, 'day-review-tests');
@@ -37,6 +39,23 @@ test('closure creates projected occurrences, reflection and day in one atomic tr
   assert.equal('scheduledTime' in saved, false);
   assert.equal((await getDoc(ref('reflections', intent.dateId))).data()?.good, 'Kept going');
   assert.equal((await getDoc(ref('dayRecords', intent.dateId))).data()?.status, 'closed');
+  assert.equal(hasKaalchakraCross((await getDoc(ref('dayRecords', intent.dateId))).data() as DayRecord), false);
+});
+
+test('a reopened review saved without the ritual clears the earlier cross on replay', async () => {
+  const intent = makeIntent('2029-01-14');
+  const before = { status: 'open', closureRitual: { kind: 'kaalchakra', acknowledgedAt: '2029-01-14T19:00:00Z' } };
+  await setDoc(ref('dayRecords', intent.dateId), before);
+  const dayWrite = intent.writes.find(write => write.collection === 'dayRecords')!;
+  dayWrite.before = before;
+  dayWrite.patch.closureRitual = null;
+  await persistDayClosure(intent);
+  const restored = (await getPendingDayClosures(LOCAL_WORKSPACE_UID)).find(review => review.id === intent.id)!;
+  await commitDayClosure(restored, database, () => true);
+  const day = (await getDoc(ref('dayRecords', intent.dateId))).data() as DayRecord;
+  assert.equal(day.status, 'closed');
+  assert.equal(day.closureRitual, null);
+  assert.equal(hasKaalchakraCross(day), false);
 });
 
 test('paused focus commits with day closure, remains idempotent, and rejects later edits', async () => {
@@ -140,4 +159,16 @@ test('historical summaries use target-day habits and priorities without duplicat
   assert.equal(summary.habitsCompleted, 1);
   assert.equal(summary.topPrioritiesCompleted, 1);
   assert.equal(summary.topPrioritiesTotal, 1);
+});
+
+test('Kaalchakra closure metadata and reflection survive queue persistence and replay together', async () => {
+  const intent = makeIntent('2029-01-13');
+  const day = intent.writes.find(write => write.collection === 'dayRecords')!;
+  day.patch.closureRitual = { kind: 'kaalchakra', acknowledgedAt: '2029-01-13T20:00:00Z' };
+  await persistDayClosure(intent);
+  const kept = (await getPendingDayClosures(LOCAL_WORKSPACE_UID)).find(saved => saved.id === intent.id)!;
+  await commitDayClosure(kept, database, () => true);
+  await commitDayClosure(kept, database, () => true);
+  assert.deepEqual((await getDoc(ref('dayRecords', intent.dateId))).data()?.closureRitual, day.patch.closureRitual);
+  assert.equal((await getDoc(ref('reflections', intent.dateId))).data()?.good, 'Kept going');
 });

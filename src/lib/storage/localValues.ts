@@ -1,5 +1,5 @@
 /** Serializable values and atomic document update rules, independent of the UI. */
-export type LocalTransform = { kind: 'delete' } | { kind: 'union'; values: unknown[] } | { kind: 'timestamp'; value: unknown };
+export type LocalTransform = { kind: 'delete' } | { kind: 'union'; values: unknown[] } | { kind: 'remove'; values: unknown[] } | { kind: 'timestamp'; value: unknown };
 export type ValueDecoder = (value: unknown) => LocalTransform | undefined;
 const isMap = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const blocked = new Set(['__proto__', 'prototype', 'constructor']);
@@ -16,6 +16,8 @@ export function mergeLocalValues(previous: Record<string, unknown>, patch: Recor
       const values = Array.isArray(result[key]) ? [...result[key] as unknown[]] : [];
       for (const item of transform.values) if (!values.some(existing => JSON.stringify(existing) === JSON.stringify(item))) values.push(item);
       result[key] = values;
+    } else if (transform?.kind === 'remove') {
+      result[key] = (Array.isArray(result[key]) ? result[key] as unknown[] : []).filter(item => !transform.values.some(removed => JSON.stringify(removed) === JSON.stringify(item)));
     } else if (isMap(value)) {
       result[key] = mergeLocalValues(recursive && isMap(result[key]) ? result[key] as Record<string, unknown> : {}, value, decode, recursive);
     } else if (Array.isArray(value)) {

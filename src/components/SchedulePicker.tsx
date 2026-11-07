@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import type { HabitSchedule, HabitScheduleType } from '../types/habits';
 import { getTodayId } from '../hooks/useHabits';
 
@@ -17,13 +18,14 @@ interface SchedulePickerProps {
 }
 
 export function SchedulePicker({ schedule, onChange }: SchedulePickerProps) {
+  const { todayId: activityTodayId } = useActivityDay();
   function handleTypeChange(type: HabitScheduleType) {
     const base: HabitSchedule = { type };
     if (type === 'weekly_frequency') base.targetCount = 3;
     if (type === 'specific_days') base.daysOfWeek = [1, 2, 3, 4, 5];
     if (type === 'interval') {
       base.intervalPeriod = 2;
-      base.anchorDate = getTodayId();
+      base.anchorDate = activityTodayId;
     }
     onChange(base);
   }
@@ -113,8 +115,8 @@ export function SchedulePicker({ schedule, onChange }: SchedulePickerProps) {
             </label>
             <input
               type="date"
-              value={schedule.anchorDate ?? getTodayId()}
-              onChange={(e) => onChange({ ...schedule, anchorDate: e.target.value || getTodayId() })}
+              value={schedule.anchorDate ?? activityTodayId}
+              onChange={(e) => onChange({ ...schedule, anchorDate: e.target.value || activityTodayId })}
               className="h-9 flex-1 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
             />
           </div>

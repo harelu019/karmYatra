@@ -1,3 +1,6 @@
+import { KaalchakraExperience } from '@/components/kaalchakra/KaalchakraExperience';
+import { EveningReviewShell } from './EveningReviewShell';
+import { activityDateId } from '@/utils/activityDay';
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   MoonStar,
@@ -85,6 +88,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
   const [isClosing, setIsClosing] = useState(false);
+  const [ritualDate, setRitualDate] = useState<string | null>(null);
+  const [draftReadyKey, setDraftReadyKey] = useState<string | null>(null);
 
   // Journal reflection states
   const todayTasks = useMemo(() => getTasksForDate(targetDateId), [getTasksForDate, targetDateId]);
@@ -115,7 +120,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   }, [isOpen, user?.uid, targetDateId]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen) { setDraftReadyKey(null); return; }
+    if (!reflectionsLoaded) return;
     const draft = user?.uid ? localCache.get<{
       good: string; wrong: string; improve: string; rating: number;
       triage: Record<string, "carry" | "drop">;
@@ -129,18 +135,43 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     setTriageActions(draft?.triage ?? Object.fromEntries((queued?.writes ?? [])
       .filter(write => write.collection === 'segmentTasks')
       .map(write => [write.id, write.patch.status === 'dropped' ? 'drop' as const : 'carry' as const])));
+    // Opening (or reopening) a review never opts into the crossing ritual.
+    // Legacy drafts may contain an automatically prepared cross; ignore that field.
+    setRitualDate(null);
+    setDraftReadyKey(`${user?.uid ?? ""}:${targetDateId}`);
     setIsSubmitting(false);
     setIsClosing(false);
     setSubmitError(null);
     submittingRef.current = false;
-  }, [isOpen, targetDateId, user?.uid]);
+  }, [isOpen, targetDateId, user?.uid, reflectionsLoaded]);
+
+
+  const keepDraft = () => {
+    if (user?.uid && draftReadyKey === `${user.uid}:${targetDateId}` && !isSubmitting && !isClosing) {
+      localCache.set(user.uid, `endDayDraft:${targetDateId}`, { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating, triage: triageActions });
+    }
+  };
+  useEffect(() => {
+    if (!isOpen || isSubmitting || isClosing || draftReadyKey !== `${user?.uid ?? ''}:${targetDateId}`) return;
+    const timer = window.setTimeout(keepDraft, 400);
+    return () => window.clearTimeout(timer);
+  }, [isOpen, user?.uid, targetDateId, goodText, wrongText, improveText, dayRating, triageActions, ritualDate, draftReadyKey, isSubmitting, isClosing]);
+  const draftSnapshot = useRef<{ uid: string; dateId: string; data: Record<string, unknown>; writable: boolean } | null>(null);
+  if (isOpen && user?.uid && draftReadyKey === `${user.uid}:${targetDateId}`) {
+    draftSnapshot.current = { uid: user.uid, dateId: targetDateId, data: { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating, triage: triageActions }, writable: !isSubmitting && !isClosing };
+  }
+  useEffect(() => {
+    const owner = user?.uid, date = targetDateId;
+    return () => { const snapshot = draftSnapshot.current; if (isOpen && snapshot?.writable && snapshot.uid === owner && snapshot.dateId === date) localCache.set(snapshot.uid, `endDayDraft:${date}`, snapshot.data); };
+  }, [isOpen, user?.uid, targetDateId]);
+  const closeReview = () => { if (!isSubmitting && !isClosing) { keepDraft(); onClose(); } };
 
   if (!isOpen) return null;
 
   // Active Timer Guard
   if (blocksDayReview(activeSession)) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint">
+      <EveningReviewShell open={isOpen} onClose={closeReview}>
         <div className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-4 text-center">
           <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 mx-auto flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />
@@ -153,13 +184,13 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             Paused focus time will be included in your evening review.
           </p>
           <button
-            onClick={onClose}
+            onClick={closeReview}
             className="w-full py-2.5 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-md"
           >
             Return to Focus
           </button>
         </div>
-      </div>
+      </EveningReviewShell>
     );
   }
 
@@ -203,6 +234,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       // The dialog closes only after its full recovery intent is in IndexedDB.
       await queueDayReview({
         dateId: targetDateId, tasks: pendingTasks, triage: triageActions, snapshot, pausedFocus: pausedFocusToSave,
+        ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour) ? { ritual: { dateId: ritualDate } } : {}),
         reflection: { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating,
           createdAt: existingReflection?.createdAt },
       }, () => assertPausedTimerForDayReview(activeSession));
@@ -225,7 +257,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   } catch {}
 
   return (
-    <div role="dialog" aria-modal="true" aria-label="Evening review" ref={(node) => { if (node) node.inert = isClosing; }} className={`fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5 bg-background/80 surface-tint ${isClosing ? 'end-day-closing pointer-events-none' : 'animate-in fade-in duration-200'}`}>
+    <EveningReviewShell open={isOpen} onClose={closeReview} busy={isSubmitting} closing={isClosing}>
       <div className="end-day-panel relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
         
         {/* ── Sticky Header ── */}
@@ -245,7 +277,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           </div>
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeReview}
             disabled={isSubmitting}
             aria-label="Close evening review"
             className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
@@ -568,6 +600,10 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               </div>
             </div>
           </div>
+          <section className="border-t border-border/50 pt-5" aria-label="Kaalchakra evening ritual">
+            <div className="mb-4"><p className="text-xs font-bold uppercase tracking-wider text-amber-700 dark:text-amber-300">Kaalchakra · a moment before rest</p><p className="mt-2 text-xs leading-relaxed text-muted-foreground">Crossing today is optional. Choose Cross today or drag the cross onto today; Complete Day & Rest saves your choice with the review.</p></div>
+            <KaalchakraExperience key={targetDateId} compact reviewDate={targetDateId} preparedDate={ritualDate === todayId ? ritualDate : null} onPrepare={date => { if (date === targetDateId) setRitualDate(date); }} onReset={() => setRitualDate(null)} />
+          </section>
         </div>
 
         {statsLoading && <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">Loading the saved records for this day…</p>}
@@ -576,7 +612,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         <div className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
           <button
             type="button"
-            onClick={onClose}
+            onClick={closeReview}
             disabled={isSubmitting}
             className="px-4 py-2 rounded-xl text-xs font-bold text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors disabled:opacity-50"
           >
@@ -595,6 +631,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         </div>
 
       </div>
-    </div>
+    </EveningReviewShell>
   );
 }

@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useTasks } from '../../hooks/useTasks';
 import { useCategories } from '../../hooks/useCategories';
-import { useLocalDateId } from '../../hooks/useWallClock';
+import { useActivityDay } from '../../hooks/useActivityDay';
 import { toast } from 'sonner';
 
 interface OverdueReviewModalProps {
@@ -23,7 +23,7 @@ interface OverdueReviewModalProps {
 export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps) {
   const { overdueTasks, editTask, setTaskStatus, bulkMoveDate } = useTasks();
   const { categories } = useCategories();
-  const todayId = useLocalDateId();
+  const { todayId } = useActivityDay();
 
   if (!isOpen) return null;
 

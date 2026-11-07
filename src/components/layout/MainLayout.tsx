@@ -26,6 +26,7 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     : location.startsWith('/focus') ? 'rgba(244, 63, 94, .38)'
     : location.startsWith('/habit-templates') || location.startsWith('/habit-tracker') ? 'rgba(20, 184, 166, .38)'
     : location.startsWith('/analysis') ? 'rgba(139, 92, 246, .38)'
+    : location.startsWith('/kaalchakra') ? 'rgba(202, 157, 91, .35)'
     : location.startsWith('/goals') ? 'rgba(245, 158, 11, .38)'
     : location.startsWith('/promises') ? 'rgba(59, 130, 246, .38)'
     : location.startsWith('/flashback') ? 'rgba(236, 72, 153, .40)'

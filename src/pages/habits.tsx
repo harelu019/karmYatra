@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { addDays, format } from 'date-fns';
@@ -36,7 +37,7 @@ function isWithinNightOwlWindow(hour: number): boolean {
 }
 
 function dayOffsetLabel(offset: number): string {
-  if (offset === -1) return 'Late Night';
+  if (offset === -1) return 'Yesterday';
   return offset === 0 ? 'Today' : 'Tomorrow';
 }
 
@@ -57,49 +58,11 @@ function wishlistHabitDefinition(name: string): HabitDefinition {
 }
 
 export default function Habits() {
-  // -1 = Late Night (yesterday, for anyone still journaling past midnight), 0 = Today, 1 = Tomorrow.
-  const [dayOffset, setDayOffset] = useState(() =>
-    isWithinNightOwlWindow(new Date().getHours()) ? -1 : 0
-  );
-  // Forces selectedDate/selectedDateId to recompute after local midnight passes,
-  // so a tab left open overnight doesn't keep showing yesterday as "Today".
-  const [dayTick, setDayTick] = useState(() => new Date().toDateString());
-  // Tracks the current local hour so the night-owl affordance can appear/disappear live
-  // (e.g. at 4:00 AM) without needing a full page reload.
-  const [currentHour, setCurrentHour] = useState(() => new Date().getHours());
-  const isFirstDayTick = useRef(true);
-  useEffect(() => {
-    const id = setInterval(() => {
-      const now = new Date();
-      setDayTick((prev) => (prev !== now.toDateString() ? now.toDateString() : prev));
-      setCurrentHour((prev) => (prev !== now.getHours() ? now.getHours() : prev));
-    }, 30_000);
-    return () => clearInterval(id);
-  }, []);
-  // When the calendar date actually rolls over while this tab is open (not on first mount),
-  // keep a "Today" view pointed at the day that just ended — same grace a fresh page load
-  // gets during the night-owl window — instead of silently jumping to the new, empty day.
-  useEffect(() => {
-    if (isFirstDayTick.current) {
-      isFirstDayTick.current = false;
-      return;
-    }
-    setDayOffset((prev) => (prev === 0 ? -1 : prev));
-  }, [dayTick]);
-  const isNightOwlWindow = isWithinNightOwlWindow(currentHour);
-  const showLateNightOption = isNightOwlWindow || dayOffset === -1;
-  const dayOptions = showLateNightOption
-    ? [
-        { label: 'Late Night', offset: -1 },
-        { label: 'Today', offset: 0 },
-        { label: 'Tomorrow', offset: 1 },
-      ]
-    : [
-        { label: 'Today', offset: 0 },
-        { label: 'Tomorrow', offset: 1 },
-      ];
-  const selectedDateId = useMemo(() => dateIdFromOffset(dayOffset), [dayOffset, dayTick]);
-  const selectedDate = useMemo(() => addDays(new Date(), dayOffset), [dayOffset, dayTick]);
+  const { todayId } = useActivityDay();
+  const [dayOffset, setDayOffset] = useState(0);
+  const dayOptions = [{ label: 'Yesterday', offset: -1 }, { label: 'Today', offset: 0 }, { label: 'Tomorrow', offset: 1 }];
+  const selectedDate = useMemo(() => addDays(new Date(`${todayId}T12:00:00`), dayOffset), [todayId, dayOffset]);
+  const selectedDateId = format(selectedDate, 'yyyy-MM-dd');
   const hasKeyboard = useHasKeyboard();
   const { settings } = useSettings();
 

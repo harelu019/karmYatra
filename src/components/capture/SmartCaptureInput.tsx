@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import React, { useState, useMemo, useRef, useEffect } from "react";
 import {
   Calendar,
@@ -85,6 +86,7 @@ export function SmartCaptureInput({
   const [isSegmentModalOpen, setIsSegmentModalOpen] = useState(false);
   const [isPriorityModalOpen, setIsPriorityModalOpen] = useState(false);
 
+  const { todayId: activityTodayId } = useActivityDay();
   const inputRef = useRef<HTMLInputElement>(null);
   const { categories } = useCategories();
   const { segments } = useHabits();
@@ -99,10 +101,11 @@ export function SmartCaptureInput({
   // Parse on the fly
   const parsed: ParsedCaptureResult = useMemo(() => {
     return parseSmartCapture(rawText, {
+      referenceDate: new Date(`${activityTodayId}T12:00:00`),
       availableCategories: categories,
       availableSegments,
     });
-  }, [rawText, categories, availableSegments]);
+  }, [rawText, categories, availableSegments, activityTodayId]);
 
   const effectiveEstimatedMinutes =
     fields.estimatedMinutes ?? parsed.estimatedMinutes;
@@ -150,7 +153,7 @@ export function SmartCaptureInput({
 
     const newTask: NewSegmentTask = {
       title: finalTitle,
-      dateId: fields.dateId ?? parsed.dateId ?? defaultDateId ?? getTodayId(),
+      dateId: fields.dateId ?? parsed.dateId ?? defaultDateId ?? activityTodayId,
       scheduledTime: fields.scheduledTime ?? defaultScheduledTime,
       estimatedMinutes: fields.estimatedMinutes ?? parsed.estimatedMinutes,
       segmentId: finalSegmentId,
@@ -220,12 +223,12 @@ export function SmartCaptureInput({
                     fields.dateId ??
                     parsed.dateId ??
                     defaultDateId ??
-                    getTodayId()
+                    activityTodayId
                   }
                   onChange={(e) =>
                     setFields((f) => ({
                       ...f,
-                      dateId: e.target.value || getTodayId(),
+                      dateId: e.target.value || activityTodayId,
                     }))
                   }
                   className="h-9 w-full rounded-xl border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:border-primary"

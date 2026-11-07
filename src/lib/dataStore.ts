@@ -125,6 +125,9 @@ export const deleteField = () => {
 export const arrayUnion = (...values: unknown[]) => {
   const value = cloud.arrayUnion(...values); transforms.set(value, { kind: 'union', values }); return value;
 };
+export const arrayRemove = (...values: unknown[]) => {
+  const value = cloud.arrayRemove(...values); transforms.set(value, { kind: 'remove', values }); return value;
+};
 export const serverTimestamp = () => {
   const value = cloud.serverTimestamp(); transforms.set(value, { kind: 'timestamp', value: { [TIMESTAMP_TAG]: Date.now() } }); return value;
 };
@@ -156,6 +159,8 @@ async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): P
       const value = fieldValue(revive(item.data), spec.field);
       switch (spec.op) {
         case '==': return value === spec.value;
+        case 'array-contains': return Array.isArray(value) && value.some(item => JSON.stringify(item) === JSON.stringify(spec.value));
+        case '<': return value !== undefined && value < (spec.value as any);
         case 'in': return Array.isArray(spec.value) && spec.value.includes(value);
         case '>=': return value >= (spec.value as any);
         case '<=': return value <= (spec.value as any);

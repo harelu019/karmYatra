@@ -1,3 +1,4 @@
+import { activityDateId } from './activityDay';
 import {
   format,
   subDays,
@@ -34,12 +35,7 @@ export function getFocusDateId(
     return format(new Date(), "yyyy-MM-dd");
   }
 
-  const hours = date.getHours();
-  if (hours < dayBoundaryHour) {
-    const adjusted = subDays(date, 1);
-    return format(adjusted, "yyyy-MM-dd");
-  }
-  return format(date, "yyyy-MM-dd");
+  return activityDateId(date, dayBoundaryHour);
 }
 
 /** Focus analytics follow the session clock, independent of an open journal day. */

@@ -1,30 +1,66 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { CalendarClock, Trash2, X } from 'lucide-react';
-import { CalendarEvent, NewCalendarEvent } from '@/hooks/useCalendarEvents';
+import type { CalendarEvent, NewCalendarEvent } from '@/hooks/useCalendarEvents';
+import type { Goal } from '@/types/goals';
+import { normalizeEventInput } from '@/utils/kaalchakra';
 
 interface Props {
-  open: boolean;
-  initial: NewCalendarEvent;
-  event?: CalendarEvent | null;
-  onClose: () => void;
-  onSave: (value: NewCalendarEvent) => Promise<void>;
-  onDelete?: () => Promise<void>;
+  open: boolean; initial: NewCalendarEvent; event?: CalendarEvent | null; goals?: Goal[];
+  onClose: () => void; onSave: (value: NewCalendarEvent) => Promise<void>; onDelete?: () => Promise<void>;
 }
-
-export function EventEditor({ open, initial, event, onClose, onSave, onDelete }: Props) {
+/** Events remain calendar events in every view; daily blocks use SegmentModal. */
+export function EventEditor({ open, initial, event, goals = [], onClose, onSave, onDelete }: Props) {
   const [draft, setDraft] = useState<NewCalendarEvent>(initial);
   const [saving, setSaving] = useState(false);
-  useEffect(() => { if (open) setDraft(event ?? initial); }, [open, event, initial]);
-  if (!open) return null;
-  const field = 'h-10 w-full rounded-xl border border-border bg-background px-3 text-sm text-foreground focus:border-primary focus:outline-none';
-  return <div className="fixed inset-0 z-[60] flex items-center justify-center bg-background/70 p-4 surface-tint" onMouseDown={(e) => { if (e.target === e.currentTarget) onClose(); }}>
-    <form role="dialog" aria-modal="true" aria-label={event ? 'Edit event' : 'Add event'} onSubmit={async (e) => { e.preventDefault(); if (!draft.title.trim() || draft.endTime <= draft.startTime) return; setSaving(true); try { await onSave({ ...draft, title: draft.title.trim() }); onClose(); } catch { /* Keep the editor open so the user can retry. */ } finally { setSaving(false); } }} className="w-full max-w-lg space-y-4 rounded-3xl border border-sky-400/25 bg-card p-5 shadow-2xl sm:p-6">
-      <div className="flex items-center gap-3"><div className="rounded-xl bg-sky-400/15 p-2 text-sky-400"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><h2 className="font-serif text-xl font-semibold">{event ? 'Event details' : 'Make room for an event'}</h2><p className="text-xs text-muted-foreground">A place on your calendar for a commitment.</p></div><button type="button" onClick={onClose} aria-label="Close" className="rounded-lg p-2 hover:bg-muted"><X className="h-4 w-4" /></button></div>
-      <label className="block space-y-1 text-xs font-semibold text-muted-foreground">Title<input required autoFocus className={field} value={draft.title} onChange={(e) => setDraft((d) => ({ ...d, title: e.target.value }))} placeholder="Meeting, appointment, event…" /></label>
-      <div className="grid grid-cols-3 gap-2"><label className="space-y-1 text-xs font-semibold text-muted-foreground">Day<input required type="date" className={field} value={draft.dateId} onChange={(e) => setDraft((d) => ({ ...d, dateId: e.target.value }))} /></label><label className="space-y-1 text-xs font-semibold text-muted-foreground">Starts<input required type="time" className={field} value={draft.startTime} onChange={(e) => setDraft((d) => ({ ...d, startTime: e.target.value }))} /></label><label className="space-y-1 text-xs font-semibold text-muted-foreground">Ends<input required type="time" className={field} value={draft.endTime} onChange={(e) => setDraft((d) => ({ ...d, endTime: e.target.value }))} /></label></div>
-      {draft.endTime <= draft.startTime && <p className="text-xs text-rose-400">End time must be after start time.</p>}
-      <label className="block space-y-1 text-xs font-semibold text-muted-foreground">Notes<textarea rows={3} className={`${field} h-auto py-2`} value={draft.notes ?? ''} onChange={(e) => setDraft((d) => ({ ...d, notes: e.target.value }))} placeholder="Location or anything to remember" /></label>
-      <div className="flex items-center justify-between gap-2">{event && onDelete ? <button type="button" onClick={async () => { setSaving(true); try { await onDelete(); onClose(); } catch { /* Keep the editor open so the user can retry. */ } finally { setSaving(false); } }} className="flex items-center gap-1 rounded-xl px-3 py-2 text-xs text-rose-400 hover:bg-rose-400/10"><Trash2 className="h-3.5 w-3.5" />Delete</button> : <span />}<button disabled={saving || !draft.title.trim() || draft.endTime <= draft.startTime} type="submit" className="rounded-xl bg-sky-500 px-5 py-2.5 text-xs font-bold text-white disabled:opacity-50">{saving ? 'Saving…' : event ? 'Save event' : 'Add event'}</button></div>
-    </form>
-  </div>;
+  const [error, setError] = useState('');
+  const [confirmDelete, setConfirmDelete] = useState(false);
+  const busy = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const readOnly = event?.source === 'google';
+  // A parent re-render must never replace text while an event is being edited.
+  const seed = useRef({ initial, event }); seed.current = { initial, event };
+  useEffect(() => {
+    if (open) { setDraft(seed.current.event ?? seed.current.initial); setError(''); setConfirmDelete(false); }
+  }, [open, event?.id]);
+  const save = async () => {
+    if (busy.current || readOnly) return;
+    setError('');
+    try {
+      const value = normalizeEventInput(draft);
+      busy.current = true; setSaving(true);
+      await onSave(value); onClose();
+    } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save this event. Your changes are still here.'); }
+    finally { busy.current = false; setSaving(false); }
+  };
+  const remove = async () => {
+    if (!onDelete || busy.current || readOnly) return;
+    busy.current = true; setSaving(true); setError('');
+    try { await onDelete(); onClose(); }
+    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not delete this event. Please retry.'); }
+    finally { busy.current = false; setSaving(false); }
+  };
+  const field = 'kc-field';
+  return <Dialog.Root open={open} onOpenChange={next => { if (!next && !busy.current) onClose(); }}><Dialog.Portal>
+    <Dialog.Overlay className="kc-dialog-shade fixed inset-0 z-[220] bg-black/60" />
+    <Dialog.Content aria-describedby="kc-event-description" className="kc-modal-frame fixed inset-0 z-[221] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget && !busy.current) onClose(); }}
+      onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+      onCloseAutoFocus={e => { e.preventDefault(); if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }}
+      onEscapeKeyDown={e => { if (busy.current) e.preventDefault(); }} onPointerDownOutside={e => { if (busy.current) e.preventDefault(); }}>
+      <div className="kc-small-dialog max-h-[90dvh] w-[min(94vw,560px)] overflow-y-auto rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl sm:p-6">
+      <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
+        <div className="flex items-center gap-3"><div className="rounded-xl bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><Dialog.Title className="font-serif text-xl font-semibold">{event ? 'A moment on your calendar' : 'Make room for a moment'}</Dialog.Title><Dialog.Description id="kc-event-description" className="mt-1 text-xs text-muted-foreground">{readOnly ? 'From Google Calendar. Edit this event in Google Calendar.' : 'A small commitment, a milestone, or something to look forward to.'}</Dialog.Description></div><Dialog.Close disabled={saving} aria-label="Close event" className="kc-icon-button"><X className="h-4 w-4" /></Dialog.Close></div>
+        <fieldset disabled={saving || readOnly} className="space-y-4 disabled:opacity-70">
+          <label className="kc-label">Title<input required maxLength={240} className={field} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="What would you like to remember?" /></label>
+          <div className="grid grid-cols-[1fr_auto] items-end gap-3"><label className="kc-label">Day<input required type="date" min="1000-01-01" max="9998-12-31" className={field} value={draft.dateId} onChange={e => setDraft(d => ({ ...d, dateId: e.target.value }))} /></label><label className="flex min-h-10 items-center gap-2 text-xs font-medium"><input type="checkbox" checked={draft.isAllDay === true} onChange={e => setDraft(d => ({ ...d, isAllDay: e.target.checked }))} />All day</label></div>
+          {!draft.isAllDay && <div className="grid grid-cols-2 gap-3"><label className="kc-label">Starts<input type="time" required className={field} value={draft.startTime} onChange={e => setDraft(d => ({ ...d, startTime: e.target.value }))} /></label><label className="kc-label">Ends<input type="time" required className={field} value={draft.endTime} onChange={e => setDraft(d => ({ ...d, endTime: e.target.value }))} /></label></div>}
+          <label className="kc-label">Notes<textarea rows={3} maxLength={8000} className={`${field} h-auto py-3`} value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} placeholder="Location or anything to remember…" /></label>
+          {goals.length > 0 && <div><p className="kc-eyebrow mb-2">Linked goals · optional</p><div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto">{goals.filter(goal => goal.status === 'active' || draft.goalIds?.includes(goal.id)).map(goal => <label key={goal.id} className="flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-2 text-xs"><input type="checkbox" checked={draft.goalIds?.includes(goal.id) ?? false} onChange={e => setDraft(d => ({ ...d, goalIds: e.target.checked ? [...(d.goalIds ?? []), goal.id] : (d.goalIds ?? []).filter(id => id !== goal.id) }))} /><span className="truncate">{goal.title}</span></label>)}</div></div>}
+        </fieldset>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        {!readOnly && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">{event && onDelete ? confirmDelete ? <span className="flex items-center gap-2 text-xs"><button type="button" disabled={saving} className="text-destructive underline" onClick={() => void remove()}>Delete this event</button><button type="button" onClick={() => setConfirmDelete(false)}>Keep it</button></span> : <button type="button" disabled={saving} onClick={() => setConfirmDelete(true)} className="flex items-center gap-1 text-xs text-destructive"><Trash2 className="h-3.5 w-3.5" />Delete</button> : <span />}<button disabled={saving || !draft.title.trim()} type="submit" className="kc-primary">{saving ? 'Saving…' : event ? 'Save changes' : 'Add event'}</button></div>}
+      </form>
+      </div>
+    </Dialog.Content>
+  </Dialog.Portal></Dialog.Root>;
 }

@@ -201,7 +201,7 @@ export default function HomePage() {
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 rounded-2xl bg-card/60 border border-border/60 surface-tint shadow-xs">
         <div className="flex items-center gap-2">
           <span className="text-sm font-bold text-foreground">
-            {format(new Date(), 'EEEE, MMMM d')}
+            {format(new Date(`${todayId}T12:00:00`), 'EEEE, MMMM d')}
           </span>
           <span className="text-xs text-muted-foreground">•</span>
           <span className="text-xs font-semibold text-muted-foreground">

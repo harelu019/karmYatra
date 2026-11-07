@@ -1,3 +1,4 @@
+import { KaalchakraProvider } from '@/context/KaalchakraContext';
 import * as React from 'react';
 import type { ReactNode } from 'react';
 import { TasksProvider } from '@/hooks/useTasks';
@@ -84,6 +85,6 @@ function StartupReadinessTracker() {
 /** One owner per shared dataset; navigation never tears down these subscriptions. */
 export function AppDataProviders({ children }: { children: ReactNode }) {
   return <CalendarIntegrationProvider><TasksProvider><FocusSessionsProvider><CategoriesProvider><GoalsProvider><DayCycleProvider><ReflectionsProvider>
-    <StartupReadinessTracker />{children}
+    <KaalchakraProvider><StartupReadinessTracker />{children}</KaalchakraProvider>
   </ReflectionsProvider></DayCycleProvider></GoalsProvider></CategoriesProvider></FocusSessionsProvider></TasksProvider></CalendarIntegrationProvider>;
 }

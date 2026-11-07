@@ -157,3 +157,21 @@ test('native calendar source queries exclude derived Google documents in a devic
   const snapshot = await getDocs(query(root, where('source', 'in', ['manual', 'ics'])));
   assert.deepEqual(snapshot.docs.map(item => item.id).sort(), ['ics-source', 'manual-source']);
 });
+
+test('Kaalchakra month queries exclude the next month and event links can be removed without replacing other links', async () => {
+  const { arrayRemove } = await import('../src/lib/dataStore');
+  const days = collection(db, 'users', LOCAL_WORKSPACE_UID, 'kaalchakraQueryTests');
+  await setDoc(doc(days, 'november-first'), { dateId: '2026-11-01', status: 'closed' });
+  await setDoc(doc(days, 'november-last'), { dateId: '2026-11-30', status: 'closed' });
+  await setDoc(doc(days, 'december-first'), { dateId: '2026-12-01', status: 'closed' });
+  const snapshot = await getDocs(query(days, where('dateId', '>=', '2026-11-01'), where('dateId', '<', '2026-12-01')));
+  assert.deepEqual(snapshot.docs.map(item => item.id).sort(), ['november-first', 'november-last']);
+  const event = doc(db, 'users', LOCAL_WORKSPACE_UID, 'kaalchakraEventTests', 'milestone');
+  await setDoc(event, { title: 'Milestone', goalIds: ['removed', 'kept'] });
+  await updateDoc(event, { goalIds: arrayUnion('newer-link') });
+  const linked = await getDocs(query(collection(db, 'users', LOCAL_WORKSPACE_UID, 'kaalchakraEventTests'), where('goalIds', 'array-contains', 'removed')));
+  assert.equal(linked.docs.length, 1);
+  await updateDoc(event, { goalIds: arrayRemove('removed') });
+  assert.deepEqual((await getDoc(event)).data()?.goalIds, ['kept', 'newer-link']);
+  assert.equal((await getDoc(event)).data()?.title, 'Milestone');
+});

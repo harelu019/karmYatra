@@ -1,3 +1,4 @@
+import { useActivityDay } from '@/hooks/useActivityDay';
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import {
@@ -33,6 +34,7 @@ export function AssignUntrackedModal({
   untrackedSeconds,
   onAssign,
 }: AssignUntrackedModalProps) {
+  const { todayId: activityTodayId } = useActivityDay();
   const { todayTasks, addTask } = useTasks();
   const { categories } = useCategories();
 
@@ -85,7 +87,7 @@ export function AssignUntrackedModal({
         const titleToUse = newTitle.trim() || 'Focus Session';
         const created = await addTask({
           title: titleToUse,
-          dateId: getLocalTodayId(),
+          dateId: activityTodayId,
           segmentId: '',
           segmentName: '',
           categoryId: selectedCategoryId || undefined,
