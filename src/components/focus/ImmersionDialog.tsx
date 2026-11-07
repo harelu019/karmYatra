@@ -3,17 +3,22 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Minimize2 } from 'lucide-react';
 
 /** Stay mounted through Radix's CSS exit animation, including the background pause. */
-function ImmersionScene({ children }: { children: React.ReactNode }) {
+function ImmersionScene({ children, onExitComplete }: { children: React.ReactNode; onExitComplete?: () => void }) {
+  const exitComplete = React.useRef(onExitComplete);
+  exitComplete.current = onExitComplete;
   React.useEffect(() => {
     document.documentElement.dataset.focusImmersive = 'true';
-    return () => { delete document.documentElement.dataset.focusImmersive; };
+    return () => {
+      delete document.documentElement.dataset.focusImmersive;
+      exitComplete.current?.();
+    };
   }, []);
   return <div className="focus-immersion-scene flex h-full min-h-0 flex-col">{children}</div>;
 }
 
 /** One interruptible curtain for manual focus and automatic breaks. */
-export function ImmersionDialog({ open, onLeave, resting, children }: {
-  open: boolean; onLeave: () => void; resting: boolean; children: React.ReactNode;
+export function ImmersionDialog({ open, onLeave, resting, children, onExitComplete }: {
+  open: boolean; onLeave: () => void; resting: boolean; children: React.ReactNode; onExitComplete?: () => void;
 }) {
   const opener = React.useRef<HTMLElement | null>(null);
   return <Dialog.Root open={open} onOpenChange={next => { if (!next) onLeave(); }}>
@@ -31,7 +36,7 @@ export function ImmersionDialog({ open, onLeave, resting, children }: {
           if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
         }}
         className="focus-immersion fixed inset-0 z-[10001] h-[100dvh] min-h-0 overflow-hidden text-white outline-none">
-        <ImmersionScene>
+        <ImmersionScene onExitComplete={() => { if (!open) onExitComplete?.(); }}>
           <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-white/5 px-4 py-3 sm:px-8 sm:py-5">
             <Dialog.Title className="text-[10px] font-bold uppercase tracking-[.22em] text-white/45">{resting ? 'Rest' : 'Focus'}</Dialog.Title>
             <span className="text-[9px] font-semibold uppercase tracking-[.25em] text-white/25">Karmyatra</span>

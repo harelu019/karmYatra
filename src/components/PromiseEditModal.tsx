@@ -187,7 +187,7 @@ export function PromiseEditModal({
             aria-modal="true"
             aria-label={isEditMode ? 'Edit Promise' : 'Add Promise'}
             className="
-              fixed inset-x-0 top-[5dvh] z-50 mx-auto
+              app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto
               w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
               rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
             "

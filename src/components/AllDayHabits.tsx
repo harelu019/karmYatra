@@ -22,7 +22,7 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
+    <section className="overflow-hidden rounded-2xl border border-border app-panel-fill">
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}

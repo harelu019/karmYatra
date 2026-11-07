@@ -136,7 +136,7 @@ export function RecurrencePickerModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="recurrence-modal-title"
-        className="relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5"
+        className="app-popup-surface relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">

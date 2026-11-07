@@ -11,7 +11,7 @@ export function EveningReviewShell({ open, onClose, busy = false, closing = fals
     <Dialog.Content asChild aria-describedby={undefined} onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={event => { event.preventDefault(); const active = document.activeElement?.closest('[role="dialog"]'); if (!active && opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }}
       onEscapeKeyDown={event => { if (busy || closing) event.preventDefault(); }} onPointerDownOutside={event => event.preventDefault()}>
-      <div ref={node => { if (node) node.inert = closing; }} className={`fixed inset-0 z-[151] flex items-center justify-center p-3 outline-none sm:p-5 ${closing ? 'end-day-closing pointer-events-none' : 'animate-in fade-in duration-200'}`}>
+      <div data-popup-frame ref={node => { if (node) node.inert = closing; }} className={`fixed inset-0 z-[151] flex items-center justify-center p-3 outline-none sm:p-5 ${closing ? 'end-day-closing pointer-events-none' : 'animate-in fade-in duration-200'}`}>
         <Dialog.Title className="sr-only">Evening review</Dialog.Title>{children}
       </div>
     </Dialog.Content>

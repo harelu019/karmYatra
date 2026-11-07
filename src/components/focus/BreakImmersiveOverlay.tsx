@@ -40,11 +40,14 @@ export function BreakImmersiveOverlay() {
       setDismissedKey(phaseKey);
     }
     setRequested(false);
+  }, [breakPhase, phaseKey]);
+  const restoreWindow = React.useCallback(() => {
     if (isDesktop) void invoke('restore_main_window_after_break').catch(() => {});
-  }, [breakPhase, phaseKey, isDesktop]);
+  }, [isDesktop]);
   React.useEffect(() => {
-    if (isDesktop && !breakPhase) void invoke('restore_main_window_after_break').catch(() => {});
-  }, [isDesktop, breakPhase]);
+    // A mounted scene owns restoration until Radix completes its exit animation.
+    if (!breakPhase && !visible && !document.documentElement.dataset.focusImmersive) restoreWindow();
+  }, [breakPhase, visible, restoreWindow]);
   React.useEffect(() => {
     if (!visible) return;
     const keydown = (event: KeyboardEvent) => {
@@ -65,7 +68,7 @@ export function BreakImmersiveOverlay() {
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [visible, leave, activeSession, timer, settings.enableShortcuts, settings.keyboardBindings]);
-  return <ImmersionDialog open={visible} onLeave={leave} resting={breakPhase}>
+  return <ImmersionDialog open={visible} onLeave={leave} resting={breakPhase} onExitComplete={restoreWindow}>
         <FocusStage timer={timer} immersive />
         <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 pb-1 pt-2"><AmbientSoundPill immersive /><FocusNotesPill timer={timer} immersive /></div>
   </ImmersionDialog>;

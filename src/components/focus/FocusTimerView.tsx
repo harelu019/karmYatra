@@ -64,7 +64,7 @@ export function FocusTimerView({ timer, viewSwitcher }: {
       </div>
 
     </div>
-    <div className="flex min-h-0 flex-1 flex-col rounded-3xl border border-border/60 bg-card/30">
+    <div className="flex min-h-0 flex-1 flex-col rounded-3xl border border-border/60 app-panel-fill">
       <FocusStage timer={timer} />
       <footer className="flex shrink-0 flex-wrap items-center justify-center gap-2 border-t border-border/40 px-4 py-2.5">
 

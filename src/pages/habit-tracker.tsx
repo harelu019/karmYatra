@@ -141,7 +141,7 @@ export default function HabitTrackerPage() {
               initial={{ opacity: 0, y: 12 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.25, delay: 0.12 }}
-              className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint"
+              className="overflow-hidden rounded-2xl border border-border app-panel-fill"
             >
             <button
               type="button"

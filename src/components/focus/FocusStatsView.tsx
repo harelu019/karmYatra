@@ -75,6 +75,8 @@ export function FocusStatsView({
   const [historySearch, setHistorySearch] = React.useState("");
   const [modeFilter, setModeFilter] = React.useState<string>("all");
   const [subjectFilter, setSubjectFilter] = React.useState<string>("all");
+  const [historyDate, setHistoryDate] = React.useState("");
+  const [historyLimit, setHistoryLimit] = React.useState(30);
 
   const openGranularity = (next: typeof granularity) => {
     if (next === 'day') {
@@ -173,6 +175,7 @@ export function FocusStatsView({
   const filteredHistory = React.useMemo(() => {
     const q = historySearch.trim().toLowerCase();
     return sessions.filter((s) => {
+      if (historyDate && getSessionFocusDayId(s, settings.dayBoundaryHour) !== historyDate) return false;
       if (modeFilter !== "all" && s.mode !== modeFilter) return false;
       if (subjectFilter !== "all" && (s.subject || "other").toLowerCase() !== subjectFilter) return false;
       if (q) {
@@ -183,7 +186,7 @@ export function FocusStatsView({
       }
       return true;
     });
-  }, [sessions, modeFilter, subjectFilter, historySearch]);
+  }, [sessions, modeFilter, subjectFilter, historySearch, historyDate, settings.dayBoundaryHour]);
 
   // Task breakdown: aggregated time per task
   const taskBreakdown = React.useMemo(() => {
@@ -296,7 +299,7 @@ export function FocusStatsView({
       {/* Summary KPI Cards Grid */}
       <div className="grid grid-cols-2 sm:grid-cols-3 xl:grid-cols-5 gap-4">
         {/* Total Focus Time */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Total Focus</span>
             <Clock className="w-4 h-4 text-primary" />
@@ -317,7 +320,7 @@ export function FocusStatsView({
         </div>
 
         {/* Daily Goal Progress */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Today's Goal</span>
             <Target className="w-4 h-4 text-emerald-500" />
@@ -338,7 +341,7 @@ export function FocusStatsView({
         </div>
 
         {/* Focus Streak */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Focus Streak</span>
             <Flame className="w-4 h-4 text-amber-500" />
@@ -354,7 +357,7 @@ export function FocusStatsView({
         </div>
 
         {/* All-time completed focus blocks, derived from synced session records. */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Focus Cycles</span>
             <CheckCircle className="w-4 h-4 text-teal-500" />
@@ -368,7 +371,7 @@ export function FocusStatsView({
         </div>
 
         {/* Sessions & Completion */}
-        <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex flex-col justify-between">
+        <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex flex-col justify-between">
           <div className="flex items-center justify-between text-muted-foreground">
             <span className="text-xs font-medium uppercase tracking-wider">Completion</span>
             <Award className="w-4 h-4 text-violet-500" />
@@ -387,7 +390,7 @@ export function FocusStatsView({
       {/* Visualizations Grid */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         {/* Primary Activity Bar Chart */}
-        <div className="lg:col-span-8 p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
+        <div className="lg:col-span-8 p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-4">
           <div className="flex items-center justify-between">
             <h4 className="font-semibold text-sm text-foreground">
               {granularity === "day"
@@ -438,7 +441,7 @@ export function FocusStatsView({
         {/* Subject & Peak Performance Highlights */}
         <div className="lg:col-span-4 flex flex-col gap-4">
           {/* Subject Distribution Donut */}
-          <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-3">
+          <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-3">
             <h4 className="font-semibold text-sm text-foreground">Focus Categories</h4>
             <div className="h-40 w-full flex items-center justify-center">
               <ResponsiveContainer width="100%" height="100%">
@@ -487,7 +490,7 @@ export function FocusStatsView({
           </div>
 
           {/* Peak Insight Cards */}
-          <div className="p-4 rounded-2xl border border-border/60 bg-card/70 surface-tint flex items-center justify-between text-xs">
+          <div className="p-4 rounded-2xl border border-border/60 app-panel-fill flex items-center justify-between text-xs">
             <div className="space-y-0.5">
               <span className="text-[11px] text-muted-foreground uppercase font-semibold">Peak Flow Hour</span>
               <p className="text-sm font-bold text-foreground">{metrics.bestHour}:00 - {metrics.bestHour + 1}:00</p>
@@ -502,7 +505,7 @@ export function FocusStatsView({
 
       {/* Task Time Breakdown Table */}
       {taskBreakdown.length > 0 && (
-        <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-3">
+        <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-3">
           <h4 className="font-semibold text-sm text-foreground">Task Time Allocation</h4>
           <div className="overflow-x-auto">
             <table className="w-full text-left text-xs">
@@ -530,7 +533,7 @@ export function FocusStatsView({
       )}
 
       {/* Session History Log Section */}
-      <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
+      <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3">
           <div>
             <h4 className="font-semibold text-base text-foreground">Session History</h4>
@@ -546,25 +549,31 @@ export function FocusStatsView({
               <input
                 type="text"
                 value={historySearch}
-                onChange={(e) => setHistorySearch(e.target.value)}
+                onChange={(e) => { setHistorySearch(e.target.value); setHistoryLimit(30); }}
+                aria-label="Search sessions"
                 placeholder="Search sessions..."
                 className="pl-8 pr-3 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
               />
             </div>
 
+            <input type="date" value={historyDate} onChange={(event) => { setHistoryDate(event.target.value); setHistoryLimit(30); }} aria-label="Filter sessions by date" className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground" />
+
             <select
               value={modeFilter}
-              onChange={(e) => setModeFilter(e.target.value)}
+              onChange={(e) => { setModeFilter(e.target.value); setHistoryLimit(30); }}
+              aria-label="Filter by mode"
               className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground"
             >
               <option value="all">All Modes</option>
               <option value="pomodoro">Pomodoro</option>
               <option value="ultradian">Ultradian</option>
+              <option value="flow">Flow</option>
             </select>
 
             <select
               value={subjectFilter}
-              onChange={(e) => setSubjectFilter(e.target.value)}
+              onChange={(e) => { setSubjectFilter(e.target.value); setHistoryLimit(30); }}
+              aria-label="Filter by category"
               className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground"
             >
               <option value="all">All categories</option>
@@ -582,7 +591,7 @@ export function FocusStatsView({
               No sessions found matching your filters.
             </p>
           ) : (
-            filteredHistory.map((s) => {
+            filteredHistory.slice(0, historyLimit).map((s) => {
               const sessionDate = parseISO(s.startedAt);
               return (
                 <div
@@ -663,6 +672,7 @@ export function FocusStatsView({
             })
           )}
         </div>
+        {filteredHistory.length > 0 && <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span role="status" aria-live="polite">Showing {Math.min(historyLimit, filteredHistory.length)} of {filteredHistory.length}</span>{historyLimit < filteredHistory.length && <button type="button" onClick={() => setHistoryLimit(current => current + 30)} className="rounded-xl border border-border px-3 py-2 font-semibold text-foreground hover:bg-muted">Load more sessions</button>}</div>}
       </div>
 
       {/* Manual Add Session Modal */}

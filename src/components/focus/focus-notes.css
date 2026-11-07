@@ -1,0 +1,14 @@
+.focus-notes-overlay[data-state='open'] { animation: focus-notes-fade-in 180ms ease-out; }
+.focus-notes-overlay[data-state='closed'] { animation: focus-notes-fade-out 150ms ease-in; }
+.focus-notes-dialog[data-state='open'] { animation: focus-notes-enter 180ms ease-out; }
+.focus-notes-dialog[data-state='closed'] { animation: focus-notes-exit 150ms ease-in; }
+@keyframes focus-notes-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes focus-notes-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes focus-notes-enter { from { opacity: 0; transform: scale(.98); } to { opacity: 1; transform: scale(1); } }
+@keyframes focus-notes-exit { from { opacity: 1; transform: scale(1); } to { opacity: 0; transform: scale(.98); } }
+@media (prefers-reduced-motion: reduce) {
+  .focus-notes-overlay[data-state], .focus-notes-dialog[data-state] { animation: none; }
+}
+
+html.reduce-motion .focus-notes-overlay[data-state],
+html.reduce-motion .focus-notes-dialog[data-state] { animation: none; }

@@ -115,15 +115,15 @@ export function PluginsSettings() {
 
   return (
     <div className="flex flex-col gap-5">
-      <section className="rounded-3xl border border-border/60 bg-card/70 p-5 shadow-sm">
+      <section className="app-panel p-5">
         <div className="mb-4 flex items-start gap-3">
-          <div className="rounded-xl bg-sky-400/10 p-2 text-sky-300"><CalendarClock className="h-4 w-4" /></div>
+          <div className="rounded-xl bg-muted/40 p-2 text-muted-foreground"><CalendarClock className="h-4 w-4" /></div>
           <div>
             <h4 className="text-sm font-semibold">Google Calendar</h4>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Read-only access to your primary calendar. Events appear in Schedule on their original dates and stay cached for offline viewing.</p>
           </div>
         </div>
-        <div className="rounded-2xl border border-border/60 bg-background/40 p-4">
+        <div className="app-section">
           <p className="text-[11px] text-muted-foreground">Current workspace: <span className="font-medium text-foreground">{isLocalWorkspace ? 'On-device' : 'Signed-in account'}</span>. Google Calendar events and sync settings are stored only on this device, separately for each workspace. They are never uploaded to Firebase.</p>
           {googleCalendar.connection && <p className="mt-2 truncate text-xs text-foreground">Connected: {googleCalendar.connection.accountEmail}{lastSyncedLabel ? ` · Last synced ${lastSyncedLabel}` : ''} · {googleEventCount} cached event{googleEventCount === 1 ? '' : 's'}</p>}
           {googleCalendar.connection && googleCalendar.status === 'offline' && <p className="mt-2 text-[11px] text-muted-foreground">Offline. Cached events remain available; syncing resumes when online.</p>}
@@ -147,7 +147,7 @@ export function PluginsSettings() {
           </div>}
           {googleCalendar.connection && <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">Automatic sync runs while Karmyatra is open and online. Google access tokens stay in memory; reconnect after a restart or when Google expires the token. Cached events remain available offline.</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => { void googleCalendar.syncNow(); }} disabled={googleCalendar.status === 'syncing'} className="inline-flex h-9 items-center gap-2 rounded-xl bg-sky-400/15 px-3 text-xs font-semibold text-sky-200 transition hover:bg-sky-400/25 disabled:cursor-wait disabled:opacity-60">
+            <button type="button" onClick={() => { void googleCalendar.syncNow(); }} disabled={googleCalendar.status === 'syncing'} className="app-button-secondary inline-flex h-9 items-center gap-2 px-3 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-60">
               <RefreshCw className={`h-3.5 w-3.5 ${googleCalendar.status === 'syncing' ? 'animate-spin' : ''}`} />{googleSyncButtonLabel}
             </button>
             {googleCalendar.connection && !confirmingGoogleDisconnect && <button type="button" onClick={() => setConfirmingGoogleDisconnect(true)} className="h-9 rounded-xl px-3 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">Disconnect</button>}
@@ -160,13 +160,13 @@ export function PluginsSettings() {
         </div>
       </section>
 
-      <section className="rounded-3xl border border-border/60 bg-card/70 p-5 shadow-sm">
+      <section className="app-panel p-5">
         <div className="mb-4 flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
           <div>
             <h4 className="text-sm font-semibold">Import an iCalendar file</h4>
             <p className="mt-1 max-w-2xl text-xs leading-relaxed text-muted-foreground">Import .ics or .ical files, including exports from Google Calendar. Timed events and all-day events are placed on each date they cover.</p>
           </div>
-          <button type="button" onClick={() => { void importCalendarFile(); }} disabled={importingCalendar || calendar.loading} className="inline-flex h-9 shrink-0 items-center justify-center gap-2 rounded-xl border border-sky-400/30 bg-sky-400/10 px-3 text-xs font-semibold text-sky-200 transition hover:bg-sky-400/20 disabled:cursor-wait disabled:opacity-60">
+          <button type="button" onClick={() => { void importCalendarFile(); }} disabled={importingCalendar || calendar.loading} className="app-button-secondary inline-flex h-9 shrink-0 items-center justify-center gap-2 px-3 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-60">
             <Upload className="h-3.5 w-3.5" />{importingCalendar ? 'Importing…' : calendar.loading ? 'Loading calendars…' : 'Choose .ics / .ical'}
           </button>
         </div>
@@ -175,7 +175,7 @@ export function PluginsSettings() {
           <ul className="list-inside list-disc space-y-1">{importWarnings.map((warning, index) => <li key={`${index}-${warning}`}>{warning}</li>)}</ul>
         </div>}
         <div className="space-y-2">
-          {importedCalendars.length ? importedCalendars.map((item) => <div key={item.id} className="rounded-xl border border-border/60 bg-background/40 p-3">
+          {importedCalendars.length ? importedCalendars.map((item) => <div key={item.id} className="app-row">
             <div className="flex items-center justify-between gap-3">
               <div className="min-w-0"><p className="truncate text-xs font-semibold">{item.name}</p><p className="mt-1 text-[10px] text-muted-foreground">{item.eventCount} event entr{item.eventCount === 1 ? 'y' : 'ies'}</p></div>
               <button type="button" onClick={() => { void removeImportedCalendar(item.id, item.name); }} disabled={removingCalendarId === item.id} className="inline-flex shrink-0 items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-[10px] font-semibold text-muted-foreground hover:bg-destructive/10 hover:text-destructive disabled:opacity-60">

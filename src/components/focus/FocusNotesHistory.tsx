@@ -10,6 +10,9 @@ export function FocusNotesHistory({ sessions, editSession }: {
 }) {
   const { addTask } = useTasks();
   const [date, setDate] = React.useState('');
+  const [search, setSearch] = React.useState('');
+  const [subject, setSubject] = React.useState('all');
+  const [limit, setLimit] = React.useState(30);
   const [busy, setBusy] = React.useState<Record<string, string>>({});
   const [added, setAdded] = React.useState<Set<string>>(() => new Set());
   // A synchronous guard prevents a double click before React renders the disabled state.
@@ -25,10 +28,17 @@ export function FocusNotesHistory({ sessions, editSession }: {
       setBusy(current => { const next = { ...current }; delete next[sessionId]; return next; });
     }
   };
-  const visible = sessions.filter(item => (item.notes?.trim() || item.distractions?.length) && (!date || toLocalDateId(new Date(item.startedAt)) === date));
+  const visible = React.useMemo(() => {
+    const query = search.trim().toLowerCase();
+    return sessions.filter(item => (item.notes?.trim() || item.distractions?.length)
+      && (!date || toLocalDateId(new Date(item.startedAt)) === date)
+      && (subject === 'all' || (item.subject || 'other').toLowerCase() === subject)
+      && (!query || [item.notes, item.taskTitle, item.subject, ...(item.distractions || [])].some(value => value?.toLowerCase().includes(query))));
+  }, [sessions, date, subject, search]);
+  const subjects = React.useMemo(() => Array.from(new Set(sessions.map(item => (item.subject || 'other').toLowerCase()))).sort(), [sessions]);
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl font-semibold">Notes & distractions</h2><label className="flex items-center gap-2 text-xs text-muted-foreground">Date <input type="date" value={date} onChange={event => setDate(event.target.value)} className="rounded-lg border border-border bg-card px-2 py-1.5" /></label></div>
-    {visible.map(item => {
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl font-semibold">Notes & distractions</h2><div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-xs text-muted-foreground">Date <input type="date" value={date} onChange={event => { setDate(event.target.value); setLimit(30); }} className="rounded-lg border border-border bg-card px-2 py-1.5" /></label><label className="sr-only" htmlFor="focus-notes-search">Search notes and distractions</label><input id="focus-notes-search" type="search" value={search} onChange={event => { setSearch(event.target.value); setLimit(30); }} placeholder="Search notes…" className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs" /><label className="sr-only" htmlFor="focus-notes-subject">Filter notes by category</label><select id="focus-notes-subject" value={subject} onChange={event => { setSubject(event.target.value); setLimit(30); }} className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs"><option value="all">All categories</option>{subjects.map(value => <option key={value} value={value}>{value === 'other' ? 'General' : value}</option>)}</select></div></div>
+    {visible.slice(0, limit).map(item => {
       const row = (text: string, key: string, remove: () => Promise<void>) => {
         const rowId = `${item.id}:${key}`;
         const isBusy = Boolean(busy[item.id]);
@@ -42,12 +52,13 @@ export function FocusNotesHistory({ sessions, editSession }: {
           <button type="button" disabled={isBusy} onClick={() => void run(item.id, `${rowId}:delete`, remove)} className="text-xs text-muted-foreground hover:text-destructive disabled:opacity-50">{busy[item.id] === `${rowId}:delete` ? 'Deleting…' : 'Delete'}</button>
         </div>;
       };
-      return <article key={item.id} className="rounded-2xl border border-border bg-card/50 p-4">
+      return <article key={item.id} className="rounded-2xl border border-border app-panel-fill p-4">
         <p className="mb-3 text-xs text-muted-foreground">{new Date(item.startedAt).toLocaleString()} {item.taskTitle ? `· ${item.taskTitle}` : ''}</p>
         {item.notes?.trim() && row(item.notes, 'note', () => editSession(item.id, { notes: '' }))}
         {item.distractions?.map((thought, index) => row(thought, `distraction:${index}:${thought}`, () => editSession(item.id, { distractions: item.distractions?.filter((_, i) => i !== index) })))}
       </article>;
     })}
-    {!visible.length && <p className="text-sm text-muted-foreground">No saved notes or distractions for this date.</p>}
+    {!visible.length && <p className="text-sm text-muted-foreground">No saved notes or distractions match these filters.</p>}
+    {visible.length > 0 && <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span role="status" aria-live="polite">Showing {Math.min(limit, visible.length)} of {visible.length}</span>{limit < visible.length && <button type="button" onClick={() => setLimit(current => current + 30)} className="rounded-xl border border-border px-3 py-2 font-semibold text-foreground hover:bg-muted">Load more notes</button>}</div>}
   </>;
 }

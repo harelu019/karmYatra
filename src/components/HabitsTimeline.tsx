@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import { useWallClock } from "@/hooks/useWallClock";
 import {
   useEffect,
@@ -902,9 +903,9 @@ export function HabitsTimeline({
             {loading ? (
               <div className="absolute left-4 right-4 top-20 flex flex-col gap-3">
                 {[0, 1, 2].map((item) => (
-                  <div
+                  <Skeleton
                     key={item}
-                    className="h-24 animate-pulse rounded-2xl border border-border/50 bg-card/50"
+                    className="h-24 rounded-2xl border border-border/50 bg-card/50"
                   />
                 ))}
               </div>

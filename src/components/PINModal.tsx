@@ -288,7 +288,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
           initial={{ opacity: 0, y: 100 }}
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: 100 }}
-          className="relative z-10 w-full sm:max-w-md bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden p-6"
+          className="app-popup-surface relative z-10 w-full sm:max-w-md bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden p-6"
         >
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-border/50">
@@ -309,7 +309,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
           {lockedUntil ? (
             <div className="flex flex-col items-center justify-center py-10 text-center gap-4">
               <div className="w-16 h-16 rounded-full bg-rose-500/10 flex items-center justify-center">
-                <Lock className="w-8 h-8 text-rose-500 animate-pulse" />
+                <Lock className="w-8 h-8 text-rose-500" />
               </div>
               <h3 className="text-lg font-bold text-foreground">Too Many Failed Attempts</h3>
               <p className="text-xs text-muted-foreground max-w-xs leading-relaxed">

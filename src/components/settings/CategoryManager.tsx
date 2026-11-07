@@ -94,7 +94,7 @@ export function CategoryManager() {
   };
 
   return (
-    <div className="rounded-3xl border border-border/70 bg-card/70 surface-tint p-5 space-y-5">
+    <div className="app-panel p-5 space-y-5">
       <div className="flex items-center justify-between pb-3 border-b border-border/40">
         <div>
           <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
@@ -115,7 +115,7 @@ export function CategoryManager() {
       </div>
 
       {/* Add Category Form */}
-      <form onSubmit={handleCreate} className="space-y-3 p-3.5 rounded-2xl bg-muted/30 border border-border/50">
+      <form onSubmit={handleCreate} className="space-y-3">
         <span className="text-xs font-bold text-foreground block">
           Add New Category
         </span>
@@ -176,7 +176,7 @@ export function CategoryManager() {
             return (
               <div
                 key={cat.id}
-                className="flex items-center justify-between p-3 rounded-2xl border border-border/60 bg-muted/20 text-xs shadow-sm"
+                className="app-row flex items-center justify-between gap-3 text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0 flex-1 pr-2">
                   <span
@@ -268,7 +268,7 @@ export function CategoryManager() {
               {archivedCategories.map((cat) => (
                 <div
                   key={cat.id}
-                  className="flex items-center justify-between p-2.5 rounded-xl border border-border/40 bg-muted/10 opacity-70 text-xs"
+                  className="app-row flex items-center justify-between gap-3 opacity-70 text-xs"
                 >
                   <span className="text-muted-foreground font-medium">
                     {cat.name}

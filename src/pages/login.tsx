@@ -254,7 +254,7 @@ export default function Login() {
           <p className="mb-3 font-mono text-[10px] uppercase tracking-[.18em] text-accent">Four habits, one calm app</p>
           <h2 className="mb-9 max-w-[680px] font-serif text-3xl font-medium leading-tight sm:text-4xl">Everything a good day needs, nothing it doesn’t.</h2>
           <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-4">
-            {FEATURES.map(({ title, text, icon: Icon, tone }) => <article key={title} className="rounded-2xl border border-border bg-card/80 p-5 transition hover:-translate-y-0.5 hover:border-primary/30">
+            {FEATURES.map(({ title, text, icon: Icon, tone }) => <article key={title} className="rounded-2xl border border-border app-panel-fill p-5 transition hover:-translate-y-0.5 hover:border-primary/30">
               <div className={`mb-5 flex h-10 w-10 items-center justify-center rounded-xl ${tone}`}><Icon className="h-5 w-5" /></div>
               <h3 className="mb-2 text-lg font-semibold">{title}</h3><p className="text-sm leading-relaxed text-muted-foreground">{text}</p>
             </article>)}
@@ -270,7 +270,7 @@ export default function Login() {
                 ['01', 'Set your intention', 'Pick what matters today. Karmyatra keeps the list short on purpose.'],
                 ['02', 'Work in focus blocks', 'Start a session, silence the rest, and let progress add up quietly.'],
                 ['03', 'Reflect and rest', 'Write what worked, what didn’t, and what tomorrow needs.'],
-              ].map(([number, title, description]) => <article key={number} className="rounded-2xl border border-border bg-card/80 p-6">
+              ].map(([number, title, description]) => <article key={number} className="rounded-2xl border border-border app-panel-fill p-6">
                 <p className="mb-4 font-serif text-4xl text-primary">{number}</p><h3 className="mb-2 font-semibold">{title}</h3><p className="text-sm leading-relaxed text-muted-foreground">{description}</p>
               </article>)}
             </div>

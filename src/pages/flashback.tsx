@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { addDays, format } from "date-fns";
@@ -34,9 +35,9 @@ export default function Flashback() {
       <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
         <main className="relative flex-1 w-full py-7 sm:py-10">
           <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 sm:px-4 md:px-6" aria-label="Loading journal memories" aria-busy="true">
-            <div className="h-14 w-64 animate-pulse rounded-xl bg-muted/50" />
-            <div className="h-32 animate-pulse rounded-2xl border border-border/50 bg-card/45" />
-            <div className="h-80 animate-pulse rounded-2xl border border-border/50 bg-card/45" />
+            <Skeleton className="h-14 w-64 rounded-xl bg-muted/50" />
+            <Skeleton className="h-32 rounded-2xl border border-border/50 bg-card/45" />
+            <Skeleton className="h-80 rounded-2xl border border-border/50 bg-card/45" />
           </div>
         </main>
       </div>
@@ -83,7 +84,7 @@ export default function Flashback() {
               onClick={() => onThisDayEntry && setJumpEntry(onThisDayEntry)}
               disabled={!onThisDayEntry}
               whileHover={onThisDayEntry ? { y: -2 } : undefined}
-              className="rounded-2xl border border-border/60 bg-card/75 p-4 text-left transition-colors hover:border-primary/30 disabled:cursor-default"
+              className="rounded-2xl border border-border/60 app-panel-fill p-4 text-left transition-colors hover:border-primary/30 disabled:cursor-default"
             >
               <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
                 <CalendarDays className="h-3.5 w-3.5" /> On this day
@@ -98,7 +99,7 @@ export default function Flashback() {
               )}
             </motion.button>
 
-            <div className="rounded-2xl border border-border/60 bg-card/75 p-4">
+            <div className="rounded-2xl border border-border/60 app-panel-fill p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Journal rhythm</p>
                 <span className="text-[10px] font-medium text-muted-foreground">Last 12 weeks</span>

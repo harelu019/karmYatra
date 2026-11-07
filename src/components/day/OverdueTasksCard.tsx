@@ -101,7 +101,7 @@ export function OverdueTasksCard() {
               <motion.div
                 {...completionMotion()} data-completing={completion.isCompleting(task.id)}
                 key={task.id}
-                className="flex items-center justify-between p-2.5 rounded-2xl bg-background/70 border border-border/50 gap-2 text-xs hover:border-rose-500/30 transition"
+                className="app-row flex items-center justify-between p-2.5 gap-2 text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button

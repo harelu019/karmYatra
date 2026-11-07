@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
@@ -432,7 +433,7 @@ export default function Habits() {
 
           <div className="flex flex-col gap-4 sm:gap-6">
             <div className="flex flex-col gap-4 sm:gap-6">
-              <section className="rounded-2xl border border-border bg-card/55 p-4 shadow-sm surface-tint">
+              <section className="rounded-2xl border border-border app-panel-fill p-4 shadow-sm">
                 <div className="flex items-start gap-3">
                   <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary">
                     <CalendarDays className="h-4 w-4" />
@@ -466,7 +467,7 @@ export default function Habits() {
                 transition={{ duration: 0.35, delay: 0.1 }}
                 className="flex flex-col gap-4"
               >
-            <section id="habit-templates" hidden className="scroll-mt-4 overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
+            <section id="habit-templates" hidden className="scroll-mt-4 overflow-hidden rounded-2xl border border-border app-panel-fill">
               <button
                 type="button"
                 onClick={() => setTemplatesExpanded((current) => !current)}
@@ -511,7 +512,7 @@ export default function Habits() {
                           Segment Templates
                         </div>
                         {templatesLoading ? (
-                          <div className="h-20 animate-pulse rounded-xl border border-border/50 bg-muted/45" />
+                          <Skeleton className="h-20 rounded-xl border border-border/50 bg-muted/45" />
                         ) : segmentTemplates.length === 0 ? (
                           <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
                             No segment templates yet.
@@ -574,7 +575,7 @@ export default function Habits() {
                         </form>
 
                         {templatesLoading ? (
-                          <div className="h-20 animate-pulse rounded-xl border border-border/50 bg-muted/45" />
+                          <Skeleton className="h-20 rounded-xl border border-border/50 bg-muted/45" />
                         ) : dayTemplates.length === 0 ? (
                           <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
                             Save the current plan as a day template when it is ready.
@@ -620,7 +621,7 @@ export default function Habits() {
               </motion.div>
             </div>
 
-            <section className="rounded-3xl border border-border/70 bg-card/55 p-4 shadow-sm surface-tint sm:p-5">
+            <section className="rounded-3xl border border-border/70 app-panel-fill p-4 shadow-sm sm:p-5">
               <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Daily blocks</p>
@@ -634,7 +635,7 @@ export default function Habits() {
               </div>
 
               {loading ? (
-                <div className="grid gap-3 md:grid-cols-2"><div className="h-36 animate-pulse rounded-2xl bg-muted/50" /><div className="h-36 animate-pulse rounded-2xl bg-muted/50" /></div>
+                <div className="grid gap-3 md:grid-cols-2"><Skeleton className="h-36 rounded-2xl bg-muted/50" /><Skeleton className="h-36 rounded-2xl bg-muted/50" /></div>
               ) : segments.length > 0 ? (
                 <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
                   {segments.map((segment, index) => (

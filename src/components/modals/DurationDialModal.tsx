@@ -140,7 +140,7 @@ export function DurationDialModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="duration-dial-title"
-        className="relative w-full max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5"
+        className="app-popup-surface relative w-full max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">

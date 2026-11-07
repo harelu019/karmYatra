@@ -23,7 +23,7 @@ export function DistractionParkingLot({
   };
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-card/70 surface-tint p-4 flex flex-col gap-3">
+    <div className="app-section flex flex-col gap-3 border-t border-border/40 pt-4">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-lg bg-amber-500/10 text-amber-500 flex items-center justify-center">
@@ -48,7 +48,7 @@ export function DistractionParkingLot({
           value={thought}
           onChange={(e) => setThought(e.target.value)}
           placeholder="e.g. Reply to a message, note an idea..."
-          className="flex-1 px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+          className="app-control min-w-0 flex-1 px-3 py-1.5 rounded-xl border border-border/50 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
         />
         <button
           type="submit"
@@ -69,13 +69,13 @@ export function DistractionParkingLot({
                 initial={{ opacity: 0, y: 4 }}
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, x: -8 }}
-                className="group flex items-center justify-between gap-2 px-3 py-2 rounded-xl border border-border/40 bg-muted/20 text-xs text-foreground"
+                className="app-row group flex items-center justify-between gap-2 border-t border-border/30 py-2 text-xs text-foreground"
               >
                 <span className="truncate flex-1">{item}</span>
                 <button
                   type="button"
                   onClick={() => onRemove(idx)}
-                  className="opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-destructive transition-opacity"
+                  className="text-muted-foreground hover:text-destructive transition-opacity"
                   title="Remove thought"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

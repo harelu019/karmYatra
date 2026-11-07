@@ -87,7 +87,7 @@ export default function FocusPage() {
     if (session && session.phase !== 'focus') return [];
     const now = Date.now();
     const durationSeconds = session?.targetDurationSeconds
-      ? session.status === 'running' ? timer.remainingSeconds : Math.max(0, session.targetDurationSeconds - session.elapsedSeconds)
+      ? session.status === 'running' ? Math.max(0, session.targetDurationSeconds - session.elapsedSeconds - Math.max(0, now - session.lastTickAt) / 1000) : Math.max(0, session.targetDurationSeconds - session.elapsedSeconds)
       : settings.pomodoroFocusDuration * 60;
     const focusEnd = session?.mode === 'flow' ? Number.POSITIVE_INFINITY : now + durationSeconds * 1000;
     const toEpoch = (dateId: string, time: string, nextDay: boolean) => {

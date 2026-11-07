@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -285,11 +286,11 @@ export default function PromisesPage() {
               {promisesLoading ? (
                 <div className="flex flex-col gap-3">
                   {[1, 2, 3].map((i) => (
-                    <div key={i} className="h-24 rounded-2xl bg-card border border-border/60 p-4.5 animate-pulse flex flex-col gap-2.5">
+                    <Skeleton key={i} className="h-24 rounded-2xl bg-card border border-border/60 p-4.5 flex flex-col gap-2.5">
                       <div className="h-4 w-1/3 rounded bg-muted" />
                       <div className="h-3 w-2/3 rounded bg-muted" />
                       <div className="h-3 w-1/4 rounded bg-muted mt-2" />
-                    </div>
+                    </Skeleton>
                   ))}
                 </div>
               ) : tab === 'active' ? (

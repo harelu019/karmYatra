@@ -3,24 +3,12 @@
 // fresh Firebase data loads in the background on first-ever visit.
 
 import { motion } from 'framer-motion';
+import { useVisibleAnimation } from '@/hooks/useVisibleAnimation';
 
 // Base shimmer element
 function Shimmer({ className }: { className?: string }) {
-  return (
-    <div
-      className={`
-        relative overflow-hidden rounded-lg
-        bg-[hsl(var(--muted))]
-        ${className ?? ''}
-      `}
-    >
-      <motion.div
-        className="absolute inset-0 -translate-x-full bg-gradient-to-r from-transparent via-[hsl(var(--background))/40] to-transparent"
-        animate={{ translateX: ['−100%', '200%'] }}
-        transition={{ duration: 1.4, repeat: Infinity, ease: 'linear', repeatDelay: 0.3 }}
-      />
-    </div>
-  );
+  const { ref, active } = useVisibleAnimation<HTMLDivElement>();
+  return <div ref={ref} data-animate={active} className={`loading-shimmer relative overflow-hidden rounded-lg bg-[hsl(var(--muted))] ${className ?? ''}`} />;
 }
 
 // ── Reflection card skeleton (matches ReflectionCard) ──────────────

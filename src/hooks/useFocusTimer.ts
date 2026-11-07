@@ -2,7 +2,7 @@ import { accumulateTaskRun } from '@/utils/taskFocusProgress';
 import { normalizeFocusQueue, rebaseTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
 import type { FocusTaskTarget } from '@/types/focus';
 import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
-import { useState, useEffect, useRef, useCallback, createContext, createElement, useContext, type ReactNode } from "react";
+import { useState, useEffect, useRef, useCallback, useSyncExternalStore, createContext, createElement, useContext, type ReactNode } from "react";
 import { ActiveFocusSession, FocusMode, FocusPhase, FocusSubject } from "../types/focus";
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
@@ -12,12 +12,14 @@ import { doc, onSnapshot, setDoc, deleteDoc } from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { toast } from "@/lib/toast";
 import { NewFocusSessionInput } from "./useFocusSessions";
-import { readActiveSession, getElapsedSeconds } from "../utils/activeFocusSession";
+import { readActiveSession, getElapsedSeconds, createPreparedFocusSession } from "../utils/activeFocusSession";
 import { useDayCycle } from "./useDayCycle";
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { samePausedTimer } from '@/utils/dayReviewTimer';
-import { adjustedPhaseTarget, canChangeFocusMode, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
+import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
+import { createLatestActionMap } from '@/utils/focusLatestActions';
+import { adjustedPhaseTarget, canChangeFocusMode, focusStartDay, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
@@ -65,7 +67,7 @@ function useFocusTimerEngine() {
   activeSessionRef.current = activeSession;
 
   // Displayed countdown ticks
-  const [remainingSeconds, setRemainingSeconds] = useState<number>(() => {
+  const [clockStore] = useState(() => createFocusClockStore((() => {
     if (!activeSession) return settings.pomodoroFocusDuration * 60;
     if (activeSession.status === "running") {
       const elapsedSinceTick = (Date.now() - activeSession.lastTickAt) / 1000;
@@ -73,7 +75,8 @@ function useFocusTimerEngine() {
       return Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
     }
     return Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
-  });
+  })()));
+  const setRemainingSeconds = clockStore.set;
 
   // Selected ambient sound
   const [currentSound, setCurrentSound] = useState<string>(settings.soundDefault);
@@ -544,7 +547,7 @@ function useFocusTimerEngine() {
       segmentName: activeSession?.segmentName ?? null,
       subject: activeSession?.subject || (settings.defaultSubject as FocusSubject),
       categoryId: activeSession?.categoryId ?? null,
-      attributedDayId: activeSession?.attributedDayId || getAttributedDayId(),
+      attributedDayId: focusStartDay(activeSession, getAttributedDayId()),
       notes: activeSession?.notes || "",
       distractions: activeSession?.distractions || [],
       durationOverride: activeSession?.durationOverride ?? false,
@@ -587,7 +590,8 @@ function useFocusTimerEngine() {
       ...activeSession,
       status: "running",
       startedAt: activeSession.elapsedSeconds === 0 ? now : activeSession.startedAt,
-      phaseStartedAt: activeSession.phaseStartedAt ?? activeSession.startedAt,
+      phaseStartedAt: activeSession.elapsedSeconds === 0 ? now : (activeSession.phaseStartedAt ?? activeSession.startedAt),
+      attributedDayId: focusStartDay(activeSession, getAttributedDayId()),
       lastTickAt: now,
     };
     persistActiveSession(updated);
@@ -1003,34 +1007,36 @@ function useFocusTimerEngine() {
     persistActiveSession(updated);
   };
 
+  const getSessionForNotes = () => {
+    if (activeSessionRef.current) return activeSessionRef.current;
+    const now = Date.now();
+    return createPreparedFocusSession({
+      now,
+      sessionId: `sess_${now}_${Math.random().toString(36).substring(2, 7)}`,
+      durationSeconds: settings.pomodoroFocusDuration * 60,
+      subject: settings.defaultSubject,
+      attributedDayId: getAttributedDayId(),
+      deviceId: CLIENT_DEVICE_ID,
+      deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
+    });
+  };
+
   const updateNotes = (notes: string) => {
-    if (!activeSession) return;
-    const updated: ActiveFocusSession = {
-      ...activeSession,
-      notes,
-    };
-    persistActiveSession(updated);
+    if (!activeSessionRef.current && !notes) return;
+    persistActiveSession({ ...getSessionForNotes(), notes });
   };
 
   const addDistraction = (thought: string) => {
-    if (!activeSession || !thought.trim()) return;
-    const updated: ActiveFocusSession = {
-      ...activeSession,
-      distractions: [...(activeSession.distractions || []), thought.trim()],
-    };
-    persistActiveSession(updated);
+    if (!thought.trim()) return;
+    const session = getSessionForNotes();
+    persistActiveSession({ ...session, distractions: [...(session.distractions || []), thought.trim()] });
     toast.success("Thought parked! Keep focusing.");
   };
 
   const removeDistraction = (idx: number) => {
-    if (!activeSession || !activeSession.distractions) return;
-    const list = [...activeSession.distractions];
-    list.splice(idx, 1);
-    const updated: ActiveFocusSession = {
-      ...activeSession,
-      distractions: list,
-    };
-    persistActiveSession(updated);
+    const session = activeSessionRef.current;
+    if (!session || !Number.isInteger(idx) || idx < 0 || idx >= session.distractions.length) return;
+    persistActiveSession({ ...session, distractions: session.distractions.filter((_, index) => index !== idx) });
   };
 
   // Conflict resolution
@@ -1056,7 +1062,8 @@ function useFocusTimerEngine() {
     activeSession,
     assertPausedTimerForDayReview,
     releasePausedTimerForDayReview,
-    remainingSeconds,
+    clockStore,
+    getRemainingSeconds: clockStore.getSnapshot,
     currentSound,
     soundPlaying,
     pendingRatingSession,
@@ -1087,15 +1094,34 @@ function useFocusTimerEngine() {
   };
 }
 
-const FocusTimerContext = createContext<ReturnType<typeof useFocusTimerEngine> | null>(null);
+type FocusTimerEngine = ReturnType<typeof useFocusTimerEngine>;
+type FocusTimerValue = Omit<FocusTimerEngine, 'clockStore'>;
+const FocusTimerContext = createContext<FocusTimerValue | null>(null);
+const FocusClockContext = createContext<FocusClockStore | null>(null);
 
 export function FocusTimerProvider({ children }: { children: ReactNode }) {
-  const timer = useFocusTimerEngine();
-  return createElement(FocusTimerContext.Provider, { value: timer }, children);
+  const engine = useFocusTimerEngine();
+  const engineRef = useRef(engine);
+  engineRef.current = engine;
+  const [getAction] = useState(() => createLatestActionMap(() => engineRef.current));
+  const value = Object.fromEntries(Object.entries(engine).filter(([key]) => key !== 'clockStore').map(([key, item]) => {
+    if (typeof item !== 'function') return [key, item];
+    return [key, getAction(key)];
+  })) as FocusTimerValue;
+  return createElement(FocusClockContext.Provider, { value: engine.clockStore },
+    createElement(FocusTimerContext.Provider, { value }, children));
 }
 
+/** Session state and actions update only when the session or its settings change. */
 export function useFocusTimer() {
   const timer = useContext(FocusTimerContext);
   if (!timer) throw new Error("useFocusTimer requires FocusTimerProvider");
   return timer;
+}
+
+/** Subscribe only a countdown display to second-by-second updates. */
+export function useFocusTimerDisplay() {
+  const clock = useContext(FocusClockContext);
+  if (!clock) throw new Error("useFocusTimerDisplay requires FocusTimerProvider");
+  return useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
 }

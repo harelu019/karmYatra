@@ -2,13 +2,21 @@ import { useEffect, useRef, useState } from 'react';
 import { FocusTaskPicker } from './FocusTaskPicker';
 import { BrandIcon } from '@/components/BrandIcon';
 import { Coffee, Pause, Play, RotateCcw, SkipForward, Plus, Minus, StopCircle } from 'lucide-react';
-import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { useFocusTimer, useFocusTimerDisplay } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
 import { useWallClock } from '@/hooks/useWallClock';
 import { formatDigitalTimer } from '@/utils/focusTime';
+import { canChangeFocusMode } from '@/utils/focusTimerRules';
 
 export type FocusTimer = ReturnType<typeof useFocusTimer>;
 export function openImmersion() { window.dispatchEvent(new Event('karmyatra:open-immersion')); }
+
+function FocusClockReadout({ flow, targetSeconds }: { flow: boolean; targetSeconds: number }) {
+  const seconds = useFocusTimerDisplay();
+  const progress = flow ? 0 : Math.min(100, Math.max(0, 100 * (1 - seconds / targetSeconds)));
+  return <><div className="focus-stage-digits font-mono text-[clamp(42px,min(12vw,13dvh),112px)] font-light leading-none tabular-nums tracking-tighter">{formatDigitalTimer(seconds)}</div>
+    {!flow && <div role="progressbar" aria-label="Phase progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} className="mx-auto mt-5 h-1 max-w-64 overflow-hidden rounded-full bg-current/10"><div className="h-full origin-left rounded-full bg-current opacity-60 transition-transform duration-500" style={{ transform: `scaleX(${progress / 100})` }} /></div>}</>;
+}
 
 /** One responsive stage for the focus page and immersive focus / rest. */
 export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; immersive?: boolean }) {
@@ -32,12 +40,11 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
   const resting = Boolean(session && session.phase !== 'focus');
   const flow = session?.mode === 'flow';
   const running = session?.status === 'running';
-  const idle = !session || session.status === 'idle';
+  const idle = !session || session.status === 'idle' || (session.status !== 'running' && canChangeFocusMode(session));
   const title = resting ? 'Take a breath' : flow ? 'Find your flow' : 'One thing at a time';
   const focusCount = session?.completedFocusCycles ?? 0;
   const breakCount = session?.completedBreakCycles ?? 0;
   const total = session?.mode === 'pomodoro' ? Math.max(1, settings.pomodoroRoundsBeforeLongBreak) : 0;
-  const progress = flow ? 0 : Math.min(100, Math.max(0, 100 * (1 - timer.remainingSeconds / (session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60))));
   return <section ref={stage} data-density={density} aria-label={resting ? 'Rest timer' : 'Focus timer'} data-resting={resting} data-immersive={immersive} className="focus-stage relative grid min-h-0 flex-1 grid-cols-[32px_minmax(0,1fr)_32px] overflow-hidden sm:grid-cols-[64px_minmax(0,1fr)_64px]">
     <aside className="relative flex min-h-0 items-center justify-center border-r border-current/10 text-muted-foreground">
       <time dateTime={new Date(now).toISOString()} aria-label={`Current time ${clockLabel}`} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 whitespace-nowrap font-mono text-lg font-medium tabular-nums tracking-[.15em] opacity-60 sm:text-2xl">{clockLabel}</time>
@@ -50,8 +57,7 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
       </div>}
       <FocusTaskPicker minimal />
       <div className="w-full max-w-md">
-        <div className="focus-stage-digits font-mono text-[clamp(42px,min(12vw,13dvh),112px)] font-light leading-none tabular-nums tracking-tighter">{formatDigitalTimer(timer.remainingSeconds)}</div>
-        {!flow && <div role="progressbar" aria-label="Phase progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} className="mx-auto mt-5 h-1 max-w-64 overflow-hidden rounded-full bg-current/10"><div className="h-full rounded-full bg-current opacity-60 transition-[width] duration-500" style={{ width: `${progress}%` }} /></div>}
+        <FocusClockReadout flow={flow} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} />
         <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Rest paused' : 'Focus paused'}</p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">

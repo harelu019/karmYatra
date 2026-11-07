@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" class="reduce-motion performance-mode">
+<html lang="en" class="performance-mode">
 
 <head>
   <meta charset="UTF-8" />
@@ -50,32 +50,36 @@
   <meta name="twitter:title" content="Karmyatra — Daily Reflection Journal" />
   <meta name="twitter:description" content="Karmyatra — Your private daily reflection journal. Grow every day." />
 
-  <link rel="preload" href="%BASE_URL%fonts/inter-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="%BASE_URL%fonts/dm-sans-latin-wght-normal.woff2" as="font" type="font/woff2" crossorigin>
   <script>
     try {
-      if (localStorage.getItem('karmyatra:performance-mode:v1') === 'false') {
-        document.documentElement.classList.remove('performance-mode');
-      }
-    } catch { /* Low resource mode is the safe default if storage is unavailable. */ }
+      const theme = localStorage.getItem('theme');
+      document.documentElement.classList.toggle('dark', theme === 'dark' || ((!theme || theme === 'system') && matchMedia('(prefers-color-scheme: dark)').matches));
+      document.documentElement.classList.toggle('reduce-motion', matchMedia('(prefers-reduced-motion: reduce)').matches);
+      if (localStorage.getItem('karmyatra:performance-mode:v1') === 'false') document.documentElement.classList.remove('performance-mode');
+    } catch {
+      document.documentElement.classList.toggle('dark', matchMedia('(prefers-color-scheme: dark)').matches);
+    }
   </script>
-  <style>
-    #startup-fallback { min-height: 100vh; display: grid; place-items: center; padding: 24px; background: #f7f6fb; color: #28243a; font-family: system-ui, sans-serif; opacity: 1; transform: scale(1); transition: opacity 240ms ease, transform 240ms ease; }
-    #startup-fallback.is-leaving { opacity: 0; transform: scale(.995); pointer-events: none; }
-    #startup-fallback-card { width: min(100%, 340px); text-align: center; }
-    #startup-fallback-mark { width: 44px; height: 44px; margin: 0 auto 16px; border-radius: 14px; background: #7c3aed; box-shadow: 0 10px 28px #7c3aed33; display: grid; place-items: center; }
-    #startup-fallback-mark svg { width: 25px; height: 25px; fill: #fff; }
-    #startup-fallback-name { margin: 0 0 30px; color: #756f83; font-size: 11px; font-weight: 700; letter-spacing: .2em; text-transform: uppercase; }
-    #startup-fallback-title { margin: 0 0 18px; font-size: 16px; font-weight: 600; }
-    #startup-fallback-track { height: 6px; overflow: hidden; border-radius: 999px; background: #e8e4ef; }
-    #startup-fallback-progress { width: 38%; height: 100%; border-radius: inherit; background: #7c3aed; animation: startup-sweep 1.5s ease-in-out infinite; }
-    @keyframes startup-sweep { 0% { transform: translateX(-120%); } 100% { transform: translateX(360%); } }
-    @media (prefers-color-scheme: dark) { #startup-fallback { background: #17151d; color: #f4f0fb; } #startup-fallback-name { color: #a39bac; } #startup-fallback-track { background: #302c38; } }
-    @media (prefers-reduced-motion: reduce) { #startup-fallback-progress { animation: none; width: 52%; } #startup-fallback { transition-duration: 0ms; } }
-  </style>
+  <style>html,body{margin:0;min-height:100%;background:hsl(38 60% 98%)}html.dark,html.dark body{background:hsl(224 26% 13%)}</style>
+  <link rel="stylesheet" href="/src/styles/startup.css">
 </head>
 
 <body>
-  <div id="root"><div id="startup-fallback" role="status" aria-live="polite"><div id="startup-fallback-card"><div id="startup-fallback-mark" aria-hidden="true"><svg viewBox="0 0 22 22"><path d="M11 1.5 L12.8 8 L19.5 6.5 L14.8 11.2 L17.8 18 L11.5 14.8 L8 20 L7.7 13 L1 12.8 L6.2 8.8 L3.8 2.5 L9.8 6.2 Z" /></svg></div><p id="startup-fallback-name">Karmyatra</p><p id="startup-fallback-title">Loading</p><div id="startup-fallback-track" aria-hidden="true"><div id="startup-fallback-progress"></div></div></div></div></div>
+  <div id="startup-screen" data-state="loading" aria-label="Loading Karmyatra">
+    <div class="startup-composition">
+      <div class="startup-mark" aria-hidden="true"><svg viewBox="0 0 22 22"><path d="M11 1.5 L12.8 8 L19.5 6.5 L14.8 11.2 L17.8 18 L11.5 14.8 L8 20 L7.7 13 L1 12.8 L6.2 8.8 L3.8 2.5 L9.8 6.2 Z" /></svg></div>
+      <p class="startup-wordmark">Karmyatra</p>
+      <h1 class="startup-heading">A little space for what matters.</h1>
+      <div class="startup-panel">
+        <div class="startup-status-row"><span id="startup-screen-status" role="status" aria-live="polite">Preparing your workspace</span><span id="startup-screen-percent"></span></div>
+        <div id="startup-screen-progress" class="startup-track" role="progressbar" aria-label="Workspace startup progress" aria-valuemin="0" aria-valuemax="100"><div id="startup-screen-fill" data-determinate="false"></div></div>
+        <p id="startup-screen-detail">Opening Karmyatra</p>
+      </div>
+      <div id="startup-screen-recovery"></div>
+    </div>
+  </div>
+  <div id="root" inert></div>
   <script type="module" src="/src/main.tsx"></script>
 </body>
 

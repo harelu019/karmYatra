@@ -33,7 +33,7 @@ import {
 import { PWAInstallButton } from '../PWAInstallButton';
 import { DayProgressBar } from '../DayProgressBar';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { useFocusTimer, useFocusTimerDisplay } from '@/hooks/useFocusTimer';
 import { useGoals } from '@/hooks/useGoals';
 import { formatDigitalTimer } from '@/utils/focusTime';
 import { useHabits } from '@/hooks/useHabits';
@@ -50,6 +50,10 @@ interface AppHeaderProps {
   onOpenQuickAdd: () => void;
   onExpandSidebar: () => void;
   sidebarCollapsed?: boolean;
+}
+
+function FocusHeaderClock() {
+  return <>{formatDigitalTimer(useFocusTimerDisplay())}</>;
 }
 
 export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
@@ -122,7 +126,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
 
   // Focus Timer integration
   const timer = useFocusTimer();
-  const { activeSession, remainingSeconds, startTimer, pauseTimer, resumeTimer } = timer;
+  const { activeSession, startTimer, pauseTimer, resumeTimer } = timer;
   const isFocusRunning = activeSession?.status === 'running' || activeSession?.status === 'paused';
   const isFocusPaused = activeSession?.status === 'paused';
 
@@ -204,7 +208,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
             {/* Offline Indicator */}
             {(isLocalWorkspace || !isOnline) && (
               <div
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 animate-pulse shadow-sm"
+                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shadow-sm"
                 title={isLocalWorkspace ? "Stored only on this device. Export backups to keep another copy." : "Working offline. Changes will sync when the connection is restored."}
               >
                 <WifiOff className="w-3.5 h-3.5" />
@@ -245,7 +249,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
                   {isFocusRunning ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5 fill-current ml-0.5" />}
                 </button>
                 <span className="font-mono text-xs font-bold tabular-nums">
-                  {formatDigitalTimer(remainingSeconds)}
+                  <FocusHeaderClock />
                 </span>
                 {activeSession.taskTitle && (
                   <span className="hidden md:inline text-xs truncate max-w-[140px] text-foreground font-medium">

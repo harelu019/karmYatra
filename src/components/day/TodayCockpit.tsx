@@ -63,7 +63,7 @@ export function TodayCockpit({
   return (
     <div className="space-y-4 mb-6">
       {/* Cockpit Header Card */}
-      <div className="rounded-3xl border border-border/70 bg-card/70 surface-tint p-4 sm:p-5 shadow-lg">
+      <div className="app-panel p-4 sm:p-5">
         <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-border/40">
           {/* Day Status Indicator */}
           <div className="flex items-center gap-2.5">
@@ -77,7 +77,7 @@ export function TodayCockpit({
               }`}
             >
               {currentDayState === "open" ? (
-                <SunMedium className="w-5 h-5 animate-pulse" />
+                <SunMedium className="w-5 h-5" />
               ) : currentDayState === "closed" ? (
                 <MoonStar className="w-5 h-5" />
               ) : (
@@ -87,11 +87,11 @@ export function TodayCockpit({
 
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-sm sm:text-base font-bold text-foreground">
+                <h2 className="text-sm sm:text-base font-semibold text-foreground">
                   Today&apos;s Cockpit
                 </h2>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                  className={`px-2 py-0.5 rounded-full text-[10px] font-medium uppercase tracking-wider ${
                     currentDayState === "open"
                       ? "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
                       : currentDayState === "closed"
@@ -154,9 +154,9 @@ export function TodayCockpit({
         </div>
 
         {/* Quick Stats Grid */}
-        <div className="grid grid-cols-3 gap-2.5 pt-3">
-          <div className="p-2.5 rounded-2xl bg-muted/30 border border-border/40 text-center">
-            <span className="text-sm sm:text-base font-bold text-primary">
+        <div className="grid grid-cols-3 pt-3">
+          <div className="app-stat p-2.5 text-center">
+            <span className="text-sm sm:text-base font-semibold text-foreground">
               {formatDurationSeconds(totalFocusSeconds)}
             </span>
             <p className="text-[10px] text-muted-foreground font-medium uppercase mt-0.5">
@@ -164,8 +164,8 @@ export function TodayCockpit({
             </p>
           </div>
 
-          <div className="p-2.5 rounded-2xl bg-muted/30 border border-border/40 text-center">
-            <span className="text-sm sm:text-base font-bold text-foreground">
+          <div className="app-stat p-2.5 text-center">
+            <span className="text-sm sm:text-base font-semibold text-foreground">
               {todayTasks.filter((t) => t.status === "finished").length}/
               {todayTasks.length}
             </span>
@@ -174,8 +174,8 @@ export function TodayCockpit({
             </p>
           </div>
 
-          <div className="p-2.5 rounded-2xl bg-muted/30 border border-border/40 text-center">
-            <span className="text-sm sm:text-base font-bold text-emerald-400">
+          <div className="app-stat p-2.5 text-center">
+            <span className="text-sm sm:text-base font-semibold text-emerald-400">
               {todaySessions.length}
             </span>
             <p className="text-[10px] text-muted-foreground font-medium uppercase mt-0.5">
@@ -208,7 +208,7 @@ export function TodayCockpit({
                     className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs transition ${
                       isDone
                         ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"
-                        : "border-border/60 bg-background/50 text-foreground hover:bg-muted/40"
+                        : "border-transparent bg-transparent text-foreground hover:bg-muted/30"
                     }`}
                   >
                     <CheckCircle2

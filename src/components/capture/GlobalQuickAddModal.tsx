@@ -42,7 +42,7 @@ export function GlobalQuickAddModal({
   return (
     <Dialog.Root open={isOpen} onOpenChange={open => { if (!open) onClose(); }}><Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/65" />
-      <Dialog.Content aria-describedby="quick-task-description" className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,1024px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border/70 bg-card p-5 text-foreground shadow-2xl sm:p-6 space-y-4">
+      <Dialog.Content aria-describedby="quick-task-description" className="app-popup-surface fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,1024px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border/70 bg-card p-5 text-foreground shadow-2xl sm:p-6 space-y-4">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2.5">

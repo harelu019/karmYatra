@@ -286,14 +286,14 @@ export const SegmentCard = React.memo(function SegmentCard({
       role={isLogged ? undefined : 'button'}
       tabIndex={isLogged ? undefined : 0}
       aria-label={isLogged ? undefined : `Track ${segment.name}`}
-      className={`group relative h-full min-h-[58px] overflow-hidden rounded-2xl surface-tint shadow-lg shadow-black/5 transition-opacity ${
+      className={`group relative h-full min-h-[58px] overflow-hidden rounded-2xl shadow-lg shadow-black/5 transition-opacity ${
         isLogged ? '' : 'cursor-pointer'
       } ${
         onMoveStart ? 'active:cursor-grabbing' : ''
       } ${
         isLogged
-          ? 'border border-dashed border-muted-foreground/40 bg-muted/40'
-          : 'border border-white/20 bg-card/80'
+          ? 'border border-dashed border-muted-foreground/40 bg-muted/40 surface-tint'
+          : 'border border-white/20 app-panel-fill'
       } ${isFadedPast ? 'opacity-55 grayscale-[35%]' : ''}`}
       style={
         isLogged

@@ -75,7 +75,7 @@ export function PriorityPickerModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby="priority-modal-title"
-        className="relative w-full max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-4"
+        className="app-popup-surface relative w-full max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-4"
       >
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2">

@@ -40,7 +40,7 @@ function ShortcutRemapper({ bindings, onChange }: { bindings: Record<string, str
     window.addEventListener('keydown', capture, true);
     return () => window.removeEventListener('keydown', capture, true);
   }, [recording, firstKey, onChange, bindings]);
-  return <section className="mb-4 rounded-2xl border border-border/50 bg-card/60 p-4"><div className="mb-4 flex items-center justify-between gap-3"><div><h3 className="text-sm font-semibold">Remap shortcuts</h3><p className="text-[11px] text-muted-foreground">Click a binding and press your new keys. Navigation uses two consecutive keys. Esc cancels.</p></div><button className="shrink-0 text-xs text-primary" onClick={() => onChange('__reset__', '')}>Restore defaults</button></div><div className="grid gap-4 lg:grid-cols-2">{groups.map(group => <div key={group.title} className="rounded-xl border border-border/50 p-3"><h4 className="mb-1 text-xs font-semibold text-primary">{group.title}</h4><div className="divide-y divide-border/60">{group.items.map(s => <div key={s.id} className="flex items-center justify-between gap-3 py-2"><span className="text-xs">{s.label}</span><button className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs" onClick={() => { setFirstKey(null); setRecording(s.id); }}>{recording === s.id ? firstKey ? `${firstKey} then …` : 'Press keys…' : shortcutBinding(bindings, s.id)}</button></div>)}</div></div>)}</div></section>;
+  return <section className="mb-4 pb-4 border-b border-border/50"><div className="mb-4 flex items-center justify-between gap-3"><div><h3 className="text-sm font-semibold">Remap shortcuts</h3><p className="text-[11px] text-muted-foreground">Click a binding and press your new keys. Navigation uses two consecutive keys. Esc cancels.</p></div><button className="shrink-0 text-xs text-primary" onClick={() => onChange('__reset__', '')}>Restore defaults</button></div><div className="grid gap-4 lg:grid-cols-2">{groups.map(group => <div key={group.title} className="min-w-0"><h4 className="mb-1 text-xs font-semibold text-foreground">{group.title}</h4><div className="divide-y divide-border/60">{group.items.map(s => <div key={s.id} className="flex items-center justify-between gap-3 py-2"><span className="text-xs">{s.label}</span><button className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs" onClick={() => { setFirstKey(null); setRecording(s.id); }}>{recording === s.id ? firstKey ? `${firstKey} then …` : 'Press keys…' : shortcutBinding(bindings, s.id)}</button></div>)}</div></div>)}</div></section>;
 }
 import {
   Search,
@@ -388,7 +388,7 @@ export default function SettingsPage() {
 
               {/* Visual Cycle & Break Rule Card for Focus category */}
               {!searchQuery && activeCategory === "focus" && (
-                <div className="p-5 rounded-3xl border border-primary/30 bg-primary/5 flex flex-col gap-3">
+                <div className="app-panel p-5 flex flex-col gap-3">
                   <div className="flex items-center justify-between">
                     <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
                       <Timer className="w-4 h-4 text-primary" />
@@ -437,12 +437,12 @@ export default function SettingsPage() {
                 <PluginsSettings />
               ) : !searchQuery && activeCategory === "data" ? (
                 <div className="flex flex-col gap-5">
-                  <section className="rounded-3xl border border-border/60 bg-card/60 p-5">
+                  <section className="app-panel p-5">
                     <h4 className="text-sm font-semibold">Task trash</h4>
                     <p className="my-2 text-xs text-muted-foreground">Review and restore deleted tasks, including their focus history and goal links.</p>
                     <button type="button" onClick={() => window.dispatchEvent(new Event('lumina_open_task_trash'))} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium"><Trash2 className="h-3.5 w-3.5" />Open task trash</button>
                   </section>
-                  <div className="p-5 rounded-3xl border border-primary/40 bg-card/70 surface-tint flex flex-col gap-4 shadow-sm">
+                  <div className="app-panel p-5 flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
                       <Database className="w-4 h-4 text-primary" />
                       Full Ecosystem Backup & Restore
@@ -469,7 +469,7 @@ export default function SettingsPage() {
 
                   <OfflineDataHealthPanel lastBackupAt={lastBackupAt} backupReminderEnabled={settings.backupReminderEnabled} />
 
-                  <div className="flex items-center justify-between gap-4 rounded-2xl border border-border/50 bg-card/50 p-4">
+                  <div className="app-panel flex items-center justify-between gap-4 p-4">
                     <div><p className="text-xs font-semibold">Backup reminder</p><p className="mt-1 text-[11px] text-muted-foreground">Show a quiet reminder here when no full backup has been recorded in the last 30 days.</p></div>
                     <label className="relative inline-flex shrink-0 cursor-pointer items-center" aria-label="Backup reminder">
                       <input type="checkbox" checked={settings.backupReminderEnabled} onChange={(event) => changeSetting('backupReminderEnabled', event.target.checked)} className="sr-only peer" />
@@ -477,7 +477,7 @@ export default function SettingsPage() {
                     </label>
                   </div>
 
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
+                  <div className="app-panel p-5 flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">Settings Only Backup</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
                       Export your configured Karmyatra preferences to a JSON file or restore them from a previous backup.
@@ -486,7 +486,7 @@ export default function SettingsPage() {
                       <button
                         type="button"
                         onClick={handleExportJson}
-                        className="flex items-center gap-2 px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition border border-border/40"
+                        className="flex items-center gap-2 app-button-secondary px-4 py-2 text-foreground text-xs font-semibold transition"
                       >
                         <Download className="w-3.5 h-3.5" />
                         Export Settings (JSON)
@@ -499,7 +499,7 @@ export default function SettingsPage() {
                     </div>
                   </div>
 
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
+                  <div className="app-panel p-5 flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">Local quick cache</h4>
                     <p className="text-xs leading-relaxed text-muted-foreground">This cache holds recently used account copies. Device workspace data is stored separately, so clearing this cache does not delete saved workspace data.</p>
                     <div className="flex items-center justify-between text-xs">
@@ -548,7 +548,7 @@ export default function SettingsPage() {
               ) : !searchQuery && activeCategory === "accountSecurity" ? (
                 /* Special Category: Account & Security */
                 <div className="flex flex-col gap-5">
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
+                  <div className="app-panel p-5 flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">{isLocalWorkspace ? "On-device workspace" : "Signed In Account"}</h4>
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold">
@@ -581,7 +581,7 @@ export default function SettingsPage() {
                     </div>
                   </div>
 
-                  <div className="p-5 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
+                  <div className="app-panel p-5 flex flex-col gap-4">
                     <div className="flex items-center justify-between">
                       <h4 className="font-semibold text-sm text-foreground">Promises access PIN</h4>
                       <Shield className="w-4 h-4 text-primary" />
@@ -606,7 +606,7 @@ export default function SettingsPage() {
                           setPinModalMode("change");
                           setPinModalOpen(true);
                         }}
-                        className="px-4 py-2 rounded-xl bg-muted/60 text-foreground text-xs font-semibold hover:bg-muted transition border border-border/40"
+                        className="app-button-secondary px-4 py-2 text-foreground text-xs font-semibold transition"
                       >
                         Change PIN
                       </button>
@@ -616,7 +616,7 @@ export default function SettingsPage() {
               ) : !searchQuery && activeCategory === "about" ? (
                 /* Special Category: About */
                 <div className="flex flex-col gap-5">
-                  <div className="p-6 rounded-3xl border border-border/60 bg-card/70 surface-tint flex flex-col gap-4">
+                  <div className="app-panel p-6 flex flex-col gap-4">
                     <div className="flex items-center gap-3">
                       <div className="w-10 h-10 rounded-2xl bg-primary text-primary-foreground flex items-center justify-center font-bold">
                         L
@@ -644,7 +644,7 @@ export default function SettingsPage() {
                 </div>
               ) : (
                 /* Dynamic registry settings */
-                <div className="flex flex-col gap-3">
+                <div className="app-panel flex flex-col px-5 py-2">
                   {activeCategory === 'keyboard' && <ShortcutRemapper bindings={settings.keyboardBindings || {}} onChange={(id, value) => updateSetting('keyboardBindings', id === '__reset__' ? DEFAULT_SETTINGS.keyboardBindings : { ...(settings.keyboardBindings || {}), [id]: value })} />}
                   {filteredDefinitions.length === 0 ? (
                     <p className="text-xs text-muted-foreground text-center py-10">
@@ -657,7 +657,7 @@ export default function SettingsPage() {
                         <div
                           key={def.id}
                           id={def.id === "sleepBlockEnabled" ? "sleep-block-settings" : undefined}
-                          className="p-4 rounded-2xl border border-border/50 bg-card/60 surface-tint flex flex-col sm:flex-row sm:items-center justify-between gap-4 transition"
+                          className="app-row flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                         >
                           <div className="space-y-0.5 max-w-md">
                             <div className="flex items-center gap-2">
@@ -713,7 +713,7 @@ export default function SettingsPage() {
                                   step={def.step || 1}
                                   value={Number(val)}
                                   onChange={(e) => changeSetting(def.id, Number(e.target.value))}
-                                  className="w-16 px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs font-mono text-foreground focus:outline-none"
+                                  className="app-control w-16 px-2.5 py-1 text-xs font-mono text-foreground focus:outline-none"
                                 />
                                 {def.unit && (
                                   <span className="text-[11px] text-muted-foreground font-mono">
@@ -726,7 +726,7 @@ export default function SettingsPage() {
                                 type="time"
                                 value={String(val)}
                                 onChange={(e) => changeSetting(def.id, e.target.value)}
-                                className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs font-mono text-foreground focus:outline-none"
+                                className="app-control px-3 py-1.5 text-xs font-mono text-foreground focus:outline-none"
                                 aria-label={def.label}
                               />
                             ) : def.type === "select" && def.options ? (
@@ -736,7 +736,7 @@ export default function SettingsPage() {
                                   const selected = def.options?.find((option) => String(option.value) === e.target.value);
                                   changeSetting(def.id, selected?.value ?? e.target.value);
                                 }}
-                                className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground focus:outline-none"
+                                className="app-control px-3 py-1.5 text-xs text-foreground focus:outline-none"
                               >
                                 {def.options.map((opt) => (
                                   <option key={opt.value} value={opt.value}>
@@ -749,7 +749,7 @@ export default function SettingsPage() {
                                 type="text"
                                 value={String(val || "")}
                                 onChange={(e) => changeSetting(def.id, e.target.value)}
-                                className="px-3 py-1.5 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground focus:outline-none"
+                                className="app-control px-3 py-1.5 text-xs text-foreground focus:outline-none"
                               />
                             )}
 

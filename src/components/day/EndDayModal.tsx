@@ -172,7 +172,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   if (blocksDayReview(activeSession)) {
     return (
       <EveningReviewShell open={isOpen} onClose={closeReview}>
-        <div className="w-full max-w-md rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-4 text-center">
+        <div className="app-popup-surface w-full max-w-md rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-4 text-center">
           <div className="w-12 h-12 rounded-2xl bg-rose-500/10 text-rose-500 mx-auto flex items-center justify-center">
             <AlertTriangle className="w-6 h-6" />
           </div>
@@ -258,7 +258,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   return (
     <EveningReviewShell open={isOpen} onClose={closeReview} busy={isSubmitting} closing={isClosing}>
-      <div className="end-day-panel relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
+      <div className="app-popup-surface end-day-panel relative w-full max-w-3xl max-h-[92vh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
         
         {/* ── Sticky Header ── */}
         <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">

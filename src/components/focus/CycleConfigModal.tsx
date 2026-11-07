@@ -103,7 +103,7 @@ export function CycleConfigModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 surface-tint flex items-center justify-center p-4 overflow-y-auto">
-      <div className="w-full max-w-lg rounded-3xl border border-border/80 bg-card p-6 shadow-2xl flex flex-col gap-6 relative animate-in fade-in zoom-in-95 duration-200">
+      <div role="dialog" aria-modal="true" aria-label="Configure focus cycles" className="app-popup-surface w-full max-w-lg rounded-3xl border border-border/80 bg-card p-6 shadow-2xl flex flex-col gap-6 relative animate-in fade-in zoom-in-95 duration-200">
         {/* Close button */}
         <button
           type="button"

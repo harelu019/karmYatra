@@ -188,11 +188,14 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
 
           {/* Drawer content */}
           <motion.div
+            role="dialog"
+            aria-modal="true"
+            aria-label="Task details"
             initial={{ x: 420 }}
             animate={{ x: 0 }}
             exit={{ x: 420 }}
             transition={{ type: 'spring', stiffness: 350, damping: 35 }}
-            className="relative w-full max-w-md bg-card border-l border-border h-full shadow-2xl flex flex-col z-10 select-none overflow-hidden"
+            className="app-popup-surface relative w-full max-w-md bg-card border-l border-border h-full shadow-2xl flex flex-col z-10 select-none overflow-hidden"
           >
             {/* Header */}
             <div className="p-4 border-b border-border/60 flex items-center justify-between">

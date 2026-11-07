@@ -3,7 +3,7 @@ import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
-import { motion, AnimatePresence, LayoutGroup } from 'framer-motion';
+import { motion, AnimatePresence } from 'framer-motion';
 import {
   Sun,
   CalendarClock,
@@ -199,10 +199,10 @@ export function AppSidebar({
         <AnimatePresence initial={false}>
           {!isCollapsed && (
             <motion.span
-              initial={{ opacity: 0, width: 0, x: -5 }}
-              animate={{ opacity: 1, width: 'auto', x: 0 }}
-              exit={{ opacity: 0, width: 0, x: -4 }}
-              transition={{ duration: 0.3, ease: SIDEBAR_EASE, opacity: { duration: 0.17 } }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={{ duration: 0.17, ease: SIDEBAR_EASE }}
               className="relative z-10 truncate flex-1 overflow-hidden whitespace-nowrap"
             >
               {item.label}
@@ -257,9 +257,9 @@ export function AppSidebar({
           <AnimatePresence initial={false}>
             {!isCollapsed && (
               <motion.div
-                initial={{ opacity: 0, width: 0 }}
-                animate={{ opacity: 1, width: 'auto' }}
-                exit={{ opacity: 0, width: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 transition={{ duration: 0.3, ease: SIDEBAR_EASE }}
                 className="flex min-w-0 items-center overflow-visible whitespace-nowrap"
               >
@@ -298,9 +298,9 @@ export function AppSidebar({
           <AnimatePresence initial={false}>
             {!isCollapsed && (
               <motion.span
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 className="sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden"
               >
                 Work
@@ -315,9 +315,9 @@ export function AppSidebar({
           <AnimatePresence initial={false}>
             {!isCollapsed && (
               <motion.span
-                initial={{ opacity: 0, height: 0 }}
-                animate={{ opacity: 1, height: 'auto' }}
-                exit={{ opacity: 0, height: 0 }}
+                initial={{ opacity: 0 }}
+                animate={{ opacity: 1 }}
+                exit={{ opacity: 0 }}
                 className="sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden"
               >
                 Progress
@@ -432,7 +432,7 @@ export function AppSidebar({
         aria-label="Main navigation"
         className="sidebar-shell relative hidden h-full shrink-0 flex-col overflow-visible select-none sticky top-0 z-30 md:flex"
       >
-        <LayoutGroup id="sidebar-desktop">{sidebarBody}</LayoutGroup>
+        {sidebarBody}
       </motion.aside>
 
       {/* Mobile Backdrop & Drawer */}
@@ -455,7 +455,7 @@ export function AppSidebar({
               transition={SIDEBAR_SPRING}
               className="sidebar-shell relative z-10 h-full w-72 text-sidebar-foreground"
             >
-              <LayoutGroup id="sidebar-mobile">{sidebarBody}</LayoutGroup>
+              {sidebarBody}
             </motion.div>
           </div>
         )}

@@ -247,7 +247,7 @@ export function BadgesDisplay() {
       </div>
 
       {/* ── Filters & Search Control ── */}
-      <div className="flex flex-col gap-4 rounded-2xl border border-border/50 bg-card/40 p-4">
+      <div className="flex flex-col gap-4 rounded-2xl border border-border/50 app-panel-fill p-4">
         {/* Search Bar */}
         <div className="relative">
           <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -377,7 +377,8 @@ export function BadgesDisplay() {
               animate={{ opacity: 1, scale: 1, y: 0 }}
               exit={{ opacity: 0, scale: 0.95, y: 30 }}
               transition={{ type: "spring", stiffness: 350, damping: 28 }}
-              className="fixed z-50 inset-x-4 bottom-8 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-md bg-popover border border-border rounded-2xl shadow-2xl p-6 flex flex-col gap-5 max-h-[85vh] overflow-y-auto"
+              role="dialog" aria-modal="true" aria-label="Trophy details"
+              className="app-popup-surface fixed z-50 inset-x-4 bottom-8 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-md bg-popover border border-border rounded-2xl shadow-2xl p-6 flex flex-col gap-5 max-h-[85vh] overflow-y-auto"
             >
               {/* Header: Close button, Icon */}
               <div className="flex items-start justify-between w-full">

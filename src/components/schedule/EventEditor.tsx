@@ -47,7 +47,7 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={e => { e.preventDefault(); if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }}
       onEscapeKeyDown={e => { if (busy.current) e.preventDefault(); }} onPointerDownOutside={e => { if (busy.current) e.preventDefault(); }}>
-      <div className="kc-small-dialog max-h-[90dvh] w-[min(94vw,560px)] overflow-y-auto rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl sm:p-6">
+      <div className="app-popup-surface kc-small-dialog max-h-[90dvh] w-[min(94vw,560px)] overflow-y-auto rounded-3xl border border-border p-5 shadow-2xl sm:p-6">
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
         <div className="flex items-center gap-3"><div className="rounded-xl bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><Dialog.Title className="font-serif text-xl font-semibold">{event ? 'A moment on your calendar' : 'Make room for a moment'}</Dialog.Title><Dialog.Description id="kc-event-description" className="mt-1 text-xs text-muted-foreground">{readOnly ? 'From Google Calendar. Edit this event in Google Calendar.' : 'A small commitment, a milestone, or something to look forward to.'}</Dialog.Description></div><Dialog.Close disabled={saving} aria-label="Close event" className="kc-icon-button"><X className="h-4 w-4" /></Dialog.Close></div>
         <fieldset disabled={saving || readOnly} className="space-y-4 disabled:opacity-70">

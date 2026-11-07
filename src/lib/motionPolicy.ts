@@ -14,7 +14,15 @@ export function applyMotionPreference(reduceMotion: boolean, performanceMode = f
     document.documentElement.classList.toggle('reduce-motion', disabled);
     document.documentElement.classList.toggle('performance-mode', performanceMode);
   };
+  const updateVisibility = () => {
+    document.documentElement.toggleAttribute('data-page-hidden', document.visibilityState === 'hidden');
+  };
+  updateVisibility();
+  document.addEventListener('visibilitychange', updateVisibility);
   apply();
   media.addEventListener('change', apply);
-  return () => media.removeEventListener('change', apply);
+  return () => {
+    media.removeEventListener('change', apply);
+    document.removeEventListener('visibilitychange', updateVisibility);
+  };
 }

@@ -28,7 +28,7 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
         event.preventDefault();
         document.querySelector<HTMLElement>(`[data-goal-id="${CSS.escape(item.id)}"] button`)?.focus();
       }}>
-      <motion.div layoutId={`${kind}-block-${item.id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 280, damping: 30, opacity: { duration: 0.18 } }} className="fixed inset-x-0 top-[5dvh] z-50 mx-auto max-h-[90dvh] w-[min(94vw,900px)] overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl sm:p-8">
+      <motion.div layoutId={`${kind}-block-${item.id}`} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ type: 'spring', stiffness: 280, damping: 30, opacity: { duration: 0.18 } }} className="app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto max-h-[90dvh] w-[min(94vw,900px)] overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl sm:p-8">
         {!!item.images?.length && <CommitmentCarousel images={item.images} title={item.title} broken={broken} className="mb-5 h-[min(32dvh,300px)]" />}
         <div className="flex items-start justify-between gap-4">
           <div><p className={`mb-2 text-[10px] font-bold uppercase tracking-[.2em] ${broken ? 'text-muted-foreground' : 'text-primary'}`}>{kind} · {item.status === 'active' ? ['at-risk', 'off-track', 'medium'].includes(item.health) ? 'At risk' : 'On track' : item.status}</p>

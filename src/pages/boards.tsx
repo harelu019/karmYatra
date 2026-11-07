@@ -204,7 +204,7 @@ export default function BoardsPage() {
   return (
     <div className="mx-auto flex min-h-full w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-10">
       {/* Matrix range and view controls share a single compact row. */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 bg-card/45 p-2.5">
+      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 app-panel-fill p-2.5">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" aria-label="Matrix task range">
             {(['week', 'today', 'all'] as MatrixRange[]).map((item) => <button key={item} type="button" aria-pressed={range === item} onClick={() => setRange(item)} className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition ${range === item ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{item === 'all' ? 'All open' : item === 'week' ? 'This week' : 'Today'}</button>)}
@@ -371,7 +371,7 @@ export default function BoardsPage() {
           ].map((col) => (
             <div
               key={col.id}
-              className="rounded-2xl border border-border/60 bg-card/60 surface-tint p-4 flex flex-col justify-between min-h-[360px]"
+              className="rounded-2xl border border-border/60 app-panel-fill p-4 flex flex-col justify-between min-h-[360px]"
             >
               <div>
                 <div className="flex items-center justify-between pb-3 border-b border-border/40 mb-3">

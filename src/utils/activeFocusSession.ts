@@ -1,6 +1,22 @@
 import { normalizeFocusQueue, normalizeTaskWork } from './focusQueue';
 import type { ActiveFocusSession } from '../types/focus';
 
+/** A recoverable draft that does not begin counting until the user starts focus. */
+export function createPreparedFocusSession(options: {
+  now: number; sessionId: string; durationSeconds: number; subject: string;
+  attributedDayId: string; deviceId: string; deviceLabel: string;
+}): ActiveFocusSession {
+  const { now, sessionId, durationSeconds, subject, attributedDayId, deviceId, deviceLabel } = options;
+  return {
+    schemaVersion: 1, sessionId, mode: 'pomodoro', phase: 'focus', status: 'paused',
+    startedAt: now, phaseStartedAt: now, lastTickAt: now, elapsedSeconds: 0,
+    targetDurationSeconds: durationSeconds, round: 1, completedFocusCycles: 0, completedBreakCycles: 0,
+    taskWork: [], taskElapsedAtLink: 0, taskId: null, taskTitle: null, segmentId: null,
+    segmentName: null, categoryId: null, subject, attributedDayId, notes: '', distractions: [],
+    deviceId, deviceLabel, lastHeartbeat: now,
+  };
+}
+
 /** Restore only usable clock state. Invalid data is left in storage for recovery. */
 export function readActiveSession(raw: string | null): ActiveFocusSession | null {
   if (!raw) return null;

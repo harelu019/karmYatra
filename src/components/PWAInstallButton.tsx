@@ -69,10 +69,13 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
           {showIOSGuide && (
             <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 surface-tint p-4">
               <motion.div
+                role="dialog"
+                aria-modal="true"
+                aria-label="Install Karmyatra"
                 initial={{ opacity: 0, scale: 0.95 }}
                 animate={{ opacity: 1, scale: 1 }}
                 exit={{ opacity: 0, scale: 0.95 }}
-                className="w-full max-w-sm rounded-2xl bg-card border border-border p-6 shadow-2xl relative"
+                className="app-popup-surface w-full max-w-sm rounded-2xl bg-card border border-border p-6 shadow-2xl relative"
               >
                 <button
                   onClick={() => setShowIOSGuide(false)}

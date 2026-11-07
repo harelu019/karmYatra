@@ -391,7 +391,7 @@ export function HabitTrackingModal({
             role="dialog"
             aria-modal="true"
             aria-label={title}
-            className="fixed left-1/2 top-1/2 z-50 max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
+            className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
             initial={{ opacity: 0, y: 18, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 12, scale: 0.96 }}

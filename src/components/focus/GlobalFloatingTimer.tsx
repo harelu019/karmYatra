@@ -3,13 +3,17 @@ import { useLocation } from "wouter";
 import { motion, useDragControls } from "framer-motion";
 import { Maximize2, X, Timer, GripVertical, Pin } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
-import { useFocusTimer } from "@/hooks/useFocusTimer";
+import { useFocusTimer, useFocusTimerDisplay } from "@/hooks/useFocusTimer";
 import { formatDigitalTimer } from "@/utils/focusTime";
 import { clampFloatingPosition } from "@/utils/viewportPosition";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { FocusTimerPill } from './FocusTimerPill';
 import { toast } from "@/lib/toast";
 import { useSettings } from "@/context/SettingsContext";
+
+function FloatingTimeText() {
+  return <>{formatDigitalTimer(useFocusTimerDisplay())}</>;
+}
 
 const MINIMIZED_STORAGE_KEY = "focus-floating-timer-minimized";
 let minimizedAcrossMounts = false;
@@ -52,7 +56,7 @@ export function GlobalFloatingTimer() {
   const timer = useFocusTimer();
   const { settings } = useSettings();
 
-  const { activeSession, remainingSeconds, startTimer, pauseTimer, resumeTimer } = timer;
+  const { activeSession, startTimer, pauseTimer, resumeTimer } = timer;
   const desktop = isDesktopApp();
 
   // The standalone desktop overlay has its own compact timer surface.
@@ -116,9 +120,9 @@ export function GlobalFloatingTimer() {
               className="flex items-center gap-2.5 py-1 text-left"
               title="Drag to move · click to expand"
             >
-              <span className={`h-2.5 w-2.5 rounded-full ${isRunning ? "animate-pulse bg-emerald-500" : "bg-amber-400"}`} />
+              <span className={`h-2.5 w-2.5 rounded-full ${isRunning ? "bg-emerald-500" : "bg-amber-400"}`} />
               <span className="font-mono text-xs font-bold tabular-nums text-foreground">
-                {activeSession ? formatDigitalTimer(remainingSeconds) : "Focus"}
+                {activeSession ? <FloatingTimeText /> : "Focus"}
               </span>
               <Timer className="h-3.5 w-3.5 text-primary transition-transform group-hover:rotate-12" />
             </button>
@@ -132,7 +136,7 @@ export function GlobalFloatingTimer() {
             ><Pin className="h-3 w-3" /></button>}
           </div>
         ) : (
-          <FocusTimerPill label="Floating focus timer" className="w-72" running={isRunning} phase={activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={activeSession?.taskTitle} time={formatDigitalTimer(remainingSeconds)} onToggle={() => { if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
+          <FocusTimerPill label="Floating focus timer" className="w-72" running={isRunning} phase={activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={activeSession?.taskTitle} time={<FloatingTimeText />} onToggle={() => { if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
             <button type="button" onClick={handleOpenFocusPage} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Open focus workspace"><Maximize2 className="h-4 w-4" /></button>
             {desktop && <button type="button" onClick={handlePinToDesktop} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Pin focus timer above other apps"><Pin className="h-4 w-4" /></button>}
             <button type="button" onClick={() => setMinimizedAndPersist(true)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Minimize focus timer"><X className="h-4 w-4" /></button>

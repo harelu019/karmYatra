@@ -574,7 +574,7 @@ export default function SchedulePage() {
       <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} tasks={trackingSegment ? selectedDayTasks.filter((task) => task.segmentId === trackingSegment.id) : undefined} onAddTask={trackingSegment ? async (values) => { await addTask({ dateId: selectedDateId, segmentId: trackingSegment.id, segmentName: trackingSegment.name, ...values }); } : undefined} onEditTask={(taskId, edits) => editTask(taskId, edits)} onToggleTask={toggleTaskStatus} onDeleteTask={deleteTask} trackingSegmentRange={trackingSegment ? { id: trackingSegment.id, name: trackingSegment.name, startTime: trackingSegment.startTime, endTime: trackingSegment.endTime } : undefined} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
 
       <div className="grid min-w-0 gap-5 2xl:grid-cols-[minmax(0,1fr)_290px]">
-        <section className="min-w-0 overflow-hidden rounded-2xl border border-border bg-card/70 shadow-xl shadow-black/10">
+        <section className="min-w-0 overflow-hidden rounded-2xl border border-border app-panel-fill shadow-xl shadow-black/10">
           {(viewMode === 'day' || viewMode === 'week') && (
             <div key={`${viewMode}-${selectedDateId}`} className="animate-in fade-in slide-in-from-bottom-1 duration-200">
               <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 surface-tint">
@@ -645,7 +645,7 @@ export default function SchedulePage() {
         </section>
 
         <aside className="flex min-w-0 flex-col gap-4">
-          <section className="rounded-2xl border border-border bg-card/80 p-4">
+          <section className="rounded-2xl border border-border app-panel-fill p-4">
             <div className="mb-3 flex items-center justify-between">
               <h2 className="text-sm font-semibold">{format(selectedDate, 'MMMM yyyy')}</h2>
               <span className="flex items-center gap-1">
@@ -662,7 +662,7 @@ export default function SchedulePage() {
               })}
             </div>
           </section>
-          <section className="rounded-2xl border border-border bg-card/80 p-4">
+          <section className="rounded-2xl border border-border app-panel-fill p-4">
             <div className="mb-3 flex items-start justify-between gap-2"><div><h2 className="font-semibold">This week</h2><p className="mt-0.5 text-[10px] text-muted-foreground">Focus time / 8h daily goal</p></div><span className="font-mono text-[10px] text-muted-foreground">{format(weekDays[0], 'MMM d')}–{format(weekDays[6], 'MMM d')}</span></div>
             <div className="space-y-3">
               {weekDays.slice(0, 7).map((day) => {
@@ -676,14 +676,14 @@ export default function SchedulePage() {
               })}
             </div>
           </section>
-          <section className="rounded-2xl border border-border bg-card/80 p-4">
+          <section className="rounded-2xl border border-border app-panel-fill p-4">
             <div className="mb-3 flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><Timer className="h-4 w-4 text-emerald-300" />Focus</h2><span className="font-mono text-xs">{formatMinutes(totalFocusMinutes)}</span></div>
             <p className="text-xs leading-relaxed text-muted-foreground">Completed Focus sessions appear on the selected day and contribute to your Today and Analysis views.</p>
             <button type="button" onClick={() => setLocation('/focus')} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"><Play className="h-3 w-3" /> Open Focus</button>
           </section>
         </aside>
       </div>
-      {viewMode === 'day' && <div ref={templatesRef} className="mt-6 scroll-mt-6 rounded-2xl border border-border/60 bg-card/30 p-4 sm:p-6"><HabitTemplatesPanel dateId={selectedDateId} /></div>}
+      {viewMode === 'day' && <div ref={templatesRef} className="mt-6 scroll-mt-6 rounded-2xl border border-border/60 app-panel-fill p-4 sm:p-6"><HabitTemplatesPanel dateId={selectedDateId} /></div>}
       <TaskInspectorDrawer task={inspectingTask} isOpen={Boolean(inspectingTask)} onClose={() => setInspectingTask(null)} />
     </div>
   );

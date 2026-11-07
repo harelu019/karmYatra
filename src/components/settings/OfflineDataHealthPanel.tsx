@@ -75,20 +75,20 @@ export function OfflineDataHealthPanel({ lastBackupAt, backupReminderEnabled }: 
           : { label: 'Saved and synced', detail: 'No cloud changes are waiting to sync.', icon: CheckCircle2, color: 'text-emerald-300' };
   const StatusIcon = saveStatus.icon;
 
-  return <section className="rounded-3xl border border-border/60 bg-card/70 p-5 surface-tint">
+  return <section className="app-panel p-5">
     <div className="mb-4 flex items-center gap-2"><HardDrive className="h-4 w-4 text-primary" /><h4 className="text-sm font-semibold">Offline and data health</h4></div>
     <div className="grid gap-4 md:grid-cols-2">
-      <div className="rounded-2xl border border-border/50 bg-background/40 p-4">
+      <div className="app-section">
         <div className="flex items-center gap-2"><StatusIcon className={`h-4 w-4 ${saveStatus.color}`} /><p className="text-xs font-semibold">{saveStatus.label}</p></div>
         <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{saveStatus.detail}</p>
         <p className="mt-2 flex items-center gap-1.5 text-[10px] text-muted-foreground">{isOnline ? <Wifi className="h-3 w-3" /> : <WifiOff className="h-3 w-3" />}{isOnline ? 'Internet available' : 'No internet connection'}</p>
       </div>
-      <div className="rounded-2xl border border-border/50 bg-background/40 p-4">
+      <div className="app-section">
         <p className="text-xs font-semibold">Last full backup</p>
         <p className="mt-2 text-[11px] text-muted-foreground">{lastBackupAt ? new Date(lastBackupAt).toLocaleString() : 'No successful backup recorded on this device.'}</p>
         {backupReminderEnabled && backupDue && <p className="mt-2 text-[11px] leading-relaxed text-amber-200">A gentle reminder: consider exporting a full backup. A local or cloud copy is not a substitute for a backup file.</p>}
       </div>
-      <div className="rounded-2xl border border-border/50 bg-background/40 p-4 md:col-span-2">
+      <div className="app-section md:col-span-2">
         <div className="flex flex-wrap items-start justify-between gap-3">
           <div><p className="text-xs font-semibold">Device storage</p><p className="mt-1 text-[11px] text-muted-foreground">Estimated origin storage: {formatBytes(storageInfo.usage)} of {formatBytes(storageInfo.quota)}.</p><p className="mt-1 text-[10px] text-muted-foreground">{storageInfo.persistent === true ? 'Persistent storage is enabled.' : storageInfo.persistent === false ? 'Storage uses the host’s default retention policy.' : 'Storage retention status is unavailable.'}</p></div>
           {storageInfo.persistent !== true && typeof navigator.storage?.persist === 'function' && <button type="button" onClick={() => { void requestPersistence(); }} disabled={requestingPersistence} className="rounded-xl border border-border px-3 py-2 text-[11px] font-semibold text-foreground hover:bg-muted disabled:opacity-60">{requestingPersistence ? 'Requesting…' : 'Protect device storage'}</button>}

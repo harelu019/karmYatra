@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import * as React from "react";
 import { useState, useMemo, useEffect } from "react";
 import { format, parseISO } from "date-fns";
@@ -187,9 +188,9 @@ export default function accomplishments() {
       <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
         <main className="relative flex-1 w-full py-7 sm:py-10">
           <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 sm:px-4 md:px-6" aria-label="Loading journal archive" aria-busy="true">
-            <div className="h-14 w-56 animate-pulse rounded-xl bg-muted/50" />
+            <Skeleton className="h-14 w-56 rounded-xl bg-muted/50" />
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
-              {Array.from({ length: 6 }, (_, index) => <div key={index} className="h-64 animate-pulse rounded-2xl border border-border/50 bg-card/45" />)}
+              {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-64 rounded-2xl border border-border/50 bg-card/45" />)}
             </div>
           </div>
         </main>

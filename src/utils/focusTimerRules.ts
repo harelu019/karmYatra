@@ -11,6 +11,11 @@ export function canChangeFocusMode(session: ActiveFocusSession | null): boolean 
     (session.completedFocusCycles ?? 0) === 0 && (session.completedBreakCycles ?? 0) === 0);
 }
 
+/** Attribute a prepared draft to the day focus starts, retaining ongoing run attribution. */
+export function focusStartDay(session: ActiveFocusSession | null, currentDay: string): string {
+  return canChangeFocusMode(session) ? currentDay : session?.attributedDayId || currentDay;
+}
+
 export function shouldStartAmbient(sound: string, soundEnabled: boolean, explicitlyMuted: boolean): boolean {
   return soundEnabled && sound !== 'none' && !explicitlyMuted;
 }

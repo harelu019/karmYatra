@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import * as React from 'react';
 import { useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -31,11 +32,11 @@ export function AnalysisReports({ reports, loading, onDelete }: AnalysisReportsP
     return (
       <div className="flex flex-col gap-3.5">
         {[1, 2].map((i) => (
-          <div key={i} className="h-28 rounded-2xl bg-card border border-border/50 p-5 animate-pulse flex flex-col gap-2.5">
+          <Skeleton key={i} className="h-28 rounded-2xl bg-card border border-border/50 p-5 flex flex-col gap-2.5">
             <div className="h-4 w-1/2 rounded bg-muted" />
             <div className="h-3 w-3/4 rounded bg-muted" />
             <div className="h-3 w-1/4 rounded bg-muted mt-2" />
-          </div>
+          </Skeleton>
         ))}
       </div>
     );
@@ -128,7 +129,8 @@ export function AnalysisReports({ reports, loading, onDelete }: AnalysisReportsP
               initial={{ opacity: 0, y: 100 }}
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 100 }}
-              className="relative z-10 w-full sm:max-w-2xl bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[80vh]"
+              role="dialog" aria-modal="true" aria-label="Full analysis report"
+              className="app-popup-surface relative z-10 w-full sm:max-w-2xl bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[80vh]"
             >
               {/* Header */}
               <div className="flex items-center justify-between p-5 border-b border-border/50 shrink-0">

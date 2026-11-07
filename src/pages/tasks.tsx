@@ -1,3 +1,4 @@
+import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { Link } from 'wouter';
@@ -465,7 +466,7 @@ export default function TasksPage() {
             {loading ? (
               <div className="space-y-2">
                 {[1, 2, 3].map((i) => (
-                  <div key={i} className="h-16 rounded-2xl bg-muted/40 animate-pulse border border-border/50" />
+                  <Skeleton key={i} className="h-16 rounded-2xl bg-muted/40 border border-border/50" />
                 ))}
               </div>
             ) : activeTaskList.length === 0 ? (
@@ -496,14 +497,14 @@ export default function TasksPage() {
                         if (selectionMode) toggleSelectTask(task.id);
                         else { setInspectingTaskId(task.id); setInspectorOpen(true); }
                       }}
-                      className={`cursor-pointer rounded-2xl border p-3.5 transition shadow-sm surface-tint space-y-2 ${isDraggable ? 'pl-11' : ''} ${
+                      className={`cursor-pointer rounded-2xl border p-3.5 transition shadow-sm space-y-2 ${isDraggable ? 'pl-11' : ''} ${
                         isDone
                           ? 'border-emerald-500/25 bg-emerald-500/5'
                           : isDropped
                           ? 'border-border/40 bg-muted/30 opacity-70'
                           : isSelected
                           ? 'border-primary/50 bg-primary/5'
-                          : 'border-border/70 bg-card/70 hover:border-border'
+                          : 'border-border/70 app-panel-fill hover:border-border'
                       }`}
                     >
                       {/* Top Row: Checkbox, Title, Badges, Action dropdown */}
@@ -784,7 +785,7 @@ export default function TasksPage() {
           </motion.div>
 
           {/* Finished Tasks Drawer */}
-          <section className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint mt-4">
+          <section className="overflow-hidden rounded-2xl border border-border app-panel-fill mt-4">
             <button
               type="button"
               onClick={() => setFinishedExpanded((c) => !c)}
@@ -854,7 +855,7 @@ export default function TasksPage() {
             initial={{ opacity: 0, y: 30 }}
             animate={{ opacity: 1, y: 0 }}
             exit={{ opacity: 0, y: 30 }}
-            className="fixed bottom-6 inset-x-4 max-w-2xl mx-auto z-50 rounded-2xl border border-primary/40 bg-card/95 surface-tint p-3 shadow-2xl flex flex-wrap items-center justify-between gap-2.5"
+            className="app-popup-surface fixed bottom-6 inset-x-4 max-w-2xl mx-auto z-50 rounded-2xl border border-primary/40 p-3 shadow-2xl flex flex-wrap items-center justify-between gap-2.5"
           >
             <div className="flex items-center gap-2 text-xs font-bold text-foreground">
               <span className="w-2 h-2 rounded-full bg-primary" />

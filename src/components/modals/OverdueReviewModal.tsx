@@ -88,7 +88,7 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
         role="dialog"
         aria-modal="true"
         aria-labelledby="overdue-modal-title"
-        className="relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-5"
+        className="app-popup-surface relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-rose-500/30 bg-card p-6 shadow-2xl space-y-5"
       >
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">

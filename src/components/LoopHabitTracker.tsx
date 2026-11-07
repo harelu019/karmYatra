@@ -674,7 +674,7 @@ export function LoopHabitTracker({
     : null;
 
   return (
-    <section className="flex h-[65vh] min-h-[300px] max-h-[800px] flex-none flex-col overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
+    <section className="flex h-[65vh] min-h-[300px] max-h-[800px] flex-none flex-col overflow-hidden rounded-2xl border border-border app-panel-fill">
       <div className="flex flex-col gap-3 border-b border-border/40 px-4 py-3 sm:flex-row sm:items-center sm:justify-between">
         <div className="min-w-0 shrink-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
@@ -909,7 +909,8 @@ export function LoopHabitTracker({
             onClick={() => setNumericEditor(null)}
           >
             <div
-              className="flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+              role="dialog" aria-modal="true" aria-label="Edit habit progress"
+              className="app-popup-surface flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
               onClick={(event) => event.stopPropagation()}
             >
               <div className="mb-4 flex items-start justify-between gap-3">
@@ -1025,7 +1026,8 @@ export function LoopHabitTracker({
           onClick={() => setSelectedHabit(null)}
         >
           <aside
-            className="ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
+            role="dialog" aria-modal="true" aria-label="Habit analytics"
+            className="app-popup-surface ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 surface-tint">
@@ -1441,7 +1443,8 @@ export function LoopHabitTracker({
           onClick={() => setOverrideEditor(null)}
         >
           <div
-            className="w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+            role="dialog" aria-modal="true" aria-label="Habit override"
+            className="app-popup-surface w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
           >
             <div className="mb-3 flex items-start justify-between gap-3">

@@ -95,7 +95,7 @@ export function EditSessionModal({
 
   return (
     <div className="fixed inset-0 z-50 bg-black/60 surface-tint flex items-center justify-center p-4">
-      <div className="w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl flex flex-col gap-4">
+      <div role="dialog" aria-modal="true" aria-label="Edit Focus Session" className="app-popup-surface w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl flex flex-col gap-4">
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2">
             <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center">

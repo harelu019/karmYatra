@@ -59,7 +59,7 @@ export default function Analysis() {
             </p>
           </div>
 
-          <section className="rounded-2xl border border-border/60 bg-card/65 p-4 sm:p-5">
+          <section className="rounded-2xl border border-border/60 app-panel-fill p-4 sm:p-5">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div>
                 <p className="text-sm font-semibold text-foreground">Reflection snapshot</p>

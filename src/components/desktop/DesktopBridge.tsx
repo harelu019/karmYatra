@@ -6,6 +6,14 @@ import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import { toast } from '@/lib/toast';
+import { getElapsedSeconds } from '@/utils/activeFocusSession';
+import type { ActiveFocusSession } from '@/types/focus';
+
+function displaySeconds(session: ActiveFocusSession | null, fallback: number) {
+  if (!session) return fallback;
+  const elapsed = getElapsedSeconds(session);
+  return session.mode === 'flow' ? Math.round(elapsed) : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
+}
 
 /** Connects the native tray and global shortcut to app actions. */
 export function DesktopBridge() {
@@ -105,7 +113,7 @@ export function DesktopBridge() {
           const current = actionRef.current.timer;
           void emitTo('focus-overlay', 'desktop:focus-snapshot', {
             activeSession: current.activeSession,
-            remainingSeconds: current.remainingSeconds,
+            remainingSeconds: displaySeconds(current.activeSession, current.getRemainingSeconds()),
           }).catch(() => {});
         }),
       ]);
@@ -120,9 +128,9 @@ export function DesktopBridge() {
     if (!isDesktopApp()) return;
     void emitTo('focus-overlay', 'desktop:focus-snapshot', {
       activeSession: timer.activeSession,
-      remainingSeconds: timer.remainingSeconds,
+      remainingSeconds: displaySeconds(timer.activeSession, timer.getRemainingSeconds()),
     }).catch(() => { /* The compact window is optional and may be closed. */ });
-  }, [timer.activeSession, timer.remainingSeconds]);
+  }, [timer.activeSession, timer.getRemainingSeconds]);
 
   return null;
 }

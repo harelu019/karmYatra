@@ -277,7 +277,7 @@ export function AnalysisPromptModal({
             role="dialog"
             aria-modal="true"
             aria-label="AI analysis prompt"
-            className="
+            className="app-popup-surface
               fixed z-50
               inset-0 sm:inset-auto sm:top-1/2 sm:left-1/2
               sm:-translate-x-1/2 sm:-translate-y-1/2
@@ -421,7 +421,7 @@ export function AnalysisPromptModal({
               <div className="relative">
                 {reflectionsLoaded && !hasEnoughEntries ? (
                   <div className="flex flex-col items-center justify-center text-center p-8 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 min-h-[220px]">
-                    <Sparkles className="w-8 h-8 text-amber-500/80 mb-2 animate-pulse" />
+                    <Sparkles className="w-8 h-8 text-amber-500/80 mb-2" />
                     <p className="text-sm font-semibold text-[hsl(var(--foreground))]">
                       Not Enough Reflections
                     </p>

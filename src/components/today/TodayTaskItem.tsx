@@ -15,12 +15,11 @@ import {
 } from 'lucide-react';
 import { SegmentTask } from '@/types/tasks';
 import { Category } from '@/types/categories';
-import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { getRecordedMinutesByTask } from '@/utils/planningFeedback';
 
 interface TodayTaskItemProps {
   task: SegmentTask;
   category?: Category;
+  recordedMinutes: number;
   onToggleStatus: (id: string) => void | Promise<void>;
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
@@ -40,6 +39,7 @@ function formatMinutes(mins?: number): string {
 export function TodayTaskItem({
   task,
   category,
+  recordedMinutes,
   onToggleStatus,
   onStartFocus,
   onInspect,
@@ -49,8 +49,6 @@ export function TodayTaskItem({
   const completion = useSmoothCompletion(task.id);
   const settling = completion.isCompleting(task.id);
   const dragControls = useDragControls();
-  const { sessions } = useFocusSessions();
-  const recordedMinutes = getRecordedMinutesByTask(sessions).get(task.id) ?? 0;
   const dragEndedAt = React.useRef(0);
   const isCompleted = task.status === 'finished' || settling;
   const canDrag = isDraggable && task.status !== 'finished';
@@ -67,10 +65,10 @@ export function TodayTaskItem({
     onStartFocus(task);
   };
 
-  const itemClassName = `group relative flex items-center justify-between gap-3 p-3 sm:px-4 rounded-xl border transition-[border-color,background-color,box-shadow,opacity] duration-200 cursor-pointer ${
+  const itemClassName = `group relative flex items-center justify-between gap-3 app-row p-3 sm:px-4 transition-[background-color,opacity] duration-200 cursor-pointer ${
     isCompleted
-      ? 'bg-muted/20 border-border/40 opacity-60'
-      : 'bg-card/70 border-border/70 hover:border-primary/40 hover:bg-card hover:shadow-xs'
+      ? 'opacity-60'
+      : ''
   }`;
 
   const innerContent = (

@@ -18,6 +18,7 @@ import {
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { getRecordedMinutesByTask } from '@/utils/planningFeedback';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { SegmentTask } from '@/types/tasks';
 import { YesterdayReflectionBanner } from '@/components/today/YesterdayReflectionBanner';
@@ -106,6 +107,8 @@ export default function HomePage() {
   const totalEstimateRemaining = useMemo(() => {
     return activeTasks.reduce((acc, t) => acc + (t.estimatedMinutes || 25), 0);
   }, [activeTasks]);
+
+  const recordedMinutesByTask = useMemo(() => getRecordedMinutesByTask(sessions), [sessions]);
 
   const todaySessions = useMemo(() => {
     return sessions.filter(
@@ -199,9 +202,9 @@ export default function HomePage() {
       <YesterdayReflectionBanner />
 
       {/* ── 2. Time & Day Metrics Bar (Super Productivity Style) ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 rounded-2xl bg-card/60 border border-border/60 surface-tint shadow-xs">
+      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 app-panel">
         <div className="flex items-center gap-2">
-          <span className="text-sm font-bold text-foreground">
+          <span className="text-sm font-semibold text-foreground">
             {format(new Date(`${todayId}T12:00:00`), 'EEEE, MMMM d')}
           </span>
           <span className="text-xs text-muted-foreground">•</span>
@@ -214,7 +217,7 @@ export default function HomePage() {
           <div className="flex items-center gap-1.5 font-medium">
             <Clock className="w-3.5 h-3.5 text-primary" />
             <span>Estimate remaining:</span>
-            <span className="font-mono font-bold text-foreground">
+            <span className="font-mono font-medium text-foreground">
               {formatMinutesToHours(totalEstimateRemaining)}
             </span>
           </div>
@@ -222,7 +225,7 @@ export default function HomePage() {
           <div className="flex items-center gap-1.5 font-medium">
             <Timer className="w-3.5 h-3.5 text-emerald-500" />
             <span>Focus today:</span>
-            <span className="font-mono font-bold text-foreground">
+            <span className="font-mono font-medium text-foreground">
               {formatMinutesToHours(totalWorkingTodayMinutes)}
             </span>
           </div>
@@ -230,7 +233,7 @@ export default function HomePage() {
           <div className="flex items-center gap-1.5 font-medium">
             <CheckCircle2 className="w-3.5 h-3.5 text-indigo-500" />
             <span>Completed:</span>
-            <span className="font-mono font-bold text-foreground">
+            <span className="font-mono font-medium text-foreground">
               {completedTasks.length}/{todayTasks.length}
             </span>
           </div>
@@ -272,7 +275,7 @@ export default function HomePage() {
             axis="y"
             values={filteredActiveTasks}
             onReorder={handleReorder}
-            className="space-y-2 overflow-x-clip"
+            className={`${filteredActiveTasks.length ? 'app-panel' : ''} overflow-x-clip`}
           >
             <AnimatePresence initial={false}>
             {filteredActiveTasks.map((task) => {
@@ -282,6 +285,7 @@ export default function HomePage() {
                   key={task.id}
                   task={task}
                   category={category}
+                  recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
                   onToggleStatus={toggleTaskStatus}
                   onStartFocus={handleStartFocus}
                   onInspect={setInspectingTask}
@@ -315,7 +319,7 @@ export default function HomePage() {
                 animate={{ height: 'auto', opacity: 1 }}
                 exit={{ height: 0, opacity: 0 }}
                 transition={{ duration: 0.15 }}
-                className="space-y-2 overflow-hidden"
+                className="app-panel overflow-hidden"
               >
                 {completedTasks.map((task) => {
                   const category = categories.find((c) => c.id === task.categoryId);
@@ -324,6 +328,7 @@ export default function HomePage() {
                       key={task.id}
                       task={task}
                       category={category}
+                      recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
                       onToggleStatus={toggleTaskStatus}
                       onStartFocus={handleStartFocus}
                       onInspect={setInspectingTask}
@@ -351,17 +356,17 @@ export default function HomePage() {
       </div>
 
       <aside className="flex flex-col gap-4 xl:sticky xl:top-4 xl:self-start">
-        <section className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm surface-tint">
-          <div className="mb-4 flex items-center justify-between"><p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Focus</p><span className="text-[10px] font-semibold text-primary">Today</span></div>
+        <section className="app-panel p-5">
+          <div className="mb-4 flex items-center justify-between"><p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Focus</p><span className="text-[10px] font-semibold text-primary">Today</span></div>
           <div className="flex items-center gap-4">
             <div className="flex h-[76px] w-[76px] shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/70 bg-primary/5 font-mono tabular-nums text-foreground"><span className="text-lg font-bold leading-none">{totalWorkingTodayMinutes}</span><span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">min</span></div>
             <div className="min-w-0"><p className="text-sm font-semibold text-foreground">Focused today</p><p className="mt-1 text-xs text-muted-foreground">{todaySessions.length === 0 ? 'No focus sessions yet' : `${todaySessions.length} focus ${todaySessions.length === 1 ? 'session' : 'sessions'} logged`}</p></div>
           </div>
         </section>
-        <section aria-live="polite" className="rounded-2xl border border-border/70 bg-card/55 p-5 shadow-sm surface-tint">
+        <section aria-live="polite" className="app-panel p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
-            <p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Current block</p>
-            {currentBlock && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-400"><span className="h-1.5 w-1.5 animate-pulse rounded-full bg-emerald-400" /> Live</span>}
+            <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Current block</p>
+            {currentBlock && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live</span>}
           </div>
           {currentBlock ? (
             <>
@@ -374,7 +379,7 @@ export default function HomePage() {
               </div>
               <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
                 {currentBlockTasks.map((task) => (
-                  <div key={task.id} className="flex items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2">
+                  <div key={task.id} className="flex items-center gap-2 app-row px-2.5 py-2">
                     <button type="button" role="checkbox" aria-checked={task.status === 'finished' || completion.isCompleting(task.id)} disabled={completion.isSaving(task.id)} onClick={(event) => completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id))} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} className={`completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${task.status === 'finished' ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/50 text-transparent hover:border-primary'}`}>✓</button>
                     <button type="button" onClick={() => setInspectingTask(task)} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${task.status === 'finished' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Task</span>
@@ -383,7 +388,7 @@ export default function HomePage() {
                 {currentBlockHabits.map((habit) => {
                   const state = historyLogs[habit.id]?.[currentBlock.dateId];
                   const done = state?.status === 'finished' || completion.isCompleting(habit.id);
-                  return <div key={habit.id} className="flex w-full items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2 transition hover:border-primary/40 hover:bg-primary/5">
+                  return <div key={habit.id} className="flex w-full items-center gap-2 app-row px-2.5 py-2">
                     <button type="button" onClick={(event) => { completion.toggleCompletion(habit.id, state?.status === 'finished', event.currentTarget, () => updateHistoryState(habit.id, currentBlock.dateId, { status: state?.status === 'finished' ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) })); }} aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`} aria-pressed={done} className={`completion-checkbox flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/60 text-transparent hover:border-primary'}`}>✓</button>
                     <button type="button" onClick={() => setLocation('/habit-tracker')} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</button>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span>
@@ -401,11 +406,11 @@ export default function HomePage() {
             </>
           )}
         </section>
-        <section className="rounded-2xl border border-primary/20 bg-card/60 p-5 shadow-sm surface-tint">
+        <section className="app-panel p-5">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
-              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/12 text-primary"><BookOpen className="h-4 w-4" /></span>
-              <p className="text-[10px] font-bold uppercase tracking-[.18em] text-muted-foreground">Today’s journal</p>
+              <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground"><BookOpen className="h-4 w-4" /></span>
+              <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Today’s journal</p>
             </div>
             <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${todayReflection ? 'bg-emerald-500/10 text-emerald-400' : journalDraft.isReady && journalDraft.hasDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
               {todayReflection ? 'Saved' : journalDraft.isReady && journalDraft.hasDraft ? 'Draft' : 'Open'}

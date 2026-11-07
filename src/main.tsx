@@ -1,6 +1,7 @@
 import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
+import "./styles/surfaces.css";
 import { registerSW } from "virtual:pwa-register";
 import { reportStartupStep } from "@/lib/loadingCoordinator";
 import { installDeploymentRecovery } from "@/lib/deploymentRecovery";

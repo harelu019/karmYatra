@@ -29,7 +29,7 @@ export function AmbientSoundPill({ immersive = false }: { immersive?: boolean })
         event.preventDefault();
         if (focusInPanel.current) { returningFocus.current = true; trigger.current?.focus({ preventScroll: true }); queueMicrotask(() => { returningFocus.current = false; }); }
         focusInPanel.current = false;
-      }} className={`z-[10012] w-[min(340px,calc(100vw-24px))] outline-none ${immersive ? 'dark focus-immersive-controls' : ''}`}>
+      }} className={`app-popup-surface rounded-2xl z-[10012] w-[min(340px,calc(100vw-24px))] outline-none ${immersive ? 'dark focus-immersive-controls' : ''}`}>
         <motion.div initial={{ opacity: 0, y: 6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} transition={{ duration: 0.2, ease: [0.22, 1, 0.36, 1] }} className="max-h-[min(55dvh,var(--radix-popover-content-available-height))] overflow-y-auto rounded-2xl border border-border bg-card text-foreground shadow-2xl"><FocusSoundController currentSound={timer.currentSound} isPlaying={timer.soundPlaying} onSelectSound={timer.setCurrentSound} onTogglePlay={timer.setSoundPlaying} /></motion.div>
       </Popover.Content>
     </Popover.Portal>

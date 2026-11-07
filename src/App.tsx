@@ -1,11 +1,11 @@
-import { Suspense, lazy, useEffect, useRef, useSyncExternalStore } from "react";
+import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { ThemeProvider } from "next-themes";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { SettingsProvider } from "@/context/SettingsContext";
-import { AnimatePresence, MotionConfig } from "framer-motion";
+import { MotionConfig } from "framer-motion";
 import Login from "@/pages/login";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useSettings } from "@/context/SettingsContext";
@@ -13,6 +13,7 @@ import { StartupProgressScreen } from "@/components/StartupProgressScreen";
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep, completeStartupRun } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
 import { invoke } from "@tauri-apps/api/core";
+import { startupScreen } from "@/lib/startupScreen";
 
 const queryClient = new QueryClient();
 const WorkspaceApp = lazy(() => import("@/WorkspaceApp"));
@@ -20,6 +21,7 @@ const FocusOverlayWindow = lazy(() => import("@/components/focus/FocusOverlayWin
 const IS_FOCUS_OVERLAY_WINDOW = typeof window !== "undefined" && new URLSearchParams(window.location.search).get("window") === "focus-overlay";
 if (IS_FOCUS_OVERLAY_WINDOW && typeof document !== "undefined") {
   document.documentElement.dataset.focusOverlay = "true";
+  startupScreen?.hideImmediately();
 }
 
 function AppShell() {
@@ -30,6 +32,12 @@ function AppShell() {
     () => getStartupProgress().status,
     () => getStartupProgress().status,
   );
+  useLayoutEffect(() => {
+    if (!IS_FOCUS_OVERLAY_WINDOW && startupStatus === 'ready') {
+      startupScreen?.update(getStartupProgress());
+      startupScreen?.requestHide();
+    }
+  });
   const settingsRefreshActivity = useRef<{ handle: BackgroundActivityHandle; workspaceKey: string } | null>(null);
 
   useEffect(() => {
@@ -67,9 +75,7 @@ function AppShell() {
 
   return (
     <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'} transition={settings.reduceMotion ? { duration: 0, delay: 0 } : undefined}>
-      <AnimatePresence>
-        {!IS_FOCUS_OVERLAY_WINDOW && startupStatus === 'loading' && (loading || Boolean(user)) && <StartupProgressScreen key="startup" reduceMotion={settings.reduceMotion} />}
-      </AnimatePresence>
+      {!IS_FOCUS_OVERLAY_WINDOW && startupStatus === 'loading' && <StartupProgressScreen />}
       {!loading && user && <ErrorBoundary onError={() => {
         const run = getStartupProgress();
         reportStartupStep('data', 'fallback', 'Workspace data can be retried after reloading.', run.runId);
@@ -84,17 +90,6 @@ function AppShell() {
 }
 
 function App() {
-  useEffect(() => {
-    const fallback = document.getElementById('startup-fallback');
-    if (!fallback) return;
-    const frame = window.requestAnimationFrame(() => fallback.classList.add('is-leaving'));
-    const removal = window.setTimeout(() => fallback.remove(), 280);
-    return () => {
-      window.cancelAnimationFrame(frame);
-      window.clearTimeout(removal);
-    };
-  }, []);
-
   return (
     <ThemeProvider
       attribute="class"

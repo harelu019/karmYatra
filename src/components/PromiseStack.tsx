@@ -159,7 +159,7 @@ export function PromiseStack({
                     {activeCheckInId === promise.id && (
                       <>
                         <div className="fixed inset-0 z-30" onClick={() => setActiveCheckInId(null)} />
-                        <div className="absolute right-0 bottom-full mb-1.5 z-40 bg-[hsl(var(--popover))] border border-border shadow-xl rounded-xl p-1.5 flex flex-col gap-1 w-28">
+                        <div className="app-popup-surface absolute right-0 bottom-full mb-1.5 z-40 bg-[hsl(var(--popover))] border border-border shadow-xl rounded-xl p-1.5 flex flex-col gap-1 w-28">
                           {[
                             { val: 'on-track', label: 'On Track' },
                             { val: 'medium', label: 'Medium' },
