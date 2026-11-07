@@ -1,3 +1,4 @@
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { EventEditor } from '@/components/schedule/EventEditor';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
@@ -13,7 +14,7 @@ import {
 import {
   CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Play, Timer,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useLocation } from 'wouter';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { getTodayId, useHabits, useScheduleSegments } from '@/hooks/useHabits';
@@ -319,24 +320,21 @@ export default function SchedulePage() {
     }
   };
 
-  const handleToggleTask = async (taskId: string) => {
-    try {
-      await toggleTaskStatus(taskId);
-    } catch {
-      toast.error('Could not update task status');
-    }
-  };
+  const completion = useSmoothCompletion(selectedDateId);
 
   const renderCalendarTask = (task: SegmentTask, compact = false) => {
     const category = categories.find((item) => item.id === task.categoryId);
+    const completed = task.status === 'finished' || completion.isCompleting(task.id);
+    const toggle = (element: Element) => completion.toggleCompletion(task.id, task.status === 'finished', element, () => toggleTaskStatus(task.id));
     return (
       <button
         key={task.id}
+        data-completing={completion.isCompleting(task.id)}
         type="button"
         draggable
         onDragStart={(event) => event.dataTransfer.setData('text/plain', task.id)}
         onClick={(event) => { event.stopPropagation(); setInspectingTask(task); }}
-        className={`group flex min-h-[43px] w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg border px-2 py-1.5 text-left text-xs transition hover:brightness-110 ${task.status === 'finished' ? 'opacity-60' : ''}`}
+        className={`group flex min-h-[43px] w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg border px-2 py-1.5 text-left text-xs transition hover:brightness-110 ${completed ? 'opacity-60' : ''}`}
         style={{
           borderColor: category?.color || 'rgba(167,123,243,.55)',
           backgroundColor: category?.color ? `${category.color}26` : 'rgba(167,123,243,.16)',
@@ -347,16 +345,16 @@ export default function SchedulePage() {
         <span className="mt-0.5 inline-flex shrink-0" onClick={(event) => event.stopPropagation()}>
           <span
             role="checkbox"
-            aria-checked={task.status === 'finished'}
+            aria-checked={completed} aria-label={`Complete ${task.title}`} aria-disabled={completion.isSaving(task.id)}
             tabIndex={0}
-            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); void handleToggleTask(task.id); } }}
-            onClick={() => void handleToggleTask(task.id)}
-            className={`flex ${compact ? 'h-3 w-3' : 'h-4 w-4'} items-center justify-center rounded border ${task.status === 'finished' ? 'border-primary bg-primary text-primary-foreground' : 'border-current/50'}`}
-          >{task.status === 'finished' && <Check className="h-3 w-3" />}</span>
+            onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); toggle(event.currentTarget); } }}
+            onClick={(event) => { event.stopPropagation(); toggle(event.currentTarget); }}
+            className={`completion-checkbox flex ${compact ? 'h-3 w-3' : 'h-4 w-4'} items-center justify-center rounded border ${completed ? 'border-primary bg-primary text-primary-foreground' : 'border-current/50'}`}
+          >{completed && <Check className="h-3 w-3" />}</span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block task-title font-medium ${task.status === 'finished' ? 'line-through' : ''}`}>{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}{task.title}</span>
-          {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{task.status === 'finished' ? ' · Completed' : ''}</span>}
+          <span className={`block task-title completion-title font-medium ${task.status === 'finished' ? 'line-through' : ''}`}>{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}{task.title}</span>
+          {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
               {task.priority && <span className="font-mono">P{task.priority}</span>}

@@ -1,3 +1,5 @@
+import { useTasks } from '@/hooks/useTasks';
+import { toast } from '@/lib/toast';
 import * as React from 'react';
 import { useLocation } from 'wouter';
 import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
@@ -23,6 +25,7 @@ import {
 export function GlobalShortcuts() {
   const [location, navigate] = useLocation();
   const { settings } = useSettings();
+  const { undoLastTaskAction, redoLastTaskAction, canUndoTaskAction, canRedoTaskAction } = useTasks();
   const [helpOpen, setHelpOpen] = React.useState(false);
   const armedRef = React.useRef<string | null>(null);
   const armedTimeoutRef = React.useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -87,6 +90,15 @@ export function GlobalShortcuts() {
         return;
       }
 
+      if (matches('task:undo') || matches('task:redo') || ((e.ctrlKey || e.metaKey) && !e.altKey && !e.shiftKey && e.key.toLowerCase() === 'y')) {
+        const redo = !matches('task:undo');
+        if (redo ? canRedoTaskAction : canUndoTaskAction) {
+          e.preventDefault();
+          void (redo ? redoLastTaskAction() : undoLastTaskAction()).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not update task history'));
+        }
+        return;
+      }
+
       if (matches('help')) {
         e.preventDefault();
         setHelpOpen((open) => !open);
@@ -136,7 +148,7 @@ export function GlobalShortcuts() {
       window.removeEventListener('keydown', onKeyDown);
       disarm();
     };
-  }, [helpOpen, location, navigate, disarm, settings]);
+  }, [helpOpen, location, navigate, disarm, settings, undoLastTaskAction, redoLastTaskAction, canUndoTaskAction, canRedoTaskAction]);
 
   return <KeyboardShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} />;
 }

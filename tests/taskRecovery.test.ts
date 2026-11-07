@@ -12,3 +12,19 @@ test('undo captures only changed fields and refuses to overwrite later edits or 
   assert.throws(() => assertTaskUndoAllowed(undefined, change), /changed again/);
   assert.equal(taskUndoPatch(change).status, 'pending');
 });
+
+test('undo and redo retain version ancestry for consecutive actions on one task', () => {
+  const original = { ...task, lastTaskMutationId: 'v0' };
+  const completed = { ...original, status: 'finished' as const, lastTaskMutationId: 'v1' };
+  const completion = makeTaskUndo(original, { status: 'finished' }, 'v1');
+  assert.equal(completion.previousMutationId, 'v0');
+  const moved = { ...completed, dateId: '2026-11-03', lastTaskMutationId: 'v2' };
+  const move = makeTaskUndo(completed, { dateId: moved.dateId }, 'v2');
+  assertTaskUndoAllowed(moved, move);
+  const afterUndoMove = { ...moved, ...taskUndoPatch(move), lastTaskMutationId: move.previousMutationId };
+  assertTaskUndoAllowed(afterUndoMove, completion);
+  const redoMove = makeTaskUndo(moved, taskUndoPatch(move), move.previousMutationId!);
+  assert.equal(taskUndoPatch(redoMove).dateId, '2026-11-03');
+  assert.equal(redoMove.previousMutationId, 'v2');
+  assert.throws(() => assertTaskUndoAllowed({ ...afterUndoMove, lastTaskMutationId: 'external' }, completion), /changed again/);
+});

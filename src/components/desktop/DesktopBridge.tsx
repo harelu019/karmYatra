@@ -5,7 +5,7 @@ import { useLocation } from 'wouter';
 import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { isDesktopApp } from '@/lib/platform/runtime';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 /** Connects the native tray and global shortcut to app actions. */
 export function DesktopBridge() {

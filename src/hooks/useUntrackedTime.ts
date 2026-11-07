@@ -3,7 +3,7 @@ import { useState, useEffect, useCallback, useRef } from 'react';
 import { useAuth } from '../context/AuthContext';
 import { useFocusSessions } from './useFocusSessions';
 import { useTasks } from './useTasks';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 const UNTRACKED_STORAGE_KEY = 'lumina:untracked_start';
 // Minimum threshold in seconds to trigger the untracked banner (default 120 seconds / 2 minutes)

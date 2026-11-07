@@ -2,11 +2,12 @@ import * as React from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { emitTo, listen } from "@tauri-apps/api/event";
 import { getCurrentWindow } from "@tauri-apps/api/window";
-import { Pause, Play, Pin, PinOff, SkipForward, X } from "lucide-react";
+import { Pin, PinOff, SkipForward, X } from "lucide-react";
 import { formatDigitalTimer } from "@/utils/focusTime";
 import { getElapsedSeconds, readActiveSession } from "@/utils/activeFocusSession";
 import type { ActiveFocusSession } from "@/types/focus";
-import { toast } from "sonner";
+import { FocusTimerPill } from './FocusTimerPill';
+import { toast } from "@/lib/toast";
 
 interface FocusSnapshot {
   activeSession: ActiveFocusSession | null;
@@ -73,7 +74,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
       const status = await invoke<{ pinned: boolean; visibleOnAllWorkspaces: boolean }>("set_focus_overlay_pinned", { pinned: !pinned });
       setPinned(status.pinned);
       if (!status.pinned) toast.error("This desktop session does not support always-on-top windows. The pill remains available as a normal window.");
-      else if (!status.visibleOnAllWorkspaces) toast.info("The pill is pinned above other apps. This system does not expose cross-workspace pinning to the app.");
+      else if (!status.visibleOnAllWorkspaces) toast.warning("The pill is pinned above other apps. This system does not expose cross-workspace pinning to the app.");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Always-on-top is unavailable on this desktop session.");
     }
@@ -92,26 +93,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
   };
 
   return (
-    <main
-      onPointerDown={(event) => { void startDragging(event); }}
-      className="focus-overlay-window flex h-screen w-screen select-none items-center gap-3 rounded-2xl border border-primary/35 bg-card/95 px-3 py-2.5 text-foreground shadow-2xl surface-tint"
-      aria-label="Pinned focus timer"
-    >
-      <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${isRunning ? "animate-pulse bg-emerald-500" : "bg-amber-400"}`} />
-      <div className="min-w-0 flex-1">
-        <div className="flex items-center gap-2">
-          <span className="text-[9px] font-bold uppercase tracking-[0.15em] text-muted-foreground">{phase}</span>
-          {activeSession?.taskTitle && <span className="truncate text-[10px] text-muted-foreground">{activeSession.taskTitle}</span>}
-        </div>
-        <div className="font-mono text-xl font-bold leading-tight tabular-nums">{time}</div>
-      </div>
-      <button
-        type="button"
-        onClick={() => sendAction("toggle")}
-        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow transition hover:brightness-110 active:scale-95"
-        title={isRunning ? "Pause focus" : "Start or resume focus"}
-        aria-label={isRunning ? "Pause focus timer" : "Start or resume focus timer"}
-      >{isRunning ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}</button>
+    <FocusTimerPill label="Pinned focus timer" className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={isRunning} phase={phase} task={activeSession?.taskTitle} time={time} onToggle={() => sendAction("toggle")}>
       <button
         type="button"
         onClick={() => sendAction("skip")}
@@ -134,6 +116,6 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
         title="Hide focus pill"
         aria-label="Hide focus pill"
       ><X className="h-3.5 w-3.5" /></button>
-    </main>
+    </FocusTimerPill>
   );
 }

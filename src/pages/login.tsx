@@ -5,7 +5,7 @@ import {
   Activity, ArrowRight, BookOpen, CalendarDays, Check, ChevronRight,
   Eye, EyeOff, Flame, LockKeyhole, Mail, ShieldCheck, Sparkles, Timer, X,
 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useAuth } from '@/context/AuthContext';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';

@@ -1,3 +1,5 @@
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
+import { completionMotion } from '@/components/ui/completion-motion';
 import * as React from 'react';
 import { Reorder, motion, useDragControls } from 'framer-motion';
 import {
@@ -13,14 +15,13 @@ import {
 } from 'lucide-react';
 import { SegmentTask } from '@/types/tasks';
 import { Category } from '@/types/categories';
-import { fireConfettiAtEvent } from '@/lib/confetti';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { getRecordedMinutesByTask } from '@/utils/planningFeedback';
 
 interface TodayTaskItemProps {
   task: SegmentTask;
   category?: Category;
-  onToggleStatus: (id: string) => void;
+  onToggleStatus: (id: string) => void | Promise<void>;
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
   onReorderEnd?: () => void;
@@ -45,21 +46,20 @@ export function TodayTaskItem({
   onReorderEnd,
   isDraggable = true,
 }: TodayTaskItemProps) {
+  const completion = useSmoothCompletion(task.id);
+  const settling = completion.isCompleting(task.id);
   const dragControls = useDragControls();
   const { sessions } = useFocusSessions();
   const recordedMinutes = getRecordedMinutesByTask(sessions).get(task.id) ?? 0;
   const dragEndedAt = React.useRef(0);
-  const isCompleted = task.status === 'finished';
-  const canDrag = isDraggable && !isCompleted;
+  const isCompleted = task.status === 'finished' || settling;
+  const canDrag = isDraggable && task.status !== 'finished';
   const subtasks = task.subtasks || [];
   const completedSubtasks = subtasks.filter((s) => s.completed).length;
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.stopPropagation();
-    if (!isCompleted) {
-      fireConfettiAtEvent(e.nativeEvent);
-    }
-    onToggleStatus(task.id);
+    completion.toggleCompletion(task.id, task.status === 'finished', e.currentTarget, () => onToggleStatus(task.id));
   };
 
   const handlePlayClick = (e: React.MouseEvent) => {
@@ -99,7 +99,8 @@ export function TodayTaskItem({
         <button
           type="button"
           onClick={handleCheckboxClick}
-          className={`w-4 h-4 rounded-md border flex items-center justify-center transition-all shrink-0 ${
+          role="checkbox" aria-checked={isCompleted} aria-label={`${isCompleted ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)}
+          className={`completion-checkbox w-4 h-4 rounded-md border flex items-center justify-center transition-all shrink-0 ${
             isCompleted
               ? 'bg-primary border-primary text-primary-foreground'
               : 'border-border/80 hover:border-primary group-hover:scale-105'
@@ -112,8 +113,8 @@ export function TodayTaskItem({
         <div className="flex flex-col min-w-0 flex-1">
           <div className="flex items-start gap-2">
             <span
-              className={`text-xs sm:text-sm font-medium tracking-tight task-title flex-1 ${
-                isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'
+              className={`text-xs sm:text-sm font-medium tracking-tight task-title completion-title flex-1 ${
+                task.status === 'finished' ? 'line-through text-muted-foreground' : isCompleted ? 'text-muted-foreground' : 'text-foreground'
               }`}
             >
               {task.title}
@@ -199,6 +200,8 @@ export function TodayTaskItem({
   if (canDrag) {
     return (
       <Reorder.Item
+        {...completionMotion()}
+        data-completing={settling}
         value={task}
         id={task.id}
         dragListener={false}
@@ -224,7 +227,8 @@ export function TodayTaskItem({
 
   return (
     <motion.div
-      layout
+      {...completionMotion()}
+      data-completing={settling}
       id={task.id}
       className={itemClassName}
       onClick={() => onInspect(task)}

@@ -3,7 +3,7 @@ import * as Dialog from "@radix-ui/react-dialog";
 import { X, Sparkles } from "lucide-react";
 import { SmartCaptureInput } from "./SmartCaptureInput";
 import { useTasks } from "../../hooks/useTasks";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { NewSegmentTask, type SegmentTask } from "../../types/tasks";
 
 interface GlobalQuickAddModalProps {

@@ -3,7 +3,7 @@ import * as React from 'react';
 import { useState, useMemo, useRef, useEffect } from 'react';
 import { format, subDays } from 'date-fns';
 import { Reorder, AnimatePresence, motion } from 'framer-motion';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Sun,
   MoonStar,
@@ -31,7 +31,7 @@ import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { parseSmartCapture } from '@/utils/captureParser';
 import { useLocation } from 'wouter';
 import { useHabits } from '@/hooks/useHabits';
-import { fireConfettiAtEvent } from '@/lib/confetti';
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { useReflections } from '@/hooks/useReflections';
 import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { useAuth } from '@/context/AuthContext';
@@ -66,6 +66,7 @@ function formatMinutesToHours(mins: number): string {
 export default function HomePage() {
   const [, setLocation] = useLocation();
   const { todayId, currentDayState } = useDayCycle();
+  const completion = useSmoothCompletion();
   const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, addTask } = useTasks();
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
@@ -257,22 +258,23 @@ export default function HomePage() {
 
       {/* ── 5. Active Task List (Drag & Drop Reorderable with Framer Motion) ── */}
       <div className="space-y-2">
-        {filteredActiveTasks.length === 0 ? (
-          <div className="py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
+        {filteredActiveTasks.length === 0 && (
+          <motion.div initial={{ height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 }} animate={{ height: 'auto', opacity: 1, paddingTop: 48, paddingBottom: 48 }} transition={{ delay: .32, duration: .18 }} className="overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
             <p className="text-sm font-semibold text-foreground">All clear for now</p>
             <p className="text-xs text-muted-foreground mt-1">
               {selectedCategoryId
                 ? 'No pending tasks for this category.'
                 : 'No pending tasks for today. Add one above to get started.'}
             </p>
-          </div>
-        ) : (
+          </motion.div>
+        )}
           <Reorder.Group
             axis="y"
             values={filteredActiveTasks}
             onReorder={handleReorder}
-            className="space-y-2"
+            className="space-y-2 overflow-x-clip"
           >
+            <AnimatePresence initial={false}>
             {filteredActiveTasks.map((task) => {
               const category = categories.find((c) => c.id === task.categoryId);
               return (
@@ -287,8 +289,8 @@ export default function HomePage() {
                 />
               );
             })}
+            </AnimatePresence>
           </Reorder.Group>
-        )}
       </div>
 
       {/* ── Overdue Tasks From Previous Days ── */}
@@ -373,16 +375,16 @@ export default function HomePage() {
               <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
                 {currentBlockTasks.map((task) => (
                   <div key={task.id} className="flex items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2">
-                    <button type="button" onClick={() => void toggleTaskStatus(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${task.status === 'finished' ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/50 text-transparent hover:border-primary'}`}>✓</button>
+                    <button type="button" role="checkbox" aria-checked={task.status === 'finished' || completion.isCompleting(task.id)} disabled={completion.isSaving(task.id)} onClick={(event) => completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id))} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} className={`completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${task.status === 'finished' ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/50 text-transparent hover:border-primary'}`}>✓</button>
                     <button type="button" onClick={() => setInspectingTask(task)} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${task.status === 'finished' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Task</span>
                   </div>
                 ))}
                 {currentBlockHabits.map((habit) => {
                   const state = historyLogs[habit.id]?.[currentBlock.dateId];
-                  const done = state?.status === 'finished';
+                  const done = state?.status === 'finished' || completion.isCompleting(habit.id);
                   return <div key={habit.id} className="flex w-full items-center gap-2 rounded-xl border border-border/50 bg-background/45 px-2.5 py-2 transition hover:border-primary/40 hover:bg-primary/5">
-                    <button type="button" onClick={(event) => { if (!done) fireConfettiAtEvent(event.nativeEvent, 26); void updateHistoryState(habit.id, currentBlock.dateId, { status: done ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) }); }} aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`} aria-pressed={done} className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/60 text-transparent hover:border-primary'}`}>✓</button>
+                    <button type="button" onClick={(event) => { completion.toggleCompletion(habit.id, state?.status === 'finished', event.currentTarget, () => updateHistoryState(habit.id, currentBlock.dateId, { status: state?.status === 'finished' ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) })); }} aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`} aria-pressed={done} className={`completion-checkbox flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/60 text-transparent hover:border-primary'}`}>✓</button>
                     <button type="button" onClick={() => setLocation('/habit-tracker')} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</button>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span>
                   </div>;

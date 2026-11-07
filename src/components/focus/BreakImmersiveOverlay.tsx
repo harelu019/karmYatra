@@ -1,4 +1,5 @@
 import { AmbientSoundPill } from './AmbientSoundPill';
+import { FocusNotesPill } from './FocusNotesPill';
 import * as React from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -66,6 +67,6 @@ export function BreakImmersiveOverlay() {
   }, [visible, leave, activeSession, timer, settings.enableShortcuts, settings.keyboardBindings]);
   return <ImmersionDialog open={visible} onLeave={leave} resting={breakPhase}>
         <FocusStage timer={timer} immersive />
-        <div className="shrink-0 pb-1 pt-2"><AmbientSoundPill immersive /></div>
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 pb-1 pt-2"><AmbientSoundPill immersive /><FocusNotesPill timer={timer} immersive /></div>
   </ImmersionDialog>;
 }

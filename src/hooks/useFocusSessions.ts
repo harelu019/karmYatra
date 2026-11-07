@@ -20,7 +20,7 @@ import { localCache } from "../lib/localCache";
 import { FocusSession, type FocusTaskWork } from "../types/focus";
 import { getFocusDateId, getSessionFocusDayId } from "../utils/focusTime";
 import { useSettings } from "../context/SettingsContext";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 export interface NewFocusSessionInput {
   recordId?: string;

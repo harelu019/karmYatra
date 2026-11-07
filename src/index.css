@@ -177,7 +177,7 @@
   --sidebar-accent: 252 25% 15%;
   --sidebar-accent-foreground: 252 55% 96%;
   --sidebar-ring: 261 83% 72%;
-  --app-font-sans: Inter, system-ui, sans-serif;
+  --app-font-sans: 'DM Sans', system-ui, sans-serif;
   --app-font-mono: 'JetBrains Mono', ui-monospace, monospace;
   background-color: hsl(var(--background));
   color: hsl(var(--foreground));
@@ -1104,3 +1104,10 @@ html.performance-mode .kc-experience, html.performance-mode .kc-goal-pill, html.
 .kc-countdown-metrics dd { font-family: Georgia,serif; font-size: clamp(26px,5vw,42px); font-variant-numeric: tabular-nums; }
 .kc-countdown-metrics dt { margin-top: 5px; font-size: 10px; color: hsl(var(--muted-foreground)); }
 @media (max-width: 400px) { .kc-countdown-detail { padding: 14px; } }
+
+/* Quiet body typography; expressive headings retain the display face. */
+.lumina-ecosystem { font-optical-sizing: auto; }
+.lumina-ecosystem .task-title { font-weight: 520; line-height: 1.5; }
+.lumina-ecosystem .task-title.line-through { font-weight: 400; }
+.lumina-ecosystem input, .lumina-ecosystem textarea { font-weight: 400; }
+.lumina-ecosystem .sidebar-link[aria-current="page"] { font-weight: 650; }

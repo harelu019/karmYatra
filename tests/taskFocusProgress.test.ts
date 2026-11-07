@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { ActiveFocusSession } from '../src/types/focus';
 import { accumulateTaskRun, phaseTaskWork, taskRunSeconds, taskTargetAlarm } from '../src/utils/taskFocusProgress';
-import { normalizeFocusQueue } from '../src/utils/focusQueue';
+import { normalizeFocusQueue, rebaseTaskSwitch } from '../src/utils/focusQueue';
 import { readActiveSession } from '../src/utils/activeFocusSession';
 import { formatCommitmentDate } from '../src/utils/commitmentDates';
 
@@ -52,4 +52,13 @@ test('goal and promise dates include weekday, month, year, and time with safe mi
   assert.match(formatCommitmentDate('2026-11-03', false), /Tuesday/);
   assert.equal(formatCommitmentDate('invalid'), 'Not recorded');
   assert.equal(formatCommitmentDate(undefined), 'Not recorded');
+});
+
+test('switching tasks rebases the deadline to the actual switch time and preserves prior work', () => {
+  const switched = { ...base, ...rebaseTaskSwitch(base, 120, 121_000), taskId: 'b', taskTitle: 'Biology',
+    focusQueue: [...base.focusQueue!, { taskId: 'b', taskTitle: 'Biology', targetSeconds: 300 }] };
+  assert.equal(taskRunSeconds(switched, 'a', 121_000), 120);
+  assert.equal(taskTargetAlarm(switched)?.fireAt, 421_000);
+  const returned = { ...switched, ...rebaseTaskSwitch(switched, 220, 221_000), taskId: 'a', taskTitle: 'Algebra' };
+  assert.equal(taskTargetAlarm(returned)?.fireAt, 401_000);
 });

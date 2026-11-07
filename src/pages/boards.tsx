@@ -1,3 +1,5 @@
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
+import { completionMotion } from '@/components/ui/completion-motion';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import * as React from 'react';
 import { useState, useMemo } from 'react';
@@ -24,7 +26,7 @@ import { useCategories } from '@/hooks/useCategories';
 import { SegmentTask, TaskPriority } from '@/types/tasks';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { Switch } from '@/components/ui/switch';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
 
 type BoardViewMode = 'eisenhower' | 'kanban';
@@ -79,6 +81,7 @@ const QUADRANTS: {
 ];
 
 export default function BoardsPage() {
+  const completion = useSmoothCompletion();
   const { allTasks, editTask, addTask, toggleTaskStatus, setTaskQuadrant } = useTasks();
   const { categories } = useCategories();
 
@@ -286,18 +289,21 @@ export default function BoardsPage() {
 
                   {/* Tasks List inside Quadrant */}
                   <div className="space-y-2 max-h-80 overflow-y-auto pr-1">
-                    {tasksInQ.length === 0 ? (
+                    {tasksInQ.length === 0 && (
                       <p className="text-xs text-muted-foreground/70 py-8 text-center italic">
                         Drop tasks here or click + to add.
                       </p>
-                    ) : (
-                      tasksInQ.map((task) => {
+                    )}
+                    <AnimatePresence initial={false}>
+                    {tasksInQ.map((task) => {
                         const cat = categories.find((c) => c.id === task.categoryId);
                         return (
-                          <div
+                          <motion.div
+                            {...completionMotion()}
+                            data-completing={completion.isCompleting(task.id)}
                             key={task.id}
                             draggable
-                            onDragStart={(e) => handleDragStart(e, task.id)}
+                            onDragStartCapture={(e) => handleDragStart(e, task.id)}
                             onClick={() => setInspectingTask(task)}
                             className="group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer hover:scale-[1.01] transition-all"
                           >
@@ -307,13 +313,14 @@ export default function BoardsPage() {
                                 type="button"
                                 onClick={(e) => {
                                   e.stopPropagation();
-                                  toggleTaskStatus(task.id);
+                                  completion.toggleCompletion(task.id, false, e.currentTarget, () => toggleTaskStatus(task.id));
                                 }}
-                                className="w-3.5 h-3.5 rounded border border-border/80 hover:border-primary flex items-center justify-center shrink-0"
+                                role="checkbox" aria-checked={completion.isCompleting(task.id)} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
+                                className="completion-checkbox w-3.5 h-3.5 rounded border border-border/80 hover:border-primary flex items-center justify-center shrink-0"
                               >
                                 <Check className="w-2.5 h-2.5 opacity-0 group-hover:opacity-40" />
                               </button>
-                              <span className="text-xs font-medium text-foreground truncate">
+                              <span className="completion-title text-xs font-medium text-foreground truncate">
                                 {task.title}
                               </span>
                             </div>
@@ -332,10 +339,10 @@ export default function BoardsPage() {
                                 </span>
                               )}
                             </div>
-                          </div>
+                          </motion.div>
                         );
-                      })
-                    )}
+                      })}
+                    </AnimatePresence>
                   </div>
                 </div>
 
@@ -377,16 +384,19 @@ export default function BoardsPage() {
                 </div>
 
                 <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
+                  <AnimatePresence initial={false}>
                   {col.tasks.map((task) => {
                     const cat = categories.find((c) => c.id === task.categoryId);
                     return (
-                      <div
+                      <motion.div
+                        {...completionMotion()} data-completing={completion.isCompleting(task.id)}
                         key={task.id}
                         onClick={() => setInspectingTask(task)}
                         className="p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer transition-all space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
-                          <span className={`text-xs font-semibold ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                          <button type="button" role="checkbox" aria-checked={task.status === 'finished' || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded border border-border text-transparent hover:border-primary">{(task.status === 'finished' || completion.isCompleting(task.id)) && <Check className="h-3 w-3" />}</button>
+                          <span className={`completion-title flex-1 text-xs font-semibold ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                             {task.title}
                           </span>
                         </div>
@@ -403,9 +413,10 @@ export default function BoardsPage() {
                             </span>
                           ) : null}
                         </div>
-                      </div>
+                      </motion.div>
                     );
                   })}
+                  </AnimatePresence>
                 </div>
               </div>
             </div>

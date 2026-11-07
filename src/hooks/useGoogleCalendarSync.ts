@@ -5,7 +5,7 @@ import {
   setPersistence,
   signOut,
 } from 'firebase/auth';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { getStartupProgress } from '@/lib/loadingCoordinator';
 import { calendarOAuthAuth } from '@/lib/firebase';
 import { authenticateGoogle } from '@/lib/platform/googleAuth';

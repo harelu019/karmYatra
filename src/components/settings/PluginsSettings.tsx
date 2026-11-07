@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { format } from 'date-fns';
 import { CalendarClock, RefreshCw, Trash2, Upload } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useAuth } from '@/context/AuthContext';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { readTextDocumentFromUser } from '@/lib/platform/files';
@@ -82,7 +82,7 @@ export function PluginsSettings() {
         ? 'Saved on this device; cloud sync will continue in the background.'
         : `${imported.events.length.toLocaleString()} events saved.`);
       toast.success(`${imported.calendarName}: ${imported.events.length} event entries ${result.queuedForSync ? 'saved offline and queued to sync' : 'added to your calendar'}`);
-      if (imported.skippedEvents) toast.info(`${imported.skippedEvents} event${imported.skippedEvents === 1 ? ' was' : 's were'} skipped. Review the import notes below.`);
+      if (imported.skippedEvents) toast.warning(`${imported.skippedEvents} event${imported.skippedEvents === 1 ? ' was' : 's were'} skipped. Review the import notes below.`);
       if (result.removed) toast.info(`${result.removed} old event entr${result.removed === 1 ? 'y' : 'ies'} removed from the updated calendar snapshot.`);
     } catch (error) {
       const code = (error as { code?: string })?.code;

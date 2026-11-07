@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { format } from 'date-fns';
 import { CalendarDays, CopyPlus, LayoutTemplate, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useHabits } from '@/hooks/useHabits';
 
 interface HabitTemplatesPanelProps {

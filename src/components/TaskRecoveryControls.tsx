@@ -1,21 +1,19 @@
-import { useState } from 'react';
-import { RotateCcw, Trash2 } from 'lucide-react';
-import { toast } from 'sonner';
+import { useEffect, useState } from 'react';
+import { toast } from '@/lib/toast';
 import { useTasks } from '@/hooks/useTasks';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 
 export function TaskRecoveryControls() {
-  const { trashedTasks, restoreTask, canUndoTaskAction, undoLastTaskAction } = useTasks();
+  const { trashedTasks, restoreTask } = useTasks();
+  useEffect(() => {
+    const show = () => setOpen(true);
+    window.addEventListener('lumina_open_task_trash', show);
+    return () => window.removeEventListener('lumina_open_task_trash', show);
+  }, []);
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
   const fail = (error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not restore this task');
   return <>
-    {(canUndoTaskAction || trashedTasks.length > 0) && <div className="fixed bottom-20 right-3 z-40 flex max-w-[calc(100vw-24px)] gap-2 rounded-2xl border border-border bg-card px-2 py-2 shadow-md md:bottom-4 md:right-5">
-      {canUndoTaskAction && <button type="button" disabled={busy === 'undo'} onClick={() => {
-        setBusy('undo'); void undoLastTaskAction().catch(fail).finally(() => setBusy(null));
-      }} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold hover:bg-muted disabled:opacity-50"><RotateCcw className="h-3.5 w-3.5" />Undo task action</button>}
-      {trashedTasks.length > 0 && <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted"><Trash2 className="h-3.5 w-3.5" />Trash · {trashedTasks.length}</button>}
-    </div>}
     <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
       <DialogHeader><DialogTitle>Task trash</DialogTitle></DialogHeader>
       <p className="text-xs text-muted-foreground">Deleted tasks stay here until you restore them. Their focus history and goal links are kept.</p>

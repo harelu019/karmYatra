@@ -246,13 +246,9 @@ export function GoalEditModal({
             aria-modal="true"
             aria-label={isEditMode ? 'Edit goal' : 'Add goal'}
             className="
-              fixed z-50 inset-x-0 bottom-0
-              sm:inset-auto sm:top-1/2 sm:left-1/2
-              sm:-translate-x-1/2 sm:-translate-y-1/2
-              sm:w-full sm:max-w-md
-              bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
-              rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden
-              max-h-[90vh] flex flex-col
+              fixed inset-x-0 top-[5dvh] z-50 mx-auto
+              w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
+              rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
             "
             initial={{ opacity: 0, y: 40, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -260,9 +256,9 @@ export function GoalEditModal({
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
+            <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
               <div>
-                <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
+                <h2 className="font-serif text-2xl font-bold text-[hsl(var(--foreground))]">
                   {isEditMode ? 'Edit Goal' : 'Add Goal'}
                 </h2>
                 <div className="flex items-center gap-1.5 mt-0.5 text-[11px] text-[hsl(var(--muted-foreground))]">
@@ -286,9 +282,11 @@ export function GoalEditModal({
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="px-5 py-4 space-y-4 overflow-y-auto flex-1">
+            <form onSubmit={handleSubmit} className="grid min-h-0 grid-cols-1 items-start gap-4 overflow-y-auto px-5 py-4 sm:grid-cols-2 sm:px-8 sm:pb-8">
 
-              <CommitmentImageEditor key={goal?.id ?? "new-goal"} images={images} onChange={setImages} onBusyChange={setImagesBusy} disabled={saving} />
+              <div className="sm:col-span-2">
+                <CommitmentImageEditor key={goal?.id ?? "new-goal"} images={images} onChange={setImages} onBusyChange={setImagesBusy} disabled={saving} />
+              </div>
 
               {/* Title */}
               <div>
@@ -538,7 +536,7 @@ export function GoalEditModal({
                     initial={{ opacity: 0, height: 0 }}
                     animate={{ opacity: 1, height: 'auto' }}
                     exit={{ opacity: 0, height: 0 }}
-                    className="text-xs text-red-400 bg-red-400/10 border border-red-400/20 px-3 py-2 rounded-xl"
+                    className="sm:col-span-2 text-xs text-red-400 bg-red-400/10 border border-red-400/20 px-3 py-2 rounded-xl"
                   >
                     {error}
                   </motion.p>
@@ -546,7 +544,7 @@ export function GoalEditModal({
               </AnimatePresence>
 
               {/* Actions */}
-              <div className="flex items-center gap-2 pt-2 pb-1 shrink-0">
+              <div className="sm:col-span-2 flex items-center gap-2 pt-2 pb-1 shrink-0">
                 {isEditMode && (
                   <button
                     type="button"

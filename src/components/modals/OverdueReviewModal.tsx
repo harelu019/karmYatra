@@ -1,3 +1,6 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
+import { completionMotion } from '@/components/ui/completion-motion';
 import React from 'react';
 import {
   X,
@@ -13,7 +16,7 @@ import {
 import { useTasks } from '../../hooks/useTasks';
 import { useCategories } from '../../hooks/useCategories';
 import { useActivityDay } from '../../hooks/useActivityDay';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 interface OverdueReviewModalProps {
   isOpen: boolean;
@@ -21,6 +24,7 @@ interface OverdueReviewModalProps {
 }
 
 export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps) {
+  const completion = useSmoothCompletion(String(isOpen));
   const { overdueTasks, editTask, setTaskStatus, bulkMoveDate } = useTasks();
   const { categories } = useCategories();
   const { todayId } = useActivityDay();
@@ -41,7 +45,7 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
       await setTaskStatus(taskId, 'finished');
       toast.success(`Completed "${title}"`);
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to complete task');
+      throw err;
     }
   };
 
@@ -128,6 +132,7 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
             </div>
             <button
               type="button"
+              disabled={completion.completingTaskIds.size > 0}
               onClick={handleBringAllToToday}
               className="py-1.5 px-3 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-bold transition flex items-center gap-1.5 shadow-sm shrink-0 ml-2"
             >
@@ -149,21 +154,23 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
               You have no pending tasks carried over from previous days.
             </p>
           </div>
-        ) : (
+        ) : null}
           <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
+            <AnimatePresence initial={false}>
             {overdueTasks.map((task) => {
               const cat = categories.find((c) => c.id === task.categoryId);
               const overdueLabel = getDaysOverdue(task.dateId);
 
               return (
-                <div
+                <motion.div
+                  {...completionMotion()} data-completing={completion.isCompleting(task.id)}
                   key={task.id}
                   className="p-3.5 rounded-2xl border border-border/70 bg-muted/20 space-y-2.5 hover:border-border transition"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1 min-w-0">
                       <div className="flex items-center gap-2">
-                        <span className="text-xs font-bold text-foreground truncate">
+                        <span className="completion-title text-xs font-bold text-foreground truncate">
                           {task.title}
                         </span>
                         {task.recurrence && (
@@ -202,21 +209,24 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                     <div className="flex items-center gap-1.5 shrink-0">
                       <button
                         type="button"
-                        onClick={() => handleFinish(task.id, task.title)}
+                        onClick={(event) => completion.toggleCompletion(task.id, false, event.currentTarget, () => handleFinish(task.id, task.title))}
+                    role="checkbox" aria-checked={completion.isCompleting(task.id)} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
                         title="Mark Completed"
-                        className="p-1.5 rounded-lg border border-border/60 bg-card text-emerald-400 hover:bg-emerald-500/10 transition"
+                        className="completion-checkbox p-1.5 rounded-lg border border-border/60 bg-card text-emerald-400 hover:bg-emerald-500/10 transition"
                       >
                         <CheckCircle2 className="w-4 h-4" />
                       </button>
                       <button
                         type="button"
-                        onClick={() => handleMoveToToday(task.id, task.title)}
+                        disabled={completion.isCompleting(task.id)}
+                  onClick={() => handleMoveToToday(task.id, task.title)}
                         className="py-1 px-2.5 rounded-lg bg-primary hover:bg-primary/90 text-primary-foreground text-xs font-bold transition flex items-center gap-1 shadow-sm"
                       >
                         <span>Move to Today</span>
                       </button>
                       <button
                         type="button"
+                        disabled={completion.isCompleting(task.id)}
                         onClick={() => handleDrop(task.id, task.title)}
                         title="Drop / Archive Task"
                         className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-400 hover:bg-rose-500/10 transition"
@@ -231,11 +241,11 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                       &ldquo;{task.notes}&rdquo;
                     </p>
                   )}
-                </div>
+                </motion.div>
               );
             })}
+            </AnimatePresence>
           </div>
-        )}
 
         {/* Footer */}
         <div className="flex items-center justify-end pt-2 border-t border-border/50">

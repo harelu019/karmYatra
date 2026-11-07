@@ -1,3 +1,4 @@
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React from "react";
 import {
   SunMedium,
@@ -16,7 +17,7 @@ import { useFocusSessions } from "../../hooks/useFocusSessions";
 import { useFocusTimer } from "../../hooks/useFocusTimer";
 import { formatDurationSeconds } from "../../utils/focusTime";
 import { SmartCaptureInput } from "../capture/SmartCaptureInput";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { SegmentTask } from "../../types/tasks";
 
 interface TodayCockpitProps {
@@ -31,6 +32,7 @@ export function TodayCockpit({
   onOpenFocus,
 }: TodayCockpitProps) {
   const { currentDayState, todayId, todayRecord, reopenDay } = useDayCycle();
+  const completion = useSmoothCompletion();
   const { todayTasks, toggleTaskStatus, addTask } = useTasks();
   const { sessions } = useFocusSessions();
 
@@ -197,12 +199,12 @@ export function TodayCockpit({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {priorityTasks.map((task) => {
-                const isDone = task.status === "finished";
+                const isDone = task.status === "finished" || completion.isCompleting(task.id);
                 return (
                   <button
                     key={task.id}
                     type="button"
-                    onClick={() => toggleTaskStatus(task.id)}
+                    role="checkbox" aria-checked={isDone} disabled={completion.isSaving(task.id)} data-completing={completion.isCompleting(task.id)} onClick={(event) => completion.toggleCompletion(task.id, task.status === "finished", event.currentTarget, () => toggleTaskStatus(task.id))}
                     className={`flex items-center gap-2 p-2 rounded-xl border text-left text-xs transition ${
                       isDone
                         ? "border-emerald-500/30 bg-emerald-500/10 text-emerald-400"

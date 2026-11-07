@@ -1,5 +1,5 @@
 import { accumulateTaskRun } from '@/utils/taskFocusProgress';
-import { normalizeFocusQueue, recordTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
+import { normalizeFocusQueue, rebaseTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
 import type { FocusTaskTarget } from '@/types/focus';
 import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
 import { useState, useEffect, useRef, useCallback, createContext, createElement, useContext, type ReactNode } from "react";
@@ -10,13 +10,14 @@ import { focusAudio } from "../utils/focusSound";
 import { formatDigitalTimer } from "../utils/focusTime";
 import { doc, onSnapshot, setDoc, deleteDoc } from "@/lib/dataStore";
 import { db } from "../lib/firebase";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { NewFocusSessionInput } from "./useFocusSessions";
 import { readActiveSession, getElapsedSeconds } from "../utils/activeFocusSession";
 import { useDayCycle } from "./useDayCycle";
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { samePausedTimer } from '@/utils/dayReviewTimer';
+import { adjustedPhaseTarget, canChangeFocusMode, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
@@ -76,7 +77,21 @@ function useFocusTimerEngine() {
 
   // Selected ambient sound
   const [currentSound, setCurrentSound] = useState<string>(settings.soundDefault);
-  const [soundPlaying, setSoundPlaying] = useState<boolean>(false);
+  const [soundPlaying, setSoundPlaying] = useState<boolean>(() =>
+    shouldStartAmbientInitially(settings.soundDefault, settings.soundEnabled, settings.playAmbientOnlyInSession, activeSession)
+  );
+  // Once this window has made an explicit selection, late account snapshots
+  // must not replace it with an older value while that selection is saving.
+  const hasLocalSoundSelectionRef = useRef(false);
+  const setCurrentSoundFromUser = (sound: string) => {
+    hasLocalSoundSelectionRef.current = true;
+    setCurrentSound(sound);
+  };
+  const ambientMutedRef = useRef(false);
+  const setSoundPlayingFromUser = (playing: boolean) => {
+    ambientMutedRef.current = !playing;
+    setSoundPlaying(playing);
+  };
 
   // Queue completed records so auto-advance cannot overwrite unrated work.
   const ratingKey = `${PENDING_RATING_KEY}:${uid}`;
@@ -322,17 +337,26 @@ function useFocusTimerEngine() {
     };
   }, [activeSession, settings, soundPlaying]);
 
+  // Account settings can arrive after the provider mounts. Apply the saved
+  // default until this window makes its own selection, without undoing Stop.
+  useEffect(() => {
+    if (hasLocalSoundSelectionRef.current) return;
+    setCurrentSound(settings.soundDefault);
+    setSoundPlaying(shouldStartAmbient(settings.soundDefault, settings.soundEnabled, ambientMutedRef.current) &&
+      (!settings.playAmbientOnlyInSession || (activeSessionRef.current?.status === "running" && activeSessionRef.current.phase === "focus")));
+  }, [settings.soundDefault, settings.soundEnabled, settings.playAmbientOnlyInSession]);
+
   // Ambient sound automatic control based on playAmbientOnlyInSession setting
   useEffect(() => {
     if (settings.playAmbientOnlyInSession) {
       const isRunningFocus = activeSession?.status === "running" && activeSession?.phase === "focus";
-      if (isRunningFocus && currentSound !== "none") {
+      if (isRunningFocus && shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) {
         setSoundPlaying(true);
       } else {
         setSoundPlaying(false);
       }
     }
-  }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, currentSound]);
+  }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, settings.soundEnabled, currentSound]);
 
   useEffect(() => () => { focusAudio.stop(); document.title = originalTitleRef.current; }, []);
 
@@ -475,9 +499,9 @@ function useFocusTimerEngine() {
 
   // User actions
   const activateSessionAmbientFromGesture = () => {
-    if (!settings.soundEnabled) return;
+    if (!shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) return;
     void focusAudio.resumeFromUserGesture().then((ready) => {
-      if (ready && settings.playAmbientOnlyInSession && currentSound !== "none") {
+      if (ready && shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) {
         focusAudio.playSound(currentSound, settings.soundVolume);
       }
     });
@@ -485,6 +509,7 @@ function useFocusTimerEngine() {
 
   const startTimer = (mode?: FocusMode, targetMins?: number) => {
     if (targetMins !== undefined && (!Number.isFinite(targetMins) || targetMins <= 0)) return;
+    if (shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) setSoundPlaying(true);
     activateSessionAmbientFromGesture();
     const selectedMode = mode || activeSession?.mode || "pomodoro";
     const durationMins =
@@ -553,7 +578,10 @@ function useFocusTimerEngine() {
   const resumeTimer = () => {
     if (!activeSession || activeSession.status === "running") return;
     if (settings.alertSystemNotification && settings.notificationsEnabled) void requestFocusNotificationPermission().catch(() => {});
-    activateSessionAmbientFromGesture();
+    if (activeSession.phase === "focus") {
+      if (shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) setSoundPlaying(true);
+      activateSessionAmbientFromGesture();
+    }
     const now = Date.now();
     const updated: ActiveFocusSession = {
       ...activeSession,
@@ -636,11 +664,22 @@ function useFocusTimerEngine() {
     if (!activeSession) return;
     const updated: ActiveFocusSession = {
       ...activeSession,
-      targetDurationSeconds: activeSession.targetDurationSeconds + 300,
+      targetDurationSeconds: adjustedPhaseTarget(activeSession.targetDurationSeconds, getElapsedSeconds(activeSession), 300),
+      durationOverride: true,
     };
     persistActiveSession(updated);
     setRemainingSeconds((prev) => prev + 300);
     toast.success("+5 minutes added to timer");
+  };
+
+  const removeFiveMinutes = () => {
+    if (!activeSession || activeSession.mode === "flow") return;
+    const elapsed = getElapsedSeconds(activeSession);
+    const targetDurationSeconds = adjustedPhaseTarget(activeSession.targetDurationSeconds, elapsed, -300);
+    if (targetDurationSeconds >= activeSession.targetDurationSeconds) return;
+    persistActiveSession({ ...activeSession, targetDurationSeconds, durationOverride: true });
+    setRemainingSeconds(Math.max(1, Math.ceil(targetDurationSeconds - elapsed)));
+    toast.success("Up to 5 minutes removed from timer");
   };
 
   const skipPhase = () => {
@@ -720,6 +759,7 @@ function useFocusTimerEngine() {
       taskElapsedAtLink: 0,
       status: activeSession.status,
       targetDurationSeconds: nextTargetSeconds,
+      durationOverride: false,
       elapsedSeconds: 0,
       lastTickAt: now,
       round: nextRound,
@@ -820,6 +860,11 @@ function useFocusTimerEngine() {
     }
 
     if (activeSession.mode === newMode) return;
+    // A paused initial configuration can change technique; an ongoing cycle cannot.
+    if (!canChangeFocusMode(activeSession)) {
+      toast.info("End the current session before changing technique.");
+      return;
+    }
 
     // If session has elapsed focus time, record it before switching
     const actualSeconds = Math.round(getElapsedSeconds(activeSession, now));
@@ -919,9 +964,10 @@ function useFocusTimerEngine() {
       deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
       lastHeartbeat: Date.now(),
     };
+    const now = Date.now();
     const updated: ActiveFocusSession = {
       ...base,
-      ...(base.taskId !== taskId ? recordTaskSwitch(base, getElapsedSeconds(base, Date.now())) : {}),
+      ...(base.taskId !== taskId ? rebaseTaskSwitch(base, getElapsedSeconds(base, now), now) : {}),
       ...(focusQueue ? { focusQueue: normalizeFocusQueue(focusQueue) } : {}),
       taskId,
       taskTitle,
@@ -1016,14 +1062,15 @@ function useFocusTimerEngine() {
     pendingRatingSession,
     pendingFocusRecords: pendingRatings,
     remoteConflict,
-    setCurrentSound,
-    setSoundPlaying,
+    setCurrentSound: setCurrentSoundFromUser,
+    setSoundPlaying: setSoundPlayingFromUser,
     startTimer,
     pauseTimer,
     resumeTimer,
     setTargetDuration,
     restartPhase,
     addFiveMinutes,
+    removeFiveMinutes,
     skipPhase,
     endEarly,
     switchMode,

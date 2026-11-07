@@ -2,7 +2,7 @@ import { useState } from 'react';
 import { RotateCcw, BookOpen } from 'lucide-react';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { EndDayModal } from './EndDayModal';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 /** Mounted below the focus timer provider, independently of the current page. */
 export function DayClosureRecovery() {

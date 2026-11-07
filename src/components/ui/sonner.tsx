@@ -17,8 +17,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       closeButton
       visibleToasts={3}
       gap={12}
-      offset={{ bottom: 172, right: 20 }}
-      mobileOffset={{ bottom: 84, right: 12, left: 12 }}
+      offset={{ top: 20 }}
+      mobileOffset={{ top: 16, right: 12, left: 12 }}
       toastOptions={{
         style: { background: "hsl(var(--card))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))", borderRadius: "18px", padding: "16px", boxShadow: "0 12px 36px -12px rgb(0 0 0 / .4)" },
         classNames: {

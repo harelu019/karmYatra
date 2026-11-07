@@ -2,7 +2,7 @@ import * as React from "react";
 import { Volume2, VolumeX, Headphones, Play, Square, Sparkles } from "lucide-react";
 import { useSettings } from "@/context/SettingsContext";
 import { focusAudio } from "@/utils/focusSound";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 interface FocusSoundControllerProps {
   currentSound: string;
@@ -49,6 +49,7 @@ export function FocusSoundController({
       return;
     }
     onSelectSound(sound);
+    void updateSetting("soundDefault", sound).catch(() => toast.error("The sound preference could not be saved."));
     onTogglePlay(true);
   };
 
@@ -115,6 +116,7 @@ export function FocusSoundController({
                 if (opt.id === "none") {
                   focusAudio.stop();
                   onSelectSound(opt.id);
+                  void updateSetting("soundDefault", opt.id).catch(() => toast.error("The sound preference could not be saved."));
                   onTogglePlay(false);
                 } else {
                   void startSound(opt.id);

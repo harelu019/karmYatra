@@ -1,5 +1,5 @@
 import { useAuth } from "@/context/AuthContext";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Eye, Loader2, Save } from 'lucide-react';
 import {

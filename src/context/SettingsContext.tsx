@@ -11,7 +11,7 @@ import {
   sanitizeSettings,
 } from "@/lib/settingsRegistry";
 import { LuminaSettings, SettingsCategory } from "@/types/settings";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useTheme } from "next-themes";
 
 interface SettingsContextValue {

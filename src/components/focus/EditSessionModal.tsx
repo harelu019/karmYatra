@@ -2,7 +2,7 @@ import * as React from "react";
 import { X, Check, Trash2, Edit } from "lucide-react";
 import { FocusMode, FocusSession, FocusSubject } from "@/types/focus";
 import { useTasks } from "@/hooks/useTasks";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 interface EditSessionModalProps {
   session: FocusSession | null;

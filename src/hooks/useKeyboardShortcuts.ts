@@ -87,6 +87,8 @@ export const REMAPPABLE_SHORTCUTS = [
   { id: 'quickAdd', label: 'Add a task', key: 'Q' },
   { id: 'pomodoro', label: 'Start Pomodoro focus', key: 'Alt+1' },
   { id: 'flow', label: 'Start Flow focus', key: 'Alt+3' },
+  { id: 'task:undo', label: 'Undo task action', key: 'Mod+Z' },
+  { id: 'task:redo', label: 'Redo task action', key: 'Mod+Shift+Z' },
   { id: 'help', label: 'Show keyboard shortcuts', key: '?' },
   { id: 'commandPalette', label: 'Open command palette', key: 'Mod+K' },
   ...NAV_SHORTCUTS.map((s) => ({ id: `nav:${s.key}`, label: `Go to ${s.label}`, key: `G then ${s.key}` })),

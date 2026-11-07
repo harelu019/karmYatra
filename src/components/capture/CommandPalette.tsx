@@ -114,7 +114,7 @@ export function CommandPalette({
 
   const runCommand = (command: () => void) => {
     setOpen(false);
-    command();
+    window.requestAnimationFrame(command);
   };
 
   const navigateToEntity = (path: string) => {

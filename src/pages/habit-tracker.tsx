@@ -7,7 +7,7 @@ import { HabitCreator } from '@/components/HabitCreator';
 import { WishlistHabits } from '@/components/WishlistHabits';
 import { HabitIcon } from '@/components/habits/HabitIcon';
 import { useHabits } from '@/hooks/useHabits';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { coerceHabitDefinition } from '@/utils/habitNormalization';
 import type { HabitDefinition } from '@/types/habits';
 import { getHabitTargetLabel } from '@/utils/habitTargets';

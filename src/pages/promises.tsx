@@ -13,7 +13,7 @@ import { commitmentStatusUpdate } from '@/utils/commitmentStatus';
 import { PromiseEditModal } from '../components/PromiseEditModal';
 import { PINModal } from '../components/PINModal';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 export default function PromisesPage() {
   const { user, isPINVerified, setPINVerified } = useAuth();
@@ -39,7 +39,7 @@ export default function PromisesPage() {
   const [securityError, setSecurityError] = useState<string | null>(null);
   const [securityAttempt, setSecurityAttempt] = useState(0);
   const [pinModalOpen, setPinModalOpen] = useState(false);
-  const [pinModalMode, setPinModalMode] = useState<'verify' | 'setup' | 'change'>('verify');
+  const [pinModalMode, setPinModalMode] = useState<'verify' | 'setup' | 'change' | 'remove'>('verify');
 
   // Promise edit modal state
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -80,13 +80,16 @@ export default function PromisesPage() {
     return () => { active = false; window.clearTimeout(timer); stop(); };
   }, [uid, securityAttempt]);
 
+  // Opening the tab again requires a fresh unlock.
+  useEffect(() => () => setPINVerified(false), [uid, setPINVerified]);
+
   const canAccess = !checkingPIN && !securityError && (hasPIN === false || isPINVerified);
 
   const handlePINSuccess = () => {
     setPinModalOpen(false);
-    setPINVerified(true);
-    setHasPIN(true);
-    toast.success('Access Granted!', { icon: '🔑' });
+    const removed = pinModalMode === 'remove';
+    setPINVerified(!removed);
+    setHasPIN(!removed);
   };
 
   const handleCreatePromise = async (newPromise: NewPromise) => {
@@ -180,6 +183,8 @@ export default function PromisesPage() {
 
               {/* Settings button to change PIN */}
               {canAccess && (
+                <div className="flex gap-2">
+                {hasPIN && <button type="button" onClick={() => { setPinModalMode('remove'); setPinModalOpen(true); }} className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted">Remove PIN</button>}
                 <button
                   onClick={() => {
                     setPinModalMode(hasPIN ? 'change' : 'setup');
@@ -191,6 +196,7 @@ export default function PromisesPage() {
                   <Settings className="w-3.5 h-3.5" />
                   <span className="hidden sm:inline">{hasPIN ? "Change PIN" : "Add optional PIN"}</span>
                 </button>
+                </div>
               )}
             </div>
             <p className="text-sm text-muted-foreground mt-2 font-normal leading-relaxed">

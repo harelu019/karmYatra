@@ -2,7 +2,7 @@ import { taskTargetAlarm } from '@/utils/taskFocusProgress';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { useCallback, useEffect, useRef } from 'react';
 import { useLocation } from 'wouter';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useAuth } from '@/context/AuthContext';
@@ -428,7 +428,7 @@ export function NotificationScheduler() {
             focusAudio.setVolume(currentSettings.soundVolume);
             focusAudio.playChime(currentSettings.chimePreset || 'school_bell', 3);
           }
-          if (visible) toast.info(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => navigateTo(entry) } });
+          if (visible) toast.warning(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => navigateTo(entry) } });
           else if (currentSettings.notificationsEnabled && !currentSettings.notificationsPaused && currentSettings.alertSystemNotification) { delivery = 'system'; sendSystemNotification(entry, storeKey, 'high'); }
           else delivery = 'muted';
         } else if (entry.kind === 'flow') {
@@ -438,7 +438,7 @@ export function NotificationScheduler() {
             focusAudio.playChime(currentSettings.chimePreset || 'school_bell', 3);
           }
           if (visible) {
-            toast.info(entry.title);
+            toast.warning(entry.title);
           } else if (currentSettings.notificationsEnabled && currentSettings.alertSystemNotification) {
             delivery = 'system';
             sendSystemNotification(entry, storeKey, 'high');
@@ -846,7 +846,7 @@ export function NotificationScheduler() {
         : { ...entry, status: 'pending', delivery: undefined, updatedAt: now };
       writeStore(storeKey, store);
       if (detail.delivered && entry.kind === 'focus-task' && document.visibilityState === 'visible') {
-        toast.info(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => routeRef.current('/focus') } });
+        toast.warning(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => routeRef.current('/focus') } });
       }
       if (!detail.delivered) deliverDue(now);
     };

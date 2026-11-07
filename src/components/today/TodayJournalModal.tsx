@@ -1,7 +1,7 @@
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, Check, LoaderCircle, Save, X } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import type { ReflectionEntry } from "@/hooks/useReflections";
 import type { UseDraftJournalReturn } from "@/hooks/useDraftJournal";
 import { DayRating } from "@/components/DayRating";

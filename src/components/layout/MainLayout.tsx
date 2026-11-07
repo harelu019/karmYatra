@@ -88,7 +88,7 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
           onExpandSidebar={() => window.dispatchEvent(new Event('lumina_sidebar_expand'))}
           sidebarCollapsed={sidebarCollapsed}
         />
-        <main ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain ${location.startsWith('/focus') ? 'overflow-hidden pb-16 md:pb-0' : 'overflow-y-auto pb-16 md:pb-8'}`}>
+        <main id="workspace-main" tabIndex={-1} ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain focus:outline-none ${location.startsWith('/focus') ? 'overflow-hidden pb-16 md:pb-0' : 'overflow-y-auto pb-16 md:pb-8'}`}>
           {children}
         </main>
       </div>

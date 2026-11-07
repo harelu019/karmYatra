@@ -6,7 +6,7 @@ import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits'
 import type { SegmentTask } from '../types/tasks';
 import { getTodayId } from '../hooks/useHabits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
-import { fireConfettiAtEvent } from '../lib/confetti';
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { DurationInput } from './DurationInput';
 import { AddTaskForm } from './AddTaskForm';
 import type { SegmentOption } from './AddTaskForm';
@@ -76,8 +76,9 @@ function TaskRow({
   const [isEditing, setIsEditing] = useState(false);
   const [draftTitle, setDraftTitle] = useState(task.title);
   const [draftDuration, setDraftDuration] = useState<number | undefined>(task.estimatedMinutes);
-  const [isToggling, setIsToggling] = useState(false);
-  const isDone = task.status === 'finished';
+  const completion = useSmoothCompletion(task.id);
+  const isToggling = completion.isSaving(task.id);
+  const isDone = task.status === 'finished' || completion.isCompleting(task.id);
 
   function commitEdit() {
     const trimmed = draftTitle.trim();
@@ -104,15 +105,8 @@ function TaskRow({
     setIsEditing(true);
   }
 
-  async function handleToggleClick(event: React.MouseEvent<HTMLButtonElement>) {
-    if (isToggling) return;
-    if (!isDone) fireConfettiAtEvent(event.nativeEvent);
-    setIsToggling(true);
-    try {
-      await onToggle();
-    } finally {
-      setIsToggling(false);
-    }
+  function handleToggleClick(event: React.MouseEvent<HTMLButtonElement>) {
+    completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, onToggle);
   }
 
   function handleDeleteClick() {
@@ -122,6 +116,7 @@ function TaskRow({
 
   return (
     <div
+      data-completing={completion.isCompleting(task.id)}
       className={`flex flex-col gap-1.5 rounded-xl border p-2.5 transition-colors ${
         isDone
           ? 'border-emerald-500/25 bg-emerald-500/5'
@@ -147,8 +142,9 @@ function TaskRow({
           type="button"
           onClick={handleToggleClick}
           disabled={isToggling}
+          role="checkbox" aria-checked={isDone}
           aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
-          className={`flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors disabled:opacity-60 ${
+          className={`completion-checkbox flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors disabled:opacity-60 ${
             isDone
               ? 'border-emerald-500/40 bg-emerald-500 text-white'
               : 'border-border bg-background/60 text-transparent hover:border-primary/50'
@@ -372,6 +368,7 @@ export function HabitTrackingModal({
 }: HabitTrackingModalProps) {
   const { todayId } = useActivityDay();
   const dateId = requestedDateId ?? todayId;
+  const completion = useSmoothCompletion(`${dateId}-${isOpen}`);
   const activeHabits = habits.filter((habit) => !habit.archivedAt);
   const scheduleDate = new Date(`${dateId}T00:00:00`);
   const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));
@@ -445,18 +442,19 @@ export function HabitTrackingModal({
                     <div className="flex flex-col gap-3">
                       {scheduledHabits.map((habit) => {
                         const state = getHabitState(habit, historyLogs, dateId);
-                        const isDone = state.status === 'finished';
+                        const isDone = state.status === 'finished' || completion.isCompleting(habit.id);
                         const isSkipped = state.status === 'skipped';
                         const currentValue = state.value ?? 0;
 
                         return (
                           <article
+                            data-completing={completion.isCompleting(habit.id)}
                             key={habit.id}
                             className={`rounded-2xl border p-3 transition-colors ${getProgressTone(habit, state)}`}
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
-                                <h3 className="truncate text-sm font-bold text-foreground">{habit.name}</h3>
+                                <h3 className="completion-title truncate text-sm font-bold text-foreground">{habit.name}</h3>
                                 <p className="mt-0.5 flex items-center gap-1 text-[11px] font-semibold">
                                   <HabitIcon name={habit.icon} className="h-3.5 w-3.5" />
                                   {habit.type !== 'checkmark'
@@ -482,6 +480,7 @@ export function HabitTrackingModal({
                                       ? 'border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-300'
                                       : 'border-border bg-background/55 text-muted-foreground hover:text-foreground'
                                   }`}
+                                  disabled={completion.isCompleting(habit.id)}
                                   aria-label="Toggle skipped"
                                 >
                                   <SkipForward className="h-4 w-4" />
@@ -494,10 +493,10 @@ export function HabitTrackingModal({
                                 <button
                                   type="button"
                                   onClick={(event) => {
-                                    if (!isDone) fireConfettiAtEvent(event.nativeEvent);
-                                    onUpdateState(habit.id, { status: isDone ? 'pending' : 'finished' });
+                                    completion.toggleCompletion(habit.id, state.status === 'finished', event.currentTarget, () => onUpdateState(habit.id, { status: state.status === 'finished' ? 'pending' : 'finished' }));
                                   }}
-                                  className={`flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+                                  role="checkbox" aria-checked={isDone} disabled={completion.isSaving(habit.id)}
+                                  className={`completion-checkbox flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
                                     isDone
                                       ? 'bg-emerald-500 text-white'
                                       : 'bg-primary text-primary-foreground'
@@ -508,6 +507,7 @@ export function HabitTrackingModal({
                                 </button>
                                 <button
                                   type="button"
+                                  disabled={completion.isCompleting(habit.id)}
                                   onClick={() => onUpdateState(habit.id, { status: 'pending' })}
                                   className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/55 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
                                 >

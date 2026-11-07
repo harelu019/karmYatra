@@ -187,13 +187,9 @@ export function PromiseEditModal({
             aria-modal="true"
             aria-label={isEditMode ? 'Edit Promise' : 'Add Promise'}
             className="
-              fixed z-50 inset-x-0 bottom-0
-              sm:inset-auto sm:top-1/2 sm:left-1/2
-              sm:-translate-x-1/2 sm:-translate-y-1/2
-              sm:w-full sm:max-w-md
-              bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
-              rounded-t-2xl sm:rounded-2xl shadow-2xl overflow-hidden
-              max-h-[90vh] flex flex-col
+              fixed inset-x-0 top-[5dvh] z-50 mx-auto
+              w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
+              rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
             "
             initial={{ opacity: 0, y: 40, scale: 0.97 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
@@ -201,24 +197,26 @@ export function PromiseEditModal({
             transition={{ type: 'spring', stiffness: 360, damping: 30 }}
           >
             {/* Header */}
-            <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
-              <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
+            <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
+              <h2 className="font-serif text-2xl font-bold text-[hsl(var(--foreground))]">
                 {isEditMode ? 'Edit Promise' : 'New Promise'}
               </h2>
-              <button onClick={onClose} className="p-1 text-muted-foreground hover:text-foreground">
+              <button type="button" onClick={onClose} aria-label="Close modal" className="shrink-0 rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground">
                 <X className="w-4 h-4" />
               </button>
             </div>
 
             {/* Form */}
-            <form onSubmit={handleSubmit} className="p-5 flex flex-col gap-4 overflow-y-auto flex-1">
+            <form onSubmit={handleSubmit} className="grid min-h-0 grid-cols-1 items-start gap-4 overflow-y-auto p-5 sm:grid-cols-2 sm:px-8 sm:pb-8">
               {error && (
-                <div className="px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs font-semibold rounded-xl">
+                <div className="sm:col-span-2 px-3.5 py-2.5 bg-rose-500/10 border border-rose-500/25 text-rose-500 text-xs font-semibold rounded-xl">
                   {error}
                 </div>
               )}
 
-              <CommitmentImageEditor key={promise?.id ?? "new-promise"} images={images} onChange={setImages} onBusyChange={setImagesBusy} disabled={saving} />
+              <div className="sm:col-span-2">
+                <CommitmentImageEditor key={promise?.id ?? "new-promise"} images={images} onChange={setImages} onBusyChange={setImagesBusy} disabled={saving} />
+              </div>
 
               {/* Title */}
               <div className="flex flex-col gap-1">
@@ -332,7 +330,7 @@ export function PromiseEditModal({
               )}
 
               {/* Action Buttons */}
-              <div className="flex items-center gap-3 mt-2 shrink-0">
+              <div className="sm:col-span-2 flex items-center gap-3 mt-2 shrink-0">
                 {isEditMode && onDelete && (
                   <button
                     type="button"

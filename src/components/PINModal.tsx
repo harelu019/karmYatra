@@ -9,7 +9,7 @@ import { localCache } from '../lib/localCache';
 
 interface PINModalProps {
   isOpen: boolean;
-  mode: 'verify' | 'setup' | 'change';
+  mode: 'verify' | 'setup' | 'change' | 'remove';
   onSuccess: () => void;
   onClose?: () => void;
 }
@@ -18,7 +18,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
   const { user, setPINVerified } = useAuth();
   const uid = user?.uid ?? '';
 
-  const [step, setStep] = useState<'input' | 'confirm'>('input');
+  const [step, setStep] = useState<'input' | 'confirm' | 'verify-current'>('input');
   const [pin, setPin] = useState('');
   const [confirmPin, setConfirmPin] = useState('');
   const [error, setError] = useState('');
@@ -38,13 +38,22 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
   useEffect(() => {
     if (!isOpen) return;
 
+    setPin('');
+    setConfirmPin('');
+    setError('');
+    setAttempts(0);
+    setLockedUntil(null);
+    setSecondsRemaining(0);
+    setLoading(true);
+    setStep(mode === 'change' || mode === 'remove' ? 'verify-current' : 'input');
     // Load security settings
     const loadSettings = async () => {
-      if (!uid) return;
+      if (!uid) { setLoading(false); return; }
       try {
         const snap = await getDoc(docRef);
         if (snap.exists()) {
           const data = snap.data();
+          if (mode === 'setup' && data.pinHash) setStep('verify-current');
           if (data.pinAttempts) setAttempts(data.pinAttempts);
           if (data.pinLockedUntil) {
             const until = new Date(data.pinLockedUntil);
@@ -56,10 +65,13 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
         }
       } catch (err) {
         console.error('Failed to load PIN settings', err);
+        setError('Could not load PIN settings. Close and try again.');
+        return;
       }
+      setLoading(false);
     };
     loadSettings();
-  }, [isOpen, uid]);
+  }, [isOpen, uid, mode]);
 
   // Lockout timer count down
   useEffect(() => {
@@ -101,7 +113,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
   };
 
   const handleSubmit = async () => {
-    if (lockedUntil) return;
+    if (lockedUntil || loading) return;
     if (pin.length < 4) {
       setError('PIN must be at least 4 digits.');
       return;
@@ -109,7 +121,46 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
 
     setLoading(true);
     try {
-      if (mode === 'setup' || mode === 'change') {
+      if (mode === 'verify' || step === 'verify-current') {
+        const snap = await getDoc(docRef);
+        if (!snap.exists() || !snap.data().pinHash) {
+          setError('No PIN configured. Set a PIN first.');
+          return;
+        }
+        if (await verifyPIN(pin, snap.data().pinHash)) {
+          if (mode === 'remove') {
+            await setDoc(docRef, { pinHash: null, pinAttempts: 0, pinLockedUntil: null }, { merge: true });
+            const prefs = localCache.get<any>(uid, 'userPreferences') ?? {};
+            prefs.hasPIN = false;
+            localCache.set(uid, 'userPreferences', prefs);
+            setPINVerified(false);
+            onSuccess();
+          } else if (step === 'verify-current') {
+            await setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true });
+            setAttempts(0);
+            setPin('');
+            setStep('input');
+          } else {
+            await setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true });
+            setPINVerified(true);
+            onSuccess();
+          }
+        } else {
+          const nextAttempts = attempts + 1;
+          setAttempts(nextAttempts);
+          setPin('');
+          if (nextAttempts >= 3) {
+            const lockTime = new Date(Date.now() + 30000);
+            setLockedUntil(lockTime);
+            setSecondsRemaining(30);
+            await setDoc(docRef, { pinAttempts: nextAttempts, pinLockedUntil: lockTime.toISOString() }, { merge: true });
+            setError('Too many failed attempts. Locked for 30 seconds.');
+          } else {
+            await setDoc(docRef, { pinAttempts: nextAttempts }, { merge: true });
+            setError(`Incorrect PIN. ${3 - nextAttempts} attempts remaining.`);
+          }
+        }
+      } else if (mode === 'setup' || mode === 'change') {
         if (step === 'input') {
           setConfirmPin(pin);
           setPin('');
@@ -140,40 +191,6 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
 
           setPINVerified(true);
           onSuccess();
-        }
-      } else {
-        // Verify PIN
-        const snap = await getDoc(docRef);
-        if (!snap.exists() || !snap.data().pinHash) {
-          setError('No PIN configured. Set a PIN in settings first.');
-          setLoading(false);
-          return;
-        }
-
-        const isCorrect = await verifyPIN(pin, snap.data().pinHash);
-        if (isCorrect) {
-          // Success
-          await setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true });
-          setPINVerified(true);
-          onSuccess();
-        } else {
-          const nextAttempts = attempts + 1;
-          setAttempts(nextAttempts);
-          setPin('');
-
-          if (nextAttempts >= 3) {
-            const lockTime = new Date(Date.now() + 30000); // 30 seconds
-            setLockedUntil(lockTime);
-            setSecondsRemaining(30);
-            await setDoc(docRef, {
-              pinAttempts: nextAttempts,
-              pinLockedUntil: lockTime.toISOString()
-            }, { merge: true });
-            setError('Too many failed attempts. Locked for 30 seconds.');
-          } else {
-            await setDoc(docRef, { pinAttempts: nextAttempts }, { merge: true });
-            setError(`Incorrect PIN. ${3 - nextAttempts} attempts remaining.`);
-          }
         }
       }
     } catch (err) {
@@ -278,7 +295,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
             <div className="flex items-center gap-2">
               <Lock className="w-4 h-4 text-primary" />
               <span className="text-sm font-semibold text-foreground">
-                {mode === 'verify' ? 'Unlock Promises' : step === 'input' ? 'Create PIN' : 'Confirm PIN'}
+                {mode === 'verify' ? 'Unlock Promises' : mode === 'remove' ? 'Remove PIN' : step === 'verify-current' ? 'Verify current PIN' : step === 'input' ? 'Create PIN' : 'Confirm PIN'}
               </span>
             </div>
             {onClose && (
@@ -354,6 +371,8 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
                 <p className="text-xs text-muted-foreground">
                   {mode === 'verify'
                     ? 'Enter your PIN to open Promises'
+                    : step === 'verify-current'
+                    ? 'Enter your current PIN to continue'
                     : step === 'input'
                     ? 'Set a 4 to 6 digit access PIN'
                     : 'Confirm your access PIN'}
@@ -410,14 +429,14 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
               </div>
 
               {/* Submit button for setup, change, and verify modes */}
-              {(mode === 'verify' || mode === 'setup' || mode === 'change') && (
+              {(mode === 'verify' || mode === 'setup' || mode === 'change' || mode === 'remove') && (
                 <button
                   onClick={handleSubmit}
                   disabled={loading || pin.length < 4}
                   className="w-full max-w-[280px] h-12 rounded-2xl bg-primary text-white font-bold text-[14px] shadow-lg shadow-primary/20 hover:shadow-primary/35 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1.5"
                 >
                   {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                  {mode === 'verify' ? 'Unlock' : step === 'input' ? 'Next' : 'Save PIN'}
+                  {mode === 'verify' ? 'Unlock' : mode === 'remove' ? 'Remove PIN' : step === 'verify-current' || step === 'input' ? 'Next' : 'Save PIN'}
                 </button>
               )}
 

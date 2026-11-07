@@ -13,7 +13,7 @@ import {
   Flame,
   ArrowRight,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 interface CycleConfigModalProps {
   isOpen: boolean;

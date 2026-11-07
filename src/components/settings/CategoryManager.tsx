@@ -12,7 +12,7 @@ import {
 } from "lucide-react";
 import { useCategories } from "../../hooks/useCategories";
 import { Category } from "../../types/categories";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 const PRESET_COLORS = [
   "#3b82f6", // Blue

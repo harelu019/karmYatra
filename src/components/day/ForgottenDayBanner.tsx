@@ -1,7 +1,7 @@
 import React from "react";
 import { AlertCircle, ArrowRight, Check, X } from "lucide-react";
 import { useDayCycle } from "../../hooks/useDayCycle";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 interface ForgottenDayBannerProps {
   onOpenEndDay: (dateId: string) => void;

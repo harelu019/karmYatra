@@ -4,7 +4,7 @@ import { format } from "date-fns";
 import { FocusMode, FocusSubject } from "@/types/focus";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
 import { useTasks } from "@/hooks/useTasks";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 
 interface ManualSessionModalProps {
   isOpen: boolean;

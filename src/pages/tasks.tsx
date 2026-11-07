@@ -3,7 +3,7 @@ import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { Link } from 'wouter';
 import { useEffect, useState, useMemo, useRef, type ReactNode } from 'react';
 import { motion, AnimatePresence, Reorder, useDragControls } from 'framer-motion';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   Calendar,
   CalendarClock,
@@ -37,7 +37,8 @@ import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useHabits, getTodayId } from '@/hooks/useHabits';
 import { useCategories } from '@/hooks/useCategories';
-import { fireConfettiAtEvent } from '@/lib/confetti';
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
+import { completionMotion } from '@/components/ui/completion-motion';
 import { getSegmentCapacity } from '@/utils/taskCapacity';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
@@ -90,6 +91,7 @@ function DraggableTaskCard({ task, onReorderEnd, children }: {
 
   return (
     <Reorder.Item
+      {...completionMotion()}
       value={task}
       id={task.id}
       dragListener={false}
@@ -117,6 +119,7 @@ function DraggableTaskCard({ task, onReorderEnd, children }: {
 }
 
 export default function TasksPage() {
+  const completion = useSmoothCompletion();
   const { todayId } = useActivityDay();
   const {
     allTasks,
@@ -226,7 +229,7 @@ export default function TasksPage() {
     if (selectedCategoryFilter !== 'all') {
       list = list.filter((t) => t.categoryId === selectedCategoryFilter);
     }
-    return list;
+    return list.filter((task) => task.status !== 'finished');
   }, [activeTab, allTasks, todayTasks, overdueTasks, futureTasks, droppedTasks, selectedCategoryFilter, taskSearch, goalFilter]);
 
   const canReorderToday = activeTab === 'today' && !taskSearch.trim() && !goalFilter;
@@ -466,16 +469,17 @@ export default function TasksPage() {
                 ))}
               </div>
             ) : activeTaskList.length === 0 ? (
-              <div className="py-12 rounded-3xl border border-dashed border-border text-center text-xs text-muted-foreground space-y-1">
+              <motion.div initial={{ height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 }} animate={{ height: 'auto', opacity: 1, paddingTop: 48, paddingBottom: 48 }} transition={{ delay: .32, duration: .18 }} className="overflow-hidden py-12 rounded-3xl border border-dashed border-border text-center text-xs text-muted-foreground space-y-1">
                 <p className="font-semibold text-foreground">No tasks in this list</p>
                 <p>Type above to capture a task with natural grammar.</p>
-              </div>
-            ) : (
-              <Reorder.Group as="div" axis="y" values={canReorderToday ? orderedVisiblePendingTasks : []} onReorder={handleTodayReorder} className="space-y-2">
+              </motion.div>
+            ) : null}
+              <Reorder.Group as="div" axis="y" values={canReorderToday ? orderedVisiblePendingTasks : []} onReorder={handleTodayReorder} className="space-y-2 overflow-x-clip">
+                <AnimatePresence initial={false}>
                 {displayedTasks.map((task) => {
                   const isDraggable = canReorderToday && task.status === 'pending';
                   const isSelected = selectedTaskIds.includes(task.id);
-                  const isDone = task.status === 'finished';
+                  const isDone = task.status === 'finished' || completion.isCompleting(task.id);
                   const isDropped = task.status === 'dropped';
                   const cat = getCategory(task.categoryId);
                   const focusMin = taskFocusMinutes[task.id] || 0;
@@ -483,7 +487,9 @@ export default function TasksPage() {
                   const subtasksDone = subtasks.filter((st) => st.completed).length;
 
                   const card = (
-                    <div
+                    <motion.div
+                      {...(!isDraggable ? completionMotion() : {})}
+                      data-completing={completion.isCompleting(task.id)}
                       key={task.id}
                       onClick={(event) => {
                         if ((event.target as HTMLElement).closest('button, a, input, select, textarea, label, [role="menuitem"]')) return;
@@ -520,10 +526,11 @@ export default function TasksPage() {
                         <button
                           type="button"
                           onClick={(e) => {
-                            if (!isDone) fireConfettiAtEvent(e.nativeEvent);
-                            toggleTaskStatus(task.id);
+                            e.stopPropagation();
+                            completion.toggleCompletion(task.id, task.status === 'finished', e.currentTarget, () => toggleTaskStatus(task.id));
                           }}
-                          className={`mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-lg border transition ${
+                          role="checkbox" aria-checked={isDone} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
+                          className={`completion-checkbox mt-0.5 flex h-5 w-5 shrink-0 items-center justify-center rounded-lg border transition ${
                             isDone
                               ? 'border-emerald-500 bg-emerald-500 text-white'
                               : isDropped
@@ -537,8 +544,8 @@ export default function TasksPage() {
                         {/* Title & Metadata */}
                         <div className="min-w-0 flex-1">
                           <p
-                            className={`task-title text-sm font-bold leading-relaxed ${
-                              isDone
+                            className={`task-title completion-title text-sm font-bold leading-relaxed ${
+                              task.status === 'finished'
                                 ? 'line-through text-muted-foreground'
                                 : isDropped
                                 ? 'line-through text-muted-foreground/70'
@@ -766,14 +773,14 @@ export default function TasksPage() {
                           </DropdownMenu>
                         </div>
                       </div>
-                    </div>
+                    </motion.div>
                   );
                   return isDraggable
                     ? <DraggableTaskCard key={task.id} task={task} onReorderEnd={handleTodayReorderEnd}>{card}</DraggableTaskCard>
                     : card;
                 })}
+                </AnimatePresence>
               </Reorder.Group>
-            )}
           </motion.div>
 
           {/* Finished Tasks Drawer */}
@@ -821,7 +828,10 @@ export default function TasksPage() {
                         key={t.id}
                         className="flex items-center justify-between p-2 rounded-xl border border-emerald-500/20 bg-emerald-500/5 text-xs text-muted-foreground"
                       >
-                        <span className="line-through task-title pr-2 font-medium">
+                        <button type="button" role="checkbox" aria-checked="true" aria-label={`Reopen ${t.title}`} disabled={completion.isSaving(t.id)} onClick={(event) => completion.toggleCompletion(t.id, true, event.currentTarget, () => toggleTaskStatus(t.id))} className="completion-checkbox mr-2 flex h-5 w-5 shrink-0 items-center justify-center rounded border border-emerald-500 text-emerald-500">
+                          <Check className="h-3.5 w-3.5" />
+                        </button>
+                        <span className="line-through task-title pr-2 font-medium flex-1">
                           {t.title}
                         </span>
                         <span className="text-[10px] font-mono shrink-0">

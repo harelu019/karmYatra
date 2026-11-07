@@ -1,3 +1,4 @@
+import { FEATURES } from "@/lib/features";
 import { TaskRecoveryControls } from '@/components/TaskRecoveryControls';
 import { DayClosureRecovery } from '@/components/day/DayClosureRecovery';
 import { AppDataProviders } from "@/components/AppDataProviders";
@@ -196,7 +197,7 @@ function Router() {
               <Switch location={location}>
                 <Route path="/"                component={Home} />
                 <Route path="/inbox"><Redirect to="/tasks" /></Route>
-                <Route path="/boards"          component={Boards} />
+                <Route path="/boards">{FEATURES.taskBoards ? <Boards /> : <Redirect to="/tasks" />}</Route>
                 <Route path="/schedule"        component={Schedule} />
                 <Route path="/planner"         component={Planner} />
                 <Route path="/accomplishments" component={Accomplishments} />

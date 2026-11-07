@@ -26,7 +26,7 @@ import { useCategories } from "../../hooks/useCategories";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useHabits } from "../../hooks/useHabits";
 import { formatDurationSeconds } from "../../utils/focusTime";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { AutoResizeTextarea } from "../ui/auto-resize-textarea";
 import { format, parseISO } from "date-fns";
 import { useAuth } from "../../context/AuthContext";

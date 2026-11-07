@@ -18,7 +18,7 @@ import {
   Upload,
   X,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import type {
   HabitDefinition,
   HabitHistory,
@@ -32,7 +32,7 @@ import {
   getWeeklyTargetStatus,
   isScheduledOnDate,
 } from "../utils/habitSchedule";
-import { fireConfettiAtEvent } from "../lib/confetti";
+import { useSmoothCompletion } from "@/hooks/useSmoothCompletion";
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from "../utils/habitTargets";
 import { HabitIcon } from "./habits/HabitIcon";
 import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
@@ -616,6 +616,8 @@ export function LoopHabitTracker({
     );
   }, [orderedHabits, normalizedQuery]);
 
+  const completion = useSmoothCompletion();
+
   async function handleCellClick(
     habit: HabitDefinition,
     date: string,
@@ -637,10 +639,8 @@ export function LoopHabitTracker({
     }
 
     const next = nextCheckState(state);
-    if (next.status === "finished" && event) {
-      fireConfettiAtEvent(event.nativeEvent);
-    }
-    await onUpdateHistory(habit.id, date, next);
+    completion.toggleCompletion(`${habit.id}-${date}`, state.status === 'finished', event?.currentTarget ?? null,
+      () => onUpdateHistory(habit.id, date, next));
   }
 
   async function handleExport() {
@@ -851,7 +851,8 @@ export function LoopHabitTracker({
                       habit,
                       new Date(`${date}T00:00:00`),
                     );
-                    const state = getState(habit, historyLogs, date);
+                    const storedState = getState(habit, historyLogs, date);
+                    const state = completion.isCompleting(`${habit.id}-${date}`) ? { ...storedState, status: 'finished' as const } : storedState;
                     const intensity = getIntensity(habit, state);
 
                     return (
@@ -861,9 +862,11 @@ export function LoopHabitTracker({
                       >
                         <button
                           type="button"
-                          disabled={!scheduled}
+                          disabled={!scheduled || completion.isSaving(`${habit.id}-${date}`)}
+                          data-completing={completion.isCompleting(`${habit.id}-${date}`)}
+                          aria-pressed={state.status === 'finished'}
                           onClick={(event) => handleCellClick(habit, date, event)}
-                          className={`flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${
+                          className={`completion-checkbox flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${
                             scheduled
                               ? heatColor(intensity)
                               : "bg-transparent opacity-35"

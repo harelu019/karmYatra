@@ -9,18 +9,19 @@ import { useFocusTimer } from "@/hooks/useFocusTimer";
 import { useLocation } from "wouter";
 import { useTasks } from "@/hooks/useTasks";
 import type { SegmentTask } from "@/types/tasks";
-import { Timer, BarChart3, Sparkles, CalendarClock, Cloud, CheckCircle2, CloudOff, LoaderCircle, RotateCw } from "lucide-react";
+import { Timer, BarChart3, NotebookPen, Sparkles, CalendarClock, Cloud, CheckCircle2, CloudOff, LoaderCircle, RotateCw } from "lucide-react";
 import { formatDurationSeconds } from "@/utils/focusTime";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { useSettings } from '@/context/SettingsContext';
+import { FocusNotesHistory } from '@/components/focus/FocusNotesHistory';
 
 export default function FocusPage() {
   const { isLocalWorkspace } = useAuth();
   const [, setLocation] = useLocation();
   const searchParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
   const initialTab = searchParams.get("tab") === "stats" ? "stats" : "timer";
-  const [activeTab, setActiveTab] = React.useState<"timer" | "stats">(initialTab);
+  const [activeTab, setActiveTab] = React.useState<"timer" | "stats" | "notes">(initialTab);
   const [sessionSync, setSessionSync] = React.useState<{ id: string; status: "saving" | "synced" | "error"; attempt: number } | null>(null);
   const inFlightSessionSaves = React.useRef(new Map<string, Promise<void>>());
   const persistedSessionIds = React.useRef(new Set<string>());
@@ -179,6 +180,7 @@ export default function FocusPage() {
         <BarChart3 className="w-3.5 h-3.5 text-violet-400" />
         Stats
       </button>
+      <button type="button" onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5" />Notes</button>
     </div>
   );
 
@@ -204,6 +206,11 @@ export default function FocusPage() {
                   <button type="button" onClick={() => setLocation('/schedule')} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
                 </section>}
                 <FocusTimerView timer={timer} viewSwitcher={viewSwitcher} />
+              </motion.div>
+            ) : activeTab === "notes" ? (
+              <motion.div key="focus-notes" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+                {viewSwitcher}
+                <FocusNotesHistory sessions={sessions} editSession={editSession} />
               </motion.div>
             ) : (
               <motion.div key="focus-stats" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">

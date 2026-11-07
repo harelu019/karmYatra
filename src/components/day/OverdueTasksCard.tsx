@@ -1,3 +1,6 @@
+import { AnimatePresence, motion } from 'framer-motion';
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
+import { completionMotion } from '@/components/ui/completion-motion';
 import React, { useState } from 'react';
 import {
   AlertCircle,
@@ -12,16 +15,17 @@ import { useTasks } from '../../hooks/useTasks';
 import { useCategories } from '../../hooks/useCategories';
 import { useActivityDay } from '../../hooks/useActivityDay';
 import { OverdueReviewModal } from '../modals/OverdueReviewModal';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 export function OverdueTasksCard() {
+  const completion = useSmoothCompletion();
   const { overdueTasks, editTask, setTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { todayId } = useActivityDay();
 
   const [modalOpen, setModalOpen] = useState(false);
 
-  if (overdueTasks.length === 0) return null;
+
 
   const handleMoveToToday = async (taskId: string, title: string) => {
     try {
@@ -37,7 +41,7 @@ export function OverdueTasksCard() {
       await setTaskStatus(taskId, 'finished');
       toast.success(`Completed "${title}"`);
     } catch (err: any) {
-      toast.error(err?.message || 'Failed to complete task');
+      throw err;
     }
   };
 
@@ -55,7 +59,8 @@ export function OverdueTasksCard() {
 
   return (
     <>
-      <div className="rounded-3xl border border-rose-500/25 bg-rose-500/[0.04] p-5 space-y-3.5 shadow-sm">
+      <AnimatePresence initial={false}>
+      {overdueTasks.length > 0 && <motion.div {...completionMotion()} key="overdue-card" className="rounded-3xl border border-rose-500/25 bg-rose-500/[0.04] p-5 space-y-3.5 shadow-sm">
         {/* Top Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -87,26 +92,29 @@ export function OverdueTasksCard() {
 
         {/* Top 3 Overdue Task Previews */}
         <div className="space-y-2">
+          <AnimatePresence initial={false}>
           {overdueTasks.slice(0, 3).map((task) => {
             const cat = categories.find((c) => c.id === task.categoryId);
             const overdueLabel = getDaysOverdue(task.dateId);
 
             return (
-              <div
+              <motion.div
+                {...completionMotion()} data-completing={completion.isCompleting(task.id)}
                 key={task.id}
                 className="flex items-center justify-between p-2.5 rounded-2xl bg-background/70 border border-border/50 gap-2 text-xs hover:border-rose-500/30 transition"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
                     type="button"
-                    onClick={() => handleFinish(task.id, task.title)}
-                    className="w-4 h-4 rounded-md border border-muted-foreground/40 hover:border-emerald-500 hover:bg-emerald-500/15 flex items-center justify-center shrink-0 transition"
+                    onClick={(event) => completion.toggleCompletion(task.id, false, event.currentTarget, () => handleFinish(task.id, task.title))}
+                    role="checkbox" aria-checked={completion.isCompleting(task.id)} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
+                    className="completion-checkbox w-4 h-4 rounded-md border border-muted-foreground/40 hover:border-emerald-500 hover:bg-emerald-500/15 flex items-center justify-center shrink-0 transition"
                     title="Mark Completed"
                   >
                     <CheckCircle2 className="w-3.5 h-3.5 text-transparent hover:text-emerald-500" />
                   </button>
                   <div className="min-w-0 truncate">
-                    <span className="font-semibold text-foreground truncate block">
+                    <span className="completion-title font-semibold text-foreground truncate block">
                       {task.title}
                     </span>
                     <div className="flex items-center gap-1.5 text-[10px] text-muted-foreground font-mono">
@@ -136,15 +144,17 @@ export function OverdueTasksCard() {
 
                 <button
                   type="button"
+                  disabled={completion.isCompleting(task.id)}
                   onClick={() => handleMoveToToday(task.id, task.title)}
                   className="py-1 px-2.5 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary text-[11px] font-bold transition flex items-center gap-1 shrink-0"
                 >
                   <span>Move Today</span>
                   <ArrowRight className="w-3 h-3" />
                 </button>
-              </div>
+              </motion.div>
             );
           })}
+          </AnimatePresence>
         </div>
 
         {/* View all button if > 3 */}
@@ -157,7 +167,8 @@ export function OverdueTasksCard() {
             + {overdueTasks.length - 3} more overdue tasks · Click to review all
           </button>
         )}
-      </div>
+      </motion.div>}
+      </AnimatePresence>
 
       <OverdueReviewModal
         isOpen={modalOpen}

@@ -14,7 +14,7 @@ function ShortcutRemapper({ bindings, onChange }: { bindings: Record<string, str
   const [firstKey, setFirstKey] = React.useState<string | null>(null);
   const groups = [
     { title: 'Navigation', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('nav:')) },
-    { title: 'General', items: REMAPPABLE_SHORTCUTS.filter(s => ['focus', 'quickAdd', 'pomodoro', 'flow', 'help', 'commandPalette'].includes(s.id)) },
+    { title: 'General', items: REMAPPABLE_SHORTCUTS.filter(s => ['focus', 'quickAdd', 'pomodoro', 'flow', 'help', 'commandPalette', 'task:undo', 'task:redo'].includes(s.id)) },
     { title: 'Focus timer', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('focus:')) },
     { title: 'Schedule', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('schedule:')) },
     { title: 'Daily blocks', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('day:')) },
@@ -66,7 +66,7 @@ import {
   MonitorCog,
   Gauge,
 } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
 import { PINModal } from "@/components/PINModal";
@@ -111,7 +111,10 @@ export default function SettingsPage() {
   const { user, isLocalWorkspace, openDeviceWorkspace, switchToAccountWorkspace, signOut } = useAuth();
   const uid = user?.uid ?? "";
 
-  const [activeCategory, setActiveCategory] = React.useState<SettingsCategory>("appearance");
+  const [activeCategory, setActiveCategory] = React.useState<SettingsCategory>(() => {
+    const requested = new URLSearchParams(window.location.search).get('category');
+    return requested && requested in CATEGORY_METADATA ? requested as SettingsCategory : 'appearance';
+  });
   const [searchQuery, setSearchQuery] = React.useState("");
   const [pinModalOpen, setPinModalOpen] = React.useState(false);
   const [pinModalMode, setPinModalMode] = React.useState<"setup" | "change">("setup");
@@ -434,6 +437,11 @@ export default function SettingsPage() {
                 <PluginsSettings />
               ) : !searchQuery && activeCategory === "data" ? (
                 <div className="flex flex-col gap-5">
+                  <section className="rounded-3xl border border-border/60 bg-card/60 p-5">
+                    <h4 className="text-sm font-semibold">Task trash</h4>
+                    <p className="my-2 text-xs text-muted-foreground">Review and restore deleted tasks, including their focus history and goal links.</p>
+                    <button type="button" onClick={() => window.dispatchEvent(new Event('lumina_open_task_trash'))} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium"><Trash2 className="h-3.5 w-3.5" />Open task trash</button>
+                  </section>
                   <div className="p-5 rounded-3xl border border-primary/40 bg-card/70 surface-tint flex flex-col gap-4 shadow-sm">
                     <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
                       <Database className="w-4 h-4 text-primary" />

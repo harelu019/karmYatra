@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { addDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
 import { SegmentCard } from '@/components/SegmentCard';
 import { SegmentModal } from '@/components/SegmentModal';

@@ -83,123 +83,135 @@ export function fireDayCelebration(): () => void {
   return cleanup;
 }
 
-interface Particle {
-  x: number;
-  y: number;
-  vx: number;
-  vy: number;
-  size: number;
-  color: string;
-  rotation: number;
-  rotationSpeed: number;
-  shape: 'rect' | 'circle';
-  gravity: number;
-  opacity: number;
+// Task celebrations share one bounded renderer. Repeated clicks reuse both the
+// canvas backing store and particle objects; no animation work runs while idle.
+export function prefersReducedMotion(): boolean {
+  return typeof document === 'undefined' || document.documentElement.classList.contains('reduce-motion')
+    || Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 }
 
-/**
- * Fires a small, quick confetti burst anchored at the given screen point.
- * Safe to call repeatedly — each call gets its own canvas that removes
- * itself once the animation finishes.
- */
-export function fireConfettiBurst(origin: ConfettiOrigin, particleCount = 22): void {
-  if (typeof window === 'undefined' || typeof document === 'undefined') return;
-  // Respect users who've asked for reduced motion.
-  if (document.documentElement.classList.contains('reduce-motion')
-    || window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) return;
+const MAX_PARTICLES = 32;
+const pool = Array.from({ length: MAX_PARTICLES }, () => ({
+  x: 0, y: 0, vx: 0, vy: 0, age: 2, rotation: 0, spin: 0, color: '', size: 0,
+}));
+let canvas: HTMLCanvasElement | null = null;
+let context: CanvasRenderingContext2D | null = null;
+let frame: number | null = null;
+let previousAt = 0;
+let cursor = 0;
+let width = 0;
+let height = 0;
+let scale = 0;
+let audioContext: AudioContext | null = null;
 
-  const canvas = document.createElement('canvas');
-  canvas.style.position = 'fixed';
-  canvas.style.left = '0';
-  canvas.style.top = '0';
-  canvas.style.width = '100vw';
-  canvas.style.height = '100vh';
-  canvas.style.pointerEvents = 'none';
-  canvas.style.zIndex = '9999';
-  const dpr = window.devicePixelRatio || 1;
-  canvas.width = window.innerWidth * dpr;
-  canvas.height = window.innerHeight * dpr;
+function resizeCanvas() {
+  if (!canvas || !context) return;
+  const dpr = Math.min(window.devicePixelRatio || 1,
+    document.documentElement.classList.contains('performance-mode') ? 1 : 1.5);
+  if (width === window.innerWidth && height === window.innerHeight && scale === dpr) return;
+  width = window.innerWidth; height = window.innerHeight; scale = dpr;
+  canvas.width = Math.round(width * scale); canvas.height = Math.round(height * scale);
+  context.setTransform(scale, 0, 0, scale, 0, 0);
+}
 
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return;
-  ctx.scale(dpr, dpr);
-  document.body.appendChild(canvas);
+function stopParticles() {
+  if (frame !== null) cancelAnimationFrame(frame);
+  frame = null;
+  for (const p of pool) p.age = 2;
+  context?.clearRect(0, 0, width, height);
+}
 
-  const particles: Particle[] = Array.from({ length: particleCount }, () => {
-    const angle = Math.random() * Math.PI * 2;
-    const speed = 2.5 + Math.random() * 3.5;
-    return {
-      x: origin.x,
-      y: origin.y,
-      vx: Math.cos(angle) * speed,
-      vy: Math.sin(angle) * speed - 2.5,
-      size: 4 + Math.random() * 4,
-      color: CONFETTI_COLORS[Math.floor(Math.random() * CONFETTI_COLORS.length)],
-      rotation: Math.random() * Math.PI * 2,
-      rotationSpeed: (Math.random() - 0.5) * 0.4,
-      shape: Math.random() > 0.5 ? 'rect' : 'circle',
-      gravity: 0.12 + Math.random() * 0.06,
-      opacity: 1,
-    };
-  });
-
-  let frame = 0;
-  const maxFrames = 70;
-  let animationFrameId: number;
-
-  function draw() {
-    if (!ctx) return;
-    frame += 1;
-    ctx.clearRect(0, 0, canvas.width, canvas.height);
-
-    particles.forEach((particle) => {
-      particle.x += particle.vx;
-      particle.y += particle.vy;
-      particle.vy += particle.gravity;
-      particle.rotation += particle.rotationSpeed;
-      if (frame > maxFrames * 0.55) {
-        particle.opacity = Math.max(0, particle.opacity - 0.06);
-      }
-
-      ctx.save();
-      ctx.globalAlpha = particle.opacity;
-      ctx.translate(particle.x, particle.y);
-      ctx.rotate(particle.rotation);
-      ctx.fillStyle = particle.color;
-      if (particle.shape === 'rect') {
-        ctx.fillRect(-particle.size / 2, -particle.size / 4, particle.size, particle.size / 2);
-      } else {
-        ctx.beginPath();
-        ctx.arc(0, 0, particle.size / 2, 0, Math.PI * 2);
-        ctx.fill();
-      }
-      ctx.restore();
-    });
-
-    if (frame < maxFrames) {
-      animationFrameId = requestAnimationFrame(draw);
-    } else {
-      canvas.remove();
-    }
+function drawParticles(now: number) {
+  if (!context || document.hidden || prefersReducedMotion()) { stopParticles(); return; }
+  resizeCanvas();
+  const dt = Math.min((now - previousAt) / 1000, .04);
+  previousAt = now;
+  context.clearRect(0, 0, width, height);
+  let active = false;
+  for (const p of pool) {
+    if (p.age >= 1) continue;
+    p.age += dt;
+    if (p.age >= 1) continue;
+    active = true;
+    p.vx *= Math.exp(-1.8 * dt); p.vy += 380 * dt;
+    p.x += p.vx * dt; p.y += p.vy * dt; p.rotation += p.spin * dt;
+    context.globalAlpha = Math.min(1, (1 - p.age) * 3);
+    context.fillStyle = p.color;
+    context.save(); context.translate(p.x, p.y); context.rotate(p.rotation);
+    context.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2);
+    context.restore();
   }
-
-  animationFrameId = requestAnimationFrame(draw);
-
-  // Safety net: ensure cleanup even if the tab is backgrounded and rAF stalls.
-  setTimeout(() => {
-    if (animationFrameId) cancelAnimationFrame(animationFrameId);
-    canvas.remove();
-  }, 2200);
+  context.globalAlpha = 1;
+  frame = active ? requestAnimationFrame(drawParticles) : null;
 }
 
-/** Convenience helper: fires a burst centered on the given element's bounding box. */
-export function fireConfettiAtElement(element: Element | null, particleCount = 22): void {
+export function fireConfettiBurst(origin: ConfettiOrigin, particleCount = 30): void {
+  if (typeof window === 'undefined' || prefersReducedMotion() || document.hidden) return;
+  if (!canvas) {
+    const overlay = document.createElement('canvas');
+    const ctx = overlay.getContext('2d');
+    if (!ctx) return;
+    canvas = overlay; context = ctx;
+    overlay.setAttribute('aria-hidden', 'true');
+    overlay.dataset.completionConfetti = '';
+    overlay.style.cssText = 'position:fixed;inset:0;width:100%;height:100%;pointer-events:none;z-index:12000';
+    document.body.appendChild(overlay);
+    window.addEventListener('resize', resizeCanvas, { passive: true });
+    document.addEventListener('visibilitychange', stopParticles);
+  }
+  resizeCanvas();
+  const count = Math.min(MAX_PARTICLES, Math.max(0, Math.floor(particleCount)));
+  for (let i = 0; i < count; i++) {
+    const p = pool[cursor++ % MAX_PARTICLES];
+    const angle = -Math.PI * (.18 + Math.random() * .64);
+    const speed = 130 + Math.random() * 160;
+    p.x = origin.x; p.y = origin.y;
+    p.vx = Math.cos(angle) * speed; p.vy = Math.sin(angle) * speed;
+    p.age = 0; p.rotation = Math.random() * Math.PI;
+    p.spin = (Math.random() - .5) * 12;
+    p.size = 4 + Math.random() * 3;
+    p.color = CONFETTI_COLORS[i % CONFETTI_COLORS.length];
+  }
+  if (frame === null) { previousAt = performance.now(); frame = requestAnimationFrame(drawParticles); }
+}
+
+/** Audio is optional feedback: blocked/unavailable devices never block a save. */
+export function playCompletionChime(): void {
+  if (typeof window === 'undefined' || prefersReducedMotion()) return;
+  try {
+    if (!window.AudioContext) return;
+    audioContext ??= new AudioContext();
+    const ctx = audioContext;
+    const play = () => {
+      if (ctx.state !== 'running') return;
+      const oscillator = ctx.createOscillator();
+      const gain = ctx.createGain();
+      oscillator.frequency.value = 520;
+      gain.gain.setValueAtTime(.035, ctx.currentTime);
+      gain.gain.exponentialRampToValueAtTime(.001, ctx.currentTime + .008);
+      oscillator.connect(gain); gain.connect(ctx.destination);
+      oscillator.onended = () => { oscillator.disconnect(); gain.disconnect(); };
+      oscillator.start(); oscillator.stop(ctx.currentTime + .008);
+    };
+    if (ctx.state === 'suspended') void ctx.resume().then(play).catch(() => {});
+    else play();
+  } catch { /* Decorative feedback must not interrupt task completion. */ }
+}
+
+export function fireConfettiAtElement(element: Element | null, particleCount = 30): void {
   if (!element) return;
   const rect = element.getBoundingClientRect();
   fireConfettiBurst({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, particleCount);
 }
 
-/** Convenience helper: fires a burst at a mouse/touch event's client coordinates. */
-export function fireConfettiAtEvent(event: { clientX: number; clientY: number }, particleCount = 22): void {
+export function fireConfettiAtEvent(event: { clientX: number; clientY: number }, particleCount = 30): void {
   fireConfettiBurst({ x: event.clientX, y: event.clientY }, particleCount);
 }
+
+if (import.meta.hot) import.meta.hot.dispose(() => {
+  stopParticles();
+  window.removeEventListener('resize', resizeCanvas);
+  document.removeEventListener('visibilitychange', stopParticles);
+  canvas?.remove();
+  void audioContext?.close().catch(() => {});
+});

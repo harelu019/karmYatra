@@ -26,7 +26,7 @@ import {
 } from 'lucide-react';
 import { useCategories } from '../../hooks/useCategories';
 import { Category } from '../../types/categories';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 interface CategoryManagerModalProps {
   isOpen: boolean;

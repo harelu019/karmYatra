@@ -1,3 +1,4 @@
+import { FEATURES } from "@/lib/features";
 import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import { useState, useEffect } from 'react';
@@ -21,6 +22,7 @@ import {
   Search,
   Settings,
   LogOut,
+  UserRound,
   ChevronLeft,
   ChevronDown,
   X,
@@ -30,6 +32,8 @@ import { useAuth } from '@/context/AuthContext';
 import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+
+import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 
 const STORAGE_COLLAPSED_KEY = 'lumina_sidebar_collapsed';
 const STORAGE_GROWTH_OPEN_KEY = 'lumina_sidebar_growth_open';
@@ -58,6 +62,7 @@ export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
 };
 
 export const preloadRoute = (href: string) => {
+  if (href === '/boards' && !FEATURES.taskBoards) return;
   const loader = ROUTE_PRELOADS[href];
   if (loader) {
     loader().catch(() => {});
@@ -150,7 +155,7 @@ export function AppSidebar({
     { href: '/tasks', label: 'Tasks List', icon: BookOpen },
     { href: '/planner', label: 'Planner', icon: CalendarClock },
     { href: '/schedule', label: 'Schedule', icon: CalendarDays },
-    { href: '/boards', label: 'Matrix', icon: LayoutGrid },
+    ...(FEATURES.taskBoards ? [{ href: '/boards', label: 'Matrix', icon: LayoutGrid }] : []),
     { href: '/focus', label: 'Focus', icon: Timer },
   ];
 
@@ -179,14 +184,12 @@ export function AppSidebar({
         onMouseEnter={() => preloadRoute(item.href)}
         onFocus={() => preloadRoute(item.href)}
         onClick={onMobileClose}
-        className="sidebar-link group relative flex min-h-11 items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] font-bold"
+        className="sidebar-link group relative flex min-h-11 items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] font-medium"
       >
         {isActive && (
-          <motion.span
-            layoutId="lumina-sidebar-active"
+          <span
             aria-hidden="true"
             className="sidebar-active-sheen absolute inset-0 z-0 rounded-xl"
-            transition={SIDEBAR_SPRING}
           />
         )}
         <span className="sidebar-icon relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]">
@@ -289,7 +292,7 @@ export function AppSidebar({
       </div>
 
       {/* Navigation Scroll Area */}
-      <div className="sidebar-navigation relative z-10 min-h-0 flex-1 overflow-y-auto px-2 py-3 space-y-4">
+      <div className="sidebar-navigation relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 space-y-4">
         {/* Work */}
         <div className="space-y-1">
           <AnimatePresence initial={false}>
@@ -399,28 +402,22 @@ export function AppSidebar({
         {/* Settings */}
         {renderNavLink({ href: '/settings', label: 'Settings', icon: Settings })}
 
-        {/* User Info & Logout */}
-        <div className={`pt-2 border-t border-border/40 flex items-center ${isCollapsed ? 'justify-center' : 'justify-between px-2'} py-1`}>
-          {!isCollapsed && (
-            <div className="flex items-center gap-2 overflow-hidden">
-              <div className="w-6 h-6 rounded-full bg-primary/20 text-primary flex items-center justify-center font-bold text-xs shrink-0">
-                {user?.displayName ? user.displayName.charAt(0).toUpperCase() : 'U'}
-              </div>
-              <span className="text-xs font-medium text-foreground truncate max-w-[110px]">
-                {user?.displayName || user?.email?.split('@')[0] || 'User'}
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <button type="button" aria-label="Open user profile" className={`flex w-full items-center gap-2 rounded-xl border-t border-border/40 py-2 text-left hover:bg-muted/60 ${isCollapsed ? 'justify-center' : 'px-2'}`}>
+              <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-sm font-semibold text-primary">
+                {user?.photoURL ? <img src={user.photoURL} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : user?.displayName?.charAt(0).toUpperCase() || <UserRound className="h-4 w-4" />}
               </span>
-            </div>
-          )}
-
-          <button
-            type="button"
-            onClick={() => signOut()}
-            title="Sign out"
-            className="p-1.5 rounded-lg text-muted-foreground hover:text-destructive hover:bg-destructive/10 transition-colors shrink-0"
-          >
-            <LogOut className="w-4 h-4" />
-          </button>
-        </div>
+              {!isCollapsed && <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{user?.displayName || user?.email?.split('@')[0] || 'User'}</span><span className="block truncate text-[10px] text-muted-foreground">Profile & account</span></span>}
+            </button>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="max-w-[min(90vw,280px)]">
+            <DropdownMenuLabel className="truncate">{user?.displayName || 'Your account'}{user?.email && <span className="block truncate text-xs font-normal text-muted-foreground">{user.email}</span>}</DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem asChild><Link href="/settings?category=accountSecurity" onClick={onMobileClose}><UserRound className="mr-2 h-4 w-4" />Account settings</Link></DropdownMenuItem>
+            <DropdownMenuItem onClick={() => void signOut()}><LogOut className="mr-2 h-4 w-4" />Sign out</DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </div>
   );

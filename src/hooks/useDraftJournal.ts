@@ -1,4 +1,4 @@
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useState, useEffect, useRef, useCallback } from 'react';
 
 export interface UseDraftJournalReturn {

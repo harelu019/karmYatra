@@ -25,7 +25,7 @@ if (import.meta.env.PROD && !("__TAURI_INTERNALS__" in window) && 'serviceWorker
   const updateSW = registerSW({
     onNeedRefresh() {
       void import('sonner').then(({ toast }) => {
-        toast.info('An update is ready. Save your work before restarting.', {
+        toast.warning('An update is ready. Save your work before restarting.', {
           id: 'app-update', duration: Infinity,
           action: { label: 'Restart to update', onClick: () => { void updateSW(true); } },
         });

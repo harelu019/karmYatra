@@ -6,6 +6,7 @@ export interface TaskUndoChange {
   before: Record<string, unknown>;
   fields: string[];
   mutationId: string;
+  previousMutationId?: string;
 }
 export interface TaskUndoAction { uid: string; label: string; changes: TaskUndoChange[] }
 
@@ -16,7 +17,7 @@ export function makeTaskUndo(task: SegmentTask, patch: Record<string, unknown>, 
     const value = (task as unknown as Record<string, unknown>)[field];
     if (value !== undefined) before[field] = value;
   }
-  return { id: task.id, before, fields, mutationId };
+  return { id: task.id, before, fields, mutationId, previousMutationId: task.lastTaskMutationId };
 }
 export function taskUndoPatch(change: TaskUndoChange): Record<string, unknown> {
   return Object.fromEntries(change.fields.map((key) => [key,

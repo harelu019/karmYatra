@@ -5,7 +5,7 @@ import { useAnalysisReports } from "@/hooks/useAnalysisReports";
 import { AnalysisReports } from "@/components/AnalysisReports";
 import { motion } from "framer-motion";
 import { Sparkles, RefreshCw, FileText, ChevronRight } from "lucide-react";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { useReflections } from "@/hooks/useReflections";
 import { getLocalTodayId, parseLocalDateId } from "@/utils/localDate";
 

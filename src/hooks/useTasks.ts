@@ -1,3 +1,5 @@
+import { useSettings } from "@/context/SettingsContext";
+import { normalizeTaskTitle } from "@/utils/taskTitle";
 import { useActivityDay } from "./useActivityDay";
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
@@ -41,7 +43,7 @@ import {
   getOccurrenceDate,
 } from '../utils/taskRecurrence';
 
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { makeTaskUndo, taskUndoPatch, assertTaskUndoAllowed, type TaskUndoAction } from '../utils/taskRecovery';
 
 const FINISHED_HISTORY_LIMIT = 50;
@@ -96,6 +98,8 @@ export interface UseTasksReturn {
   allTasks: SegmentTask[];
   trashedTasks: SegmentTask[];
   canUndoTaskAction: boolean;
+  canRedoTaskAction: boolean;
+  redoLastTaskAction: () => Promise<void>;
   undoLastTaskAction: () => Promise<void>;
   restoreTask: (taskId: string) => Promise<void>;
   editTaskRecurrence: (taskId: string, recurrence: TaskRecurrence | null, scope: RecurrenceEditScope) => Promise<void>;
@@ -140,6 +144,7 @@ export interface UseTasksReturn {
 }
 
 function useTasksState(): UseTasksReturn {
+  const { settings } = useSettings();
   const { user } = useAuth();
   const uid = user?.uid ?? '';
 
@@ -150,32 +155,56 @@ function useTasksState(): UseTasksReturn {
   const tasks = useMemo(() => storedTasks.filter((task) => !task.deletedAt), [storedTasks]);
   const trashedTasks = useMemo(() => storedTasks.filter((task) => task.deletedAt), [storedTasks]);
   const undoStack = useRef<TaskUndoAction[]>([]);
+  const redoStack = useRef<TaskUndoAction[]>([]);
   const [undoCount, setUndoCount] = useState(0);
+  const [redoCount, setRedoCount] = useState(0);
+  const historyBusy = useRef(false);
   const activeUid = useRef(uid); activeUid.current = uid;
-  useEffect(() => { undoStack.current = []; setUndoCount(0); }, [uid]);
+  useEffect(() => { undoStack.current = []; redoStack.current = []; setUndoCount(0); setRedoCount(0); }, [uid]);
 
-  async function undoLastTaskAction(requested?: TaskUndoAction): Promise<void> {
-    const action = requested ?? undoStack.current.at(-1);
-    if (!action || action.uid !== uid) return;
-    await runTransaction(db, async (tx) => {
+  async function replayTaskAction(action: TaskUndoAction): Promise<TaskUndoAction> {
+    return runTransaction(db, async (tx) => {
       if (activeUid.current !== action.uid) throw new Error('Workspace changed. Return to the original workspace to undo.');
-      const saved = await Promise.all(action.changes.map((change) => tx.get(doc(db, 'users', uid, 'segmentTasks', change.id))));
+      const saved = await Promise.all(action.changes.map((change) => tx.get(doc(db, 'users', action.uid, 'segmentTasks', change.id))));
       saved.forEach((snapshot, i) => assertTaskUndoAllowed(snapshot.data(), action.changes[i]));
-      action.changes.forEach((change) => tx.update(doc(db, 'users', uid, 'segmentTasks', change.id), {
-        ...taskUndoPatch(change), updatedAt: new Date().toISOString(), lastTaskMutationId: crypto.randomUUID(),
-      }));
-    }, { workspaceUid: uid });
-    undoStack.current = undoStack.current.filter((item) => item !== action);
-    setUndoCount(undoStack.current.length);
-    toast.success('Task action undone');
+      const inverse: TaskUndoAction = { uid: action.uid, label: action.label, changes: [] };
+      action.changes.forEach((change, i) => {
+        const patch = taskUndoPatch(change);
+        // Restore the version that preceded this action so consecutive undos on
+        // the same task remain valid. Unrelated later writes still fail above.
+        const token = change.previousMutationId ?? crypto.randomUUID();
+        inverse.changes.push(makeTaskUndo({ ...saved[i].data(), id: change.id } as SegmentTask, patch, token));
+        tx.update(doc(db, 'users', action.uid, 'segmentTasks', change.id), {
+          ...patch, updatedAt: new Date().toISOString(), lastTaskMutationId: token,
+        });
+      });
+      return inverse;
+    }, { workspaceUid: action.uid });
   }
+  async function travelTaskHistory(direction: 'undo' | 'redo'): Promise<void> {
+    if (historyBusy.current) return;
+    const source = direction === 'undo' ? undoStack : redoStack;
+    const destination = direction === 'undo' ? redoStack : undoStack;
+    const action = source.current.at(-1);
+    if (!action || action.uid !== uid) return;
+    historyBusy.current = true;
+    try {
+      const inverse = await replayTaskAction(action);
+      if (activeUid.current !== action.uid) return;
+      source.current = source.current.filter((item) => item !== action);
+      destination.current = [...destination.current.slice(-19), inverse];
+      setUndoCount(undoStack.current.length);
+      setRedoCount(redoStack.current.length);
+    } finally { historyBusy.current = false; }
+  }
+  async function undoLastTaskAction(): Promise<void> { await travelTaskHistory('undo'); }
+  async function redoLastTaskAction(): Promise<void> { await travelTaskHistory('redo'); }
   function rememberUndo(action: TaskUndoAction) {
     if (activeUid.current !== action.uid || !action.changes.length) return;
     undoStack.current = [...undoStack.current.slice(-19), action];
+    redoStack.current = [];
     setUndoCount(undoStack.current.length);
-    toast.success(action.label, { action: { label: 'Undo', onClick: () => {
-      void undoLastTaskAction(action).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not undo this action'));
-    } } });
+    setRedoCount(0);
   }
   const [taskTemplates, setTaskTemplates] = useState<TaskTemplate[]>(cachedTemplates ?? []);
   const [loading, setLoading] = useState(cached === null);
@@ -292,7 +321,7 @@ function useTasksState(): UseTasksReturn {
 
   const addTask = async (task: NewSegmentTask): Promise<SegmentTask | void> => {
     if (!uid) throw new Error('User not authenticated');
-    const title = task.title.trim();
+    const title = normalizeTaskTitle(task.title, settings.autoCapitalizeTasks);
     if (!title) return;
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
 
@@ -437,7 +466,7 @@ function useTasksState(): UseTasksReturn {
     const payload: Record<string, unknown> = { updatedAt: new Date().toISOString() };
 
     if (edits.title !== undefined) {
-      const trimmed = edits.title.trim();
+      const trimmed = normalizeTaskTitle(edits.title, settings.autoCapitalizeTasks);
       if (!trimmed) return;
       payload.title = trimmed;
     }
@@ -948,6 +977,8 @@ function useTasksState(): UseTasksReturn {
     trashedTasks,
     restoreTask,
     canUndoTaskAction: undoCount > 0,
+    canRedoTaskAction: redoCount > 0,
+    redoLastTaskAction,
     undoLastTaskAction,
     editTaskRecurrence,
     getTasksForDate,

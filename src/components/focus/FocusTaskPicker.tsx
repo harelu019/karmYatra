@@ -4,14 +4,14 @@ import { formatDigitalTimer } from '@/utils/focusTime';
 import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { ArrowDown, ArrowUp, Check, CheckCircle2, Plus, Search, SkipForward, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { getLocalTodayId } from '@/utils/localDate';
 import { nextFocusTarget, normalizeFocusQueue } from '@/utils/focusQueue';
 import { formatDurationSeconds } from '@/utils/focusTime';
-import { GlobalQuickAddModal } from '@/components/capture/GlobalQuickAddModal';
+import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import type { SegmentTask } from '@/types/tasks';
 import type { FocusTaskTarget } from '@/types/focus';
 
@@ -20,7 +20,7 @@ const BUCKETS = ['All', 'Overdue', 'Today', 'Upcoming', 'Unscheduled', 'Complete
 export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
   const timer = useFocusTimer();
   const progress = useTaskFocusProgress();
-  const { allTasks, toggleTaskStatus } = useTasks();
+  const { allTasks, toggleTaskStatus, addTask } = useTasks();
   const { getFocusSecondsForTask } = useFocusSessions();
   const [open, setOpen] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
@@ -71,18 +71,18 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
     </div>
     <Dialog.Root open={open} onOpenChange={setOpen}><Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10020] bg-black/70" />
-      <Dialog.Content className="fixed left-1/2 top-1/2 z-[10021] flex max-h-[88dvh] w-[min(94vw,820px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-3xl border border-border bg-card text-foreground shadow-2xl">
-        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border p-5"><div><Dialog.Title className="font-serif text-2xl font-semibold">Your focus queue</Dialog.Title><Dialog.Description className="mt-1 text-xs text-muted-foreground">Choose several tasks, then arrange the order. Switching tasks keeps their status unchanged.</Dialog.Description></div><Dialog.Close aria-label="Close task queue" className="rounded-lg p-2 hover:bg-muted"><X className="h-4 w-4" /></Dialog.Close></header>
+      <Dialog.Content className="fixed left-1/2 top-1/2 z-[10021] flex max-h-[88dvh] w-[min(94vw,820px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden rounded-3xl border border-white/15 bg-zinc-900/75 text-white shadow-2xl backdrop-blur-2xl">
+        <header className="flex shrink-0 items-start justify-between gap-3 border-b border-border p-5"><div><Dialog.Title className="font-serif text-2xl font-semibold">Your focus queue</Dialog.Title><Dialog.Description className="mt-1 text-xs text-muted-foreground">Select tasks below, arrange the queue, and set an optional time limit for each task. You can switch tasks without changing their status.</Dialog.Description></div><Dialog.Close aria-label="Close task queue" className="rounded-lg p-2 hover:bg-muted"><X className="h-4 w-4" /></Dialog.Close></header>
         <div className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-5">
           {draft.length > 0 && <section aria-label="Task order and focus targets" className="mb-4 space-y-2 rounded-2xl border border-border p-2">{draft.map((target, index) => {
             const time = progress(target.taskId);
-            return <div key={target.taskId} className="rounded-xl bg-muted/20 p-3">
+            return <div key={target.taskId} className="rounded-xl bg-white/5 p-2">
               <div className="flex items-center gap-2"><span className="w-5 text-center font-mono text-[10px] text-primary">{index + 1}</span><span className="min-w-0 flex-1 break-words text-xs font-semibold">{target.taskTitle}</span><button type="button" onClick={() => { timer.setFocusQueue(draft, target.taskId); setOpen(false); }} className="shrink-0 px-1 text-[10px] text-primary">Focus now</button><button type="button" disabled={!index} onClick={() => reorder(index, -1)} aria-label={`Move ${target.taskTitle} earlier`} className="rounded-lg p-1.5 hover:bg-muted disabled:opacity-20"><ArrowUp className="h-3 w-3" /></button><button type="button" disabled={index === draft.length - 1} onClick={() => reorder(index, 1)} aria-label={`Move ${target.taskTitle} later`} className="rounded-lg p-1.5 hover:bg-muted disabled:opacity-20"><ArrowDown className="h-3 w-3" /></button><button type="button" onClick={() => setDraft(items => items.filter(item => item.taskId !== target.taskId))} aria-label={`Remove ${target.taskTitle} from queue`} className="rounded-lg p-1.5 hover:bg-muted"><X className="h-3 w-3" /></button></div>
-              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pl-7"><p className="font-mono text-[10px] text-muted-foreground">{formatDigitalTimer(time.runSeconds)} this run · {formatDigitalTimer(time.totalSeconds)} total</p><label className="flex items-center gap-2 text-[10px] text-muted-foreground">Target (minutes)<input type="number" min="1" step="1" inputMode="numeric" placeholder="Optional" aria-label={`Focus target in minutes for ${target.taskTitle}`} value={target.targetSeconds ? target.targetSeconds / 60 : ''} onChange={event => { const minutes = event.target.valueAsNumber; if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return; setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item)); }} className="w-20 rounded-lg border border-border bg-background px-2 py-1.5 text-xs" /></label></div>
-              {!!target.targetSeconds && <p className="mt-1 pl-7 text-[10px] text-muted-foreground">{time.runSeconds >= target.targetSeconds ? 'Target reached. Keep going or switch whenever you choose.' : 'An alert will let you know when this run reaches the target. The timer keeps going.'}</p>}
+              <div className="mt-2 flex flex-wrap items-center justify-between gap-2 pl-7"><p className="font-mono text-[10px] text-muted-foreground">{formatDigitalTimer(time.runSeconds)} this run · {formatDigitalTimer(time.totalSeconds)} total</p><label className="flex items-center gap-2 text-[10px] text-muted-foreground">Time limit (minutes)<input type="number" min="1" step="1" inputMode="numeric" placeholder="Optional" aria-label={`Focus time limit in minutes for ${target.taskTitle}`} value={target.targetSeconds ? target.targetSeconds / 60 : ''} onChange={event => { const minutes = event.target.valueAsNumber; if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return; setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item)); }} className="w-20 rounded-lg border border-border bg-background px-2 py-1.5 text-xs" /></label></div>
+              {!!target.targetSeconds && <p className="mt-1 pl-7 text-[10px] text-muted-foreground">{time.runSeconds >= target.targetSeconds ? 'Target reached. Keep going or switch whenever you choose.' : 'An alert will let you know when this run reaches the limit. The timer keeps going.'}</p>}
             </div>;
           })}</section>}
-          <div className="mb-3 flex gap-2"><label className="relative min-w-0 flex-1"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><input autoFocus value={search} onChange={event => setSearch(event.target.value)} aria-label="Search tasks" placeholder="Search tasks…" className="h-10 w-full rounded-xl border border-border bg-background pl-10 pr-3 text-sm" /></label><button type="button" onClick={() => { setOpen(false); setCreating(true); }} className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground"><Plus className="h-4 w-4" />New task</button></div>
+          <div className="mb-3 flex gap-2"><label className="relative min-w-0 flex-1"><Search className="absolute left-3 top-3 h-4 w-4 text-muted-foreground" /><input autoFocus value={search} onChange={event => setSearch(event.target.value)} aria-label="Search tasks" placeholder="Search tasks…" className="h-10 w-full rounded-xl border border-border bg-background pl-10 pr-3 text-sm" /></label><button type="button" onClick={() => { setCreating(true); }} className="inline-flex items-center gap-1 rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground"><Plus className="h-4 w-4" />New task</button></div>
           <div className="mb-3 flex flex-wrap gap-1">{BUCKETS.map(value => <button type="button" key={value} aria-pressed={bucket === value} onClick={() => setBucket(value)} className={`rounded-lg px-2 py-1.5 text-[10px] ${bucket === value ? 'bg-primary/10 text-primary' : 'text-muted-foreground hover:bg-muted'}`}>{value}</button>)}</div>
           <div className="space-y-1">{tasks.length ? tasks.map(item => {
             const selected = draft.some(target => target.taskId === item.id);
@@ -92,10 +92,22 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
         <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border p-4"><button type="button" onClick={() => { choose(); setOpen(false); }} className="text-xs text-muted-foreground">Focus without a task</button><button type="button" onClick={() => { timer.setFocusQueue(draft, session?.taskId); setOpen(false); }} className="rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground">Save queue · {draft.length}</button></footer>
       </Dialog.Content>
     </Dialog.Portal></Dialog.Root>
-    <GlobalQuickAddModal isOpen={creating} onClose={() => setCreating(false)} defaultDateId={today} onCreated={created => {
-      const target = snapshot(created);
-      const current = normalizeFocusQueue([...queue.filter(item => item.taskId !== created.id).slice(0, 49), target]);
-      timer.setFocusQueue(current, created.id);
-    }} />
+    <Dialog.Root open={creating} onOpenChange={setCreating}><Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/65" />
+      <Dialog.Content className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-5 text-foreground shadow-2xl">
+        <div className="mb-4 flex items-center justify-between"><Dialog.Title className="text-lg font-semibold">New focus task</Dialog.Title><Dialog.Close aria-label="Close"><X className="h-4 w-4" /></Dialog.Close></div>
+        <Dialog.Description className="mb-3 text-xs text-muted-foreground">Create a task and add it to your focus queue.</Dialog.Description>
+        <SmartCaptureInput autoFocus defaultDateId={today} onClose={() => setCreating(false)} onAddTask={async input => {
+          const created = await addTask(input);
+          if (created) {
+            const target = snapshot(created);
+            const current = normalizeFocusQueue([...queue.filter(item => item.taskId !== created.id).slice(0, 49), target]);
+            timer.setFocusQueue(current, created.id);
+            setDraft(current);
+          }
+          setCreating(false);
+        }} />
+      </Dialog.Content>
+    </Dialog.Portal></Dialog.Root>
   </>;
 }

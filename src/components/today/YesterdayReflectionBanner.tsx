@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import { useReflections, ReflectionEntry } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 
 const STORAGE_COLLAPSED_KEY = 'lumina_yesterday_collapsed';
 

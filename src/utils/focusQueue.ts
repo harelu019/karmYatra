@@ -19,6 +19,10 @@ export function recordTaskSwitch(session: ActiveFocusSession, elapsed: number): 
   if (duration > 0) work.push({ taskId: session.taskId ?? null, taskTitle: session.taskTitle ?? null, segmentId: session.segmentId ?? null, segmentName: session.segmentName ?? null, categoryId: session.categoryId ?? null, durationSeconds: duration });
   return { taskWork: work, taskElapsedAtLink: elapsed };
 }
+/** Rebase the clock when switching so future task deadlines use the switch instant. */
+export function rebaseTaskSwitch(session: ActiveFocusSession, elapsed: number, now: number) {
+  return { ...recordTaskSwitch(session, elapsed), elapsedSeconds: elapsed, lastTickAt: now };
+}
 /** Preserve one focus block, one rating, and its exact total while attributing each task's time. */
 export function finalizeTaskWork(session: ActiveFocusSession, total: number): FocusTaskWork[] | undefined {
   if (!session.taskWork?.length) return undefined;

@@ -55,6 +55,7 @@ export interface LuminaSettings {
   ultradianFocusDuration: number;
   ultradianBreakDuration: number;
   autoAdvanceTimer: boolean;
+  showFloatingFocusStarter: boolean;
   soundDefault: string;
   soundVolume: number;
   soundFollowsTimer: boolean;
@@ -70,6 +71,7 @@ export interface LuminaSettings {
   minSessionDurationSeconds: number;
   // Planner & Tasks
   defaultTaskDuration: number;
+  autoCapitalizeTasks: boolean;
   finishedTaskHistoryLimit: number;
   showCapacityBar: boolean;
   sleepBlockEnabled: boolean;

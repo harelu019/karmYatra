@@ -1,3 +1,4 @@
+import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
 import { motion } from 'framer-motion';
@@ -39,7 +40,7 @@ interface SegmentCardProps {
   /** Shows a "duplicate segment" button; creates an independent copy at the same time slot. */
   onDuplicate?: (id: string) => void;
   /** Plan 2: Toggle status of a nested task */
-  onToggleTask?: (taskId: string) => void;
+  onToggleTask?: (taskId: string) => void | Promise<void>;
   /** Plan 2: Start Focus session for a specific task */
   onStartFocusTask?: (task: SegmentTask) => void;
   /** Plan 2: Quick add a task directly into this segment */
@@ -216,6 +217,7 @@ export const SegmentCard = React.memo(function SegmentCard({
   onStartFocusTask,
   onQuickAddTask,
 }: SegmentCardProps) {
+  const completion = useSmoothCompletion(segment.id);
   const visibleHabits = segment.habits.filter((habit) => !habit.archivedAt);
   const isLogged = Boolean(segment.isLogged);
   const isFadedPast = isPast && !isLogged;
@@ -536,10 +538,11 @@ export const SegmentCard = React.memo(function SegmentCard({
             {tasks && tasks.length > 0 && (
               <div className="space-y-1 pt-1 border-t border-border/30">
                 {tasks.map((task) => {
-                  const isDone = task.status === 'finished';
+                  const isDone = task.status === 'finished' || completion.isCompleting(task.id);
                   return (
                     <div
                       key={task.id}
+                      data-completing={completion.isCompleting(task.id)}
                       onClick={(e) => e.stopPropagation()}
                       className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl text-xs transition ${
                         isDone
@@ -551,9 +554,10 @@ export const SegmentCard = React.memo(function SegmentCard({
                         type="button"
                         onClick={(e) => {
                           e.stopPropagation();
-                          onToggleTask?.(task.id);
+                          completion.toggleCompletion(task.id, task.status === 'finished', e.currentTarget, () => onToggleTask?.(task.id));
                         }}
-                        className={`w-3.5 h-3.5 rounded border flex items-center justify-center transition shrink-0 ${
+                        role="checkbox" aria-checked={isDone} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
+                        className={`completion-checkbox w-3.5 h-3.5 rounded border flex items-center justify-center transition shrink-0 ${
                           isDone
                             ? 'bg-emerald-500 border-emerald-500 text-white'
                             : 'border-border bg-background'
@@ -563,7 +567,7 @@ export const SegmentCard = React.memo(function SegmentCard({
                       </button>
 
                       <span
-                        className={`truncate flex-1 font-medium ${
+                        className={`completion-title truncate flex-1 font-medium ${
                           isDone ? 'line-through text-muted-foreground' : ''
                         }`}
                       >

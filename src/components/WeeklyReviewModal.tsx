@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { format, parseISO } from 'date-fns';
 import { History, Sparkles, X } from 'lucide-react';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { AccomplishmentsPanel } from '@/components/AccomplishmentsPanel';
 import { ReviewForm } from '@/components/ReviewForm';
 import { ReviewHistoryModal } from '@/components/ReviewHistoryModal';

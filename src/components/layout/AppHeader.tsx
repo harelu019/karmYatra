@@ -33,18 +33,16 @@ import {
 import { PWAInstallButton } from '../PWAInstallButton';
 import { DayProgressBar } from '../DayProgressBar';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { useUntrackedTime } from '@/hooks/useUntrackedTime';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useGoals } from '@/hooks/useGoals';
 import { formatDigitalTimer } from '@/utils/focusTime';
-import { AssignUntrackedModal } from '../today/AssignUntrackedModal';
 import { useHabits } from '@/hooks/useHabits';
 import { HabitIcon } from '@/components/habits/HabitIcon';
 import type { HabitDefinition } from '@/types/habits';
 import { getLocalTodayId } from '@/utils/localDate';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { isHabitTargetMet } from '@/utils/habitTargets';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import { BackgroundActivityCenter } from '@/components/BackgroundActivityCenter';
 
 interface AppHeaderProps {
@@ -127,17 +125,6 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
   const { activeSession, remainingSeconds, startTimer, pauseTimer, resumeTimer } = timer;
   const isFocusRunning = activeSession?.status === 'running' || activeSession?.status === 'paused';
   const isFocusPaused = activeSession?.status === 'paused';
-
-  // Untracked idle study time
-  const {
-    untrackedSeconds,
-    formattedTime,
-    shouldShowAlert,
-    dismiss,
-    assignToTask,
-  } = useUntrackedTime(isFocusRunning);
-
-  const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
 
   // Route title & icon mapping
   const getPageHeaderInfo = (loc: string) => {
@@ -300,43 +287,8 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
           </div>
         </div>}
 
-        {/* Untracked Time Alert Ribbon (Super Productivity screenshot replica) */}
-        {shouldShowAlert && (
-          <div className="w-full bg-amber-500/10 dark:bg-amber-950/40 border-t border-b border-amber-500/20 px-3 sm:px-6 py-2 flex items-center justify-between text-xs transition-all">
-            <div className="flex items-center gap-2 text-amber-700 dark:text-amber-300 font-medium">
-              <Clock className="w-4 h-4 shrink-0 text-amber-600 dark:text-amber-400 animate-pulse" />
-              <span>
-                <strong className="font-mono font-bold">{formattedTime}</strong> – You have not been tracking time
-              </span>
-            </div>
-
-            <div className="flex items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setIsAssignModalOpen(true)}
-                className="px-2.5 py-1 rounded-lg bg-amber-600 dark:bg-amber-500 text-white font-bold hover:bg-amber-700 transition-colors shadow-sm"
-              >
-                Add to Task
-              </button>
-              <button
-                type="button"
-                onClick={dismiss}
-                className="px-2.5 py-1 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/60 transition-colors"
-              >
-                Dismiss
-              </button>
-            </div>
-          </div>
-        )}
       </header>
 
-      {/* Untracked Time Assignment Modal */}
-      <AssignUntrackedModal
-        isOpen={isAssignModalOpen}
-        onClose={() => setIsAssignModalOpen(false)}
-        untrackedSeconds={untrackedSeconds}
-        onAssign={assignToTask}
-      />
 
     </>
   );

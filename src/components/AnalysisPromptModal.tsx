@@ -6,7 +6,7 @@
 import { useState, useRef, useEffect, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
-import { toast } from 'sonner';
+import { toast } from '@/lib/toast';
 import {
   X,
   Copy,

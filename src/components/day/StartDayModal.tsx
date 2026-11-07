@@ -14,7 +14,7 @@ import { useDayCycle } from "../../hooks/useDayCycle";
 import { useTasks } from "../../hooks/useTasks";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { formatDurationSeconds } from "../../utils/focusTime";
-import { toast } from "sonner";
+import { toast } from "@/lib/toast";
 import { SegmentTask } from "../../types/tasks";
 
 interface StartDayModalProps {
@@ -42,7 +42,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
         return prev.filter((id) => id !== taskId);
       }
       if (prev.length >= 3) {
-        toast.info("Maximum 3 top priorities allowed");
+        toast.warning("Maximum 3 top priorities allowed");
         return prev;
       }
       return [...prev, taskId];
