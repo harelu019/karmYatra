@@ -1,9 +1,11 @@
+import { DateField } from '@/components/ui/date-field';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useSettings } from '@/context/SettingsContext';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/context/AuthContext';
 import { captureDraftSignature, captureDraftKey, captureDefaultsKey, readCaptureDraft, readCaptureDefaults, reusableCaptureFields, type CaptureFields } from '@/lib/taskCaptureStorage';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { formatTaskDate } from '@/utils/taskLists';
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useId } from "react";
 import {
   Calendar,
@@ -48,6 +50,8 @@ interface SmartCaptureInputProps {
   onAddTask?: (task: NewSegmentTask) => Promise<any>;
   onClose?: () => void;
   autoFocus?: boolean;
+  compact?: boolean;
+  appearance?: 'panel' | 'inline';
   className?: string;
 }
 
@@ -75,8 +79,12 @@ export function SmartCaptureInput({
   onAddTask,
   onClose,
   autoFocus = false,
+  compact = false,
+  appearance = 'panel',
   className = "",
 }: SmartCaptureInputProps) {
+  const inline = appearance === 'inline';
+  const [captureFocused, setCaptureFocused] = useState(false);
   const { user } = useAuth();
   const { settings } = useSettings();
   const reducedMotion = useReducedMotion() || settings.reduceMotion;
@@ -157,15 +165,16 @@ export function SmartCaptureInput({
 
   const effectiveDateId = fields.dateId ?? parsed.dateId ?? defaultDateId ?? (remembered.dateId && remembered.dateId >= activityTodayId ? remembered.dateId : activityTodayId);
   const effectiveScheduledTime = fields.scheduledTime ?? parsed.scheduledTime ?? defaultScheduledTime ?? remembered.scheduledTime;
-  const inheritedLabels = [
-    remembered.dateId && !fields.dateId && !parsed.dateId && !defaultDateId ? effectiveDateId : '',
-    remembered.scheduledTime && fields.scheduledTime === undefined && !parsed.scheduledTime && !defaultScheduledTime ? effectiveScheduledTime : '',
-    remembered.categoryId === effectiveCategoryId && !fields.categoryId && !parsed.categoryId && !parsed.isNewCategory ? effectiveCategory?.name : '',
-    remembered.priority && fields.priority === undefined && !parsed.priority ? `Priority ${effectivePriority}` : '',
-    remembered.estimatedMinutes && fields.estimatedMinutes === undefined && parsed.estimatedMinutes === undefined ? `${effectiveEstimatedMinutes}m` : '',
-    remembered.recurrence && fields.recurrence === undefined && !parsed.recurrence ? getRecurrenceLabel(effectiveRecurrence) : '',
-    remembered.segmentId === effectiveSegmentId && !fields.segmentId && !parsed.segmentId ? effectiveSegment?.name : '',
-  ].filter(Boolean);
+  const inheritedAttributes = [
+    { key: 'dateId' as keyof CaptureFields, label: remembered.dateId && !fields.dateId && !parsed.dateId && !defaultDateId ? effectiveDateId : '' },
+    { key: 'scheduledTime' as keyof CaptureFields, label: remembered.scheduledTime && fields.scheduledTime === undefined && !parsed.scheduledTime && !defaultScheduledTime ? effectiveScheduledTime : '' },
+    { key: 'categoryId' as keyof CaptureFields, label: remembered.categoryId === effectiveCategoryId && !fields.categoryId && !parsed.categoryId && !parsed.isNewCategory ? effectiveCategory?.name : '' },
+    { key: 'priority' as keyof CaptureFields, label: remembered.priority && fields.priority === undefined && !parsed.priority ? `Priority ${effectivePriority}` : '' },
+    { key: 'estimatedMinutes' as keyof CaptureFields, label: remembered.estimatedMinutes && fields.estimatedMinutes === undefined && parsed.estimatedMinutes === undefined ? `${effectiveEstimatedMinutes}m` : '' },
+    { key: 'recurrence' as keyof CaptureFields, label: remembered.recurrence && fields.recurrence === undefined && !parsed.recurrence ? getRecurrenceLabel(effectiveRecurrence) : '' },
+    { key: 'segmentId' as keyof CaptureFields, label: remembered.segmentId === effectiveSegmentId && !fields.segmentId && !parsed.segmentId ? effectiveSegment?.name : '' },
+  ].filter(attribute => Boolean(attribute.label));
+  const inheritedLabels = inheritedAttributes.map(attribute => attribute.label);
 
   const tokenFeedback = useMemo(() => parsed.tokens.map((token, index) => {
     let label = token.type === 'note' ? 'Note added' : token.type === 'recurrence' ? getRecurrenceLabel(token.value) : token.label;
@@ -296,16 +305,18 @@ export function SmartCaptureInput({
     <>
       {saveError && <p role="alert" className="mb-2 text-xs text-destructive">{saveError}</p>}
       <div
-        className={`app-glass-surface rounded-2xl border border-border/70 bg-card/90 surface-tint p-3 shadow-xl transition-all ${className}`}
+        className={`${inline ? 'capture-inline' : 'app-glass-surface rounded-2xl border border-border/70 bg-card/90 surface-tint p-3 shadow-xl transition-all'} ${className}`}
+        onFocusCapture={inline ? () => setCaptureFocused(true) : undefined}
+        onBlurCapture={inline ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCaptureFocused(false); } : undefined}
       >
         <AnimatePresence initial={false}>{draftRestored && <motion.div key="restored-draft" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .2 }} className="overflow-hidden"><div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span>Draft restored · continue where you left off</span><button type="button" onClick={() => { setRawText(''); setFields({}); setShowDetails(false); setDraftRestored(false); inputRef.current?.focus(); }} className="rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground">Discard draft</button></div></motion.div>}</AnimatePresence>
-        {Object.keys(remembered).length > 0 && <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"><span className="font-semibold">Last used attributes</span>{inheritedLabels.map((label, index) => <span key={index} className="rounded-md border border-primary/20 bg-primary/5 px-1.5 py-1 text-primary">{label}</span>)}<button type="button" onClick={() => remember({})} title="Stop applying last used attributes to new tasks" aria-label="Reset last used task attributes" className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground"><X className="h-3 w-3" />Reset</button></div>}
-        <form onSubmit={handleSave} className="space-y-2.5">
-          <div className="relative flex items-center">
+        {!inline && inheritedLabels.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"><span className="font-semibold">Last used attributes</span>{inheritedLabels.map((label, index) => <span key={index} className="rounded-md border border-primary/20 bg-primary/5 px-1.5 py-1 text-primary">{label}</span>)}<button type="button" onClick={() => remember({})} title="Stop applying last used attributes to new tasks" aria-label="Reset last used task attributes" className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground"><X className="h-3 w-3" />Reset</button></div>}
+        <form onSubmit={handleSave} className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
+          <div className="capture-entry relative flex items-center">
             <div
               ref={highlightRef}
               aria-hidden="true"
-              className="capture-highlight pointer-events-none absolute inset-0 overflow-hidden whitespace-pre rounded-xl border border-transparent px-3.5 py-2.5 pr-10 text-sm font-medium text-foreground"
+              className={`capture-highlight pointer-events-none absolute inset-0 overflow-hidden whitespace-pre rounded-xl border border-transparent px-3.5 py-2.5 text-sm font-medium text-foreground ${compact ? 'pr-28' : 'pr-10'}`}
             >{highlightedText}</div>
             <input
               ref={inputRef}
@@ -319,9 +330,14 @@ export function SmartCaptureInput({
               aria-describedby={feedbackId}
               autoComplete="off"
               spellCheck={false}
-              className="capture-input relative w-full rounded-xl bg-transparent border border-border/50 px-3.5 py-2.5 text-sm font-medium text-transparent caret-foreground selection:bg-primary/25 placeholder:text-muted-foreground/60 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/20 transition pr-10"
+              className={`capture-input relative w-full rounded-xl bg-transparent border border-border/50 px-3.5 py-2.5 text-sm font-medium text-transparent caret-foreground selection:bg-primary/25 placeholder:text-muted-foreground/60 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/20 transition ${compact ? 'pr-28' : 'pr-10'}`}
             />
-            {rawText.trim().length > 0 && (
+            {compact && <button type="button" aria-expanded={showDetails} aria-controls={detailsId} aria-label="Task attributes"
+              title="Task attributes" onClick={() => setShowDetails(!showDetails)}
+              className="absolute right-[3.65rem] grid size-8 place-items-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:outline-ring">
+              <SlidersHorizontal aria-hidden="true" className="size-4" />
+            </button>}
+            {(compact || rawText.trim().length > 0) && (
               <button
                 type="submit"
                 disabled={savingTask || !parsed.title}
@@ -329,12 +345,35 @@ export function SmartCaptureInput({
                 className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm disabled:cursor-not-allowed disabled:opacity-40"
                 title="Add task (Enter)"
               >
-                <ArrowRight className="w-4 h-4" />
+                {compact ? <span className="px-2 text-xs font-semibold">Add</span> : <ArrowRight className="w-4 h-4" />}
               </button>
             )}
           </div>
 
+          <AnimatePresence initial={false}>
+            {inline && inheritedAttributes.length > 0 && (captureFocused || Boolean(rawText.trim()) || showDetails) && <motion.div
+              key="inherited-attributes" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
+              transition={{ duration: reducedMotion ? 0 : .18 }} className="overflow-hidden">
+              <div className="capture-inline-defaults" aria-label="Remembered task attributes">
+                <span>Using</span>
+                {inheritedAttributes.map(({ key, label }) => <button key={key} type="button" aria-label={`Stop remembering ${label}`}
+                  title={`Remove remembered ${label}`} onClick={() => {
+                    const next = { ...remembered };
+                    delete next[key];
+                    if (key === 'segmentId') delete next.segmentName;
+                    remember(next);
+                  }}>
+                  {label}<X aria-hidden="true" className="h-3 w-3" />
+                </button>)}
+                <button type="button" className="capture-reset" onClick={() => remember({})}>Clear defaults</button>
+              </div>
+            </motion.div>}
+          </AnimatePresence>
+
           <div id={feedbackId} className="space-y-2 empty:hidden" aria-live="polite" aria-atomic="true">
+            {compact && rawText.trim() && <p className="px-1 text-xs text-muted-foreground">
+              Planned for {effectiveDateId === activityTodayId ? 'today' : formatTaskDate(effectiveDateId)}.
+            </p>}
             {tokenFeedback.length > 0 && <div className="flex flex-wrap gap-1.5">
               {tokenFeedback.map(({ token, label, state }) => {
                 const Icon = tokenIcons[token.type];
@@ -353,12 +392,11 @@ export function SmartCaptureInput({
           {/* Feature-Full Attribute Grid */}
           <AnimatePresence initial={false}>{showDetails && (
             <motion.div id={detailsId} key="capture-details" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .26, ease: [.22, 1, .36, 1] }} style={{ overflow: 'hidden' }}>
-            <div className="app-glass-surface grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3 sm:grid-cols-2 lg:grid-cols-4">
+            <div className={`${inline ? 'capture-inline-details grid gap-3 py-3' : 'app-glass-surface grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3'} sm:grid-cols-2 lg:grid-cols-4`}>
               {/* Day input */}
               <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
                 Scheduled Day
-                <input
-                  type="date"
+                <DateField
                   value={
                     effectiveDateId
                   }
@@ -538,7 +576,7 @@ export function SmartCaptureInput({
           )}</AnimatePresence>
 
           {/* Quick Symbol Toolbar for Touch/Mobile & Desktop */}
-          <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs text-muted-foreground">
+          {!compact && <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs text-muted-foreground">
             <span className="text-[10px] uppercase font-semibold text-muted-foreground/60 mr-1 select-none">
               Options · @14:30 start time:
             </span>
@@ -597,7 +635,7 @@ export function SmartCaptureInput({
                 </button>
               )}
             </div>
-          </div>
+          </div>}
         </form>
       </div>
 

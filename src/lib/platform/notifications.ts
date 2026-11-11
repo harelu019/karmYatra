@@ -1,3 +1,4 @@
+import type { AppNotificationPermission } from '@/utils/taskReminders';
 import { isDesktopApp } from "./runtime";
 
 export interface AppNotificationOptions {
@@ -7,6 +8,17 @@ export interface AppNotificationOptions {
   taskId?: string;
   id?: string;
   priority?: 'normal' | 'high';
+}
+
+export async function getAppNotificationPermission(): Promise<AppNotificationPermission> {
+  try {
+    if (isDesktopApp()) {
+      const api = window.__TAURI__?.notification;
+      if (typeof api?.isPermissionGranted !== 'function') return 'unsupported';
+      return await api.isPermissionGranted() ? 'granted' : 'default';
+    }
+    return 'Notification' in window ? Notification.permission : 'unsupported';
+  } catch { return 'unsupported'; }
 }
 
 export async function requestAppNotificationPermission(): Promise<boolean> {
@@ -58,8 +70,8 @@ export async function sendAppNotification(options: AppNotificationOptions): Prom
       // their service worker. Keep the page API as a compatibility fallback.
       if ('serviceWorker' in navigator) {
         try {
-          if (await navigator.serviceWorker.getRegistration()) {
-            const registration = await navigator.serviceWorker.ready;
+          const registration = await navigator.serviceWorker.getRegistration();
+          if (registration?.active) {
             if (registration.showNotification) {
               await registration.showNotification(options.title, notificationOptions);
               return true;

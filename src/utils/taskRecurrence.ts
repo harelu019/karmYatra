@@ -1,208 +1,479 @@
-import { SegmentTask, TaskRecurrence } from '../types/tasks';
+import type { RecurrenceRuleChange, SegmentTask, TaskRecurrence } from '../types/tasks';
+import { toLocalDateId } from './localDate';
 
-/**
- * Given a base date string "YYYY-MM-DD" and a recurrence definition,
- * calculates the next occurrence date as "YYYY-MM-DD".
- */
-export function getNextRecurrenceDate(baseDateStr: string, recurrence: TaskRecurrence): string {
-  const [year, month, day] = baseDateStr.split('-').map(Number);
-  const date = new Date(year, month - 1, day);
+const millisecondsPerDay = 86_400_000;
+const dateIdPattern = /^\d{4}-\d{2}-\d{2}$/;
+const weekdayRule = [1, 2, 3, 4, 5];
 
-  if (recurrence.type === 'daily') {
-    date.setDate(date.getDate() + 1);
-    return formatDateId(date);
-  }
-
-  if (recurrence.type === 'weekdays') {
-    do {
-      date.setDate(date.getDate() + 1);
-    } while (date.getDay() === 0 || date.getDay() === 6); // 0=Sun, 6=Sat
-    return formatDateId(date);
-  }
-
-  if (recurrence.type === 'specific_days' && recurrence.daysOfWeek && recurrence.daysOfWeek.length > 0) {
-    const targetDays = recurrence.daysOfWeek;
-    let attempts = 0;
-    do {
-      date.setDate(date.getDate() + 1);
-      attempts++;
-    } while (!targetDays.includes(date.getDay()) && attempts < 14);
-    return formatDateId(date);
-  }
-
-  if (recurrence.type === 'interval') {
-    const days = Math.max(1, recurrence.intervalDays || 1);
-    date.setDate(date.getDate() + days);
-    return formatDateId(date);
-  }
-
-  // Fallback: 1 day ahead
-  date.setDate(date.getDate() + 1);
-  return formatDateId(date);
+function calendarNumber(dateId: string): number {
+  if (!dateIdPattern.test(dateId)) return NaN;
+  const time = Date.parse(`${dateId}T00:00:00Z`);
+  return Number.isFinite(time) && new Date(time).toISOString().slice(0, 10) === dateId
+    ? time / millisecondsPerDay
+    : NaN;
 }
 
-/** Check if a recurrence has reached its expiration limits. */
-export function isRecurrenceEnded(
-  targetDateStr: string,
-  recurrence: TaskRecurrence,
-  totalOccurrencesSoFar: number
-): boolean {
-  if (recurrence.endsOnDate && targetDateStr > recurrence.endsOnDate) {
-    return true;
-  }
-  if (
-    typeof recurrence.endsAfterOccurrences === 'number' &&
-    recurrence.endsAfterOccurrences > 0 &&
-    totalOccurrencesSoFar >= recurrence.endsAfterOccurrences
-  ) {
-    return true;
-  }
-  return false;
+function calendarDateId(day: number): string | undefined {
+  const time = new Date(day * millisecondsPerDay);
+  if (!Number.isFinite(time.getTime())) return undefined;
+  const dateId = time.toISOString().slice(0, 10);
+  return dateIdPattern.test(dateId) ? dateId : undefined;
 }
 
-/** Check if a specific date (YYYY-MM-DD) matches the recurrence rule relative to series start. */
-export function isDateMatchingRecurrence(
-  targetDateStr: string,
-  recurrence: TaskRecurrence,
-  seriesStartDateStr: string
-): boolean {
-  if (targetDateStr < seriesStartDateStr) return false;
+function allowedWeekdays(rule: TaskRecurrence): number[] {
+  return rule.type === 'weekdays' ? weekdayRule : [...new Set(rule.daysOfWeek ?? [])].filter((day) => Number.isInteger(day) && day >= 0 && day <= 6);
+}
 
-  const [tYear, tMonth, tDay] = targetDateStr.split('-').map(Number);
-  const targetDate = new Date(tYear, tMonth - 1, tDay);
-  const dayOfWeek = targetDate.getDay();
+function weekday(day: number): number {
+  // The UTC epoch is a Thursday. The normalized remainder also works before 1970.
+  return ((day + 4) % 7 + 7) % 7;
+}
 
-  if (recurrence.type === 'daily') {
-    return true;
+function intervalDays(rule: TaskRecurrence): number {
+  return Math.max(1, Math.floor(rule.intervalDays || 1));
+}
+
+export function getNextRecurrenceDate(baseDate: string, rule: TaskRecurrence): string {
+  const base = calendarNumber(baseDate);
+  const next = nextRuleDay(base, base + 1, rule) ?? base + 1;
+  return calendarDateId(next) ?? baseDate;
+}
+
+/** Check whether a zero-based occurrence exceeds either of the rule's limits. */
+export function isRecurrenceEnded(dateId: string, rule: TaskRecurrence, occurrenceIndex: number): boolean {
+  return Boolean(rule.endsOnDate && dateId > rule.endsOnDate)
+    || (typeof rule.endsAfterOccurrences === 'number' && rule.endsAfterOccurrences > 0 && occurrenceIndex >= rule.endsAfterOccurrences);
+}
+
+export function isDateMatchingRecurrence(target: string, rule: TaskRecurrence, anchor: string): boolean {
+  if (target === anchor && (rule.type === 'weekdays' || rule.type === 'specific_days')) {
+    return allowedWeekdays(rule).includes(weekday(calendarNumber(target)));
   }
-
-  if (recurrence.type === 'weekdays') {
-    return dayOfWeek >= 1 && dayOfWeek <= 5;
-  }
-
-  if (recurrence.type === 'specific_days' && recurrence.daysOfWeek && recurrence.daysOfWeek.length > 0) {
-    return recurrence.daysOfWeek.includes(dayOfWeek);
-  }
-
-  if (recurrence.type === 'interval') {
-    const [sYear, sMonth, sDay] = seriesStartDateStr.split('-').map(Number);
-    const startDate = new Date(sYear, sMonth - 1, sDay);
-    const diffMs = targetDate.getTime() - startDate.getTime();
-    const diffDays = Math.round(diffMs / (1000 * 60 * 60 * 24));
-    const interval = Math.max(1, recurrence.intervalDays || 1);
-    return diffDays >= 0 && diffDays % interval === 0;
-  }
-
-  return false;
+  return recurrenceIndex(anchor, target, rule) >= 0;
 }
 
 /** Stable identity makes retries or two tabs completing the same occurrence idempotent. */
 export function getRecurrenceOccurrenceId(seriesId: string, dateId: string): string {
   if (!seriesId) throw new Error('Invalid recurring task series ID');
-  if (!/^\d{4}-\d{2}-\d{2}$/.test(dateId) || formatDateId(new Date(`${dateId}T12:00:00`)) !== dateId) {
-    throw new Error('Invalid recurring task date');
-  }
+  if (!Number.isFinite(calendarNumber(dateId))) throw new Error('Invalid recurring task date');
   return `rec_${encodeURIComponent(seriesId)}_${dateId}`;
 }
 
-export function formatDateId(date: Date): string {
-  const y = date.getFullYear();
-  const m = String(date.getMonth() + 1).padStart(2, '0');
-  const d = String(date.getDate()).padStart(2, '0');
-  return `${y}-${m}-${d}`;
+export const formatDateId = toLocalDateId;
+export const getTaskSeriesId = (task: SegmentTask): string => task.recurrenceSeriesId || task.recurrence?.parentSeriesId || task.id;
+export function getOccurrenceDate(task: SegmentTask): string {
+  if (task.recurrenceDateId) return task.recurrenceDateId;
+  const suffix = task.id.slice(-10);
+  return task.id.startsWith('rec_') && dateIdPattern.test(suffix) ? suffix : task.dateId;
 }
 
-export const getTaskSeriesId = (task: SegmentTask): string => task.recurrenceSeriesId || task.recurrence?.parentSeriesId || task.id;
-export const getOccurrenceDate = (task: SegmentTask): string => task.recurrenceDateId ?? (task.id.startsWith('rec_') ? task.id.slice(-10) : task.dateId);
-const calendarNumber = (date: string) => { const [y, m, d] = date.split('-').map(Number); return Date.UTC(y, m - 1, d) / 86400000; };
-
-/** Zero-based occurrence index; at most six weekday checks, even years ahead. */
+/** The first occurrence is the anchor, including when it falls outside the selected weekdays. */
 export function recurrenceIndex(anchor: string, target: string, rule: TaskRecurrence): number {
-  const days = calendarNumber(target) - calendarNumber(anchor);
+  const start = calendarNumber(anchor);
+  const days = calendarNumber(target) - start;
   if (days < 0 || !Number.isFinite(days)) return -1;
   if (days === 0) return 0;
   if (rule.type === 'daily') return days;
-  if (rule.type === 'interval') { const interval = Math.max(1, rule.intervalDays || 1); return days % interval === 0 ? days / interval : -1; }
-  const allowed = rule.type === 'weekdays' ? [1, 2, 3, 4, 5] : [...new Set(rule.daysOfWeek ?? [])];
-  const startDay = new Date(`${anchor}T12:00:00`).getDay();
-  if (!allowed.includes((startDay + days) % 7)) return -1;
+  if (rule.type === 'interval') {
+    const interval = intervalDays(rule);
+    return days % interval === 0 ? days / interval : -1;
+  }
+  const allowed = allowedWeekdays(rule);
+  if (!allowed.includes(weekday(start + days))) return -1;
   let count = Math.floor(days / 7) * allowed.length;
-  for (let offset = 1; offset <= days % 7; offset++) if (allowed.includes((startDay + offset) % 7)) count++;
+  for (let offset = 1; offset <= days % 7; offset++) {
+    if (allowed.includes(weekday(start + offset))) count++;
+  }
   return count;
 }
 
-const projectors = new WeakMap<SegmentTask[], (dates: string[], today: string, previews: boolean) => SegmentTask[]>();
-/** Indexed once per task snapshot; navigation never writes future documents. */
-export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], todayId: string, includePreviews = true): SegmentTask[] {
-  let project = projectors.get(tasks);
-  if (!project) {
-    const groups = new Map<string, SegmentTask[]>();
-    const byDate = new Map<string, SegmentTask[]>();
-    for (const task of tasks) {
-      const bucket = byDate.get(task.dateId) ?? []; bucket.push(task); byDate.set(task.dateId, bucket);
-      if ((!task.recurrence && !task.recurrenceSeriesId && !task.recurrenceRules) || task.isInbox || !/^\d{4}-\d{2}-\d{2}$/.test(task.dateId)) continue;
-      const id = getTaskSeriesId(task); const items = groups.get(id) ?? []; items.push(task); groups.set(id, items);
-    }
-    const series = Array.from(groups, ([id, items]) => {
-      const sorted = [...items].sort((a, b) => getOccurrenceDate(a).localeCompare(getOccurrenceDate(b)));
-      const root = items.find((task) => task.id === id) ?? sorted[0];
-      const anchor = getOccurrenceDate(root);
-      const rules = [...(root.recurrenceRules ?? (root.recurrence ? [{ fromDate: anchor, rule: root.recurrence }] : []))].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
-      return { id, root, anchor, rules, occupied: new Set(items.flatMap((task) => [task.dateId, getOccurrenceDate(task)])), ids: new Set(items.map((task) => task.id)) };
-    });
-    const policyById = new Map(series.map((item) => [item.id, item]));
-    const cache = new Map<string, SegmentTask[]>();
-    project = (dates, today, previews) => {
-      const key = `${previews}:${today}:${[...new Set(dates)].sort().join(',')}`;
-      const cached = cache.get(key); if (cached) return cached;
-      const result: SegmentTask[] = [];
-      for (const date of new Set(dates)) {
-        for (const task of byDate.get(date) ?? []) {
-          if (task.deletedAt) continue;
-          const policy = policyById.get(getTaskSeriesId(task));
-          const original = getOccurrenceDate(task);
-          const change = policy?.rules.filter((item) => item.fromDate <= original).at(-1);
-          if (change && date >= (change.preserveBeforeDate ?? today) && task.status === 'pending' && policy?.root.recurrenceRules && !task.recurrenceException) {
-            const index = change.rule ? recurrenceIndex(change.fromDate, original, change.rule) : -1;
-            if (original !== change.fromDate && (index < 0 || !change.rule || isRecurrenceEnded(original, change.rule, index))) continue;
-            result.push({ ...task, recurrence: change.rule ? { ...change.rule, parentSeriesId: policy.id } : undefined });
-          } else result.push(task);
-        }
-        if (!previews || date < today || !/^\d{4}-\d{2}-\d{2}$/.test(date)) continue;
-        for (const policy of series) {
-          if (policy.occupied.has(date) || policy.ids.has(getRecurrenceOccurrenceId(policy.id, date))) continue;
-          const change = policy.rules.filter((item) => item.fromDate <= date).at(-1);
-          if (!change?.rule) continue;
-          const index = recurrenceIndex(change.fromDate, date, change.rule);
-          if (index < 0 || isRecurrenceEnded(date, change.rule, index)) continue;
-          result.push(createRecurringOccurrence({ ...policy.root, recurrence: change.rule }, policy.id, date));
-        }
-      }
-      if (cache.size >= 24) cache.delete(cache.keys().next().value!);
-      cache.set(key, result); return result;
-    };
-    projectors.set(tasks, project);
+/** Find the next matching day without visiting the dates between two occurrences. */
+function nextRuleDay(anchor: number, from: number, rule: TaskRecurrence): number | undefined {
+  if (from <= anchor) return anchor;
+  if (rule.type === 'daily') return from;
+  if (rule.type === 'interval') return anchor + Math.ceil((from - anchor) / intervalDays(rule)) * intervalDays(rule);
+  const day = weekday(from);
+  const offsets = allowedWeekdays(rule).map((allowed) => (allowed - day + 7) % 7);
+  return offsets.length ? from + Math.min(...offsets) : undefined;
+}
+
+function effectiveRuleIndex(rules: RecurrenceRuleChange[], dateId: string): number {
+  let start = 0;
+  let end = rules.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    if (rules[middle].fromDate <= dateId) start = middle + 1;
+    else end = middle;
   }
-  return project(dateIds, todayId, includePreviews);
+  return start - 1;
+}
+
+function seriesRules(root: SegmentTask): RecurrenceRuleChange[] {
+  const anchor = getOccurrenceDate(root);
+  return [...(root.recurrenceRules ?? (root.recurrence ? [{ fromDate: anchor, rule: root.recurrence }] : []))]
+    .filter((item) => Number.isFinite(calendarNumber(item.fromDate)))
+    .sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+}
+
+export function replaceRecurringSeriesRules(
+  root: SegmentTask,
+  rule: TaskRecurrence | null,
+  effectiveDate: string | 'series',
+  todayId: string,
+): RecurrenceRuleChange[] {
+  const anchorDate = effectiveDate === 'series' ? getOccurrenceDate(root) : effectiveDate;
+  // Keep the original policy for elapsed slots, including pending tasks it had canceled.
+  const fromDate = anchorDate < todayId ? todayId : anchorDate;
+  const prior = seriesRules(root).filter((change) => change.fromDate < fromDate);
+  const normalized = rule
+    ? Object.fromEntries(Object.entries(rule).filter(([key, value]) => key !== 'parentSeriesId' && value !== undefined)) as TaskRecurrence
+    : null;
+  return [...prior, {
+    fromDate, rule: normalized, preserveBeforeDate: todayId,
+    ...(fromDate !== anchorDate ? { anchorDate } : {}),
+  }];
+}
+
+interface SeriesPolicy {
+  id: string;
+  root: SegmentTask;
+  anchor: string;
+  rules: RecurrenceRuleChange[];
+  items: SegmentTask[];
+  occupied: Set<string>;
+  movedDates: Set<string>;
+  pendingByDate: Map<string, SegmentTask[]>;
+  pendingDates: string[];
+}
+
+interface RecurrenceSnapshot {
+  byDate: Map<string, SegmentTask[]>;
+  byTaskId: Map<string, SeriesPolicy>;
+  series: Map<string, SeriesPolicy>;
+  projections: Map<string, SegmentTask[]>;
+  summaries?: { todayId: string; rows: RecurringSeriesSummary[] };
+}
+
+const snapshots = new WeakMap<SegmentTask[], RecurrenceSnapshot>();
+
+function append<Key, Value>(map: Map<Key, Value[]>, key: Key, value: Value) {
+  const existing = map.get(key);
+  if (existing) existing.push(value);
+  else map.set(key, [value]);
+}
+
+function isMoved(task: SegmentTask): boolean {
+  return task.dateId !== getOccurrenceDate(task);
+}
+
+function comparePending(a: SegmentTask, b: SegmentTask): number {
+  // A deliberate move takes the destination slot. Preserve any completed or dropped history.
+  return Number(isMoved(b)) - Number(isMoved(a))
+    || Number(Boolean(b.recurrenceException)) - Number(Boolean(a.recurrenceException))
+    || a.id.localeCompare(b.id);
+}
+
+function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
+  const cached = snapshots.get(tasks);
+  if (cached) return cached;
+  const byDate = new Map<string, SegmentTask[]>();
+  const byTaskId = new Map<string, SeriesPolicy>();
+  const groups = new Map<string, SegmentTask[]>();
+  const series = new Map<string, SeriesPolicy>();
+  const tasksById = new Map(tasks.map((task) => [task.id, task]));
+  for (const task of tasks) {
+    append(byDate, task.dateId, task);
+    if (task.isInbox || (!task.recurrence && !task.recurrenceSeriesId && !task.recurrenceRules)
+        || !Number.isFinite(calendarNumber(task.dateId))) continue;
+    append(groups, getTaskSeriesId(task), task);
+  }
+  for (const [id, items] of groups) {
+    // Older snapshots can lack the explicit series record. Use the earliest identifiable slot.
+    items.sort((a, b) => getOccurrenceDate(a).localeCompare(getOccurrenceDate(b)) || a.id.localeCompare(b.id));
+    const savedRoot = tasksById.get(id);
+    if (savedRoot && !items.includes(savedRoot)) items.unshift(savedRoot);
+    const root = savedRoot ?? items[0];
+    const ruleSource = root.recurrence || root.recurrenceRules ? root
+      : items.find((task) => !task.recurrenceException && (task.recurrence || task.recurrenceRules)) ?? root;
+    const pendingByDate = new Map<string, SegmentTask[]>();
+    const occupied = new Set<string>();
+    const movedDates = new Set<string>();
+    for (const task of items) {
+      occupied.add(task.dateId);
+      occupied.add(getOccurrenceDate(task));
+      if (isMoved(task)) movedDates.add(task.dateId);
+      if (task.status === 'pending' && !task.deletedAt) append(pendingByDate, task.dateId, task);
+    }
+    for (const pending of pendingByDate.values()) pending.sort(comparePending);
+    const policy = {
+      id, root, anchor: getOccurrenceDate(root), rules: seriesRules(ruleSource), items, occupied, movedDates,
+      pendingByDate, pendingDates: [...pendingByDate.keys()].sort(),
+    };
+    series.set(id, policy);
+    for (const task of items) byTaskId.set(task.id, policy);
+  }
+  const snapshot: RecurrenceSnapshot = { byDate, byTaskId, series, projections: new Map() };
+  snapshots.set(tasks, snapshot);
+  return snapshot;
+}
+
+function effectiveChange(policy: SeriesPolicy, dateId: string): RecurrenceRuleChange | undefined {
+  return policy.rules[effectiveRuleIndex(policy.rules, dateId)];
+}
+
+function matchesRule(change: RecurrenceRuleChange | undefined, dateId: string): boolean {
+  if (!change?.rule) return false;
+  const index = recurrenceIndex(change.anchorDate ?? change.fromDate, dateId, change.rule);
+  return index >= 0 && !isRecurrenceEnded(dateId, change.rule, index);
+}
+
+function savedPendingTask(task: SegmentTask, policy: SeriesPolicy, todayId: string): SegmentTask | undefined {
+  const slot = getOccurrenceDate(task);
+  const change = effectiveChange(policy, slot);
+  if (!change || !policy.root.recurrenceRules || task.dateId < (change.preserveBeforeDate ?? todayId)
+      || task.recurrenceException || isMoved(task)) return task;
+  if (slot !== (change.anchorDate ?? change.fromDate) && !matchesRule(change, slot)) return undefined;
+  return { ...task, recurrence: change.rule ? { ...change.rule, parentSeriesId: policy.id } : undefined };
+}
+
+function pendingOnDate(policy: SeriesPolicy, dateId: string, todayId: string): SegmentTask | undefined {
+  for (const task of policy.pendingByDate.get(dateId) ?? []) {
+    if (policy.movedDates.has(dateId) && !isMoved(task)) continue;
+    const pending = savedPendingTask(task, policy, todayId);
+    if (pending) return pending;
+  }
+}
+
+function projectOnDate(policy: SeriesPolicy, dateId: string): SegmentTask | undefined {
+  if (policy.occupied.has(dateId)) return undefined;
+  const change = effectiveChange(policy, dateId);
+  if (!change?.rule || !matchesRule(change, dateId)) return undefined;
+  return createRecurringOccurrence({ ...policy.root, recurrence: change.rule }, policy.id, dateId);
+}
+
+/** Indexed once per task snapshot; browsing never writes future documents. */
+export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], todayId: string, includePreviews = true): SegmentTask[] {
+  const snapshot = getSnapshot(tasks);
+  const dates = [...new Set(dateIds)];
+  const key = `${includePreviews}:${todayId}:${dates.join(',')}`;
+  const cached = snapshot.projections.get(key);
+  if (cached) return cached;
+  const result: SegmentTask[] = [];
+  for (const dateId of dates) {
+    const pending = new Map<string, SegmentTask | undefined>();
+    for (const task of snapshot.byDate.get(dateId) ?? []) {
+      if (task.deletedAt) continue;
+      const policy = snapshot.byTaskId.get(task.id);
+      if (!policy || task.status !== 'pending') {
+        result.push(task);
+        continue;
+      }
+      if (!pending.has(policy.id)) pending.set(policy.id, pendingOnDate(policy, dateId, todayId));
+      const winner = pending.get(policy.id);
+      if (winner?.id === task.id) result.push(winner);
+    }
+    if (!includePreviews || dateId < todayId || !Number.isFinite(calendarNumber(dateId))) continue;
+    for (const policy of snapshot.series.values()) {
+      const preview = projectOnDate(policy, dateId);
+      if (preview) result.push(preview);
+    }
+  }
+  if (snapshot.projections.size >= 24) {
+    const oldest = snapshot.projections.keys().next().value;
+    if (oldest !== undefined) snapshot.projections.delete(oldest);
+  }
+  snapshot.projections.set(key, result);
+  return result;
+}
+
+function nextProjectedDate(policy: SeriesPolicy, fromDate: string): string | undefined {
+  const from = calendarNumber(fromDate);
+  if (!Number.isFinite(from)) return undefined;
+  const startIndex = Math.max(0, effectiveRuleIndex(policy.rules, fromDate));
+  for (let index = startIndex; index < policy.rules.length; index++) {
+    const change = policy.rules[index];
+    if (!change.rule) continue;
+    const start = calendarNumber(change.fromDate);
+    const anchor = calendarNumber(change.anchorDate ?? change.fromDate);
+    const end = policy.rules[index + 1]?.fromDate;
+    let candidate = nextRuleDay(anchor, Math.max(start, from), change.rule);
+    while (candidate !== undefined) {
+      const dateId = calendarDateId(candidate);
+      if (!dateId || (end && dateId >= end) || !matchesRule(change, dateId)) break;
+      if (!policy.occupied.has(dateId)) return dateId;
+      // Each iteration consumes a saved original slot or destination. Empty years are a single jump.
+      candidate = nextRuleDay(anchor, candidate + 1, change.rule);
+    }
+  }
+}
+
+function lowerBound(dates: string[], from: string): number {
+  let start = 0;
+  let end = dates.length;
+  while (start < end) {
+    const middle = Math.floor((start + end) / 2);
+    if (dates[middle] < from) start = middle + 1;
+    else end = middle;
+  }
+  return start;
+}
+
+function nextInSeries(policy: SeriesPolicy, fromDate: string, todayId: string, scheduledOnly = false): SegmentTask | undefined {
+  const projectedDate = nextProjectedDate(policy, fromDate < todayId ? todayId : fromDate);
+  for (let index = lowerBound(policy.pendingDates, fromDate); index < policy.pendingDates.length; index++) {
+    const dateId = policy.pendingDates[index];
+    if (projectedDate && dateId > projectedDate) break;
+    const pending = pendingOnDate(policy, dateId, todayId);
+    if (!pending) continue;
+    const slot = getOccurrenceDate(pending);
+    if (!scheduledOnly || matchesRule(effectiveChange(policy, slot), slot)) return pending;
+  }
+  return projectedDate ? projectOnDate(policy, projectedDate) : undefined;
+}
+
+export function getNextRecurringOccurrence(tasks: SegmentTask[], seriesId: string, fromDateInclusive: string, todayId: string): SegmentTask | undefined {
+  const policy = getSnapshot(tasks).series.get(seriesId);
+  return policy ? nextInSeries(policy, fromDateInclusive, todayId) : undefined;
+}
+
+export interface RecurringSeriesOccurrence {
+  task: SegmentTask;
+  projected: boolean;
+}
+
+export interface RecurringSeriesSummary {
+  id: string;
+  root: SegmentTask;
+  anchor: string;
+  rule: TaskRecurrence | null;
+  next?: RecurringSeriesOccurrence;
+  ended: boolean;
+  endedOn?: string;
+  canEdit: boolean;
+}
+
+function describeOccurrence(task: SegmentTask, policy: SeriesPolicy): RecurringSeriesOccurrence {
+  return { task, projected: !policy.occupied.has(task.dateId) };
+}
+
+function lastRecurringRule(rules: RecurrenceRuleChange[]): TaskRecurrence | null {
+  for (let index = rules.length - 1; index >= 0; index--) {
+    if (rules[index].rule) return rules[index].rule;
+  }
+  return null;
+}
+
+export function getRecurringSeriesSummaries(tasks: SegmentTask[], todayId: string): RecurringSeriesSummary[] {
+  const snapshot = getSnapshot(tasks);
+  if (snapshot.summaries?.todayId === todayId) return snapshot.summaries.rows;
+  const rows = Array.from(snapshot.series.values(), (policy) => {
+    const next = nextInSeries(policy, todayId, todayId);
+    const nextSlot = next && getOccurrenceDate(next);
+    const nextRule = nextSlot ? effectiveChange(policy, nextSlot) : undefined;
+    const scheduled = nextSlot && matchesRule(nextRule, nextSlot) ? next : nextInSeries(policy, todayId, todayId, true);
+    const effective = effectiveChange(policy, todayId);
+    const scheduledRule = scheduled && effectiveChange(policy, getOccurrenceDate(scheduled))?.rule;
+    const lastChange = policy.rules[policy.rules.length - 1];
+    return {
+      id: policy.id,
+      root: policy.root,
+      anchor: policy.anchor,
+      rule: scheduledRule ?? effective?.rule ?? lastRecurringRule(policy.rules),
+      next: next && describeOccurrence(next, policy),
+      ended: !scheduled,
+      endedOn: !scheduled && lastChange?.rule === null ? lastChange.fromDate : undefined,
+      canEdit: policy.root.id === policy.id && Number.isFinite(calendarNumber(policy.anchor)),
+    };
+  });
+  rows.sort((a, b) => Number(a.ended) - Number(b.ended)
+    || (a.next?.task.dateId ?? '9999-12-31').localeCompare(b.next?.task.dateId ?? '9999-12-31')
+    || a.root.title.localeCompare(b.root.title)
+    || a.id.localeCompare(b.id));
+  snapshot.summaries = { todayId, rows };
+  return rows;
+}
+
+function seriesPreview(policy: SeriesPolicy, todayId: string, limit: number): RecurringSeriesOccurrence[] {
+  const preview: RecurringSeriesOccurrence[] = [];
+  let from: string | undefined = todayId;
+  for (let index = 0; index < Math.min(30, limit) && from; index++) {
+    const next = nextInSeries(policy, from, todayId);
+    if (!next) break;
+    preview.push(describeOccurrence(next, policy));
+    from = calendarDateId(calendarNumber(next.dateId) + 1);
+  }
+  return preview;
+}
+
+export function getRecurringSeriesPreview(tasks: SegmentTask[], seriesId: string, todayId: string, limit = 5): RecurringSeriesOccurrence[] {
+  const policy = getSnapshot(tasks).series.get(seriesId);
+  return policy ? seriesPreview(policy, todayId, limit) : [];
+}
+
+export interface RecurringSeriesHistoryItem {
+  task: SegmentTask;
+  state: 'pending' | 'completed' | 'dropped' | 'trashed' | 'canceled' | 'overlapping';
+  moved: boolean;
+}
+
+export function getRecurringSeriesHistory(tasks: SegmentTask[], seriesId: string, todayId: string): RecurringSeriesHistoryItem[] {
+  const policy = getSnapshot(tasks).series.get(seriesId);
+  if (!policy) return [];
+  return policy.items.map((task): RecurringSeriesHistoryItem => {
+    let state: RecurringSeriesHistoryItem['state'] = 'pending';
+    if (task.deletedAt) state = 'trashed';
+    else if (task.status === 'finished') state = 'completed';
+    else if (task.status === 'dropped') state = 'dropped';
+    else if (!savedPendingTask(task, policy, todayId)) state = 'canceled';
+    else if (pendingOnDate(policy, task.dateId, todayId)?.id !== task.id) state = 'overlapping';
+    return { task, state, moved: isMoved(task) };
+  }).sort((a, b) => b.task.dateId.localeCompare(a.task.dateId) || a.task.id.localeCompare(b.task.id));
+}
+
+export function previewRecurringSeriesChange(
+  tasks: SegmentTask[],
+  seriesId: string,
+  rule: TaskRecurrence | null,
+  effectiveDate: string | 'series',
+  todayId: string,
+) {
+  const policy = getSnapshot(tasks).series.get(seriesId);
+  if (!policy) return undefined;
+  const rules = replaceRecurringSeriesRules(policy.root, rule, effectiveDate, todayId);
+  const updated = { ...policy, root: { ...policy.root, recurrenceRules: rules }, rules };
+  let hidden = 0;
+  let restored = 0;
+  for (const dateId of policy.pendingDates) {
+    if (dateId < todayId) continue;
+    const before = pendingOnDate(policy, dateId, todayId);
+    const after = pendingOnDate(updated, dateId, todayId);
+    if (before?.id !== after?.id) {
+      if (before) hidden++;
+      if (after) restored++;
+    }
+  }
+  return { hidden, restored, upcoming: seriesPreview(updated, todayId, 3) };
 }
 
 export function createRecurringOccurrence(source: SegmentTask, seriesId: string, dateId: string): SegmentTask {
-  const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId, recurrenceRules, recurrenceException, ...template } = source;
+  const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId,
+    recurrenceRules, recurrenceException, updatedAt, resolved, ...template } = source;
   return {
     ...template, id: getRecurrenceOccurrenceId(seriesId, dateId), dateId, recurrenceDateId: dateId,
-    recurrenceSeriesId: seriesId, status: 'pending', isInbox: false, createdAt: new Date().toISOString(),
+    recurrenceSeriesId: seriesId, status: 'pending', isInbox: false,
+    // A segment belongs to a particular day. A template can resolve a new day's segment.
+    segmentId: '', segmentName: '',
+    ...(source.linkedTemplateId ? { resolved: false } : {}),
     recurrence: { ...source.recurrence!, parentSeriesId: seriesId },
     ...(source.dueDate ? { dueDate: dateId } : {}),
     ...(source.subtasks ? { subtasks: source.subtasks.map((task) => ({ ...task, completed: false })) } : {}),
   };
 }
 
-/**
- * Generates a human-friendly label for the recurrence rule.
- */
+/** Generates a human-friendly label for the recurrence rule. */
 export function getRecurrenceLabel(recurrence?: TaskRecurrence | null): string {
   if (!recurrence) return 'Never';
-  let base = '';
+  let base: string;
   switch (recurrence.type) {
     case 'daily':
       base = 'Repeats daily';
@@ -212,12 +483,12 @@ export function getRecurrenceLabel(recurrence?: TaskRecurrence | null): string {
       break;
     case 'specific_days': {
       const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-      const days = (recurrence.daysOfWeek ?? []).map((d) => dayNames[d]).join(', ');
+      const days = allowedWeekdays(recurrence).map((day) => dayNames[day]).join(', ');
       base = days ? `Repeats on ${days}` : 'Repeats on selected days';
       break;
     }
     case 'interval':
-      base = `Repeats every ${recurrence.intervalDays || 1} days`;
+      base = `Repeats every ${intervalDays(recurrence)} days`;
       break;
     default:
       base = 'Recurring';
@@ -238,15 +509,8 @@ export interface MissingOccurrencePlan {
   dateId: string;
 }
 
-/**
- * Scans all recurring task series and detects if today's instance is missing.
- * If yesterday's or previous instances are pending, they will remain intact as overdue,
- * while this function identifies the missing today instance to spawn.
- */
-export function findMissingRecurringOccurrencesForToday(
-  allTasks: SegmentTask[],
-  todayId: string
-): MissingOccurrencePlan[] {
+/** Identify missing activity-day instances while preserving pending tasks from earlier days. */
+export function findMissingRecurringOccurrencesForToday(allTasks: SegmentTask[], todayId: string): MissingOccurrencePlan[] {
   const existingIds = new Set(allTasks.map((task) => task.id));
   return projectRecurringTasks(allTasks, [todayId], todayId)
     .filter((task) => task.recurrence && !existingIds.has(task.id))

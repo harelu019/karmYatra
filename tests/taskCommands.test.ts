@@ -1,0 +1,215 @@
+import 'fake-indexeddb/auto';
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { deleteApp, initializeApp } from 'firebase/app';
+import { getFirestore } from 'firebase/firestore';
+import { doc, getDoc, setDoc, updateDoc, writeBatch } from '../src/lib/dataStore';
+import { LOCAL_WORKSPACE_UID } from '../src/lib/storage/localDatabase';
+import type { SegmentTask } from '../src/types/tasks';
+import {
+  assertExpectedTaskFields,
+  commitRecurringSeriesChange,
+  commitTaskChanges,
+  commitTaskStatuses,
+  getProjectedTaskKey,
+  getTaskMoveFields,
+  persistProjectedTask,
+  replayTaskChanges,
+  type TaskCommandContext,
+} from '../src/utils/taskCommands';
+import { reconcileTaskOrder, taskEditFields } from '../src/utils/taskCommandRules';
+import { getRecurrenceOccurrenceId, projectRecurringTasks } from '../src/utils/taskRecurrence';
+
+Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
+Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+const app = initializeApp({ projectId: 'task-command-tests', apiKey: 'test', appId: 'test' }, 'task-command-tests');
+const database = getFirestore(app);
+const todayId = '2026-11-11';
+const nextDay = '2026-11-12';
+const followingDay = '2026-11-13';
+const ref = (id: string) => doc(database, 'users', LOCAL_WORKSPACE_UID, 'segmentTasks', id);
+const snapshot = async (id: string) => (await getDoc(ref(id))).data();
+const context = (stored: SegmentTask[], workspaceUid = LOCAL_WORKSPACE_UID): TaskCommandContext => ({
+  database, workspaceUid, todayId, getStoredTasks: () => stored, isCurrentWorkspace: () => true,
+});
+const task = (id: string, overrides: Partial<SegmentTask> = {}): SegmentTask => ({
+  id, title: id, dateId: todayId, status: 'pending', segmentId: '', segmentName: '',
+  createdAt: todayId + 'T10:00:00Z', ...overrides,
+});
+const create = async (items: SegmentTask[]) => {
+  const batch = writeBatch(database);
+  for (const { id, ...data } of items) batch.set(ref(id), data);
+  await batch.commit();
+};
+
+after(() => deleteApp(app));
+
+test('single and bulk completion share persisted checklist, history, and repeat behavior while offline', async () => {
+  const subtasks = [{ id: 'check', title: 'Review', completed: false }];
+  const one = task('single-series', { subtasks, recurrence: { type: 'daily' } });
+  const two = task('bulk-series', { subtasks, recurrence: { type: 'daily' } });
+  const plain = task('bulk-plain', { subtasks });
+  await create([one, two, plain]);
+  const commands = context([one, two, plain]);
+  const single = await commitTaskStatuses(commands, [one.id], 'finished', 'Complete');
+  const bulk = await commitTaskStatuses(commands, [two.id, plain.id, plain.id], 'finished', 'Complete');
+  assert.equal(single.changes.length, 1);
+  assert.equal(bulk.changes.length, 2);
+  for (const item of [one, two, plain]) {
+    const record = await snapshot(item.id);
+    assert.equal(record?.status, 'finished');
+    assert.deepEqual(record?.subtasks, [{ ...subtasks[0], completed: true }]);
+    assert.deepEqual(record?.completionDates, [record?.completedAt]);
+  }
+  for (const item of [one, two]) {
+    const next = await snapshot(getRecurrenceOccurrenceId(item.id, nextDay));
+    assert.equal(next?.status, 'pending');
+    assert.deepEqual(next?.subtasks, subtasks);
+  }
+  const retry = await commitTaskStatuses(commands, [two.id, plain.id], 'finished', 'Complete');
+  assert.equal(retry.changes.length, 0);
+  assert.equal((await snapshot(two.id))?.completionDates.length, 1);
+});
+
+test('projected writes are atomic, re-read the current rule, and retry without a second completion', async () => {
+  const root = task('projected-series', { recurrence: { type: 'daily' } });
+  await create([root]);
+  const id = getRecurrenceOccurrenceId(root.id, nextDay);
+  const commands = context([root]);
+  assert.deepEqual(getProjectedTaskKey(id), { seriesId: root.id, dateId: nextDay });
+  assert.equal(getProjectedTaskKey('rec_projected-series_2026-02-29'), undefined);
+  assert.equal(await snapshot(id), undefined);
+  await assert.rejects(commitTaskStatuses(commands, [id, 'missing-task'], 'finished', 'Complete'), /no longer available/);
+  assert.equal(await snapshot(id), undefined);
+
+  await updateDoc(ref(root.id), { recurrenceRules: [{ fromDate: todayId, rule: null }] });
+  await assert.rejects(commitTaskStatuses(commands, [id], 'finished', 'Complete'), /no longer available/);
+  assert.equal(await snapshot(id), undefined);
+
+  await updateDoc(ref(root.id), { recurrenceRules: [{ fromDate: todayId, rule: { type: 'daily' } }] });
+  const results = await Promise.all(Array.from({ length: 4 }, () =>
+    commitTaskStatuses(commands, [id], 'finished', 'Complete')));
+  assert.equal(results.filter((result) => result.changes.length).length, 1);
+  assert.equal((await snapshot(id))?.completionDates.length, 1);
+  assert.equal((await snapshot(getRecurrenceOccurrenceId(root.id, followingDay)))?.status, 'pending');
+});
+
+test('explicit focus creates the canonical occurrence once and series edits preserve the chosen scope', async () => {
+  const root = task('focus-series', { recurrence: { type: 'daily' }, status: 'finished' });
+  await create([root]);
+  const commands = context([root]);
+  const id = getRecurrenceOccurrenceId(root.id, nextDay);
+  const [first, second] = await Promise.all([persistProjectedTask(commands, id), persistProjectedTask(commands, id)]);
+  assert.deepEqual(first, second);
+  assert.equal((await snapshot(id))?.dateId, nextDay);
+
+  const future = await commitRecurringSeriesChange(commands, root.id, { type: 'interval', intervalDays: 2 }, nextDay);
+  assert.equal(future.changes.length, 1);
+  assert.deepEqual((await snapshot(root.id))?.recurrenceRules, [
+    { fromDate: todayId, rule: { type: 'daily' } },
+    { fromDate: nextDay, rule: { type: 'interval', intervalDays: 2 }, preserveBeforeDate: todayId },
+  ]);
+  assert.equal((await snapshot(root.id))?.status, 'finished');
+  await replayTaskChanges(commands, future);
+  assert.equal((await snapshot(root.id))?.recurrenceRules, undefined);
+  assert.equal((await snapshot(id))?.dateId, nextDay);
+});
+
+test('undo restores committed fields, while a later edit without a mutation token still prevents stale replay', async () => {
+  const item = task('undo', { notes: 'old', subtasks: [{ id: 'subtask', title: 'Review', completed: false }] });
+  await create([item]);
+  const commands = context([item]);
+  const action = await commitTaskStatuses(commands, [item.id], 'finished', 'Complete');
+  await updateDoc(ref(item.id), { notes: 'unrelated edit' });
+  const redo = await replayTaskChanges(commands, action);
+  assert.equal((await snapshot(item.id))?.status, 'pending');
+  assert.equal((await snapshot(item.id))?.notes, 'unrelated edit');
+  assert.equal((await snapshot(item.id))?.subtasks[0].completed, false);
+  const undo = await replayTaskChanges(commands, redo);
+  assert.equal((await snapshot(item.id))?.status, 'finished');
+  await updateDoc(ref(item.id), { subtasks: [] });
+  await assert.rejects(replayTaskChanges(commands, undo), /changed again/);
+  assert.deepEqual((await snapshot(item.id))?.subtasks, []);
+});
+
+test('dirty-field guards preserve unrelated data and reject conflicting writes', async () => {
+  const item = task('conflict', { notes: 'saved notes' });
+  await create([item]);
+  const commands = context([item]);
+  await updateDoc(ref(item.id), { notes: 'another window' });
+  await commitTaskChanges(commands, [item.id], 'Update', ([current]) => {
+    assertExpectedTaskFields(current, { title: item.title });
+    return new Map([[item.id, { title: 'A new title' }]]);
+  });
+  await assert.rejects(commitTaskChanges(commands, [item.id], 'Update', ([current]) => {
+    assertExpectedTaskFields(current, { notes: item.notes });
+    return new Map([[item.id, { notes: 'stale draft' }]]);
+  }), /changed elsewhere/);
+  assert.equal((await snapshot(item.id))?.title, 'A new title');
+  assert.equal((await snapshot(item.id))?.notes, 'another window');
+  assert.throws(() => taskEditFields({ title: '  ' }, false), /title/);
+  assert.throws(() => taskEditFields({ dueDate: '2026-02-29' }, false), /valid due date/);
+});
+
+test('cross-day moves preserve the repeat slot and start time, reconcile templates, and protect moved peers', async () => {
+  const root = task('move-series', {
+    recurrence: { type: 'daily' }, segmentId: 'previous', segmentName: 'Previous',
+    linkedTemplateId: 'template', linkedTemplateName: 'Study', resolved: true,
+    scheduledTime: '09:30', dueDate: '2026-11-20',
+  });
+  const blockDay = '2026-11-18';
+  const templatesRef = doc(database, 'users', LOCAL_WORKSPACE_UID, 'habitTemplates', 'main');
+  const dayRef = doc(database, 'users', LOCAL_WORKSPACE_UID, 'dailyHabits', blockDay);
+  await setDoc(templatesRef, { segmentTemplates: [{ id: 'template', name: 'Study' }] });
+  await setDoc(dayRef, { segments: [{ id: 'destination', name: 'Study' }] });
+  await create([root]);
+  const naturalId = getRecurrenceOccurrenceId(root.id, blockDay);
+  const natural = projectRecurringTasks([root], [blockDay], todayId).find((item) => item.id === naturalId)!;
+  await create([natural]);
+  const commands = context([root, natural]);
+  const move = (ctx: TaskCommandContext, ids: string[], date: string) =>
+    commitTaskChanges(ctx, ids, 'Move', (items, _, tx) => getTaskMoveFields(ctx, tx, items, date, false));
+
+  const action = await move(commands, [root.id], blockDay);
+  const moved = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal(moved.dateId, blockDay);
+  assert.equal(moved.recurrenceDateId, todayId);
+  assert.equal(moved.segmentId, 'destination');
+  assert.equal(moved.resolved, true);
+  assert.equal(moved.scheduledTime, '09:30');
+  assert.equal(moved.dueDate, '2026-11-20');
+  assert.deepEqual(projectRecurringTasks([moved, natural], [blockDay], todayId).map((item) => item.id), [root.id]);
+  const other = getRecurrenceOccurrenceId(root.id, nextDay);
+  await assert.rejects(move(context([moved, natural]), [other], blockDay), /already uses that day/);
+  assert.equal(await snapshot(other), undefined);
+  await replayTaskChanges(commands, action);
+  assert.equal((await snapshot(root.id))?.dateId, todayId);
+  assert.equal((await snapshot(root.id))?.segmentId, 'previous');
+});
+
+test('reorder reconciles removed rows and leaves hidden or newly inserted slots in place', () => {
+  const a = task('a', { order: 0 });
+  const hidden = task('hidden', { order: 1 });
+  const b = task('b', { order: 2 });
+  const newTask = task('new', { order: -1 });
+  assert.deepEqual([...reconcileTaskOrder([newTask, a, hidden, b], ['b', 'removed', 'a'])], [
+    ['b', { order: 0 }], ['a', { order: 2 }],
+  ]);
+});
+
+test('the transaction limit includes generated repeats, with no partial completion at the limit', async () => {
+  const roots = Array.from({ length: 226 }, (_, index) =>
+    task('limit-' + index, { recurrence: { type: 'daily' } }));
+  await create(roots);
+  const commands = context(roots);
+  await assert.rejects(commitTaskStatuses(commands, roots.map(({ id }) => id), 'finished', 'Complete'), /450 changes/);
+  assert.equal((await snapshot(roots[0].id))?.status, 'pending');
+  assert.equal((await snapshot(roots.at(-1)!.id))?.status, 'pending');
+  assert.equal(await snapshot(getRecurrenceOccurrenceId(roots[0].id, nextDay)), undefined);
+});
+
+test('cloud transactions require reconnection while device transactions run offline', async () => {
+  await assert.rejects(commitTaskStatuses(context([], 'cloud-user'), ['unknown'], 'finished', 'Complete'), /Reconnect/);
+  const inactiveWorkspace = { ...context([]), isCurrentWorkspace: () => false };
+  await assert.rejects(commitTaskStatuses(inactiveWorkspace, ['unknown'], 'finished', 'Complete'), /workspace changed/);
+});

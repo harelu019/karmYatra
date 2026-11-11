@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
@@ -312,8 +313,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                     <label className="text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
                       Start counting from
                     </label>
-                    <input
-                      type="date"
+                    <DateField
                       value={backlogStartDate}
                       max={todayId()}
                       onChange={(e) => setBacklogStartDate(e.target.value)}

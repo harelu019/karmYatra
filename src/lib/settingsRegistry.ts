@@ -1,3 +1,4 @@
+import { DEFAULT_DAY_REVIEW_SECTIONS, normalizeDayReviewSections } from '@/utils/dayReviewSections';
 import { LuminaSettings, SettingDefinition, SettingsCategory } from "../types/settings";
 import { REMAPPABLE_SHORTCUTS } from '../hooks/useKeyboardShortcuts';
 
@@ -73,6 +74,7 @@ export const CATEGORY_METADATA: Record<
 };
 
 export const DEFAULT_SETTINGS: LuminaSettings = {
+  dayReviewSections: DEFAULT_DAY_REVIEW_SECTIONS,
   schemaVersion: 1,
   theme: "system",
   reduceMotion: false,
@@ -632,6 +634,15 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     ],
   },
 
+  {
+    id: "dayReviewSections",
+    category: "dayTime",
+    label: "Day Closure sections",
+    description: "Choose and reorder at least three sections.",
+    type: "day-review-sections",
+    defaultValue: DEFAULT_DAY_REVIEW_SECTIONS,
+  },
+
   // ── Keyboard ──────────────────────────────────────────────────────────
   {
     id: "enableShortcuts",
@@ -700,7 +711,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "untrackedReminderEnabled",
     category: "notificationsSound",
     label: "Untracked time reminder",
-    description: "Offer to assign time after no focus timer has been running. Works while Karmyatra is open.",
+    description: "Offer to assign untracked time between your saved wake-up time and bedtime while Karmyatra is open.",
     type: "boolean",
     defaultValue: true,
   },
@@ -719,7 +730,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "taskRemindersEnabled",
     category: "notificationsSound",
     label: "Scheduled task reminders",
-    description: "Allow reminders for individual tasks that have a scheduled start time and reminders enabled.",
+    description: "Remind you before timed tasks by default. You can turn reminders off for individual tasks.",
     type: "boolean",
     defaultValue: false,
   },
@@ -826,6 +837,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
 
 export function validateSettingValue(def: SettingDefinition, val: unknown): unknown {
   if (val === undefined || val === null) return def.defaultValue;
+  if (def.type === "day-review-sections") return normalizeDayReviewSections(val);
   if (def.type === "boolean") return Boolean(val);
   if (def.type === "number") {
     const num = Number(val);

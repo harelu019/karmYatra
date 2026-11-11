@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import * as React from "react";
 import { X, Check, Trash2, Edit } from "lucide-react";
 import { FocusMode, FocusSession, FocusSubject } from "@/types/focus";
@@ -16,6 +17,16 @@ function toLocalDateTimeInput(value: string): string {
   if (!Number.isFinite(date.getTime())) return '';
   const pad = (part: number) => String(part).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+}
+
+function SessionDateTime({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+  const [date = '', time = ''] = value.split('T');
+  const fieldClass = 'w-full rounded-lg border border-border bg-muted/30 px-2 py-1.5 text-xs';
+  return <div role="group" aria-label={label} className="space-y-1">
+    <span className="text-xs text-muted-foreground">{label}</span>
+    <DateField aria-label={label + ' date'} value={date} onChange={(event) => onChange(event.target.value + 'T' + time)} className={fieldClass} required />
+    <input type="time" aria-label={label + ' time'} value={time} onChange={(event) => onChange(date + 'T' + event.target.value)} className={fieldClass} required />
+  </div>;
 }
 
 export function EditSessionModal({
@@ -114,14 +125,8 @@ export function EditSessionModal({
 
         <form onSubmit={handleSave} className="flex flex-col gap-3">
           <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Started</label>
-              <input type="datetime-local" value={startedAt} onChange={(e) => setStartedAt(e.target.value)} className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground font-mono" required />
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Ended</label>
-              <input type="datetime-local" value={endedAt} onChange={(e) => setEndedAt(e.target.value)} className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground font-mono" required />
-            </div>
+            <SessionDateTime value={startedAt} onChange={setStartedAt} label="Started" />
+            <SessionDateTime value={endedAt} onChange={setEndedAt} label="Ended" />
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">

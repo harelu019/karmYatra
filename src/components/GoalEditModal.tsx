@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
@@ -468,9 +469,8 @@ export function GoalEditModal({
                 >
                   Deadline <span className="text-[hsl(var(--muted-foreground))] font-normal">(optional)</span>
                 </label>
-                <input
+                <DateField
                   id="goal-deadline"
-                  type="date"
                   value={deadline}
                   min={todayISO}
                   onChange={(e) => setDeadline(e.target.value)}

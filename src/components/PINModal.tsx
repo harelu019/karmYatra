@@ -1,4 +1,5 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
+import * as Dialog from '@radix-ui/react-dialog';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Lock, ShieldCheck, AlertTriangle, RefreshCw, Key } from 'lucide-react';
 import { doc, getDoc, setDoc, collection, getDocs, deleteDoc, writeBatch } from '@/lib/dataStore';
@@ -7,16 +8,25 @@ import { useAuth } from '../context/AuthContext';
 import { hashPIN, verifyPIN } from '../utils/pinHash';
 import { localCache } from '../lib/localCache';
 
-interface PINModalProps {
+type PINModalProps = {
   isOpen: boolean;
-  mode: 'verify' | 'setup' | 'change' | 'remove';
-  onSuccess: () => void;
   onClose?: () => void;
-}
+} & (
+  { mode: 'verify'; onSuccess?: never; onVerifiedForView: (hash: string) => void }
+  | { mode: 'verify' | 'setup' | 'change' | 'remove'; onSuccess: () => void; onVerifiedForView?: never }
+);
 
-export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
+export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }: PINModalProps) {
   const { user, setPINVerified } = useAuth();
   const uid = user?.uid ?? '';
+  const viewOnly = mode === 'verify' && Boolean(onVerifiedForView);
+  const live = useRef(false);
+  const opener = useRef<HTMLElement | null>(null);
+  const submitting = useRef(false);
+  useEffect(() => {
+    live.current = isOpen;
+    return () => { live.current = false; };
+  }, [isOpen, uid]);
 
   const [step, setStep] = useState<'input' | 'confirm' | 'verify-current'>('input');
   const [pin, setPin] = useState('');
@@ -51,6 +61,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
       if (!uid) { setLoading(false); return; }
       try {
         const snap = await getDoc(docRef);
+        if (!live.current) return;
         if (snap.exists()) {
           const data = snap.data();
           if (mode === 'setup' && data.pinHash) setStep('verify-current');
@@ -64,11 +75,11 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
           }
         }
       } catch (err) {
+        if (!live.current) return;
         console.error('Failed to load PIN settings', err);
         setError('Could not load PIN settings. Close and try again.');
-        return;
       }
-      setLoading(false);
+      if (live.current) setLoading(false);
     };
     loadSettings();
   }, [isOpen, uid, mode]);
@@ -93,7 +104,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
   }, [lockedUntil]);
 
   const handleKeyPress = (num: string) => {
-    if (lockedUntil) return;
+    if (lockedUntil || loading || submitting.current) return;
     setError('');
     if (pin.length < 6) {
       setPin(prev => prev + num);
@@ -101,40 +112,52 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
   };
 
   const handleBackspace = () => {
-    if (lockedUntil) return;
+    if (lockedUntil || loading || submitting.current) return;
     setError('');
     setPin(prev => prev.slice(0, -1));
   };
 
   const handleClear = () => {
-    if (lockedUntil) return;
+    if (lockedUntil || loading || submitting.current) return;
     setError('');
     setPin('');
   };
 
   const handleSubmit = async () => {
-    if (lockedUntil || loading) return;
+    if (lockedUntil || loading || submitting.current || !live.current) return;
     if (pin.length < 4) {
       setError('PIN must be at least 4 digits.');
       return;
     }
 
+    submitting.current = true;
     setLoading(true);
     try {
       if (mode === 'verify' || step === 'verify-current') {
         const snap = await getDoc(docRef);
-        if (!snap.exists() || !snap.data().pinHash) {
+        if (!live.current) return;
+        const security = snap.data();
+        const hash = security?.pinHash;
+        if (typeof hash !== 'string' || !hash) {
           setError('No PIN configured. Set a PIN first.');
           return;
         }
-        if (await verifyPIN(pin, snap.data().pinHash)) {
+        const savedLock = Date.parse(security.pinLockedUntil ?? '');
+        if (savedLock > Date.now()) {
+          setLockedUntil(new Date(savedLock));
+          setSecondsRemaining(Math.ceil((savedLock - Date.now()) / 1000));
+          return;
+        }
+        const verified = await verifyPIN(pin, hash);
+        if (!live.current) return;
+        if (verified) {
           if (mode === 'remove') {
             await setDoc(docRef, { pinHash: null, pinAttempts: 0, pinLockedUntil: null }, { merge: true });
             const prefs = localCache.get<any>(uid, 'userPreferences') ?? {};
             prefs.hasPIN = false;
             localCache.set(uid, 'userPreferences', prefs);
             setPINVerified(false);
-            onSuccess();
+            onSuccess?.();
           } else if (step === 'verify-current') {
             await setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true });
             setAttempts(0);
@@ -142,11 +165,16 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
             setStep('input');
           } else {
             await setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true });
-            setPINVerified(true);
-            onSuccess();
+            if (viewOnly) {
+              if (live.current) onVerifiedForView?.(hash);
+            } else {
+              setPINVerified(true);
+              onSuccess?.();
+            }
           }
         } else {
-          const nextAttempts = attempts + 1;
+          const savedAttempts = Number(security.pinAttempts);
+          const nextAttempts = Math.max(attempts, Number.isFinite(savedAttempts) ? savedAttempts : 0) + 1;
           setAttempts(nextAttempts);
           setPin('');
           if (nextAttempts >= 3) {
@@ -190,13 +218,14 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
           localCache.set(uid, 'userPreferences', prefs);
 
           setPINVerified(true);
-          onSuccess();
+          onSuccess?.();
         }
       }
     } catch (err) {
       setError('An error occurred. Please try again.');
       console.error(err);
     } finally {
+      submitting.current = false;
       setLoading(false);
     }
   };
@@ -204,7 +233,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
   // Listen to physical keyboard events
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen || lockedUntil || showForgotConfirm) return;
+      if (!isOpen || lockedUntil || showForgotConfirm || e.defaultPrevented) return;
 
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
@@ -212,10 +241,10 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
       } else if (e.key === 'Backspace') {
         e.preventDefault();
         handleBackspace();
-      } else if (e.key === 'Enter') {
+      } else if (e.key === 'Enter' && (!viewOnly || !(e.target instanceof HTMLButtonElement))) {
         e.preventDefault();
         handleSubmit();
-      } else if (e.key === 'Escape' && onClose) {
+      } else if (e.key === 'Escape' && onClose && !viewOnly) {
         e.preventDefault();
         onClose();
       }
@@ -223,7 +252,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen, lockedUntil, showForgotConfirm, pin, confirmPin, step, mode, onClose]);
+  }, [isOpen, lockedUntil, showForgotConfirm, pin, confirmPin, step, mode, onClose, viewOnly, loading]);
 
   // Triggers immediate submit only when input length hits the maximum of 6 digits in verify mode
   useEffect(() => {
@@ -276,20 +305,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
 
   if (!isOpen) return null;
 
-  return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 surface-tint">
-        {/* Backdrop clickable */}
-        <div className="absolute inset-0" onClick={onClose} />
-
-        <motion.div
-          role="dialog"
-          aria-modal="true"
-          initial={{ opacity: 0, y: 100 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 100 }}
-          className="app-popup-surface relative z-10 w-full sm:max-w-md bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden p-6"
-        >
+  const content = <>
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-border/50">
             <div className="flex items-center gap-2">
@@ -299,7 +315,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
               </span>
             </div>
             {onClose && (
-              <button onClick={onClose} className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground">
+              <button type="button" aria-label="Close Promises PIN" onClick={onClose} className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground">
                 <X className="w-4 h-4" />
               </button>
             )}
@@ -315,14 +331,14 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
               <p className="text-xs text-muted-foreground max-w-xs leading-relaxed">
                 Please wait {secondsRemaining} seconds before trying again.
               </p>
-              <button
+              {!viewOnly && <button
                 onClick={() => setShowForgotConfirm(true)}
                 className="mt-4 text-xs font-semibold text-rose-400 hover:text-rose-300 underline"
               >
                 Forgot PIN?
-              </button>
+              </button>}
             </div>
-          ) : showForgotConfirm ? (
+          ) : showForgotConfirm && !viewOnly ? (
             <div className="flex flex-col py-6 gap-4">
               <div className="flex items-start gap-3 p-4 bg-rose-500/10 border border-rose-500/20 rounded-2xl">
                 <AlertTriangle className="w-5 h-5 text-rose-500 shrink-0 mt-0.5" />
@@ -377,7 +393,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
                     ? 'Set a 4 to 6 digit access PIN'
                     : 'Confirm your access PIN'}
                 </p>
-                {error && <p className="text-xs text-rose-500 mt-2 font-medium">{error}</p>}
+                {error && <p role="alert" className="text-xs text-rose-500 mt-2 font-medium">{error}</p>}
               </div>
 
               {/* Mapped Dots */}
@@ -403,6 +419,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
                   <button
                     key={num}
                     onClick={() => handleKeyPress(num)}
+                    disabled={loading}
                     className="w-16 h-16 rounded-full bg-muted/40 hover:bg-muted text-lg font-bold text-foreground border border-border/30 active:scale-95 transition-all flex items-center justify-center"
                   >
                     {num}
@@ -441,7 +458,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
               )}
 
               {/* Forgot PIN trigger in verify mode */}
-              {mode === 'verify' && attempts > 0 && (
+              {mode === 'verify' && !viewOnly && attempts > 0 && (
                 <button
                   onClick={() => setShowForgotConfirm(true)}
                   className="text-xs text-muted-foreground hover:text-rose-400 transition-colors underline"
@@ -451,6 +468,31 @@ export function PINModal({ isOpen, mode, onSuccess, onClose }: PINModalProps) {
               )}
             </div>
           )}
+  </>;
+
+  if (viewOnly) return <Dialog.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose?.(); }}>
+    <Dialog.Portal>
+      <Dialog.Overlay className="fixed inset-0 z-[220] bg-black/55 motion-safe:animate-in motion-safe:fade-in" />
+      <Dialog.Content aria-describedby={undefined}
+        onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+        onCloseAutoFocus={(event) => {
+          if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus({ preventScroll: true }); }
+        }}
+        className="app-popup-surface fixed left-1/2 top-1/2 z-[221] max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl outline-none motion-safe:animate-in motion-safe:fade-in">
+        <Dialog.Title className="sr-only">Unlock Promises for Day Closure</Dialog.Title>
+        {content}
+      </Dialog.Content>
+    </Dialog.Portal>
+  </Dialog.Root>;
+
+  return (
+    <AnimatePresence>
+      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 surface-tint">
+        <div className="absolute inset-0" onClick={onClose} />
+        <motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, y: 100 }} animate={{ opacity: 1, y: 0 }}
+          exit={{ opacity: 0, y: 100 }}
+          className="app-popup-surface relative z-10 w-full sm:max-w-md bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden p-6">
+          {content}
         </motion.div>
       </div>
     </AnimatePresence>

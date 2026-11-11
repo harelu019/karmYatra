@@ -68,3 +68,14 @@ test('cleanup cancels delayed writes and old saves cannot clear newer interactio
     queue.clear();
   } finally { mock.timers.reset(); }
 });
+
+test('clearing or skipping a habit saves immediately without exposing completed presentation', async () => {
+  const queue = new CompletionQueue(() => {}, assert.fail);
+  let resolve!: () => void;
+  assert.equal(queue.toggle('habit-day', true, () => new Promise<void>((done) => { resolve = done; })), false);
+  assert.equal(queue.isSaving('habit-day'), true);
+  assert.equal(queue.ids().has('habit-day'), false);
+  resolve();
+  await flush();
+  assert.equal(queue.isSaving('habit-day'), false);
+});

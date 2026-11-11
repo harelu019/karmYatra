@@ -1,0 +1,149 @@
+import type { SegmentTemplate, TimeSegment } from '../types/habits';
+import type { SegmentTask, TaskRecurrence, TaskStatus } from '../types/tasks';
+import { parseLocalDateId } from './localDate';
+import { getOccurrenceDate } from './taskRecurrence';
+import { normalizeTaskTitle } from './taskTitle';
+import { compareTaskManualOrder } from './taskLists';
+
+export type TaskPatch = Partial<Omit<SegmentTask, 'id'>>;
+
+export type TaskEdits = {
+  [K in 'title' | 'subtasks' | 'tags' | 'isInbox' | 'actualMinutes' | 'order' | 'dateId' |
+    'segmentId' | 'segmentName' | 'reminderEnabled' | 'reminderMinutesBefore']?: SegmentTask[K];
+} & {
+  [K in 'estimatedMinutes' | 'notes' | 'categoryId' | 'priority' | 'dueDate' | 'goalId' |
+    'recurrence' | 'matrixQuadrant' | 'attributedDayId' | 'scheduledTime']?: SegmentTask[K] | null;
+};
+
+export const TASK_WRITE_LIMIT = 450;
+
+export function assertTaskWriteLimit(count: number) {
+  if (count > TASK_WRITE_LIMIT) {
+    throw new Error('Select fewer tasks. Each action can save up to 450 changes, including new repeat occurrences.');
+  }
+}
+
+export function assertTaskDate(dateId: string, label = 'planned date') {
+  if (!parseLocalDateId(dateId)) throw new Error(`Choose a valid ${label}.`);
+}
+
+export function normalizeRecurrenceRule(rule: TaskRecurrence | null): TaskRecurrence | null {
+  if (!rule) return null;
+  if (rule.endsOnDate) assertTaskDate(rule.endsOnDate, 'repeat end date');
+  if (rule.type === 'specific_days' && (!rule.daysOfWeek?.length ||
+    rule.daysOfWeek.some((day) => !Number.isInteger(day) || day < 0 || day > 6))) {
+    throw new Error('Choose at least one weekday for this repeat.');
+  }
+  if (rule.type === 'interval' && (!Number.isInteger(rule.intervalDays) || rule.intervalDays! < 1)) {
+    throw new Error('Enter a whole number of days for this repeat.');
+  }
+  if (rule.endsAfterOccurrences != null &&
+    (!Number.isInteger(rule.endsAfterOccurrences) || rule.endsAfterOccurrences < 1)) {
+    throw new Error('Enter a whole number of occurrences for this repeat.');
+  }
+  const { parentSeriesId, ...fields } = rule;
+  return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined)) as unknown as TaskRecurrence;
+}
+
+export function taskEditFields(edits: TaskEdits, autoCapitalize: boolean): TaskPatch {
+  const patch = Object.fromEntries(Object.entries(edits)
+    .filter(([, value]) => value !== undefined)
+    .map(([field, value]) => [field, value ?? undefined])) as TaskPatch;
+
+  if (edits.title !== undefined) {
+    const title = normalizeTaskTitle(edits.title, autoCapitalize);
+    if (!title) throw new Error('Enter a task title.');
+    patch.title = title;
+  }
+  if (edits.notes !== undefined) patch.notes = edits.notes?.trim() || undefined;
+  if (edits.dueDate != null) assertTaskDate(edits.dueDate, 'due date');
+  if (edits.attributedDayId != null) assertTaskDate(edits.attributedDayId, 'attributed date');
+  if (edits.scheduledTime !== undefined) {
+    if (edits.scheduledTime && !/^([01]\d|2[0-3]):[0-5]\d$/.test(edits.scheduledTime)) {
+      throw new Error('Choose a valid start time.');
+    }
+    patch.scheduledTime = edits.scheduledTime || undefined;
+  }
+  if (edits.segmentId !== undefined) patch.segmentName = edits.segmentName || '';
+  if (edits.recurrence) {
+    const rule = normalizeRecurrenceRule(edits.recurrence)!;
+    patch.recurrence = edits.recurrence.parentSeriesId
+      ? { ...rule, parentSeriesId: edits.recurrence.parentSeriesId }
+      : rule;
+  }
+  return patch;
+}
+
+export function taskMoveFields(
+  task: SegmentTask,
+  dateId: string,
+  segments: Pick<TimeSegment, 'id' | 'name'>[],
+  templates: Pick<SegmentTemplate, 'id' | 'name'>[],
+  explicitSegment: boolean,
+  targetDayArrived: boolean,
+): TaskPatch {
+  if (task.dateId === dateId) return {
+    ...(task.isInbox ? { isInbox: false } : {}),
+    ...(explicitSegment ? { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined } : {}),
+  };
+  const patch: TaskPatch = { dateId, isInbox: false, segmentId: '', segmentName: '' };
+  if (task.recurrence || task.recurrenceSeriesId || task.recurrenceRules) {
+    // The original slot stays occupied and its rule still starts on its original date.
+    patch.recurrenceDateId = getOccurrenceDate(task);
+    patch.recurrenceException = true;
+  }
+  const template = explicitSegment ? undefined : templates.find((item) => item.id === task.linkedTemplateId);
+  patch.linkedTemplateId = template?.id;
+  patch.linkedTemplateName = template?.name;
+  patch.resolved = undefined;
+  if (template) {
+    const name = template.name.trim().toLowerCase();
+    const target = segments.find((segment) => segment.name.trim().toLowerCase() === name);
+    if (target) {
+      patch.segmentId = target.id;
+      patch.segmentName = target.name;
+      patch.resolved = true;
+    } else {
+      patch.resolved = targetDayArrived;
+    }
+  }
+  return patch;
+}
+
+export function taskStatusFields(task: SegmentTask, status: TaskStatus, now: string): TaskPatch {
+  if (task.status === status) return {};
+  if (status !== 'finished') return { status, completedAt: null };
+  return {
+    status,
+    completedAt: now,
+    completionDates: [...new Set([...(task.completionDates ?? []), now])],
+    ...(task.subtasks ? { subtasks: task.subtasks.map((item) => ({ ...item, completed: true })) } : {}),
+  };
+}
+
+export function reconcileTaskOrder(
+  tasks: SegmentTask[],
+  requestedIds: readonly string[],
+): Map<string, TaskPatch> {
+  const ordered = [...tasks].sort(compareTaskManualOrder);
+  const byId = new Map(ordered.map((task) => [task.id, task]));
+  const requested = [...new Set(requestedIds)].flatMap((id) => {
+    const task = byId.get(id);
+    return task ? [task] : [];
+  });
+  const visibleIds = new Set(requested.map((task) => task.id));
+  let next = 0;
+  const reordered = ordered.map((task) => visibleIds.has(task.id) ? requested[next++] : task);
+  const patches = new Map<string, TaskPatch>();
+  if (reordered.every((task, index) => task.id === ordered[index].id)) return patches;
+
+  // Keep existing order slots when they are unique. Legacy rows without a usable
+  // order get consecutive slots so that filtered and newly arrived rows stay put.
+  const uniqueOrder = ordered.every((task, index) =>
+    Number.isFinite(task.order) && (index === 0 || task.order! > ordered[index - 1].order!));
+  reordered.forEach((task, index) => {
+    const order = uniqueOrder ? ordered[index].order! : index;
+    if (task.order !== order) patches.set(task.id, { order });
+  });
+  return patches;
+}

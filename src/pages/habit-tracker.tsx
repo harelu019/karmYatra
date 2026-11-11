@@ -1,6 +1,7 @@
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
-import { Archive, ChevronDown, Pencil, Plus, RotateCcw, Trash2, X } from 'lucide-react';
+import { Archive, ChevronDown, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { LoopHabitTracker } from '@/components/LoopHabitTracker';
 import { HabitEditor } from '@/components/HabitEditor';
 import { HabitCreator } from '@/components/HabitCreator';
@@ -96,26 +97,6 @@ export default function HabitTrackerPage() {
     <div className="app-glass-canvas flex flex-col bg-background lumina-mesh-bg">
       <main className="workspace-page relative flex flex-1">
         <div className="flex w-full flex-1 flex-col gap-4 sm:gap-6">
-          <header className="flex flex-col gap-4 border-b border-border/50 pb-5">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
-              <div>
-                <p className="mb-2 text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">Habit tracker · Consistency</p>
-                <p className="mt-1 max-w-2xl text-sm text-muted-foreground">Review habit history, spot patterns, and make small adjustments that help routines stick.</p>
-              </div>
-
-              <button
-                type="button"
-                onClick={() => setIsCreatingHabit(true)}
-                className="flex h-10 shrink-0 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition-[transform,box-shadow,background-color] duration-200 hover:-translate-y-0.5 hover:bg-primary/95 hover:shadow-lg active:translate-y-0"
-              >
-                <Plus className="h-3.5 w-3.5" />
-                <span>New Habit</span>
-              </button>
-            </div>
-
-          </header>
-
-
           <LoopHabitTracker
             habits={masterHabits}
             plannedHabitOrder={plannedHabitOrder}
@@ -124,6 +105,7 @@ export default function HabitTrackerPage() {
             onArchive={archiveHabit}
             onDelete={deleteHabit}
             onEdit={setEditingHabit}
+            onCreate={() => setIsCreatingHabit(true)}
             exportBackup={exportBackup}
             restoreBackup={restoreBackup}
           />
@@ -202,35 +184,9 @@ export default function HabitTrackerPage() {
             </motion.section>
           </div>
 
-          {isCreatingHabit && (
-            <AnimatePresence>
-              <motion.div
-                className="fixed inset-0 z-50 bg-black/70 surface-tint"
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                onClick={() => setIsCreatingHabit(false)}
-              />
-              <motion.div
-                role="dialog"
-                aria-modal="true"
-                aria-label="Create New Habit"
-                className="fixed left-1/2 top-1/2 z-50 max-h-[90vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-                initial={{ opacity: 0, y: 18, scale: 0.96 }}
-                animate={{ opacity: 1, y: 0, scale: 1 }}
-                exit={{ opacity: 0, y: 12, scale: 0.96 }}
-                onClick={(e) => e.stopPropagation()}
-              >
-                <div className="flex items-center justify-between pb-3 border-b border-border mb-3">
-                  <h3 className="text-sm font-bold text-foreground uppercase tracking-wider">Create New Habit</h3>
-                  <button
-                    type="button"
-                    onClick={() => setIsCreatingHabit(false)}
-                    className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    <X className="h-4 w-4" />
-                  </button>
-                </div>
+          <Dialog open={isCreatingHabit} onOpenChange={setIsCreatingHabit}>
+            <DialogContent aria-describedby={undefined} className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto">
+              <DialogHeader><DialogTitle>New habit</DialogTitle></DialogHeader>
                 <HabitCreator
                   onAddWishlist={async (name) => {
                     await addWishlistHabit(name);
@@ -243,9 +199,8 @@ export default function HabitTrackerPage() {
                     setIsCreatingHabit(false);
                   }}
                 />
-              </motion.div>
-            </AnimatePresence>
-          )}
+            </DialogContent>
+          </Dialog>
 
           {editingHabit && (
             <HabitEditor

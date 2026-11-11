@@ -50,6 +50,7 @@ interface LoopHabitTrackerProps {
   onArchive?: (habitId: string) => Promise<void>;
   onDelete?: (habitId: string) => Promise<void>;
   onEdit?: (habit: HabitDefinition) => void;
+  onCreate?: () => void;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
 }
@@ -454,6 +455,7 @@ export function LoopHabitTracker({
   onArchive,
   onDelete,
   onEdit,
+  onCreate,
   exportBackup,
   restoreBackup,
 }: LoopHabitTrackerProps) {
@@ -639,7 +641,7 @@ export function LoopHabitTracker({
     }
 
     const next = nextCheckState(state);
-    completion.toggleCompletion(`${habit.id}-${date}`, state.status === 'finished', event?.currentTarget ?? null,
+    completion.toggleCompletion(`${habit.id}-${date}`, next.status !== 'finished', event?.currentTarget ?? null,
       () => onUpdateHistory(habit.id, date, next));
   }
 
@@ -684,8 +686,8 @@ export function LoopHabitTracker({
             Loop-style history with inline editing
           </p>
         </div>
-        <div className="flex min-w-0 items-center gap-2 sm:flex-1 sm:justify-end">
-          <div className="relative min-w-0 flex-1 sm:max-w-xs">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:flex-1">
+          <div className="relative min-w-32 flex-1 sm:max-w-xs">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
@@ -706,6 +708,7 @@ export function LoopHabitTracker({
               </button>
             )}
           </div>
+          <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"
             onClick={handleExport}
@@ -722,6 +725,8 @@ export function LoopHabitTracker({
           >
             <Upload className="h-4 w-4" />
           </button>
+          {onCreate && <button type="button" onClick={onCreate} className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+ New habit</button>}
+          </div>
         </div>
       </div>
 
@@ -757,7 +762,9 @@ export function LoopHabitTracker({
             Streak
           </div>
           <div className="app-glass-surface sticky left-[68px] top-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground surface-tint">
-            Habit
+            <div className="flex items-center justify-between gap-2">
+              <span>Habit</span>
+            </div>
           </div>
           {dates.map((date, index) => (
             <div

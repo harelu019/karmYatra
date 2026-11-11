@@ -11,7 +11,6 @@ import {
   Menu,
   ChevronRight,
   Timer,
-  Plus,
   Wifi,
   WifiOff,
   Clock,
@@ -44,12 +43,11 @@ import { TodayAgenda } from './TodayAgenda';
 
 interface AppHeaderProps {
   onOpenMobileMenu: () => void;
-  onOpenQuickAdd: () => void;
   onExpandSidebar: () => void;
   sidebarCollapsed?: boolean;
 }
 
-export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
+export function AppHeader({ onOpenMobileMenu, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
   const { todayId } = useActivityDay();
   const { settings } = useSettings();
   const reducedMotion = useReducedMotion() || settings.reduceMotion;
@@ -131,7 +129,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     if (loc.startsWith('/focus')) return { title: 'Focus', icon: Timer, color: 'text-rose-400' };
     if (loc.startsWith('/habit-tracker')) return { title: 'Habits · Tracker', icon: Activity, color: 'text-teal-400' };
     if (loc.startsWith('/analysis')) return { title: 'Analysis', icon: BarChart2, color: 'text-violet-400' };
-    if (loc.startsWith('/kaalchakra')) return { title: 'Kaalchakra', icon: Orbit, color: 'text-amber-500 dark:text-amber-300' };
+    if (loc.startsWith('/kaalchakra')) return { title: 'Goal Calendar', icon: Orbit, color: 'text-amber-500 dark:text-amber-300' };
     if (loc.startsWith('/goals')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
     if (loc.startsWith('/promises')) return { title: 'Promises', icon: ShieldCheck, color: 'text-blue-400' };
     if (loc.startsWith('/flashback')) return { title: 'Flashback', icon: Sparkles, color: 'text-pink-400' };
@@ -147,7 +145,6 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
   return (
     <>
       <header className="app-header sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 surface-tint">
-        <LateNightNotice />
         <div className="relative flex items-center justify-between h-14 px-3 sm:px-6">
           {/* Left: Mobile hamburger & Page Title */}
           <div className="flex items-center gap-3">
@@ -205,7 +202,6 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
 
           </div>
 
-          {/* Right Actions: Quick Add, Install */}
           <div className="ml-auto flex min-w-0 items-center justify-end gap-1.5 pl-2 sm:pl-3">
               {headerHabits.length > 0 && (
                 <div className="flex min-w-0 max-w-[18vw] items-center justify-end gap-1 overflow-x-auto py-1 [scrollbar-width:none] sm:max-w-[22vw] lg:max-w-[28vw] lg:gap-1.5 [&::-webkit-scrollbar]:hidden" aria-label="Habit shortcuts">
@@ -220,16 +216,9 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
                   })}
                 </div>
               )}
-              <button
-                type="button"
-                onClick={onOpenQuickAdd}
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground hover:bg-primary/90 text-xs font-bold shadow-md shadow-primary/20 transition-all active:scale-95"
-                title="Quick Add Task (@today ~45m #work !1)"
-              >
-                <Plus className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Add Task</span>
-              </button>
 
+
+            <LateNightNotice />
             <PWAInstallButton />
             <TodayAgenda />
           </div>

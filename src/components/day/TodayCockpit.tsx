@@ -136,7 +136,7 @@ export function TodayCockpit({
                 className="px-3.5 py-1.5 rounded-xl bg-indigo-500/20 hover:bg-indigo-500/30 text-indigo-300 border border-indigo-500/30 text-xs font-bold transition flex items-center gap-1.5"
               >
                 <MoonStar className="w-3.5 h-3.5" />
-                <span>End Day</span>
+                <span>Day Closure</span>
               </button>
             )}
 

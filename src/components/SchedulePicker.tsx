@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import type { HabitSchedule, HabitScheduleType } from '../types/habits';
 import { getTodayId } from '../hooks/useHabits';
@@ -113,8 +114,7 @@ export function SchedulePicker({ schedule, onChange }: SchedulePickerProps) {
             <label className="w-16 shrink-0 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
               Start
             </label>
-            <input
-              type="date"
+            <DateField
               value={schedule.anchorDate ?? activityTodayId}
               onChange={(e) => onChange({ ...schedule, anchorDate: e.target.value || activityTodayId })}
               className="h-9 flex-1 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"

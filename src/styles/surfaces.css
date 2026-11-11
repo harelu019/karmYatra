@@ -129,13 +129,13 @@ html[data-page-hidden] .animate-pulse { animation-play-state: paused !important;
 
 /* Regional color layers; opacity is the only animated property. No blur or
    continuous animation, and no permanently promoted full-screen surfaces. */
-.page-glow-stack { position: fixed; inset: 0; pointer-events: none; z-index: -1; }
+.page-glow-stack { position: absolute; inset: 0; overflow: clip; pointer-events: none; z-index: -1; }
 .page-glow {
-  position: fixed;
+  position: absolute;
   top: 0;
   left: 0;
-  width: min(85vw, 1000px);
-  height: min(80vh, 800px);
+  width: min(72.25vw, 850px);
+  height: min(68vh, 680px);
   pointer-events: none;
   z-index: -1;
   opacity: 1;

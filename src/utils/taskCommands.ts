@@ -1,0 +1,432 @@
+import type { Firestore } from 'firebase/firestore';
+import { deleteField, doc, runTransaction, writeBatch, type ApplicationTransaction } from '../lib/dataStore';
+import { LOCAL_WORKSPACE_UID } from '../lib/storage/localDatabase';
+import type { HabitTemplates, TimeSegment } from '../types/habits';
+import type { RecurrenceEditScope, SegmentTask, TaskRecurrence, TaskStatus } from '../types/tasks';
+import { parseLocalDateId } from './localDate';
+import { shiftTaskDate } from './taskLists';
+import { assertTaskDate, assertTaskWriteLimit, normalizeRecurrenceRule, taskMoveFields, taskStatusFields, type TaskPatch } from './taskCommandRules';
+import {
+  getNextRecurringOccurrence,
+  getOccurrenceDate,
+  getRecurrenceOccurrenceId,
+  getTaskSeriesId,
+  projectRecurringTasks,
+  replaceRecurringSeriesRules,
+} from './taskRecurrence';
+import {
+  assertTaskUndoAllowed,
+  makeTaskUndo,
+  taskUndoPatch,
+  taskValuesEqual,
+  type TaskUndoAction,
+  type TaskUndoChange,
+} from './taskRecovery';
+
+export interface TaskCommandContext {
+  database: Firestore;
+  workspaceUid: string;
+  todayId: string;
+  getStoredTasks: () => SegmentTask[];
+  isCurrentWorkspace: () => boolean;
+}
+
+interface TaskRecord {
+  task: SegmentTask;
+  saved: boolean;
+}
+
+interface TaskCommandOptions {
+  skipUnavailable?: boolean;
+  allowTrashed?: boolean;
+  spawnNext?: boolean;
+  queuePatch?: TaskPatch;
+}
+
+function taskRef({ database, workspaceUid }: TaskCommandContext, taskId: string) {
+  if (!taskId || taskId.includes('/')) throw new Error('This task is no longer available.');
+  return doc(database, 'users', workspaceUid, 'segmentTasks', taskId);
+}
+
+function assertWorkspace(context: TaskCommandContext) {
+  if (!context.workspaceUid) throw new Error('Sign in to save this task.');
+  if (!context.isCurrentWorkspace()) throw new Error('Your workspace changed. Return to it to retry this action.');
+}
+
+function cloudOffline(context: TaskCommandContext) {
+  return context.workspaceUid !== LOCAL_WORKSPACE_UID && typeof navigator !== 'undefined' && navigator.onLine === false;
+}
+
+function reconnectError() {
+  return new Error('This action needs a cloud connection. Reconnect and try again.');
+}
+
+async function taskTransaction<T>(
+  context: TaskCommandContext,
+  operation: (transaction: ApplicationTransaction) => Promise<T>,
+): Promise<T> {
+  assertWorkspace(context);
+  if (cloudOffline(context)) throw reconnectError();
+  try {
+    return await runTransaction(context.database, async (transaction) => {
+      assertWorkspace(context);
+      return operation(transaction);
+    }, { workspaceUid: context.workspaceUid });
+  } catch (error) {
+    const code = (error as { code?: string } | null)?.code;
+    if (context.workspaceUid !== LOCAL_WORKSPACE_UID &&
+      (cloudOffline(context) || code === 'unavailable' || code === 'firestore/unavailable')) throw reconnectError();
+    throw error;
+  }
+}
+
+export function getProjectedTaskKey(taskId: string): { seriesId: string; dateId: string } | undefined {
+  if (!taskId.startsWith('rec_') || taskId.at(-11) !== '_') return;
+  const dateId = taskId.slice(-10);
+  if (!parseLocalDateId(dateId)) return;
+  try {
+    const seriesId = decodeURIComponent(taskId.slice(4, -11));
+    if (seriesId && !seriesId.includes('/') && getRecurrenceOccurrenceId(seriesId, dateId) === taskId) {
+      return { seriesId, dateId };
+    }
+  } catch {
+    // A malformed external link has no projected target.
+  }
+}
+
+function createTaskReader(context: TaskCommandContext, transaction: ApplicationTransaction) {
+  const cached = context.getStoredTasks();
+  const known = new Set(cached.map((task) => task.id));
+  const series = new Map<string, SegmentTask[]>();
+  for (const task of cached) {
+    if (!isRepeating(task)) continue;
+    const id = getTaskSeriesId(task);
+    const group = series.get(id);
+    if (group) group.push(task);
+    else series.set(id, [task]);
+  }
+  const reads = new Map<string, Promise<SegmentTask | undefined>>();
+  function read(taskId: string) {
+    let pending = reads.get(taskId);
+    if (!pending) {
+      pending = transaction.get(taskRef(context, taskId)).then((snapshot) =>
+        snapshot.exists() ? { ...snapshot.data(), id: taskId } as SegmentTask : undefined);
+      reads.set(taskId, pending);
+    }
+    return pending;
+  }
+  async function resolve(taskId: string): Promise<TaskRecord | undefined> {
+    const saved = await read(taskId);
+    if (known.has(taskId)) return saved && { task: saved, saved: true };
+    if (saved?.deletedAt) return { task: saved, saved: true };
+    const key = getProjectedTaskKey(taskId);
+    if (!key) return saved && { task: saved, saved: true };
+    const root = await read(key.seriesId);
+    if (!root) return saved && { task: saved, saved: true };
+    const candidates = (series.get(key.seriesId) ?? []).filter((item) => item.id !== key.seriesId && item.id !== taskId);
+    candidates.push(root);
+    if (saved) candidates.push(saved);
+    const canonical = projectRecurringTasks(candidates, [key.dateId], context.todayId)
+      .find((item) => item.id === taskId);
+    if (!canonical) return;
+    return { task: saved ?? canonical, saved: Boolean(saved) };
+  }
+  return { cached, read, resolve };
+}
+
+function taskData(task: SegmentTask) {
+  const { id, ...data } = task;
+  return data;
+}
+
+function applyPatch(task: SegmentTask, patch: TaskPatch): SegmentTask {
+  return Object.fromEntries(Object.entries({ ...task, ...patch }).filter(([, value]) => value !== undefined)) as unknown as SegmentTask;
+}
+
+function updatePatch(patch: TaskPatch): Record<string, unknown> {
+  return Object.fromEntries(Object.entries(patch).map(([field, value]) =>
+    [field, value === undefined ? deleteField() : value]));
+}
+
+function changedFields(task: SegmentTask, patch: TaskPatch): TaskPatch {
+  return Object.fromEntries(Object.entries(patch).filter(([field, value]) =>
+    !taskValuesEqual(task[field as keyof SegmentTask], value))) as TaskPatch;
+}
+
+export function assertExpectedTaskFields(task: SegmentTask, expected?: Partial<SegmentTask>) {
+  if (!expected) return;
+  const conflict = Object.entries(expected).some(([key, value]) =>
+    !taskValuesEqual(task[key as keyof SegmentTask] ?? undefined, value ?? undefined));
+  if (conflict) throw new Error('This field was changed elsewhere. Review the latest value and retry.');
+}
+
+function saveTaskChanges(
+  context: TaskCommandContext,
+  transaction: ApplicationTransaction,
+  records: Map<string, TaskRecord>,
+  patches: Map<string, TaskPatch>,
+  now: string,
+): TaskUndoChange[] {
+  const changes: TaskUndoChange[] = [];
+  for (const [id, patch] of patches) {
+    const record = records.get(id);
+    if (!record) throw new Error('A selected task is no longer available.');
+    const mutationId = crypto.randomUUID();
+    const payload: TaskPatch = { ...patch, updatedAt: now, lastTaskMutationId: mutationId };
+    const ref = taskRef(context, id);
+    const after = applyPatch(record.task, payload);
+    changes.push(makeTaskUndo(record.task, payload, mutationId, after));
+    if (record.saved) transaction.update(ref, updatePatch(payload));
+    else transaction.set(ref, { ...taskData(after), createdAt: now });
+  }
+  return changes;
+}
+
+async function findNextTasks(
+  context: TaskCommandContext,
+  reader: ReturnType<typeof createTaskReader>,
+  records: Map<string, TaskRecord>,
+  patches: Map<string, TaskPatch>,
+) {
+  const finished = [...patches].flatMap(([id, patch]) => {
+    const task = records.get(id)?.task;
+    return patch.status === 'finished' && task && (task.recurrence || task.recurrenceSeriesId || task.recurrenceRules)
+      ? [task] : [];
+  });
+  if (!finished.length) return [];
+  const seriesIds = [...new Set(finished.map(getTaskSeriesId))];
+  const roots = await Promise.all(seriesIds.map(reader.read));
+  const currentSeries = new Set(roots.flatMap((root) => root ? [root.id] : []));
+  const current = new Map(reader.cached.map((task) => [task.id, task]));
+  for (const root of roots) if (root) current.set(root.id, root);
+  for (const [id, patch] of patches) current.set(id, applyPatch(records.get(id)!.task, patch));
+  const fresh = [...current.values()];
+  const next = new Map<string, SegmentTask>();
+  for (const task of finished) {
+    const seriesId = getTaskSeriesId(task);
+    if (!currentSeries.has(seriesId)) continue;
+    const fromDate = shiftTaskDate(getOccurrenceDate(task), 1);
+    if (!fromDate) continue;
+    const candidate = getNextRecurringOccurrence(fresh, seriesId,
+      fromDate > context.todayId ? fromDate : context.todayId, context.todayId);
+    if (candidate && !current.has(candidate.id)) next.set(candidate.id, candidate);
+  }
+  const existing = await Promise.all([...next.keys()].map(reader.read));
+  for (const task of existing) if (task) next.delete(task.id);
+  return [...next.values()];
+}
+
+export async function commitTaskChanges(
+  context: TaskCommandContext,
+  ids: readonly string[],
+  label: string,
+  prepare: (tasks: SegmentTask[], now: string, transaction: ApplicationTransaction) => Map<string, TaskPatch> | Promise<Map<string, TaskPatch>>,
+  options: TaskCommandOptions = {},
+): Promise<TaskUndoAction> {
+  const action: TaskUndoAction = { uid: context.workspaceUid, label, changes: [] };
+  const taskIds = [...new Set(ids)];
+  if (!taskIds.length) return action;
+  assertWorkspace(context);
+  if (!options.skipUnavailable) assertTaskWriteLimit(taskIds.length);
+  const now = new Date().toISOString();
+
+  // Blind field assignments can retain the cloud SDK's offline queue. They do
+  // not have a committed before-state, so they cannot supply a safe Undo entry.
+  if (options.queuePatch && cloudOffline(context)) {
+    const known = new Map(context.getStoredTasks().map((task) => [task.id, task]));
+    if (taskIds.some((id) => !known.has(id) || known.get(id)?.deletedAt)) throw reconnectError();
+    const batch = writeBatch(context.database);
+    for (const id of taskIds) {
+      const payload = changedFields(known.get(id)!, options.queuePatch);
+      if (Object.keys(payload).length) batch.update(taskRef(context, id), updatePatch({
+        ...payload, updatedAt: now, lastTaskMutationId: crypto.randomUUID(),
+      }));
+    }
+    await batch.commit();
+    return action;
+  }
+
+  return taskTransaction(context, async (transaction) => {
+    const reader = createTaskReader(context, transaction);
+    const found = await Promise.all(taskIds.map(reader.resolve));
+    const records = new Map<string, TaskRecord>();
+    found.forEach((record, index) => {
+      if (record && (!record.task.deletedAt || options.allowTrashed)) records.set(taskIds[index], record);
+      else if (!options.skipUnavailable) {
+        throw new Error(record?.task.deletedAt
+          ? 'Restore this task from Trash first.'
+          : 'A selected task is no longer available. Refresh this view and try again.');
+      }
+    });
+    const desired = await prepare([...records.values()].map(({ task }) => task), now, transaction);
+    const patches = new Map<string, TaskPatch>();
+    for (const [id, patch] of desired) {
+      const record = records.get(id);
+      if (!record) throw new Error('A selected task is no longer available.');
+      const changed = changedFields(record.task, patch);
+      if (Object.keys(changed).length) patches.set(id, changed);
+    }
+    const next = options.spawnNext ? await findNextTasks(context, reader, records, patches) : [];
+    assertTaskWriteLimit(patches.size + next.length);
+    assertWorkspace(context);
+    const changes = saveTaskChanges(context, transaction, records, patches, now);
+    for (const task of next) transaction.set(taskRef(context, task.id), { ...taskData(task), createdAt: now });
+    return { ...action, changes };
+  });
+}
+
+export function commitTaskStatuses(
+  context: TaskCommandContext,
+  ids: readonly string[],
+  status: TaskStatus,
+  label: string,
+): Promise<TaskUndoAction> {
+  let queuePatch: TaskPatch | undefined;
+  if (status !== 'finished' && cloudOffline(context)) {
+    const known = new Map(context.getStoredTasks().map((task) => [task.id, task]));
+    if (ids.every((id) => {
+      const task = known.get(id);
+      return task && !isRepeating(task);
+    })) queuePatch = { status, completedAt: null };
+  }
+  // Recording a completion must read the latest history and checklist. A blind
+  // queue write would lose newer completions or record the same intent twice.
+  return commitTaskChanges(context, ids, label, (tasks, now) =>
+    new Map(tasks.map((task) => [task.id, taskStatusFields(task, status, now)])),
+  { queuePatch, spawnNext: status === 'finished' });
+}
+
+const isRepeating = (task: SegmentTask) => Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+
+async function assertRecurringMovesAllowed(
+  context: TaskCommandContext,
+  transaction: ApplicationTransaction,
+  tasks: SegmentTask[],
+  dateId: string,
+) {
+  const moving = tasks.filter((task) => task.dateId !== dateId && task.status === 'pending' && isRepeating(task));
+  if (!moving.length) return;
+  const seriesIds = new Set(moving.map(getTaskSeriesId));
+  if (seriesIds.size !== moving.length) {
+    throw new Error('Move only one pending occurrence per series to the same day.');
+  }
+  const occupied = [...new Set([...context.getStoredTasks(), ...tasks].filter((task) =>
+    task.dateId === dateId && getOccurrenceDate(task) !== dateId && seriesIds.has(getTaskSeriesId(task)))
+    .map((task) => task.id))];
+  const saved = await Promise.all(occupied.map((id) => transaction.get(taskRef(context, id))));
+  if (saved.some((snapshot) => {
+    const task = snapshot.data() as SegmentTask | undefined;
+    return task?.dateId === dateId && task.status === 'pending' && !task.deletedAt;
+  })) throw new Error('A moved occurrence from this series already uses that day.');
+}
+
+export async function getTaskMoveFields(
+  context: TaskCommandContext,
+  transaction: ApplicationTransaction,
+  tasks: SegmentTask[],
+  dateId: string,
+  explicitSegment: boolean,
+): Promise<Map<string, TaskPatch>> {
+  const hasTemplateLink = !explicitSegment && tasks.some((task) => task.dateId !== dateId && task.linkedTemplateId);
+  const { database, workspaceUid } = context;
+  const [[day, templates]] = await Promise.all([
+    hasTemplateLink ? Promise.all([
+      transaction.get(doc(database, 'users', workspaceUid, 'dailyHabits', dateId)),
+      transaction.get(doc(database, 'users', workspaceUid, 'habitTemplates', 'main')),
+    ]) : [undefined, undefined],
+    assertRecurringMovesAllowed(context, transaction, tasks, dateId),
+  ]);
+  const rawSegments = day?.data()?.segments;
+  const segments: TimeSegment[] = Array.isArray(rawSegments)
+    ? rawSegments.filter((item) => typeof item?.id === 'string' && typeof item?.name === 'string') : [];
+  const data = templates?.data() as HabitTemplates | undefined;
+  const allTemplates = [...(data?.segmentTemplates ?? []), ...(data?.dayTemplates ?? []).flatMap((day) => day.segments)];
+  return new Map(tasks.map((task) => [task.id, taskMoveFields(task, dateId, segments, allTemplates, explicitSegment, dateId <= context.todayId)]));
+}
+
+export async function persistProjectedTask(context: TaskCommandContext, taskId: string): Promise<SegmentTask> {
+  return taskTransaction(context, async (transaction) => {
+    const record = await createTaskReader(context, transaction).resolve(taskId);
+    if (!record || record.task.deletedAt) throw new Error('This occurrence is no longer available.');
+    assertWorkspace(context);
+    if (record.saved) return record.task;
+    const task = { ...record.task, createdAt: new Date().toISOString() };
+    transaction.set(taskRef(context, taskId), taskData(task));
+    return task;
+  });
+}
+
+export async function commitRecurringSeriesChange(
+  context: TaskCommandContext,
+  seriesId: string,
+  rule: TaskRecurrence | null,
+  effectiveDate: string | 'series',
+  occurrence?: { taskId: string; scope: RecurrenceEditScope },
+): Promise<TaskUndoAction> {
+  const normalized = normalizeRecurrenceRule(rule);
+  if (effectiveDate !== 'series') assertTaskDate(effectiveDate, 'effective date');
+  const now = new Date().toISOString();
+  return taskTransaction(context, async (transaction) => {
+    const reader = createTaskReader(context, transaction);
+    const root = await reader.read(seriesId);
+    if (!root || getTaskSeriesId(root) !== seriesId) throw new Error('This recurring series is no longer available.');
+    if (!isRepeating(root) && !normalized) {
+      return { uid: context.workspaceUid, label: 'Repeat schedule updated', changes: [] };
+    }
+    const selected = occurrence?.taskId === seriesId ? { task: root, saved: true }
+      : occurrence ? await reader.resolve(occurrence.taskId) : undefined;
+    if (occurrence && (!selected || selected.task.deletedAt || getTaskSeriesId(selected.task) !== seriesId)) {
+      throw new Error('This occurrence is no longer available.');
+    }
+
+    const anchor = getOccurrenceDate(root);
+    assertTaskDate(anchor, 'series start date');
+    const rootPatch: TaskPatch = { recurrenceSeriesId: seriesId };
+    const records = new Map<string, TaskRecord>([[seriesId, { task: root, saved: true }]]);
+    const patches = new Map<string, TaskPatch>([[seriesId, rootPatch]]);
+    if (selected && occurrence?.scope === 'occurrence') {
+      // Snapshot the canonical rule before changing a root occurrence's rule.
+      rootPatch.recurrenceRules = root.recurrenceRules ?? (root.recurrence ? [{ fromDate: anchor, rule: root.recurrence }] : []);
+      const selectedPatch: TaskPatch = {
+        recurrenceSeriesId: seriesId, recurrenceException: true,
+        recurrence: normalized ? { ...normalized, parentSeriesId: seriesId } : undefined,
+      };
+      records.set(selected.task.id, selected);
+      patches.set(selected.task.id, { ...patches.get(selected.task.id), ...selectedPatch });
+    } else {
+      const date = selected && occurrence?.scope === 'future' ? getOccurrenceDate(selected.task) : effectiveDate;
+      if (date !== 'series' && normalized && date < anchor) throw new Error('Choose an effective date on or after the series start.');
+      rootPatch.recurrenceRules = replaceRecurringSeriesRules(root, normalized, date, context.todayId);
+    }
+    for (const [id, patch] of patches) {
+      const changed = changedFields(records.get(id)!.task, patch);
+      if (Object.keys(changed).length) patches.set(id, changed);
+      else patches.delete(id);
+    }
+    assertWorkspace(context);
+    return {
+      uid: context.workspaceUid, label: 'Repeat schedule updated',
+      changes: saveTaskChanges(context, transaction, records, patches, now),
+    };
+  });
+}
+
+export async function replayTaskChanges(context: TaskCommandContext, action: TaskUndoAction): Promise<TaskUndoAction> {
+  if (context.workspaceUid !== action.uid) throw new Error('Return to the original workspace to undo this action.');
+  return taskTransaction(context, async (transaction) => {
+    const refs = action.changes.map((change) => taskRef(context, change.id));
+    const saved = await Promise.all(refs.map((ref) => transaction.get(ref)));
+    assertWorkspace(context);
+    saved.forEach((snapshot, index) => assertTaskUndoAllowed(snapshot.data(), action.changes[index]));
+    const changes = action.changes.map((change, index) => {
+      const patch = taskUndoPatch(change);
+      // Restore the prior token so consecutive actions on one task can be undone.
+      const token = change.previousMutationId ?? crypto.randomUUID();
+      const current = { ...saved[index].data(), id: change.id } as SegmentTask;
+      const after = applyPatch(current, Object.fromEntries(change.fields.map((key) => [key, change.before[key]])));
+      transaction.update(refs[index], { ...patch, updatedAt: new Date().toISOString(), lastTaskMutationId: token });
+      return makeTaskUndo(current, patch, token, after);
+    });
+    return { ...action, changes };
+  });
+}

@@ -1,12 +1,12 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
 import * as React from 'react';
 import { motion, useMotionValue } from 'framer-motion';
-import { ArrowUp, Check, RotateCcw, X } from 'lucide-react';
+import { RotateCcw, X } from 'lucide-react';
 import { assertTodayRitual } from '@/utils/kaalchakra';
 
-export function RitualDock({ todayId, state, targetRef, onPrepare, onReturnToday, onReset, onHover }: {
+export function RitualDock({ todayId, state, targetRef, onPrepare, onReset, onHover }: {
   todayId: string; state: 'ready' | 'prepared' | 'closed' | 'pending' | 'unavailable'; targetRef: React.RefObject<HTMLButtonElement>;
-  onPrepare: (dateId: string) => void; onReturnToday: () => void; onReset?: () => void; onHover: (hover: boolean) => void;
+  onPrepare: (dateId: string) => void; onReset?: () => void; onHover: (hover: boolean) => void;
 }) {
   const { boundaryHour } = useActivityDay();
   const x = useMotionValue(0), y = useMotionValue(0);
@@ -21,11 +21,12 @@ export function RitualDock({ todayId, state, targetRef, onPrepare, onReturnToday
     return Boolean(rect && clientX >= rect.left && clientX <= rect.right && clientY >= rect.top && clientY <= rect.bottom);
   };
   const prepare = () => {
-    try { assertTodayRitual(todayId, new Date(), boundaryHour); setMessage('Today is prepared. Complete your evening review to save the cross.'); onPrepare(todayId); }
+    try { assertTodayRitual(todayId, new Date(), boundaryHour); setMessage('Cross selected.'); onPrepare(todayId); }
     catch (cause) { setMessage(cause instanceof Error ? cause.message : 'Please return to today.'); }
   };
+  if (state !== 'ready' && state !== 'prepared') return null;
   return <div className="kc-ritual-dock" data-dragging={dragging}>
-    <motion.button type="button" aria-label="Drag the cross onto today, or press to cross today" disabled={state !== 'ready'} style={{ x, y }} className="kc-cross-token" data-dragging={dragging}
+    {state === 'ready' && <motion.button type="button" aria-label="Drag the cross onto today, or press to cross today" title="Cross today" style={{ x, y }} className="kc-cross-token" data-dragging={dragging}
       onClick={event => { if (event.detail === 0 && state === 'ready') prepare(); }}
       onPointerDown={event => {
         if (state !== 'ready' || event.button !== 0) return;
@@ -33,14 +34,19 @@ export function RitualDock({ todayId, state, targetRef, onPrepare, onReturnToday
         pointer.current = { id: event.pointerId, x: event.clientX, y: event.clientY }; setDragging(true); setMessage('Only today accepts this cross.');
       }}
       onPointerMove={event => { const start = pointer.current; if (!start || start.id !== event.pointerId) return; x.set(event.clientX - start.x); y.set(event.clientY - start.y); onHover(overToday(event.clientX, event.clientY)); }}
-      onPointerUp={event => { if (pointer.current?.id !== event.pointerId) return; const valid = overToday(event.clientX, event.clientY); cancel(); if (valid) prepare(); else setMessage('Place the cross on today only. Use Return to today to bring it into view.'); }}
+      onPointerUp={event => {
+        const start = pointer.current;
+        if (!start || start.id !== event.pointerId) return;
+        const tapped = Math.hypot(event.clientX - start.x, event.clientY - start.y) < 6;
+        const valid = overToday(event.clientX, event.clientY);
+        cancel();
+        if (valid || tapped) prepare();
+        else setMessage('Place the cross on today.');
+      }}
       onPointerCancel={cancel} onLostPointerCapture={() => { if (pointer.current) cancel(); }} onKeyDown={event => { if (event.key === 'Escape') { event.preventDefault(); cancel(); } }}>
-      {state === 'closed' ? <Check className="h-6 w-6" /> : <X className="h-7 w-7" strokeWidth={1.5} />}
-    </motion.button>
-    {state === 'ready' && <button type="button" onClick={prepare} className="kc-secondary">Cross today</button>}
-    {state === 'prepared' && onReset && <button type="button" onClick={onReset} className="kc-secondary gap-2"><RotateCcw className="h-3.5 w-3.5" />Remove cross</button>}
-    {state !== 'ready' && <span className="text-xs text-muted-foreground">{state === 'prepared' ? 'Cross chosen · saved with your review' : state === 'closed' ? 'Your cross is saved' : state === 'pending' ? 'Review waiting to save' : 'Only today can be crossed'}</span>}
-    <button type="button" onClick={onReturnToday} className="kc-icon-button" aria-label={state === 'unavailable' ? 'Return to reviewed day' : 'Return to today'}><ArrowUp className="h-4 w-4" /></button>
+      <X className="h-5 w-5" strokeWidth={1.5} />
+    </motion.button>}
+    {state === 'prepared' && onReset && <button type="button" onClick={onReset} className="kc-cross-token" aria-label="Remove selected cross" title="Remove cross"><RotateCcw className="h-4 w-4" /></button>}
     <span className="sr-only" role="status" aria-live="polite">{message}</span>
   </div>;
 }

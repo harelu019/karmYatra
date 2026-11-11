@@ -19,7 +19,7 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { key: 'h', href: '/habit-tracker', label: 'Habits' },
   { key: 'k', href: '/tasks', label: 'Tasks' },
   { key: 'g', href: '/goals', label: 'Goals' },
-  { key: 'l', href: '/kaalchakra', label: 'Kaalchakra' },
+  { key: 'l', href: '/kaalchakra', label: 'Goal Calendar' },
   { key: 'p', href: '/promises', label: 'Promises' },
   { key: 'r', href: '/habit-tracker', label: 'Tracker' },
   { key: 'n', href: '/analysis', label: 'Analysis' },

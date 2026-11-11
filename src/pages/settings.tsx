@@ -1,3 +1,5 @@
+import { NotificationPermissionStatus } from '@/components/settings/NotificationPermissionStatus';
+import { DayReviewSectionsEditor } from '@/components/settings/DayReviewSectionsEditor';
 import * as React from "react";
 import { useSettings } from "@/context/SettingsContext";
 import {
@@ -650,6 +652,7 @@ export default function SettingsPage() {
               ) : (
                 /* Dynamic registry settings */
                 <div className="app-panel flex flex-col px-5 py-2">
+                  {activeCategory === 'notificationsSound' && <NotificationPermissionStatus />}
                   {activeCategory === 'keyboard' && <ShortcutRemapper bindings={settings.keyboardBindings || {}} onChange={(id, value) => updateSetting('keyboardBindings', id === '__reset__' ? DEFAULT_SETTINGS.keyboardBindings : { ...(settings.keyboardBindings || {}), [id]: value })} />}
                   {filteredDefinitions.length === 0 ? (
                     <p className="text-xs text-muted-foreground text-center py-10">
@@ -686,8 +689,10 @@ export default function SettingsPage() {
                           </div>
 
                           {/* Control Input */}
-                          <div className="flex items-center gap-3 shrink-0 self-end sm:self-center">
-                            {def.type === "boolean" ? (
+                          <div className={def.type === "day-review-sections" ? "w-full min-w-0 sm:max-w-md" : "flex items-center gap-3 shrink-0 self-end sm:self-center"}>
+                            {def.type === "day-review-sections" ? (
+                              <DayReviewSectionsEditor value={settings.dayReviewSections} onChange={(sections) => { void updateSetting('dayReviewSections', sections); }} />
+                            ) : def.type === "boolean" ? (
                               <label className="relative inline-flex items-center cursor-pointer">
                                 <input
                                   type="checkbox"

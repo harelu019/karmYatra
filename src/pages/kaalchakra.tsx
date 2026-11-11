@@ -7,7 +7,7 @@ export default function Kaalchakra() {
   const { todayId } = useKaalchakra();
   const [review, setReview] = useState<string | null>(null);
   return <div className="workspace-page kc-page w-full">
-    <h1 className="sr-only">Kaalchakra</h1>
+    <h1 className="sr-only">Goal Calendar</h1>
     <KaalchakraExperience onPrepare={date => setReview(date)} onReview={() => setReview(todayId)} />
     <EndDayModal isOpen={Boolean(review)} onClose={() => setReview(null)} dateId={review ?? todayId} />
   </div>;

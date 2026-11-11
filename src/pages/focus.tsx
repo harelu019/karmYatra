@@ -7,9 +7,8 @@ const FocusStatsView = React.lazy(() => import("@/components/focus/FocusStatsVie
 import { FocusRatingModal } from "@/components/focus/FocusRatingModal";
 import { useFocusSessions } from "@/hooks/useFocusSessions";
 import { useFocusTimer } from "@/hooks/useFocusTimer";
-import { useLocation } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useTasks } from "@/hooks/useTasks";
-import type { SegmentTask } from "@/types/tasks";
 import { Timer, BarChart3, NotebookPen, Sparkles, CalendarClock, Cloud, CheckCircle2, CloudOff, LoaderCircle, RotateCw } from "lucide-react";
 import { formatDurationSeconds } from "@/utils/focusTime";
 import { toast } from "@/lib/toast";
@@ -21,7 +20,10 @@ import { observePendingWrite } from '@/lib/pendingWrite';
 export default function FocusPage() {
   const { isLocalWorkspace } = useAuth();
   const [, setLocation] = useLocation();
-  const searchParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
+  const search = useSearch();
+  const searchParams = new URLSearchParams(search);
+  const requestedTaskId = searchParams.get('taskId');
+  const handledTaskRequest = React.useRef<string | null>(null);
   const initialTab = searchParams.get("tab") === "stats" ? "stats" : searchParams.get("tab") === "notes" ? "notes" : "timer";
   const [activeTab, setActiveTab] = React.useState<"timer" | "stats" | "notes">(initialTab);
   React.useEffect(() => {
@@ -48,6 +50,8 @@ export default function FocusPage() {
   } = useFocusSessions();
 
   const timer = useFocusTimer();
+  const linkCurrentTask = React.useRef(timer.setLinkedTask);
+  linkCurrentTask.current = timer.setLinkedTask;
   const { calendar: { events } } = useCalendarIntegration();
   const { settings } = useSettings();
 
@@ -132,21 +136,17 @@ export default function FocusPage() {
   }, [events, timer.activeSession, settings.pomodoroFocusDuration]);
 
   React.useEffect(() => {
-    const taskId = searchParams.get("taskId");
-    if (taskId && !timer.activeSession?.taskId && allTasks && allTasks.length > 0) {
-      const targetTask = allTasks.find((t: SegmentTask) => t.id === taskId);
-      if (targetTask) {
-        timer.setLinkedTask(
-          targetTask.id,
-          targetTask.title,
-          targetTask.segmentId ?? null,
-          targetTask.segmentName ?? null,
-          targetTask.categoryId ?? null
-        );
-        toast.info(`Linked task: ${targetTask.title}`);
-      }
-    }
-  }, [allTasks, timer.activeSession?.taskId]);
+    if (!requestedTaskId) { handledTaskRequest.current = null; return; }
+    if (handledTaskRequest.current === requestedTaskId) return;
+    const target = allTasks.find((task) => task.id === requestedTaskId && task.status === 'pending');
+    if (!target) return;
+    handledTaskRequest.current = requestedTaskId;
+    if (timer.activeSession?.taskId === target.id) return;
+    const linkTask = () => linkCurrentTask.current(target.id, target.title, target.segmentId, target.segmentName, target.categoryId ?? null);
+    if (timer.activeSession?.status === 'running' && timer.activeSession.taskId) {
+      toast.warning(`Focus is already running. Switch to ${target.title}?`, { action: { label: 'Switch task', onClick: linkTask } });
+    } else linkTask();
+  }, [allTasks, requestedTaskId, timer.activeSession?.status, timer.activeSession?.taskId]);
 
   const handleRatingSubmit = (rating?: number, note?: string) => {
     const session = timer.pendingRatingSession;

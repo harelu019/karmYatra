@@ -23,6 +23,8 @@ export type RecurrenceEditScope = 'occurrence' | 'future' | 'series';
 export interface RecurrenceRuleChange {
   fromDate: string;
   rule: TaskRecurrence | null;
+  /** The date used for cadence and occurrence limits. Older rules use fromDate. */
+  anchorDate?: string;
   /** Past history at edit time is preserved; canceled future tasks stay canceled. */
   preserveBeforeDate?: string;
 }

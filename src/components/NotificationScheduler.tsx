@@ -1,3 +1,4 @@
+import { localNotificationTimestamp as localTimestamp, planTaskReminders, quietHoursEnd, type TaskReminderSnooze } from '@/utils/taskReminders';
 import { taskTargetAlarm } from '@/utils/taskFocusProgress';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { useCallback, useEffect, useRef } from 'react';
@@ -32,6 +33,7 @@ interface PlannedNotification {
   taskId?: string;
   status: DeliveryState;
   updatedAt: number;
+  snoozedUntil?: number;
   delivery?: 'in-app' | 'scheduled' | 'system' | 'desktop' | 'muted' | 'quiet-hours';
   systemNotification?: boolean;
   alarmSound?: boolean;
@@ -48,19 +50,6 @@ const DAY_NAMES = ['sunday', 'monday', 'tuesday', 'wednesday', 'thursday', 'frid
 
 function localDateId(date: Date): string {
   return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
-/** Constructs local wall time so the runtime applies the current timezone and DST rules. */
-function localTimestamp(dateId: string, time: string): number | null {
-  const dateParts = dateId.split('-').map(Number);
-  const timeParts = time.split(':').map(Number);
-  if (dateParts.length !== 3 || timeParts.length !== 2 || [...dateParts, ...timeParts].some((part) => !Number.isFinite(part))) return null;
-  const [year, month, day] = dateParts;
-  const [hour, minute] = timeParts;
-  if (month < 1 || month > 12 || day < 1 || day > 31 || hour < 0 || hour > 23 || minute < 0 || minute > 59) return null;
-  const result = new Date(year, month - 1, day, hour, minute, 0, 0);
-  if (result.getFullYear() !== year || result.getMonth() !== month - 1 || result.getDate() !== day) return null;
-  return Number.isFinite(result.getTime()) ? result.getTime() : null;
 }
 
 function addDays(date: Date, days: number): Date {
@@ -132,6 +121,7 @@ function buildPlan(
   uid: string,
   lastBackupAt: number | null,
   now: number,
+  snoozes: TaskReminderSnooze[] = [],
 ): PlannedNotification[] {
   const plan: PlannedNotification[] = [];
   const add = (entry: Omit<PlannedNotification, 'status' | 'updatedAt'>) => {
@@ -203,25 +193,7 @@ function buildPlan(
     });
   }
 
-  if (settings.taskRemindersEnabled) {
-    for (const task of tasks) {
-      if (task.status !== 'pending' || !task.reminderEnabled || !task.scheduledTime || !task.dateId || task.isInbox) continue;
-      const eventAt = localTimestamp(task.dateId, task.scheduledTime);
-      if (eventAt === null || eventAt <= now) continue;
-      const leadTime = task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore;
-      const fireAt = eventAt - leadTime * 60_000;
-      add({
-        id: `task:${task.id}:${eventAt}:${leadTime}`,
-        kind: 'task',
-        title: `Coming up: ${task.title}`,
-        body: `Scheduled to start at ${task.scheduledTime}.`,
-        fireAt,
-        eventAt,
-        route: '/tasks',
-        taskId: task.id,
-      });
-    }
-  }
+  for (const entry of planTaskReminders(tasks, settings, now, snoozes)) add(entry);
 
   if (settings.routineRemindersEnabled || settings.weeklyReviewEnabled) {
     const today = new Date(now);
@@ -263,26 +235,6 @@ function buildPlan(
   }
 
   return plan;
-}
-
-function quietHoursEnd(now: number, start: string, end: string): number | null {
-  const toMinutes = (value: string) => {
-    const [hours, minutes] = value.split(':').map(Number);
-    return Number.isFinite(hours) && Number.isFinite(minutes) ? hours * 60 + minutes : null;
-  };
-  const startMinute = toMinutes(start);
-  const endMinute = toMinutes(end);
-  if (startMinute === null || endMinute === null || startMinute === endMinute) return null;
-  const current = new Date(now);
-  const currentMinute = current.getHours() * 60 + current.getMinutes();
-  const active = startMinute < endMinute
-    ? currentMinute >= startMinute && currentMinute < endMinute
-    : currentMinute >= startMinute || currentMinute < endMinute;
-  if (!active) return null;
-  const endDate = new Date(current);
-  endDate.setHours(Math.floor(endMinute / 60), endMinute % 60, 0, 0);
-  if (endDate.getTime() <= now) endDate.setDate(endDate.getDate() + 1);
-  return endDate.getTime();
 }
 
 function routeFor(entry: Pick<PlannedNotification, 'route' | 'taskId'>): string {
@@ -367,9 +319,11 @@ export function NotificationScheduler() {
     const store = readStore(storeKey);
     const entry = store.entries[id];
     if (!entry) return;
-    store.entries[id] = { ...entry, status: 'snoozed', fireAt: Date.now() + 5 * 60_000, updatedAt: Date.now() };
+    const snoozedUntil = Date.now() + 5 * 60_000;
+    store.entries[id] = { ...entry, status: 'snoozed', fireAt: snoozedUntil, snoozedUntil, updatedAt: Date.now() };
     writeStore(storeKey, store);
     planSignatureRef.current = '';
+    reconcileRef.current();
   }, []);
 
   const deliverDue = useCallback((now = Date.now()) => {
@@ -451,7 +405,7 @@ export function NotificationScheduler() {
           }
         } else if (entry.kind === 'focus-warning' && !currentSettings.alertSystemNotification) {
           delivery = 'muted';
-        } else if (visible) {
+        } else if (visible && (entry.kind !== 'task' || document.hasFocus() || !currentSettings.notificationsEnabled)) {
           const open = () => navigateTo(entry);
           const snooze = () => snoozeEntry(entry.id);
           toast(entry.title, {
@@ -482,7 +436,8 @@ export function NotificationScheduler() {
     if (current.loading) return;
     const now = Date.now();
     const lastBackupAt = getBackupAt(current.uid);
-    const plan = buildPlan(current.allTasks, current.activeSession, current.settings, current.uid, lastBackupAt, now);
+    const plan = buildPlan(current.allTasks, current.activeSession, current.settings, current.uid, lastBackupAt, now,
+      Object.values(readStore(`karmyatra:notification-schedule:v1:${current.uid || 'device'}`).entries));
     const signature = JSON.stringify({
       uid: current.uid,
       plan: plan.map(({ id, fireAt, title, body, route, taskId }) => [id, fireAt, title, body, route, taskId]),
@@ -635,13 +590,15 @@ export function NotificationScheduler() {
         .filter((entry) => entry.status === 'scheduled')
         .map((entry) => ({ id: entry.id, fireAt: entry.fireAt }));
       const workerOwnsAlarms = replaceWebNotificationAlarms(alarms);
-      if (workerOwnsAlarms || nextScheduledAt === null) {
+      if (nextScheduledAt === null) {
         if (fallbackReconcileTimerRef.current !== null) {
           window.clearTimeout(fallbackReconcileTimerRef.current);
           fallbackReconcileTimerRef.current = null;
         }
       } else {
-        scheduleFallbackReconcile(Math.max(0, nextScheduledAt - now));
+        // Keep a one-shot watchdog even when the worker accepted the alarms.
+        // Workers can fail asynchronously or be suspended after postMessage.
+        scheduleFallbackReconcile(Math.max(0, nextScheduledAt - now + (workerOwnsAlarms ? 1000 : 0)));
       }
     } else if (nextScheduledAt !== null) {
       // Native alarms are primary. A one-shot foreground check recovers alarms

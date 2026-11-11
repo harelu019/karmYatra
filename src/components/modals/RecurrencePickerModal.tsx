@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import { CaptureDialog } from '../capture/CaptureDialog';
 import React, { useState, useEffect } from 'react';
 import { X, Repeat, Calendar, Check, Ban, Hash, Sparkles } from 'lucide-react';
@@ -280,8 +281,7 @@ export function RecurrencePickerModal({
                 <span className="text-xs text-muted-foreground">
                   Task series ceases after this date:
                 </span>
-                <input
-                  type="date"
+                <DateField
                   value={endsOnDate}
                   onChange={(e) => setEndsOnDate(e.target.value)}
                   className="w-full h-9 rounded-xl border border-border bg-card px-3 text-xs text-foreground focus:outline-none focus:border-purple-500"

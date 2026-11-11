@@ -99,13 +99,14 @@ function KaalchakraView(props: ViewProps) {
       <div className="kc-calendar-toolbar">
         <div className="flex min-w-0 items-center gap-2"><CalendarDays className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-300" /><h2 className="font-serif text-xl font-medium">{compact ? 'A day, deliberately closed' : 'Your days ahead'}</h2></div>
         <div className="kc-calendar-actions">
-          {props.onReview && <button type="button" onClick={props.onReview} className="kc-secondary">Review today</button>}
+          {props.onReview && <button type="button" onClick={props.onReview} className="kc-secondary">Day Closure</button>}
           {!compact && <><button type="button" onClick={returnToday} className="kc-secondary">{reviewDate && reviewDate !== todayId ? 'Review day' : 'Today'}</button><label className="kc-jump-label"><span className="sr-only">Jump to month</span><input type="month" aria-label="Jump to month" min="1000-01" max="9998-12" value={jump.date.slice(0, 7)} onChange={event => { const id = `${event.target.value}-01`; if (parseLocalDateId(id)) setJump(current => ({ date: id, sequence: current.sequence + 1 })); }} className="kc-month-input" /></label></>}
-          <button type="button" className="kc-icon-button" aria-label="About the Kaalchakra practice" onClick={props.onAbout}><CircleHelp className="h-4 w-4" /></button>
-          {props.onExpand && <button type="button" className="kc-secondary gap-1.5" onClick={props.onExpand} aria-label="Expand Kaalchakra calendar"><Maximize2 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Expand</span></button>}
+          <button type="button" className="kc-icon-button" aria-label="About Goal Calendar" onClick={props.onAbout}><CircleHelp className="h-4 w-4" /></button>
+          {props.onExpand && <button type="button" className="kc-secondary gap-1.5" onClick={props.onExpand} aria-label="Expand Goal Calendar"><Maximize2 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Expand</span></button>}
         </div>
       </div>
-      <ContinuousCalendar compact={compact} baseDate={reviewDate ?? todayId} todayId={todayId} selectedDate={props.selectedDate} onSelect={props.setSelectedDate} preparedDate={preparedDate} hover={hover} todayRef={todayRef} eventsByDate={eventsByDate} deadlines={deadlines} contributions={contributions} jump={jump} scroll={props.scroll} />
+      <ContinuousCalendar compact={compact} baseDate={reviewDate ?? todayId} todayId={todayId} selectedDate={props.selectedDate} onSelect={props.setSelectedDate} preparedDate={preparedDate} hover={hover} todayRef={todayRef} eventsByDate={eventsByDate} deadlines={deadlines} contributions={contributions} jump={jump} scroll={props.scroll}
+        monthHeaderActions={reviewDate && <RitualDock todayId={todayId} state={state} targetRef={todayRef} onPrepare={onPrepare} onReset={onReset} onHover={setHover} />} />
       <div className="kc-legend"><span><i className="kc-legend-x">×</i>Chosen cross</span><span><i className="kc-work-dot" />Linked work</span><span><i className="kc-event-dot" />Event</span><span><Flag className="h-3 w-3" />Deadline</span></div>
     </div>
     {!compact && <aside className="kc-aside" aria-label="Goals and selected day">
@@ -114,7 +115,6 @@ function KaalchakraView(props: ViewProps) {
     </aside>}
     </div>
     {calendar.eventError && <p role="alert" className="mt-2 text-xs text-destructive">{calendar.eventError}</p>}
-    {reviewDate && <RitualDock todayId={todayId} state={state} targetRef={todayRef} onPrepare={onPrepare} onReturnToday={returnToday} onReset={onReset} onHover={setHover} />}
     {compact && <GoalOverview onManage={props.onManage} onCountdown={props.onCountdown} />}
     {compact && <details className="kc-compact-details"><summary>Events & reflection · {format(parseLocalDateId(props.selectedDate)!, 'd MMM')}</summary><DayDetails dateId={props.selectedDate} onEvent={props.onEvent} /></details>}
   </div>;
@@ -143,7 +143,7 @@ export function KaalchakraExperience(props: Props) {
       <Dialog.Content forceMount asChild aria-describedby="kc-spotlight-description" onCloseAutoFocus={event => { event.preventDefault(); if (expandButton.current?.isConnected) expandButton.current.focus({ preventScroll: true }); }}>
         <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .2 }} className="fixed inset-0 z-[181] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
         <motion.div layoutId="kaalchakra-calendar-frame" transition={{ type: 'spring', stiffness: 280, damping: 32 }} className="app-glass-surface app-popup-surface kc-spotlight max-h-[94dvh] w-[min(96vw,1240px)] overflow-y-auto rounded-[28px] border border-border bg-card text-foreground shadow-2xl">
-          <header className="kc-spotlight-header"><div><Dialog.Title className="font-serif text-xl font-semibold">Kaalchakra</Dialog.Title><Dialog.Description id="kc-spotlight-description" className="mt-1 text-[11px] text-muted-foreground">Your reflection stays right where you left it.</Dialog.Description></div><Dialog.Close type="button" className="kc-secondary inline-flex items-center gap-2"><Minimize2 className="h-3.5 w-3.5" />Return to review</Dialog.Close></header>
+          <header className="kc-spotlight-header"><div><Dialog.Title className="font-serif text-xl font-semibold">Goal Calendar</Dialog.Title><Dialog.Description id="kc-spotlight-description" className="mt-1 text-[11px] text-muted-foreground">Your reflection stays right where you left it.</Dialog.Description></div><Dialog.Close type="button" className="kc-secondary inline-flex items-center gap-2"><Minimize2 className="h-3.5 w-3.5" />Return to Day Closure</Dialog.Close></header>
           <KaalchakraView {...shared} compact={false} scroll={fullScroll} />
         </motion.div>
         </motion.div>
@@ -151,7 +151,7 @@ export function KaalchakraExperience(props: Props) {
     </Dialog.Portal></Dialog.Root>}</AnimatePresence>
     <GoalCountdownDialog open={Boolean(countdown)} initialGoalId={countdown?.goalId} onClose={() => setCountdown(null)} onManage={() => { setCountdown(null); setManage(true); }} onShowDate={date => { setCountdown(null); setSelectedDate(date); setNavigation(current => ({ date, sequence: current.sequence + 1 })); if (props.compact) setExpanded(true); }} />
     <GoalLinks open={manage} onClose={() => setManage(false)} />
-    <KaalchakraDialog open={about} onClose={() => setAbout(false)} title="Time, given a purpose." description="Kaalchakra means the wheel of time. This calendar connects the days ahead with the goals you have chosen.">
+    <KaalchakraDialog open={about} onClose={() => setAbout(false)} title="Time, given a purpose." description="The Goal Calendar connects the days ahead with the goals you have chosen.">
       <div className="space-y-4 text-sm leading-relaxed text-muted-foreground"><p>The daily cross is a closure ritual: a moment to acknowledge today after reflection. It appears once across every goal calendar. It does not automatically record progress on those goals.</p><p>The practice takes inspiration from <a className="kc-text-link" href="https://jamesclear.com/stop-procrastinating-seinfeld-strategy" target="_blank" rel="noreferrer">Don’t Break the Chain (the Seinfeld strategy)</a> and <a className="kc-text-link" href="https://waitbutwhy.com/2014/05/life-weeks.html" target="_blank" rel="noreferrer">Life Calendars</a>, a visual reminder of finite time sometimes associated with <em>memento mori</em>.</p><p><a className="kc-text-link" href="https://pubmed.ncbi.nlm.nih.gov/26479070/" target="_blank" rel="noreferrer">Research on progress monitoring</a> supports recording and reviewing progress toward goals. This particular countdown and gesture have not been independently established as a proven intervention.</p><p>Countdowns compare local calendar dates, without estimating every month as 30 days. Closing today never subtracts an extra day. Your deadline remains the date shown in Goals.</p></div>
     </KaalchakraDialog>
     <EventEditor open={Boolean(eventDraft)} initial={eventDraft?.initial ?? { title: '', dateId: todayId, startTime: '09:00', endTime: '09:30' }} event={eventDraft?.event} goals={goals} onClose={() => setEventDraft(null)} onSave={async value => { if (eventDraft?.event) await calendar.editEvent(eventDraft.event.id, value); else await calendar.addEvent(value); setSelectedDate(value.dateId); setNavigation(current => ({ date: value.dateId, sequence: current.sequence + 1 })); }} onDelete={eventDraft?.event ? () => calendar.removeEvent(eventDraft.event!.id) : undefined} />

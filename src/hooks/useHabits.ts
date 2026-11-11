@@ -1003,13 +1003,13 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     date: string,
     state: HabitState
   ): Promise<void> => {
-    await persistTemplates(segmentTemplates, dayTemplates, {
-      ...historyLogs,
-      [habitId]: {
-        ...(historyLogs[habitId] ?? {}),
-        [date]: cleanHabitState(state),
-      },
-    });
+    if (!uid) throw new Error('User not authenticated');
+    const ref = doc(db, 'users', uid, 'habitTemplates', 'main');
+    const batch = writeBatch(db);
+    // Create a missing legacy document and replace just this day's state atomically.
+    batch.set(ref, {}, { merge: true });
+    batch.update(ref, new FieldPath('historyLogs', habitId, date), cleanHabitState(state), 'updatedAt', Timestamp.now());
+    await batch.commit();
   };
 
   const addWishlistHabit = async (habit: string): Promise<void> => {

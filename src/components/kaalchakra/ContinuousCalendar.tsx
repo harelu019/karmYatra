@@ -15,6 +15,7 @@ interface Props {
   preparedDate?: string | null; hover: boolean; todayRef: React.RefObject<HTMLButtonElement>;
   eventsByDate: Map<string, CalendarEvent[]>; deadlines: Map<string, Goal[]>; contributions: Set<string>;
   jump: { date: string; sequence: number }; scroll: React.MutableRefObject<CalendarScroll>;
+  monthHeaderActions?: React.ReactNode;
 }
 
 function MonthCard({ month, ...props }: Omit<Props, 'jump' | 'scroll'> & { month: string }) {
@@ -31,7 +32,16 @@ function MonthCard({ month, ...props }: Omit<Props, 'jump' | 'scroll'> & { month
   const pending = new Map(pendingReviews.map(review => [review.dateId, review]));
   const weekday = Array.from({ length: 7 }, (_, index) => format(new Date(2024, 0, 7 + (index + firstDay) % 7), 'EEEEE'));
   return <section className="kc-month" aria-label={format(date, 'MMMM yyyy')}>
-    <div className="kc-month-heading"><div><p className="kc-eyebrow">{format(date, 'yyyy')} · {month === monthId(props.todayId) ? 'This month' : month < monthId(props.todayId) ? 'A chapter behind you' : 'Room for what matters'}</p><h3 className="font-serif text-2xl font-medium tracking-tight sm:text-3xl">{format(date, 'MMMM')}</h3></div><span className="text-[10px] text-muted-foreground">{count} days</span></div>
+    <div className="kc-month-heading">
+      <div className="min-w-0">
+        <p className="kc-eyebrow">{format(date, 'yyyy')} · {month === monthId(props.todayId) ? 'This month' : month < monthId(props.todayId) ? 'A chapter behind you' : 'Room for what matters'}</p>
+        <h3 className="font-serif text-2xl font-medium tracking-tight sm:text-3xl">{format(date, 'MMMM')}</h3>
+      </div>
+      <div className="kc-month-heading-actions">
+        <span className="shrink-0 whitespace-nowrap text-[10px] text-muted-foreground">{count} days</span>
+        {month === monthId(props.baseDate) && props.monthHeaderActions}
+      </div>
+    </div>
     <div className="kc-weekdays" aria-hidden="true">{weekday.map((day, index) => <span key={index}>{day}</span>)}</div>
     <div className="kc-days" role="group" aria-label={`Days in ${format(date, 'MMMM yyyy')}`}>
       {Array.from({ length: 42 }, (_, index) => {
@@ -45,7 +55,7 @@ function MonthCard({ month, ...props }: Omit<Props, 'jump' | 'scroll'> & { month
         const prepared = props.preparedDate === id && today && !crossed && !queued;
         const events = props.eventsByDate.get(id) ?? [], goals = props.deadlines.get(id) ?? [];
         const label = `${format(new Date(date.getFullYear(), date.getMonth(), day), 'EEEE, MMMM d, yyyy')}${today ? ', today' : ''}${crossed ? ', chosen cross saved' : prepared ? ', cross prepared, not yet saved' : queued ? `, review ${queued.state}` : closed ? ', review saved without a cross' : ''}${goals.length ? `, ${goals.length} goal deadlines` : ''}${events.length ? `, ${events.length} events` : ''}`;
-        return <button type="button" key={id} ref={today ? props.todayRef : undefined} onClick={() => props.onSelect(id)} aria-label={label} aria-current={today ? 'date' : undefined} aria-pressed={props.selectedDate === id} className="kc-day" data-today={today} data-past={id < props.todayId} data-closed={closed} data-prepared={prepared} data-drop={today && props.hover}>
+        return <button type="button" key={id} ref={today ? props.todayRef : undefined} onClick={() => props.onSelect(id)} aria-label={label} aria-current={today ? 'date' : undefined} aria-pressed={props.selectedDate === id} className="kc-day" data-today={today} data-past={id < props.todayId} data-closed={closed} data-prepared={prepared} data-drop={today && props.hover} data-deadline={goals.length > 0}>
           <span className="kc-day-number">{day}</span>{today && <span className="kc-today-label">Today</span>}
           {(crossed || prepared || queuedCross) && <svg viewBox="0 0 60 60" className="kc-day-cross" data-prepared={prepared} data-pending={queuedCross && !crossed} aria-hidden="true"><path d="M15 13 45 47" /><path d="M46 14 14 46" /></svg>}
           <span className="kc-day-marks">{goals.length > 0 && <Flag key={goals.map(goal => goal.id).join(',')} className="kc-deadline-marker h-3 w-3 text-amber-600 dark:text-amber-300" aria-hidden="true" />}{props.contributions.has(id) && <span className="kc-work-dot" title="Linked task completed" />}{events.length > 0 && <span className="kc-event-dot" />}</span>

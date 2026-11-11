@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import { useState } from 'react';
 import { Calendar, Link2, Loader2, Plus } from 'lucide-react';
 import { DurationInput } from './DurationInput';
@@ -126,8 +127,7 @@ export function AddTaskForm({
           {showDatePicker && (
             <div className="relative flex-1">
               <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <input
-                type="date"
+              <DateField
                 value={dateId}
                 min={minDateId}
                 onChange={(event) => setDateId(event.target.value)}

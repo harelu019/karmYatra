@@ -1,3 +1,4 @@
+import type { DayReviewSection } from '@/utils/dayReviewSections';
 // ── Karmyatra Settings Schema v1.2 ──────────────────────────────────────────
 export type SettingsCategory =
   | "appearance"
@@ -14,7 +15,7 @@ export type SettingsCategory =
   | "accountSecurity"
   | "about";
 
-export type SettingType = "boolean" | "number" | "string" | "select" | "time";
+export type SettingType = "boolean" | "number" | "string" | "select" | "time" | "day-review-sections";
 
 export interface SettingOption {
   value: string | number;
@@ -84,6 +85,7 @@ export interface LuminaSettings {
   draftAutoSaveIntervalMs: number;
   // Day & Time
   dayBoundaryHour: number;
+  dayReviewSections: DayReviewSection[];
   weekStartsOn: "monday" | "sunday";
   timeFormat: "12h" | "24h";
   // Keyboard

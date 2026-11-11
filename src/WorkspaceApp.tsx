@@ -7,7 +7,6 @@ import { NotificationScheduler } from "@/components/NotificationScheduler";
 import { preloadRoutes } from "@/lib/routePreload";
 import { Suspense, lazy, useState, useEffect, useSyncExternalStore, type ComponentType } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
-import { motion, AnimatePresence } from "framer-motion";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
 import { FocusTimerProvider } from "@/hooks/useFocusTimer";
 import { GlobalFloatingTimer } from "@/components/focus/GlobalFloatingTimer";
@@ -82,7 +81,7 @@ const Boards          = trackedLazyPage("Matrix", () => import("@/pages/boards")
 const Schedule        = trackedLazyPage("Schedule", () => import("@/pages/schedule"));
 const Planner         = trackedLazyPage("Planner", () => import("@/pages/planner"));
 const Accomplishments = trackedLazyPage("Archive", () => import("@/pages/accomplishments"));
-const Kaalchakra      = trackedLazyPage("Kaalchakra", () => import("@/pages/kaalchakra"));
+const Kaalchakra      = trackedLazyPage("Goal Calendar", () => import("@/pages/kaalchakra"));
 const Goals           = trackedLazyPage("Goals", () => import("@/pages/goals"));
 const Promises        = trackedLazyPage("Promises", () => import("@/pages/promises"));
 const Habits          = trackedLazyPage("Daily blocks", () => import("@/pages/habits"));
@@ -102,7 +101,7 @@ function PageLoader() {
   if (startupStatus === 'loading') return null;
   const pageName = ({
     '/': 'Today', '/tasks': 'Tasks', '/boards': 'Matrix', '/schedule': 'Schedule',
-    '/kaalchakra': 'Kaalchakra', '/planner': 'Planner', '/accomplishments': 'Archive', '/goals': 'Goals',
+    '/kaalchakra': 'Goal Calendar', '/planner': 'Planner', '/accomplishments': 'Archive', '/goals': 'Goals',
     '/promises': 'Promises', '/daily-blocks': 'Daily blocks', '/habit-tracker': 'Habit tracker',
     '/analysis': 'Analysis', '/flashback': 'Flashback', '/trophies': 'Trophies',
     '/focus': 'Focus', '/settings': 'Settings', '/guide': 'Guide',
@@ -174,21 +173,9 @@ function Router() {
     };
   }, [settings.preloadCommonScreens]);
 
-  useEffect(() => {
-    window.scrollTo({ top: 0, behavior: "instant" });
-  }, [location]);
-
   return (
-    <div data-fit-viewport={location.startsWith("/focus")} className={`workspace-route-frame grid w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0 grid-rows-[minmax(0,1fr)]" : "min-h-full"}`}>
-      <AnimatePresence mode="sync" initial={false}>
-        <motion.div
-          key={location}
-          initial={settings.reduceMotion ? false : { opacity: 0, y: 7 }}
-          animate={{ opacity: 1, y: 0 }}
-          exit={settings.reduceMotion ? undefined : { opacity: 0, y: -3, pointerEvents: "none" }}
-          transition={{ duration: settings.reduceMotion ? 0 : 0.2, ease: [0.22, 1, 0.36, 1] }}
-          className={`workspace-route-panel col-start-1 row-start-1 w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0 self-stretch" : "self-start"}`}
-        >
+    <div data-fit-viewport={location.startsWith("/focus")} className={`workspace-route-frame w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0" : ""}`}>
+      <div key={location} className={`workspace-route-panel min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0" : ""}`}>
           <Suspense fallback={<PageLoader />}>
             <ErrorBoundary key={location} fallbackTitle="This tab could not load" fallbackAction="reload" onError={() => {
               const current = getStartupProgress();
@@ -220,8 +207,7 @@ function Router() {
               </Switch>
             </ErrorBoundary>
           </Suspense>
-        </motion.div>
-      </AnimatePresence>
+      </div>
     </div>
   );
 }

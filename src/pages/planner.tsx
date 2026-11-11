@@ -11,9 +11,9 @@ import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
 import { useCategories } from '@/hooks/useCategories';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
-import { Calendar } from '@/components/ui/calendar';
-import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { DateJump } from '@/components/ui/date-jump';
 import type { SegmentTask } from '@/types/tasks';
+import { Link } from 'wouter';
 
 const weekLabelScope = (date: Date) => format(startOfWeek(date, { weekStartsOn: 1 }), 'yyyy-MM-dd');
 const dateId = (date: Date) => format(date, 'yyyy-MM-dd');
@@ -24,11 +24,10 @@ export default function PlannerPage() {
   const activeDate = new Date(`${today}T12:00:00`);
   const [weekDate, setWeekDate] = useState(activeDate);
   const [selectedDay, setSelectedDay] = useState(() => today);
-  const [calendarOpen, setCalendarOpen] = useState(false);
   const [draggedTask, setDraggedTask] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const selectedRowRef = useRef<HTMLDivElement | null>(null);
-  const { allTasks, getTasksForDates, overdueTasks, editTask, toggleTaskStatus } = useTasks();
+  const { allTasks, getTasksForDates, overdueTasks, moveTaskDate, toggleTaskStatus } = useTasks();
   const completion = useSmoothCompletion(weekLabelScope(weekDate));
   const { settings } = useSettings();
   const { categories } = useCategories();
@@ -45,7 +44,7 @@ export default function PlannerPage() {
 
   async function moveTask(taskId: string, targetDate: Date) {
     try {
-      await editTask(taskId, { dateId: dateId(targetDate), isInbox: false });
+      await moveTaskDate(taskId, dateId(targetDate));
       setDraggedTask(null);
       toast.success('Task added to this day');
     } catch {
@@ -66,7 +65,7 @@ export default function PlannerPage() {
         <div className="flex flex-wrap items-center gap-2">
           {!isCurrentWeek && <button type="button" onClick={() => { const now = activeDate; setWeekDate(now); setSelectedDay(dateId(now)); }} className="h-10 rounded-xl border border-border bg-card px-4 text-xs font-semibold hover:bg-muted">Jump to today</button>}
           <button type="button" onClick={() => setWeekDate((current) => subWeeks(current, 1))} aria-label="Previous week" className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-transform duration-150 hover:text-foreground motion-safe:hover:scale-110 motion-safe:active:scale-95 motion-reduce:transition-none"><ChevronLeft className="h-4 w-4" /></button>
-          <Popover open={calendarOpen} onOpenChange={setCalendarOpen}><PopoverTrigger asChild><button type="button" className="flex h-10 min-w-36 items-center justify-center gap-2 rounded-xl border border-primary/25 bg-primary/5 px-3 text-sm font-semibold text-primary hover:bg-primary/10"><CalendarDays className="h-4 w-4" />{weekLabel}</button></PopoverTrigger><PopoverContent align="end" className="w-auto rounded-2xl p-2"><p className="px-3 pt-2 text-xs font-semibold text-muted-foreground">Jump to any day</p><Calendar mode="single" selected={weekDate} onSelect={(day) => { if (!day) return; setWeekDate(day); setSelectedDay(dateId(day)); setCalendarOpen(false); }} captionLayout="dropdown" startMonth={new Date(2020, 0)} endMonth={new Date(2035, 11)} /></PopoverContent></Popover>
+          <DateJump date={weekDate} label={weekLabel} onSelect={(day) => { setWeekDate(day); setSelectedDay(dateId(day)); }} />
           <button type="button" onClick={() => setWeekDate((current) => addWeeks(current, 1))} aria-label="Next week" className="flex h-10 w-10 items-center justify-center rounded-xl border border-border bg-card text-muted-foreground transition-transform duration-150 hover:text-foreground motion-safe:hover:scale-110 motion-safe:active:scale-95 motion-reduce:transition-none"><ChevronRight className="h-4 w-4" /></button>
         </div>
       </header>
@@ -93,6 +92,7 @@ export default function PlannerPage() {
                     <div className={`flex h-10 w-10 flex-col items-center justify-center rounded-xl ${isToday ? 'bg-primary text-primary-foreground' : 'bg-muted text-foreground'}`}><span className="text-[9px] font-bold uppercase">{format(day, 'EEE')}</span><span className="text-sm font-bold leading-none">{format(day, 'd')}</span></div>
                     <div className="min-w-28"><p className="text-sm font-semibold text-foreground">{isToday ? 'Today' : format(day, 'EEEE')}</p><p className="text-[11px] text-muted-foreground">{format(day, 'MMMM d')}</p></div>
                     <div className="ml-auto flex min-w-40 flex-1 items-center gap-3 sm:max-w-sm"><span className="whitespace-nowrap text-[11px] font-medium text-muted-foreground">{duration(planned)} / {duration(capacity)}</span><div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted"><div className={`h-full rounded-full ${planned > capacity ? 'bg-rose-400' : 'bg-primary'}`} style={{ width: `${progress}%` }} /></div></div>
+                    <Link href={`/tasks?date=${id}`} aria-label={`Open tasks for ${format(day, 'MMMM d, yyyy')}`} className="rounded-lg px-2.5 py-2 text-xs font-medium text-primary hover:bg-primary/10 focus-visible:outline-ring">Open tasks</Link>
                     <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('lumina_open_quick_add', { detail: { defaultDateId: id } }))} className="flex h-8 shrink-0 items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/5 px-2.5 text-xs font-semibold text-primary transition hover:bg-primary/10"><Plus className="h-3.5 w-3.5" />Add</button>
                   </div>
                   <div className="px-3 pt-3 sm:px-4"><PlanningFeedback tasks={tasks} dateId={id} /></div>

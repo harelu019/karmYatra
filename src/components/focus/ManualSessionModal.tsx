@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import * as React from "react";
 import { X, Check, Calendar, Clock, Plus } from "lucide-react";
 import { format } from "date-fns";
@@ -106,8 +107,7 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Date</label>
-              <input
-                type="date"
+              <DateField
                 value={date}
                 onChange={(e) => setDate(e.target.value)}
                 className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground font-mono"

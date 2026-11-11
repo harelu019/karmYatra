@@ -104,7 +104,7 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
   };
 
   return (
-    <div ref={frameRef} data-transparent-surfaces={settings.transparentSurfaces ? "true" : undefined} className="lumina-app-frame connected-navigation fixed inset-0 flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem">
+    <div ref={frameRef} data-transparent-surfaces={settings.transparentSurfaces ? "true" : undefined} className="lumina-app-frame connected-navigation fixed inset-0 isolate flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem">
       {!settings.performanceMode && <PageGlow tint={pageTint} staticPalette={settings.colorfulBackgroundMode === 'static'} reduceMotion={settings.reduceMotion} />}
       <div className="navigation-frame" aria-hidden="true" />
       <div className="pointer-events-none absolute inset-x-0 top-0 z-[60]"><DayProgressBar /></div>
@@ -120,11 +120,10 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <AppHeader
           onOpenMobileMenu={() => setIsMobileOpen(true)}
-          onOpenQuickAdd={handleQuickAdd}
           onExpandSidebar={() => window.dispatchEvent(new Event('lumina_sidebar_expand'))}
           sidebarCollapsed={sidebarCollapsed}
         />
-        <main id="workspace-main" tabIndex={-1} ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain focus:outline-none ${location.startsWith('/focus') ? 'overflow-hidden pb-16 md:pb-0' : 'overflow-y-auto pb-16 md:pb-8'}`}>
+        <main id="workspace-main" tabIndex={-1} ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain focus:outline-none ${location.startsWith('/focus') ? 'overflow-hidden pb-16 md:pb-0' : 'overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'}`}>
           {children}
         </main>
       </div>

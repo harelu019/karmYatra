@@ -1,6 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { projectRecurringTasks, getRecurrenceOccurrenceId, findMissingRecurringOccurrencesForToday, recurrenceIndex } from '../src/utils/taskRecurrence';
+import {
+  findMissingRecurringOccurrencesForToday, getNextRecurringOccurrence, getRecurrenceOccurrenceId,
+  getRecurringSeriesHistory, getRecurringSeriesPreview, getRecurringSeriesSummaries,
+  previewRecurringSeriesChange, projectRecurringTasks, recurrenceIndex, replaceRecurringSeriesRules,
+} from '../src/utils/taskRecurrence';
+import { validateBackup } from '../src/utils/backupValidation';
 import type { SegmentTask } from '../src/types/tasks';
 
 const root: SegmentTask = {
@@ -23,6 +28,15 @@ test('previews future dates with independent status and no copied completion his
     assert.equal(task.subtasks?.[0].completed, false);
     assert.equal(task.scheduledTime, '10:00');
   }
+});
+
+test('projected repeats resolve a template for their own day without carrying a previous segment ID', () => {
+  const source = { ...root, segmentId: 'prior-block', segmentName: 'Morning', linkedTemplateId: 'template', linkedTemplateName: 'Morning', resolved: true };
+  const [projected] = projectRecurringTasks([source], ['2026-11-03'], '2026-11-02');
+  assert.equal(projected.segmentId, '');
+  assert.equal(projected.segmentName, '');
+  assert.equal(projected.linkedTemplateId, 'template');
+  assert.equal(projected.resolved, false);
 });
 test('saved finished and dropped occurrences override previews without duplication', () => {
   const finished = { ...root, id: getRecurrenceOccurrenceId(root.id, '2026-11-03'), dateId: '2026-11-03', recurrence: { type: 'daily' as const, parentSeriesId: root.id } };
@@ -101,4 +115,143 @@ test('a canceled future task stays canceled after its date passes, while prior h
   const previous = { ...root, id: getRecurrenceOccurrenceId(root.id, '2026-11-03'), dateId: '2026-11-03', recurrenceSeriesId: root.id, status: 'pending' as const };
   const canceled = { ...previous, id: getRecurrenceOccurrenceId(root.id, '2026-11-07'), dateId: '2026-11-07' };
   assert.deepEqual(projectRecurringTasks([master, previous, canceled], ['2026-11-03', '2026-11-07'], '2026-11-10').map((task) => task.id), [previous.id]);
+});
+
+function savedOccurrence(slot: string, patch: Partial<SegmentTask> = {}): SegmentTask {
+  return {
+    ...root, id: getRecurrenceOccurrenceId(root.id, slot), dateId: slot, recurrenceDateId: slot,
+    recurrenceSeriesId: root.id, status: 'pending', completedAt: null, ...patch,
+  };
+}
+
+test('series summaries and date browsing share upcoming slots and saved exception history', () => {
+  const today = '2026-11-03';
+  const master = { ...root, recurrenceRules: [
+    { fromDate: root.dateId, rule: { type: 'daily' as const } },
+    { fromDate: '2026-11-06', rule: { type: 'weekdays' as const }, preserveBeforeDate: today },
+  ] };
+  const tasks = [
+    master,
+    savedOccurrence(today, { status: 'dropped' }),
+    savedOccurrence('2026-11-04', { dateId: '2026-11-08' }),
+    savedOccurrence('2026-11-05', { deletedAt: '2026-11-04T10:00:00Z' }),
+    savedOccurrence('2026-11-07'),
+  ];
+  const [summary] = getRecurringSeriesSummaries(tasks, today);
+  assert.equal(summary.root.id, root.id);
+  assert.equal(summary.ended, false);
+  assert.equal(summary.rule?.type, 'weekdays');
+  assert.equal(summary.next?.task.dateId, '2026-11-06');
+  const preview = getRecurringSeriesPreview(tasks, root.id, today, 3);
+  assert.deepEqual(preview.map(({ task, projected }) => [task.dateId, projected]), [
+    ['2026-11-06', true], ['2026-11-08', false], ['2026-11-09', true],
+  ]);
+  assert.deepEqual(projectRecurringTasks(tasks, preview.map(({ task }) => task.dateId), today), preview.map(({ task }) => task));
+  assert.deepEqual(getRecurringSeriesHistory(tasks, root.id, today).map(({ state, moved }) => [state, moved]), [
+    ['pending', true], ['canceled', false], ['trashed', false], ['dropped', false], ['completed', false],
+  ]);
+});
+
+test('a moved occurrence owns its destination even after it is skipped', () => {
+  const original = '2026-11-04';
+  const destination = '2026-11-05';
+  const moved = savedOccurrence(original, { dateId: destination });
+  const native = savedOccurrence(destination);
+  for (const task of [moved, { ...moved, status: 'dropped' as const }]) {
+    const tasks = [native, root, task];
+    assert.deepEqual(projectRecurringTasks(tasks, [original, destination], original), [task]);
+    assert.equal(getRecurringSeriesHistory(tasks, root.id, original).find(({ task }) => task.id === native.id)?.state, 'overlapping');
+  }
+});
+
+test('a series can end while keeping saved tasks and a moved exception visible', () => {
+  const today = '2026-11-05';
+  const master = { ...root, recurrenceRules: [
+    { fromDate: root.dateId, rule: { type: 'daily' as const } },
+    { fromDate: today, rule: null, preserveBeforeDate: today },
+  ] };
+  const current = savedOccurrence(today);
+  const canceled = savedOccurrence('2026-11-06');
+  const moved = savedOccurrence('2026-11-07', { dateId: '2026-11-10' });
+  const tasks = [master, current, canceled, moved];
+  const [summary] = getRecurringSeriesSummaries(tasks, today);
+  assert.equal(summary.ended, true);
+  assert.equal(summary.endedOn, today);
+  assert.equal(summary.next?.task.id, current.id);
+  assert.deepEqual(getRecurringSeriesPreview(tasks, root.id, today).map(({ task }) => task.id), [current.id, moved.id]);
+});
+
+test('the next repeat jumps across inactive rules and interval gaps without a fixed date horizon', () => {
+  const first = '2080-02-29';
+  const master = { ...root, recurrenceRules: [
+    { fromDate: root.dateId, rule: null },
+    { fromDate: first, rule: { type: 'interval' as const, intervalDays: 365, endsAfterOccurrences: 2 } },
+  ] };
+  const tasks = [master, savedOccurrence(first, { status: 'finished' })];
+  const next = getNextRecurringOccurrence(tasks, root.id, '2026-11-03', '2026-11-03');
+  assert.equal(next?.dateId, '2081-02-28');
+  assert.deepEqual(next, projectRecurringTasks(tasks, ['2081-02-28'], '2026-11-03')[0]);
+  assert.equal(getNextRecurringOccurrence(tasks, root.id, '2081-03-01', '2026-11-03'), undefined);
+  assert.deepEqual(projectRecurringTasks([master], [first], root.dateId), projectRecurringTasks([{ ...master }], [first], root.dateId));
+});
+
+test('a scoped change previews schedule changes and retains finished or trashed roots as anchors', () => {
+  const today = '2026-11-05';
+  const anchor = { ...root, deletedAt: '2026-11-04T10:00:00Z' };
+  const effective = '2026-11-07';
+  const native = savedOccurrence('2026-11-08');
+  const exception = savedOccurrence('2026-11-09', { recurrenceException: true });
+  const tasks = [native, anchor, exception];
+  const rule = { type: 'interval' as const, intervalDays: 3 };
+  const impact = previewRecurringSeriesChange(tasks, root.id, rule, effective, today);
+  assert.equal(impact?.hidden, 1);
+  assert.equal(impact?.restored, 0);
+  assert.deepEqual(impact?.upcoming.map(({ task }) => task.dateId), ['2026-11-05', '2026-11-06', effective]);
+  assert.equal(getRecurringSeriesSummaries(tasks, today)[0]?.canEdit, true);
+  const wholeSeries = previewRecurringSeriesChange(tasks, root.id, rule, 'series', today);
+  assert.deepEqual(wholeSeries?.upcoming.map(({ task }) => task.dateId), ['2026-11-05', '2026-11-08', '2026-11-09']);
+  assert.equal(anchor.recurrence.type, 'daily');
+  assert.equal(getRecurringSeriesHistory(tasks, root.id, today).find(({ task }) => task.id === root.id)?.state, 'trashed');
+});
+
+test('legacy series without the original document use the earliest available rule with read-only series edits', () => {
+  const orphan = savedOccurrence('2026-11-03', { recurrence: { type: 'interval', intervalDays: 2, parentSeriesId: root.id }, recurrenceSeriesId: undefined });
+  const earlierException = savedOccurrence('2026-11-02', { recurrence: undefined, recurrenceException: true });
+  const [summary] = getRecurringSeriesSummaries([orphan, earlierException], '2026-11-04');
+  assert.equal(summary.id, root.id);
+  assert.equal(summary.canEdit, false);
+  assert.equal(summary.next?.task.dateId, '2026-11-05');
+});
+
+test('entire-series rewrites preserve historical cancellations and keep the original cadence anchor', () => {
+  const firstEdit = '2026-11-04';
+  const today = '2026-11-11';
+  const pastPending = savedOccurrence('2026-11-03');
+  const canceledAtCutover = savedOccurrence(firstEdit);
+  const canceledLater = savedOccurrence('2026-11-06');
+  const finished = savedOccurrence('2026-11-07', { status: 'finished' });
+  const dropped = savedOccurrence('2026-11-08', { status: 'dropped' });
+  const trashed = savedOccurrence('2026-11-09', { deletedAt: '2026-11-09T10:00:00Z' });
+  const exception = savedOccurrence('2026-11-10', { recurrenceException: true });
+  const moved = savedOccurrence(today, { dateId: '2026-11-15' });
+  const master = { ...root, recurrenceRules: replaceRecurringSeriesRules(root, { type: 'interval', intervalDays: 3 }, 'series', firstEdit) };
+  assert.deepEqual(projectRecurringTasks([master, canceledAtCutover], [firstEdit, '2026-11-05'], firstEdit).map((task) => task.dateId), ['2026-11-05']);
+
+  const edited = { ...master, recurrenceRules: replaceRecurringSeriesRules(master, { type: 'interval', intervalDays: 2, endsAfterOccurrences: 7 }, 'series', today) };
+  const tasks = [edited, pastPending, canceledAtCutover, canceledLater, finished, dropped, trashed, exception, moved];
+  assert.deepEqual(edited.recurrenceRules.at(-1), {
+    fromDate: today, anchorDate: root.dateId, preserveBeforeDate: today,
+    rule: { type: 'interval', intervalDays: 2, endsAfterOccurrences: 7 },
+  });
+  const historicalDates = ['2026-11-02', '2026-11-03', firstEdit, '2026-11-05', '2026-11-06', '2026-11-07', '2026-11-08', '2026-11-09', '2026-11-10'];
+  assert.deepEqual(projectRecurringTasks(tasks, historicalDates, today).map((task) => task.id),
+    [root, pastPending, finished, dropped, exception].map((task) => task.id));
+  assert.deepEqual(getRecurringSeriesHistory(tasks, root.id, today).filter(({ state }) => state === 'canceled').map(({ task }) => task.id),
+    [canceledLater.id, canceledAtCutover.id]);
+  assert.deepEqual(getRecurringSeriesPreview(tasks, root.id, today).map(({ task }) => task.dateId), ['2026-11-12', '2026-11-14', '2026-11-15']);
+
+  const backup = JSON.parse(JSON.stringify({ schemaVersion: 2, data: { segmentTasks: tasks } }));
+  const restored = validateBackup(backup).segmentTasks as unknown as SegmentTask[];
+  assert.deepEqual(restored[0].recurrenceRules, edited.recurrenceRules);
+  assert.deepEqual(getRecurringSeriesPreview(restored, root.id, today).map(({ task }) => task.dateId), ['2026-11-12', '2026-11-14', '2026-11-15']);
 });

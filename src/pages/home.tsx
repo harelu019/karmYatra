@@ -345,7 +345,7 @@ export default function HomePage() {
           className="group flex items-center gap-2 px-6 py-3 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 hover:scale-[1.02] active:scale-[0.98] transition-all"
         >
           <MoonStar className="w-4 h-4 group-hover:-rotate-12 transition-transform" />
-          <span>Finish Day & Evening Review</span>
+          <span>Day Closure</span>
         </button>
       </div>
       </div>

@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import * as React from "react";
 import {
   formatDurationSeconds,
@@ -556,7 +557,7 @@ export function FocusStatsView({
               />
             </div>
 
-            <input type="date" value={historyDate} onChange={(event) => { setHistoryDate(event.target.value); setHistoryLimit(30); }} aria-label="Filter sessions by date" className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground" />
+            <DateField value={historyDate} onChange={(event) => { setHistoryDate(event.target.value); setHistoryLimit(30); }} aria-label="Filter sessions by date" className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground" />
 
             <select
               value={modeFilter}

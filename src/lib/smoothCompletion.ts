@@ -1,12 +1,12 @@
 export const COMPLETION_SETTLE_MS = 350;
 
-type Pending = { timer: ReturnType<typeof setTimeout> | null; saving: boolean };
+type Pending = { timer: ReturnType<typeof setTimeout> | null; saving: boolean; completing: boolean };
 
 /** Owns the cancellation window independently of rendering or storage. */
 export class CompletionQueue {
   private pending = new Map<string, Pending>();
   constructor(private changed: () => void, private failed: (error: unknown) => void) {}
-  ids() { return new Set(this.pending.keys()); }
+  ids() { return new Set([...this.pending].flatMap(([id, entry]) => entry.completing ? [id] : [])); }
   isSaving(id: string) { return this.pending.get(id)?.saving ?? false; }
   toggle(id: string, completed: boolean, commit: () => void | Promise<void>): boolean {
     const current = this.pending.get(id);
@@ -17,7 +17,7 @@ export class CompletionQueue {
       }
       return false;
     }
-    const entry: Pending = { timer: null, saving: false };
+    const entry: Pending = { timer: null, saving: false, completing: !completed };
     this.pending.set(id, entry);
     const execute = async () => {
       entry.timer = null; entry.saving = true; this.changed();

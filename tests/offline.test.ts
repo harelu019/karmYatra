@@ -175,3 +175,22 @@ test('Kaalchakra month queries exclude the next month and event links can be rem
   assert.deepEqual((await getDoc(event)).data()?.goalIds, ['kept', 'newer-link']);
   assert.equal((await getDoc(event)).data()?.title, 'Milestone');
 });
+
+test('habit cell updates preserve other days and templates while clearing stale values', async () => {
+  const ref = doc(db, path('habit-cell-update'));
+  const id = 'habit.with.dot';
+  await setDoc(ref, {
+    dayTemplates: [{ id: 'morning' }],
+    historyLogs: { [id]: { '2026-11-11': { status: 'finished', value: 20 }, '2026-11-10': { status: 'skipped' } },
+      other: { '2026-11-11': { status: 'finished' } } },
+  });
+  const batch = writeBatch(db);
+  batch.set(ref, {}, { merge: true });
+  batch.update(ref, new FieldPath('historyLogs', id, '2026-11-11'), { status: 'pending' });
+  await batch.commit();
+  const data = (await getDoc(ref)).data()!;
+  assert.deepEqual(data.dayTemplates, [{ id: 'morning' }]);
+  assert.deepEqual(data.historyLogs[id]['2026-11-11'], { status: 'pending' });
+  assert.deepEqual(data.historyLogs[id]['2026-11-10'], { status: 'skipped' });
+  assert.deepEqual(data.historyLogs.other['2026-11-11'], { status: 'finished' });
+});

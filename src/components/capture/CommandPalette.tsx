@@ -59,7 +59,7 @@ function EntitySearchResults({ query, onNavigate }: { query: string; onNavigate:
   return (
     <>
       {taskResults.length > 0 && <CommandGroup heading="Tasks">
-        {taskResults.map((task) => <CommandItem key={`task-${task.id}`} value={`task ${task.title} ${task.notes ?? ''}`} onSelect={() => onNavigate(`/tasks?search=${encodeURIComponent(task.title)}`)} className="flex cursor-pointer items-center gap-2">
+        {taskResults.map((task) => <CommandItem key={`task-${task.id}`} value={`task ${task.id} ${task.title} ${task.notes ?? ''}`} onSelect={() => onNavigate(`/tasks?taskId=${encodeURIComponent(task.id)}`)} className="flex cursor-pointer items-center gap-2">
           <CheckSquare className="h-4 w-4 shrink-0 text-primary" />
           <span className="min-w-0 flex-1 truncate">{task.title}</span>
           <span className="shrink-0 text-[10px] text-muted-foreground">{task.status === 'finished' ? 'Completed' : task.dateId === 'inbox' || task.isInbox ? 'Today' : task.dateId}</span>
@@ -121,7 +121,6 @@ export function CommandPalette({
     runCommand(() => {
       setLocation(path);
       const url = new URL(path, window.location.origin);
-      if (url.pathname === '/tasks') window.dispatchEvent(new CustomEvent('lumina_tasks_search', { detail: { query: url.searchParams.get('search') ?? '', goalId: url.searchParams.get('goalId') ?? '' } }));
       if (url.pathname === '/goals') window.dispatchEvent(new CustomEvent('lumina_goal_open', { detail: { goalId: url.searchParams.get('goalId') ?? '' } }));
       if (url.pathname === '/accomplishments') window.dispatchEvent(new CustomEvent('lumina_journal_open', { detail: { date: url.searchParams.get('date') ?? '' } }));
     });
@@ -262,7 +261,7 @@ export function CommandPalette({
         <CommandSeparator />
 
         <CommandGroup heading="Navigation">
-          <CommandItem value="Kaalchakra lifetime life calendar goal countdown day closure" onSelect={() => runCommand(() => setLocation('/kaalchakra'))} className="flex cursor-pointer items-center gap-2"><Orbit className="h-4 w-4 text-amber-500" /><span>Kaalchakra · Goals & days ahead</span></CommandItem>
+          <CommandItem value="Goal Calendar Kaalchakra lifetime life calendar goal countdown day closure" onSelect={() => runCommand(() => setLocation('/kaalchakra'))} className="flex cursor-pointer items-center gap-2"><Orbit className="h-4 w-4 text-amber-500" /><span>Goal Calendar</span></CommandItem>
           <CommandItem
             onSelect={() => runCommand(() => setLocation("/"))}
             className="flex items-center gap-2 cursor-pointer"

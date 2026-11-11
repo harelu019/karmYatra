@@ -163,7 +163,7 @@ export function AppSidebar({
   const SECONDARY_NAV = [
     { href: '/habit-tracker', label: 'Habits', icon: Activity },
     { href: '/goals', label: 'Goals', icon: Target },
-    { href: '/kaalchakra', label: 'Kaalchakra', icon: Orbit },
+    { href: '/kaalchakra', label: 'Goal Calendar', icon: Orbit },
     { href: '/promises', label: 'Promises', icon: ShieldCheck },
   ];
 

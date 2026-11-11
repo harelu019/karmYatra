@@ -1,3 +1,4 @@
+import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
@@ -303,8 +304,7 @@ export function PromiseEditModal({
               {/* Deadline */}
               <div className="flex flex-col gap-1">
                 <label className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Deadline (Optional)</label>
-                <input
-                  type="date"
+                <DateField
                   min={todayISO}
                   value={deadline}
                   onChange={(e) => setDeadline(e.target.value)}

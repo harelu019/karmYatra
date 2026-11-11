@@ -1,5 +1,8 @@
+import { DateField } from '@/components/ui/date-field';
 import * as React from 'react';
 import type { FocusSession } from '@/types/focus';
+import { useActivityDay } from '@/hooks/useActivityDay';
+import { shiftTaskDate } from '@/utils/taskLists';
 import { useTasks } from '@/hooks/useTasks';
 import { getSessionFocusDayId } from '@/utils/focusTime';
 import { useSettings } from '@/context/SettingsContext';
@@ -11,6 +14,9 @@ export function FocusNotesHistory({ sessions, editSession }: {
 }) {
   const { addTask } = useTasks();
   const { settings } = useSettings();
+  const { todayId } = useActivityDay();
+  const earliest = shiftTaskDate(todayId, -2);
+  const [showAll, setShowAll] = React.useState(false);
   const [date, setDate] = React.useState('');
   const [search, setSearch] = React.useState('');
   const [subject, setSubject] = React.useState('all');
@@ -33,14 +39,17 @@ export function FocusNotesHistory({ sessions, editSession }: {
   const visible = React.useMemo(() => {
     const query = search.trim().toLowerCase();
     return sessions.filter(item => (item.notes?.trim() || item.ratingNote?.trim() || item.distractions?.length)
-      && (!date || getSessionFocusDayId(item, settings.dayBoundaryHour) === date)
+      && (() => {
+        const day = getSessionFocusDayId(item, settings.dayBoundaryHour);
+        return date ? day === date : showAll || Boolean(day && day >= earliest && day <= todayId);
+      })()
       && (subject === 'all' || (item.subject || 'other').toLowerCase() === subject)
       && (!query || [item.notes, item.ratingNote, item.taskTitle, item.subject, ...(item.distractions || [])].some(value => value?.toLowerCase().includes(query))))
       .sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
-  }, [sessions, date, subject, search, settings.dayBoundaryHour]);
+  }, [sessions, date, subject, search, settings.dayBoundaryHour, showAll, earliest, todayId]);
   const subjects = React.useMemo(() => Array.from(new Set(sessions.map(item => (item.subject || 'other').toLowerCase()))).sort(), [sessions]);
   return <>
-    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl font-semibold">Notes & reflections</h2><div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-xs text-muted-foreground">Date <input type="date" value={date} onChange={event => { setDate(event.target.value); setLimit(30); }} className="rounded-lg border border-border bg-card px-2 py-1.5" /></label><label className="sr-only" htmlFor="focus-notes-search">Search notes, reflections and distractions</label><input id="focus-notes-search" type="search" value={search} onChange={event => { setSearch(event.target.value); setLimit(30); }} placeholder="Search notes…" className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs" /><label className="sr-only" htmlFor="focus-notes-subject">Filter notes by category</label><select id="focus-notes-subject" value={subject} onChange={event => { setSubject(event.target.value); setLimit(30); }} className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs"><option value="all">All categories</option>{subjects.map(value => <option key={value} value={value}>{value === 'other' ? 'General' : value}</option>)}</select></div></div>
+    <div className="flex flex-wrap items-center justify-between gap-3"><h2 className="font-serif text-2xl font-semibold">Notes & reflections</h2><button type="button" aria-pressed={showAll} onClick={() => { setShowAll(!showAll); setDate(''); setLimit(30); }} className="rounded-lg border border-border px-2.5 py-1.5 text-xs">{showAll ? 'Show last 3 days' : 'Show all days'}</button><div className="flex flex-wrap items-center gap-2"><label className="flex items-center gap-2 text-xs text-muted-foreground">Date <DateField value={date} onChange={event => { setDate(event.target.value); setLimit(30); }} className="rounded-lg border border-border bg-card px-2 py-1.5" /></label><label className="sr-only" htmlFor="focus-notes-search">Search notes, reflections and distractions</label><input id="focus-notes-search" type="search" value={search} onChange={event => { setSearch(event.target.value); setLimit(30); }} placeholder="Search notes…" className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs" /><label className="sr-only" htmlFor="focus-notes-subject">Filter notes by category</label><select id="focus-notes-subject" value={subject} onChange={event => { setSubject(event.target.value); setLimit(30); }} className="rounded-lg border border-border bg-card px-2 py-1.5 text-xs"><option value="all">All categories</option>{subjects.map(value => <option key={value} value={value}>{value === 'other' ? 'General' : value}</option>)}</select></div></div>
     {visible.slice(0, limit).map(item => {
       const row = (text: string, key: string, remove: () => Promise<void>, label: string) => {
         const rowId = `${item.id}:${key}`;
