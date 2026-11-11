@@ -1,6 +1,8 @@
+import { useHistoricalHabits } from './useHistoricalHabits';
+import { resolveHabitLibrary, type HabitLibraryRecords } from '@/utils/habitLibrary';
 import { useActivityDay } from './useActivityDay';
-import { useEffect, useMemo, useState } from 'react';
-import { Timestamp, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from '@/lib/dataStore';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Timestamp, arrayUnion, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -36,6 +38,9 @@ function normalizeDefaultSleep(raw: unknown): DefaultSleepSettings {
 }
 
 interface UseHabitsReturn {
+  savedHabits: HabitDefinition[];
+  savedHabitsLoading: boolean;
+  savedHabitsError: string | null;
   segments: TimeSegment[];
   /** Read-only overflow segments from the previous day whose `endsNextDay` overnight portion lands on this day. */
   previousDaySegments: TimeSegment[];
@@ -485,7 +490,14 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   const uid = user?.uid ?? '';
   const cacheKey = `habits:${dateId}` as const;
   const cached = uid ? localCache.get<TimeSegment[]>(uid, cacheKey) : null;
+  const dayScope = `${uid}:${dateId}`;
+  const currentDayScope = useRef(dayScope);
+  currentDayScope.current = dayScope;
+  const [loadedDayScope, setLoadedDayScope] = useState<string | null>(cached !== null ? dayScope : null);
   const cachedTemplates = uid ? localCache.get<HabitTemplates>(uid, 'habitTemplates') : null;
+  const historical = useHistoricalHabits(uid);
+  const [definitionsUid, setDefinitionsUid] = useState(uid);
+  const [habitDefinitions, setHabitDefinitions] = useState<HabitLibraryRecords>(cachedTemplates?.habitDefinitions ?? {});
 
   const [segments, setSegments] = useState<TimeSegment[]>(sortSegments(normalizeSegments(cached)));
   const [previousDaySegments, setPreviousDaySegments] = useState<TimeSegment[]>([]);
@@ -498,12 +510,23 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   const [loading, setLoading] = useState(cached === null);
   const [templatesLoading, setTemplatesLoading] = useState(cachedTemplates === null);
   const [error, setError] = useState<string | null>(null);
+  const savedHabits = useMemo(() => resolveHabitLibrary(historical.habits, [
+    ...(loadedDayScope === dayScope ? [...allDayHabits, ...segments.flatMap(segment => segment.habits)] : []),
+    ...(definitionsUid === uid ? [
+      ...segmentTemplates.flatMap(template => template.habits),
+      ...dayTemplates.flatMap(template => [...(template.allDayHabits ?? []), ...template.segments.flatMap(segment => segment.habits)]),
+    ] : []),
+  ], definitionsUid === uid ? habitDefinitions : {}), [historical.habits, allDayHabits, segments, segmentTemplates, dayTemplates, habitDefinitions, definitionsUid, uid, loadedDayScope, dayScope]);
+
   /** null = not yet confirmed by Firestore; false = this day's doc has never been created (safe to seed defaults). */
   const [dayDocExists, setDayDocExists] = useState<boolean | null>(null);
 
   useEffect(() => {
     if (!uid) {
       setSegments([]);
+      setAllDayHabits([]);
+      setWishlistHabits([]);
+      setLoadedDayScope(null);
       setLoading(false);
       setDayDocExists(null);
       return;
@@ -513,11 +536,13 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     const freshCached = localCache.get<TimeSegment[]>(uid, cacheKey);
     const freshCachedDaily = localCache.get<DailyHabits>(uid, `${cacheKey}:daily`);
     if (freshCached !== null) {
+      setLoadedDayScope(dayScope);
       setSegments(sortSegments(normalizeSegments(freshCached)));
       setAllDayHabits(normalizeHabits(freshCachedDaily?.allDayHabits));
       setWishlistHabits(freshCachedDaily?.wishlistHabits ?? []);
       setLoading(false);
     } else {
+      setLoadedDayScope(null);
       setSegments([]);
       setAllDayHabits([]);
       setWishlistHabits([]);
@@ -528,7 +553,9 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     const unsubscribe = onSnapshot(
       habitsRef,
       (snapshot) => {
+        if (currentDayScope.current !== dayScope) return;
         const data = snapshot.data() as DailyHabits | undefined;
+        setLoadedDayScope(dayScope);
         const fetched = sortSegments(normalizeSegments(data?.segments));
         const fetchedAllDayHabits = normalizeHabits(data?.allDayHabits);
         setSegments(fetched);
@@ -547,6 +574,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
         setError(null);
       },
       (err) => {
+        if (currentDayScope.current !== dayScope) return;
         console.error('[useHabits] Firestore listener error:', err);
         setError('Failed to load habits. Please try again.');
         setLoading(false);
@@ -585,6 +613,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
 
   useEffect(() => {
     if (!uid) {
+      setDefinitionsUid(uid);
+      setHabitDefinitions({});
       setSegmentTemplates([]);
       setDayTemplates([]);
       setHistoryLogs({});
@@ -594,6 +624,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     }
 
     const freshCached = localCache.get<HabitTemplates>(uid, 'habitTemplates');
+    setDefinitionsUid(uid);
+    setHabitDefinitions(freshCached?.habitDefinitions ?? {});
     if (freshCached !== null) {
       setSegmentTemplates(freshCached.segmentTemplates ?? []);
       setDayTemplates(freshCached.dayTemplates ?? []);
@@ -610,12 +642,14 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       (snapshot) => {
         const data = snapshot.data() as HabitTemplates | undefined;
         const nextTemplates = {
+          habitDefinitions: data?.habitDefinitions ?? {},
           segmentTemplates: data?.segmentTemplates ?? [],
           dayTemplates: data?.dayTemplates ?? [],
           historyLogs: normalizeHistory(data?.historyLogs),
           defaultSleep: normalizeDefaultSleep(data?.defaultSleep),
           updatedAt: data?.updatedAt,
         };
+        setHabitDefinitions(nextTemplates.habitDefinitions);
         setSegmentTemplates(nextTemplates.segmentTemplates);
         setDayTemplates(nextTemplates.dayTemplates);
         setHistoryLogs(nextTemplates.historyLogs);
@@ -637,18 +671,20 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   const persistDailyHabits = async (
     nextSegments: TimeSegment[],
     nextWishlistHabits = wishlistHabits,
-    nextAllDayHabits = allDayHabits
+    nextAllDayHabits = allDayHabits,
+    newDefinitions: HabitDefinition[] = []
   ): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    if (currentDayScope.current !== dayScope || loadedDayScope !== dayScope || loading) throw new Error('The selected day changed or is still loading. Please try again once it finishes loading.');
 
     const sorted = sortSegments(nextSegments);
     const habitsRef = doc(db, 'users', uid, 'dailyHabits', dateId);
     const payload = cleanDailyHabitsPayload(dateId, sorted, nextWishlistHabits, nextAllDayHabits);
-    await setDoc(
-      habitsRef,
-      payload,
-      { merge: true }
-    );
+    const batch = writeBatch(db);
+    batch.set(habitsRef, payload, { merge: true });
+    const definitions = Object.fromEntries(newDefinitions.filter(habit => !habitDefinitions[habit.id]).map(habit => [habit.id, cleanHabitDefinitionForFirestore(habit)]));
+    if (Object.keys(definitions).length) batch.set(doc(db, 'users', uid, 'habitTemplates', 'main'), { habitDefinitions: definitions }, { merge: true });
+    await batch.commit();
   };
 
   const persistTemplates = async (
@@ -661,6 +697,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
 
     const cleanedHistoryLogs = cleanHistoryLogs(nextHistoryLogs);
     const nextTemplates: HabitTemplates = {
+      habitDefinitions,
       segmentTemplates: nextSegmentTemplates,
       dayTemplates: nextDayTemplates,
       historyLogs: cleanedHistoryLogs,
@@ -706,9 +743,11 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     nextDayTemplates: DayTemplate[] = dayTemplates,
     nextHistoryLogs: HabitHistory = historyLogs,
     nextDefaultSleep: DefaultSleepSettings = defaultSleep,
-    addLinkedHistory?: (batch: ReturnType<typeof writeBatch>) => void
+    addLinkedHistory?: (batch: ReturnType<typeof writeBatch>) => void,
+    libraryChanges: HabitLibraryRecords = {}
   ): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    if (currentDayScope.current !== dayScope || loadedDayScope !== dayScope || loading) throw new Error('The selected day changed or is still loading. Please try again once it finishes loading.');
 
     const sorted = sortSegments(nextSegments);
     const dailyPayload = cleanDailyHabitsPayload(dateId, sorted, nextWishlistHabits, nextAllDayHabits);
@@ -725,17 +764,22 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     const batch = writeBatch(db);
     batch.set(doc(db, 'users', uid, 'dailyHabits', dateId), dailyPayload, { merge: true });
     batch.set(doc(db, 'users', uid, 'habitTemplates', 'main'), templatesPayload, { merge: true });
+    for (const [id, habit] of Object.entries(libraryChanges)) batch.update(doc(db, 'users', uid, 'habitTemplates', 'main'), new FieldPath('habitDefinitions', id), { ...cleanHabitDefinitionForFirestore(habit), ...(habit.deletedAt ? { deletedAt: habit.deletedAt } : {}) });
     addLinkedHistory?.(batch);
     await batch.commit();
+    if (currentDayScope.current !== dayScope) return;
+
 
     // Today's segments/allDayHabits arrive shortly via the dailyHabits onSnapshot listener,
     // but the templates doc has no listener-driven refresh path here beyond its own
     // onSnapshot, so mirror it (and its cache) locally right away for a consistent UI.
+    setHabitDefinitions(previous => ({ ...previous, ...libraryChanges }));
     setSegmentTemplates(nextSegmentTemplates);
     setDayTemplates(nextDayTemplates);
     setHistoryLogs(cleanedHistoryLogs);
     setDefaultSleep(nextDefaultSleep);
     localCache.set(uid, 'habitTemplates', {
+      habitDefinitions: { ...habitDefinitions, ...libraryChanges },
       segmentTemplates: nextSegmentTemplates,
       dayTemplates: nextDayTemplates,
       historyLogs: cleanedHistoryLogs,
@@ -759,7 +803,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     const liveHabitsById = new Map<string, HabitDefinition>();
     allDayHabits.forEach((habit) => liveHabitsById.set(habit.id, habit));
     segments.forEach((segment) => segment.habits.forEach((habit) => liveHabitsById.set(habit.id, habit)));
-    return normalizeHabits(habits).map((habit) => liveHabitsById.get(habit.id) ?? habit);
+    savedHabits.forEach(habit => liveHabitsById.set(habit.id, habit));
+    return normalizeHabits(habits).filter(habit => !habitDefinitions[habit.id]?.deletedAt).map((habit) => liveHabitsById.get(habit.id) ?? habit);
   };
 
   const createSegment = async (segment: NewTimeSegment): Promise<void> => {
@@ -770,7 +815,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       goalIds: segment.goalIds ?? [],
       createdAt: Timestamp.now(),
     };
-    await persistDailyHabits([...segments, nextSegment]);
+    await persistDailyHabits([...segments, nextSegment], wishlistHabits, allDayHabits, nextSegment.habits);
   };
 
   const updateSegment = async (id: string, updates: Partial<TimeSegment>): Promise<void> => {
@@ -795,12 +840,13 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   const addHabit = async (segmentId: string, habit: string): Promise<void> => {
     const trimmed = habit.trim();
     if (!trimmed) return;
+    const definition = createHabitFromName(trimmed);
     const nextSegments = segments.map((segment) =>
       segment.id === segmentId
-        ? { ...segment, habits: [...segment.habits, createHabitFromName(trimmed)] }
+        ? { ...segment, habits: [...segment.habits, definition] }
         : segment
     );
-    await persistDailyHabits(nextSegments);
+    await persistDailyHabits(nextSegments, wishlistHabits, allDayHabits, [definition]);
   };
 
   const removeHabit = async (segmentId: string, habitIndex: number): Promise<void> => {
@@ -813,16 +859,15 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   };
 
   const addAllDayHabit = async (habit: HabitDefinition): Promise<void> => {
+    if (!uid || currentDayScope.current !== dayScope) throw new Error('Your workspace or selected day changed. Please retry.');
     const normalizedHabit = normalizeHabit(habit);
-    if (!normalizedHabit) return;
-    await persistDailyHabits(segments, wishlistHabits, [
-      ...allDayHabits,
-      {
-        ...normalizedHabit,
-        archivedAt: normalizedHabit.archivedAt ?? null,
-        createdAt: normalizedHabit.createdAt ?? Timestamp.now(),
-      },
-    ]);
+    if (!normalizedHabit) throw new Error('Enter a valid habit.');
+    const definition = cleanHabitDefinitionForFirestore({ ...normalizedHabit,
+      archivedAt: normalizedHabit.archivedAt ?? null, createdAt: normalizedHabit.createdAt ?? Timestamp.now() });
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'users', uid, 'dailyHabits', dateId), { date: dateId, allDayHabits: arrayUnion(definition), updatedAt: Timestamp.now() }, { merge: true });
+    if (!habitDefinitions[normalizedHabit.id]) batch.set(doc(db, 'users', uid, 'habitTemplates', 'main'), { habitDefinitions: { [normalizedHabit.id]: definition } }, { merge: true });
+    await batch.commit();
   };
 
   const removeAllDayHabit = async (habitId: string): Promise<void> => {
@@ -864,7 +909,11 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       nextWishlistHabits,
       nextAllDayHabits,
       nextSegmentTemplates,
-      nextDayTemplates
+      nextDayTemplates,
+      historyLogs,
+      defaultSleep,
+      undefined,
+      Object.fromEntries(savedHabits.filter(habit => habit.id === habitId).map(habit => [habit.id, updater(habit)]))
     );
   };
 
@@ -872,7 +921,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     habitId: string,
     updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>
   ): Promise<void> => {
-    const currentHabit = [...allDayHabits, ...segments.flatMap((segment) => segment.habits), ...segmentTemplates.flatMap((template) => template.habits), ...dayTemplates.flatMap((template) => [
+    const currentHabit = [...savedHabits, ...allDayHabits, ...segments.flatMap((segment) => segment.habits), ...segmentTemplates.flatMap((template) => template.habits), ...dayTemplates.flatMap((template) => [
       ...(template.allDayHabits ?? []),
       ...template.segments.flatMap((segment) => segment.habits),
     ])].find((habit) => habit.id === habitId);
@@ -967,7 +1016,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       nextDayTemplates,
       nextHistory,
       defaultSleep,
-      batch => traceGoals.forEach(goalRef => batch.update(goalRef, new FieldPath('workHistory', `habit:${habitId}`), { id: habitId, kind: 'habit', title: habitName, notes: '', completedDates: dates, deletedAt: new Date().toISOString() }))
+      batch => traceGoals.forEach(goalRef => batch.update(goalRef, new FieldPath('workHistory', `habit:${habitId}`), { id: habitId, kind: 'habit', title: habitName, notes: '', completedDates: dates, deletedAt: new Date().toISOString() })),
+      Object.fromEntries(savedHabits.filter(habit => habit.id === habitId).map(habit => [habit.id, { ...habit, deletedAt: new Date().toISOString() }]))
     );
   };
 
@@ -1235,25 +1285,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     await persistDailyHabits(nextSegments);
   };
 
-  const getMasterHabits = (): HabitDefinition[] => {
-    const map = new Map<string, HabitDefinition>();
-
-    const addHabit = (habit: HabitDefinition) => {
-      if (habit.archivedAt) return;
-      const key = habit.id || `${habit.name.toLowerCase()}-${habit.type}`;
-      if (!map.has(key)) map.set(key, habit);
-    };
-
-    allDayHabits.forEach(addHabit);
-    segments.forEach((segment) => segment.habits.forEach(addHabit));
-    segmentTemplates.forEach((template) => template.habits.forEach(addHabit));
-    dayTemplates.forEach((template) => {
-      normalizeHabits(template.allDayHabits).forEach(addHabit);
-      template.segments.forEach((segment) => normalizeHabits(segment.habits).forEach(addHabit));
-    });
-
-    return Array.from(map.values());
-  };
+  const getMasterHabits = (): HabitDefinition[] => savedHabits.filter(habit => !habit.archivedAt);
 
   const exportBackup = (): HabitTrackerBackup => ({
     version: 1,
@@ -1290,10 +1322,13 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     // entries rather than making the app's own backup fail validation. Empty habit lists
     // are also valid (for example, when every habit has been archived). Written atomically
     // so a restore can't partially apply (habits updated but history left stale, or vice versa).
-    await persistHabitsAndTemplates([], [], habits, segmentTemplates, dayTemplates, history);
+    await persistHabitsAndTemplates([], [], habits, segmentTemplates, dayTemplates, history, defaultSleep, undefined, Object.fromEntries(habits.map(habit => [habit.id, habit])));
   };
 
   return {
+    savedHabits,
+    savedHabitsLoading: historical.loading || templatesLoading,
+    savedHabitsError: historical.error,
     segments,
     previousDaySegments,
     allDayHabits,

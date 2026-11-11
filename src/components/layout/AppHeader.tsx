@@ -56,10 +56,7 @@ export function AppHeader({ onOpenMobileMenu, onExpandSidebar, sidebarCollapsed 
   const { isOnline, justReconnected } = useOnlineStatus();
   const { goals } = useGoals();
   const {
-    allDayHabits,
-    segments,
-    segmentTemplates,
-    dayTemplates,
+    savedHabits,
     historyLogs,
     updateHistoryState,
   } = useHabits();
@@ -77,15 +74,9 @@ export function AppHeader({ onOpenMobileMenu, onExpandSidebar, sidebarCollapsed 
       if (id) byId.set(id, habit);
       byName.add(name);
     };
-    allDayHabits.forEach(collect);
-    segments.forEach((segment) => segment.habits.forEach(collect));
-    segmentTemplates.forEach((template) => template.habits.forEach(collect));
-    dayTemplates.forEach((template) => {
-      template.allDayHabits?.forEach(collect);
-      template.segments.forEach((segment) => segment.habits.forEach(collect));
-    });
+    savedHabits.forEach(collect);
     return [...byId.values()];
-  }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
+  }, [savedHabits]);
   const headerGoals = goals.filter((goal) => goal.status === 'active' && goal.showInHeader);
 
   const markHeaderHabit = async (habit: HabitDefinition) => {

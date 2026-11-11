@@ -86,7 +86,7 @@ export default function Habits() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [settings.enableShortcuts, settings.keyboardBindings]);
 
-  const {
+  const { savedHabits: habitLibrary,
     segments,
     previousDaySegments,
     allDayHabits,
@@ -150,17 +150,11 @@ export default function Habits() {
       if (!map.has(key)) map.set(key, habit);
     };
 
-    allDayHabits.forEach(addHabit);
-    segments.forEach((segment) => segment.habits.forEach(addHabit));
-    segmentTemplates.forEach((template) => template.habits.forEach(addHabit));
-    dayTemplates.forEach((template) => {
-      template.allDayHabits?.forEach(addHabit);
-      template.segments.forEach((segment) => segment.habits.forEach(addHabit));
-    });
+    habitLibrary.forEach(addHabit);
     wishlistHabits.forEach((name) => addHabit(wishlistHabitDefinition(name)));
 
     return Array.from(map.values());
-  }, [allDayHabits, dayTemplates, segmentTemplates, segments, wishlistHabits]);
+  }, [habitLibrary, wishlistHabits]);
 
   async function handleCreateSegment(segment: NewTimeSegment) {
     try {

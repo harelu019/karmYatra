@@ -1,3 +1,4 @@
+import { verifiedPromisePINHash, type PromisePINSession } from '@/utils/dayReviewPromiseAccess';
 import * as React from "react";
 import {
   onAuthStateChanged,
@@ -44,7 +45,9 @@ interface AuthContextValue {
   signInAsGuest: () => Promise<void>;
   signOut: () => Promise<void>;
   isPINVerified: boolean;
-  setPINVerified: (v: boolean) => void;
+  verifiedPINHash: string | null;
+  verifyPINForSession: (hash: string, uid: string) => void;
+  clearPINVerification: () => void;
 }
 
 const AuthContext = React.createContext<AuthContextValue | null>(null);
@@ -60,7 +63,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   // while Firebase checks persistence; a returning account still uses the gate.
   const [loading, setLoading] = React.useState(() => isLocalWorkspace || Boolean(localCache.getCachedUid()));
   const [authError, setAuthError] = React.useState<string | null>(null);
-  const [isPINVerified, setPINVerified] = React.useState(false);
+  const [pinSession, setPINSession] = React.useState<PromisePINSession | null>(null);
+  const pinUserRef = React.useRef(user?.uid);
+  pinUserRef.current = user?.uid;
+  const verifiedPINHash = verifiedPromisePINHash(pinSession, user?.uid);
+  const isPINVerified = verifiedPINHash !== null;
+  const clearPINVerification = React.useCallback(() => setPINSession(null), []);
+  const verifyPINForSession = React.useCallback((hash: string, uid: string) => {
+    if (hash && uid && pinUserRef.current === uid) setPINSession({ uid, hash });
+  }, []);
   const startupRunId = React.useRef(0);
   const startupWorkspaceKey = React.useRef('');
 
@@ -131,7 +142,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       }
       if (firebaseUser || !sessionTimedOut) setAuthError(null);
       setUser(firebaseUser);
-      setPINVerified(false);
+      clearPINVerification();
       setLoading(false);
       reportStartupStep('identity', 'complete', firebaseUser ? 'Account session restored' : 'Sign-in options are ready', runId);
       reportStartupStep('storage', 'complete', firebaseUser ? 'Cloud workspace is ready' : 'Waiting for a workspace choice', runId);
@@ -181,7 +192,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     setAuthError(null);
     setUser(null);
     setLoading(true);
-    setPINVerified(false);
+    clearPINVerification();
   };
 
   const signInWithGoogle = async () => {
@@ -219,13 +230,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setLocalWorkspace(false);
       setUser(null);
       setLoading(true);
-      setPINVerified(false);
+      clearPINVerification();
       return;
     }
     await firebaseSignOut(auth);
     if (uid) localCache.clear(uid);
     localCache.clearCachedUid();
-    setPINVerified(false);
+    clearPINVerification();
   };
 
   return (
@@ -244,7 +255,9 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         signInAsGuest,
         signOut,
         isPINVerified,
-        setPINVerified,
+        verifiedPINHash,
+        verifyPINForSession,
+        clearPINVerification,
       }}
     >
       {children}

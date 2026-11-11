@@ -5,7 +5,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 export function DayReviewSection({ title, count, busy, children }: {
   title: string; count?: number; busy?: boolean; children: ReactNode;
 }) {
-  const [open, setOpen] = useState(false);
+  const [open, setOpen] = useState(true);
   return <Collapsible open={open} onOpenChange={setOpen} className="border-t border-border/50 pt-3">
     <CollapsibleTrigger disabled={busy}
       className="group flex w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-left text-sm font-semibold hover:bg-muted/40 focus-visible:outline-ring disabled:opacity-60">

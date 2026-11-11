@@ -584,8 +584,7 @@ export function LoopHabitTracker({
     const seen = new Set<string>();
     const deduped = habits.filter((habit) => {
       if (habit.archivedAt) return false;
-      const key =
-        typeof habit.name === "string" ? habit.name.trim().toLowerCase() : "";
+      const key = habit.id || (typeof habit.name === "string" ? habit.name.trim().toLowerCase() : "");
       if (!key || seen.has(key)) return false;
       seen.add(key);
       return true;

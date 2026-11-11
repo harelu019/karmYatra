@@ -17,7 +17,7 @@ type PINModalProps = {
 );
 
 export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }: PINModalProps) {
-  const { user, setPINVerified } = useAuth();
+  const { user, clearPINVerification, verifyPINForSession } = useAuth();
   const uid = user?.uid ?? '';
   const viewOnly = mode === 'verify' && Boolean(onVerifiedForView);
   const live = useRef(false);
@@ -156,7 +156,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
             const prefs = localCache.get<any>(uid, 'userPreferences') ?? {};
             prefs.hasPIN = false;
             localCache.set(uid, 'userPreferences', prefs);
-            setPINVerified(false);
+            clearPINVerification();
             onSuccess?.();
           } else if (step === 'verify-current') {
             await setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true });
@@ -165,12 +165,10 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
             setStep('input');
           } else {
             await setDoc(docRef, { pinAttempts: 0, pinLockedUntil: null }, { merge: true });
-            if (viewOnly) {
-              if (live.current) onVerifiedForView?.(hash);
-            } else {
-              setPINVerified(true);
-              onSuccess?.();
-            }
+            if (!live.current) return;
+            verifyPINForSession(hash, uid);
+            if (viewOnly) onVerifiedForView?.(hash);
+            else onSuccess?.();
           }
         } else {
           const savedAttempts = Number(security.pinAttempts);
@@ -217,7 +215,8 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
           prefs.hasPIN = true;
           localCache.set(uid, 'userPreferences', prefs);
 
-          setPINVerified(true);
+          if (!live.current) return;
+          verifyPINForSession(hashed, uid);
           onSuccess?.();
         }
       }
@@ -288,7 +287,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
       delete prefs.hasPIN;
       localCache.set(uid, 'userPreferences', prefs);
 
-      setPINVerified(false);
+      clearPINVerification();
       setShowForgotConfirm(false);
       setResetConfirmChecked(false);
       setPin('');

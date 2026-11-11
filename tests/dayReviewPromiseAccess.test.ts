@@ -22,3 +22,16 @@ test('protected promises require a matching PIN verification for this view', () 
   const changed = readDayReviewPromiseAccess('updated-hash', false, false);
   assert.equal(canReadDayReviewPromises(changed, 'current-hash'), false);
 });
+
+test('one verified session unlocks both Promises and day closure only for the same account and PIN', async () => {
+  const { verifiedPromisePINHash } = await import('../src/utils/dayReviewPromiseAccess');
+  const session = { uid: 'owner', hash: 'verified-current-pin' };
+  const access = readDayReviewPromiseAccess(session.hash, false, false);
+  const verified = verifiedPromisePINHash(session, 'owner');
+  assert.equal(canReadDayReviewPromises(access, verified), true, 'Promises tab');
+  assert.equal(canReadDayReviewPromises(access, verified), true, 'day closure reuses the same session');
+  assert.equal(verifiedPromisePINHash(session, 'another-account'), null);
+  assert.equal(verifiedPromisePINHash(session, null), null);
+  assert.equal(verifiedPromisePINHash(null, 'owner'), null, 'reloading starts locked');
+  assert.equal(canReadDayReviewPromises(readDayReviewPromiseAccess('changed-pin', false, false), verified), false);
+});

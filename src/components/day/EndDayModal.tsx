@@ -101,7 +101,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const [draftReadyKey, setDraftReadyKey] = useState<string | null>(null);
 
   // Journal reflection states
-  const [tomorrowExpanded, setTomorrowExpanded] = useState(false);
+  const [tomorrowExpanded, setTomorrowExpanded] = useState(true);
   const tomorrowId = shiftTaskDate(targetDateId, 1);
   const tomorrowTasks = useMemo(() => isOpen ? getTasksForDate(tomorrowId).filter(task => task.status === "pending") : [], [getTasksForDate, isOpen, tomorrowId]);
   const todayTasks = useMemo(() => getTasksForDate(targetDateId), [getTasksForDate, targetDateId]);
@@ -132,7 +132,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   }, [isOpen, user?.uid, targetDateId]);
 
   useEffect(() => {
-    if (!isOpen) { setDraftReadyKey(null); setTomorrowExpanded(false); return; }
+    if (!isOpen) { setDraftReadyKey(null); setTomorrowExpanded(true); return; }
     if (!reflectionsLoaded) return;
     const draft = user?.uid ? localCache.get<{
       good: string; wrong: string; improve: string; rating: number;

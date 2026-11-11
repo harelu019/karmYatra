@@ -1,11 +1,9 @@
+import { usePromiseAccess } from '@/hooks/usePromiseAccess';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
-import { doc, onSnapshot } from '@/lib/dataStore';
-import { db } from '../lib/firebase';
-import { useAuth } from '../context/AuthContext';
 import { usePromises, type PromiseUpdate } from '../hooks/usePromises';
 import { PromiseStack } from '../components/PromiseStack';
 import { GoalWallBoard } from '@/components/goals/GoalWallBoard';
@@ -17,8 +15,10 @@ import type { Promise as UserPromise, NewPromise } from '../types/promises';
 import { toast } from '@/lib/toast';
 
 export default function PromisesPage() {
-  const { user, isPINVerified, setPINVerified } = useAuth();
-  const uid = user?.uid ?? '';
+  const { access, unlocked, error: securityError, retry: retrySecurity } = usePromiseAccess();
+  const hasPIN = access.kind === 'pending' ? null : access.kind === 'locked';
+  const checkingPIN = access.kind === 'pending' && !securityError;
+  const [dismissedHash, setDismissedHash] = useState<string | null>(null);
 
   const {
     promises,
@@ -35,10 +35,6 @@ export default function PromisesPage() {
   } = usePromises();
 
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
-  const [hasPIN, setHasPIN] = useState<boolean | null>(null);
-  const [checkingPIN, setCheckingPIN] = useState(true);
-  const [securityError, setSecurityError] = useState<string | null>(null);
-  const [securityAttempt, setSecurityAttempt] = useState(0);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinModalMode, setPinModalMode] = useState<'verify' | 'setup' | 'change' | 'remove'>('verify');
 
@@ -49,48 +45,17 @@ export default function PromisesPage() {
   // Tab state: 'active' | 'archived'
   const [tab, setTab] = useState<'active' | 'archived'>('active');
 
+  const canAccess = unlocked;
   useEffect(() => {
-    let active = true;
-    let resolved = false;
-    setHasPIN(null);
-    setCheckingPIN(true);
-    setSecurityError(null);
-    setPinModalOpen(false);
-    if (!uid) { setCheckingPIN(false); setSecurityError('Sign in to open Promises.'); return; }
-    const timer = window.setTimeout(() => {
-      if (!active) return;
-      stop();
-      if (resolved) return;
-      setCheckingPIN(false);
-      setSecurityError('Security preferences could not be confirmed. Check your connection and retry.');
-    }, 8000);
-    const stop = onSnapshot(doc(db, 'users', uid, 'userSettings', 'security'), snapshot => {
-      // An absent cloud cache entry is not proof that an existing PIN was removed.
-      if (!active || (!snapshot.exists() && snapshot.metadata.fromCache)) return;
-      resolved = true;
-      if (!snapshot.metadata.fromCache) window.clearTimeout(timer);
-      setHasPIN(Boolean(snapshot.data()?.pinHash));
-      setCheckingPIN(false);
-      setSecurityError(null);
-    }, () => {
-      if (!active) return;
-      window.clearTimeout(timer);
-      setCheckingPIN(false);
-      setSecurityError('Could not load security preferences. Please retry.');
-    });
-    return () => { active = false; window.clearTimeout(timer); stop(); };
-  }, [uid, securityAttempt]);
-
-  // Opening the tab again requires a fresh unlock.
-  useEffect(() => () => setPINVerified(false), [uid, setPINVerified]);
-
-  const canAccess = !checkingPIN && !securityError && (hasPIN === false || isPINVerified);
+    if (access.kind === 'locked' && !unlocked && !securityError && dismissedHash !== access.hash) {
+      setPinModalMode('verify');
+      setPinModalOpen(true);
+    }
+  }, [access, unlocked, securityError, dismissedHash]);
 
   const handlePINSuccess = () => {
     setPinModalOpen(false);
-    const removed = pinModalMode === 'remove';
-    setPINVerified(!removed);
-    setHasPIN(!removed);
+    if (access.kind === 'locked') setDismissedHash(access.hash);
   };
 
   const handleCreatePromise = async (newPromise: NewPromise) => {
@@ -212,8 +177,8 @@ export default function PromisesPage() {
               <p className="text-xs text-muted-foreground">Checking security preferences...</p>
             </div>
           ) : securityError ? (
-            <div role="alert" className="app-glass-surface rounded-2xl border border-border bg-card p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-4 rounded-xl border border-border px-4 py-2 text-sm" onClick={() => setSecurityAttempt(value => value + 1)}>Retry</button></div>
-          ) : hasPIN && !isPINVerified ? (
+            <div role="alert" className="app-glass-surface rounded-2xl border border-border bg-card p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-4 rounded-xl border border-border px-4 py-2 text-sm" onClick={() => retrySecurity()}>Retry</button></div>
+          ) : hasPIN && !canAccess ? (
             /* PIN LOCKED STATE */
             <motion.div
               initial={{ opacity: 0, y: 10 }}
@@ -231,6 +196,7 @@ export default function PromisesPage() {
               </div>
               <button
                 onClick={() => {
+                  setDismissedHash(null);
                   setPinModalMode('verify');
                   setPinModalOpen(true);
                 }}
@@ -326,7 +292,7 @@ export default function PromisesPage() {
         onSuccess={handlePINSuccess}
         onClose={() => {
           setPinModalOpen(false);
-
+          if (access.kind === 'locked') setDismissedHash(access.hash);
         }}
       />
 

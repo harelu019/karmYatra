@@ -10,3 +10,9 @@ export function readDayReviewPromiseAccess(hash: unknown, fromCache: boolean, ha
 export function canReadDayReviewPromises(access: DayReviewPromiseAccess, verifiedHash: string | null): boolean {
   return access.kind === 'public' || (access.kind === 'locked' && access.hash === verifiedHash);
 }
+
+export type PromisePINSession = { uid: string; hash: string };
+/** No unlock survives account switching; hashes are kept in memory only. */
+export function verifiedPromisePINHash(session: PromisePINSession | null, uid: string | null | undefined): string | null {
+  return uid && session?.uid === uid && session.hash ? session.hash : null;
+}

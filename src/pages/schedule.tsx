@@ -158,14 +158,9 @@ export default function SchedulePage() {
   const visibleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : weekDateIds, [viewMode, monthDays, weekDateIds]);
   const segmentsByDate = useScheduleSegments(visibleDateIds);
   const selectedDateId = toDateId(selectedDate);
-  const { segments: selectedDaySegments, allDayHabits, segmentTemplates, dayTemplates, historyLogs, createSegment, updateSegment, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
+  const { savedHabits: habitLibrary, segments: selectedDaySegments, allDayHabits, segmentTemplates, dayTemplates, historyLogs, createSegment, updateSegment, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
   const trackingSegment = selectedDaySegments.find((segment) => segment.id === trackingSegmentId) ?? null;
-  const savedHabits = useMemo(() => Array.from(new Map([
-    ...allDayHabits,
-    ...selectedDaySegments.flatMap((segment) => segment.habits),
-    ...segmentTemplates.flatMap((template) => template.habits),
-    ...dayTemplates.flatMap((template) => [...(template.allDayHabits ?? []), ...template.segments.flatMap((segment) => segment.habits)]),
-  ].map((habit) => [habit.id, habit])).values()), [allDayHabits, selectedDaySegments, segmentTemplates, dayTemplates]);
+  const savedHabits = useMemo(() => habitLibrary.filter(habit => !habit.archivedAt), [habitLibrary]);
 
   const tasksByDate = useMemo(() => {
     const result: Record<string, SegmentTask[]> = {};

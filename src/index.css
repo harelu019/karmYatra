@@ -1262,3 +1262,20 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
 @media (prefers-reduced-motion: reduce) {
   .day-review-bento-item { transition: none; }
 }
+
+/* Day closure health is a persistent goal/promise assessment, independent of completion. */
+.day-review-bento-item.day-review-commitment {
+  background-image: none;
+  transition: background-color 220ms ease, border-color 220ms ease;
+}
+.day-review-commitment--on-track { background-color: hsl(152 65% 45% / .12); border-color: hsl(152 60% 40% / .35); }
+.day-review-commitment--at-risk { background-color: hsl(350 75% 52% / .13); border-color: hsl(350 75% 48% / .4); }
+.day-review-health-button { background-color: hsl(var(--background) / .15); }
+.day-review-health-button:hover:not(:disabled) { background-color: hsl(var(--foreground) / .06); }
+.day-review-health-button[aria-pressed="true"] { background-color: hsl(var(--background) / .6); border-color: currentColor; }
+.day-review-commitment--on-track .day-review-health-button[aria-pressed="true"] { color: hsl(152 75% 27%); }
+.day-review-commitment--at-risk .day-review-health-button[aria-pressed="true"] { color: hsl(350 75% 35%); }
+.dark .day-review-commitment--on-track .day-review-health-button[aria-pressed="true"] { color: hsl(152 70% 72%); }
+.dark .day-review-commitment--at-risk .day-review-health-button[aria-pressed="true"] { color: hsl(350 75% 75%); }
+html.reduce-motion .day-review-bento-item.day-review-commitment { transition: none; }
+@media (prefers-reduced-motion: reduce) { .day-review-bento-item.day-review-commitment { transition: none; } }

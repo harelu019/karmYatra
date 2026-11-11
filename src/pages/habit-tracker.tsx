@@ -15,6 +15,9 @@ import { getHabitTargetLabel } from '@/utils/habitTargets';
 
 export default function HabitTrackerPage() {
   const {
+    savedHabits,
+    savedHabitsLoading,
+    savedHabitsError,
     segments,
     allDayHabits,
     segmentTemplates,
@@ -37,42 +40,8 @@ export default function HabitTrackerPage() {
   const [isCreatingHabit, setIsCreatingHabit] = useState(false);
   const [archivedExpanded, setArchivedExpanded] = useState(false);
 
-  const archivedHabits = useMemo(() => {
-    const byId = new Map<string, HabitDefinition>();
-    const collect = (habit: HabitDefinition | null | undefined) => {
-      if (habit?.archivedAt) byId.set(habit.id, habit);
-    };
-    allDayHabits.forEach(collect);
-    segments.forEach((segment) => segment.habits.forEach(collect));
-    segmentTemplates.forEach((template) => template.habits.forEach(collect));
-    dayTemplates.forEach((template) => {
-      template.allDayHabits?.forEach(collect);
-      template.segments.forEach((segment) => segment.habits.forEach(collect));
-    });
-    return [...byId.values()].sort((a, b) => a.name.localeCompare(b.name));
-  }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
-
-  const masterHabits = useMemo(() => {
-    const map = new Map<string, HabitDefinition>();
-    const addHabit = (rawHabit: unknown) => {
-      const habit = coerceHabitDefinition(rawHabit);
-      if (!habit) return;
-      if (habit.archivedAt) return;
-      const key = habit.name.trim().toLowerCase();
-      if (!key || map.has(key)) return;
-      map.set(key, habit);
-    };
-
-    allDayHabits.forEach(addHabit);
-    segments.forEach((segment) => segment.habits.forEach(addHabit));
-    segmentTemplates.forEach((template) => template.habits.forEach(addHabit));
-    dayTemplates.forEach((template) => {
-      template.allDayHabits?.forEach(addHabit);
-      template.segments.forEach((segment) => segment.habits.forEach(addHabit));
-    });
-
-    return Array.from(map.values());
-  }, [allDayHabits, segments, segmentTemplates, dayTemplates]);
+  const archivedHabits = useMemo(() => savedHabits.filter(habit => habit.archivedAt).sort((a, b) => a.name.localeCompare(b.name)), [savedHabits]);
+  const masterHabits = useMemo(() => savedHabits.filter(habit => !habit.archivedAt), [savedHabits]);
 
   // Order habits appear in today's actual day-plan: segments first (already time-sorted by
   // useHabits), in the sequence they're scheduled, then any remaining all-day habits. Used as
@@ -97,6 +66,8 @@ export default function HabitTrackerPage() {
     <div className="app-glass-canvas flex flex-col bg-background lumina-mesh-bg">
       <main className="workspace-page relative flex flex-1">
         <div className="flex w-full flex-1 flex-col gap-4 sm:gap-6">
+          {savedHabitsLoading && <p role="status" className="text-xs text-muted-foreground">Loading saved habits…</p>}
+          {savedHabitsError && <p role="alert" className="text-xs text-destructive">{savedHabitsError} Cached habits remain available.</p>}
           <LoopHabitTracker
             habits={masterHabits}
             plannedHabitOrder={plannedHabitOrder}

@@ -16,6 +16,7 @@ export type CacheKey =
   | 'checkIns'
   | 'userPreferences'
   | 'kaalchakraSelection'
+  | 'habitLibraryHistory'
   | 'habitTemplates'
   | 'segmentTasks'
   | 'focusSessions'
@@ -41,6 +42,7 @@ const ALL_KEYS: CacheKey[] = [
   'checkIns',
   'userPreferences',
   'kaalchakraSelection',
+  'habitLibraryHistory',
   'habitTemplates',
   'segmentTasks',
   'focusSessions',

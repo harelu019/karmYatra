@@ -146,6 +146,8 @@ export interface DayTemplate {
 }
 
 export interface HabitTemplates {
+  /** Persistent definitions, independent of the currently selected activity day. */
+  habitDefinitions?: Record<string, HabitDefinition & { deletedAt?: string }>;
   segmentTemplates: SegmentTemplate[];
   dayTemplates: DayTemplate[];
   historyLogs?: HabitHistory;
