@@ -2,6 +2,7 @@ import { FEATURES } from "@/lib/features";
 import { TaskRecoveryControls } from '@/components/TaskRecoveryControls';
 import { DayClosureRecovery } from '@/components/day/DayClosureRecovery';
 import { AppDataProviders } from "@/components/AppDataProviders";
+import { UntrackedTimeReminder } from "@/components/today/UntrackedTimeReminder";
 import { NotificationScheduler } from "@/components/NotificationScheduler";
 import { preloadRoutes } from "@/lib/routePreload";
 import { Suspense, lazy, useState, useEffect, useSyncExternalStore, type ComponentType } from "react";
@@ -258,6 +259,7 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
           <TaskRecoveryControls />
           <BreakImmersiveOverlay />
           <NotificationScheduler />
+          <UntrackedTimeReminder />
           <DesktopBridge />
           <GlobalShortcuts />
           <GlobalFloatingTimer />

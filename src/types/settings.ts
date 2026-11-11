@@ -96,6 +96,8 @@ export interface LuminaSettings {
   notificationsEnabled: boolean;
   notificationsPaused: boolean;
   breakOneMinuteWarning: boolean;
+  untrackedReminderEnabled: boolean;
+  untrackedReminderMinutes: number;
   taskRemindersEnabled: boolean;
   taskReminderMinutesBefore: 5 | 15 | 30;
   quietHoursEnabled: boolean;
