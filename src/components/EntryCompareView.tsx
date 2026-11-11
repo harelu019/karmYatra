@@ -26,7 +26,7 @@ function FieldRow({
 }) {
   return (
     <div
-      className={`rounded-xl border p-3.5 ${
+      className={`app-glass-surface rounded-xl border p-3.5 ${
         muted ? "border-border/40 bg-muted/20" : "border-border/60 bg-card"
       }`}
     >
@@ -60,7 +60,7 @@ function EntryColumn({
 }) {
   return (
     <div
-      className={`flex-1 rounded-2xl border p-4 flex flex-col gap-3 ${
+      className={`app-glass-surface flex-1 rounded-2xl border p-4 flex flex-col gap-3 ${
         muted ? "border-border/40 bg-muted/10 opacity-80" : "border-primary/30 bg-card shadow-sm"
       }`}
     >

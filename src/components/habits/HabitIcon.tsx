@@ -1,4 +1,6 @@
+import { useRef } from 'react';
 import {
+  ChevronLeft, ChevronRight, GraduationCap, Coffee, Bike, Utensils, Bath, BedDouble, Languages, Calculator, FlaskConical, Palette, Camera, MonitorOff, Sunrise, Flower2, Target,
   Apple,
   BookOpen,
   Brain,
@@ -35,6 +37,21 @@ const HABIT_ICONS: { name: string; label: string; Icon: LucideIcon }[] = [
   { name: 'PenLine', label: 'Writing', Icon: PenLine },
   { name: 'Music2', label: 'Music', Icon: Music2 },
   { name: 'Leaf', label: 'Nature', Icon: Leaf },
+  { name: 'GraduationCap', label: 'Study', Icon: GraduationCap },
+  { name: 'Coffee', label: 'Mindful break', Icon: Coffee },
+  { name: 'Bike', label: 'Cycling', Icon: Bike },
+  { name: 'Utensils', label: 'Meals', Icon: Utensils },
+  { name: 'Bath', label: 'Self care', Icon: Bath },
+  { name: 'BedDouble', label: 'Bedtime', Icon: BedDouble },
+  { name: 'Languages', label: 'Language practice', Icon: Languages },
+  { name: 'Calculator', label: 'Mathematics', Icon: Calculator },
+  { name: 'FlaskConical', label: 'Science', Icon: FlaskConical },
+  { name: 'Palette', label: 'Art', Icon: Palette },
+  { name: 'Camera', label: 'Photography', Icon: Camera },
+  { name: 'MonitorOff', label: 'Screen break', Icon: MonitorOff },
+  { name: 'Sunrise', label: 'Morning routine', Icon: Sunrise },
+  { name: 'Flower2', label: 'Meditation', Icon: Flower2 },
+  { name: 'Target', label: 'Daily goal', Icon: Target },
 ];
 
 export function HabitIcon({ name, className = 'h-4 w-4' }: { name?: string; className?: string }) {
@@ -43,8 +60,12 @@ export function HabitIcon({ name, className = 'h-4 w-4' }: { name?: string; clas
 }
 
 export function HabitIconPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
+  const strip = useRef<HTMLDivElement>(null);
+  const scroll = (direction: number) => strip.current?.scrollBy({ left: direction * strip.current.clientWidth * .7, behavior: document.documentElement.classList.contains('reduce-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   return (
-    <div className="grid grid-cols-8 gap-1.5" role="group" aria-label="Choose a habit icon">
+    <div className="flex min-w-0 items-center gap-1.5">
+    <button type="button" aria-label="Previous habit icons" onClick={() => scroll(-1)} className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-muted"><ChevronLeft className="h-4 w-4" /></button>
+    <div ref={strip} className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-2" role="group" aria-label="Choose a habit icon · scroll for more">
       {HABIT_ICONS.map(({ name, label, Icon }) => {
         const selected = value === name;
         return (
@@ -55,7 +76,8 @@ export function HabitIconPicker({ value, onChange }: { value: string; onChange: 
             aria-pressed={selected}
             title={label}
             onClick={() => onChange(name)}
-            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition-[transform,color,background-color,border-color,box-shadow] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+            onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
+            className={`flex h-9 w-9 shrink-0 snap-start items-center justify-center rounded-xl border transition-[transform,color,background-color,border-color,box-shadow] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
               selected
                 ? 'border-primary/60 bg-primary/15 text-primary shadow-sm shadow-primary/10'
                 : 'border-border/60 bg-background/45 text-muted-foreground hover:border-primary/35 hover:bg-primary/5 hover:text-foreground'
@@ -65,6 +87,8 @@ export function HabitIconPicker({ value, onChange }: { value: string; onChange: 
           </button>
         );
       })}
+    </div>
+    <button type="button" aria-label="More habit icons" onClick={() => scroll(1)} className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-muted"><ChevronRight className="h-4 w-4" /></button>
     </div>
   );
 }

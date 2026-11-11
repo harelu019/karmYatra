@@ -1,6 +1,8 @@
+import { ImmersiveBreakLayout } from './BreakInspiration';
 import { AmbientSoundPill } from './AmbientSoundPill';
 import { FocusNotesPill } from './FocusNotesPill';
 import * as React from 'react';
+import { useLocation } from 'wouter';
 import { invoke } from '@tauri-apps/api/core';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
@@ -15,6 +17,7 @@ const readDismissal = () => { try { return localStorage.getItem(DISMISSED_KEY) ?
 
 /** The only immersive timer dialog. Automatic breaks and manual focus use it. */
 export function BreakImmersiveOverlay() {
+  const [, navigate] = useLocation();
   const timer = useFocusTimer();
   const { settings } = useSettings();
   const { activeSession } = timer;
@@ -29,11 +32,13 @@ export function BreakImmersiveOverlay() {
     const sync = (event: StorageEvent) => { if (event.key === DISMISSED_KEY) setDismissedKey(readDismissal()); };
     const visibility = () => setForeground(document.visibilityState === 'visible');
     const open = () => setRequested(true);
+    const end = () => { setRequested(false); navigate('/focus'); };
     window.addEventListener('storage', sync);
     window.addEventListener('karmyatra:open-immersion', open);
+    window.addEventListener('karmyatra:focus-session-ended', end);
     document.addEventListener('visibilitychange', visibility);
-    return () => { window.removeEventListener('storage', sync); window.removeEventListener('karmyatra:open-immersion', open); document.removeEventListener('visibilitychange', visibility); };
-  }, []);
+    return () => { window.removeEventListener('storage', sync); window.removeEventListener('karmyatra:open-immersion', open); window.removeEventListener('karmyatra:focus-session-ended', end); document.removeEventListener('visibilitychange', visibility); };
+  }, [navigate]);
   const leave = React.useCallback(() => {
     if (breakPhase) {
       try { localStorage.setItem(DISMISSED_KEY, phaseKey); } catch { /* In-memory dismissal still works. */ }
@@ -69,7 +74,8 @@ export function BreakImmersiveOverlay() {
     return () => window.removeEventListener('keydown', keydown);
   }, [visible, leave, activeSession, timer, settings.enableShortcuts, settings.keyboardBindings]);
   return <ImmersionDialog open={visible} onLeave={leave} resting={breakPhase} onExitComplete={restoreWindow}>
-        <FocusStage timer={timer} immersive />
+        <ImmersiveBreakLayout resting={breakPhase}><FocusStage timer={timer} immersive />
         <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 pb-1 pt-2"><AmbientSoundPill immersive /><FocusNotesPill timer={timer} immersive /></div>
+        </ImmersiveBreakLayout>
   </ImmersionDialog>;
 }

@@ -117,7 +117,7 @@ export function PluginsSettings() {
     <div className="flex flex-col gap-5">
       <section className="app-panel p-5">
         <div className="mb-4 flex items-start gap-3">
-          <div className="rounded-xl bg-muted/40 p-2 text-muted-foreground"><CalendarClock className="h-4 w-4" /></div>
+          <div className="app-glass-surface rounded-xl bg-muted/40 p-2 text-muted-foreground"><CalendarClock className="h-4 w-4" /></div>
           <div>
             <h4 className="text-sm font-semibold">Google Calendar</h4>
             <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Read-only access to your primary calendar. Events appear in Schedule on their original dates and stay cached for offline viewing.</p>

@@ -20,7 +20,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
     try { raw = localStorage.getItem(`lumina:focusActiveSession:${uid}`); } catch { /* The main window will publish a fresh snapshot. */ }
     const activeSession = readActiveSession(raw);
     const elapsed = activeSession ? getElapsedSeconds(activeSession) : 0;
-    return { activeSession, remainingSeconds: activeSession?.mode === "flow" ? Math.round(elapsed) : Math.max(0, Math.ceil((activeSession?.targetDurationSeconds ?? 1500) - elapsed)) };
+    return { activeSession, remainingSeconds: activeSession && (activeSession.mode === "flow" || activeSession.phase === 'focus') ? Math.round(elapsed) : Math.max(0, Math.ceil((activeSession?.targetDurationSeconds ?? 1500) - elapsed)) };
   });
   const [pinned, setPinned] = React.useState(false);
   React.useEffect(() => {
@@ -45,7 +45,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
     if (!activeSession || activeSession.status !== "running") return;
     const refreshClock = () => {
       const elapsed = getElapsedSeconds(activeSession);
-      const nextRemaining = activeSession.mode === "flow"
+      const nextRemaining = activeSession.mode === "flow" || activeSession.phase === 'focus'
         ? Math.round(elapsed)
         : Math.max(0, Math.ceil(activeSession.targetDurationSeconds - elapsed));
       setSnapshot((current) => current.activeSession?.sessionId === activeSession.sessionId && current.remainingSeconds !== nextRemaining

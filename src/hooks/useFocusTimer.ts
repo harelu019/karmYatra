@@ -43,6 +43,13 @@ function useFocusTimerEngine() {
   const { getAttributedDayId } = useDayCycle();
 
   const storageKey = `${STORAGE_KEY}:${uid}`;
+  const lastModeKey = `lumina:lastFocusMode:${uid}`;
+  const [lastFocusMode, setLastFocusMode] = useState<FocusMode>(() => {
+    try {
+      const mode = localStorage.getItem(lastModeKey);
+      return mode === 'flow' || mode === 'ultradian' ? mode : 'pomodoro';
+    } catch { return 'pomodoro'; }
+  });
   // The provider is keyed by authenticated uid; state never crosses accounts.
   const [activeSession, setActiveSession] = useState<ActiveFocusSession | null>(() => {
     try {
@@ -65,16 +72,21 @@ function useFocusTimerEngine() {
 
   const activeSessionRef = useRef(activeSession);
   activeSessionRef.current = activeSession;
+  useEffect(() => {
+    if (!activeSession) return;
+    setLastFocusMode(activeSession.mode);
+    try { localStorage.setItem(lastModeKey, activeSession.mode); } catch { /* Remember in memory when storage is unavailable. */ }
+  }, [activeSession?.mode, lastModeKey]);
 
   // Displayed countdown ticks
   const [clockStore] = useState(() => createFocusClockStore((() => {
-    if (!activeSession) return settings.pomodoroFocusDuration * 60;
+    if (!activeSession) return 0;
     if (activeSession.status === "running") {
       const elapsedSinceTick = (Date.now() - activeSession.lastTickAt) / 1000;
       const totalElapsed = activeSession.elapsedSeconds + elapsedSinceTick;
-      return Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
+      return activeSession.phase === 'focus' ? Math.round(totalElapsed) : Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
     }
-    return Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
+    return activeSession.phase === 'focus' ? Math.round(activeSession.elapsedSeconds) : Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
   })()));
   const setRemainingSeconds = clockStore.set;
 
@@ -238,7 +250,7 @@ function useFocusTimerEngine() {
   // Main countdown timer interval loop
   useEffect(() => {
     if (!activeSession) {
-      setRemainingSeconds(settings.pomodoroFocusDuration * 60);
+      setRemainingSeconds(0);
       if (typeof document !== "undefined") {
         document.title = originalTitleRef.current;
       }
@@ -266,7 +278,7 @@ function useFocusTimerEngine() {
 
     if (activeSession.status !== "running") {
       fadeOutTriggeredRef.current = false;
-      const displaySeconds = isFlowMode
+      const displaySeconds = isFlowMode || activeSession.phase === 'focus'
         ? Math.round(activeSession.elapsedSeconds)
         : Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
       setRemainingSeconds(displaySeconds);
@@ -308,10 +320,10 @@ function useFocusTimerEngine() {
         }
       } else {
         const rem = Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
-        setRemainingSeconds(rem);
+        setRemainingSeconds(activeSession.phase === 'focus' ? Math.round(totalElapsed) : rem);
 
         // Smooth ambient audio fade-out when 4 seconds remain
-        if (rem <= 4 && rem > 0 && !fadeOutTriggeredRef.current && soundPlaying) {
+        if (activeSession.phase !== 'focus' && rem <= 4 && rem > 0 && !fadeOutTriggeredRef.current && soundPlaying) {
           fadeOutTriggeredRef.current = true;
           focusAudio.fadeAmbientSound(3);
         }
@@ -324,11 +336,11 @@ function useFocusTimerEngine() {
               : activeSession.phase === "shortBreak"
               ? "Short Break"
               : "Break";
-          document.title = `${formatDigitalTimer(rem)} ⏳ ${phaseName} | Karmyatra`;
+          document.title = `${formatDigitalTimer(activeSession.phase === 'focus' ? Math.round(totalElapsed) : rem)} ⏳ ${phaseName} | Karmyatra`;
         }
 
         // Check if finished
-        if (rem <= 0) {
+        if (rem <= 0 && activeSession.phase !== 'focus') {
           clearInterval(interval);
           handlePhaseComplete();
         }
@@ -464,7 +476,7 @@ function useFocusTimerEngine() {
       }
     }
 
-    const nextStatus = settings.autoAdvanceTimer ? "running" : "paused";
+    const nextStatus = settings.autoAdvanceTimer && (nextPhase !== 'focus' || activeSession.taskId) ? "running" : "paused";
     const nextSession: ActiveFocusSession = {
       ...activeSession,
       taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
@@ -511,10 +523,15 @@ function useFocusTimerEngine() {
   };
 
   const startTimer = (mode?: FocusMode, targetMins?: number) => {
+    if (!activeSession?.taskId) {
+      toast.warning('Choose a task before starting focus.');
+      window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
+      return;
+    }
     if (targetMins !== undefined && (!Number.isFinite(targetMins) || targetMins <= 0)) return;
     if (shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) setSoundPlaying(true);
     activateSessionAmbientFromGesture();
-    const selectedMode = mode || activeSession?.mode || "pomodoro";
+    const selectedMode = mode || activeSession?.mode || lastFocusMode;
     const durationMins =
       targetMins ||
       (activeSession && activeSession.targetDurationSeconds > 0
@@ -580,6 +597,11 @@ function useFocusTimerEngine() {
 
   const resumeTimer = () => {
     if (!activeSession || activeSession.status === "running") return;
+    if (activeSession.phase === 'focus' && !activeSession.taskId) {
+      toast.warning('Choose a task before starting focus.');
+      window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
+      return;
+    }
     if (settings.alertSystemNotification && settings.notificationsEnabled) void requestFocusNotificationPermission().catch(() => {});
     if (activeSession.phase === "focus") {
       if (shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) setSoundPlaying(true);
@@ -600,7 +622,7 @@ function useFocusTimerEngine() {
   const setTargetDuration = (targetMins: number, breakMins?: number) => {
     if (!Number.isFinite(targetMins) || targetMins <= 0) return;
     if (breakMins !== undefined && (!Number.isFinite(breakMins) || breakMins <= 0)) return;
-    const selectedMode = activeSession?.mode || "pomodoro";
+    const selectedMode = activeSession?.mode || lastFocusMode;
     const now = Date.now();
     const base: ActiveFocusSession = activeSession ?? {
       schemaVersion: 1,
@@ -645,7 +667,7 @@ function useFocusTimerEngine() {
       breakDurationOverrideSeconds: breakMins === undefined ? base.breakDurationOverrideSeconds : breakMins * 60,
     };
     persistActiveSession(updated);
-    setRemainingSeconds(targetMins * 60);
+    setRemainingSeconds(updated.phase === 'focus' ? 0 : targetMins * 60);
   };
 
   const restartPhase = () => {
@@ -661,7 +683,7 @@ function useFocusTimerEngine() {
       taskElapsedAtLink: 0,
     };
     persistActiveSession(updated);
-    setRemainingSeconds(activeSession.targetDurationSeconds);
+    setRemainingSeconds(activeSession.phase === 'focus' ? 0 : activeSession.targetDurationSeconds);
   };
 
   const addFiveMinutes = () => {
@@ -672,7 +694,7 @@ function useFocusTimerEngine() {
       durationOverride: true,
     };
     persistActiveSession(updated);
-    setRemainingSeconds((prev) => prev + 300);
+    if (activeSession.phase !== 'focus') setRemainingSeconds((prev) => prev + 300);
     toast.success("+5 minutes added to timer");
   };
 
@@ -682,7 +704,7 @@ function useFocusTimerEngine() {
     const targetDurationSeconds = adjustedPhaseTarget(activeSession.targetDurationSeconds, elapsed, -300);
     if (targetDurationSeconds >= activeSession.targetDurationSeconds) return;
     persistActiveSession({ ...activeSession, targetDurationSeconds, durationOverride: true });
-    setRemainingSeconds(Math.max(1, Math.ceil(targetDurationSeconds - elapsed)));
+    setRemainingSeconds(activeSession.phase === 'focus' ? Math.round(elapsed) : Math.max(1, Math.ceil(targetDurationSeconds - elapsed)));
     toast.success("Up to 5 minutes removed from timer");
   };
 
@@ -703,7 +725,7 @@ function useFocusTimerEngine() {
         endedAt: new Date().toISOString(),
         durationSeconds: actualSeconds,
         targetDurationSeconds: activeSession.targetDurationSeconds,
-        completed: false, // skipped early
+        completed: actualSeconds >= activeSession.targetDurationSeconds,
         taskId: activeSession.taskId,
         taskTitle: activeSession.taskTitle,
         segmentId: activeSession.segmentId,
@@ -761,7 +783,7 @@ function useFocusTimerEngine() {
       phaseStartedAt: Date.now(),
       taskWork: [],
       taskElapsedAtLink: 0,
-      status: activeSession.status,
+      status: nextPhase === 'focus' && !activeSession.taskId ? 'paused' : activeSession.status,
       targetDurationSeconds: nextTargetSeconds,
       durationOverride: false,
       elapsedSeconds: 0,
@@ -792,7 +814,7 @@ function useFocusTimerEngine() {
         endedAt: new Date().toISOString(),
         durationSeconds: actualSeconds,
         targetDurationSeconds: activeSession.targetDurationSeconds,
-        completed: false,
+        completed: activeSession.mode !== 'flow' && actualSeconds >= activeSession.targetDurationSeconds,
         taskId: activeSession.taskId,
         taskTitle: activeSession.taskTitle,
         segmentId: activeSession.segmentId,
@@ -811,6 +833,7 @@ function useFocusTimerEngine() {
     }
 
     // Clear active session
+    window.dispatchEvent(new Event('karmyatra:focus-session-ended'));
     persistActiveSession(null);
     if (uid) {
       const activeDocRef = doc(db, "users", uid, "focusActive", "current");
@@ -939,17 +962,21 @@ function useFocusTimerEngine() {
     categoryId: string | null = null,
     focusQueue?: FocusTaskTarget[]
   ) => {
+    if (!taskId && activeSession?.phase === 'focus' && activeSession.status === 'running') {
+      toast.warning('Choose another task before continuing focus.');
+      return;
+    }
     const base: ActiveFocusSession = activeSession ?? {
       schemaVersion: 1,
       sessionId: `sess_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`,
-      mode: "pomodoro",
+      mode: lastFocusMode,
       phase: "focus",
       status: "paused",
       startedAt: Date.now(),
       phaseStartedAt: Date.now(),
       taskWork: [],
       taskElapsedAtLink: 0,
-      targetDurationSeconds: settings.pomodoroFocusDuration * 60,
+      targetDurationSeconds: lastFocusMode === 'flow' ? 0 : (lastFocusMode === 'ultradian' ? settings.ultradianFocusDuration : settings.pomodoroFocusDuration) * 60,
       elapsedSeconds: 0,
       lastTickAt: Date.now(),
       round: 1,
@@ -1013,7 +1040,8 @@ function useFocusTimerEngine() {
     return createPreparedFocusSession({
       now,
       sessionId: `sess_${now}_${Math.random().toString(36).substring(2, 7)}`,
-      durationSeconds: settings.pomodoroFocusDuration * 60,
+      mode: lastFocusMode,
+      durationSeconds: lastFocusMode === 'flow' ? 0 : (lastFocusMode === 'ultradian' ? settings.ultradianFocusDuration : settings.pomodoroFocusDuration) * 60,
       subject: settings.defaultSubject,
       attributedDayId: getAttributedDayId(),
       deviceId: CLIENT_DEVICE_ID,
@@ -1060,6 +1088,7 @@ function useFocusTimerEngine() {
 
   return {
     activeSession,
+    lastFocusMode,
     assertPausedTimerForDayReview,
     releasePausedTimerForDayReview,
     clockStore,

@@ -56,7 +56,7 @@ export function PromiseStack({
 
   if (promises.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-12 text-center border border-dashed border-border rounded-2xl p-6 bg-muted/10">
+      <div className="app-glass-surface flex flex-col items-center justify-center py-12 text-center border border-dashed border-border rounded-2xl p-6 bg-muted/10">
         <Heart className="w-8 h-8 text-muted-foreground/45 mb-2.5" />
         <p className="text-xs text-muted-foreground">No promises logged in this section.</p>
       </div>
@@ -75,7 +75,7 @@ export function PromiseStack({
             initial={{ opacity: 0, y: 15 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: index * 0.05 }}
-            className={`relative rounded-2xl border border-l-[5px] p-4.5 bg-card hover:shadow-md transition-all duration-200 flex flex-col gap-3 ${hc.border}`}
+            className={`app-glass-surface relative rounded-2xl border border-l-[5px] p-4.5 bg-card hover:shadow-md transition-all duration-200 flex flex-col gap-3 ${hc.border}`}
           >
             {/* Title / Description */}
             <div className="flex items-start justify-between gap-4">

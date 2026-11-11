@@ -3,10 +3,10 @@ import { motion } from "framer-motion";
 
 export default function Trophies() {
   return (
-    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+    <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
-      <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+      <main className="workspace-page relative flex-1 w-full">
+        <div className="w-full flex flex-col gap-6 sm:gap-7">
 
           {/* ── Hero ── */}
           <motion.div

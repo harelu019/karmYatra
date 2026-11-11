@@ -1,5 +1,5 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import { useEffect, useState, useMemo, useCallback } from "react";
+import { useEffect, useState, useMemo, useCallback, useRef } from "react";
 import {
   collection,
   onSnapshot,
@@ -28,6 +28,9 @@ function useCategoriesState() {
   );
   const [loading, setLoading] = useState<boolean>(!cached);
   const [error, setError] = useState<string | null>(null);
+
+  const categoriesRef = useRef(categories); categoriesRef.current = categories;
+  const categoryCreations = useRef(new Map<string, Promise<Category>>());
 
   // Sync with Firestore
   useEffect(() => {
@@ -123,29 +126,24 @@ function useCategoriesState() {
     [categories]
   );
 
-  const addCategory = async (
-    cat: Omit<Category, "id" | "order" | "createdAt">
-  ): Promise<Category> => {
-    const id = `cat_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    const newCategory: Category = {
-      ...cat,
-      id,
-      order: categories.length,
-      createdAt: new Date().toISOString(),
-      archivedAt: null,
-    };
-
-    const nextList = [...categories, newCategory];
-    setCategories(nextList);
-    if (uid) {
-      localCache.set(uid, "categories", nextList);
-      try {
-        await setDoc(doc(db, "users", uid, "categories", id), newCategory);
-      } catch (e) {
-        console.error("Error saving category to Firestore:", e);
-      }
-    }
-    return newCategory;
+  const addCategory = (cat: Omit<Category, "id" | "order" | "createdAt">): Promise<Category> => {
+    const name = cat.name.trim();
+    if (!uid || !name) return Promise.reject(new Error('A signed-in workspace and category name are required.'));
+    const existing = categoriesRef.current.find(item => !item.archivedAt && item.name.trim().toLowerCase() === name.toLowerCase());
+    if (existing) return Promise.resolve(existing);
+    const key = `${uid}:${name.toLowerCase()}`;
+    const pending = categoryCreations.current.get(key);
+    if (pending) return pending;
+    const newCategory: Category = { ...cat, name, id: `cat_${crypto.randomUUID()}`, order: categoriesRef.current.length, createdAt: new Date().toISOString(), archivedAt: null };
+    const creation = (async () => {
+      // Keep the draft until durable storage accepts the new category.
+      await setDoc(doc(db, 'users', uid, 'categories', newCategory.id), newCategory);
+      const next = categoriesRef.current.some(item => item.id === newCategory.id) ? categoriesRef.current : [...categoriesRef.current, newCategory];
+      categoriesRef.current = next; setCategories(next); localCache.set(uid, 'categories', next);
+      return newCategory;
+    })().finally(() => { categoryCreations.current.delete(key); });
+    categoryCreations.current.set(key, creation);
+    return creation;
   };
 
   const editCategory = async (

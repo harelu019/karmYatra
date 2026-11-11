@@ -172,7 +172,7 @@ function SearchResultsQuickMark({
   const todayDateObj = useMemo(() => new Date(`${todayId}T00:00:00`), [todayId]);
 
   return (
-    <div className="flex flex-col gap-1.5 border-b border-border/40 bg-muted/20 px-4 py-3">
+    <div className="app-glass-surface flex flex-col gap-1.5 border-b border-border/40 bg-muted/20 px-4 py-3">
       <p className="text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">
         {habits.length} match{habits.length === 1 ? "" : "es"} — tap to mark today
       </p>
@@ -753,16 +753,16 @@ export function LoopHabitTracker({
             gridTemplateColumns: `68px minmax(230px, 280px) repeat(${dates.length}, 44px)`,
           }}
         >
-          <div className="sticky left-0 top-0 z-30 border-b border-r border-border bg-card/95 px-2 py-2 text-center text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground surface-tint">
+          <div className="app-glass-surface sticky left-0 top-0 z-30 border-b border-r border-border bg-card/95 px-2 py-2 text-center text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground surface-tint">
             Streak
           </div>
-          <div className="sticky left-[68px] top-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground surface-tint">
+          <div className="app-glass-surface sticky left-[68px] top-0 z-20 border-b border-r border-border bg-card/95 px-3 py-2 text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground surface-tint">
             Habit
           </div>
           {dates.map((date, index) => (
             <div
               key={date}
-              className="sticky top-0 z-10 border-b border-border bg-card/95 px-1 py-2 text-center surface-tint"
+              className="app-glass-surface sticky top-0 z-10 border-b border-border bg-card/95 px-1 py-2 text-center surface-tint"
             >
               <p className="text-[10px] font-bold text-foreground">
                 {index === 0
@@ -1163,7 +1163,7 @@ export function LoopHabitTracker({
                 </div>
               )}
 
-              <section className="rounded-xl border border-border bg-background/45 p-3">
+              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <p className="mb-3 text-[10px] font-bold uppercase tracking-[0.16em] text-primary/80">
                   Overview
                 </p>
@@ -1237,13 +1237,13 @@ export function LoopHabitTracker({
                 </div>
               </section>
 
-              {selectedHabit.trackStreaks !== false && <section className="rounded-xl border border-border bg-background/45 p-3">
+              {selectedHabit.trackStreaks !== false && <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
                   <Trophy className="h-4 w-4 text-primary" />
                   Best streaks
                 </div>
                 <div className="grid grid-cols-3 gap-2">
-                  <div className="rounded-lg border border-border bg-background/45 p-2">
+                  <div className="app-glass-surface rounded-lg border border-border bg-background/45 p-2">
                     <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
                       Current
                     </p>
@@ -1252,7 +1252,7 @@ export function LoopHabitTracker({
                         calculateScheduledStreak(selectedHabit, historyLogs)}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-border bg-background/45 p-2">
+                  <div className="app-glass-surface rounded-lg border border-border bg-background/45 p-2">
                     <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
                       Best
                     </p>
@@ -1260,7 +1260,7 @@ export function LoopHabitTracker({
                       {selectedHabitStats?.best ?? 0}
                     </p>
                   </div>
-                  <div className="rounded-lg border border-border bg-background/45 p-2">
+                  <div className="app-glass-surface rounded-lg border border-border bg-background/45 p-2">
                     <p className="text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
                       Last break
                     </p>
@@ -1278,7 +1278,7 @@ export function LoopHabitTracker({
                 </div>
               </section>}
 
-              <section className="rounded-xl border border-border bg-background/45 p-3">
+              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <div className="flex items-center gap-2 text-xs font-bold text-foreground">
                     <LineChart className="h-4 w-4 text-primary" />
@@ -1289,7 +1289,7 @@ export function LoopHabitTracker({
                 <ScoreLineChart series={scoreSeries} />
               </section>
 
-              <section className="rounded-xl border border-border bg-background/45 p-3">
+              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center justify-between gap-2">
                   <p className="text-xs font-bold text-foreground">History</p>
                   <RangeDropdown
@@ -1300,7 +1300,7 @@ export function LoopHabitTracker({
                 <BarSeriesChart series={historySeries} />
               </section>
 
-              <section className="rounded-xl border border-border bg-background/45 p-3">
+              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
                   <CalendarDays className="h-4 w-4 text-primary" />
                   Calendar
@@ -1378,7 +1378,7 @@ export function LoopHabitTracker({
                 </div>
               </section>
 
-              <section className="rounded-xl border border-border bg-background/45 p-3">
+              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <p className="mb-3 text-xs font-bold text-foreground">
                   Frequency
                 </p>

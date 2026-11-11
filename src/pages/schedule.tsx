@@ -455,7 +455,7 @@ export default function SchedulePage() {
 
         <div
           ref={compact ? undefined : dayTaskShelfRef}
-          className={`flex flex-col gap-1.5 border-b border-border/55 bg-background/35 p-2.5 ${compact ? 'overflow-y-auto' : 'overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none'}`}
+          className={`app-glass-surface flex flex-col gap-1.5 border-b border-border/55 bg-background/35 p-2.5 ${compact ? 'overflow-y-auto' : 'overflow-hidden transition-[height] duration-300 ease-out motion-reduce:transition-none'}`}
           style={{ height: compact ? weekShelfHeight : dayTasksExpanded ? 'auto' : 48, minHeight: !compact && dayTasksExpanded ? 96 : undefined }}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => { void handleDropOnDate(event, dateId); }}
@@ -476,7 +476,7 @@ export default function SchedulePage() {
         </div>
 
         <div
-          className="relative bg-background/35"
+          className="app-glass-canvas relative bg-background/35"
           style={{ height: HOURS.length * HOUR_HEIGHT }}
           onDragOver={(event) => event.preventDefault()}
           onDrop={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); void handleDropOnDay(event, dateId, bounds.top, bounds.height); }}
@@ -545,7 +545,7 @@ export default function SchedulePage() {
       ? weekDateIds.includes(todayId)
       : isSameMonth(selectedDate, new Date());
   return (
-    <div className="mx-auto w-full max-w-[1680px] px-4 py-6 sm:px-6 lg:px-8">
+    <div className="workspace-page w-full">
       <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <div className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-primary">Schedule · {getISOWeek(selectedDate)}</div>
@@ -553,7 +553,7 @@ export default function SchedulePage() {
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Plan your days, place tasks on the timeline, and see how focused work adds up.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex rounded-xl border border-border bg-card/70 p-1" role="group" aria-label="Schedule view">
+          <div className="app-glass-surface flex rounded-xl border border-border bg-card/70 p-1" role="group" aria-label="Schedule view">
             {(['day', 'week', 'month'] as ScheduleViewMode[]).map((mode) => (
               <button key={mode} type="button" onClick={() => setViewMode(mode)} aria-pressed={viewMode === mode}
                 className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold capitalize transition-all duration-200 ${viewMode === mode ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
@@ -577,7 +577,7 @@ export default function SchedulePage() {
         <section className="min-w-0 overflow-hidden rounded-2xl border border-border app-panel-fill shadow-xl shadow-black/10">
           {(viewMode === 'day' || viewMode === 'week') && (
             <div key={`${viewMode}-${selectedDateId}`} className="animate-in fade-in slide-in-from-bottom-1 duration-200">
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 surface-tint">
+              <div className="app-glass-surface flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 surface-tint">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">{viewMode === 'day' ? 'Daily Timeline' : 'Weekly Timeline'}</p>
                   <p className="text-xs text-muted-foreground">Drag tasks to a time. Use Add task to create a task.</p>
@@ -590,7 +590,7 @@ export default function SchedulePage() {
                   </>}
                 </div>
               </div>
-              <div ref={timelineScrollRef} style={{ overflowAnchor: 'none' }} className="h-[calc(100dvh-15rem)] min-h-[560px] overflow-auto overscroll-contain bg-background/45 surface-tint">
+              <div ref={timelineScrollRef} style={{ overflowAnchor: 'none' }} className="app-glass-canvas h-[calc(100dvh-15rem)] min-h-[560px] overflow-auto overscroll-contain bg-background/45 surface-tint">
                 <div
                   className="grid"
                   style={{
@@ -598,8 +598,8 @@ export default function SchedulePage() {
                     gridTemplateColumns: viewMode === 'week' ? '80px repeat(7, minmax(180px, 1fr))' : '80px minmax(0, 1fr)',
                   }}
                 >
-                  <div className="sticky left-0 z-40 border-r border-border/55 bg-background/90 surface-tint transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: 80 + allDayHeight + HOURS.length * HOUR_HEIGHT }}>
-                    <div className="sticky top-0 z-10 flex h-20 items-center justify-center border-b border-border/55 bg-background/95 px-2 text-center text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">Time</div>
+                  <div className="app-glass-surface sticky left-0 z-40 border-r border-border/55 bg-background/90 surface-tint transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: 80 + allDayHeight + HOURS.length * HOUR_HEIGHT }}>
+                    <div className="app-glass-surface sticky top-0 z-10 flex h-20 items-center justify-center border-b border-border/55 bg-background/95 px-2 text-center text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">Time</div>
                     <div className="flex items-start justify-center border-b border-border/55 px-2 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: allDayHeight }}>All Day</div>
                     <div className="pointer-events-none absolute inset-x-0 transition-[top] duration-300 ease-out motion-reduce:transition-none" style={{ top: 80 + allDayHeight, height: HOURS.length * HOUR_HEIGHT }}>
                       {HOURS.map((hour) => (

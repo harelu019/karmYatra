@@ -5,6 +5,7 @@ import "./styles/surfaces.css";
 import { registerSW } from "virtual:pwa-register";
 import { reportStartupStep } from "@/lib/loadingCoordinator";
 import { installDeploymentRecovery } from "@/lib/deploymentRecovery";
+import { installOfflineShellRegistration } from "@/lib/offlineShellRegistration";
 
 reportStartupStep('runtime', 'complete', 'Application code is running');
 
@@ -23,17 +24,24 @@ if ('serviceWorker' in navigator) {
 // A native host owns its update lifecycle. Web updates require an explicit action
 // so an arriving service worker never reloads a journal or rating form mid-edit.
 if (import.meta.env.PROD && !("__TAURI_INTERNALS__" in window) && 'serviceWorker' in navigator) {
-  const updateSW = registerSW({
-    onNeedRefresh() {
-      void import('sonner').then(({ toast }) => {
-        toast.warning('An update is ready. Save your work before restarting.', {
-          id: 'app-update', duration: Infinity,
-          action: { label: 'Restart to update', onClick: () => { void updateSW(true); } },
+  installOfflineShellRegistration(() => new Promise<void>((resolve, reject) => {
+    const updateSW = registerSW({
+      immediate: true,
+      onNeedRefresh() {
+        void import('sonner').then(({ toast }) => {
+          toast.warning('An update is ready. Save your work before restarting.', {
+            id: 'app-update', duration: Infinity,
+            action: { label: 'Restart to update', onClick: () => { void updateSW(true); } },
+          });
         });
-      });
-    },
-    onRegisterError(error) { console.warn('[Karmyatra] Offline shell registration failed', error); },
-  });
+      },
+      onRegisteredSW(_url, registration) {
+        if (registration) resolve();
+        else reject(new Error('Offline shell registration was not created'));
+      },
+      onRegisterError: reject,
+    });
+  }));
 }
 
 createRoot(document.getElementById("root")!).render(<App />);

@@ -240,7 +240,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       }, () => assertPausedTimerForDayReview(activeSession));
       if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
       setIsClosing(true);
-      window.setTimeout(() => { onClose(); fireDayCelebration(); }, 360);
+      window.setTimeout(() => { onClose(); fireDayCelebration(); toast.success("Day complete. Every effort counts.", { description: "Rest well. Bring what you learned into your next day.", duration: 6000 }); }, 360);
       toast.success("Review kept safely on this device. Your day is saving in the background.");
     } catch (error) {
       setSubmitError(error instanceof Error ? error.message : "Could not keep your review safely. Your draft is still available; please retry.");

@@ -7,7 +7,7 @@ export function FocusTimerPill({ running, phase, task, time, onToggle, onPointer
   onToggle: () => void; onPointerDown?: PointerEventHandler<HTMLElement>;
   leading?: ReactNode; children?: ReactNode; className?: string; label: string;
 }) {
-  return <div onPointerDown={onPointerDown} aria-label={label} className={`flex select-none items-center gap-3 rounded-2xl border border-primary/35 bg-card/95 px-3 py-2.5 text-foreground shadow-2xl surface-tint ${className}`}>
+  return <div onPointerDown={onPointerDown} aria-label={label} className={'' + (`flex select-none items-center gap-3 rounded-2xl border border-primary/35 bg-card/95 px-3 py-2.5 text-foreground shadow-2xl surface-tint ${className}`)}>
     {leading}
     <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${running ? 'bg-emerald-500' : 'bg-amber-400'}`} />
     <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="text-[9px] font-bold uppercase tracking-[0.15em] text-muted-foreground">{phase}</span>{task && <span className="truncate text-[10px] text-muted-foreground">{task}</span>}</div><div className="font-mono text-xl font-bold leading-tight tabular-nums">{time}</div></div>

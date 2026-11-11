@@ -47,10 +47,10 @@ export default function Analysis() {
   };
 
   return (
-    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+    <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
-      <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-2xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+      <main className="workspace-page relative flex-1 w-full">
+        <div className="w-full flex flex-col gap-6 sm:gap-7">
 
           {/* Subtitle description */}
           <div className="pt-1">
@@ -65,14 +65,14 @@ export default function Analysis() {
                 <p className="text-sm font-semibold text-foreground">Reflection snapshot</p>
                 <p className="mt-0.5 text-xs text-muted-foreground">A count-based view of what you logged. No inferred scores.</p>
               </div>
-              <div role="group" aria-label="Snapshot period" className="flex rounded-xl border border-border/60 bg-muted/35 p-1">
+              <div role="group" aria-label="Snapshot period" className="app-glass-surface flex rounded-xl border border-border/60 bg-muted/35 p-1">
                 {(['weekly', 'monthly'] as const).map((value) => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)} className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${period === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{value === 'weekly' ? 'This week' : 'This month'}</button>)}
               </div>
             </div>
             <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <div className="rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Journal days</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodEntries.length : '—'}</p></div>
-              <div className="rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Words captured</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodWordCount : '—'}</p></div>
-              <div className="rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Average rating</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodAverageRating : '—'}<span className="ml-1 text-xs text-muted-foreground">/ 5</span></p></div>
+              <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Journal days</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodEntries.length : '—'}</p></div>
+              <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Words captured</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodWordCount : '—'}</p></div>
+              <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Average rating</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodAverageRating : '—'}<span className="ml-1 text-xs text-muted-foreground">/ 5</span></p></div>
             </div>
             {reflectionsError && <p role="status" className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-200">{reflectionsError}</p>}
           </section>
@@ -82,7 +82,7 @@ export default function Analysis() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: 0.15 }}
-            className="rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
+            className="app-glass-surface rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
           >
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-violet-500/10 flex items-center justify-center shrink-0">
@@ -112,7 +112,7 @@ export default function Analysis() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: 0.2 }}
-            className="rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
+            className="app-glass-surface rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
           >
             <div className="flex items-center gap-2.5">
               <div className="w-8 h-8 rounded-xl bg-violet-500/10 flex items-center justify-center shrink-0">

@@ -1,3 +1,4 @@
+import { CaptureDialog } from '../capture/CaptureDialog';
 import React, { useState, useEffect } from 'react';
 import { X, Repeat, Calendar, Check, Ban, Hash, Sparkles } from 'lucide-react';
 import { TaskRecurrence } from '../../types/tasks';
@@ -63,7 +64,6 @@ export function RecurrencePickerModal({
     }
   }, [isOpen, initialRecurrence]);
 
-  if (!isOpen) return null;
 
   const toggleDay = (dayIndex: number) => {
     setDaysOfWeek((prev) => {
@@ -131,13 +131,7 @@ export function RecurrencePickerModal({
   ];
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint animate-in fade-in duration-200">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="recurrence-modal-title"
-        className="app-popup-surface relative w-full max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5"
-      >
+    <CaptureDialog open={isOpen} onClose={onClose} title="Recurrence rules" className="app-popup-surface max-w-md max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2">
@@ -350,7 +344,6 @@ export function RecurrencePickerModal({
             <Check className="w-4 h-4" /> Save Rule
           </button>
         </div>
-      </div>
-    </div>
+    </CaptureDialog>
   );
 }

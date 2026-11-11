@@ -45,6 +45,8 @@ export interface LuminaSettings {
   theme: "light" | "dark" | "system";
   reduceMotion: boolean;
   performanceMode: boolean;
+  colorfulBackgroundMode: 'adaptive' | 'static';
+  transparentSurfaces: boolean;
   preloadCommonScreens: boolean;
   compactDensity: boolean;
   // Focus

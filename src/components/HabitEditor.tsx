@@ -225,20 +225,20 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
             <span className="text-[10px] text-muted-foreground">(immutable)</span>
           </div>
 
-          <div className="space-y-2 rounded-xl border border-border/60 bg-background/35 p-3">
+          <div className="app-glass-surface space-y-2 rounded-xl border border-border/60 bg-background/35 p-3">
             <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Icon</p>
             <HabitIconPicker value={icon} onChange={setIcon} />
           </div>
 
           <div className="grid gap-2 sm:grid-cols-2">
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
+            <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
               <span>
                 <span className="block text-xs font-bold text-foreground">Track streaks</span>
                 <span className="block text-[10px] text-muted-foreground">Include in streak calculations</span>
               </span>
               <input type="checkbox" checked={trackStreaks} onChange={(event) => setTrackStreaks(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
             </label>
-            <label className="flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
+            <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
               <span>
                 <span className="block text-xs font-bold text-foreground">Show in site header</span>
                 <span className="block text-[10px] text-muted-foreground">Add a quick edit shortcut</span>
@@ -249,7 +249,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
 
           {/* Numerical targets + unit */}
           {type === 'numerical' && (
-            <div className="rounded-xl border border-border/60 bg-background/35 p-3 flex flex-col gap-2.5">
+            <div className="app-glass-surface rounded-xl border border-border/60 bg-background/35 p-3 flex flex-col gap-2.5">
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Targets</p>
               <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator | 'between')} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
                 <option value="at_least">At least</option>
@@ -287,7 +287,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
               />
 
               {/* Backlog tracking is only meaningful for a minimum target. */}
-              {targetOperator !== 'at_most' && <div className="flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5">
+              {targetOperator !== 'at_most' && <div className="app-glass-surface flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2.5">
                 <label className="flex cursor-pointer items-center gap-3">
                   <div className="flex-1">
                     <p className="text-xs font-bold text-foreground">Backlog tracking</p>
@@ -347,7 +347,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
           )}
 
           {type === 'time_based' && (
-            <div className="rounded-xl border border-border/60 bg-background/35 p-3">
+            <div className="app-glass-surface rounded-xl border border-border/60 bg-background/35 p-3">
               <label className="mb-2 block text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Focus-time target</label>
               <div className="grid grid-cols-[1fr_1.4fr] gap-2">
                 <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
@@ -360,12 +360,12 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
           )}
 
           {/* Schedule */}
-          <div className="rounded-xl border border-border/60 bg-background/35 p-3">
+          <div className="app-glass-surface rounded-xl border border-border/60 bg-background/35 p-3">
             <SchedulePicker schedule={schedule} onChange={setSchedule} />
           </div>
 
           {/* Allow skip days */}
-          <label className="flex cursor-pointer items-center gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
+          <label className="app-glass-surface flex cursor-pointer items-center gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
             <div className="flex-1">
               <p className="text-sm font-semibold text-foreground">Allow skip days</p>
               <p className="text-[11px] font-semibold text-muted-foreground">Show a skip button when tracking</p>

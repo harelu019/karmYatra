@@ -32,9 +32,9 @@ export default function Flashback() {
 
   if (!isLoaded) {
     return (
-      <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
-        <main className="relative flex-1 w-full py-7 sm:py-10">
-          <div className="mx-auto flex w-full max-w-3xl flex-col gap-6 px-3 sm:px-4 md:px-6" aria-label="Loading journal memories" aria-busy="true">
+      <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
+        <main className="workspace-page relative flex-1 w-full">
+        <div className="flex w-full flex-col gap-6" aria-label="Loading journal memories" aria-busy="true">
             <Skeleton className="h-14 w-64 rounded-xl bg-muted/50" />
             <Skeleton className="h-32 rounded-2xl border border-border/50 bg-card/45" />
             <Skeleton className="h-80 rounded-2xl border border-border/50 bg-card/45" />
@@ -48,10 +48,10 @@ export default function Flashback() {
   const noOldEntries = !notEnoughTotal && oldEntries.length === 0;
 
   return (
-    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+    <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
-      <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-3xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+      <main className="workspace-page relative flex-1 w-full">
+        <div className="w-full flex flex-col gap-6 sm:gap-7">
 
           {error && (
             <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">
@@ -118,7 +118,7 @@ export default function Flashback() {
             initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.4, delay: 0.15 }}
-            className="rounded-2xl border border-border/60 bg-card p-5 sm:p-7 flex flex-col gap-5"
+            className="app-glass-surface rounded-2xl border border-border/60 bg-card p-5 sm:p-7 flex flex-col gap-5"
           >
             {notEnoughTotal && (
               <div className="flex flex-col items-center text-center gap-2 py-10">

@@ -14,7 +14,7 @@ function Shimmer({ className }: { className?: string }) {
 // ── Reflection card skeleton (matches ReflectionCard) ──────────────
 export function ReflectionCardSkeleton() {
   return (
-    <div className="rounded-2xl border border-border/60 bg-card p-4 flex flex-col gap-3 min-h-[140px]">
+    <div className="app-glass-surface rounded-2xl border border-border/60 bg-card p-4 flex flex-col gap-3 min-h-[140px]">
       <Shimmer className="h-4 w-24 rounded-md" />
       <Shimmer className="h-3 w-full rounded-md" />
       <Shimmer className="h-3 w-4/5 rounded-md" />
@@ -30,10 +30,10 @@ export function HistoryRowSkeleton({ index = 0 }: { index?: number }) {
       initial={{ opacity: 0 }}
       animate={{ opacity: 1 }}
       transition={{ delay: index * 0.05 }}
-      className="rounded-2xl border border-border/60 bg-card overflow-hidden"
+      className="app-glass-surface rounded-2xl border border-border/60 bg-card overflow-hidden"
     >
       {/* Date strip */}
-      <div className="flex items-center px-4 py-3 border-b border-border/40 bg-muted/30">
+      <div className="app-glass-surface flex items-center px-4 py-3 border-b border-border/40 bg-muted/30">
         <Shimmer className="h-4 w-36 rounded-md" />
       </div>
       {/* Field rows */}
@@ -56,7 +56,7 @@ export function GoalCardSkeleton({ index = 0 }: { index?: number }) {
       initial={{ opacity: 0, x: -10 }}
       animate={{ opacity: 1, x: 0 }}
       transition={{ delay: index * 0.06 }}
-      className="rounded-xl border border-l-[3px] border-border/60 border-l-violet-400/40 bg-card p-3 flex items-center gap-3"
+      className="app-glass-surface rounded-xl border border-l-[3px] border-border/60 border-l-violet-400/40 bg-card p-3 flex items-center gap-3"
     >
       <div className="flex-1 flex flex-col gap-2">
         <Shimmer className="h-3.5 w-3/4 rounded-md" />

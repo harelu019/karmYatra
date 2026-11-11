@@ -159,9 +159,7 @@ function buildPlan(
         id: endId,
         kind: 'focus',
         title: `Focus block ${blockNumber} complete`,
-        body: settings.autoAdvanceTimer
-          ? `Your ${breakMinutes}-minute break starts now.`
-          : `Your ${breakMinutes}-minute break is ready when you are.`,
+        body: `Your ${breakMinutes}-minute break is ready when you are. Focus time keeps counting until you move on.`,
         fireAt: endAt,
         eventAt: endAt,
         route: '/focus',
@@ -413,9 +411,15 @@ export function NotificationScheduler() {
 
         let delivery: PlannedNotification['delivery'] = 'in-app';
         if (entry.kind === 'focus') {
+          const focusTarget = entry.id.includes(':focus:');
+          if (focusTarget && currentSettings.alertChime && currentSettings.soundEnabled && (!isDesktopApp() || (visible && document.hasFocus()))) {
+            focusAudio.setVolume(currentSettings.soundVolume);
+            focusAudio.playChime(currentSettings.chimePreset || 'school_bell', 3);
+          }
           lastFocusDeliveredRef.current = !visible;
           if (visible) {
-            routeRef.current('/focus');
+            if (focusTarget) toast.warning(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => navigateTo(entry) } });
+            else routeRef.current('/focus');
           } else if (currentSettings.notificationsEnabled && !currentSettings.notificationsPaused && currentSettings.alertSystemNotification) {
             delivery = 'system';
             sendSystemNotification(entry, storeKey, 'high');

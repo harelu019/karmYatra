@@ -1,3 +1,5 @@
+import { advanceDialMinutes, snapDialMinutes } from '@/utils/durationDial';
+import { CaptureDialog } from '../capture/CaptureDialog';
 import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { X, Clock, RotateCcw, Check, Sparkles } from 'lucide-react';
 
@@ -6,6 +8,8 @@ interface DurationDialModalProps {
   initialMinutes?: number;
   onClose: () => void;
   onSave: (minutes: number) => void;
+  title?: string;
+  maxMinutes?: number;
 }
 
 const PRESETS = [
@@ -22,22 +26,28 @@ export function DurationDialModal({
   initialMinutes = 25,
   onClose,
   onSave,
+  title = 'Set Estimated Duration',
+  maxMinutes = 720,
 }: DurationDialModalProps) {
   const [minutes, setMinutes] = useState<number>(initialMinutes || 25);
   const [isDragging, setIsDragging] = useState(false);
   const [manualInput, setManualInput] = useState<string>(String(initialMinutes || 25));
 
   const dialRef = useRef<SVGSVGElement | null>(null);
+  const [dialNode, setDialNode] = useState<SVGSVGElement | null>(null);
+  const rawMinutes = useRef(initialMinutes || 25);
+  const dragging = useRef<number | null>(null);
   const prevAngleRef = useRef<number | null>(null);
 
   useEffect(() => {
     if (isOpen) {
-      const val = Math.max(1, Math.min(720, initialMinutes || 25));
+      const val = Math.max(1, Math.min(maxMinutes, initialMinutes || 25));
+      rawMinutes.current = val;
       setMinutes(val);
       setManualInput(String(val));
       prevAngleRef.current = null;
     }
-  }, [isOpen, initialMinutes]);
+  }, [isOpen, initialMinutes, maxMinutes]);
 
   // Center & radius of SVG dial
   const size = 260;
@@ -68,58 +78,67 @@ export function DurationDialModal({
     return deg;
   }, []);
 
+  const commit = useCallback((value: number) => {
+    const next = Math.max(1, Math.min(maxMinutes, value));
+    rawMinutes.current = next;
+    setMinutes(next);
+    setManualInput(String(next));
+  }, [maxMinutes]);
+
+  // Keep fractional travel; rounding each pointer event used to discard small moves.
   const handlePointerDown = (e: React.PointerEvent<SVGSVGElement>) => {
+    if (e.button !== 0 || dragging.current !== null) return;
+    e.preventDefault();
+    e.currentTarget.focus();
     e.currentTarget.setPointerCapture(e.pointerId);
+    dragging.current = e.pointerId;
     setIsDragging(true);
-    const angle = calculateAngle(e.clientX, e.clientY);
-    prevAngleRef.current = angle;
-
-    // Direct jump on initial click
-    const approxMins = Math.round((angle / 360) * maxDialMinutes);
-    const snapped = Math.max(5, Math.round(approxMins / 5) * 5);
-    setMinutes(snapped);
-    setManualInput(String(snapped));
+    prevAngleRef.current = calculateAngle(e.clientX, e.clientY);
+    rawMinutes.current = minutes;
   };
-
   const handlePointerMove = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (!isDragging) return;
-    const currentAngle = calculateAngle(e.clientX, e.clientY);
-    if (prevAngleRef.current !== null) {
-      let delta = currentAngle - prevAngleRef.current;
-      // Handle 360 wrap
-      if (delta > 180) delta -= 360;
-      if (delta < -180) delta += 360;
-
-      // 360 deg = 60 mins of drag sensitivity
-      const minuteDelta = (delta / 360) * 60;
-      setMinutes((prev) => {
-        const nextRaw = Math.max(5, Math.min(720, prev + minuteDelta));
-        const snapped = Math.round(nextRaw / 5) * 5;
-        setManualInput(String(snapped));
-        return snapped;
-      });
-    }
-    prevAngleRef.current = currentAngle;
+    if (dragging.current !== e.pointerId) return;
+    const angle = calculateAngle(e.clientX, e.clientY);
+    rawMinutes.current = advanceDialMinutes(rawMinutes.current, prevAngleRef.current ?? angle, angle, maxMinutes);
+    const next = snapDialMinutes(rawMinutes.current, maxMinutes);
+    setMinutes(next);
+    setManualInput(String(next));
+    prevAngleRef.current = angle;
   };
-
   const handlePointerUp = (e: React.PointerEvent<SVGSVGElement>) => {
-    if (e.currentTarget.hasPointerCapture(e.pointerId)) {
-      e.currentTarget.releasePointerCapture(e.pointerId);
-    }
+    if (dragging.current !== e.pointerId) return;
+    dragging.current = null;
     setIsDragging(false);
     prevAngleRef.current = null;
+    if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
   };
+  // Native non-passive listener prevents wheel gestures from scrolling the dialog.
+  useEffect(() => {
+    const dial = dialNode;
+    if (!isOpen || !dial) return;
+    let travel = 0;
+    const wheel = (event: WheelEvent) => {
+      if (event.ctrlKey) return;
+      event.preventDefault();
+      travel += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? 260 : 1);
+      if (Math.abs(travel) < 30) return;
+      const steps = Math.trunc(travel / 30);
+      travel -= steps * 30;
+      commit(rawMinutes.current - steps * 5);
+    };
+    dial.addEventListener('wheel', wheel, { passive: false });
+    return () => dial.removeEventListener('wheel', wheel);
+  }, [isOpen, commit, dialNode]);
 
   const handlePresetClick = (presetMins: number) => {
-    setMinutes(presetMins);
-    setManualInput(String(presetMins));
+    commit(presetMins);
   };
 
   const handleManualChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     setManualInput(e.target.value);
     const num = parseInt(e.target.value, 10);
     if (!isNaN(num) && num > 0) {
-      setMinutes(Math.max(1, Math.min(720, num)));
+      commit(num);
     }
   };
 
@@ -128,20 +147,15 @@ export function DurationDialModal({
     onClose();
   };
 
-  if (!isOpen) return null;
+  const attachDial = useCallback((node: SVGSVGElement | null) => { dialRef.current = node; setDialNode(node); }, []);
 
   const hours = Math.floor(minutes / 60);
   const remainingMins = minutes % 60;
   const pomodoroUnits = (minutes / 25).toFixed(1);
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint animate-in fade-in duration-200">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="duration-dial-title"
-        className="app-popup-surface relative w-full max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5"
-      >
+    <CaptureDialog open={isOpen} onClose={onClose} title={title}
+      className="app-popup-surface max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2">
@@ -149,11 +163,9 @@ export function DurationDialModal({
               <Clock className="w-5 h-5" />
             </div>
             <div>
-              <h2 id="duration-dial-title" className="text-base font-bold text-foreground">
-                Set Estimated Duration
-              </h2>
+              <h2 className="text-base font-bold text-foreground">{title}</h2>
               <p className="text-xs text-muted-foreground">
-                Rotate dial or tap presets
+                Drag, scroll, use arrow keys, or tap presets
               </p>
             </div>
           </div>
@@ -171,14 +183,20 @@ export function DurationDialModal({
         <div className="flex flex-col items-center justify-center py-2 select-none">
           <div className="relative flex items-center justify-center">
             <svg
-              ref={dialRef}
+              ref={attachDial}
               width={size}
               height={size}
-              className="cursor-grab active:cursor-grabbing touch-none"
+              role="slider" tabIndex={0} aria-label={title} aria-valuemin={1} aria-valuemax={maxMinutes} aria-valuenow={minutes} aria-valuetext={`${minutes} minutes`}
+              className={`touch-none rounded-full outline-none focus-visible:ring-2 focus-visible:ring-primary ${isDragging ? 'cursor-grabbing' : 'cursor-grab'}`}
+              onKeyDown={event => {
+                const delta = event.key === 'ArrowUp' || event.key === 'ArrowRight' ? 5 : event.key === 'ArrowDown' || event.key === 'ArrowLeft' ? -5 : 0;
+                if (delta || event.key === 'Home' || event.key === 'End') { event.preventDefault(); commit(event.key === 'Home' ? 1 : event.key === 'End' ? maxMinutes : minutes + delta); }
+              }}
               onPointerDown={handlePointerDown}
               onPointerMove={handlePointerMove}
               onPointerUp={handlePointerUp}
               onPointerCancel={handlePointerUp}
+              onLostPointerCapture={handlePointerUp}
             >
               {/* Background track circle */}
               <circle
@@ -274,7 +292,7 @@ export function DurationDialModal({
             Quick Presets
           </div>
           <div className="grid grid-cols-6 gap-1.5">
-            {PRESETS.map((p) => {
+            {PRESETS.filter(p => p.minutes <= maxMinutes).map((p) => {
               const active = minutes === p.minutes;
               return (
                 <button
@@ -309,7 +327,7 @@ export function DurationDialModal({
               id="manual-minutes-input"
               type="number"
               min="1"
-              max="720"
+              max={maxMinutes}
               value={manualInput}
               onChange={handleManualChange}
               className="w-16 h-8 text-center rounded-lg border border-border bg-card text-xs font-mono font-bold text-foreground focus:outline-none focus:border-amber-500 focus:ring-1 focus:ring-amber-500"
@@ -335,7 +353,6 @@ export function DurationDialModal({
             <Check className="w-4 h-4" /> Apply Duration
           </button>
         </div>
-      </div>
-    </div>
+    </CaptureDialog>
   );
 }

@@ -44,7 +44,7 @@ export function AnalysisReports({ reports, loading, onDelete }: AnalysisReportsP
 
   if (reports.length === 0) {
     return (
-      <div className="flex flex-col items-center justify-center py-10 text-center border border-dashed border-border rounded-2xl p-6 bg-muted/10">
+      <div className="app-glass-surface flex flex-col items-center justify-center py-10 text-center border border-dashed border-border rounded-2xl p-6 bg-muted/10">
         <BookOpen className="w-8 h-8 text-muted-foreground/45 mb-2.5" />
         <h4 className="text-sm font-semibold text-foreground">No Saved Reports</h4>
         <p className="text-xs text-muted-foreground mt-1 max-w-xs leading-relaxed">
@@ -75,7 +75,7 @@ export function AnalysisReports({ reports, loading, onDelete }: AnalysisReportsP
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.3, delay: index * 0.05 }}
             onClick={() => setSelectedReport(report)}
-            className="group rounded-2xl border border-border/60 bg-card hover:border-primary/45 p-5 cursor-pointer shadow-sm hover:shadow-md transition-all duration-200 flex flex-col gap-2.5"
+            className="app-glass-surface group rounded-2xl border border-border/60 bg-card hover:border-primary/45 p-5 cursor-pointer shadow-sm hover:shadow-md transition-all duration-200 flex flex-col gap-2.5"
           >
             <div className="flex items-start justify-between gap-4">
               <div>
@@ -130,7 +130,7 @@ export function AnalysisReports({ reports, loading, onDelete }: AnalysisReportsP
               animate={{ opacity: 1, y: 0 }}
               exit={{ opacity: 0, y: 100 }}
               role="dialog" aria-modal="true" aria-label="Full analysis report"
-              className="app-popup-surface relative z-10 w-full sm:max-w-2xl bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[80vh]"
+              className="app-glass-surface app-popup-surface relative z-10 w-full sm:max-w-2xl bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden flex flex-col max-h-[85vh] sm:max-h-[80vh]"
             >
               {/* Header */}
               <div className="flex items-center justify-between p-5 border-b border-border/50 shrink-0">
@@ -172,7 +172,7 @@ export function AnalysisReports({ reports, loading, onDelete }: AnalysisReportsP
               </div>
 
               {/* Footer */}
-              <div className="p-4 border-t border-border/50 bg-muted/20 shrink-0 flex justify-end">
+              <div className="app-glass-surface p-4 border-t border-border/50 bg-muted/20 shrink-0 flex justify-end">
                 <button
                   onClick={() => setSelectedReport(null)}
                   className="h-10 px-5 rounded-xl bg-primary hover:bg-primary/90 text-white text-xs font-bold shadow-md transition-all"

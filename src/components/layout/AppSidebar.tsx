@@ -1,3 +1,4 @@
+import { SidebarSelectionMarker } from './SidebarSelectionMarker';
 import { FEATURES } from "@/lib/features";
 import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
@@ -29,7 +30,7 @@ import {
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
 import { useAuth } from '@/context/AuthContext';
-import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { NAV_SHORTCUTS, isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 
@@ -176,6 +177,8 @@ export function AppSidebar({
   const renderNavLink = (item: { href: string; label: string; icon: any; badge?: number; badgeColor?: string }) => {
     const isActive = location === item.href || (item.href !== '/' && location.startsWith(item.href));
     const Icon = item.icon;
+    const navShortcut = NAV_SHORTCUTS.find(shortcut => shortcut.href === item.href);
+    const binding = settings.enableShortcuts && navShortcut ? shortcutBinding(settings.keyboardBindings, `nav:${navShortcut.key}`) : '';
 
     const content = (
       <Link
@@ -227,12 +230,12 @@ export function AppSidebar({
       </Link>
     );
 
-    if (isCollapsed) {
-      return (
+    return (
         <Tooltip key={item.href} delayDuration={150}>
           <TooltipTrigger asChild>{content}</TooltipTrigger>
           <TooltipContent side="right" className="font-semibold text-xs flex items-center gap-2">
             {item.label}
+            {binding && <kbd className="ml-2 text-[10px] font-mono font-normal text-muted-foreground">{binding}</kbd>}
             {typeof item.badge === 'number' && item.badge > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-primary/20 text-primary text-[10px]">
                 {item.badge}
@@ -241,13 +244,11 @@ export function AppSidebar({
           </TooltipContent>
         </Tooltip>
       );
-    }
-
-    return <div key={item.href}>{content}</div>;
   };
 
   const sidebarBody = (
     <div data-collapsed={isCollapsed} className="sidebar-glass relative flex min-h-0 flex-col overflow-hidden text-sidebar-foreground select-none">
+      <SidebarSelectionMarker route={location} collapsed={isCollapsed} reduceMotion={settings.reduceMotion} />
       {/* Brand Header */}
       <div className="sidebar-header relative z-10 flex min-h-[72px] items-center justify-between gap-1 border-b border-border/40 p-3.5 shrink-0">
         <Link href="/" onClick={onMobileClose} className="sidebar-brand flex min-w-0 items-center gap-2.5 overflow-hidden" aria-label="Karmyatra home">
@@ -261,9 +262,10 @@ export function AppSidebar({
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
                 transition={{ duration: 0.3, ease: SIDEBAR_EASE }}
-                className="flex min-w-0 items-center overflow-visible whitespace-nowrap"
+                className="flex min-w-0 flex-col items-start gap-1 overflow-visible whitespace-nowrap"
               >
                 <span className="sidebar-wordmark font-serif text-[20px] font-black tracking-tight leading-none">Karmyatra</span>
+                <span className="text-[9px] font-mono font-medium tracking-wide text-muted-foreground">v{__APP_VERSION__}</span>
               </motion.div>
             )}
           </AnimatePresence>
@@ -374,30 +376,28 @@ export function AppSidebar({
               <button
                 type="button"
                 onClick={onOpenSearch}
-                className="w-full flex items-center justify-center p-2 rounded-xl text-muted-foreground hover:bg-muted/60 hover:text-foreground transition-colors"
+                aria-label="Search"
+                className="sidebar-link group relative flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Search className="w-4 h-4" />
+                <span className="sidebar-icon relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]"><Search className="h-[18px] w-[18px]" strokeWidth={1.9} /></span>
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right">Search (Ctrl+K)</TooltipContent>
+            <TooltipContent side="right">Search ({shortcutBinding(settings.keyboardBindings, 'commandPalette')})</TooltipContent>
           </Tooltip>
         ) : (
           <button
             type="button"
             onClick={onOpenSearch}
-            className="flex min-h-11 w-full items-center justify-between rounded-xl px-2.5 py-2 text-sm font-medium text-muted-foreground transition-[color,background-color] duration-200 hover:bg-muted/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            className="sidebar-link group relative flex min-h-11 w-full items-center gap-2.5 rounded-xl px-2 py-1.5 text-[13px] font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <div className="flex items-center gap-3 overflow-hidden">
-              <Search className="h-[19px] w-[19px] shrink-0" />
-              <span className="truncate">Search</span>
-            </div>
+            <span className="sidebar-icon relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]"><Search className="h-[18px] w-[18px]" strokeWidth={1.9} /></span>
+            <span className="relative z-10 min-w-0 flex-1 truncate text-left">Search</span>
             <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/80 border border-border/60 shrink-0">
-              Ctrl K
+              {shortcutBinding(settings.keyboardBindings, 'commandPalette')}
             </kbd>
           </button>
         )}
 
-        {!isCollapsed && <p className="px-2.5 py-1 text-[10px] font-mono text-muted-foreground/70">Karmyatra v{__APP_VERSION__}</p>}
 
         {/* Settings */}
         {renderNavLink({ href: '/settings', label: 'Settings', icon: Settings })}
@@ -427,7 +427,7 @@ export function AppSidebar({
       {/* Desktop Sidebar with Continuous Curtain Collapse/Expand Motion */}
       <motion.aside
         initial={false}
-        animate={{ width: isCollapsed ? 64 : 232 }}
+        animate={{ width: isCollapsed ? 80 : 232 }}
         transition={{ duration: 0.38, ease: SIDEBAR_EASE }}
         aria-label="Main navigation"
         className="sidebar-shell relative hidden h-full shrink-0 flex-col overflow-visible select-none sticky top-0 z-30 md:flex"

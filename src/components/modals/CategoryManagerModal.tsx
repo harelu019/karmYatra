@@ -1,3 +1,4 @@
+import { CaptureDialog } from '../capture/CaptureDialog';
 import React, { useState } from 'react';
 import {
   X,
@@ -86,7 +87,6 @@ export function CategoryManagerModal({
 
   const [confirmDeleteCat, setConfirmDeleteCat] = useState<Category | null>(null);
 
-  if (!isOpen) return null;
 
   const startCreate = () => {
     setEditingCatId(null);
@@ -155,13 +155,7 @@ export function CategoryManagerModal({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint animate-in fade-in duration-200">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="category-manager-title"
-        className="app-popup-surface relative w-full max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5"
-      >
+    <CaptureDialog open={isOpen} onClose={onClose} title="Task category" className="app-popup-surface max-w-lg max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2">
@@ -452,7 +446,6 @@ export function CategoryManagerModal({
             </div>
           </div>
         )}
-      </div>
-    </div>
+    </CaptureDialog>
   );
 }

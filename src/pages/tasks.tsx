@@ -285,10 +285,10 @@ export default function TasksPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col bg-background lumina-mesh-bg pb-24">
+    <div className="app-glass-canvas flex min-h-0 flex-col bg-background lumina-mesh-bg pb-24">
 
-      <main className="relative flex-1 w-full py-6 sm:py-8">
-        <div className="max-w-5xl mx-auto w-full flex flex-col gap-5 px-3 sm:px-6">
+      <main className="workspace-page relative flex-1 w-full">
+        <div className="w-full flex flex-col gap-5">
           {/* Header */}
           <div className="flex flex-col gap-2">
             <div className="flex items-center justify-between">
@@ -336,7 +336,7 @@ export default function TasksPage() {
                   {taskTemplates.map((template) => (
                     <div
                       key={template.id}
-                      className="flex items-center justify-between p-2.5 rounded-xl bg-card border border-border/60 text-xs shadow-sm"
+                      className="app-glass-surface flex items-center justify-between p-2.5 rounded-xl bg-card border border-border/60 text-xs shadow-sm"
                     >
                       <div className="min-w-0 pr-2">
                         <span className="font-semibold text-foreground truncate block">
@@ -497,7 +497,7 @@ export default function TasksPage() {
                         if (selectionMode) toggleSelectTask(task.id);
                         else { setInspectingTaskId(task.id); setInspectorOpen(true); }
                       }}
-                      className={`cursor-pointer rounded-2xl border p-3.5 transition shadow-sm space-y-2 ${isDraggable ? 'pl-11' : ''} ${
+                      className={`app-glass-surface cursor-pointer rounded-2xl border p-3.5 transition shadow-sm space-y-2 ${isDraggable ? 'pl-11' : ''} ${
                         isDone
                           ? 'border-emerald-500/25 bg-emerald-500/5'
                           : isDropped

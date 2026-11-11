@@ -1,3 +1,4 @@
+import { BreakInspirationSettings } from '@/components/focus/BreakInspiration';
 import { useAuth } from '@/context/AuthContext';
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
@@ -15,16 +16,27 @@ import { toast } from "@/lib/toast";
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { useSettings } from '@/context/SettingsContext';
 import { FocusNotesHistory } from '@/components/focus/FocusNotesHistory';
+import { observePendingWrite } from '@/lib/pendingWrite';
 
 export default function FocusPage() {
   const { isLocalWorkspace } = useAuth();
   const [, setLocation] = useLocation();
   const searchParams = new URLSearchParams(typeof window !== "undefined" ? window.location.search : "");
-  const initialTab = searchParams.get("tab") === "stats" ? "stats" : "timer";
+  const initialTab = searchParams.get("tab") === "stats" ? "stats" : searchParams.get("tab") === "notes" ? "notes" : "timer";
   const [activeTab, setActiveTab] = React.useState<"timer" | "stats" | "notes">(initialTab);
-  const [sessionSync, setSessionSync] = React.useState<{ id: string; status: "saving" | "synced" | "error"; attempt: number } | null>(null);
+  React.useEffect(() => {
+    const showTechnique = () => setActiveTab('timer');
+    window.addEventListener('karmyatra:focus-session-ended', showTechnique);
+    return () => window.removeEventListener('karmyatra:focus-session-ended', showTechnique);
+  }, []);
+  const [sessionSync, setSessionSync] = React.useState<{ id: string; status: "saving" | "queued" | "synced" | "error"; attempt: number } | null>(null);
   const inFlightSessionSaves = React.useRef(new Map<string, Promise<void>>());
   const persistedSessionIds = React.useRef(new Set<string>());
+  const dismissedSyncNotices = React.useRef(new Set<string>());
+  const queuedSyncNotices = React.useRef(new Set<string>());
+  const currentSyncId = React.useRef<string | null>(null);
+
+  React.useEffect(() => () => { toast.dismiss('focus-session-sync'); }, []);
 
   const {
     sessions,
@@ -58,22 +70,26 @@ export default function FocusPage() {
     const existing = inFlightSessionSaves.current.get(sessionId);
     if (existing) return existing;
 
-    setSessionSync({ id: sessionId, status: "saving", attempt: 1 });
+    currentSyncId.current = sessionId;
+    const report = (status: NonNullable<typeof sessionSync>['status'], attempt: number) => {
+      // An older queued write can settle after a more recent focus session.
+      if (currentSyncId.current === sessionId) setSessionSync({ id: sessionId, status, attempt });
+    };
     const save = (async () => {
       let lastError: unknown;
       for (let attempt = 1; attempt <= 3; attempt += 1) {
-        setSessionSync({ id: sessionId, status: "saving", attempt });
+        report("saving", attempt);
         try {
-          await addSession({ ...session, recordId: sessionId });
+          await observePendingWrite(addSession({ ...session, recordId: sessionId }), () => report("queued", attempt));
           persistedSessionIds.current.add(sessionId);
-          setSessionSync({ id: sessionId, status: "synced", attempt });
+          report("synced", attempt);
           return;
         } catch (error) {
           lastError = error;
           if (attempt < 3) await new Promise((resolve) => window.setTimeout(resolve, 700 * 2 ** (attempt - 1)));
         }
       }
-      setSessionSync({ id: sessionId, status: "error", attempt: 3 });
+      report("error", 3);
       throw lastError instanceof Error ? lastError : new Error("Session sync failed");
     })().finally(() => {
       inFlightSessionSaves.current.delete(sessionId);
@@ -148,13 +164,12 @@ export default function FocusPage() {
       // Restore the complete record, including the chosen rating/reflection, so
       // a rejected permission/write cannot silently lose completed focus time.
       timer.setPendingRatingSession(completedSession);
-      setSessionSync({ id: recordId, status: "error", attempt: 3 });
-      toast.error("Focus session could not sync. Your saved record is ready to retry.");
+      if (currentSyncId.current === recordId) setSessionSync({ id: recordId, status: "error", attempt: 3 });
     });
   };
 
   const viewSwitcher = (
-    <div className="flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
+    <div className="flex flex-wrap items-center gap-3"><div className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
       <button
         type="button"
         onClick={() => setActiveTab("timer")}
@@ -181,22 +196,29 @@ export default function FocusPage() {
         Stats
       </button>
       <button type="button" onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5" />Notes</button>
-    </div>
+    </div><BreakInspirationSettings /></div>
   );
 
   React.useEffect(() => {
     const id = 'focus-session-sync';
-    if (!sessionSync) return;
-    if (sessionSync.status === 'saving') toast.loading('Saving your focus session', { id, description: `Your session is saved on this device. Sync attempt ${sessionSync.attempt} of 3.`, duration: Infinity });
+    if (!sessionSync) { toast.dismiss(id); return; }
+    if (dismissedSyncNotices.current.has(sessionSync.id)) return;
+    const onDismiss = () => { dismissedSyncNotices.current.add(sessionSync.id); };
+    if (sessionSync.status === 'saving') toast.loading('Saving your focus session', { id, onDismiss, description: `Your session is saved on this device. Sync attempt ${sessionSync.attempt} of 3.`, duration: Infinity });
+    else if (sessionSync.status === 'queued') {
+      if (queuedSyncNotices.current.has(sessionSync.id)) return;
+      queuedSyncNotices.current.add(sessionSync.id);
+      toast.warning(isLocalWorkspace ? 'Focus session still saving' : 'Focus session waiting to sync', { id, onDismiss, icon: <CloudOff className="h-4 w-4" />, description: isLocalWorkspace ? 'Saving on this device is taking longer than expected. Keep this window open until it finishes.' : 'Cloud sync is taking longer than expected. Your session is queued on this device and will sync automatically when the connection is available.', duration: 7000 });
+    }
     else if (sessionSync.status === 'synced') toast.success(isLocalWorkspace ? 'Focus session saved' : 'Focus session synced', { id, description: 'Your focus time and task breakdown are up to date.', duration: 4000 });
-    else toast.error('Focus sync needs attention', { id, description: 'Your session is kept on this device. Retry when you are ready.', duration: Infinity,
+    else toast.error('Focus sync needs attention', { id, onDismiss, icon: undefined, description: 'Your session is kept on this device. Retry when you are ready.', duration: Infinity,
       ...(pendingSession ? { action: { label: 'Retry', onClick: () => handleRatingSubmit(pendingSession.rating, pendingSession.ratingNote) } } : {}) });
   }, [sessionSync, pendingSession, isLocalWorkspace]);
 
   return (
-    <div className="flex h-full min-h-0 flex-col bg-background text-foreground">
-      <main className="relative flex min-h-0 flex-1 py-3 sm:py-4">
-        <div className="mx-auto flex w-full max-w-7xl min-h-0 flex-1 flex-col gap-3 px-3 sm:px-5">
+    <div className="flex h-full min-h-0 flex-col bg-transparent text-foreground">
+      <main className="workspace-page relative flex min-h-0 flex-1">
+        <div className="flex w-full min-h-0 flex-1 flex-col gap-3">
           {/* Active Tab Content */}
           <AnimatePresence mode="wait" initial={false}>
             {activeTab === "timer" ? (

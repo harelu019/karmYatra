@@ -715,7 +715,7 @@ export function HabitsTimeline({
 
   return (
     <section className="relative -mx-3 sm:mx-0">
-      <div className="sticky top-14 z-20 flex items-center justify-between gap-3 border-y border-border/50 bg-background/85 px-3 py-3 surface-tint sm:top-16 sm:rounded-2xl sm:border">
+      <div className="app-glass-surface sticky top-14 z-20 flex items-center justify-between gap-3 border-y border-border/50 bg-background/85 px-3 py-3 surface-tint sm:top-16 sm:rounded-2xl sm:border">
         <div className="min-w-0">
           <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
             Daily Timeline
@@ -736,12 +736,12 @@ export function HabitsTimeline({
 
       <div
         ref={scrollContainerRef}
-        className="h-[calc(100vh-14rem)] min-h-[560px] select-none overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 surface-tint sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border"
+        className="app-glass-surface h-[calc(100vh-14rem)] min-h-[560px] select-none overflow-y-auto overscroll-contain rounded-none border-y border-border/40 bg-background/45 surface-tint sm:mt-4 sm:h-[calc(100vh-16rem)] sm:rounded-3xl sm:border"
       >
         <div className="relative" style={{ height: TIMELINE_HEIGHT }}>
-          <div className="absolute left-0 right-0 top-0 border-b border-border/50 bg-background/40">
+          <div className="app-glass-surface absolute left-0 right-0 top-0 border-b border-border/50 bg-background/40">
             <div className="flex min-h-[112px] gap-3">
-              <div className="sticky left-0 z-[1] flex w-16 shrink-0 items-start bg-background/75 px-3 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground surface-tint sm:w-20 sm:px-4">
+              <div className="app-glass-canvas sticky left-0 z-[1] flex w-16 shrink-0 items-start bg-background/75 px-3 py-3 text-[10px] font-bold uppercase tracking-wide text-muted-foreground surface-tint sm:w-20 sm:px-4">
                 All Day
               </div>
               <button
@@ -805,7 +805,7 @@ export function HabitsTimeline({
                 }}
               >
                 <div
-                  className={`sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide surface-tint sm:w-20 sm:px-4 ${
+                  className={`app-glass-canvas sticky left-0 z-[1] w-16 bg-background/75 px-3 py-2 text-[10px] font-bold uppercase tracking-wide surface-tint sm:w-20 sm:px-4 ${
                     hourIsPast
                       ? "text-muted-foreground/40"
                       : "text-muted-foreground"
@@ -927,7 +927,7 @@ export function HabitsTimeline({
                   <motion.div
                     initial={{ opacity: 0, y: 8 }}
                     animate={{ opacity: 1, y: 0 }}
-                    className="pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center surface-tint"
+                    className="app-glass-surface pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center surface-tint"
                   >
                     <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                       <CalendarPlus className="h-5 w-5" />
@@ -1120,7 +1120,7 @@ export function HabitsTimeline({
                   onClick={() => setQuickLog(null)}
                 />
                 <div
-                  className="absolute left-2 right-2 z-40 rounded-2xl border border-primary/40 bg-card/95 p-2.5 shadow-xl shadow-black/10 surface-tint"
+                  className="app-glass-surface absolute left-2 right-2 z-40 rounded-2xl border border-primary/40 bg-card/95 p-2.5 shadow-xl shadow-black/10 surface-tint"
                   style={{
                     top: Math.min(quickLog.top, HOUR_HEIGHT * 24 - 170),
                   }}

@@ -54,7 +54,7 @@ export function FocusSoundController({
   };
 
   return (
-    <div className="rounded-2xl border border-border/60 bg-card/70 surface-tint p-4 flex flex-col gap-3.5">
+    <div className="app-glass-surface rounded-2xl border border-border/60 bg-card/70 surface-tint p-4 flex flex-col gap-3.5">
       <div className="flex items-center justify-between">
         <div className="flex items-center gap-2">
           <div className="w-6 h-6 rounded-lg bg-primary/10 text-primary flex items-center justify-center">

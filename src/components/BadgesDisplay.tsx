@@ -74,7 +74,7 @@ const CATEGORY_ICONS: Record<BadgeCategory, any> = {
 
 function StatPill({ label, value, icon: Icon }: { label: string; value: string | number; icon?: any }) {
   return (
-    <div className="flex-1 min-w-[140px] rounded-2xl border border-border/60 bg-card px-4 py-4 flex items-center gap-3.5 shadow-sm">
+    <div className="app-glass-surface flex-1 min-w-[140px] rounded-2xl border border-border/60 bg-card px-4 py-4 flex items-center gap-3.5 shadow-sm">
       {Icon && (
         <div className="w-9 h-9 rounded-xl bg-primary/5 flex items-center justify-center text-primary shrink-0">
           <Icon className="w-4.5 h-4.5" />
@@ -321,7 +321,7 @@ export function BadgesDisplay() {
 
       {/* ── Trophy Grid Display ── */}
       {filteredBadges.length === 0 ? (
-        <div className="text-center py-16 rounded-2xl border border-dashed border-border/60 bg-muted/5 flex flex-col items-center gap-2">
+        <div className="app-glass-surface text-center py-16 rounded-2xl border border-dashed border-border/60 bg-muted/5 flex flex-col items-center gap-2">
           <Trophy className="w-10 h-10 text-muted-foreground/30 stroke-1" />
           <p className="text-sm font-semibold text-muted-foreground">No matching trophies found</p>
           <p className="text-xs text-muted-foreground/70">Try adjusting your filters or search terms</p>
@@ -427,7 +427,7 @@ export function BadgesDisplay() {
               </div>
 
               {/* Description */}
-              <div className="rounded-xl bg-muted/30 p-4 border border-border/30">
+              <div className="app-glass-surface rounded-xl bg-muted/30 p-4 border border-border/30">
                 <p className="text-sm font-semibold text-foreground">Unlock criteria:</p>
                 <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
                   "{selectedTrophy.description}"
@@ -447,7 +447,7 @@ export function BadgesDisplay() {
                     )}
                   </div>
                 ) : (
-                  <div className="flex flex-col gap-3 p-4 rounded-xl border border-border bg-muted/20">
+                  <div className="app-glass-surface flex flex-col gap-3 p-4 rounded-xl border border-border bg-muted/20">
                     <div className="flex items-center justify-between text-xs">
                       <span className="font-bold text-muted-foreground flex items-center gap-1.5">
                         <Lock className="w-3.5 h-3.5" /> LOCKED

@@ -11,7 +11,7 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
+    <section className="app-glass-surface overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
       <div className="flex items-center justify-between gap-3 border-b border-border/40 px-4 py-3">
         <button
           type="button"
@@ -63,7 +63,7 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
                   {habits.map((item, index) => (
                     <div
                       key={`${item}-${index}`}
-                      className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
+                      className="app-glass-surface flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
                     >
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
                         {item}

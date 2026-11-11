@@ -15,7 +15,7 @@ import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import type { SegmentTask } from '@/types/tasks';
 import type { FocusTaskTarget } from '@/types/focus';
 
-const snapshot = (task: SegmentTask): FocusTaskTarget => ({ taskId: task.id, taskTitle: task.title, segmentId: task.segmentId ?? null, segmentName: task.segmentName ?? null, categoryId: task.categoryId ?? null });
+const snapshot = (task: SegmentTask): FocusTaskTarget => ({ taskId: task.id, taskTitle: task.title, segmentId: task.segmentId ?? null, segmentName: task.segmentName ?? null, categoryId: task.categoryId ?? null, ...(typeof task.estimatedMinutes === 'number' && Number.isFinite(task.estimatedMinutes) && task.estimatedMinutes > 0 ? { targetSeconds: Math.round(task.estimatedMinutes * 60) } : {}) });
 const BUCKETS = ['All', 'Overdue', 'Today', 'Upcoming', 'Unscheduled', 'Completed'] as const;
 export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
   const timer = useFocusTimer();
@@ -25,7 +25,7 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
   const [open, setOpen] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [search, setSearch] = React.useState('');
-  const [bucket, setBucket] = React.useState<typeof BUCKETS[number]>('All');
+  const [bucket, setBucket] = React.useState<typeof BUCKETS[number]>('Today');
   const [draft, setDraft] = React.useState<FocusTaskTarget[]>([]);
   const [savingDone, setSavingDone] = React.useState(false);
   const session = timer.activeSession;
@@ -40,8 +40,12 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
   const openPicker = () => {
     const existing = normalizeFocusQueue(availableQueue);
     if (task && !existing.some(target => target.taskId === task.id)) existing.unshift(snapshot(task));
-    setDraft(existing); setOpen(true);
+    setBucket('Today'); setSearch(''); setDraft(existing); setOpen(true);
   };
+  React.useEffect(() => {
+    window.addEventListener('karmyatra:choose-focus-task', openPicker);
+    return () => window.removeEventListener('karmyatra:choose-focus-task', openPicker);
+  }, [openPicker]);
   const markDone = async () => {
     if (!task || savingDone) return;
     setSavingDone(true);
@@ -62,10 +66,9 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
       {minimal ? <p title={task?.title ?? session?.taskTitle ?? 'No task linked'} className="min-h-5 truncate text-sm font-bold opacity-45">{task?.title ?? session?.taskTitle ?? 'No task linked'}</p> : null}
       {currentProgress && <p className="mt-1 text-[10px] font-mono tabular-nums opacity-50">{formatDigitalTimer(currentProgress.runSeconds)}{currentTarget ? ` / ${formatDigitalTimer(currentTarget)} target` : ' this run'} <span aria-hidden="true">·</span> {formatDigitalTimer(currentProgress.totalSeconds)} total</p>}
       <div className={`${minimal ? 'focus-task-options flex flex-wrap items-center justify-center transition-opacity' : 'flex flex-wrap items-center gap-2'}`}>
-        <button type="button" onClick={openPicker} className={plain}>{minimal ? 'Change task' : 'Choose tasks & order'}</button>
+        <button type="button" onClick={openPicker} className={plain}>{minimal ? session?.taskId ? 'Change task' : 'Choose a task to focus' : 'Choose tasks & order'}</button>
         {next && <button type="button" title={`Next: ${next.taskTitle}`} onClick={() => choose(next)} className={`${plain} inline-flex items-center gap-1`}><SkipForward className="h-3 w-3" />Next task</button>}
         {task && <button type="button" disabled={savingDone || task.status === 'finished'} onClick={() => void markDone()} className={`${plain} inline-flex items-center gap-1`}><CheckCircle2 className="h-3 w-3" />{savingDone ? 'Saving…' : task.status === 'finished' ? 'Done' : 'Mark done'}</button>}
-        {session?.taskId && <button type="button" onClick={() => choose()} className={plain}>No task</button>}
         <button type="button" onClick={() => setCreating(true)} className={plain}>New task</button>
       </div>
     </div>
@@ -89,7 +92,7 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
             return <button key={item.id} type="button" aria-pressed={selected} disabled={!selected && draft.length >= 50} onClick={() => setDraft(items => selected ? items.filter(target => target.taskId !== item.id) : [...items, snapshot(item)])} className={`flex w-full items-center gap-3 rounded-xl border px-3 py-3 text-left ${selected ? 'border-primary/30 bg-primary/5' : 'border-transparent hover:bg-muted/50'}`}><span className={`flex h-5 w-5 shrink-0 items-center justify-center rounded-md border ${selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border'}`}>{selected && <Check className="h-3 w-3" />}</span><span className="min-w-0 flex-1"><span className="block truncate text-sm font-semibold">{item.title}</span><span className="mt-0.5 block text-[10px] text-muted-foreground">{classify(item)}{getFocusSecondsForTask(item.id) > 0 ? ` · ${formatDurationSeconds(getFocusSecondsForTask(item.id))} focused` : ''}</span></span></button>;
           }) : <p className="py-8 text-center text-sm text-muted-foreground">No matching tasks.</p>}</div>
         </div>
-        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border p-4"><button type="button" onClick={() => { choose(); setOpen(false); }} className="text-xs text-muted-foreground">Focus without a task</button><button type="button" onClick={() => { timer.setFocusQueue(draft, session?.taskId); setOpen(false); }} className="rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground">Save queue · {draft.length}</button></footer>
+        <footer className="flex shrink-0 items-center justify-between gap-2 border-t border-border p-4"><span className="text-xs text-muted-foreground">Select at least one task to focus.</span><button type="button" disabled={!draft.length} onClick={() => { timer.setFocusQueue(draft, session?.taskId); setOpen(false); }} className="rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:cursor-not-allowed disabled:opacity-40">Save queue · {draft.length}</button></footer>
       </Dialog.Content>
     </Dialog.Portal></Dialog.Root>
     <Dialog.Root open={creating} onOpenChange={setCreating}><Dialog.Portal>
@@ -97,7 +100,7 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
       <Dialog.Content className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto app-popup-surface rounded-3xl border border-border p-5 text-foreground shadow-2xl">
         <div className="mb-4 flex items-center justify-between"><Dialog.Title className="text-lg font-semibold">New focus task</Dialog.Title><Dialog.Close aria-label="Close"><X className="h-4 w-4" /></Dialog.Close></div>
         <Dialog.Description className="mb-3 text-xs text-muted-foreground">Create a task and add it to your focus queue.</Dialog.Description>
-        <SmartCaptureInput autoFocus defaultDateId={today} onClose={() => setCreating(false)} onAddTask={async input => {
+        <SmartCaptureInput captureScope="focus-task" autoFocus defaultDateId={today} onClose={() => setCreating(false)} onAddTask={async input => {
           const created = await addTask(input);
           if (created) {
             const target = snapshot(created);

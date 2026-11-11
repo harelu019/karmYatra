@@ -3,12 +3,12 @@ import type { ActiveFocusSession } from '../types/focus';
 
 /** A recoverable draft that does not begin counting until the user starts focus. */
 export function createPreparedFocusSession(options: {
-  now: number; sessionId: string; durationSeconds: number; subject: string;
+  now: number; sessionId: string; durationSeconds: number; subject: string; mode?: ActiveFocusSession['mode'];
   attributedDayId: string; deviceId: string; deviceLabel: string;
 }): ActiveFocusSession {
   const { now, sessionId, durationSeconds, subject, attributedDayId, deviceId, deviceLabel } = options;
   return {
-    schemaVersion: 1, sessionId, mode: 'pomodoro', phase: 'focus', status: 'paused',
+    schemaVersion: 1, sessionId, mode: options.mode ?? 'pomodoro', phase: 'focus', status: 'paused',
     startedAt: now, phaseStartedAt: now, lastTickAt: now, elapsedSeconds: 0,
     targetDurationSeconds: durationSeconds, round: 1, completedFocusCycles: 0, completedBreakCycles: 0,
     taskWork: [], taskElapsedAtLink: 0, taskId: null, taskTitle: null, segmentId: null,

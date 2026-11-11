@@ -20,7 +20,8 @@ const Toaster = ({ ...props }: ToasterProps) => {
       offset={{ top: 20 }}
       mobileOffset={{ top: 16, right: 12, left: 12 }}
       toastOptions={{
-        style: { background: "hsl(var(--card))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))", borderRadius: "18px", padding: "16px", boxShadow: "0 12px 36px -12px rgb(0 0 0 / .4)" },
+        style: { background: "hsl(var(--card))", color: "hsl(var(--foreground))", border: "1px solid hsl(var(--border))", borderRadius: "18px", padding: "16px 48px 16px 16px", boxShadow: "0 12px 36px -12px rgb(0 0 0 / .4)" },
+        closeButtonAriaLabel: "Dismiss notification",
         classNames: {
           toast:
             "group toast group-[.toaster]:bg-background group-[.toaster]:text-foreground group-[.toaster]:border-border group-[.toaster]:shadow-lg",

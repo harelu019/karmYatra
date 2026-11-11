@@ -2,8 +2,10 @@ import { TaskPriority, TaskRecurrence } from '../types/tasks';
 import { formatDateId } from './taskRecurrence';
 
 export interface ParsedCaptureToken {
-  type: 'date' | 'duration' | 'category' | 'segment' | 'priority' | 'recurrence' | 'note';
+  type: 'date' | 'time' | 'duration' | 'category' | 'segment' | 'priority' | 'recurrence' | 'note';
   raw: string;
+  start: number;
+  end: number;
   value: any;
   label: string;
   warning?: string;
@@ -13,6 +15,7 @@ export interface ParsedCaptureResult {
   title: string;
   dateId?: string;
   dateDisplay?: string;
+  scheduledTime?: string;
   estimatedMinutes?: number;
   categoryId?: string;
   categoryName?: string;
@@ -114,7 +117,7 @@ export function parseDateToken(raw: string, refDate = new Date()): { dateId: str
     const m = parseInt(isoMatch[2], 10);
     const d = parseInt(isoMatch[3], 10);
     const date = new Date(y, m - 1, d);
-    if (!isNaN(date.getTime())) {
+    if (date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d) {
       return {
         dateId: formatDateId(date),
         display: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
@@ -140,6 +143,7 @@ export function parseDateToken(raw: string, refDate = new Date()): { dateId: str
         year += 1;
         testDate = new Date(year, mIdx, d);
       }
+      if (testDate.getMonth() !== mIdx || testDate.getDate() !== d) return null;
       return {
         dateId: formatDateId(testDate),
         display: testDate.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
@@ -210,13 +214,17 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
   let mainText = rawInput;
   let notes: string | undefined = undefined;
 
-  const noteIndex = mainText.search(/(?<!\\)\/\//);
+  // A URL such as https://example.com is title text, not a note delimiter.
+  const noteIndex = mainText.search(/(?<!\S)\/\//);
   if (noteIndex !== -1) {
+    const rawNote = mainText.slice(noteIndex);
     notes = mainText.slice(noteIndex + 2).trim();
     mainText = mainText.slice(0, noteIndex);
     tokens.push({
       type: 'note',
-      raw: `// ${notes}`,
+      raw: rawNote,
+      start: noteIndex,
+      end: rawInput.length,
       value: notes,
       label: `Note: ${notes.slice(0, 20)}${notes.length > 20 ? '...' : ''}`,
     });
@@ -229,6 +237,7 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
 
   let dateId: string | undefined;
   let dateDisplay: string | undefined;
+  let scheduledTime: string | undefined;
   let estimatedMinutes: number | undefined;
   let categoryId: string | undefined;
   let categoryName: string | undefined;
@@ -238,7 +247,10 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
   let priority: TaskPriority | undefined;
   let recurrence: TaskRecurrence | undefined;
 
+  let offset = 0;
   for (const word of words) {
+    const start = offset;
+    offset += word.length;
     if (!word || /^\s+$/.test(word)) {
       remainingTitleWords.push(word);
       continue;
@@ -247,6 +259,14 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
     // Check for escaped symbol (e.g. \@tag -> @tag in title)
     if (/^\\[@~#>!^]/.test(word)) {
       remainingTitleWords.push(word.slice(1));
+      continue;
+    }
+
+    // Start time is independent of the scheduled date: @today @14:30.
+    const timeMatch = word.match(/^@(\d{1,2}):([0-5]\d)$/);
+    if (timeMatch && Number(timeMatch[1]) <= 23) {
+      scheduledTime = `${timeMatch[1].padStart(2, '0')}:${timeMatch[2]}`;
+      tokens.push({ type: 'time', raw: word, start, end: offset, value: scheduledTime, label: `Starts ${scheduledTime}` });
       continue;
     }
 
@@ -262,6 +282,8 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
         tokens.push({
           type: 'date',
           raw: word,
+          start,
+          end: offset,
           value: dateId,
           label: dateDisplay,
         });
@@ -283,6 +305,8 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
         tokens.push({
           type: 'duration',
           raw: word,
+          start,
+          end: offset,
           value: parsedMins,
           label: `~${durLabel}`,
         });
@@ -300,20 +324,24 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
         if (found) {
           categoryId = found.id;
           categoryName = found.name;
+          isNewCategory = false;
           tokens.push({
             type: 'category',
             raw: word,
+            start,
+            end: offset,
             value: found.id,
             label: `#${found.name}`,
           });
         } else {
-          categoryName = cleanName;
-          isNewCategory = true;
+          categoryId = undefined; categoryName = cleanName; isNewCategory = true;
           tokens.push({
             type: 'category',
             raw: word,
+            start,
+            end: offset,
             value: cleanName,
-            label: `#${cleanName} (new)`,
+            label: `#${cleanName} · creates category on save`,
           });
         }
         continue;
@@ -333,18 +361,22 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
           tokens.push({
             type: 'segment',
             raw: word,
+            start,
+            end: offset,
             value: foundSeg.id,
             label: `>${foundSeg.name}`,
           });
         } else {
-          segmentName = cleanSeg;
           tokens.push({
             type: 'segment',
             raw: word,
+            start,
+            end: offset,
             value: cleanSeg,
             label: `>${cleanSeg}`,
-            warning: 'No matching segment for this date',
+            warning: 'Time block not found. Kept in the title; choose a block in Attributes.',
           });
+          remainingTitleWords.push(word);
         }
         continue;
       }
@@ -364,6 +396,8 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
         tokens.push({
           type: 'priority',
           raw: word,
+          start,
+          end: offset,
           value: priority,
           label: pLabel,
         });
@@ -379,6 +413,8 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
         tokens.push({
           type: 'recurrence',
           raw: word,
+          start,
+          end: offset,
           value: recurrence,
           label: `^${recurrence.type}`,
         });
@@ -387,6 +423,7 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
     }
 
     // Non-token or unrecognised token -> keep in title
+    if (/^[@~>!^].+/.test(word)) warnings.push(`“${word}” is not a recognized shortcut and will stay in the title.`);
     remainingTitleWords.push(word);
   }
 
@@ -397,6 +434,7 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
     title,
     dateId,
     dateDisplay,
+    scheduledTime,
     estimatedMinutes,
     categoryId,
     categoryName,

@@ -57,7 +57,7 @@ export function ReviewDetail({ review, onSave, onDelete, onClose }: ReviewDetail
 
       <div className="space-y-3">
         {RESPONSE_LABELS.map((field) => (
-          <section key={field.key} className="rounded-xl border border-border bg-muted/25 p-3">
+          <section key={field.key} className="app-glass-surface rounded-xl border border-border bg-muted/25 p-3">
             <p className="text-[11px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
               {field.label}
             </p>

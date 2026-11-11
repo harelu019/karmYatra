@@ -13,7 +13,7 @@ export function PlanningFeedback({ tasks, dateId }: { tasks: SegmentTask[]; date
   const now = useWallClock(60_000);
   const feedback = useMemo(() => getPlanningFeedback(tasks, sessions, dateId, settings, now), [tasks, sessions, dateId, settings, now]);
   if (!tasks.length) return null;
-  return <aside aria-label="Planning feedback" className="space-y-2 rounded-2xl border border-border/70 bg-muted/20 p-3 text-xs">
+  return <aside aria-label="Planning feedback" className="app-glass-surface space-y-2 rounded-2xl border border-border/70 bg-muted/20 p-3 text-xs">
     <p className={`flex items-start gap-2 leading-relaxed ${feedback.overbookedMinutes > 0 ? 'text-amber-600 dark:text-amber-300' : 'text-muted-foreground'}`}><Clock className="mt-0.5 h-3.5 w-3.5 shrink-0" /><span>
       {duration(feedback.remainingMinutes)} estimated work remains · {duration(feedback.capacityMinutes)} available within your daily goal and waking time.
       {feedback.overbookedMinutes > 0 && <> Consider moving {duration(feedback.overbookedMinutes)} to another day.</>}

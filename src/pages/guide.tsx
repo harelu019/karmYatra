@@ -74,7 +74,7 @@ function GuideCard({ section, defaultOpen }: { section: GuideSection; defaultOpe
                   {section.tips.map((tip, i) => (
                     <div
                       key={i}
-                      className="rounded-xl border border-border/50 bg-background/50 p-3.5"
+                      className="app-glass-surface rounded-xl border border-border/50 bg-background/50 p-3.5"
                     >
                       <p className="text-sm font-semibold text-foreground mb-1">
                         {tip.title}
@@ -114,10 +114,10 @@ export default function Guide() {
   }, [query]);
 
   return (
-    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+    <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
-      <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-3xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+      <main className="workspace-page relative flex-1 w-full">
+        <div className="w-full flex flex-col gap-6 sm:gap-7">
 
           {/* ── Hero ── */}
           <motion.div

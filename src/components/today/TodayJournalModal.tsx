@@ -176,17 +176,17 @@ export function TodayJournalModal({
             </div>
 
             <form onSubmit={(event) => void handleSave(event)} className="space-y-5 p-5 sm:p-7">
-              <label className="block space-y-2">
-                <span className="text-sm font-semibold text-foreground">What went well today?</span>
-                <textarea rows={3} value={fields.good} onChange={(event) => updateField("good", event.target.value)} placeholder="A win, a moment, or something you’re glad you did…" className="w-full resize-y rounded-2xl border border-border/60 bg-card/65 px-4 py-3 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
+              <label className="block space-y-2 rounded-2xl border border-amber-500/25 bg-amber-500/[.07] p-4">
+                <span className="text-sm font-bold text-amber-700 dark:text-amber-300">What went well today?</span>
+                <textarea rows={3} value={fields.good} onChange={(event) => updateField("good", event.target.value)} placeholder="A win, a moment, or something you’re glad you did…" className="w-full resize-y rounded-2xl border border-border/40 bg-transparent px-4 py-3 text-sm font-medium leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
               </label>
-              <label className="block space-y-2">
-                <span className="text-sm font-semibold text-foreground">What felt difficult?</span>
-                <textarea rows={3} value={fields.wrong} onChange={(event) => updateField("wrong", event.target.value)} placeholder="Anything that got in the way or took more energy than expected…" className="w-full resize-y rounded-2xl border border-border/60 bg-card/65 px-4 py-3 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
+              <label className="block space-y-2 rounded-2xl border border-rose-500/25 bg-rose-500/[.07] p-4">
+                <span className="text-sm font-bold text-rose-700 dark:text-rose-300">What felt difficult?</span>
+                <textarea rows={3} value={fields.wrong} onChange={(event) => updateField("wrong", event.target.value)} placeholder="Anything that got in the way or took more energy than expected…" className="w-full resize-y rounded-2xl border border-border/40 bg-transparent px-4 py-3 text-sm font-medium leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
               </label>
-              <label className="block space-y-2">
-                <span className="text-sm font-semibold text-foreground">What would you like to improve?</span>
-                <textarea rows={3} value={fields.improve} onChange={(event) => updateField("improve", event.target.value)} placeholder="One small adjustment or intention for next time…" className="w-full resize-y rounded-2xl border border-border/60 bg-card/65 px-4 py-3 text-sm leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
+              <label className="block space-y-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/[.07] p-4">
+                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">What would you like to improve?</span>
+                <textarea rows={3} value={fields.improve} onChange={(event) => updateField("improve", event.target.value)} placeholder="One small adjustment or intention for next time…" className="w-full resize-y rounded-2xl border border-border/40 bg-transparent px-4 py-3 text-sm font-medium leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
               </label>
 
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/50 bg-muted/20 px-4 py-3">

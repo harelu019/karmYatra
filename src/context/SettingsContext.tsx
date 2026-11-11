@@ -42,7 +42,7 @@ const DEVICE_SETTINGS_KEY = "karmyatra:device-settings:v1";
 const PERFORMANCE_MODE_KEY = "karmyatra:performance-mode:v1";
 const PRELOAD_COMMON_SCREENS_KEY = "karmyatra:preload-common-screens:v1";
 type DeviceSettings = Pick<LuminaSettings,
-  "reduceMotion" | "performanceMode" | "preloadCommonScreens" | "showSystemTray" | "closeToTray" | "globalQuickCaptureShortcut" | "backupReminderEnabled"
+  "reduceMotion" | "performanceMode" | "colorfulBackgroundMode" | "transparentSurfaces" | "preloadCommonScreens" | "showSystemTray" | "closeToTray" | "globalQuickCaptureShortcut" | "backupReminderEnabled"
 >;
 
 function readDeviceSettings(uid: string): Partial<DeviceSettings> {
@@ -53,9 +53,10 @@ function readDeviceSettings(uid: string): Partial<DeviceSettings> {
     const value: unknown = raw ? JSON.parse(raw) : null;
     if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
   } catch { /* Continue reading independent per-device preferences below. */ }
-  for (const key of ["reduceMotion", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
+  for (const key of ["reduceMotion", "transparentSurfaces", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
     if (typeof parsed[key] === "boolean") result[key] = parsed[key];
   }
+  if (parsed.colorfulBackgroundMode === 'adaptive' || parsed.colorfulBackgroundMode === 'static') result.colorfulBackgroundMode = parsed.colorfulBackgroundMode;
   try {
     const performanceMode = localStorage.getItem(PERFORMANCE_MODE_KEY);
     if (performanceMode === "true" || performanceMode === "false") result.performanceMode = performanceMode === "true";
@@ -78,6 +79,8 @@ function saveDeviceSettings(uid: string, settings: LuminaSettings): void {
   const values: DeviceSettings = {
     reduceMotion: settings.reduceMotion,
     performanceMode: settings.performanceMode,
+    colorfulBackgroundMode: settings.colorfulBackgroundMode,
+    transparentSurfaces: settings.transparentSurfaces,
     preloadCommonScreens: settings.preloadCommonScreens,
     showSystemTray: settings.showSystemTray,
     closeToTray: settings.closeToTray,

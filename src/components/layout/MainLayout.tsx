@@ -1,4 +1,7 @@
 import * as React from 'react';
+import { DayProgressBar } from '@/components/DayProgressBar';
+import { PageGlow } from './PageGlow';
+import { useSettings } from '@/context/SettingsContext';
 import { useState } from 'react';
 import { AppSidebar } from './AppSidebar';
 import { AppHeader } from './AppHeader';
@@ -12,12 +15,42 @@ interface MainLayoutProps {
 }
 
 export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayoutProps) {
+  const { settings } = useSettings();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
     try { return localStorage.getItem('lumina_sidebar_collapsed') === 'true'; } catch { return false; }
   });
   const [location] = useLocation();
   const mainScrollRef = React.useRef<HTMLElement | null>(null);
+  const frameRef = React.useRef<HTMLDivElement>(null);
+  React.useLayoutEffect(() => {
+    const root = frameRef.current;
+    if (!root) return;
+    const header = root.querySelector<HTMLElement>('.app-header');
+    const sidebar = root.querySelector<HTMLElement>(':scope > .sidebar-shell');
+    const sheet = root.querySelector<HTMLElement>('.navigation-frame');
+    const measure = () => {
+      const { width, height } = root.getBoundingClientRect();
+      const top = header?.getBoundingClientRect().height ?? 60;
+      const left = sidebar?.getBoundingClientRect().width ?? 0;
+      root.style.setProperty('--navigation-header-height', `${top}px`);
+      root.style.setProperty('--navigation-sidebar-width', `${left}px`);
+      if (sheet) {
+        // Round the inner junction on the one sheet; no overlapping tinted
+        // corner patches or opaque masks are needed.
+        const path = left > 0
+          ? `M 0 0 H ${width} V ${top} H ${left + 20} Q ${left} ${top} ${left} ${top + 20} V ${height} H 0 Z`
+          : `M 0 0 H ${width} V ${top} H 0 Z`;
+        sheet.style.clipPath = `path('${path}')`;
+      }
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(root);
+    if (header) observer.observe(header);
+    if (sidebar) observer.observe(sidebar);
+    return () => observer.disconnect();
+  }, []);
   const pageTint = location === '/' ? 'rgba(245, 158, 11, .40)'
     : location.startsWith('/planner') ? 'rgba(99, 102, 241, .40)'
     : location.startsWith('/schedule') || location.startsWith('/daily-blocks') ? 'rgba(56, 189, 248, .38)'
@@ -71,7 +104,10 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
   };
 
   return (
-    <div className="lumina-app-frame fixed inset-0 flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem" style={{ '--page-tint': pageTint } as React.CSSProperties}>
+    <div ref={frameRef} data-transparent-surfaces={settings.transparentSurfaces ? "true" : undefined} className="lumina-app-frame connected-navigation fixed inset-0 flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem">
+      {!settings.performanceMode && <PageGlow tint={pageTint} staticPalette={settings.colorfulBackgroundMode === 'static'} reduceMotion={settings.reduceMotion} />}
+      <div className="navigation-frame" aria-hidden="true" />
+      <div className="pointer-events-none absolute inset-x-0 top-0 z-[60]"><DayProgressBar /></div>
       {/* Collapsible Sidebar */}
       <AppSidebar
         isMobileOpen={isMobileOpen}

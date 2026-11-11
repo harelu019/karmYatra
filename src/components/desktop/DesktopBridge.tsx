@@ -12,7 +12,7 @@ import type { ActiveFocusSession } from '@/types/focus';
 function displaySeconds(session: ActiveFocusSession | null, fallback: number) {
   if (!session) return fallback;
   const elapsed = getElapsedSeconds(session);
-  return session.mode === 'flow' ? Math.round(elapsed) : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
+  return session.mode === 'flow' || session.phase === 'focus' ? Math.round(elapsed) : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
 }
 
 /** Connects the native tray and global shortcut to app actions. */
@@ -22,6 +22,11 @@ export function DesktopBridge() {
   const [, setLocation] = useLocation();
   const actionRef = React.useRef({ timer, setLocation });
   const lastDesktopError = React.useRef<string | null>(null);
+  React.useEffect(() => {
+    if (isDesktopApp() && !settings.showFloatingFocusStarter) {
+      void invoke('hide_focus_overlay').catch(() => {});
+    }
+  }, [settings.showFloatingFocusStarter]);
   actionRef.current = { timer, setLocation };
 
   React.useEffect(() => {
@@ -62,16 +67,12 @@ export function DesktopBridge() {
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;
-    const session = timer.activeSession;
-    const shouldSchedule = session?.status === 'running' && session.mode !== 'flow' && session.phase === 'focus';
-    const fireAt = shouldSchedule && session
-      ? Math.max(Date.now(), session.lastTickAt + Math.max(0, session.targetDurationSeconds - session.elapsedSeconds) * 1000)
-      : null;
+    // A focus target is now a reminder, not an automatic break transition.
     void invoke('replace_break_immersion_alarm', {
-      sessionId: shouldSchedule ? session?.sessionId ?? null : null,
-      fireAt,
+      sessionId: null,
+      fireAt: null,
     }).catch((error: unknown) => console.warn('[Desktop] Break presentation could not be scheduled natively.', error));
-  }, [timer.activeSession]);
+  }, []);
 
   React.useEffect(() => () => {
     if (isDesktopApp()) {

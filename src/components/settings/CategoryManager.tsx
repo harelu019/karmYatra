@@ -290,8 +290,8 @@ export function CategoryManager() {
 
       {/* Merge Modal / Drawer */}
       {mergeSourceId && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint">
-          <div className="w-full max-w-md rounded-3xl border border-border bg-card p-5 shadow-2xl space-y-4">
+        <div className="app-glass-canvas fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint">
+          <div className="app-glass-surface w-full max-w-md rounded-3xl border border-border bg-card p-5 shadow-2xl space-y-4">
             <h4 className="font-bold text-sm text-foreground flex items-center gap-2">
               <GitMerge className="w-4 h-4 text-primary" />
               Merge Category &ldquo;{allCategories.find((c) => c.id === mergeSourceId)?.name}&rdquo;

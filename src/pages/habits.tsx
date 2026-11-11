@@ -376,9 +376,9 @@ export default function Habits() {
   }
 
   return (
-    <div className="flex flex-col bg-background lumina-mesh-bg">
-      <main className="relative flex-1 py-5 sm:py-8">
-        <div className="mx-auto flex w-full max-w-4xl flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6 lg:max-w-[1440px] lg:px-10 xl:px-16">
+    <div className="app-glass-canvas flex flex-col bg-background lumina-mesh-bg">
+      <main className="workspace-page relative flex-1">
+        <div className="flex w-full flex-col gap-4 sm:gap-6">
           <motion.div
             initial={{ opacity: 0, y: -10 }}
             animate={{ opacity: 1, y: 0 }}
@@ -399,7 +399,7 @@ export default function Habits() {
 
             <div className="flex flex-col items-end gap-1.5 sm:w-[260px]">
               <div
-                className={`grid w-full gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm surface-tint ${
+                className={`app-glass-surface grid w-full gap-2 rounded-2xl border border-border bg-card/60 p-1.5 shadow-sm surface-tint ${
                   dayOptions.length === 3 ? 'grid-cols-3' : 'grid-cols-2'
                 }`}
               >
@@ -520,7 +520,7 @@ export default function Habits() {
                         ) : (
                           <div className="flex flex-col gap-2">
                             {segmentTemplates.map((template) => (
-                              <div key={template.id} className="rounded-xl border border-border/60 bg-background/45 p-3">
+                              <div key={template.id} className="app-glass-surface rounded-xl border border-border/60 bg-background/45 p-3">
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
                                     <h3 className="truncate text-sm font-bold text-foreground">{template.name}</h3>
@@ -583,7 +583,7 @@ export default function Habits() {
                         ) : (
                           <div className="flex flex-col gap-2">
                             {dayTemplates.map((template) => (
-                              <div key={template.id} className="rounded-xl border border-border/60 bg-background/45 p-3">
+                              <div key={template.id} className="app-glass-surface rounded-xl border border-border/60 bg-background/45 p-3">
                                 <div className="flex items-start justify-between gap-2">
                                   <div className="min-w-0">
                                     <h3 className="truncate text-sm font-bold text-foreground">{template.name}</h3>
@@ -661,7 +661,7 @@ export default function Habits() {
                   ))}
                 </div>
               ) : (
-                <div className="rounded-2xl border border-dashed border-border/70 bg-background/30 px-4 py-8 text-center text-sm text-muted-foreground">No blocks planned for this day. Add a block to start your daily rhythm.</div>
+                <div className="app-glass-surface rounded-2xl border border-dashed border-border/70 bg-background/30 px-4 py-8 text-center text-sm text-muted-foreground">No blocks planned for this day. Add a block to start your daily rhythm.</div>
               )}
 
               {previousDaySegments.length > 0 && (

@@ -1,3 +1,5 @@
+import { useSettings } from '@/context/SettingsContext';
+import { timeLeftInDayMinutes } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
 import { useState, useMemo, useRef, useEffect } from 'react';
@@ -5,11 +7,9 @@ import { format, subDays } from 'date-fns';
 import { Reorder, AnimatePresence, motion } from 'framer-motion';
 import { toast } from '@/lib/toast';
 import {
-  Sun,
   MoonStar,
   CheckCircle2,
   Clock,
-  Plus,
   ChevronDown,
   ChevronUp,
   Timer,
@@ -28,14 +28,13 @@ import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { ForgottenDayBanner } from '@/components/day/ForgottenDayBanner';
 import { StartDayModal } from '@/components/day/StartDayModal';
 import { EndDayModal } from '@/components/day/EndDayModal';
-import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
-import { parseSmartCapture } from '@/utils/captureParser';
 import { useLocation } from 'wouter';
 import { useHabits } from '@/hooks/useHabits';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { useReflections } from '@/hooks/useReflections';
 import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { useAuth } from '@/context/AuthContext';
+import { TodayFocusNotes } from '@/components/today/TodayFocusNotes';
 import { TodayJournalModal } from '@/components/today/TodayJournalModal';
 import { OverdueTasksCard } from '@/components/day/OverdueTasksCard';
 import type { TimeSegment } from '@/types/habits';
@@ -68,7 +67,7 @@ export default function HomePage() {
   const [, setLocation] = useLocation();
   const { todayId, currentDayState } = useDayCycle();
   const completion = useSmoothCompletion();
-  const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, addTask } = useTasks();
+  const { allTasks, todayTasks, toggleTaskStatus, reorderTasks } = useTasks();
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
   const { segments, previousDaySegments, historyLogs, updateHistoryState } = useHabits(todayId);
@@ -85,6 +84,8 @@ export default function HomePage() {
   const [reorderedActiveTasks, setReorderedActiveTasks] = useState<SegmentTask[] | null>(null);
   const reorderedActiveTasksRef = useRef<SegmentTask[] | null>(null);
   const now = new Date(useWallClock());
+  const { settings } = useSettings();
+  const dayMinutesLeft = timeLeftInDayMinutes(todayId, settings.sleepBlockStart, settings.dayBoundaryHour, now.getTime());
 
   // Split tasks into active vs completed
   const activeTasks = useMemo(() => {
@@ -191,7 +192,7 @@ export default function HomePage() {
   };
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-10">
+    <div className="workspace-page flex min-h-full w-full flex-col gap-5">
       {/* Forgotten Day Banner if night boundary passed without closing */}
       <ForgottenDayBanner onOpenEndDay={() => setEndDayModalOpen(true)} />
 
@@ -222,6 +223,12 @@ export default function HomePage() {
             </span>
           </div>
 
+          <div className="flex items-center gap-1.5 font-medium" title={`Until your saved bedtime (${settings.sleepBlockStart})`}>
+            <MoonStar className="h-3.5 w-3.5 text-sky-400" />
+            <span>Time left in day:</span>
+            <span className="font-mono font-semibold tabular-nums text-foreground">{dayMinutesLeft === null ? 'Set sleep time' : dayMinutesLeft === 0 ? '0m · Bedtime reached' : `${Math.floor(dayMinutesLeft / 60) ? `${Math.floor(dayMinutesLeft / 60)}h ` : ''}${dayMinutesLeft % 60}m`}</span>
+          </div>
+
           <div className="flex items-center gap-1.5 font-medium">
             <Timer className="w-3.5 h-3.5 text-emerald-500" />
             <span>Focus today:</span>
@@ -247,27 +254,15 @@ export default function HomePage() {
         onSelectCategory={setSelectedCategoryId}
       />
 
-      {/* ── 4. Inline Quick Capture Field (Super Productivity "Enter a title") ── */}
-      <div className="relative">
-        <SmartCaptureInput
-          placeholder="Add a task or capture details (@today ~45m #work !1)..."
-          defaultDateId={todayId}
-          defaultCategoryId={selectedCategoryId || undefined}
-          onAddTask={addTask}
-          autoFocus={false}
-          className="bg-card/70 border-border/70 shadow-xs"
-        />
-      </div>
-
       {/* ── 5. Active Task List (Drag & Drop Reorderable with Framer Motion) ── */}
       <div className="space-y-2">
         {filteredActiveTasks.length === 0 && (
-          <motion.div initial={{ height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 }} animate={{ height: 'auto', opacity: 1, paddingTop: 48, paddingBottom: 48 }} transition={{ delay: .32, duration: .18 }} className="overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
+          <motion.div initial={{ height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 }} animate={{ height: 'auto', opacity: 1, paddingTop: 48, paddingBottom: 48 }} transition={{ delay: .32, duration: .18 }} className="app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
             <p className="text-sm font-semibold text-foreground">All clear for now</p>
             <p className="text-xs text-muted-foreground mt-1">
               {selectedCategoryId
                 ? 'No pending tasks for this category.'
-                : 'No pending tasks for today. Add one above to get started.'}
+                : 'No pending tasks for today. Your planned tasks will appear here.'}
             </p>
           </motion.div>
         )}
@@ -424,6 +419,7 @@ export default function HomePage() {
             {todayReflection ? 'Edit journal' : journalDraft.isReady && journalDraft.hasDraft ? 'Continue draft' : 'Write today’s journal'}
           </button>
         </section>
+        <TodayFocusNotes sessions={sessions} dateId={todayId} />
       </aside>
       </div>
 

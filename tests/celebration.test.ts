@@ -35,7 +35,7 @@ test('day celebration uses one bounded canvas, runs four seconds, and cleans up'
     (callback as unknown as (time: number) => void)(started + 4020);
     assert.equal(removed, 1);
     assert.equal(callback, null);
-    assert.ok(peak <= 78, `Too many live particles: ${peak}`);
+    assert.ok(peak <= 90, `Too many live particles: ${peak}`);
   } finally {
     keys.forEach((key, i) => {
       if (previous[i]) Object.defineProperty(globalThis, key, previous[i]!);

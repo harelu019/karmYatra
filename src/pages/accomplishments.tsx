@@ -70,9 +70,9 @@ function EntryCard({
       data-testid={`card-accomplishment-${entry.date}`}
       className="w-full text-left group cursor-pointer"
     >
-      <div className="h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
+      <div className="app-glass-surface h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
         {/* Card header */}
-        <div className="flex items-center justify-between px-4 py-3.5 border-b border-border/40 bg-muted/20">
+        <div className="app-glass-surface flex items-center justify-between px-4 py-3.5 border-b border-border/40 bg-muted/20">
           <div className="flex items-center gap-2">
             <div>
               <p className="font-bold text-sm text-foreground leading-tight flex items-center gap-1.5">
@@ -185,9 +185,9 @@ export default function accomplishments() {
 
   if (!isLoaded) {
     return (
-      <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
-        <main className="relative flex-1 w-full py-7 sm:py-10">
-          <div className="mx-auto flex w-full max-w-6xl flex-col gap-6 px-3 sm:px-4 md:px-6" aria-label="Loading journal archive" aria-busy="true">
+      <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
+        <main className="workspace-page relative flex-1 w-full">
+        <div className="flex w-full flex-col gap-6" aria-label="Loading journal archive" aria-busy="true">
             <Skeleton className="h-14 w-56 rounded-xl bg-muted/50" />
             <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
               {Array.from({ length: 6 }, (_, index) => <Skeleton key={index} className="h-64 rounded-2xl border border-border/50 bg-card/45" />)}
@@ -199,10 +199,10 @@ export default function accomplishments() {
   }
 
   return (
-    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+    <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
-      <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 px-3 sm:px-4 md:px-6">
+      <main className="workspace-page relative flex-1 w-full">
+        <div className="w-full flex flex-col gap-6">
           {error && <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">{error}</div>}
           {/* ── Page Header ── */}
           <motion.div

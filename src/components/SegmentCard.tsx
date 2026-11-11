@@ -286,7 +286,7 @@ export const SegmentCard = React.memo(function SegmentCard({
       role={isLogged ? undefined : 'button'}
       tabIndex={isLogged ? undefined : 0}
       aria-label={isLogged ? undefined : `Track ${segment.name}`}
-      className={`group relative h-full min-h-[58px] overflow-hidden rounded-2xl shadow-lg shadow-black/5 transition-opacity ${
+      className={`app-glass-surface group relative h-full min-h-[58px] overflow-hidden rounded-2xl shadow-lg shadow-black/5 transition-opacity ${
         isLogged ? '' : 'cursor-pointer'
       } ${
         onMoveStart ? 'active:cursor-grabbing' : ''
@@ -544,7 +544,7 @@ export const SegmentCard = React.memo(function SegmentCard({
                       key={task.id}
                       data-completing={completion.isCompleting(task.id)}
                       onClick={(e) => e.stopPropagation()}
-                      className={`flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl text-xs transition ${
+                      className={`app-glass-surface flex items-center justify-between gap-1.5 px-2 py-1 rounded-xl text-xs transition ${
                         isDone
                           ? 'bg-emerald-500/10 text-emerald-400 border border-emerald-500/20'
                           : 'bg-background/60 border border-border/40 text-foreground hover:bg-background/90'

@@ -195,7 +195,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
             animate={{ x: 0 }}
             exit={{ x: 420 }}
             transition={{ type: 'spring', stiffness: 350, damping: 35 }}
-            className="app-popup-surface relative w-full max-w-md bg-card border-l border-border h-full shadow-2xl flex flex-col z-10 select-none overflow-hidden"
+            className="app-glass-surface app-popup-surface relative w-full max-w-md bg-card border-l border-border h-full shadow-2xl flex flex-col z-10 select-none overflow-hidden"
           >
             {/* Header */}
             <div className="p-4 border-b border-border/60 flex items-center justify-between">
@@ -228,7 +228,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
                 <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                   Assigned To
                 </Label>
-                <div className="flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold gap-1">
+                <div className="app-glass-surface flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold gap-1">
                   <button
                     type="button"
                     onClick={() => handleMoveTo('today')}
@@ -283,7 +283,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
                 <p className="text-[11px] text-muted-foreground">Set a time to place this task on Schedule.</p>
               </div>
 
-              <div className="rounded-xl border border-border/60 bg-muted/20 p-3">
+              <div className="app-glass-surface rounded-xl border border-border/60 bg-muted/20 p-3">
                 <div className="flex items-center justify-between gap-3">
                   <div>
                     <Label htmlFor={`task-reminder-${task.id}`} className="text-xs font-semibold">Remind me before this task</Label>
@@ -362,7 +362,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
                   <Label className="text-xs font-semibold text-muted-foreground uppercase tracking-wider">
                     Actual Logged
                   </Label>
-                  <div className="h-9 px-3 rounded-md bg-muted/40 border border-border/50 flex items-center font-mono text-sm font-bold text-foreground">
+                  <div className="app-glass-surface h-9 px-3 rounded-md bg-muted/40 border border-border/50 flex items-center font-mono text-sm font-bold text-foreground">
                     {task.actualMinutes || 0} mins
                   </div>
                 </div>
@@ -508,7 +508,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
                   {subtasks.map((st) => (
                     <div
                       key={st.id}
-                      className="flex items-center justify-between p-2 rounded-lg bg-muted/30 border border-border/40 text-xs group"
+                      className="app-glass-surface flex items-center justify-between p-2 rounded-lg bg-muted/30 border border-border/40 text-xs group"
                     >
                       <button
                         type="button"
@@ -570,7 +570,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose }: Task
             </div>
 
             {/* Footer */}
-            <div className="p-4 border-t border-border/60 flex items-center justify-between bg-muted/20">
+            <div className="app-glass-surface p-4 border-t border-border/60 flex items-center justify-between bg-muted/20">
               <button
                 type="button"
                 onClick={handleDelete}

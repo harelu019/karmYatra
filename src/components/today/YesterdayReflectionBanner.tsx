@@ -14,6 +14,7 @@ import {
 } from 'lucide-react';
 import { useReflections, ReflectionEntry } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
+import { useActivityDay } from '@/hooks/useActivityDay';
 import { toast } from '@/lib/toast';
 
 const STORAGE_COLLAPSED_KEY = 'lumina_yesterday_collapsed';
@@ -25,6 +26,7 @@ interface YesterdayReflectionBannerProps {
 export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayReflectionBannerProps) {
   const { reflections, isLoaded } = useReflections();
   const { addTask } = useTasks();
+  const { todayId } = useActivityDay();
 
   // Remember collapsed/expanded state in localStorage. Default is EXPANDED (false) on first login.
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
@@ -45,27 +47,23 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
     });
   };
 
-  // Find yesterday's entry
-  const yesterdayDateId = useMemo(() => {
-    return format(subDays(new Date(), 1), 'yyyy-MM-dd');
-  }, []);
-
-  const yesterdayEntry: ReflectionEntry | undefined = useMemo(() => {
-    if (!reflections.length) return undefined;
-    return reflections.find((r) => r.date === yesterdayDateId) || reflections[0];
-  }, [reflections, yesterdayDateId]);
+  const yesterdayDateId = format(subDays(new Date(`${todayId}T12:00:00`), 1), 'yyyy-MM-dd');
+  const yesterdayEntry: ReflectionEntry | undefined = useMemo(() => reflections
+    .filter(entry => /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && entry.date < todayId)
+    .sort((a, b) => b.date.localeCompare(a.date))[0], [reflections, todayId]);
+  const isYesterday = yesterdayEntry?.date === yesterdayDateId;
 
   const handleAddIntentionAsTask = async () => {
     if (!yesterdayEntry?.improve) return;
     try {
       await addTask({
         title: yesterdayEntry.improve.trim(),
-        dateId: format(new Date(), 'yyyy-MM-dd'),
+        dateId: todayId,
         segmentId: '',
         segmentName: '',
         priority: 1,
       });
-      toast.success('Added yesterday’s intention to Today’s tasks!');
+      toast.success('Added the intention to Today’s tasks!');
     } catch {
       toast.error('Failed to add task');
     }
@@ -99,7 +97,7 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
             </div>
             <div className="flex items-center gap-2 min-w-0">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Yesterday's Brief
+                {isYesterday ? "Yesterday's Brief" : 'Last Brief'}
               </span>
               <span className="text-xs text-muted-foreground hidden sm:inline">•</span>
               <span className="text-xs font-semibold text-foreground truncate hidden sm:inline">
@@ -156,7 +154,7 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
                       <div className="flex items-center gap-1.5 text-rose-500 text-xs font-bold uppercase tracking-wider mb-1.5">
                         <span>💭</span> Where I Fell Short
                       </div>
-                      <p className="text-xs text-foreground/90 leading-relaxed">
+                      <p className="text-xs font-semibold text-foreground/90 leading-relaxed">
                         {yesterdayEntry.wrong || <span className="italic text-muted-foreground">Nothing logged</span>}
                       </p>
                     </div>
@@ -168,7 +166,7 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
                       <div className="flex items-center gap-1.5 text-amber-500 text-xs font-bold uppercase tracking-wider mb-1.5">
                         <span>⭐</span> What I'm Proud Of
                       </div>
-                      <p className="text-xs text-foreground/90 leading-relaxed">
+                      <p className="text-xs font-semibold text-foreground/90 leading-relaxed">
                         {yesterdayEntry.good || <span className="italic text-muted-foreground">Nothing logged</span>}
                       </p>
                     </div>
@@ -179,7 +177,7 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
                     <div>
                       <div className="flex items-center justify-between mb-1.5">
                         <div className="flex items-center gap-1.5 text-emerald-600 dark:text-emerald-400 text-xs font-bold uppercase tracking-wider">
-                          <span>🌱</span> Today's Intention
+                          <span>🌱</span> {isYesterday ? "Today's Intention" : 'Last Intention'}
                         </div>
                         <span className="text-[10px] uppercase font-bold px-1.5 py-0.5 rounded bg-emerald-500/20 text-emerald-600 dark:text-emerald-400">
                           Priority
@@ -206,7 +204,7 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
                 </div>
               ) : (
                 <div className="p-6 text-center text-xs text-muted-foreground">
-                  No reflection was logged for yesterday. Your plate is clean for today!
+                  No earlier journal entries yet. Your latest previous brief will appear here.
                 </div>
               )}
             </motion.div>

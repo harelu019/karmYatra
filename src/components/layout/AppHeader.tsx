@@ -1,3 +1,6 @@
+import { motion, useReducedMotion } from 'framer-motion';
+import { useSettings } from '@/context/SettingsContext';
+import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useAuth } from "@/context/AuthContext";
@@ -7,15 +10,12 @@ import { useLocation } from 'wouter';
 import {
   Menu,
   ChevronRight,
-  Play,
-  Pause,
   Timer,
   Plus,
   Wifi,
   WifiOff,
   Clock,
   Sparkles,
-  Search,
   Sun,
   ListChecks,
   CalendarClock,
@@ -31,11 +31,8 @@ import {
   Settings,
 } from 'lucide-react';
 import { PWAInstallButton } from '../PWAInstallButton';
-import { DayProgressBar } from '../DayProgressBar';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
-import { useFocusTimer, useFocusTimerDisplay } from '@/hooks/useFocusTimer';
 import { useGoals } from '@/hooks/useGoals';
-import { formatDigitalTimer } from '@/utils/focusTime';
 import { useHabits } from '@/hooks/useHabits';
 import { HabitIcon } from '@/components/habits/HabitIcon';
 import type { HabitDefinition } from '@/types/habits';
@@ -43,7 +40,7 @@ import { getLocalTodayId } from '@/utils/localDate';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { isHabitTargetMet } from '@/utils/habitTargets';
 import { toast } from '@/lib/toast';
-import { BackgroundActivityCenter } from '@/components/BackgroundActivityCenter';
+import { TodayAgenda } from './TodayAgenda';
 
 interface AppHeaderProps {
   onOpenMobileMenu: () => void;
@@ -52,12 +49,10 @@ interface AppHeaderProps {
   sidebarCollapsed?: boolean;
 }
 
-function FocusHeaderClock() {
-  return <>{formatDigitalTimer(useFocusTimerDisplay())}</>;
-}
-
 export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
   const { todayId } = useActivityDay();
+  const { settings } = useSettings();
+  const reducedMotion = useReducedMotion() || settings.reduceMotion;
   const [location, setLocation] = useLocation();
   const { isLocalWorkspace } = useAuth();
   const { isOnline, justReconnected } = useOnlineStatus();
@@ -124,12 +119,6 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     if (next === 'finished') toast.success(`${habit.name} completed`);
   };
 
-  // Focus Timer integration
-  const timer = useFocusTimer();
-  const { activeSession, startTimer, pauseTimer, resumeTimer } = timer;
-  const isFocusRunning = activeSession?.status === 'running' || activeSession?.status === 'paused';
-  const isFocusPaused = activeSession?.status === 'paused';
-
   // Route title & icon mapping
   const getPageHeaderInfo = (loc: string) => {
     if (loc === '/') return { title: 'Today', icon: Sun, color: 'text-amber-500' };
@@ -152,28 +141,12 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
     return { title: 'Karmyatra', icon: Sparkles, color: 'text-primary' };
   };
 
-  const handleTimerClick = () => {
-    setLocation('/focus');
-  };
-
-  const handleTimerToggle = (e: React.MouseEvent) => {
-    e.stopPropagation();
-    if (isFocusRunning) {
-      pauseTimer();
-    } else if (isFocusPaused) {
-      resumeTimer();
-    } else {
-      startTimer();
-    }
-  };
-
   const headerInfo = getPageHeaderInfo(location);
   const HeaderIcon = headerInfo.icon;
 
   return (
     <>
-      <header className="sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 surface-tint">
-        <DayProgressBar />
+      <header className="app-header sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 surface-tint">
         <LateNightNotice />
         <div className="relative flex items-center justify-between h-14 px-3 sm:px-6">
           {/* Left: Mobile hamburger & Page Title */}
@@ -202,9 +175,8 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
             </h1>
           </div>
 
-          {/* Center: Offline Status & Active Timer Bar */}
+          {/* Center: Offline Status & Goals */}
           <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
-            <BackgroundActivityCenter />
             {/* Offline Indicator */}
             {(isLocalWorkspace || !isOnline) && (
               <div
@@ -230,45 +202,22 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
               {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={() => setLocation(`/goals?goalId=${encodeURIComponent(goal.id)}`)} title={goal.title} className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground hover:border-violet-400/55 hover:bg-violet-500/15"><Target className="h-3.5 w-3.5 shrink-0 text-violet-300" /><span className="truncate">{goal.title}</span></button>)}
             </div>}
 
-            {/* Global Focus Timer Chip (Super Productivity Style) */}
-            {activeSession && activeSession.status !== 'idle' && location !== '/focus' && (
-              <div
-                onClick={handleTimerClick}
-                className={`cursor-pointer flex items-center gap-2 px-3 py-1.5 rounded-full border transition-all ${
-                  isFocusRunning
-                    ? 'bg-primary/10 border-primary/40 text-primary shadow-sm shadow-primary/10'
-                    : 'bg-muted/70 border-border/70 text-muted-foreground'
-                }`}
-                title="Click to view full Focus screen"
-              >
-                <button
-                  type="button"
-                  onClick={handleTimerToggle}
-                  className="w-5 h-5 rounded-full bg-primary text-primary-foreground flex items-center justify-center hover:scale-105 transition-transform"
-                >
-                  {isFocusRunning ? <Pause className="w-2.5 h-2.5" /> : <Play className="w-2.5 h-2.5 fill-current ml-0.5" />}
-                </button>
-                <span className="font-mono text-xs font-bold tabular-nums">
-                  <FocusHeaderClock />
-                </span>
-                {activeSession.taskTitle && (
-                  <span className="hidden md:inline text-xs truncate max-w-[140px] text-foreground font-medium">
-                    {activeSession.taskTitle}
-                  </span>
-                )}
-              </div>
-            )}
+
           </div>
 
           {/* Right Actions: Quick Add, Install */}
           <div className="ml-auto flex min-w-0 items-center justify-end gap-1.5 pl-2 sm:pl-3">
               {headerHabits.length > 0 && (
                 <div className="flex min-w-0 max-w-[18vw] items-center justify-end gap-1 overflow-x-auto py-1 [scrollbar-width:none] sm:max-w-[22vw] lg:max-w-[28vw] lg:gap-1.5 [&::-webkit-scrollbar]:hidden" aria-label="Habit shortcuts">
-                  {headerHabits.map((habit) => (
-                    <button key={habit.id} type="button" onClick={() => { void markHeaderHabit(habit); }} title={habit.name} aria-label={`Mark ${habit.name}`} className={`group flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[transform,border-color,background-color] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${historyLogs[habit.id]?.[todayId]?.status === 'finished' || (habit.type !== 'checkmark' && (historyLogs[habit.id]?.[todayId]?.value ?? 0) > 0) ? 'border-emerald-400/70 bg-emerald-500/30 text-emerald-300 shadow-sm shadow-emerald-500/20' : 'border-teal-400/20 bg-teal-500/5 hover:border-teal-400/45 hover:bg-teal-500/10'}`}>
-                      <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-teal-400 transition-transform group-hover:scale-110" />
-                    </button>
-                  ))}
+                  {headerHabits.map((habit) => {
+                    const log = historyLogs[habit.id]?.[todayId];
+                    const active = log?.status === 'finished' || (log?.status !== 'skipped' && habit.type !== 'checkmark' && (log?.value ?? 0) > 0);
+                    return <Tooltip key={habit.id} delayDuration={100}><TooltipTrigger asChild><motion.button type="button" whileTap={reducedMotion ? undefined : { scale: .92 }} onClick={() => { void markHeaderHabit(habit).catch(() => toast.error(`Could not save ${habit.name}. Please try again.`)); }}
+                      aria-label={`${habit.name}${active ? ', progress logged' : ', log progress'}`} aria-pressed={active}
+                      className={`header-habit-shortcut group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[color,border-color,background-color] duration-[420ms] ease-out motion-safe:hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-teal-400 bg-teal-400 text-teal-950 hover:bg-teal-300' : 'border-teal-400/25 bg-teal-950 text-teal-400 hover:border-teal-400/60'}`}>
+                      <motion.span initial={false} animate={{ scale: active && !reducedMotion ? [1, 1.16, 1] : 1 }} transition={{ duration: reducedMotion ? 0 : .38 }}><HabitIcon name={habit.icon} className="h-4 w-4 shrink-0" /></motion.span>
+                    </motion.button></TooltipTrigger><TooltipContent side="bottom" sideOffset={8} className="flex items-center gap-2 rounded-xl font-semibold">{habit.name}{active && <span className="text-[10px] font-medium opacity-75">Progress logged</span>}</TooltipContent></Tooltip>;
+                  })}
                 </div>
               )}
               <button
@@ -282,6 +231,7 @@ export function AppHeader({ onOpenMobileMenu, onOpenQuickAdd, onExpandSidebar, s
               </button>
 
             <PWAInstallButton />
+            <TodayAgenda />
           </div>
         </div>
 

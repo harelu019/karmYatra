@@ -146,6 +146,6 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
         return <motion.div aria-hidden="true" className="pointer-events-none absolute rounded-xl border-2 border-dashed border-violet-300 bg-violet-400/20 shadow-inner" animate={{ left: slot.x * cell + 5, top: slot.y * cell + 5, width: slot.width * cell - 10, height: slot.height * cell - 10 }} transition={{ type: 'spring', stiffness: 350, damping: 35 }} />;
       })()}
     </div>
-    {drag && source && createPortal(<div className="pointer-events-none fixed z-[100] overflow-hidden rounded-xl border border-violet-300/70 bg-card/90 p-3 shadow-2xl shadow-black/40 surface-tint" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width, height: drag.height, transform: 'rotate(1.5deg)' }}><h3 className="font-serif text-lg font-bold">{source.title}</h3><p className="mt-2 text-xs text-muted-foreground">{source.description}</p></div>, document.body)}
+    {drag && source && createPortal(<div className="app-glass-surface pointer-events-none fixed z-[100] overflow-hidden rounded-xl border border-violet-300/70 bg-card/90 p-3 shadow-2xl shadow-black/40 surface-tint" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width, height: drag.height, transform: 'rotate(1.5deg)' }}><h3 className="font-serif text-lg font-bold">{source.title}</h3><p className="mt-2 text-xs text-muted-foreground">{source.description}</p></div>, document.body)}
   </div>;
 }

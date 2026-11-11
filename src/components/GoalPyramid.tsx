@@ -15,7 +15,7 @@ import { commitmentStatusUpdate } from '@/utils/commitmentStatus';
 function ArchiveSection({ goals, onRestore, onDelete }: { goals: Goal[]; onRestore: (goal: Goal) => Promise<void>; onDelete: (goal: Goal) => Promise<void> }) {
   const [expanded, setExpanded] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
-  return <section className={`overflow-hidden border border-border bg-card/5 transition-[border-radius] ${expanded ? 'rounded-2xl' : 'rounded-full'}`}>
+  return <section className={`app-glass-surface overflow-hidden border border-border bg-card/5 transition-[border-radius] ${expanded ? 'rounded-2xl' : 'rounded-full'}`}>
     <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="flex h-12 w-full items-center justify-between px-5 text-left text-xs font-semibold uppercase tracking-widest text-muted-foreground transition-colors hover:bg-muted/30 hover:text-foreground">
       <span>Archived Goals <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{goals.length}</span></span><ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
     </button>
@@ -39,7 +39,7 @@ function WishlistSection({ wishlistGoals, onEdit, onAddWishlist }: WishlistSecti
   const [expanded, setExpanded] = useState(false);
 
   return (
-    <div className={`overflow-hidden border border-[hsl(var(--border))] bg-card/5 transition-[border-radius] ${expanded ? 'rounded-2xl' : 'rounded-full'}`}>
+    <div className={`app-glass-surface overflow-hidden border border-[hsl(var(--border))] bg-card/5 transition-[border-radius] ${expanded ? 'rounded-2xl' : 'rounded-full'}`}>
       <div className={`flex h-12 items-center justify-between px-5 ${expanded ? 'border-b border-[hsl(var(--border))/40]' : ''}`}>
         <button
           type="button"
@@ -199,9 +199,9 @@ export function GoalPyramid() {
           <button type="button" onClick={() => openAdd('long')} className="flex items-center gap-1.5 rounded-xl bg-violet-600 px-3 py-2 text-xs font-semibold text-white hover:bg-violet-500"><Plus className="h-3.5 w-3.5" /> Long goal</button>
         </div>
       </div>
-      {lastSummary && <div className="flex items-center justify-between rounded-xl border border-border bg-card/60 px-4 py-2 text-xs"><span>{lastSummary.onTrack} on track · {lastSummary.atRisk} at risk</span><button type="button" onClick={clearSummary} aria-label="Dismiss checkup summary"><X className="h-3.5 w-3.5" /></button></div>}
+      {lastSummary && <div className="app-glass-surface flex items-center justify-between rounded-xl border border-border bg-card/60 px-4 py-2 text-xs"><span>{lastSummary.onTrack} on track · {lastSummary.atRisk} at risk</span><button type="button" onClick={clearSummary} aria-label="Dismiss checkup summary"><X className="h-3.5 w-3.5" /></button></div>}
       {activeGoals.length >= 5 && activeGoals.length > focusNudgeDismissedCount && <div className="flex items-start gap-2 rounded-xl border border-amber-400/25 bg-amber-500/10 px-3 py-2.5 text-xs text-amber-800 dark:text-amber-200"><AlertTriangle className="mt-0.5 h-4 w-4 shrink-0" /><p className="flex-1">You have {activeGoals.length} active goals. Choosing one main focus may help you make steadier progress. You can still add as many goals as you need.</p><button type="button" onClick={() => setFocusNudgeDismissedCount(activeGoals.length)} aria-label="Dismiss focus reminder"><X className="h-3.5 w-3.5" /></button></div>}
-      <section aria-label="Goal wall" className="rounded-2xl border border-border/60 bg-background/25 p-2.5 sm:p-3">
+      <section aria-label="Goal wall" className="app-glass-surface rounded-2xl border border-border/60 bg-background/25 p-2.5 sm:p-3">
         <div className="mb-3 flex flex-wrap items-center justify-between gap-2 px-1 text-[10px] text-muted-foreground">
           <div className="flex flex-wrap items-center gap-3"><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-amber-400" />On track</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-red-500" />At risk</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-emerald-500" />Completed</span><span><span className="mr-1 inline-block h-2 w-2 rounded-full bg-zinc-500" />Broken · restorable</span></div>
           <button type="button" onClick={() => setCheckInOpen(true)} className="flex items-center gap-1 font-medium hover:text-foreground"><CalendarDays className="h-3 w-3" /> Daily checkup</button>

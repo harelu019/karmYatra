@@ -202,14 +202,14 @@ export default function BoardsPage() {
   };
 
   return (
-    <div className="mx-auto flex min-h-full w-full max-w-[1440px] flex-col gap-5 px-4 py-5 sm:px-6 sm:py-7 lg:px-10">
+    <div className="workspace-page flex min-h-full w-full flex-col gap-5">
       {/* Matrix range and view controls share a single compact row. */}
       <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 app-panel-fill p-2.5">
         <div className="flex flex-wrap items-center gap-2">
-          <div className="flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" aria-label="Matrix task range">
+          <div className="app-glass-surface flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" aria-label="Matrix task range">
             {(['week', 'today', 'all'] as MatrixRange[]).map((item) => <button key={item} type="button" aria-pressed={range === item} onClick={() => setRange(item)} className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition ${range === item ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{item === 'all' ? 'All open' : item === 'week' ? 'This week' : 'Today'}</button>)}
           </div>
-          <div className="flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold">
+          <div className="app-glass-surface flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold">
             <button
               type="button"
               onClick={() => setViewMode('eisenhower')}
@@ -236,7 +236,7 @@ export default function BoardsPage() {
             </button>
           </div>
           {viewMode === 'eisenhower' && (
-            <label className="flex items-center gap-2 rounded-xl border border-border/50 bg-card/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
+            <label className="app-glass-surface flex items-center gap-2 rounded-xl border border-border/50 bg-card/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
               <Switch checked={autoSort} onCheckedChange={setAutoSort} aria-label="Auto-sort by priority" className="scale-75" />
               Auto-Sort by Priority
             </label>
@@ -305,7 +305,7 @@ export default function BoardsPage() {
                             draggable
                             onDragStartCapture={(e) => handleDragStart(e, task.id)}
                             onClick={() => setInspectingTask(task)}
-                            className="group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer hover:scale-[1.01] transition-all"
+                            className="app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer hover:scale-[1.01] transition-all"
                           >
                             <div className="flex items-center gap-2 min-w-0 flex-1">
                               <GripVertical className="w-3 h-3 text-muted-foreground/30 group-hover:text-muted-foreground cursor-grab shrink-0" />
@@ -392,7 +392,7 @@ export default function BoardsPage() {
                         {...completionMotion()} data-completing={completion.isCompleting(task.id)}
                         key={task.id}
                         onClick={() => setInspectingTask(task)}
-                        className="p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer transition-all space-y-1.5"
+                        className="app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer transition-all space-y-1.5"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <button type="button" role="checkbox" aria-checked={task.status === 'finished' || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded border border-border text-transparent hover:border-primary">{(task.status === 'finished' || completion.isCompleting(task.id)) && <Check className="h-3 w-3" />}</button>

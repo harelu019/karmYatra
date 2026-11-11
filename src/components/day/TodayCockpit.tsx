@@ -233,6 +233,7 @@ export function TodayCockpit({
 
       {/* Smart Quick Capture Input Inline */}
       <SmartCaptureInput
+        captureScope="today-cockpit"
         placeholder="Quick capture for today: e.g. Draft proposal ~45m #work !1"
         defaultDateId={todayId}
         onAddTask={async (t) => {

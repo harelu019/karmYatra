@@ -1,5 +1,10 @@
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { useSettings } from '@/context/SettingsContext';
+import { toast } from '@/lib/toast';
+import { useAuth } from '@/context/AuthContext';
+import { captureDraftSignature, captureDraftKey, captureDefaultsKey, readCaptureDraft, readCaptureDefaults, reusableCaptureFields, type CaptureFields } from '@/lib/taskCaptureStorage';
 import { useActivityDay } from '@/hooks/useActivityDay';
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useId } from "react";
 import {
   Calendar,
   Clock,
@@ -9,9 +14,7 @@ import {
   Repeat,
   FileText,
   X,
-  Sparkles,
   ArrowRight,
-  Plus,
   SlidersHorizontal,
   ChevronRight,
   Flag,
@@ -23,9 +26,9 @@ import {
   ParsedCaptureToken,
 } from "../../utils/captureParser";
 import { useCategories } from "../../hooks/useCategories";
-import { useHabits, getTodayId } from "../../hooks/useHabits";
+import { useHabits } from "../../hooks/useHabits";
 import { TimeSegment } from "../../types/habits";
-import { NewSegmentTask, TaskPriority, TaskRecurrence } from "../../types/tasks";
+import { NewSegmentTask } from "../../types/tasks";
 import { getRecurrenceLabel } from "../../utils/taskRecurrence";
 import { DurationDialModal } from "../modals/DurationDialModal";
 import { RecurrencePickerModal } from "../modals/RecurrencePickerModal";
@@ -34,6 +37,7 @@ import { SegmentPickerModal } from "../modals/SegmentPickerModal";
 import { PriorityPickerModal } from "../modals/PriorityPickerModal";
 
 interface SmartCaptureInputProps {
+  captureScope?: string;
   placeholder?: string;
   defaultDateId?: string;
   defaultSegmentId?: string;
@@ -47,8 +51,21 @@ interface SmartCaptureInputProps {
   className?: string;
 }
 
+const tokenColors: Record<ParsedCaptureToken['type'], string> = {
+  time: 'bg-cyan-500/15 text-cyan-700 dark:text-cyan-300',
+  date: 'bg-sky-500/15 text-sky-700 dark:text-sky-300',
+  duration: 'bg-amber-500/15 text-amber-800 dark:text-amber-300',
+  category: 'bg-violet-500/15 text-violet-700 dark:text-violet-300',
+  segment: 'bg-emerald-500/15 text-emerald-700 dark:text-emerald-300',
+  priority: 'bg-rose-500/15 text-rose-700 dark:text-rose-300',
+  recurrence: 'bg-purple-500/15 text-purple-700 dark:text-purple-300',
+  note: 'bg-muted text-muted-foreground',
+};
+const tokenIcons = { time: Clock, date: Calendar, duration: Clock, category: Tag, segment: Layers, priority: Flag, recurrence: Repeat, note: FileText };
+
 export function SmartCaptureInput({
-  placeholder = "e.g. Draft proposal @today ~1h30m #work >morning !1",
+  captureScope = 'task-list',
+  placeholder = "e.g. Draft proposal @today @14:30 ~1h30m #work >morning !1",
   defaultDateId,
   defaultSegmentId,
   defaultSegmentName,
@@ -60,24 +77,42 @@ export function SmartCaptureInput({
   autoFocus = false,
   className = "",
 }: SmartCaptureInputProps) {
-  const [rawText, setRawText] = useState(initialValue);
-  const [showDetails, setShowDetails] = useState(Boolean(defaultScheduledTime));
-  const [fields, setFields] = useState<{
-    dateId?: string;
-    scheduledTime?: string;
-    estimatedMinutes?: number;
-    categoryId?: string;
-    segmentId?: string;
-    segmentName?: string;
-    priority?: TaskPriority;
-    recurrence?: TaskRecurrence;
-    notes?: string;
-  }>({
-    scheduledTime: defaultScheduledTime,
-    segmentId: defaultSegmentId,
-    segmentName: defaultSegmentName,
-    categoryId: defaultCategoryId,
-  });
+  const { user } = useAuth();
+  const { settings } = useSettings();
+  const reducedMotion = useReducedMotion() || settings.reduceMotion;
+  const detailsId = useId();
+  const uid = user?.uid ?? '';
+  const draftKey = captureDraftKey(uid, captureScope);
+  const [restored] = useState(() => readCaptureDraft(draftKey));
+  const [rawText, setRawText] = useState(restored?.rawText ?? initialValue);
+  const [showDetails, setShowDetails] = useState(restored?.showDetails ?? Boolean(defaultScheduledTime));
+  const [fields, setFields] = useState<CaptureFields>(restored?.fields ?? {});
+  const [remembered, setRemembered] = useState<CaptureFields>(() => readCaptureDefaults(uid));
+  const [draftRestored, setDraftRestored] = useState(Boolean(restored));
+  const storageWarning = useRef(false);
+  const currentDraft = useRef({ rawText, fields });
+  currentDraft.current = { rawText, fields };
+  useLayoutEffect(() => {
+    if (!uid) return;
+    try {
+      if (rawText || Object.keys(fields).length) localStorage.setItem(draftKey, JSON.stringify({ rawText, fields, showDetails, savedAt: Date.now() }));
+      else localStorage.removeItem(draftKey);
+    } catch {
+      if (!storageWarning.current) { storageWarning.current = true; toast.error('Task draft could not be saved on this device. Keep this form open until you save the task.'); }
+    }
+  }, [draftKey, uid, rawText, fields, showDetails]);
+  useEffect(() => {
+    const refresh = () => setRemembered(readCaptureDefaults(uid));
+    const changed = (event: StorageEvent) => { if (event.key === captureDefaultsKey(uid)) refresh(); };
+    window.addEventListener('karmyatra:capture-defaults', refresh);
+    window.addEventListener('storage', changed);
+    return () => { window.removeEventListener('karmyatra:capture-defaults', refresh); window.removeEventListener('storage', changed); };
+  }, [uid]);
+  const remember = (value: CaptureFields) => {
+    setRemembered(value);
+    try { localStorage.setItem(captureDefaultsKey(uid), JSON.stringify(value)); window.dispatchEvent(new Event('karmyatra:capture-defaults')); }
+    catch { toast.error('Task attributes could not be remembered on this device.'); }
+  };
 
   // Spotlight Modals state
   const [isDurationModalOpen, setIsDurationModalOpen] = useState(false);
@@ -88,7 +123,9 @@ export function SmartCaptureInput({
 
   const { todayId: activityTodayId } = useActivityDay();
   const inputRef = useRef<HTMLInputElement>(null);
-  const { categories } = useCategories();
+  const highlightRef = useRef<HTMLDivElement>(null);
+  const feedbackId = useId();
+  const { categories, addCategory } = useCategories();
   const { segments } = useHabits();
   const availableSegments: TimeSegment[] = segments || [];
 
@@ -108,15 +145,79 @@ export function SmartCaptureInput({
   }, [rawText, categories, availableSegments, activityTodayId]);
 
   const effectiveEstimatedMinutes =
-    fields.estimatedMinutes ?? parsed.estimatedMinutes;
-  const effectiveRecurrence = fields.recurrence ?? parsed.recurrence;
+    fields.estimatedMinutes ?? parsed.estimatedMinutes ?? remembered.estimatedMinutes;
+  const effectiveRecurrence = fields.recurrence !== undefined ? fields.recurrence ?? undefined : parsed.recurrence ?? remembered.recurrence ?? undefined;
   const effectiveCategoryId =
-    fields.categoryId ?? parsed.categoryId ?? defaultCategoryId;
+    fields.categoryId ?? (parsed.isNewCategory ? undefined : parsed.categoryId ?? defaultCategoryId ?? (categories.some(category => category.id === remembered.categoryId && !category.archivedAt) ? remembered.categoryId : undefined));
   const effectiveCategory = categories.find((c) => c.id === effectiveCategoryId);
-  const effectivePriority = fields.priority ?? parsed.priority;
+  const effectivePriority = fields.priority !== undefined ? fields.priority ?? undefined : parsed.priority ?? remembered.priority ?? undefined;
   const effectiveSegmentId =
-    fields.segmentId ?? parsed.segmentId ?? defaultSegmentId;
+    fields.segmentId ?? parsed.segmentId ?? defaultSegmentId ?? (availableSegments.some(segment => segment.id === remembered.segmentId) ? remembered.segmentId : undefined);
   const effectiveSegment = availableSegments.find((s) => s.id === effectiveSegmentId);
+
+  const effectiveDateId = fields.dateId ?? parsed.dateId ?? defaultDateId ?? (remembered.dateId && remembered.dateId >= activityTodayId ? remembered.dateId : activityTodayId);
+  const effectiveScheduledTime = fields.scheduledTime ?? parsed.scheduledTime ?? defaultScheduledTime ?? remembered.scheduledTime;
+  const inheritedLabels = [
+    remembered.dateId && !fields.dateId && !parsed.dateId && !defaultDateId ? effectiveDateId : '',
+    remembered.scheduledTime && fields.scheduledTime === undefined && !parsed.scheduledTime && !defaultScheduledTime ? effectiveScheduledTime : '',
+    remembered.categoryId === effectiveCategoryId && !fields.categoryId && !parsed.categoryId && !parsed.isNewCategory ? effectiveCategory?.name : '',
+    remembered.priority && fields.priority === undefined && !parsed.priority ? `Priority ${effectivePriority}` : '',
+    remembered.estimatedMinutes && fields.estimatedMinutes === undefined && parsed.estimatedMinutes === undefined ? `${effectiveEstimatedMinutes}m` : '',
+    remembered.recurrence && fields.recurrence === undefined && !parsed.recurrence ? getRecurrenceLabel(effectiveRecurrence) : '',
+    remembered.segmentId === effectiveSegmentId && !fields.segmentId && !parsed.segmentId ? effectiveSegment?.name : '',
+  ].filter(Boolean);
+
+  const tokenFeedback = useMemo(() => parsed.tokens.map((token, index) => {
+    let label = token.type === 'note' ? 'Note added' : token.type === 'recurrence' ? getRecurrenceLabel(token.value) : token.label;
+    if (token.type === 'date') label = `${token.label} · ${token.value}`;
+    if (token.warning) return { token, label: token.warning, state: 'warning' as const };
+    const replacement = parsed.tokens.slice(index + 1).reverse().find(item => item.type === token.type && !item.warning);
+    if (replacement) return { token, label: `Replaced by ${replacement.raw}`, state: 'overridden' as const };
+    const override = {
+      time: fields.scheduledTime,
+      date: fields.dateId,
+      duration: fields.estimatedMinutes,
+      category: fields.categoryId,
+      segment: fields.segmentId,
+      priority: fields.priority,
+      recurrence: fields.recurrence,
+      note: fields.notes,
+    }[token.type];
+    if (override !== undefined && JSON.stringify(override) !== JSON.stringify(token.value)) {
+      const labels: Partial<Record<ParsedCaptureToken['type'], string>> = {
+        time: fields.scheduledTime,
+        date: fields.dateId,
+        duration: `${fields.estimatedMinutes}m`,
+        category: effectiveCategory?.name ?? 'No category',
+        segment: effectiveSegment?.name ?? 'No time block',
+        priority: fields.priority == null ? 'No priority' : fields.priority === 1 ? 'High' : fields.priority === 2 ? 'Medium' : 'Low',
+        recurrence: getRecurrenceLabel(fields.recurrence),
+        note: 'Note',
+      };
+      return { token, label: `${labels[token.type]} (set in Attributes)`, state: 'overridden' as const };
+    }
+    return { token, label, state: 'applied' as const };
+  }), [parsed.tokens, fields, effectiveCategory, effectiveSegment]);
+
+  // Keep the painted text aligned with the native input when long titles scroll.
+  // The input still owns selection, caret movement, IME, and keyboard behavior.
+  const syncHighlightScroll = () => {
+    if (highlightRef.current && inputRef.current) highlightRef.current.scrollLeft = inputRef.current.scrollLeft;
+  };
+  useLayoutEffect(syncHighlightScroll, [rawText]);
+  const highlightedText = useMemo(() => {
+    const pieces: React.ReactNode[] = [];
+    let cursor = 0;
+    for (const { token, state } of [...tokenFeedback].sort((a, b) => a.token.start - b.token.start)) {
+      pieces.push(rawText.slice(cursor, token.start));
+      const color = state === 'warning' ? 'bg-amber-500/15 text-amber-800 dark:text-amber-300'
+        : state === 'overridden' ? 'bg-muted/70 text-muted-foreground' : tokenColors[token.type];
+      pieces.push(<mark key={token.start} className={`rounded-sm ${color}`} style={{ font: 'inherit' }}>{rawText.slice(token.start, token.end)}</mark>);
+      cursor = token.end;
+    }
+    pieces.push(rawText.slice(cursor));
+    return pieces;
+  }, [rawText, tokenFeedback]);
 
   const insertSymbol = (sym: string) => {
     // Also trigger modal immediately if relevant
@@ -140,36 +241,44 @@ export function SmartCaptureInput({
   const [saveError, setSaveError] = React.useState('');
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const finalTitle = parsed.title || rawText.trim();
+    // Recognized metadata alone must not become the task's literal title.
+    const finalTitle = parsed.title;
     if (!finalTitle || !onAddTask || savingTask) return;
 
-    let finalSegmentId = fields.segmentId || parsed.segmentId || defaultSegmentId || "";
-    let finalSegmentName = fields.segmentName || parsed.segmentName || defaultSegmentName || "";
-
-    if (finalSegmentId && !finalSegmentName) {
-      const match = availableSegments.find((s) => s.id === finalSegmentId);
-      if (match) finalSegmentName = match.name;
-    }
+    const finalSegmentId = effectiveSegmentId ?? "";
+    const finalSegmentName = effectiveSegment?.name ?? fields.segmentName ?? parsed.segmentName ?? defaultSegmentName ?? "";
 
     const newTask: NewSegmentTask = {
       title: finalTitle,
-      dateId: fields.dateId ?? parsed.dateId ?? defaultDateId ?? activityTodayId,
-      scheduledTime: fields.scheduledTime ?? defaultScheduledTime,
-      estimatedMinutes: fields.estimatedMinutes ?? parsed.estimatedMinutes,
+      dateId: effectiveDateId,
+      scheduledTime: effectiveScheduledTime,
+      estimatedMinutes: effectiveEstimatedMinutes,
       segmentId: finalSegmentId,
       segmentName: finalSegmentName,
       categoryId: fields.categoryId ?? effectiveCategoryId,
-      priority: fields.priority ?? parsed.priority,
+      priority: effectivePriority,
       notes: fields.notes ?? parsed.notes,
-      recurrence: fields.recurrence ?? parsed.recurrence,
+      recurrence: effectiveRecurrence,
     };
 
+    const submittedState = captureDraftSignature(rawText, fields);
     setSavingTask(true); setSaveError('');
     try {
+      if (parsed.isNewCategory && parsed.categoryName && fields.categoryId === undefined) {
+        const existing = categories.find(category => !category.archivedAt && category.name.trim().toLowerCase() === parsed.categoryName!.trim().toLowerCase());
+        const category = existing ?? await addCategory({ name: parsed.categoryName.trim(), color: '#8b5cf6', icon: 'Bookmark', isSubject: false });
+        newTask.categoryId = category.id;
+      }
       await onAddTask(newTask);
-      setRawText("");
-      setFields({});
-      if (onClose) onClose();
+      remember(reusableCaptureFields(newTask));
+      try {
+        const stored = readCaptureDraft(draftKey);
+        if (stored && captureDraftSignature(stored.rawText, stored.fields) === submittedState) localStorage.removeItem(draftKey);
+      } catch { /* Keep recoverable content when storage is unavailable. */ }
+      if (captureDraftSignature(currentDraft.current.rawText, currentDraft.current.fields) === submittedState) {
+        setDraftRestored(false); setRawText(''); setFields({});
+        if (onClose) onClose();
+      }
     } catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save the task. Please try again.'); }
     finally { setSavingTask(false); }
   };
@@ -187,23 +296,37 @@ export function SmartCaptureInput({
     <>
       {saveError && <p role="alert" className="mb-2 text-xs text-destructive">{saveError}</p>}
       <div
-        className={`rounded-2xl border border-border/70 bg-card/90 surface-tint p-3 shadow-xl transition-all ${className}`}
+        className={`app-glass-surface rounded-2xl border border-border/70 bg-card/90 surface-tint p-3 shadow-xl transition-all ${className}`}
       >
+        <AnimatePresence initial={false}>{draftRestored && <motion.div key="restored-draft" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .2 }} className="overflow-hidden"><div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span>Draft restored · continue where you left off</span><button type="button" onClick={() => { setRawText(''); setFields({}); setShowDetails(false); setDraftRestored(false); inputRef.current?.focus(); }} className="rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground">Discard draft</button></div></motion.div>}</AnimatePresence>
+        {Object.keys(remembered).length > 0 && <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"><span className="font-semibold">Last used attributes</span>{inheritedLabels.map((label, index) => <span key={index} className="rounded-md border border-primary/20 bg-primary/5 px-1.5 py-1 text-primary">{label}</span>)}<button type="button" onClick={() => remember({})} title="Stop applying last used attributes to new tasks" aria-label="Reset last used task attributes" className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground"><X className="h-3 w-3" />Reset</button></div>}
         <form onSubmit={handleSave} className="space-y-2.5">
           <div className="relative flex items-center">
+            <div
+              ref={highlightRef}
+              aria-hidden="true"
+              className="capture-highlight pointer-events-none absolute inset-0 overflow-hidden whitespace-pre rounded-xl border border-transparent px-3.5 py-2.5 pr-10 text-sm font-medium text-foreground"
+            >{highlightedText}</div>
             <input
               ref={inputRef}
               type="text"
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
+              onScroll={syncHighlightScroll}
+              onCompositionEnd={syncHighlightScroll}
               placeholder={placeholder}
-              className="w-full rounded-xl bg-background/50 border border-border/50 px-3.5 py-2.5 text-sm font-medium text-foreground placeholder:text-muted-foreground/60 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/20 transition pr-10"
+              aria-label="Task title and shortcuts"
+              aria-describedby={feedbackId}
+              autoComplete="off"
+              spellCheck={false}
+              className="capture-input relative w-full rounded-xl bg-transparent border border-border/50 px-3.5 py-2.5 text-sm font-medium text-transparent caret-foreground selection:bg-primary/25 placeholder:text-muted-foreground/60 focus:border-primary/70 focus:outline-none focus:ring-2 focus:ring-primary/20 transition pr-10"
             />
             {rawText.trim().length > 0 && (
               <button
                 type="submit"
-                disabled={savingTask}
-                className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm"
+                disabled={savingTask || !parsed.title}
+                aria-label="Add task"
+                className="absolute right-2 p-1.5 rounded-lg bg-primary text-primary-foreground hover:bg-primary/90 transition shadow-sm disabled:cursor-not-allowed disabled:opacity-40"
                 title="Add task (Enter)"
               >
                 <ArrowRight className="w-4 h-4" />
@@ -211,19 +334,33 @@ export function SmartCaptureInput({
             )}
           </div>
 
+          <div id={feedbackId} className="space-y-2 empty:hidden" aria-live="polite" aria-atomic="true">
+            {tokenFeedback.length > 0 && <div className="flex flex-wrap gap-1.5">
+              {tokenFeedback.map(({ token, label, state }) => {
+                const Icon = tokenIcons[token.type];
+                const color = state === 'warning' ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
+                  : state === 'overridden' ? 'border-border bg-muted/50 text-muted-foreground' : `border-transparent ${tokenColors[token.type]}`;
+                return <span key={token.start} className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition-colors ${color}`}>
+                  <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
+                  <span className="min-w-0 break-words"><code className="font-mono">{token.type === 'note' ? '//' : token.raw}</code><span aria-hidden="true"> → </span><span>{label}</span></span>
+                </span>;
+              })}
+            </div>}
+            {parsed.warnings.map((warning, index) => <p key={index} className="flex items-start gap-1.5 text-[11px] text-amber-800 dark:text-amber-300"><AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{warning}</p>)}
+            {rawText.trim() && !parsed.title && <p className="text-[11px] text-muted-foreground">Add a task title before saving. Shortcuts only set its details.</p>}
+          </div>
+
           {/* Feature-Full Attribute Grid */}
-          {showDetails && (
-            <div className="grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3 sm:grid-cols-2 lg:grid-cols-4 animate-in fade-in">
+          <AnimatePresence initial={false}>{showDetails && (
+            <motion.div id={detailsId} key="capture-details" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .26, ease: [.22, 1, .36, 1] }} style={{ overflow: 'hidden' }}>
+            <div className="app-glass-surface grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3 sm:grid-cols-2 lg:grid-cols-4">
               {/* Day input */}
               <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
                 Scheduled Day
                 <input
                   type="date"
                   value={
-                    fields.dateId ??
-                    parsed.dateId ??
-                    defaultDateId ??
-                    activityTodayId
+                    effectiveDateId
                   }
                   onChange={(e) =>
                     setFields((f) => ({
@@ -240,7 +377,7 @@ export function SmartCaptureInput({
                 Start Time
                 <input
                   type="time"
-                  value={fields.scheduledTime ?? defaultScheduledTime ?? ""}
+                  value={effectiveScheduledTime ?? ""}
                   onChange={(e) =>
                     setFields((f) => ({ ...f, scheduledTime: e.target.value }))
                   }
@@ -397,73 +534,34 @@ export function SmartCaptureInput({
                 />
               </label>
             </div>
-          )}
+            </motion.div>
+          )}</AnimatePresence>
 
           {/* Quick Symbol Toolbar for Touch/Mobile & Desktop */}
           <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs text-muted-foreground">
             <span className="text-[10px] uppercase font-semibold text-muted-foreground/60 mr-1 select-none">
-              Options:
+              Options · @14:30 start time:
             </span>
-            <button
-              type="button"
-              onClick={() => insertSymbol("@")}
-              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-              title="Date (@today, @tmrw, @mon)"
-            >
-              <Calendar className="w-3 h-3 text-sky-400" /> @date
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSymbol("~")}
-              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-              title="Duration Dial (~45m, ~1h30m)"
-            >
-              <Clock className="w-3 h-3 text-amber-400" /> ~time dial
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSymbol("#")}
-              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-              title="Manage Categories (#work, #study)"
-            >
-              <Tag className="w-3 h-3 text-purple-400" /> #category
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSymbol(">")}
-              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-              title="Segment (>morning, >focus)"
-            >
-              <FolderGit2 className="w-3 h-3 text-emerald-400" /> &gt;segment
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSymbol("!")}
-              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-              title="Priority (!1 high, !2 med, !3 low)"
-            >
-              <AlertCircle className="w-3 h-3 text-rose-400" /> !priority
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSymbol("^")}
-              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-              title="Recurrence Modal (^daily, ^weekdays)"
-            >
-              <Repeat className="w-3 h-3 text-purple-400" /> ^repeat
-            </button>
-            <button
-              type="button"
-              onClick={() => insertSymbol("//")}
-              className="px-2 py-1 rounded-lg bg-muted/60 hover:bg-muted font-mono hover:text-foreground transition flex items-center gap-1 text-[11px]"
-              title="Note (//context)"
-            >
-              <FileText className="w-3 h-3 text-muted-foreground" /> //note
-            </button>
+            {[
+              { id: 'date', icon: Calendar, label: `@${effectiveDateId === activityTodayId ? 'today' : effectiveDateId || 'date'}`, active: Boolean(effectiveDateId), action: () => setShowDetails(true) },
+              { id: 'time', icon: Clock, label: effectiveScheduledTime || 'Start time', active: Boolean(effectiveScheduledTime), action: () => setShowDetails(true) },
+              { id: 'duration', icon: Clock, label: effectiveEstimatedMinutes ? `~${effectiveEstimatedMinutes}m` : '~time dial', active: Boolean(effectiveEstimatedMinutes), action: () => insertSymbol('~') },
+              { id: 'category', icon: Tag, label: parsed.isNewCategory && fields.categoryId === undefined ? `#${parsed.categoryName} · new` : effectiveCategory ? `#${effectiveCategory.name}` : '#category', active: Boolean(effectiveCategory || parsed.isNewCategory), action: () => insertSymbol('#') },
+              { id: 'segment', icon: FolderGit2, label: effectiveSegment ? `>${effectiveSegment.name}` : '>segment', active: Boolean(effectiveSegment), action: () => insertSymbol('>') },
+              { id: 'priority', icon: Flag, label: effectivePriority ? `!${effectivePriority} ${priorityLabel}` : '!priority', active: Boolean(effectivePriority), action: () => insertSymbol('!') },
+              { id: 'repeat', icon: Repeat, label: effectiveRecurrence ? getRecurrenceLabel(effectiveRecurrence) : '^repeat', active: Boolean(effectiveRecurrence), action: () => insertSymbol('^') },
+              { id: 'note', icon: FileText, label: '//note', active: Boolean((fields.notes ?? parsed.notes)?.trim()), action: () => setShowDetails(true) },
+            ].map(({ id, icon: Icon, label, active, action }) => <button key={id} type="button" onClick={action}
+              aria-label={`Edit ${id}${active ? ' (set)' : ''}`} title={`Edit ${id}${active ? ' · already set' : ''}`}
+              className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${active ? 'border-primary/30 bg-primary/15 text-primary hover:bg-primary/25' : 'border-transparent bg-muted/60 hover:bg-muted hover:text-foreground'}`}>
+              <Icon className="h-3 w-3 shrink-0" /><span className="max-w-48 truncate">{label}</span>
+            </button>)}
 
             <div className="ml-auto flex items-center gap-1.5">
               <button
                 type="button"
+                aria-expanded={showDetails}
+                aria-controls={detailsId}
                 onClick={() => setShowDetails(!showDetails)}
                 className={`px-2 py-1 rounded-lg text-[11px] font-semibold transition flex items-center gap-1 ${
                   showDetails
@@ -474,7 +572,7 @@ export function SmartCaptureInput({
               >
                 <SlidersHorizontal className="w-3 h-3" />
                 <span>{showDetails ? "Collapse" : "Attributes"}</span>
-                {(fields.dateId ||
+                {(parsed.tokens.length > 0 || fields.dateId ||
                   fields.scheduledTime ||
                   fields.priority ||
                   fields.recurrence ||
@@ -518,7 +616,7 @@ export function SmartCaptureInput({
         initialRecurrence={effectiveRecurrence}
         onClose={() => setIsRecurrenceModalOpen(false)}
         onSave={(rec) => {
-          setFields((f) => ({ ...f, recurrence: rec }));
+          setFields((f) => ({ ...f, recurrence: rec ?? null }));
         }}
       />
 
@@ -527,7 +625,7 @@ export function SmartCaptureInput({
         selectedCategoryId={effectiveCategoryId}
         onClose={() => setIsCategoryModalOpen(false)}
         onSelectCategory={(catId) => {
-          setFields((f) => ({ ...f, categoryId: catId || undefined }));
+          setFields((f) => ({ ...f, categoryId: catId ?? '' }));
         }}
       />
 
@@ -546,7 +644,7 @@ export function SmartCaptureInput({
         selectedPriority={effectivePriority}
         onClose={() => setIsPriorityModalOpen(false)}
         onSelectPriority={(prio) => {
-          setFields((f) => ({ ...f, priority: prio }));
+          setFields((f) => ({ ...f, priority: prio ?? null }));
         }}
       />
     </>

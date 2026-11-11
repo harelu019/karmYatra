@@ -1,3 +1,4 @@
+import { DurationDialModal } from '@/components/modals/DurationDialModal';
 import * as React from "react";
 import { useSettings } from "@/context/SettingsContext";
 import { FocusMode } from "@/types/focus";
@@ -28,6 +29,7 @@ export function CycleConfigModal({
   mode,
   timer,
 }: CycleConfigModalProps) {
+  const [dialOpen, setDialOpen] = React.useState(false);
   const { settings, updateSettings, resetCategory } = useSettings();
 
   const [focusMins, setFocusMins] = React.useState<number>(
@@ -194,7 +196,7 @@ export function CycleConfigModal({
                 <Clock className="w-4 h-4 text-primary" />
                 Focus Block Duration
               </label>
-              <span className="font-mono font-bold text-primary text-sm">{focusMins} mins</span>
+              <button type="button" onClick={() => setDialOpen(true)} className="rounded-lg bg-primary/10 px-3 py-1.5 font-mono font-bold text-primary text-sm" title="Drag or scroll the focus duration dial">{focusMins} mins · Dial</button>
             </div>
             <div className="flex items-center gap-3">
               <input
@@ -211,7 +213,7 @@ export function CycleConfigModal({
                 min={5}
                 max={150}
                 value={focusMins}
-                onChange={(e) => setFocusMins(Math.max(1, Number(e.target.value)))}
+                onChange={(e) => setFocusMins(Math.max(1, Math.min(150, Number(e.target.value))))}
                 className="w-16 px-2.5 py-1.5 rounded-xl border border-border/60 bg-card font-mono text-center text-xs text-foreground focus:outline-none"
               />
             </div>
@@ -417,6 +419,7 @@ export function CycleConfigModal({
           </div>
         </div>
       </div>
+      <DurationDialModal isOpen={dialOpen} initialMinutes={focusMins} maxMinutes={150} title="Focus block duration" onClose={() => setDialOpen(false)} onSave={setFocusMins} />
     </div>
   );
 }

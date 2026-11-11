@@ -78,6 +78,7 @@ import { OfflineDataHealthPanel } from "@/components/settings/OfflineDataHealthP
 import { PluginsSettings } from "@/components/settings/PluginsSettings";
 import { startBackgroundActivity } from "@/lib/backgroundActivities";
 import { getStartupProgress } from "@/lib/loadingCoordinator";
+import { focusAudio } from '@/utils/focusSound';
 import type { LuminaSettings } from "@/types/settings";
 
 const CATEGORY_ICONS: Record<string, React.ReactNode> = {
@@ -245,7 +246,11 @@ export default function SettingsPage() {
     }
   };
 
+  React.useEffect(() => () => focusAudio.stopChimePreview(), []);
+
   const changeSetting = (id: string, value: unknown) => {
+    if (id === 'chimePreset' && typeof value === 'string') focusAudio.previewChime(value, settings.soundVolume);
+    if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, settings.soundVolume);
     if (id === "closeToTray" && value === true) {
       void updateSettings({ showSystemTray: true, closeToTray: true });
       return;
@@ -300,10 +305,10 @@ export default function SettingsPage() {
   };
 
   return (
-    <div className="flex min-h-0 flex-col bg-background lumina-mesh-bg text-foreground">
+    <div className="app-glass-canvas flex min-h-0 flex-col bg-background lumina-mesh-bg text-foreground">
 
-      <main className="relative flex flex-1 py-5 sm:py-8">
-        <div className="mx-auto flex w-full max-w-6xl flex-1 flex-col gap-6 px-4 sm:px-6 md:px-8">
+      <main className="workspace-page relative flex flex-1">
+        <div className="flex w-full flex-1 flex-col gap-6">
           {/* Header */}
           <div className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4 pb-2 border-b border-border/40">
             <div>
@@ -730,7 +735,7 @@ export default function SettingsPage() {
                                 aria-label={def.label}
                               />
                             ) : def.type === "select" && def.options ? (
-                              <select
+                              <div className="flex items-center gap-2"><select
                                 value={String(val)}
                                 onChange={(e) => {
                                   const selected = def.options?.find((option) => String(option.value) === e.target.value);
@@ -743,7 +748,7 @@ export default function SettingsPage() {
                                     {opt.label}
                                   </option>
                                 ))}
-                              </select>
+                              </select>{def.id === 'chimePreset' && <button type="button" onClick={() => focusAudio.previewChime(settings.chimePreset, settings.soundVolume)} aria-label="Preview selected alert sound" title="Preview alert sound" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10"><Volume2 className="h-4 w-4" /></button>}</div>
                             ) : (
                               <input
                                 type="text"

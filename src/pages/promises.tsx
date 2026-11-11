@@ -161,10 +161,10 @@ export default function PromisesPage() {
   };
 
   return (
-    <div className="min-h-0 flex flex-col bg-background lumina-mesh-bg">
+    <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
 
-      <main className="relative flex-1 w-full py-7 sm:py-10">
-        <div className="max-w-6xl mx-auto w-full flex flex-col gap-6 sm:gap-7 px-3 sm:px-4 md:px-6">
+      <main className="workspace-page relative flex-1 w-full">
+        <div className="w-full flex flex-col gap-6 sm:gap-7">
           
           {/* Header Hero */}
           <motion.div
@@ -212,13 +212,13 @@ export default function PromisesPage() {
               <p className="text-xs text-muted-foreground">Checking security preferences...</p>
             </div>
           ) : securityError ? (
-            <div role="alert" className="rounded-2xl border border-border bg-card p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-4 rounded-xl border border-border px-4 py-2 text-sm" onClick={() => setSecurityAttempt(value => value + 1)}>Retry</button></div>
+            <div role="alert" className="app-glass-surface rounded-2xl border border-border bg-card p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-4 rounded-xl border border-border px-4 py-2 text-sm" onClick={() => setSecurityAttempt(value => value + 1)}>Retry</button></div>
           ) : hasPIN && !isPINVerified ? (
             /* PIN LOCKED STATE */
             <motion.div
               initial={{ opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
-              className="rounded-3xl border border-border bg-card p-10 flex flex-col items-center text-center gap-5 mt-2"
+              className="app-glass-surface rounded-3xl border border-border bg-card p-10 flex flex-col items-center text-center gap-5 mt-2"
             >
               <div className="w-14 h-14 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
                 <Lock className="w-7 h-7" />
@@ -250,7 +250,7 @@ export default function PromisesPage() {
             >
               {/* Tab Selector & Add button */}
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div className="flex items-center gap-1.5 bg-muted/50 border border-border/40 p-1 rounded-xl">
+                <div className="app-glass-surface flex items-center gap-1.5 bg-muted/50 border border-border/40 p-1 rounded-xl">
                   <button
                     onClick={() => setTab('active')}
                     className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-all ${
@@ -294,7 +294,7 @@ export default function PromisesPage() {
                   ))}
                 </div>
               ) : tab === 'active' ? (
-                <section aria-label="Promises wall" className="rounded-2xl border border-border/60 bg-background/25 p-3">
+                <section aria-label="Promises wall" className="app-glass-surface rounded-2xl border border-border/60 bg-background/25 p-3">
                   <h2 className="mb-1 font-serif text-2xl font-semibold">Keep your word. Build your world.</h2>
                   <p className="mb-4 text-xs text-muted-foreground">Every promise has a place. Completed promises form your foundation; broken ones can be rebuilt.</p>
                   {promisesError ? <p role="alert" className="p-4 text-sm text-destructive">{promisesError}</p> : getActivePromises().length === 0 ? <p className="py-14 text-center text-sm text-muted-foreground">Add your first promise to start building.</p> : <GoalWallBoard kind="promise" goals={getActivePromises()} onExpand={item => setSpotlightId(item.id)} onDrop={async (ids, placement) => {

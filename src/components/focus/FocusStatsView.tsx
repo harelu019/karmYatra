@@ -66,7 +66,7 @@ export function FocusStatsView({
 }: FocusStatsViewProps) {
   const { settings } = useSettings();
 
-  const [granularity, setGranularity] = React.useState<"day" | "week" | "month" | "year" | "all">("week");
+  const [granularity, setGranularity] = React.useState<"day" | "week" | "month" | "year" | "all">("day");
   const [anchorDate, setAnchorDate] = React.useState<Date>(() => parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
   const [selectedSessionToEdit, setSelectedSessionToEdit] = React.useState<FocusSession | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = React.useState(false);
@@ -212,7 +212,7 @@ export function FocusStatsView({
       {/* Top Controls: Granularity tabs, Date Navigator, Export & Add buttons */}
       <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4">
         {/* Granularity tabs */}
-        <div className="flex items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border/40">
+        <div className="app-glass-surface flex items-center gap-1 bg-muted/60 p-1 rounded-2xl border border-border/40">
           {(["day", "week", "month", "year", "all"] as const).map((g) => (
             <button
               key={g}
@@ -275,7 +275,7 @@ export function FocusStatsView({
             Log Session
           </button>
 
-          <div className="flex items-center gap-1 bg-muted/60 p-0.5 rounded-xl border border-border/40">
+          <div className="app-glass-surface flex items-center gap-1 bg-muted/60 p-0.5 rounded-xl border border-border/40">
             <button
               type="button"
               onClick={() => onExport("csv")}
@@ -414,7 +414,7 @@ export function FocusStatsView({
                     if (active && payload && payload.length) {
                       const data = payload[0].payload;
                       return (
-                        <div className="rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
+                        <div className="app-glass-surface rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
                           <p className="font-bold text-foreground">{data.label}</p>
                           <p className="text-primary font-mono">{data.minutes} mins</p>
                         </div>
@@ -464,7 +464,7 @@ export function FocusStatsView({
                       if (active && payload && payload.length) {
                         const data = payload[0].payload;
                         return (
-                          <div className="rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
+                          <div className="app-glass-surface rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
                             <p className="font-bold text-foreground">{data.name}</p>
                             <p className="text-primary font-mono">{data.value} mins</p>
                           </div>
@@ -596,7 +596,7 @@ export function FocusStatsView({
               return (
                 <div
                   key={s.id}
-                  className="group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl border border-border/50 bg-muted/15 hover:bg-muted/30 transition text-xs"
+                  className="app-glass-surface group flex flex-col sm:flex-row items-start sm:items-center justify-between gap-3 p-3.5 rounded-2xl border border-border/50 bg-muted/15 hover:bg-muted/30 transition text-xs"
                 >
                   <div className="flex items-start gap-3 min-w-0">
                     <div

@@ -64,7 +64,7 @@ export function GlobalFloatingTimer() {
   // Do not render on the focus page itself. Desktop users can pin a quick-start pill
   // before a session exists; browser behavior remains unchanged.
   if (location === "/focus") return null;
-  if ((!activeSession || activeSession.status === "idle") && !settings.showFloatingFocusStarter) return null;
+  if (!settings.showFloatingFocusStarter) return null;
 
   const isRunning = activeSession?.status === "running";
   const isPaused = activeSession?.status === "paused";

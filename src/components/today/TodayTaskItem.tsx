@@ -12,6 +12,7 @@ import {
   Tag,
   AlertCircle,
   MoreVertical,
+  CalendarClock,
 } from 'lucide-react';
 import { SegmentTask } from '@/types/tasks';
 import { Category } from '@/types/categories';
@@ -118,19 +119,6 @@ export function TodayTaskItem({
               {task.title}
             </span>
 
-            {/* Recurrence icon */}
-            {task.recurrence && (
-              <span title="Recurring task">
-                <Repeat className="w-3 h-3 text-primary/70 shrink-0" />
-              </span>
-            )}
-
-            {/* Notes icon */}
-            {task.notes && (
-              <span title="Has notes">
-                <FileText className="w-3 h-3 text-muted-foreground/60 shrink-0" />
-              </span>
-            )}
           </div>
 
           {/* Subtext info row */}
@@ -169,9 +157,22 @@ export function TodayTaskItem({
       </div>
 
       {/* Right: Time Tracked / Estimated + Play Button */}
-      <div className="flex items-center gap-3 shrink-0">
+      <div className="grid shrink-0 grid-cols-[16px_16px_32px_40px_32px] items-center gap-1.5 sm:grid-cols-[20px_20px_32px_48px_32px] sm:gap-2">
+        <span className="flex h-8 items-center justify-center" title={task.recurrence ? 'Recurring task' : undefined}>{task.recurrence && <Repeat className="h-3.5 w-3.5 text-primary/80" />}</span>
+        <span className="flex h-8 items-center justify-center" title={task.notes ? 'Has notes' : undefined}>{task.notes && <FileText className="h-3.5 w-3.5 text-muted-foreground" />}</span>
+        {!isCompleted ? <button
+          type="button"
+          draggable
+          aria-label={`Schedule ${task.title}`}
+          title="Drag to today's schedule, or click to set a time"
+          className="flex h-8 w-8 cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground active:cursor-grabbing"
+          onPointerDown={event => event.stopPropagation()}
+          onClick={event => { event.stopPropagation(); window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } })); }}
+          onDragStart={event => { event.stopPropagation(); event.dataTransfer.setData('application/x-karmyatra-task', task.id); event.dataTransfer.setData('text/plain', task.id); event.dataTransfer.effectAllowed = 'move'; window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } })); }}
+          onDragEnd={event => event.stopPropagation()}
+        ><CalendarClock className="h-4 w-4" /></button> : <span aria-hidden="true" />}
         {/* Time Tracking numbers (Super Productivity style) */}
-        <div className="flex flex-col items-end text-right">
+        <div className="flex min-w-0 flex-col items-end justify-center text-right leading-tight gap-0.5">
           <span className="text-xs font-mono font-bold text-foreground tabular-nums">
             {recordedMinutes ? `${Math.round(recordedMinutes)}m` : '-'}
           </span>
@@ -181,16 +182,17 @@ export function TodayTaskItem({
         </div>
 
         {/* 1-Tap Play Button */}
-        {!isCompleted && (
+        {!isCompleted ? (
           <button
             type="button"
             onClick={handlePlayClick}
-            className="w-7 h-7 rounded-lg bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground flex items-center justify-center transition-all shadow-xs group-hover:scale-105 active:scale-95"
+            className="w-8 h-8 rounded-xl bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground flex items-center justify-center transition-all shadow-xs group-hover:scale-105 active:scale-95"
+            aria-label={`Start focus on ${task.title}`}
             title="Start focus timer on this task"
           >
             <Play className="w-3.5 h-3.5 fill-current ml-0.5" />
           </button>
-        )}
+        ) : <span aria-hidden="true" />}
       </div>
     </>
   );

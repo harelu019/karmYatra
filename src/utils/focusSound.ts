@@ -15,6 +15,8 @@ class FocusAudioEngine {
   private pendingType: string | null = null;
   private operation = 0;
   private nativeQueue: Promise<unknown> = Promise.resolve();
+  private previewNodes = new Set<OscillatorNode>();
+  private previewVersion = 0;
 
   private isTauriRuntime() {
     return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -355,10 +357,33 @@ class FocusAudioEngine {
     }
   }
 
-  private strikeChimePreset(ctx: AudioContext, presetName: string, delaySeconds: number) {
+  public stopChimePreview() {
+    this.previewVersion++;
+    for (const oscillator of this.previewNodes) {
+      try { oscillator.stop(); oscillator.disconnect(); } catch { /* Already ended. */ }
+    }
+    this.previewNodes.clear();
+  }
+
+  /** Audition exactly the alert synthesis, independently of ambient playback. */
+  public previewChime(presetName: string, volumePercent: number) {
+    this.stopChimePreview();
+    const version = this.previewVersion;
+    const ctx = this.initContext();
+    if (!ctx) return;
+    const play = () => {
+      if (version !== this.previewVersion) return;
+      const volume = Math.max(0, Math.min(1, volumePercent / 100));
+      for (let index = 0; index < 3; index++) this.strikeChimePreset(ctx, presetName, index * .45, volume);
+    };
+    if (ctx.state === 'running') play();
+    else void ctx.resume().then(play).catch(() => {});
+  }
+
+  private strikeChimePreset(ctx: AudioContext, presetName: string, delaySeconds: number, previewVolume?: number) {
     const chimeGain = ctx.createGain();
     const startTime = ctx.currentTime + delaySeconds;
-    chimeGain.gain.setValueAtTime(0.4 * this.currentVolume, startTime);
+    chimeGain.gain.setValueAtTime(0.4 * (previewVolume ?? this.currentVolume), startTime);
     chimeGain.connect(ctx.destination);
 
     let freqs: number[] = [];
@@ -388,9 +413,18 @@ class FocusAudioEngine {
         break;
     }
 
+    let remainingPreviewOscillators = freqs.length;
     freqs.forEach((freq, idx) => {
       const osc = ctx.createOscillator();
       const oscGain = ctx.createGain();
+      if (previewVolume !== undefined) {
+        this.previewNodes.add(osc);
+        osc.onended = () => {
+          this.previewNodes.delete(osc);
+          osc.disconnect(); oscGain.disconnect();
+          if (--remainingPreviewOscillators === 0) chimeGain.disconnect();
+        };
+      }
       osc.type = "sine";
       osc.frequency.setValueAtTime(freq, startTime);
 

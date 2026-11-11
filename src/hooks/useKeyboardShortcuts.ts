@@ -14,6 +14,8 @@ export interface NavShortcut {
 
 export const NAV_SHORTCUTS: NavShortcut[] = [
   { key: 't', href: '/', label: 'Today' },
+  { key: 'b', href: '/boards', label: 'Matrix' },
+  { key: ',', href: '/settings', label: 'Settings' },
   { key: 'h', href: '/habit-tracker', label: 'Habits' },
   { key: 'k', href: '/tasks', label: 'Tasks' },
   { key: 'g', href: '/goals', label: 'Goals' },

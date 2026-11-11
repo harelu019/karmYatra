@@ -2,8 +2,15 @@
 :root {
   --app-radius-panel: 24px;
   --app-radius-control: 12px;
-  --app-panel-fill: hsl(var(--card) / .72);
-  --app-surface-edge: hsl(var(--border) / .6);
+  --app-surface-alpha: .60;
+  --app-panel-fill: hsl(var(--card) / var(--app-surface-alpha));
+  --app-control-fill: hsl(var(--background) / var(--app-surface-alpha));
+  --app-task-fill: hsl(var(--background) / var(--app-surface-alpha));
+  --app-task-hover-fill: hsl(var(--background) / .65);
+  --app-navigation-fill: hsl(var(--background) / var(--app-surface-alpha));
+  --app-chrome-fill: var(--app-navigation-fill);
+  --app-sidebar-fill: hsl(var(--sidebar) / var(--app-surface-alpha));
+  --app-surface-edge: hsl(var(--border) / .55);
   --app-surface-shadow: inset 0 1px 0 hsl(var(--foreground) / .035), 0 8px 24px -20px rgb(0 0 0 / .24);
   --app-font-sans: 'DM Sans', system-ui, sans-serif;
 }
@@ -36,7 +43,7 @@
 .app-control {
   border: 1px solid hsl(var(--input) / .8);
   border-radius: var(--app-radius-control);
-  background: hsl(var(--background) / .55);
+  background: var(--app-control-fill);
   color: hsl(var(--foreground));
   box-shadow: inset 0 1px 2px rgb(0 0 0 / .025);
 }
@@ -62,6 +69,15 @@
 }
 @media (prefers-reduced-transparency: reduce) {
   .app-panel, .app-control { background: hsl(var(--card)); }
+  :root {
+    --app-panel-fill: hsl(var(--card));
+    --app-control-fill: hsl(var(--background));
+    --app-task-fill: hsl(var(--card));
+    --app-task-hover-fill: hsl(var(--card));
+    --app-chrome-fill: hsl(var(--background));
+    --app-navigation-fill: hsl(var(--background));
+    --app-sidebar-fill: hsl(var(--sidebar));
+  }
 }
 
 .app-control:focus-visible {
@@ -89,6 +105,8 @@ html[data-page-hidden] .animate-pulse { animation-play-state: paused !important;
 /* In-page panels share Today’s fill, independently of their shape and layout. */
 @layer components {
   .app-panel-fill { background-color: var(--app-panel-fill); }
+  .app-task-fill { background-color: var(--app-task-fill); }
+  .app-task-fill:hover { background-color: var(--app-task-hover-fill); }
   @media (prefers-reduced-transparency: reduce) {
     .app-panel-fill { background-color: hsl(var(--card)); }
   }
@@ -107,4 +125,230 @@ html[data-page-hidden] .animate-pulse { animation-play-state: paused !important;
 @media (prefers-reduced-transparency: reduce) {
   html:not(.performance-mode) .sidebar-glass,
   html:not(.performance-mode) .kc-goal-pill { backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+/* Regional color layers; opacity is the only animated property. No blur or
+   continuous animation, and no permanently promoted full-screen surfaces. */
+.page-glow-stack { position: fixed; inset: 0; pointer-events: none; z-index: -1; }
+.page-glow {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: min(85vw, 1000px);
+  height: min(80vh, 800px);
+  pointer-events: none;
+  z-index: -1;
+  opacity: 1;
+  transition: opacity 500ms cubic-bezier(.22, 1, .36, 1);
+}
+.lumina-ecosystem .app-panel, .lumina-ecosystem .app-panel-fill {
+  font-weight: 550;
+}
+.lumina-ecosystem .task-title { font-weight: 650; }
+@media (prefers-reduced-motion: reduce) { .page-glow { transition: none; } }
+html.reduce-motion .page-glow { transition: none; }
+
+/* Opt-in clear surfaces. Use transparent fills, fine outlines and inset edge
+   reflections; never apply opacity to a container or sample/blur its backdrop. */
+.lumina-app-frame[data-transparent-surfaces="true"] {
+  --app-panel-fill: transparent;
+  --app-control-fill: transparent;
+  --app-task-fill: transparent;
+  --app-task-hover-fill: hsl(var(--foreground) / .035);
+
+  --app-surface-edge: hsl(var(--foreground) / .14);
+  --app-surface-shadow: inset 0 1px 0 hsl(var(--foreground) / .09), inset 0 -1px 0 hsl(var(--foreground) / .025);
+}
+.lumina-app-frame[data-transparent-surfaces="true"] :is(.app-panel, .app-panel-fill) {
+  background-image: none;
+  box-shadow: var(--app-surface-shadow);
+}
+.lumina-app-frame[data-transparent-surfaces="true"] .app-panel-fill {
+  border-color: var(--app-surface-edge);
+}
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main .kc-goal-pill {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+/* Neutral cards that predate the common panel classes follow the same material.
+   Accent/status fills and action buttons keep their own meaning and contrast. */
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main :is(section, article):is(
+  [class~="bg-card/5"], [class~="bg-card/35"], [class~="bg-card/50"],
+  [class~="bg-card/60"], [class~="bg-card/70"], [class~="bg-card/80"],
+  [class~="bg-card/90"], [class~="bg-background/60"]
+) { background-color: transparent; }
+.lumina-app-frame[data-transparent-surfaces="true"] .app-row {
+  border-bottom-color: hsl(var(--foreground) / .1);
+}
+.lumina-app-frame[data-transparent-surfaces="true"] .app-row:last-child { border-bottom-color: transparent; }
+.lumina-app-frame[data-transparent-surfaces="true"] .app-row:hover { background: var(--app-task-hover-fill); }
+.lumina-app-frame[data-transparent-surfaces="true"] .app-panel-fill:focus-within {
+  outline-color: hsl(var(--ring));
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lumina-app-frame[data-transparent-surfaces="true"] {
+    --app-panel-fill: hsl(var(--card));
+    --app-control-fill: hsl(var(--background));
+    --app-task-fill: hsl(var(--card));
+    --app-task-hover-fill: hsl(var(--card));
+    --app-chrome-fill: hsl(var(--background));
+    --app-sidebar-fill: hsl(var(--sidebar));
+  }
+  .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main :is(section, article):is(
+    [class~="bg-card/5"], [class~="bg-card/35"], [class~="bg-card/50"],
+    [class~="bg-card/60"], [class~="bg-card/70"], [class~="bg-card/80"],
+    [class~="bg-card/90"], [class~="bg-background/60"]
+  ) { background-color: hsl(var(--card)); }
+}
+
+.lumina-app-frame[data-transparent-surfaces="true"] > .sidebar-shell,
+.lumina-app-frame[data-transparent-surfaces="true"] .app-header {
+  --app-panel-fill: hsl(var(--card) / .72);
+  --app-control-fill: hsl(var(--background) / .52);
+  --app-task-fill: hsl(var(--background) / .38);
+  --app-task-hover-fill: hsl(var(--background) / .5);
+  --app-surface-edge: hsl(var(--border) / .55);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lumina-app-frame[data-transparent-surfaces="true"] > .sidebar-shell,
+  .lumina-app-frame[data-transparent-surfaces="true"] .app-header {
+    --app-panel-fill: hsl(var(--card));
+    --app-control-fill: hsl(var(--background));
+    --app-task-fill: hsl(var(--card));
+    --app-task-hover-fill: hsl(var(--card));
+  }
+}
+
+/* Every page uses the same opt-in material, including legacy cards and page
+   canvases. A canvas has no fill; panels gain only a hairline and inset edge.
+   This scope deliberately excludes navigation chrome and overlapping dialogs. */
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+:is(.app-glass-canvas, .app-glass-surface):not(
+  .app-popup-surface, .app-popup-surface *,
+  [role="dialog"], [role="dialog"] *,
+  [role="alertdialog"], [role="alertdialog"] *,
+  [role="menu"], [role="menu"] *,
+  .recharts-tooltip-wrapper, .recharts-tooltip-wrapper *,
+  [data-popup-frame], [data-popup-frame] *
+) {
+  background-color: transparent;
+  background-image: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+.app-glass-surface:not(.app-popup-surface, .app-popup-surface *, [role="dialog"], [role="dialog"] *, .recharts-tooltip-wrapper *) {
+  box-shadow: var(--app-surface-shadow);
+}
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+:is(.app-glass-surface, .app-panel, .app-panel-fill) :where(p, label):not([class*="font-"]) {
+  font-weight: 550;
+}
+/* Focus's secondary information must remain readable on the page glow. */
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+.focus-stage[data-immersive="false"] :is(.focus-stage-hint, .focus-stage-extra) { opacity: .8; }
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+.focus-stage[data-immersive="false"] .focus-stage-digits { font-weight: 500; }
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+.focus-stage[data-immersive="false"] .focus-task-reveal > p { opacity: .85; }
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+.app-glass-surface :is([class~="text-muted-foreground/60"], [class~="text-muted-foreground/70"]) {
+  color: hsl(var(--foreground) / .74);
+}
+/* Kaalchakra uses bespoke surfaces rather than utility background classes. */
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+:is(.kc-experience, .kc-calendar, .kc-goal-overview, .kc-day-details, .kc-countdown-detail) {
+  background: transparent;
+  box-shadow: var(--app-surface-shadow);
+}
+.lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
+.kc-day:not([data-today="true"]) { background-color: transparent; }
+/* Solid overlays establish a separate reading surface above page content. */
+.lumina-app-frame[data-transparent-surfaces="true"] :is(.app-popup-surface, [role="dialog"], [role="alertdialog"]) {
+  --app-panel-fill: hsl(var(--card) / .72);
+  --app-control-fill: hsl(var(--background) / .52);
+  --app-task-fill: hsl(var(--background) / .38);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main :is(.app-glass-surface, .kc-calendar, .kc-goal-overview, .kc-day-details, .kc-countdown-detail) {
+    background-color: hsl(var(--card));
+  }
+  .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main :is(.app-glass-canvas, .kc-experience) { background-color: hsl(var(--background)); }
+  .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main .kc-day:not([data-today="true"]) { background-color: hsl(var(--card)); }
+}
+
+/* Focus has a single reading surface: its timer card, not a page-wide sheet. */
+.focus-timer-surface {
+  background-color: hsl(var(--card) / var(--app-surface-alpha));
+  box-shadow: var(--app-surface-shadow);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .focus-timer-surface { background-color: hsl(var(--card)); }
+}
+
+/* Navigation shares one material in both themes. Match the sidebar's tint and
+   alpha without introducing another blurred full-width surface. */
+.lumina-ecosystem .app-header.surface-tint {
+  background:
+    linear-gradient(155deg, rgb(255 255 255 / .10), transparent 34%),
+    linear-gradient(180deg, hsl(var(--primary) / .025), transparent 58%),
+    var(--app-navigation-fill);
+}
+.dark .lumina-ecosystem .app-header.surface-tint {
+  background:
+    linear-gradient(155deg, rgb(255 255 255 / .025), transparent 34%),
+    linear-gradient(180deg, hsl(var(--primary) / .035), transparent 58%),
+    var(--app-navigation-fill);
+}
+@media (prefers-reduced-transparency: reduce) {
+  .lumina-ecosystem .app-header.surface-tint,
+  .dark .lumina-ecosystem .app-header.surface-tint { background: hsl(var(--background)); }
+}
+
+/* One painted navigation sheet avoids a double-alpha seam where the two arms
+   meet. Its cutout follows the actual header height and animated sidebar width. */
+.connected-navigation { --navigation-header-height: 60px; --navigation-sidebar-width: 232px; }
+.navigation-frame {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  background: linear-gradient(155deg, hsl(var(--foreground) / .025), transparent 38%), var(--app-navigation-fill);
+  clip-path: polygon(0 0, 100% 0, 100% var(--navigation-header-height), 0 var(--navigation-header-height));
+}
+.connected-navigation .app-header.surface-tint { background: transparent; border-bottom-color: hsl(var(--border) / .45); }
+.dark .connected-navigation .app-header.surface-tint { background: transparent; }
+@media (min-width: 768px) {
+  .navigation-frame {
+    clip-path: polygon(0 0, 100% 0, 100% var(--navigation-header-height), var(--navigation-sidebar-width) var(--navigation-header-height), var(--navigation-sidebar-width) 100%, 0 100%);
+  }
+  .connected-navigation > .sidebar-shell { background: transparent; }
+  .connected-navigation > .sidebar-shell .sidebar-glass {
+    width: 100%;
+    margin: 0;
+    border-radius: 0;
+    border: 0;
+    border-right: 1px solid hsl(var(--border) / .45);
+    background: transparent;
+    box-shadow: none;
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+  .connected-navigation > .sidebar-shell .sidebar-glass::before { display: none; }
+}
+/* Normal mode's older page cards share the navigation's 60% material too.
+   Canvases remain clear, allowing the page glow to stay behind the cards. */
+.lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main .app-glass-canvas {
+  background-color: transparent;
+}
+.lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main
+.app-glass-surface:not(.app-popup-surface, .app-popup-surface *, [role="dialog"], [role="dialog"] *, [role="alertdialog"] *, .recharts-tooltip-wrapper *) {
+  background-color: var(--app-panel-fill);
+}
+.lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main
+:is(.kc-calendar, .kc-goal-overview, .kc-day-details, .kc-countdown-detail) { background: var(--app-panel-fill); }
+@media (prefers-reduced-transparency: reduce) {
+  :root { --app-surface-alpha: 1; }
+  .connected-navigation .app-header.surface-tint,
+  .dark .connected-navigation .app-header.surface-tint { background: transparent; }
 }

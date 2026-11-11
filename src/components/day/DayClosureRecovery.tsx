@@ -11,7 +11,7 @@ export function DayClosureRecovery() {
   const [retrying, setRetrying] = useState<string | null>(null);
   if (!pendingReviews.length && !reviewRecoveryError && !reviewDate) return null;
   return <>
-    {(pendingReviews.length > 0 || reviewRecoveryError) && <aside aria-label="Saved day reviews" className="fixed top-16 right-3 z-40 max-h-[40vh] w-[min(26rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-amber-500/30 bg-card p-4 shadow-xl sm:top-20 sm:right-5">
+    {(pendingReviews.length > 0 || reviewRecoveryError) && <aside aria-label="Saved day reviews" className="app-glass-surface fixed top-16 right-3 z-40 max-h-[40vh] w-[min(26rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-amber-500/30 bg-card p-4 shadow-xl sm:top-20 sm:right-5">
       <p className="text-xs font-bold text-foreground">Saved day reviews</p>
       {reviewRecoveryError && <p role="alert" className="mt-2 text-xs text-rose-500">{reviewRecoveryError}</p>}
       <div className="mt-2 space-y-3">{pendingReviews.map(review => <div key={review.id} className="space-y-2 border-t border-border/50 pt-2">

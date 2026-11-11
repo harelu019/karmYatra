@@ -112,7 +112,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
   }
 
   return (
-    <section className="overflow-hidden rounded-2xl border border-border bg-card/65 p-4 shadow-sm surface-tint">
+    <section className="app-glass-surface overflow-hidden rounded-2xl border border-border bg-card/65 p-4 shadow-sm surface-tint">
       <form onSubmit={handleSubmit} className="flex flex-col gap-3">
         <div className="flex items-start justify-between gap-3 pt-1">
           <div className="min-w-0">
@@ -124,7 +124,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
             </p>
           </div>
           {onAddWishlist && onAddAllDay && (
-            <div className="grid shrink-0 grid-cols-2 rounded-xl border border-border bg-background/55 p-1">
+            <div className="app-glass-surface grid shrink-0 grid-cols-2 rounded-xl border border-border bg-background/55 p-1">
               {[
                 ['all_day', 'All Day'],
                 ['wishlist', 'Wishlist'],
@@ -164,13 +164,13 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
           </button>
         </div>
 
-        {destination === 'all_day' && <div className="space-y-2 rounded-xl border border-border/60 bg-background/35 p-2.5">
+        {destination === 'all_day' && <div className="app-glass-surface space-y-2 rounded-xl border border-border/60 bg-background/35 p-2.5">
           <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Choose an icon</p>
           <HabitIconPicker value={icon} onChange={setIcon} />
         </div>}
 
         {destination === 'all_day' && (
-          <div className="rounded-xl border border-border/60 bg-background/35 p-2.5 space-y-2.5">
+          <div className="app-glass-surface rounded-xl border border-border/60 bg-background/35 p-2.5 space-y-2.5">
             {/* Habit Type Switcher */}
             <div className="grid grid-cols-3 gap-1.5">
               {[
@@ -262,7 +262,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                   placeholder="Unit (e.g. questions, pages)"
                   className="h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                 />
-                {targetOperator === 'at_least' && <div className="col-span-2 flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2">
+                {targetOperator === 'at_least' && <div className="app-glass-surface col-span-2 flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2">
                   <label className="flex cursor-pointer items-center justify-between gap-3">
                     <span className="text-xs font-bold text-foreground">Deficit backlog tracking</span>
                     <input
@@ -301,14 +301,14 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
             </div>
 
             <div className="grid gap-2 pt-1 sm:grid-cols-2">
-              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
+              <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
                 <span className="min-w-0">
                   <span className="block text-xs font-bold text-foreground">Track streaks</span>
                   <span className="block text-[10px] text-muted-foreground">Include this habit in streaks</span>
                 </span>
                 <input type="checkbox" checked={trackStreaks} onChange={(event) => setTrackStreaks(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
               </label>
-              <label className="flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
+              <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
                 <span className="min-w-0">
                   <span className="block text-xs font-bold text-foreground">Show in site header</span>
                   <span className="block text-[10px] text-muted-foreground">Add a quick edit shortcut</span>

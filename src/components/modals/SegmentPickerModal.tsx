@@ -1,3 +1,4 @@
+import { CaptureDialog } from '../capture/CaptureDialog';
 import React from 'react';
 import { X, Layers, Clock, Check } from 'lucide-react';
 import { TimeSegment } from '../../types/habits';
@@ -17,16 +18,9 @@ export function SegmentPickerModal({
   onClose,
   onSelectSegment,
 }: SegmentPickerModalProps) {
-  if (!isOpen) return null;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint animate-in fade-in duration-200">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="segment-modal-title"
-        className="app-popup-surface relative w-full max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-4"
-      >
+    <CaptureDialog open={isOpen} onClose={onClose} title="Time segment" className="app-popup-surface max-w-sm rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-4">
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2">
             <div className="p-2 rounded-xl bg-emerald-500/15 text-emerald-500">
@@ -106,7 +100,6 @@ export function SegmentPickerModal({
             );
           })}
         </div>
-      </div>
-    </div>
+    </CaptureDialog>
   );
 }

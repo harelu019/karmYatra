@@ -69,7 +69,7 @@ export function SegmentHabits({ entries, onEdit }: SegmentHabitsProps) {
                   {entries.map(({ habit, segmentNames }) => (
                     <div
                       key={habit.id}
-                      className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
+                      className="app-glass-surface flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
                     >
                       <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                         <HabitIcon name={habit.icon} className="h-4 w-4" />

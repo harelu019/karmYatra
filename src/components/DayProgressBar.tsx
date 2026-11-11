@@ -4,7 +4,7 @@ import { useWallClock } from '@/hooks/useWallClock';
 
 /**
  * Thin, full-width strip whose fill grows through the day (00:00 -> 100% at 23:59:59).
- * Meant to sit at the very top of the sticky Navbar header, above the main nav row.
+ * Spans the entire navigation frame, including the sidebar and header.
  */
 export function DayProgressBar() {
   const now = new Date(useWallClock());

@@ -93,9 +93,9 @@ export default function HabitTrackerPage() {
   }, [segments, allDayHabits]);
 
   return (
-    <div className="flex flex-col bg-background lumina-mesh-bg">
-      <main className="relative flex flex-1 py-5 sm:py-8">
-        <div className="mx-auto flex w-full max-w-7xl flex-1 flex-col gap-4 px-3 sm:gap-6 sm:px-4 md:px-6">
+    <div className="app-glass-canvas flex flex-col bg-background lumina-mesh-bg">
+      <main className="workspace-page relative flex flex-1">
+        <div className="flex w-full flex-1 flex-col gap-4 sm:gap-6">
           <header className="flex flex-col gap-4 border-b border-border/50 pb-5">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
               <div>
@@ -172,7 +172,7 @@ export default function HabitTrackerPage() {
                     {archivedHabits.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">No archived habits.</p>
                     ) : archivedHabits.map((habit) => (
-                      <div key={habit.id} className="flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5">
+                      <div key={habit.id} className="app-glass-surface flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5">
                         <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-primary/10 text-primary">
                           <HabitIcon name={habit.icon} className="h-4 w-4" />
                         </span>
