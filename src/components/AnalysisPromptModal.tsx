@@ -1,3 +1,4 @@
+import { useChillSessions } from '@/hooks/useChillSessions';
 // ─── AnalysisPromptModal ─────────────────────────────────────────
 // Shows the generated AI analysis prompt in a copyable modal.
 // No API keys required — user copies the prompt and pastes into
@@ -87,11 +88,13 @@ export function AnalysisPromptModal({
   const { promises } = usePromises();
   const { reflections, isLoaded: reflectionsLoaded } = useReflections();
   const { sessions } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
 
   const [timeframe, setTimeframe] = useState<'week' | 'month' | 'all'>('week');
   const [includeGoals, setIncludeGoals] = useState(true);
   const [includePromises, setIncludePromises] = useState(true);
   const [includeFocus, setIncludeFocus] = useState(true);
+  const [includeChill, setIncludeChill] = useState(false);
   const [hasPIN, setHasPIN] = useState<boolean | null>(null);
 
   const uid = user?.uid ?? '';
@@ -167,13 +170,19 @@ export function AnalysisPromptModal({
   const finalGoals = includeGoals ? activeGoals : [];
   const finalPromises = (includePromises && !promisesLocked) ? activePromises : [];
 
+  const chillRangeStart = new Date(now);
+  if (timeframe !== 'all') chillRangeStart.setDate(chillRangeStart.getDate() - (timeframe === 'week' ? 7 : 30));
+  const chillStart = timeframe === 'week' || timeframe === 'month' ? chillRangeStart.getTime() : 0;
+  const selectedChill = chillSessions.filter(session => Date.parse(session.endedAt) > chillStart && Date.parse(session.startedAt) < now.getTime());
+
   const timeframeLabel = timeframe === 'week' ? 'past week' : timeframe === 'month' ? 'past month' : 'all-time';
   const prompt = generateAnalysisPrompt(
     sortedEntries,
     finalGoals,
     finalPromises,
     timeframeLabel,
-    includeFocus ? filteredFocusSessions : []
+    includeFocus ? filteredFocusSessions : [],
+    includeChill ? { sessions: selectedChill, start: chillStart, end: now.getTime() } : undefined
   );
 
   const dateRangeStr = (() => {
@@ -414,6 +423,10 @@ export function AnalysisPromptModal({
                   <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))]">
                     {filteredFocusSessions.length}
                   </span>
+                </label>
+                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
+                  <input type="checkbox" checked={includeChill} onChange={event => setIncludeChill(event.target.checked)} />
+                  <span>Chill Time</span><span className="rounded border border-border px-1.5 text-[10px]">{selectedChill.length}</span>
                 </label>
               </div>
 

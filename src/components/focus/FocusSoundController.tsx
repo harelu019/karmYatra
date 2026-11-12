@@ -9,6 +9,8 @@ interface FocusSoundControllerProps {
   isPlaying: boolean;
   onSelectSound: (sound: string) => void;
   onTogglePlay: (play: boolean) => void;
+  preference?: 'focus' | 'chill';
+  canPlay?: boolean;
 }
 
 const SOUND_OPTIONS = [
@@ -27,11 +29,19 @@ export function FocusSoundController({
   isPlaying,
   onSelectSound,
   onTogglePlay,
+  preference = 'focus',
+  canPlay = true,
 }: FocusSoundControllerProps) {
   const { settings, updateSetting } = useSettings();
   const selectedDef = SOUND_OPTIONS.find((s) => s.id === currentSound) || SOUND_OPTIONS[0];
 
+  const remember = (sound: string) => {
+    onSelectSound(sound);
+    if (preference === 'focus') void updateSetting("soundDefault", sound).catch(() => toast.error("The sound preference could not be saved."));
+  };
+
   const startSound = async (sound: string) => {
+    if (!canPlay) { if (preference === 'chill') remember(sound); return; }
     if (!settings.soundEnabled) {
       toast.error("Audio is disabled in Settings. Turn on sound feedback to play a focus sound.");
       return;
@@ -43,13 +53,17 @@ export function FocusSoundController({
       toast.error("Audio could not start. Check the system output device and try Play again.");
       return;
     }
+    if (preference === 'chill') {
+      remember(sound);
+      onTogglePlay(true);
+      return;
+    }
     const started = await focusAudio.playSound(sound, settings.soundVolume);
     if (!started) {
       toast.error("Audio could not start. Check the system output device and try Play again.");
       return;
     }
-    onSelectSound(sound);
-    void updateSetting("soundDefault", sound).catch(() => toast.error("The sound preference could not be saved."));
+    remember(sound);
     onTogglePlay(true);
   };
 
@@ -75,7 +89,7 @@ export function FocusSoundController({
               void startSound(currentSound);
             }
           }}
-          disabled={currentSound === "none"}
+          disabled={currentSound === "none" || !canPlay}
           className={`flex items-center gap-1.5 px-3 py-1 rounded-xl text-xs font-semibold transition ${
             isPlaying
               ? "bg-primary text-primary-foreground shadow-sm shadow-primary/20"
@@ -114,9 +128,8 @@ export function FocusSoundController({
               type="button"
               onClick={() => {
                 if (opt.id === "none") {
-                  focusAudio.stop();
-                  onSelectSound(opt.id);
-                  void updateSetting("soundDefault", opt.id).catch(() => toast.error("The sound preference could not be saved."));
+                  if (canPlay) focusAudio.stop();
+                  remember(opt.id);
                   onTogglePlay(false);
                 } else {
                   void startSound(opt.id);

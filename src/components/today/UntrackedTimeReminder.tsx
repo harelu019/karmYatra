@@ -1,3 +1,4 @@
+import { useChillSessions } from '@/hooks/useChillSessions';
 import { useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { useAuth } from '@/context/AuthContext';
@@ -16,18 +17,19 @@ export function UntrackedTimeReminder() {
   const { settings } = useSettings();
   const { user } = useAuth();
   const uid = user?.uid ?? '';
-  const { activeSession, pendingFocusRecords } = useFocusTimer();
+  const { activeSession, pendingFocusRecords, chill, remoteChill, getChill } = useFocusTimer();
+  const { sessions: chillSessions } = useChillSessions();
   const { sessions } = useFocusSessions();
-  const running = activeSession?.status === 'running';
+  const running = activeSession?.status === 'running' || Boolean(chill || remoteChill);
   const enabled = settings.untrackedReminderEnabled;
   const [savedIdleSince, setSavedIdleSince] = useState(() => readUntrackedIdleSince(uid));
   const [assignment, setAssignment] = useState<ReturnType<typeof untrackedWorkInterval>>(null);
   // Reconcile durable records too, including assignments saved just before reload.
-  const activityBoundary = useMemo(() => untrackedActivityBoundary(activeSession, [...sessions, ...pendingFocusRecords].filter(session =>
+  const activityBoundary = useMemo(() => untrackedActivityBoundary(activeSession, [...sessions, ...pendingFocusRecords, ...chillSessions].filter(session =>
     // addSession publishes an optimistic record before its durable save settles.
     // The open assignment is consumed only by its successful onAssigned callback.
     !assignment || Date.parse(session.startedAt) !== assignment.startedAt || Date.parse(session.endedAt) !== assignment.endedAt)),
-    [activeSession, sessions, pendingFocusRecords, assignment]);
+    [activeSession, sessions, pendingFocusRecords, chillSessions, assignment]);
   const idleSince = Math.max(savedIdleSince, activityBoundary);
   const now = useWallClock(1000, enabled && !running);
 
@@ -79,7 +81,7 @@ export function UntrackedTimeReminder() {
               </span>
               <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
             </p>
-            <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to the task you worked on.</p>
+            <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Chill.</p>
             <button type="button" onClick={openAssignment} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
           </div>
           <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
@@ -87,6 +89,7 @@ export function UntrackedTimeReminder() {
       )}
       </AnimatePresence>
       {assignment && <AssignUntrackedModal isOpen onClose={() => setAssignment(null)} startedAt={assignment.startedAt} endedAt={assignment.endedAt}
+        canAssign={() => !remoteChill && !getChill() && activeSession?.status !== 'running' && readUntrackedIdleSince(uid) <= assignment.startedAt}
         onAssigned={() => { consumeThrough(assignment.endedAt); setAssignment(null); }} />}
     </>
   );

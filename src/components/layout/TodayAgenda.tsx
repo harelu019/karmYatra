@@ -1,3 +1,8 @@
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { ChillSessionDialog } from '@/components/chill/ChillSessionDialog';
+import { recordedFocusForCalendar } from '@/utils/recordedFocusForCalendar';
+import type { ChillSession } from '@/types/chill';
 import { useNotificationPermission } from '@/hooks/useNotificationPermission';
 import { useWallClock } from '@/hooks/useWallClock';
 import { taskAlertNotice, taskReminderEnabled } from '@/utils/taskReminders';
@@ -23,6 +28,9 @@ const minutes = (time: string) => { const [h, m] = time.split(':').map(Number); 
 
 export function TodayAgenda() {
   const { sessions, editSession, deleteSession } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const { chill, activeSession, pendingFocusRecords } = useFocusTimer();
+  const [editingChill, setEditingChill] = React.useState<ChillSession | null>(null);
   const [editingFocus, setEditingFocus] = React.useState<FocusSession | null>(null);
   const [open, setOpen] = React.useState(false);
   const [selectedId, setSelectedId] = React.useState<string | null>(null);
@@ -81,8 +89,12 @@ export function TodayAgenda() {
 
       {events.some(event => event.isAllDay) && <div className="border-b border-border/60 px-3 py-2 text-xs text-muted-foreground">All day: {events.filter(event => event.isAllDay).map(event => event.title).join(' · ')}</div>}
       <p className="border-b border-border/40 px-3 py-2 text-[10px] text-muted-foreground">Drag tasks here · snaps to 15 minutes · click a block to edit</p>
-      <AgendaTimeline sessions={sessions} dateId={todayId} onFocusChoose={setEditingFocus} tasks={todayTasks.filter(task => task.status !== 'dropped')} events={events} segments={segments} onChoose={choose} onDragTask={dragTask} onSchedule={(id, time) => { const task = pending.find(item => item.id === id); if (task) { setSelectedId(id); setDraftTime(time); saveTime(task, time); } }} />
+      <AgendaTimeline sessions={recordedFocusForCalendar(sessions, pendingFocusRecords, activeSession, now)}
+        chillSessions={chillSessions} activeChill={chill} onChillChoose={setEditingChill}
+        onChillOpen={() => { setOpen(false); navigate('/focus?tab=chill'); }}
+        dateId={todayId} onFocusChoose={session => { if (sessions.some(item => item.id === session.id)) setEditingFocus(session); else { setOpen(false); navigate('/focus'); } }} tasks={todayTasks.filter(task => task.status !== 'dropped')} events={events} segments={segments} onChoose={choose} onDragTask={dragTask} onSchedule={(id, time) => { const task = pending.find(item => item.id === id); if (task) { setSelectedId(id); setDraftTime(time); saveTime(task, time); } }} />
     </motion.aside>}</AnimatePresence>
+    {editingChill && <ChillSessionDialog key={editingChill.id} session={editingChill} onClose={() => setEditingChill(null)} />}
     {editingFocus && <EditSessionModal session={editingFocus} onClose={() => setEditingFocus(null)} onSave={editSession} onDelete={async id => { await deleteSession(id); setEditingFocus(null); }} />}
   </>;
 }

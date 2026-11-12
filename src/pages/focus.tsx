@@ -1,7 +1,9 @@
+import { ChillTimerView } from '@/components/chill/ChillTimerView';
+import { Coffee } from 'lucide-react';
 import { BreakInspirationSettings } from '@/components/focus/BreakInspiration';
 import { useAuth } from '@/context/AuthContext';
 import * as React from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { FocusTimerView } from "@/components/focus/FocusTimerView";
 const FocusStatsView = React.lazy(() => import("@/components/focus/FocusStatsView").then(module => ({ default: module.FocusStatsView })));
 import { FocusRatingModal } from "@/components/focus/FocusRatingModal";
@@ -24,10 +26,12 @@ export default function FocusPage() {
   const searchParams = new URLSearchParams(search);
   const requestedTaskId = searchParams.get('taskId');
   const handledTaskRequest = React.useRef<string | null>(null);
-  const initialTab = searchParams.get("tab") === "stats" ? "stats" : searchParams.get("tab") === "notes" ? "notes" : "timer";
-  const [activeTab, setActiveTab] = React.useState<"timer" | "stats" | "notes">(initialTab);
+  const requestedTab = searchParams.get('tab');
+  const initialTab = requestedTab === 'stats' || requestedTab === 'notes' || requestedTab === 'chill' ? requestedTab : 'timer';
+  const [activeTab, setActiveTab] = React.useState<'timer' | 'stats' | 'notes' | 'chill'>(initialTab);
+  React.useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
   React.useEffect(() => {
-    const showTechnique = () => setActiveTab('timer');
+    const showTechnique = () => setActiveTab(current => current === 'chill' ? current : 'timer');
     window.addEventListener('karmyatra:focus-session-ended', showTechnique);
     return () => window.removeEventListener('karmyatra:focus-session-ended', showTechnique);
   }, []);
@@ -54,6 +58,7 @@ export default function FocusPage() {
   linkCurrentTask.current = timer.setLinkedTask;
   const { calendar: { events } } = useCalendarIntegration();
   const { settings } = useSettings();
+  const systemReducedMotion = useReducedMotion();
 
   const { allTasks } = useTasks();
 
@@ -182,6 +187,10 @@ export default function FocusPage() {
         <Timer className="w-3.5 h-3.5 text-primary" />
         Deep work
       </button>
+      <button type="button" aria-pressed={activeTab === 'chill'} onClick={() => setActiveTab('chill')}
+        className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${activeTab === 'chill' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+        <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" /> Chill
+      </button>
 
       <button
         type="button"
@@ -227,7 +236,12 @@ export default function FocusPage() {
                   <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
                   <button type="button" onClick={() => setLocation('/schedule')} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
                 </section>}
+                {timer.chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 p-3 text-sm"><span>Chill is running. Focus is paused.</span><button type="button" className="font-semibold text-teal-700 underline dark:text-teal-300" onClick={() => setActiveTab('chill')}>View Chill timer</button></div>}
                 <FocusTimerView timer={timer} viewSwitcher={viewSwitcher} />
+              </motion.div>
+            ) : activeTab === "chill" ? (
+              <motion.div key="chill-timer" className="flex min-h-0 flex-1 flex-col" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: settings.reduceMotion || systemReducedMotion ? 0 : 0.16 }}>
+                <ChillTimerView viewSwitcher={viewSwitcher} />
               </motion.div>
             ) : activeTab === "notes" ? (
               <motion.div key="focus-notes" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">

@@ -1,3 +1,4 @@
+import { Coffee } from 'lucide-react';
 import React, { useEffect, useState } from "react";
 import { useLocation } from "wouter";
 import {
@@ -93,7 +94,7 @@ export function CommandPalette({
   const [search, setSearch] = useState("");
   const [, setLocation] = useLocation();
   const { theme, setTheme } = useTheme();
-  const { activeSession, startTimer, pauseTimer, resumeTimer } = useFocusTimer();
+  const { activeSession, startTimer, pauseTimer, resumeTimer, chill, startQuickChill, stopChill } = useFocusTimer();
   const query = search.trim().toLocaleLowerCase();
 
   useEffect(() => {
@@ -216,6 +217,13 @@ export function CommandPalette({
             </CommandItem>
           )}
 
+          <CommandItem onSelect={() => runCommand(() => { if (chill) stopChill(); else startQuickChill(); })}>
+            <Coffee className="h-4 w-4 text-teal-600 dark:text-teal-300" />
+            <span>{chill ? 'Stop Chill Timer' : 'Start Chill Timer'}</span>
+          </CommandItem>
+          <CommandItem onSelect={() => runCommand(() => setLocation('/focus?tab=chill'))}>
+            <Timer className="h-4 w-4 text-teal-600 dark:text-teal-300" /> Chill Timer Settings
+          </CommandItem>
           <CommandItem
             onSelect={() =>
               runCommand(() => {

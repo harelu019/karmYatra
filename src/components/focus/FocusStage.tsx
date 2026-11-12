@@ -42,6 +42,7 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
   const resting = Boolean(session && session.phase !== 'focus');
   const flow = (session?.mode ?? timer.lastFocusMode) === 'flow';
   const running = session?.status === 'running';
+  const chillRunning = Boolean(timer.chill || timer.remoteChill);
   const idle = !session || session.status === 'idle' || (session.status !== 'running' && canChangeFocusMode(session));
   const title = resting ? 'Take a breath' : flow ? 'Find your flow' : 'One thing at a time';
   const focusCount = session?.completedFocusCycles ?? 0;
@@ -63,9 +64,9 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
         <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Rest paused' : 'Focus paused'}</p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        <button type="button" onClick={timer.restartPhase} disabled={idle} aria-label="Restart phase" title="Restart phase" className="focus-stage-secondary rounded-xl border border-current/15 p-3 disabled:opacity-30"><RotateCcw className="h-4 w-4" /></button>
-        <button type="button" onClick={() => running ? timer.pauseTimer() : idle ? timer.startTimer() : timer.resumeTimer()} className="focus-stage-primary inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground">{running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}{running ? resting ? 'Pause break' : 'Pause focus' : idle ? 'Start focus' : resting ? 'Start break' : 'Resume focus'}</button>
-        {!flow && <button type="button" onClick={timer.skipPhase} disabled={idle} aria-label={resting ? 'Skip break' : 'Next phase'} title={resting ? 'Skip break' : 'Next phase'} className="focus-stage-secondary inline-flex items-center gap-2 rounded-xl border border-current/15 p-3 text-xs font-semibold disabled:opacity-30"><SkipForward className="h-4 w-4" /><span className="hidden sm:inline">{resting ? 'Skip break' : 'Next phase'}</span></button>}
+        <button type="button" onClick={timer.restartPhase} disabled={idle || chillRunning} aria-label="Restart phase" title="Restart phase" className="focus-stage-secondary rounded-xl border border-current/15 p-3 disabled:opacity-30"><RotateCcw className="h-4 w-4" /></button>
+        <button type="button" onClick={() => running ? timer.pauseTimer() : idle ? timer.startTimer() : timer.resumeTimer()} disabled={chillRunning} className="focus-stage-primary inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}{chillRunning ? 'Chill running' : running ? resting ? 'Pause break' : 'Pause focus' : idle ? 'Start focus' : resting ? 'Start break' : 'Resume focus'}</button>
+        {!flow && <button type="button" onClick={timer.skipPhase} disabled={idle || chillRunning} aria-label={resting ? 'Skip break' : 'Next phase'} title={resting ? 'Skip break' : 'Next phase'} className="focus-stage-secondary inline-flex items-center gap-2 rounded-xl border border-current/15 p-3 text-xs font-semibold disabled:opacity-30"><SkipForward className="h-4 w-4" /><span className="hidden sm:inline">{resting ? 'Skip break' : 'Next phase'}</span></button>}
       </div>
       {!idle && <div className="focus-stage-extra flex items-center justify-center gap-4 text-[11px] opacity-65">
         {!flow && <button type="button" onClick={timer.removeFiveMinutes} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><Minus className="h-3 w-3" />5 minutes</button>}

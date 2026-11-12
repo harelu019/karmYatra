@@ -4,6 +4,7 @@ import type { ReactNode } from 'react';
 import { TasksProvider } from '@/hooks/useTasks';
 import { useTasks } from '@/hooks/useTasks';
 import { FocusSessionsProvider } from '@/hooks/useFocusSessions';
+import { ChillSessionsProvider } from '@/hooks/useChillSessions';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { CategoriesProvider } from '@/hooks/useCategories';
 import { useCategories } from '@/hooks/useCategories';
@@ -84,7 +85,7 @@ function StartupReadinessTracker() {
 
 /** One owner per shared dataset; navigation never tears down these subscriptions. */
 export function AppDataProviders({ children }: { children: ReactNode }) {
-  return <CalendarIntegrationProvider><TasksProvider><FocusSessionsProvider><CategoriesProvider><GoalsProvider><DayCycleProvider><ReflectionsProvider>
+  return <CalendarIntegrationProvider><TasksProvider><FocusSessionsProvider><ChillSessionsProvider><CategoriesProvider><GoalsProvider><DayCycleProvider><ReflectionsProvider>
     <KaalchakraProvider><StartupReadinessTracker />{children}</KaalchakraProvider>
-  </ReflectionsProvider></DayCycleProvider></GoalsProvider></CategoriesProvider></FocusSessionsProvider></TasksProvider></CalendarIntegrationProvider>;
+  </ReflectionsProvider></DayCycleProvider></GoalsProvider></CategoriesProvider></ChillSessionsProvider></FocusSessionsProvider></TasksProvider></CalendarIntegrationProvider>;
 }

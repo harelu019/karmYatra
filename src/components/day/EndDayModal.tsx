@@ -1,3 +1,5 @@
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { ChillClock } from '@/components/chill/ChillClock';
 import { DayReviewItem, DayReviewGrid } from './DayReviewItem';
 import { DayReviewHabits } from './DayReviewHabits';
 import { DayReviewGoals, DayReviewPromises } from './DayReviewCommitments';
@@ -75,11 +77,21 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const targetDayRecord = targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find(record => record.dateId === targetDateId);
   const { getTasksForDate, loading: tasksLoading, error: tasksError } = useTasks();
   const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
-  const { activeSession, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
+  const { activeSession, chill, remoteChill, getChill, stopChill, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
+  const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
   const { categories } = useCategories();
   const { segments, allDayHabits, historyLogs, loading: habitsLoading, templatesLoading, error: habitsError, updateHistoryState } = useHabits(targetDateId);
   const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
   const { settings } = useSettings();
+  const [reviewStart, reviewEnd] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
+  const runningChillInReview = [chill, remoteChill].some(session => session && session.startedAt < reviewEnd && Date.now() >= reviewStart);
+  const assertTimersForReview = () => {
+    const currentChill = getChill() ?? remoteChill;
+    if (currentChill && currentChill.startedAt < reviewEnd && Date.now() >= reviewStart) {
+      throw new Error('Stop and log Chill before closing this day.');
+    }
+    assertPausedTimerForDayReview(activeSession);
+  };
   const pausedFocus = useMemo(() => {
     const record = pausedFocusForDayReview(activeSession, user?.uid ?? '');
     const [start, end] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
@@ -207,14 +219,14 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   }
 
   const snapshot = buildDayReviewSummary({
-    dateId: targetDateId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions,
+    dateId: targetDateId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions, chillSessions,
     tasks: todayTasks, habits: [...allDayHabits, ...segments.flatMap(segment => segment.habits)],
     history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: dayRating,
   });
-  const { totalFocusSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
+  const { totalFocusSeconds, totalChillSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
     topPrioritiesTotal, topPrioritiesCompleted, longestSessionSeconds, bestFocusHour, focusTimePerCategory } = snapshot;
-  const statsLoading = tasksLoading || sessionsLoading || habitsLoading || templatesLoading || !reflectionsLoaded || targetDay.dateId !== targetDateId || !targetDay.loaded;
-  const statsError = tasksError || sessionsError || habitsError || reflectionsError || targetDay.error;
+  const statsLoading = chillLoading || tasksLoading || sessionsLoading || habitsLoading || templatesLoading || !reflectionsLoaded || targetDay.dateId !== targetDateId || !targetDay.loaded;
+  const statsError = chillError || tasksError || sessionsError || habitsError || reflectionsError || targetDay.error;
 
   const handleCarryAll = () => {
     const newActions: Record<string, "carry" | "drop"> = {};
@@ -235,7 +247,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     }
     try {
       validateClosureTaskCount(pendingTasks.length, pausedFocusToSave ? 1 : 0);
-      assertPausedTimerForDayReview(activeSession);
+      assertTimersForReview();
       if (statsLoading || statsError) throw new Error(statsError || "Wait for this day's saved records to finish loading.");
       submittingRef.current = true;
       setIsSubmitting(true);
@@ -249,7 +261,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour) ? { ritual: { dateId: ritualDate } } : {}),
         reflection: { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating,
           createdAt: existingReflection?.createdAt },
-      }, () => assertPausedTimerForDayReview(activeSession));
+      }, assertTimersForReview);
       if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
       setIsClosing(true);
       window.setTimeout(() => { onClose(); fireDayCelebration(); toast.success("Day complete. Every effort counts.", { description: "Rest well. Bring what you learned into your next day.", duration: 6000 }); }, 360);
@@ -283,7 +295,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               </h3>
             </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
               {/* Focus Time */}
               <div className="p-3.5 rounded-2xl bg-card border border-border/60 shadow-xs">
                 <span className="text-[11px] font-semibold text-muted-foreground block">
@@ -295,6 +307,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 <span className="text-[10px] text-muted-foreground mt-0.5 block">
                   {snapshot.sessionsCount} {snapshot.sessionsCount === 1 ? "session" : "sessions"} · local day boundary
                 </span>
+              </div>
+
+              <div className="rounded-2xl border border-teal-600/25 bg-card p-3.5 shadow-xs">
+                <span className="block text-[11px] font-semibold text-muted-foreground">Chill Time</span>
+                <span className="mt-0.5 block font-mono text-lg font-bold text-teal-700 sm:text-xl dark:text-teal-300">{formatDurationSeconds(totalChillSeconds ?? 0)}</span>
               </div>
 
               {/* Tasks */}
@@ -617,6 +634,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
         {/* ── Scrollable Single Ultimate Column Body ── */}
         <div ref={node => { if (node) node.inert = isSubmitting; }} className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-7">
+          {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
+            <span>Chill is running <strong className="ml-1 font-mono"><ChillClock session={chill} /></strong></span>
+            <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => stopChill()}>Stop &amp; log Chill</button>
+          </div>}
+          {runningChillInReview && !chill && remoteChill && <p role="status" className="rounded-xl border border-teal-600/25 px-4 py-3 text-sm">Chill is running on another device. Stop it there to include it in this review.</p>}
           {pausedFocusToSave && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
             Your paused {formatDurationSeconds(pausedFocusToSave.durationSeconds)} focus session is included below. Completing this review will log it and clear the paused timer.
           </p>}
@@ -640,7 +662,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           <button
             type="button"
             onClick={handleFinishEndDay}
-            disabled={isSubmitting || habitSaving || statsLoading || Boolean(statsError)}
+            disabled={isSubmitting || habitSaving || runningChillInReview || statsLoading || Boolean(statsError)}
             className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-bold shadow-lg shadow-primary/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50"
           >
             <MoonStar className="w-4 h-4" />

@@ -2,6 +2,7 @@ export type DayState = 'not_started' | 'open' | 'closed';
 
 export interface DaySummarySnapshot {
   totalFocusSeconds: number;
+  totalChillSeconds?: number;
   sessionsCount: number;
   longestSessionSeconds: number;
   bestFocusHour?: number | null;

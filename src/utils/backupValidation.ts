@@ -1,6 +1,6 @@
 import { validateCommitmentImages, type CommitmentImage } from './commitmentImages';
 export const BACKUP_COLLECTIONS = [
-  'reflections', 'goals', 'promises', 'segmentTasks', 'categories', 'focusSessions',
+  'reflections', 'goals', 'promises', 'segmentTasks', 'categories', 'focusSessions', 'chillSessions',
   'dayRecords', 'taskTemplates', 'dailyHabits', 'habitTemplates', 'userSettings',
   'calendarEvents', 'analysisReports', 'checkIns', 'weeklyReviews',
 ] as const;

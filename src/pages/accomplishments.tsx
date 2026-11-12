@@ -1,8 +1,14 @@
+import { Link } from 'wouter';
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useSettings } from '@/context/SettingsContext';
+import { getReviewDayBounds } from '@/utils/dayReviewSummary';
+import { totalChillSeconds } from '@/utils/chillTime';
+import { formatDurationSeconds } from '@/utils/focusTime';
 import { surfaceMotion } from '@/lib/uiMotion';
 import { Skeleton } from '@/components/ui/skeleton';
 import * as React from "react";
 import { useState, useMemo, useEffect } from "react";
-import { format, parseISO } from "date-fns";
+import { endOfMonth, format, parseISO } from "date-fns";
 import { motion } from "framer-motion";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
@@ -125,8 +131,13 @@ export default function accomplishments() {
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(
     null,
   );
+  const { sessions: chillSessions } = useChillSessions();
+  const { settings } = useSettings();
   const [searchQuery, setSearchQuery] = useState("");
   const [monthFilter, setMonthFilter] = useState("all");
+  const chillMonthEnd = monthFilter === 'all' ? Infinity : getReviewDayBounds(format(endOfMonth(new Date(`${monthFilter}-01T12:00:00`)), 'yyyy-MM-dd'), settings.dayBoundaryHour)[1];
+  const chillMonthStart = monthFilter === 'all' ? -Infinity : getReviewDayBounds(`${monthFilter}-01`, settings.dayBoundaryHour)[0];
+  const chillTotal = totalChillSeconds(chillSessions, chillMonthStart, chillMonthEnd);
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [ratingFilter, setRatingFilter] = useState("all");
 
@@ -214,6 +225,7 @@ export default function accomplishments() {
                 ? "No entries yet — start reflecting on the Today tab."
                 : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} in total`}
             </p>
+            {chillTotal > 0 && <Link href="/focus?tab=chill" className="mt-2 inline-flex rounded-lg bg-teal-600/10 px-2 py-1 text-xs font-medium text-teal-800 hover:underline dark:text-teal-200">Chill Time · {chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</Link>}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
 

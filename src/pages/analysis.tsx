@@ -1,6 +1,12 @@
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useActivityDay } from '@/hooks/useActivityDay';
+import { focusSecondsWithin, getReviewDayBounds } from '@/utils/dayReviewSummary';
+import { totalChillSeconds } from '@/utils/chillTime';
+import { formatDurationSeconds } from '@/utils/focusTime';
 import { surfaceMotion } from '@/lib/uiMotion';
 import { useMemo, useState } from "react";
-import { differenceInCalendarDays } from "date-fns";
+import { differenceInCalendarDays, format, subDays } from "date-fns";
 import { WeeklyAnalysisButton } from "@/components/WeeklyAnalysisButton";
 import { useAnalysisReports } from "@/hooks/useAnalysisReports";
 import { AnalysisReports } from "@/components/AnalysisReports";
@@ -15,6 +21,14 @@ export default function Analysis() {
   const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
   const [generating, setGenerating] = useState<'weekly' | 'monthly' | null>(null);
   const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
+  const { todayId, boundaryHour } = useActivityDay();
+  const { sessions: focusSessions } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const reportStartDay = format(subDays(new Date(`${todayId}T12:00:00`), period === 'weekly' ? 6 : 29), 'yyyy-MM-dd');
+  const [periodStart] = getReviewDayBounds(reportStartDay, boundaryHour);
+  const [, periodEnd] = getReviewDayBounds(todayId, boundaryHour);
+  const focusTotal = focusSessions.reduce((sum, session) => sum + focusSecondsWithin(session, periodStart, periodEnd), 0);
+  const chillTotal = totalChillSeconds(chillSessions, periodStart, periodEnd);
   const periodEntries = useMemo(() => {
     const today = parseLocalDateId(getLocalTodayId()) ?? new Date();
     const days = period === 'weekly' ? 7 : 30;
@@ -74,6 +88,10 @@ export default function Analysis() {
               <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Journal days</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodEntries.length : '—'}</p></div>
               <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Words captured</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodWordCount : '—'}</p></div>
               <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Average rating</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodAverageRating : '—'}<span className="ml-1 text-xs text-muted-foreground">/ 5</span></p></div>
+            </div>
+            <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 border-t border-border/60 pt-3 text-xs text-muted-foreground">
+              <span>Focus Time <strong className="ml-1 tabular-nums text-foreground">{formatDurationSeconds(focusTotal)}</strong></span>
+              <span>Chill Time <strong className="ml-1 tabular-nums text-teal-700 dark:text-teal-300">{chillTotal > 0 && chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</strong></span>
             </div>
             {reflectionsError && <p role="status" className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-200">{reflectionsError}</p>}
           </section>

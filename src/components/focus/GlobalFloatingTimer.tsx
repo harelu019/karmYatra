@@ -1,3 +1,4 @@
+import { ChillClock } from '@/components/chill/ChillClock';
 import * as React from "react";
 import { useLocation } from "wouter";
 import { motion, useDragControls } from "framer-motion";
@@ -56,22 +57,22 @@ export function GlobalFloatingTimer() {
   const timer = useFocusTimer();
   const { settings } = useSettings();
 
-  const { activeSession, startTimer, pauseTimer, resumeTimer } = timer;
+  const { activeSession, startTimer, pauseTimer, resumeTimer, chill, stopChill } = timer;
   const desktop = isDesktopApp();
 
   // The standalone desktop overlay has its own compact timer surface.
   if (new URLSearchParams(window.location.search).get("window") === "focus-overlay") return null;
   // Do not render on the focus page itself. Desktop users can pin a quick-start pill
   // before a session exists; browser behavior remains unchanged.
-  if (location === "/focus") return null;
+  if (location.split("?")[0] === "/focus") return null;
   if (!settings.showFloatingFocusStarter) return null;
 
-  const isRunning = activeSession?.status === "running";
+  const isRunning = Boolean(chill) || activeSession?.status === "running";
   const isPaused = activeSession?.status === "paused";
   const phase = activeSession?.phase;
 
   const handleOpenFocusPage = () => {
-    setLocation("/focus");
+    setLocation(chill ? "/focus?tab=chill" : "/focus");
   };
 
   const handlePinToDesktop = async (event: React.MouseEvent) => {
@@ -122,7 +123,7 @@ export function GlobalFloatingTimer() {
             >
               <span className={`h-2.5 w-2.5 rounded-full ${isRunning ? "bg-emerald-500" : "bg-amber-400"}`} />
               <span className="font-mono text-xs font-bold tabular-nums text-foreground">
-                {activeSession ? <FloatingTimeText /> : "Focus"}
+                {chill ? <><span className="mr-1">Chill</span><ChillClock session={chill} /></> : activeSession ? <FloatingTimeText /> : "Focus"}
               </span>
               <Timer className="h-3.5 w-3.5 text-primary transition-transform group-hover:rotate-12" />
             </button>
@@ -136,7 +137,7 @@ export function GlobalFloatingTimer() {
             ><Pin className="h-3 w-3" /></button>}
           </div>
         ) : (
-          <FocusTimerPill label="Floating focus timer" className="w-72" running={isRunning} phase={activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={activeSession?.taskTitle} time={<FloatingTimeText />} onToggle={() => { if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
+          <FocusTimerPill label={chill ? "Floating Chill timer" : "Floating focus timer"} className="w-72" running={isRunning} phase={chill ? "Chill" : activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : <FloatingTimeText />} stopInstead={Boolean(chill)} onToggle={() => { if (chill) stopChill(); else if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
             <button type="button" onClick={handleOpenFocusPage} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Open focus workspace"><Maximize2 className="h-4 w-4" /></button>
             {desktop && <button type="button" onClick={handlePinToDesktop} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Pin focus timer above other apps"><Pin className="h-4 w-4" /></button>}
             <button type="button" onClick={() => setMinimizedAndPersist(true)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Minimize focus timer"><X className="h-4 w-4" /></button>

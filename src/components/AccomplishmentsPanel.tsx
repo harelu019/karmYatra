@@ -1,3 +1,7 @@
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useSettings } from '@/context/SettingsContext';
+import { totalChillSeconds } from '@/utils/chillTime';
+import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { format, parseISO } from 'date-fns';
 import { BookOpen, ChevronDown, Timer, Sparkles } from 'lucide-react';
 import { useMemo, useState } from 'react';
@@ -18,6 +22,9 @@ export function AccomplishmentsPanel({
 }: AccomplishmentsPanelProps) {
   const { reflections } = useReflections();
   const { sessions } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const { settings } = useSettings();
+  const chillTotal = totalChillSeconds(chillSessions, getReviewDayBounds(weekStartDate, settings.dayBoundaryHour)[0], getReviewDayBounds(weekEndDate, settings.dayBoundaryHour)[1]);
   const [expandedDate, setExpandedDate] = useState<string | null>(null);
 
   const entries = useMemo(
@@ -53,7 +60,9 @@ export function AccomplishmentsPanel({
 
   return (
     <aside className="rounded-2xl border border-border/60 app-panel-fill p-3 md:sticky md:top-4 flex flex-col gap-3">
-      {/* ── Focus Summary Card for the Week ── */}
+      {chillTotal > 0 && <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-600/25 bg-teal-500/5 p-3 text-xs">
+        <span className="font-semibold text-teal-700 dark:text-teal-300">Chill Time</span><span className="tabular-nums">{chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</span>
+      </div>}
       {totalFocusSec > 0 && (
         <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 flex flex-col gap-2">
           <div className="flex items-center justify-between">

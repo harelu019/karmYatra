@@ -522,7 +522,7 @@ mod desktop {
     #[derive(Clone)]
     struct FiredNotification {
         fired_at: u64,
-        delivered: Option<bool>,
+        delivered: Option<(bool, bool)>,
     }
 
     #[derive(Default)]
@@ -670,20 +670,22 @@ mod desktop {
         (hash & 0x7fff_ffff) as i32
     }
 
-    fn deliver_scheduled_notification(app: &AppHandle, alarm: ScheduledNotification) -> bool {
+    fn deliver_scheduled_notification(app: &AppHandle, alarm: ScheduledNotification) -> (bool, bool) {
         // The foreground React scheduler owns visible toasts/navigation.
         // The native scheduler only raises OS alerts while the window is unfocused.
         let foreground = app
             .get_webview_window("main")
             .and_then(|window| window.is_focused().ok())
             .unwrap_or(false);
+        let mut chime_played = false;
         if !foreground && alarm.alarm_sound {
-            if let Err(error) = app.state::<DesktopState>().native_audio.play_alarm_chime(
+            match app.state::<DesktopState>().native_audio.play_alarm_chime(
                 alarm.chime_preset.clone(),
                 alarm.sound_volume,
                 3,
             ) {
-                eprintln!("[notifications] Native alarm sound failed: {error}");
+                Ok(_) => chime_played = true,
+                Err(error) => eprintln!("[notifications] Native alarm sound failed: {error}"),
             }
         }
         let delivered = if foreground || !alarm.system_notification {
@@ -709,9 +711,10 @@ mod desktop {
             serde_json::json!({
                 "id": alarm.id,
                 "delivered": delivered,
+                "chimePlayed": chime_played,
             }),
         );
-        delivered
+        (delivered, chime_played)
     }
 
     #[tauri::command]
@@ -762,12 +765,13 @@ mod desktop {
                 .lock()
                 .map_err(|_| "Native alarm queue is unavailable".to_owned())?;
             if let Some(fired) = queue.fired.get(&id) {
-                if let Some(delivered) = fired.delivered {
+                if let Some((delivered, chime_played)) = fired.delivered {
                     let _ = app.emit(
                         "desktop:notification-fired",
                         serde_json::json!({
                             "id": id,
                             "delivered": delivered,
+                            "chimePlayed": chime_played,
                         }),
                     );
                 }
@@ -982,6 +986,7 @@ mod desktop {
     ) -> Result<(), String> {
         let has_session = status == "running" || status == "paused";
         let label = match status.as_str() {
+            "chill" => "Stop Chill timer",
             "running" => "Pause focus session",
             "paused" => "Resume focus session",
             _ => "Start focus session",

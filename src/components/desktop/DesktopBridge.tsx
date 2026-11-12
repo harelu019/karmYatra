@@ -40,7 +40,7 @@ export function DesktopBridge() {
       if (cancelled) return;
       lastDesktopError.current = null;
       const current = actionRef.current.timer;
-      const status = current.activeSession?.status === 'running'
+      const status = current.chill ? 'chill' : current.activeSession?.status === 'running'
         ? 'running'
         : current.activeSession?.status === 'paused' ? 'paused' : 'idle';
       return invoke('update_tray_focus_state', { status }).catch(() => {});
@@ -57,13 +57,13 @@ export function DesktopBridge() {
 
   React.useEffect(() => {
     if (!isDesktopApp() || loading) return;
-    const status = timer.activeSession?.status === 'running'
+    const status = timer.chill ? 'chill' : timer.activeSession?.status === 'running'
       ? 'running'
       : timer.activeSession?.status === 'paused'
         ? 'paused'
         : 'idle';
     void invoke('update_tray_focus_state', { status }).catch(() => {});
-  }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession?.status, timer.activeSession !== null]);
+  }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession?.status, timer.activeSession !== null, Boolean(timer.chill)]);
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;
@@ -90,7 +90,8 @@ export function DesktopBridge() {
         listen('desktop:quick-capture', () => window.dispatchEvent(new CustomEvent('lumina_open_quick_add', { detail: { initialText: '' } }))),
         listen('desktop:focus-toggle', () => {
           const current = actionRef.current.timer;
-          if (!current.activeSession) current.startTimer();
+          if (current.getChill()) current.stopChill();
+          else if (!current.activeSession) current.startTimer();
           else if (current.activeSession.status === 'running') current.pauseTimer();
           else current.resumeTimer();
         }),
@@ -100,7 +101,9 @@ export function DesktopBridge() {
         }),
         listen<'toggle' | 'skip'>('desktop:focus-overlay-action', ({ payload }) => {
           const current = actionRef.current.timer;
-          if (payload === 'skip') {
+          if (current.getChill()) {
+            if (payload === 'toggle') current.stopChill();
+          } else if (payload === 'skip') {
             current.skipPhase();
           } else if (!current.activeSession || current.activeSession.status === 'idle') {
             current.startTimer();
@@ -114,6 +117,7 @@ export function DesktopBridge() {
           const current = actionRef.current.timer;
           void emitTo('focus-overlay', 'desktop:focus-snapshot', {
             activeSession: current.activeSession,
+            chill: current.chill,
             remainingSeconds: displaySeconds(current.activeSession, current.getRemainingSeconds()),
           }).catch(() => {});
         }),
@@ -129,9 +133,10 @@ export function DesktopBridge() {
     if (!isDesktopApp()) return;
     void emitTo('focus-overlay', 'desktop:focus-snapshot', {
       activeSession: timer.activeSession,
+      chill: timer.chill,
       remainingSeconds: displaySeconds(timer.activeSession, timer.getRemainingSeconds()),
     }).catch(() => { /* The compact window is optional and may be closed. */ });
-  }, [timer.activeSession, timer.getRemainingSeconds]);
+  }, [timer.activeSession, timer.chill, timer.getRemainingSeconds]);
 
   return null;
 }

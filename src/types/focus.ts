@@ -1,3 +1,5 @@
+import type { FocusInterval } from '../utils/focusIntervals';
+
 export interface FocusTaskTarget {
   taskId: string;
   taskTitle: string;
@@ -36,6 +38,7 @@ export interface FocusSession {
   focusCyclesCompleted?: number;
   /** Stable timer-run identity used to group its focus blocks and break gaps on the schedule. */
   focusRunId?: string;
+  activeIntervals?: FocusInterval[];
   taskAttributions?: FocusTaskWork[];
   // Task Snapshot
   taskId?: string | null;
@@ -69,6 +72,7 @@ export interface ActiveFocusSession {
   /** Stable phase identity, including while a fresh paused phase is resumed. */
   phaseStartedAt?: number;
   targetDurationSeconds: number;
+  activeIntervals?: FocusInterval[];
   elapsedSeconds: number; // accumulated elapsed focus time in seconds
   lastTickAt: number; // timestamp ms of when the timer started or resumed
   round: number; // current round

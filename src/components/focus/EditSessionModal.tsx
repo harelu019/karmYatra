@@ -62,8 +62,13 @@ export function EditSessionModal({
 
   const handleSave = async (e: React.FormEvent) => {
     e.preventDefault();
-    const startMs = new Date(startedAt).getTime();
-    const endMs = new Date(endedAt).getTime();
+    const oldStart = Date.parse(session.startedAt), oldEnd = Date.parse(session.endedAt);
+    const startMs = startedAt === toLocalDateTimeInput(session.startedAt) ? oldStart : Date.parse(startedAt);
+    const endMs = endedAt === toLocalDateTimeInput(session.endedAt) ? oldEnd : Date.parse(endedAt);
+    const changedTime = startMs !== oldStart || endMs !== oldEnd;
+    const scale = (endMs - startMs) / (oldEnd - oldStart);
+    const durationSeconds = changedTime ? Math.round(session.activeIntervals?.length && Number.isFinite(scale)
+      ? session.durationSeconds * scale : (endMs - startMs) / 1000) : session.durationSeconds;
     if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
       toast.error("End time must be after start time");
       return;
@@ -74,7 +79,13 @@ export function EditSessionModal({
       await onSave(session.id, {
         startedAt: new Date(startMs).toISOString(),
         endedAt: new Date(endMs).toISOString(),
-        durationSeconds: Math.round((endMs - startMs) / 1000),
+        durationSeconds,
+        ...(changedTime && session.activeIntervals?.length && Number.isFinite(scale) ? {
+          activeIntervals: session.activeIntervals.map(interval => ({
+            start: startMs + (interval.start - oldStart) * scale,
+            end: startMs + (interval.end - oldStart) * scale,
+          })),
+        } : {}),
         subject,
         taskId: linked ? linked.id : null,
         taskTitle: linked ? linked.title : null,

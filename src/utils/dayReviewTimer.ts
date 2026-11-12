@@ -1,3 +1,4 @@
+import { activeFocusIntervals } from './focusIntervals';
 import type { ActiveFocusSession, FocusSession } from '../types/focus';
 
 export function blocksDayReview(session: ActiveFocusSession | null): boolean {
@@ -16,7 +17,7 @@ export function pausedFocusForDayReview(session: ActiveFocusSession | null, uid:
     schemaVersion: 1, id: `focus_${session.sessionId}_${session.startedAt}`, uid,
     focusRunId: session.sessionId, mode: session.mode, phase: 'focus',
     startedAt: new Date(session.startedAt).toISOString(), endedAt,
-    durationSeconds, targetDurationSeconds: session.targetDurationSeconds,
+    durationSeconds, ...(session.activeIntervals ? { activeIntervals: activeFocusIntervals(session, end) } : {}), targetDurationSeconds: session.targetDurationSeconds,
     completed: false, focusCyclesCompleted: 0, createdAt: endedAt, updatedAt: endedAt,
     taskId: session.taskId ?? null, taskTitle: session.taskTitle ?? null,
     segmentId: session.segmentId ?? null, segmentName: session.segmentName ?? null,
@@ -33,5 +34,6 @@ export function samePausedTimer(current: ActiveFocusSession | null, expected: Ac
     current.elapsedSeconds === expected.elapsedSeconds && current.phase === expected.phase &&
     current.lastTickAt === expected.lastTickAt && current.taskId === expected.taskId &&
     current.categoryId === expected.categoryId && current.notes === expected.notes &&
-    JSON.stringify(current.distractions) === JSON.stringify(expected.distractions);
+    JSON.stringify(current.distractions) === JSON.stringify(expected.distractions) &&
+    JSON.stringify(current.activeIntervals) === JSON.stringify(expected.activeIntervals);
 }

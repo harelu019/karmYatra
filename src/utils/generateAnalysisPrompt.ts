@@ -1,3 +1,5 @@
+import type { ChillSession } from '../types/chill';
+import { totalChillSeconds } from './chillTime';
 import type { ReflectionEntry } from '../hooks/useReflections';
 import type { Goal } from '../types/goals';
 import type { Promise as UserPromise } from '../types/promises';
@@ -43,7 +45,8 @@ export function generateAnalysisPrompt(
   goals?: Goal[],
   promises?: UserPromise[],
   timeframeLabel = 'week',
-  focusSessions?: FocusSession[]
+  focusSessions?: FocusSession[],
+  chill?: { sessions: ChillSession[]; start: number; end: number }
 ): string {
   const dateRange = formatEntryRange(entries);
   const entryCount = entries.length;
@@ -182,6 +185,11 @@ Use the numbered sections above. Be direct, constructive, and specific. Avoid ge
         'Use this objective focus-time data to compare recorded effort with my reflections and stated priorities, without assuming what any category means.'
       ].join('\n');
     }
+  }
+
+  if (chill && chill.sessions.length) {
+    const seconds = totalChillSeconds(chill.sessions, chill.start, chill.end);
+    promptParts.push('## Chill Time', `I logged ${seconds < 60 ? `${seconds}s` : formatDurationSeconds(seconds)} of Chill Time across ${chill.sessions.length} recorded sessions.`, '', '---');
   }
 
   if (goalsSection) {

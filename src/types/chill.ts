@@ -1,0 +1,29 @@
+export type ChillMode = 'count-up' | 'countdown';
+
+export interface ChillAlertOptions {
+  reminderSeconds?: number;
+  chime: boolean;
+  notification: boolean;
+}
+
+export interface ChillOptions extends ChillAlertOptions {
+  mode: ChillMode;
+  durationSeconds?: number;
+}
+
+export interface ActiveChill extends ChillOptions {
+  reminderAt?: number;
+  id: string;
+  startedAt: number;
+  notes: string;
+}
+
+export interface ChillSession {
+  id: string;
+  startedAt: string;
+  endedAt: string;
+  durationSeconds: number;
+  source: 'timer' | 'untracked';
+  mode?: ChillMode;
+  notes: string;
+}

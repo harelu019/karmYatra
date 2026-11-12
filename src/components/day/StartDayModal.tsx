@@ -104,7 +104,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
               )}
             </div>
 
-            <div className="grid grid-cols-3 gap-2 text-center">
+            <div className="grid grid-cols-2 gap-2 text-center sm:grid-cols-4">
               <div className="p-2.5 rounded-xl bg-background/60 border border-border/40">
                 <span className="text-base font-bold text-foreground">
                   {yesterdayRecord.summarySnapshot
@@ -114,6 +114,10 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
                     : "0m"}
                 </span>
                 <p className="text-[10px] text-muted-foreground">Focus Time</p>
+              </div>
+              <div className="rounded-xl border border-teal-600/25 bg-background/60 p-2.5">
+                <span className="text-base font-bold text-teal-700 dark:text-teal-300">{formatDurationSeconds(yesterdayRecord.summarySnapshot?.totalChillSeconds ?? 0)}</span>
+                <p className="text-[10px] text-muted-foreground">Chill Time</p>
               </div>
               <div className="p-2.5 rounded-xl bg-background/60 border border-border/40">
                 <span className="text-base font-bold text-foreground">

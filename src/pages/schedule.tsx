@@ -1,3 +1,14 @@
+import { Coffee } from 'lucide-react';
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { ChillClock } from '@/components/chill/ChillClock';
+import { ChillSessionDialog } from '@/components/chill/ChillSessionDialog';
+import { RecordedTimeLane } from '@/components/chill/RecordedTimeLane';
+import { calendarDayBounds, calendarFocusBlocks, type RecordedCalendarBlock } from '@/utils/calendarFocusBlocks';
+import { totalChillSeconds } from '@/utils/chillTime';
+import { focusSecondsWithin } from '@/utils/dayReviewSummary';
+import { recordedFocusForCalendar } from '@/utils/recordedFocusForCalendar';
+import type { ChillSession } from '@/types/chill';
 import { surfaceMotion } from '@/lib/uiMotion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { EventEditor } from '@/components/schedule/EventEditor';
@@ -110,6 +121,7 @@ export default function SchedulePage() {
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [editingChill, setEditingChill] = useState<ChillSession | null>(null);
   const [editingFocusSession, setEditingFocusSession] = useState<FocusSession | null>(null);
   const dayTaskShelfRef = React.useRef<HTMLDivElement>(null);
   const weekShelfContents = React.useRef(new Map<string, HTMLDivElement>());
@@ -119,6 +131,18 @@ export default function SchedulePage() {
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const [, setLocation] = useLocation();
   const { sessions, editSession, deleteSession } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const { chill, stopChill, activeSession, pendingFocusRecords } = useFocusTimer();
+  const selectedChillSeconds = totalChillSeconds(chillSessions, ...calendarDayBounds(toDateId(selectedDate)));
+  const openRecordedBlock = (block: RecordedCalendarBlock) => {
+    if (block.session) {
+      const saved = sessions.find(session => session.id === block.session?.id);
+      if (saved) setEditingFocusSession(saved);
+      else setLocation('/focus');
+    }
+    if (block.chill) setEditingChill(block.chill);
+    if (block.kind === 'chill-running') setLocation('/focus?tab=chill');
+  };
   const { allTasks, getTasksForDates, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { settings } = useSettings();
@@ -212,7 +236,7 @@ export default function SchedulePage() {
   }, [sessions, settings.dayBoundaryHour]);
 
   const focusedMinutes = (dateId: string) => Math.round((sessionsByDate[dateId] ?? []).reduce((sum, session) => sum + session.durationSeconds, 0) / 60);
-  const totalFocusMinutes = focusedMinutes(selectedDateId);
+  const totalFocusMinutes = Math.round(sessions.reduce((total, session) => total + focusSecondsWithin(session, ...calendarDayBounds(selectedDateId)), 0) / 60);
   const plannedMinutes = (dateId: string) => (tasksByDate[dateId] ?? [])
     .filter((task) => task.status !== 'dropped')
     .reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
@@ -383,6 +407,8 @@ export default function SchedulePage() {
     }
   };
 
+  const recordedFocus = recordedFocusForCalendar(sessions, pendingFocusRecords, activeSession, clock.getTime());
+
   const renderTimelineColumn = (date: Date, compact: boolean) => {
     const dateId = toDateId(date);
     const tasks = (tasksByDate[dateId] ?? []).filter((task) => task.status !== 'dropped');
@@ -390,14 +416,10 @@ export default function SchedulePage() {
     const timedTasks = tasks.filter((task) => Boolean(task.scheduledTime));
     const daySegments = compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments;
     const dayEvents = eventsByDate[dateId] ?? [];
-    const dayStart = new Date(`${dateId}T00:00:00`).getTime();
-    const dayEnd = dayStart + 24 * 60 * 60 * 1000;
-    const dayFocus = sessions.filter((session) => {
-      if (session.phase !== 'focus') return false;
-      const start = Date.parse(session.startedAt);
-      const end = Date.parse(session.endedAt);
-      return Number.isFinite(start) && Number.isFinite(end) && end > dayStart && start < dayEnd;
-    });
+    const [dayStart, dayEnd] = calendarDayBounds(dateId);
+    const timeline = calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, clock.getTime());
+    const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
+    const hasLane = timeline.length > 0;
     const isToday = dateId === todayId;
     const minutes = plannedMinutes(dateId);
     const sleepStart = timeToMinutes(settings.sleepBlockStart);
@@ -423,7 +445,7 @@ export default function SchedulePage() {
             <span className="font-serif text-lg font-semibold text-foreground">{format(date, 'MMM d')}</span>
             <span className={`truncate text-[10px] font-medium ${minutes > DAILY_CAPACITY_MINUTES ? 'text-rose-400' : 'text-muted-foreground'}`}>{formatMinutes(minutes)} planned</span>
           </span>
-          {!compact && <span className="mt-0.5 text-[10px] text-muted-foreground">{formatMinutes(Math.round(dayFocus.reduce((sum, session) => sum + session.durationSeconds, 0) / 60))} focused · {tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
+          {!compact && <span className="mt-0.5 text-[10px] text-muted-foreground">{formatMinutes(Math.round(sessions.reduce((sum, session) => sum + focusSecondsWithin(session, dayStart, dayEnd), 0) / 60))} focused · {formatMinutes(Math.floor(chillTotal / 60))} chill · {tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
         </button>
 
         <div
@@ -464,43 +486,11 @@ export default function SchedulePage() {
             const linkedTasks = floatingTasks.filter((task) => task.segmentId === segment.id);
             return <ScheduleSegmentCard key={segment.id} segment={segment} hourHeight={HOUR_HEIGHT} interactive={!compact} goalTitles={goals.filter((goal) => segment.goalIds?.includes(goal.id)).map((goal) => goal.title)} onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }} onChange={(updates) => changeSegmentTime(segment, updates)} onAction={(action) => { void handleSegmentAction(segment, action); }}>{linkedTasks.map((task) => renderCalendarTask(task, true))}</ScheduleSegmentCard>;
           })}
-          {timedTasks.map((task) => scheduledBlock(task))}
-          {dayEvents.map((event) => renderEvent(event, true))}
-          {(() => {
-            const runs = new Map<string, typeof dayFocus>();
-            for (const session of dayFocus) {
-              const key = session.focusRunId || `legacy:${session.id}`;
-              runs.set(key, [...(runs.get(key) ?? []), session]);
-            }
-            return Array.from(runs.entries()).map(([runId, runSessions]) => {
-              const color = eventColor(runId);
-              const ordered = [...runSessions].sort((a, b) => Date.parse(a.startedAt) - Date.parse(b.startedAt));
-              return <React.Fragment key={runId}>{ordered.map((session, index) => {
-                const rawStart = Date.parse(session.startedAt);
-                const rawEnd = Date.parse(session.endedAt);
-                const clippedStart = Math.max(rawStart, dayStart);
-                const clippedEnd = Math.min(rawEnd, dayEnd);
-                if (!Number.isFinite(clippedStart) || !Number.isFinite(clippedEnd) || clippedEnd <= clippedStart) return null;
-                const top = ((clippedStart - dayStart) / 60000) / 60 * HOUR_HEIGHT;
-                const height = ((clippedEnd - clippedStart) / 60000) / 60 * HOUR_HEIGHT;
-                const startLabel = format(new Date(rawStart), 'HH:mm');
-                const endLabel = format(new Date(rawEnd), 'HH:mm');
-                const label = session.taskTitle || 'Focus session';
-                const previous = ordered[index - 1];
-                const previousEnd = previous ? Date.parse(previous.endedAt) : 0;
-                const breakStart = previous ? Math.max(previousEnd, dayStart) : 0;
-                const breakEnd = previous ? Math.min(rawStart, dayEnd) : 0;
-                const breakTop = ((breakStart - dayStart) / 60000) / 60 * HOUR_HEIGHT;
-                const breakHeight = (breakEnd - breakStart) / 60000 / 60 * HOUR_HEIGHT;
-                return <React.Fragment key={session.id}>
-                  {previous && breakHeight > 0 && <div className="pointer-events-none absolute left-3 right-3 z-[6] overflow-hidden rounded-md border border-slate-400/20 bg-slate-400/20" style={{ top: breakTop, height: breakHeight }} aria-label="Break between focus blocks">{breakHeight >= 18 && <span className="px-2 py-0.5 font-mono text-[9px] text-slate-300/80">Break</span>}</div>}
-                  <button type="button" onClick={(event) => { event.stopPropagation(); setEditingFocusSession(session); }} className="absolute left-2 right-2 z-[7] overflow-hidden rounded-lg border px-2 py-1 text-left font-mono text-[10px] shadow-sm transition hover:brightness-125 focus-visible:outline focus-visible:outline-2 focus-visible:outline-primary" style={{ top: top + 1, height: Math.max(1, height - 2), borderColor: color.border, backgroundColor: color.background, color: color.text }} title={`${startLabel}–${endLabel} · ${label}`} aria-label={`Edit focus block ${startLabel} to ${endLabel}: ${label}`}>
-                    <span className="block truncate font-semibold">{label}</span><span className="block truncate opacity-80">{startLabel}–{endLabel}</span>
-                  </button>
-                </React.Fragment>;
-              })}</React.Fragment>;
-            });
-          })()}
+          <div className={`pointer-events-none absolute inset-y-0 left-0 [&_button]:pointer-events-auto [&_a]:pointer-events-auto ${hasLane ? compact ? 'right-[38%]' : 'right-[38%] sm:right-40' : 'right-0'}`}>
+            {timedTasks.map(task => scheduledBlock(task))}
+            {dayEvents.map(event => renderEvent(event, true))}
+          </div>
+          {hasLane && <RecordedTimeLane blocks={timeline} hourHeight={HOUR_HEIGHT} compact={compact} onOpen={openRecordedBlock} />}
           {isToday && <div ref={nowMarker} className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span className="h-2.5 w-2.5 rounded-full bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)]" /><span className="h-0.5 flex-1 bg-gradient-to-r from-rose-500 to-rose-500/40" /></div>}
         </div>
       </div>
@@ -521,6 +511,10 @@ export default function SchedulePage() {
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Plan your days, place tasks on the timeline, and see how focused work adds up.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
+          {chill && <div className="flex items-center gap-2 rounded-xl border border-teal-600/30 px-2 py-1 text-xs text-teal-800 dark:text-teal-200">
+            <Coffee className="h-4 w-4" /><span>Chill</span><strong className="font-mono"><ChillClock session={chill} /></strong>
+            <button type="button" onClick={() => stopChill()} className="rounded-lg px-2 py-1 font-semibold hover:bg-teal-600/10">Stop</button>
+          </div>}
           <div className="app-glass-surface flex rounded-xl border border-border bg-card/70 p-1" role="group" aria-label="Schedule view">
             {(['day', 'week', 'month'] as ScheduleViewMode[]).map((mode) => (
               <button key={mode} type="button" onClick={() => setViewMode(mode)} aria-pressed={viewMode === mode}
@@ -542,6 +536,7 @@ export default function SchedulePage() {
         </div>
       </div>
 
+      {editingChill && <ChillSessionDialog key={editingChill.id} session={editingChill} onClose={() => setEditingChill(null)} />}
       {editingFocusSession && <EditSessionModal session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />}
       <EventEditor open={Boolean(editingEvent)} event={editingEvent} initial={{ title: '', dateId: selectedDateId, startTime: '09:00', endTime: '09:30', isAllDay: false }} goals={goals} onClose={() => setEditingEvent(null)} onSave={async value => { if (editingEvent) await calendarEventState.editEvent(editingEvent.id, value); }} onDelete={editingEvent ? () => removeEvent(editingEvent.id) : undefined} />
       <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
@@ -605,6 +600,7 @@ export default function SchedulePage() {
                   const tasks = (tasksByDate[dateId] ?? []).filter((task) => task.status !== 'dropped');
                   const sessionsToday = sessionsByDate[dateId] ?? [];
                   const focused = Math.round(sessionsToday.reduce((sum, session) => sum + session.durationSeconds, 0) / 60);
+                  const chillSeconds = totalChillSeconds(chillSessions, ...calendarDayBounds(dateId));
                   const selectedMonth = isSameMonth(day, selectedDate);
                   return (
                     <button type="button" key={dateId} onClick={() => { setSelectedDate(day); setViewMode('day'); }} className={`flex min-h-24 flex-col items-start gap-1 rounded-xl border p-2 text-left transition sm:min-h-32 ${dateId === todayId ? 'border-primary/60 bg-primary/10' : 'border-transparent hover:border-border hover:bg-muted/25'} ${selectedMonth ? '' : 'opacity-40'}`}>
@@ -614,6 +610,7 @@ export default function SchedulePage() {
                       {tasks.length > 0 && <span className="text-[9px] text-muted-foreground">{tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
                       {(eventsByDate[dateId] ?? []).slice(0, 2).map((event) => <span key={event.id} className="w-full truncate rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[9px] text-sky-300">{event.isAllDay ? 'All day' : event.startTime} · {event.title}</span>)}
                       {(segmentsByDate[dateId] ?? []).slice(0, 2).map((segment) => <span key={segment.id} className="w-full truncate rounded-md bg-amber-300/15 px-1.5 py-0.5 text-[9px] text-amber-200">{segment.startTime} · {segment.name}</span>)}
+                      {chillSeconds > 0 && <span className="font-mono text-[9px] text-teal-700 dark:text-teal-300">{chillSeconds < 60 ? `${chillSeconds}s` : formatMinutes(Math.floor(chillSeconds / 60))} chill</span>}
                       {focused > 0 && <span className="mt-auto font-mono text-[9px] text-emerald-300">{formatMinutes(focused)} focus</span>}
                     </button>
                   );
@@ -623,7 +620,7 @@ export default function SchedulePage() {
           )}
         </section>
 
-        <aside aria-label="Focus summary" className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+        <aside aria-label="Recorded time summary" className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
           <section className="min-w-0 rounded-2xl border border-border app-panel-fill p-4">
             <div className="mb-3 flex items-start justify-between gap-2"><div><h2 className="font-semibold">This week</h2><p className="mt-0.5 text-[10px] text-muted-foreground">Focus time / 8h daily goal</p></div><span className="font-mono text-[10px] text-muted-foreground">{format(weekDays[0], 'MMM d')}–{format(weekDays[6], 'MMM d')}</span></div>
             <div className="space-y-3">
@@ -641,6 +638,9 @@ export default function SchedulePage() {
           <section className="min-w-0 rounded-2xl border border-border app-panel-fill p-4">
             <div className="mb-3 flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><Timer className="h-4 w-4 text-emerald-300" />Focus</h2><span className="font-mono text-xs">{formatMinutes(totalFocusMinutes)}</span></div>
             <p className="text-xs leading-relaxed text-muted-foreground">Completed Focus sessions appear on the selected day and contribute to your Today and Analysis views.</p>
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="flex items-center gap-2 font-semibold"><Coffee className="h-4 w-4 text-teal-600 dark:text-teal-300" />Chill</span><span className="font-mono text-xs">{selectedChillSeconds < 60 && selectedChillSeconds > 0 ? `${selectedChillSeconds}s` : formatMinutes(Math.floor(selectedChillSeconds / 60))}</span></div>
+            {chillSessions.filter(session => totalChillSeconds([session], ...calendarDayBounds(selectedDateId)) > 0).map(session => <button key={session.id} type="button" onClick={() => setEditingChill(session)} className="mt-1 flex w-full justify-between gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted"><span>{format(new Date(session.startedAt), 'HH:mm')}–{format(new Date(session.endedAt), 'HH:mm')}</span><span>{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatMinutes(Math.floor(session.durationSeconds / 60))}</span></button>)}
+            <button type="button" onClick={() => setLocation('/focus?tab=chill')} className="mt-2 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300">Open Chill</button>
             <button type="button" onClick={() => setLocation('/focus')} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"><Play className="h-3 w-3" /> Open Focus</button>
           </section>
         </aside>

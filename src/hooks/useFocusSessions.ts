@@ -34,6 +34,7 @@ export interface NewFocusSessionInput {
   completed: boolean;
   focusCyclesCompleted?: number;
   focusRunId?: string;
+  activeIntervals?: FocusSession['activeIntervals'];
   taskId?: string | null;
   taskTitle?: string | null;
   segmentId?: string | null;
@@ -130,6 +131,7 @@ function useFocusSessionsState() {
               isManual: Boolean(data.isManual),
               phase: data.phase || "focus",
             }),
+            activeIntervals: Array.isArray(data.activeIntervals) ? data.activeIntervals : undefined,
             focusRunId: typeof data.focusRunId === "string" ? data.focusRunId : inferLegacyFocusRunId(docSnap.id),
             taskAttributions: Array.isArray(data.taskAttributions) ? normalizeTaskWork(data.taskAttributions) : undefined,
             taskId: data.taskId ?? null,
@@ -186,6 +188,7 @@ function useFocusSessionsState() {
       completed: input.completed,
       focusCyclesCompleted: resolveFocusCyclesCompleted(input),
       focusRunId: input.focusRunId,
+      activeIntervals: input.activeIntervals,
       taskAttributions: input.taskAttributions,
       taskId: input.taskId ?? null,
       taskTitle: input.taskTitle ?? null,

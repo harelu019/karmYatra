@@ -1,3 +1,9 @@
+import { Coffee } from 'lucide-react';
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { totalChillSeconds } from '@/utils/chillTime';
+import { getReviewDayBounds } from '@/utils/dayReviewSummary';
+import { ChillClock } from '@/components/chill/ChillClock';
 import { useSettings } from '@/context/SettingsContext';
 import { timeLeftInDayMinutes } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
@@ -72,6 +78,8 @@ export default function HomePage() {
   const { allTasks, todayTasks, toggleTaskStatus, reorderTasks } = useTasks();
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const { chill, startQuickChill } = useFocusTimer();
   const { segments, previousDaySegments, historyLogs, updateHistoryState } = useHabits(todayId);
   const { user } = useAuth();
   const { reflections, saveReflection } = useReflections();
@@ -235,6 +243,14 @@ export default function HomePage() {
             <span className="font-mono font-medium text-foreground">
               {formatMinutesToHours(totalWorkingTodayMinutes)}
             </span>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 font-medium">
+            <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" />
+            <span>Chill today:</span>
+            <span className="font-mono font-medium text-foreground">{formatMinutesToHours(Math.floor(totalChillSeconds(chillSessions, ...getReviewDayBounds(todayId, settings.dayBoundaryHour)) / 60))}</span>
+            {chill ? <button type="button" onClick={() => setLocation('/focus?tab=chill')} className="rounded-md px-1.5 py-0.5 font-mono text-teal-700 hover:bg-teal-600/10 dark:text-teal-300" aria-label="View running Chill timer"><ChillClock session={chill} /></button>
+              : <button type="button" onClick={() => startQuickChill()} className="rounded-md px-1.5 py-0.5 font-semibold text-teal-700 hover:bg-teal-600/10 dark:text-teal-300">Start Chill</button>}
           </div>
 
           <div className="flex items-center gap-1.5 font-medium">

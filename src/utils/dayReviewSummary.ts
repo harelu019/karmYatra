@@ -1,3 +1,6 @@
+import { focusIntervalOverlap } from './focusIntervals';
+import type { ChillSession } from '../types/chill';
+import { totalChillSeconds } from './chillTime';
 import type { FocusSession } from '../types/focus';
 import type { SegmentTask } from '../types/tasks';
 import type { HabitDefinition, HabitHistory } from '../types/habits';
@@ -17,6 +20,10 @@ export function getReviewDayBounds(dateId: string, boundaryHour: number): [numbe
  */
 export function focusSecondsWithin(session: FocusSession, start: number, end: number): number {
   if (session.phase !== 'focus' || !Number.isFinite(session.durationSeconds) || session.durationSeconds <= 0) return 0;
+  if (session.activeIntervals?.length) {
+    const recorded = focusIntervalOverlap(session.activeIntervals, -Infinity, Infinity);
+    if (recorded > 0) return session.durationSeconds * focusIntervalOverlap(session.activeIntervals, start, end) / recorded;
+  }
   const sessionStart = Date.parse(session.startedAt);
   const sessionEnd = Date.parse(session.endedAt);
   if (!Number.isFinite(sessionStart)) return 0;
@@ -27,7 +34,7 @@ export function focusSecondsWithin(session: FocusSession, start: number, end: nu
 
 export function buildDayReviewSummary(input: {
   dateId: string; dayBoundaryHour: number; sessions: FocusSession[]; tasks: SegmentTask[];
-  habits: HabitDefinition[]; history: HabitHistory; priorities: string[]; rating: number;
+  chillSessions?: ChillSession[]; habits: HabitDefinition[]; history: HabitHistory; priorities: string[]; rating: number;
 }): DaySummarySnapshot {
   const [start, end] = getReviewDayBounds(input.dateId, input.dayBoundaryHour);
   let total = 0, longest = 0, count = 0;
@@ -51,6 +58,7 @@ export function buildDayReviewSummary(input: {
   const priorities = [...new Set(input.priorities)];
   const tasks = input.tasks.filter(task => !('deletedAt' in task && task.deletedAt));
   return {
+    totalChillSeconds: totalChillSeconds(input.chillSessions ?? [], start, end),
     totalFocusSeconds: Math.round(total), sessionsCount: count, longestSessionSeconds: Math.round(longest),
     bestFocusHour: total ? hours.indexOf(Math.max(...hours)) : null,
     focusTimePerCategory: Object.fromEntries(Object.entries(categories).map(([id, seconds]) => [id, Math.round(seconds)])),

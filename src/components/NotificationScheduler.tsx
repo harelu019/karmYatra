@@ -1,4 +1,6 @@
-import { localNotificationTimestamp as localTimestamp, planTaskReminders, quietHoursEnd, type TaskReminderSnooze } from '@/utils/taskReminders';
+import { chillAlertId, chillAlertTime } from '@/utils/chillTime';
+import type { ActiveChill } from '@/types/chill';
+import { localNotificationTimestamp as localTimestamp, planTaskReminders, quietHoursEnd } from '@/utils/taskReminders';
 import { taskTargetAlarm } from '@/utils/taskFocusProgress';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { useCallback, useEffect, useRef } from 'react';
@@ -18,9 +20,9 @@ import type { ActiveFocusSession } from '@/types/focus';
 import type { LuminaSettings } from '@/types/settings';
 import type { SegmentTask } from '@/types/tasks';
 
-type NotificationKind = 'focus' | 'focus-warning' | 'focus-task' | 'flow' | 'task' | 'routine' | 'backup' | 'sync';
+type NotificationKind = 'chill' | 'focus' | 'focus-warning' | 'focus-task' | 'flow' | 'task' | 'routine' | 'backup' | 'sync';
 type DeliveryState = 'pending' | 'scheduled' | 'delivered' | 'cancelled' | 'snoozed';
-type NotificationRoute = '/' | '/focus' | '/tasks' | '/schedule' | '/accomplishments' | '/analysis' | '/settings?category=data' | '/settings?category=plugins';
+type NotificationRoute = '/' | '/focus' | '/focus?tab=chill' | '/tasks' | '/schedule' | '/accomplishments' | '/analysis' | '/settings?category=data' | '/settings?category=plugins';
 
 interface PlannedNotification {
   id: string;
@@ -115,19 +117,32 @@ function focusEndTime(session: ActiveFocusSession): number {
 }
 
 function buildPlan(
-  tasks: SegmentTask[],
+  tasks: SegmentTask[] | null,
   session: ActiveFocusSession | null,
+  chill: ActiveChill | null,
   settings: LuminaSettings,
   uid: string,
   lastBackupAt: number | null,
   now: number,
-  snoozes: TaskReminderSnooze[] = [],
+  savedEntries: PlannedNotification[] = [],
 ): PlannedNotification[] {
   const plan: PlannedNotification[] = [];
   const add = (entry: Omit<PlannedNotification, 'status' | 'updatedAt'>) => {
     if (!Number.isFinite(entry.fireAt)) return;
     plan.push({ ...entry, status: 'pending', updatedAt: now });
   };
+
+  const chillAt = chill && chillAlertTime(chill);
+  const chillId = chillAlertId(uid, chill);
+  if (chill && chillId && chillAt && chillAt >= now - 5 * 60_000) {
+    const countdown = chill.mode === 'countdown';
+    add({
+      id: chillId, kind: 'chill', fireAt: chillAt, eventAt: chillAt,
+      title: countdown ? 'Chill time is up' : 'Chill time reminder',
+      body: countdown ? 'Your Chill session is complete.' : 'Your Chill timer is still running.',
+      route: '/focus?tab=chill', alarmSound: chill.chime, systemNotification: chill.notification,
+    });
+  }
 
   const taskTarget = taskTargetAlarm(session);
   if (taskTarget) add({ id: taskTarget.id, kind: 'focus-task', title: 'Task focus target reached',
@@ -193,7 +208,12 @@ function buildPlan(
     });
   }
 
-  for (const entry of planTaskReminders(tasks, settings, now, snoozes)) add(entry);
+  if (tasks) {
+    for (const entry of planTaskReminders(tasks, settings, now, savedEntries)) add(entry);
+  } else {
+    plan.push(...savedEntries.filter(entry => entry.kind === 'task' &&
+      (entry.status === 'pending' || entry.status === 'scheduled' || entry.status === 'snoozed')));
+  }
 
   if (settings.routineRemindersEnabled || settings.weeklyReviewEnabled) {
     const today = new Date(now);
@@ -271,10 +291,11 @@ export function NotificationScheduler() {
   const { user } = useAuth();
   const { settings, loading: settingsLoading } = useSettings();
   const { allTasks, loading: tasksLoading } = useTasks();
-  const { activeSession } = useFocusTimer();
+  const { activeSession, chill, completedChill, getChillForAlarm } = useFocusTimer();
+  const chillForAlarm = chill ?? completedChill;
   const [, setLocation] = useLocation();
   const routeRef = useRef(setLocation);
-  const currentRef = useRef({ allTasks, activeSession, settings, uid: user?.uid ?? '', loading: settingsLoading || tasksLoading });
+  const currentRef = useRef({ allTasks, activeSession, chillForAlarm, getChillForAlarm, settings, uid: user?.uid ?? '', loading: settingsLoading, tasksLoading });
   const planSignatureRef = useRef('');
   const nativeRecoveryIdsRef = useRef(new Set<string>());
   const nativeScheduleRetryAtRef = useRef(0);
@@ -283,7 +304,7 @@ export function NotificationScheduler() {
   const lastFocusDeliveredRef = useRef(false);
 
   routeRef.current = setLocation;
-  currentRef.current = { allTasks, activeSession, settings, uid: user?.uid ?? '', loading: settingsLoading || tasksLoading };
+  currentRef.current = { allTasks, activeSession, chillForAlarm, getChillForAlarm, settings, uid: user?.uid ?? '', loading: settingsLoading, tasksLoading };
 
   const scheduleFallbackReconcile = useCallback((delayMs: number) => {
     if (fallbackReconcileTimerRef.current !== null) {
@@ -346,10 +367,15 @@ export function NotificationScheduler() {
         }
       }
       for (const entry of Object.values(store.entries)) {
-        if ((entry.status !== 'pending' && entry.status !== 'snoozed') || entry.fireAt > now) continue;
+        if ((entry.status !== 'pending' && entry.status !== 'snoozed') || entry.fireAt > now || (current.tasksLoading && entry.kind === 'task')) continue;
         const visible = document.visibilityState === 'visible';
-        if (entry.kind !== 'focus' && entry.kind !== 'focus-task' && entry.kind !== 'flow' && currentSettings.notificationsPaused) continue;
-        if (currentSettings.quietHoursEnabled && !(visible && (entry.kind === 'focus' || entry.kind === 'focus-task'))) {
+        if (entry.kind === 'chill' && entry.id !== chillAlertId(current.uid, current.getChillForAlarm())) {
+          store.entries[entry.id] = { ...entry, status: 'cancelled', updatedAt: now };
+          changed = true;
+          continue;
+        }
+        if (entry.kind !== 'chill' && entry.kind !== 'focus' && entry.kind !== 'focus-task' && entry.kind !== 'flow' && currentSettings.notificationsPaused) continue;
+        if (currentSettings.quietHoursEnabled && !(visible && (entry.kind === 'chill' || entry.kind === 'focus' || entry.kind === 'focus-task'))) {
           const until = quietHoursEnd(now, currentSettings.quietHoursStart, currentSettings.quietHoursEnd);
           if (until) {
             if (entry.eventAt && entry.eventAt <= until) {
@@ -364,7 +390,18 @@ export function NotificationScheduler() {
         }
 
         let delivery: PlannedNotification['delivery'] = 'in-app';
-        if (entry.kind === 'focus') {
+        if (entry.kind === 'chill') {
+          const foreground = visible && document.hasFocus();
+          if (entry.alarmSound && currentSettings.soundEnabled && (!isDesktopApp() || foreground || entry.delivery === undefined)) {
+            focusAudio.setVolume(currentSettings.soundVolume);
+            focusAudio.playChime(currentSettings.chimePreset || 'school_bell', 3);
+          }
+          if (visible) toast(entry.title, { id: entry.id, description: entry.body, duration: 10000 });
+          if (!foreground && entry.systemNotification && currentSettings.notificationsEnabled) {
+            delivery = 'system';
+            sendSystemNotification(entry, storeKey, 'normal');
+          } else if (!visible) delivery = 'muted';
+        } else if (entry.kind === 'focus') {
           const focusTarget = entry.id.includes(':focus:');
           if (focusTarget && currentSettings.alertChime && currentSettings.soundEnabled && (!isDesktopApp() || (visible && document.hasFocus()))) {
             focusAudio.setVolume(currentSettings.soundVolume);
@@ -436,11 +473,11 @@ export function NotificationScheduler() {
     if (current.loading) return;
     const now = Date.now();
     const lastBackupAt = getBackupAt(current.uid);
-    const plan = buildPlan(current.allTasks, current.activeSession, current.settings, current.uid, lastBackupAt, now,
+    const plan = buildPlan(current.tasksLoading ? null : current.allTasks, current.activeSession, current.chillForAlarm, current.settings, current.uid, lastBackupAt, now,
       Object.values(readStore(`karmyatra:notification-schedule:v1:${current.uid || 'device'}`).entries));
     const signature = JSON.stringify({
       uid: current.uid,
-      plan: plan.map(({ id, fireAt, title, body, route, taskId }) => [id, fireAt, title, body, route, taskId]),
+      plan: plan.map(({ id, fireAt, title, body, route, taskId, alarmSound, systemNotification }) => [id, fireAt, title, body, route, taskId, alarmSound, systemNotification]),
       preferences: [current.settings.notificationsEnabled, current.settings.notificationsPaused,
         current.settings.alertSystemNotification, current.settings.quietHoursEnabled,
         current.settings.quietHoursStart, current.settings.quietHoursEnd,
@@ -456,6 +493,8 @@ export function NotificationScheduler() {
         const existing = store.entries[id];
         if (existing?.status === 'delivered') {
           store.entries[id] = { ...entry, status: 'delivered', delivery: existing.delivery, updatedAt: existing.updatedAt };
+        } else if (entry.kind === 'chill' && existing?.status === 'scheduled' && existing.fireAt <= now) {
+          store.entries[id] = existing;
         } else if (existing?.status === 'snoozed' && existing.fireAt > now) {
           store.entries[id] = { ...entry, status: 'snoozed', fireAt: existing.fireAt, updatedAt: existing.updatedAt };
         } else if (existing?.status === 'pending' && existing.fireAt > entry.fireAt) {
@@ -477,7 +516,7 @@ export function NotificationScheduler() {
         const saved = store.entries[entry.id];
         if (!saved || saved.status === 'delivered' || saved.status === 'cancelled') continue;
         let fireAt = saved.status === 'snoozed' || saved.fireAt > entry.fireAt ? saved.fireAt : entry.fireAt;
-        if (fireAt <= now) continue;
+        if (fireAt <= now && !(isDesktopApp() && entry.kind === 'chill' && saved.status === 'scheduled')) continue;
         if (isDesktopApp() && current.settings.quietHoursEnabled) {
           const quietUntil = quietHoursEnd(fireAt, current.settings.quietHoursStart, current.settings.quietHoursEnd);
           if (quietUntil) {
@@ -490,7 +529,11 @@ export function NotificationScheduler() {
         let alarmSound = false;
         if (isDesktopApp()) {
           const notificationMasterEnabled = current.settings.notificationsEnabled;
-          if (entry.kind === 'focus' || entry.kind === 'focus-task' || entry.kind === 'focus-warning' || entry.kind === 'flow') {
+          if (entry.kind === 'chill') {
+            systemNotification = Boolean(entry.systemNotification) && notificationMasterEnabled;
+            alarmSound = Boolean(entry.alarmSound) && current.settings.soundEnabled;
+            canSchedule = systemNotification || alarmSound;
+          } else if (entry.kind === 'focus' || entry.kind === 'focus-task' || entry.kind === 'focus-warning' || entry.kind === 'flow') {
             systemNotification = notificationMasterEnabled
               && current.settings.alertSystemNotification
               && (entry.kind === 'flow' || !current.settings.notificationsPaused);
@@ -514,7 +557,7 @@ export function NotificationScheduler() {
         if (scheduledIds.has(entry.id)) {
           const scheduled = futureEntries.find((candidate) => candidate.id === entry.id)!;
           store.entries[entry.id] = { ...saved, status: 'scheduled', fireAt: scheduled.fireAt, delivery: 'scheduled', updatedAt: saved.updatedAt };
-        } else if (saved.status === 'scheduled') {
+        } else if (saved.status === 'scheduled' && !(entry.kind === 'chill' && isDesktopApp() && saved.fireAt <= now)) {
           store.entries[entry.id] = { ...saved, status: 'pending', delivery: undefined, updatedAt: now };
         }
       }
@@ -616,7 +659,7 @@ export function NotificationScheduler() {
 
   useEffect(() => {
     reconcileAndDeliver();
-  }, [allTasks, activeSession, settings, settingsLoading, tasksLoading, user?.uid, reconcileAndDeliver]);
+  }, [allTasks, activeSession, chillForAlarm, settings, settingsLoading, tasksLoading, user?.uid, reconcileAndDeliver]);
 
   useEffect(() => {
     const onOpen = (event: Event) => {
@@ -794,7 +837,7 @@ export function NotificationScheduler() {
     };
     const onNativeAlarmDue = (event: Event) => {
       if (!isDesktopApp()) return;
-      const detail = (event as CustomEvent<{ id?: string; delivered?: boolean }>).detail;
+      const detail = (event as CustomEvent<{ id?: string; delivered?: boolean; chimePlayed?: boolean }>).detail;
       if (!detail?.id) return;
       const { uid } = currentRef.current;
       const storeKey = `karmyatra:notification-schedule:v1:${uid || 'device'}`;
@@ -802,14 +845,15 @@ export function NotificationScheduler() {
       const entry = store.entries[detail.id];
       if (entry?.status !== 'scheduled') return;
       const now = Date.now();
-      store.entries[detail.id] = detail.delivered
+      const nativeChillChime = entry.kind === 'chill' && detail.chimePlayed;
+      store.entries[detail.id] = detail.delivered || nativeChillChime
         ? { ...entry, status: 'delivered', delivery: 'system', updatedAt: now }
         : { ...entry, status: 'pending', delivery: undefined, updatedAt: now };
       writeStore(storeKey, store);
       if (detail.delivered && entry.kind === 'focus-task' && document.visibilityState === 'visible') {
         toast.warning(entry.title, { id: entry.id, description: entry.body, duration: 12000, action: { label: 'View focus', onClick: () => routeRef.current('/focus') } });
       }
-      if (!detail.delivered) deliverDue(now);
+      if (!detail.delivered && !nativeChillChime) deliverDue(now);
     };
     window.addEventListener('karmyatra:notification-open', onOpen);
     window.addEventListener('karmyatra:sync-attention', onSyncAttention);
@@ -822,7 +866,7 @@ export function NotificationScheduler() {
     let nativeAlarmUnlisten: (() => void) | undefined;
     let disposed = false;
     if (isDesktopApp()) {
-      void listen<{ id?: string; delivered?: boolean }>('desktop:notification-fired', (event) => {
+      void listen<{ id?: string; delivered?: boolean; chimePlayed?: boolean }>('desktop:notification-fired', (event) => {
         onNativeAlarmDue(new CustomEvent('desktop:notification-fired', { detail: event.payload }));
       }).then((stop) => {
         nativeAlarmUnlisten = stop;

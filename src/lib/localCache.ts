@@ -20,6 +20,7 @@ export type CacheKey =
   | 'habitTemplates'
   | 'segmentTasks'
   | 'focusSessions'
+  | 'chillSessions'
   | 'focusSettings'
   | 'focusActiveSession'
   | 'categories'
@@ -46,6 +47,7 @@ const ALL_KEYS: CacheKey[] = [
   'habitTemplates',
   'segmentTasks',
   'focusSessions',
+  'chillSessions',
   'focusSettings',
   'focusActiveSession',
   'categories',
