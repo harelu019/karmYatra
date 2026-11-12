@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { Clock3, GripVertical, Pencil, Save, Scissors, Copy, ArrowRight, Settings2, ListChecks } from 'lucide-react';
 import type { TimeSegment } from '@/types/habits';
+import type { CSSProperties } from 'react';
 
 const DAY_MINUTES = 1440;
 const SNAP_MINUTES = 5;
@@ -21,6 +22,19 @@ function duration(segment: TimeSegment): number {
   return Math.max(SNAP_MINUTES, (segment.endsNextDay || end <= start ? DAY_MINUTES : 0) + end - start);
 }
 
+/** Match the card's rendered bounds when packing it with other timeline tiles. */
+export function segmentTimelineBounds(segment: TimeSegment, hourHeight: number) {
+  const start = minutes(segment.startTime);
+  const length = duration(segment);
+  return segmentBounds(start, length, hourHeight);
+}
+
+function segmentBounds(start: number, length: number, hourHeight: number) {
+  const remaining = (DAY_MINUTES - start) / 60 * hourHeight;
+  const inset = Math.min(3, remaining / 2);
+  return { top: start / 60 * hourHeight + inset, height: Math.min(Math.max(34, Math.min(length, DAY_MINUTES - start) / 60 * hourHeight - 6), remaining - inset) };
+}
+
 type Gesture = { pointerId: number; y: number; start: number; length: number; mode: 'move' | 'resize-start' | 'resize-end' };
 
 interface Props {
@@ -32,16 +46,16 @@ interface Props {
   onAction: (action: 'duplicate' | 'split' | 'tomorrow' | 'template' | 'track') => void;
   children?: React.ReactNode;
   goalTitles?: string[];
+  horizontalStyle?: CSSProperties;
 }
 
-export function ScheduleSegmentCard({ segment, hourHeight, interactive, onEdit, onChange, onAction, goalTitles = [], children }: Props) {
+export function ScheduleSegmentCard({ segment, hourHeight, interactive, onEdit, onChange, onAction, goalTitles = [], children, horizontalStyle }: Props) {
   const [preview, setPreview] = useState<{ start: number; length: number } | null>(null);
   const previewRef = useRef<{ start: number; length: number } | null>(null);
   const [menuOpen, setMenuOpen] = useState(false);
   const gesture = useRef<Gesture | null>(null);
   const start = preview?.start ?? minutes(segment.startTime);
   const length = preview?.length ?? duration(segment);
-  const visibleLength = Math.min(length, DAY_MINUTES - start);
 
   useEffect(() => { previewRef.current = null; setPreview(null); }, [segment.startTime, segment.endTime, segment.endsNextDay]);
 
@@ -93,8 +107,8 @@ export function ScheduleSegmentCard({ segment, hourHeight, interactive, onEdit, 
 
   return (
     <div
-      className={`absolute left-2 right-2 rounded-2xl border border-amber-300/35 bg-amber-300/12 text-amber-100 shadow-sm surface-tint transition-[top,height,box-shadow,border-color] duration-75 ease-out hover:border-amber-300/60 hover:shadow-lg ${menuOpen ? 'z-30' : 'z-[2]'} ${interactive ? 'group' : ''}`}
-      style={{ top: start / 60 * hourHeight + 3, height: Math.max(34, visibleLength / 60 * hourHeight - 6) }}
+      className={`absolute rounded-2xl border border-amber-300/35 bg-amber-300/12 text-amber-100 shadow-sm surface-tint transition-[top,height,box-shadow,border-color] duration-75 ease-out hover:border-amber-300/60 hover:shadow-lg ${menuOpen ? 'z-30' : 'z-[2]'} ${interactive ? 'group' : ''}`}
+      style={{ left: 8, right: 8, ...horizontalStyle, ...segmentBounds(start, length, hourHeight) }}
       onClick={(event) => event.stopPropagation()}
     >
       {interactive && <button type="button" aria-label={`Resize start of ${segment.name}`} title="Drag to change start time" onPointerDown={(event) => begin(event, 'resize-start')} onPointerMove={update} onPointerUp={finish} onPointerCancel={finish} className="absolute inset-x-1 top-0 z-10 flex h-2 touch-none cursor-ns-resize items-center justify-center rounded-t-xl hover:bg-amber-300/20"><span className="h-0.5 w-8 rounded-full bg-amber-200/40" /></button>}

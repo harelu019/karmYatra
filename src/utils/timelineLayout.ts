@@ -9,6 +9,7 @@ export interface TimelineInterval<T> {
 export interface TimelinePlacement<T> extends TimelineInterval<T> {
   column: number;
   columns: number;
+  span: number;
 }
 
 export function layoutTimeline<T>(intervals: TimelineInterval<T>[]): TimelinePlacement<T>[] {
@@ -18,7 +19,23 @@ export function layoutTimeline<T>(intervals: TimelineInterval<T>[]): TimelinePla
   let ends: number[] = [];
   let groupEnd = -Infinity;
   const flush = () => {
-    for (const placement of group) placement.columns = ends.length;
+    const byColumn: TimelinePlacement<T>[][] = Array.from({ length: ends.length }, () => []);
+    for (const placement of group) byColumn[placement.column].push(placement);
+    for (const placement of group) {
+      placement.columns = ends.length;
+      // Expand into consecutive columns only when they are free for the whole tile.
+      for (let column = placement.column + 1; column < ends.length; column++) {
+        const entries = byColumn[column];
+        let low = 0, high = entries.length;
+        while (low < high) {
+          const middle = (low + high) >>> 1;
+          if (entries[middle].top + entries[middle].height <= placement.top) low = middle + 1;
+          else high = middle;
+        }
+        if (low < entries.length && entries[low].top < placement.top + placement.height) break;
+        placement.span++;
+      }
+    }
     result.push(...group);
     group = [];
     ends = [];
@@ -30,7 +47,7 @@ export function layoutTimeline<T>(intervals: TimelineInterval<T>[]): TimelinePla
     if (column === -1) column = ends.length;
     ends[column] = interval.top + interval.height;
     groupEnd = Math.max(groupEnd, ends[column]);
-    group.push({ ...interval, column, columns: 1 });
+    group.push({ ...interval, column, columns: 1, span: 1 });
   }
   flush();
   return result;

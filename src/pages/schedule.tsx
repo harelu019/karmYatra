@@ -3,7 +3,7 @@ import { useChillSessions } from '@/hooks/useChillSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { ChillClock } from '@/components/chill/ChillClock';
 import { ChillSessionDialog } from '@/components/chill/ChillSessionDialog';
-import { RecordedTimeLane } from '@/components/chill/RecordedTimeLane';
+import { RecordedTimeTile } from '@/components/chill/RecordedTimeLane';
 import { calendarDayBounds, calendarFocusBlocks, type RecordedCalendarBlock } from '@/utils/calendarFocusBlocks';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { focusSecondsWithin } from '@/utils/dayReviewSummary';
@@ -40,7 +40,7 @@ import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKey
 import { SegmentModal } from '@/components/SegmentModal';
 import { useGoals } from '@/hooks/useGoals';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
-import { ScheduleSegmentCard } from '@/components/schedule/ScheduleSegmentCard';
+import { ScheduleSegmentCard, segmentTimelineBounds } from '@/components/schedule/ScheduleSegmentCard';
 import { EditSessionModal } from '@/components/focus/EditSessionModal';
 import type { FocusSession } from '@/types/focus';
 import { HabitTemplatesPanel } from '@/pages/habit-templates';
@@ -76,7 +76,7 @@ function timelineStyle(placement: TimelinePlacement<unknown>): React.CSSProperti
     top: placement.top,
     height: placement.height,
     left: `calc(${placement.column / placement.columns * 100}% + 2px)`,
-    width: `calc(${100 / placement.columns}% - 4px)`,
+    width: `calc(${100 * placement.span / placement.columns}% - 4px)`,
   };
 }
 
@@ -259,7 +259,8 @@ export default function SchedulePage() {
     const onTimeline = Boolean(placement);
     if (onTimeline && event.isAllDay) return null;
     const color = eventColor(event.id);
-    const timeLabel = event.isAllDay ? 'All day' : event.startTime;
+    const invalidStart = !event.isAllDay && (timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES);
+    const timeLabel = event.isAllDay ? 'All day' : invalidStart ? 'Invalid time' : event.startTime;
     const content = <><CalendarClock className="h-3 w-3 shrink-0" /><span className="truncate">{timeLabel ? `${timeLabel} · ` : ''}{event.title}</span></>;
     const className = `z-20 flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border px-2 py-1 text-left text-[10px] font-medium shadow-sm ${onTimeline ? 'absolute' : 'w-full'} ${event.source && event.source !== 'manual' ? 'cursor-default' : 'hover:brightness-110'}`;
     const style = { borderColor: color.border, backgroundColor: color.background, color: color.text, ...(placement ? timelineStyle(placement) : {}) };
@@ -415,28 +416,31 @@ export default function SchedulePage() {
   const renderTimelineColumn = (date: Date, compact: boolean) => {
     const dateId = toDateId(date);
     const tasks = (tasksByDate[dateId] ?? []).filter((task) => task.status !== 'dropped');
-    const floatingTasks = tasks.filter((task) => !task.scheduledTime);
-    const timedTasks = tasks.filter((task) => Boolean(task.scheduledTime));
+    const floatingTasks = tasks.filter((task) => timeToMinutes(task.scheduledTime) === null || timeToMinutes(task.scheduledTime) === DAY_END_MINUTES);
+    const timedTasks = tasks.filter((task) => timeToMinutes(task.scheduledTime) !== null && timeToMinutes(task.scheduledTime) !== DAY_END_MINUTES);
     const daySegments = compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments;
     const dayEvents = eventsByDate[dateId] ?? [];
-    const timelineItems = layoutTimeline<{ type: 'task'; value: SegmentTask } | { type: 'event'; value: CalendarEvent }>([
+    const timeline = calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, clock.getTime());
+    const timelineItems = layoutTimeline<{ type: 'task'; value: SegmentTask } | { type: 'event'; value: CalendarEvent } | { type: 'recorded'; value: RecordedCalendarBlock } | { type: 'segment'; value: TimeSegment }>([
       ...timedTasks.map(task => {
-        const start = Math.min(DAY_END_MINUTES - 1, timeToMinutes(task.scheduledTime) ?? 0);
+        const start = timeToMinutes(task.scheduledTime)!;
         return { item: { type: 'task' as const, value: task }, key: `task:${task.id}`, top: start / 60 * HOUR_HEIGHT,
-          height: Math.min(Math.max(38, Math.max(30, task.estimatedMinutes ?? 45) / 60 * HOUR_HEIGHT), HOUR_HEIGHT * 4, (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
+          height: Math.min(Math.max(38, Math.max(1, task.estimatedMinutes ?? 45) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
       }),
-      ...dayEvents.filter(event => !event.isAllDay).map(event => {
-        const start = Math.min(DAY_END_MINUTES - 1, timeToMinutes(event.startTime) ?? 0);
+      ...dayEvents.filter(event => !event.isAllDay && timeToMinutes(event.startTime) !== null && timeToMinutes(event.startTime) !== DAY_END_MINUTES).map(event => {
+        const start = timeToMinutes(event.startTime)!;
         const parsedEnd = timeToMinutes(event.endTime);
         const end = parsedEnd !== null && parsedEnd > start ? parsedEnd : start + 30;
         return { item: { type: 'event' as const, value: event }, key: `event:${event.id}`, top: start / 60 * HOUR_HEIGHT,
           height: Math.min(Math.max(25, (end - start) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
       }),
+      ...timeline.map(block => ({ item: { type: 'recorded' as const, value: block }, key: `recorded:${block.id}`,
+        top: block.start / 60 * HOUR_HEIGHT, height: Math.min(Math.max(2, block.duration / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - block.start) / 60 * HOUR_HEIGHT) })),
+      ...daySegments.filter(segment => timeToMinutes(segment.startTime) !== null && timeToMinutes(segment.startTime) !== DAY_END_MINUTES && timeToMinutes(segment.endTime) !== null)
+        .map(segment => ({ item: { type: 'segment' as const, value: segment }, key: `segment:${segment.id}`, ...segmentTimelineBounds(segment, HOUR_HEIGHT) })),
     ]);
     const [dayStart, dayEnd] = calendarDayBounds(dateId);
-    const timeline = calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, clock.getTime());
     const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
-    const hasLane = timeline.length > 0;
     const isToday = dateId === todayId;
     const minutes = plannedMinutes(dateId);
     const sleepStart = timeToMinutes(settings.sleepBlockStart);
@@ -473,7 +477,7 @@ export default function SchedulePage() {
           onDrop={(event) => { void handleDropOnDate(event, dateId); }}
         >
           <div className="flex items-center justify-between gap-2">
-            <span className="px-1 py-1 text-[10px] font-bold uppercase tracking-[.13em] text-muted-foreground">{compact ? `Unscheduled · ${floatingTasks.length}` : `Tasks · ${tasks.length}`}</span>
+            <span className="px-1 py-1 text-[10px] font-bold uppercase tracking-[.13em] text-muted-foreground">{`Unscheduled · ${floatingTasks.length}`}</span>
           </div>
           <div id={`schedule-shelf-${dateId}`} aria-hidden={!dayTasksExpanded} ref={(node) => {
             if (node) node.inert = !dayTasksExpanded;
@@ -482,9 +486,9 @@ export default function SchedulePage() {
               else weekShelfContents.current.delete(dateId);
             }
           }} className={`flex shrink-0 flex-col gap-1.5 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${dayTasksExpanded ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0 pointer-events-none'}`}>
-            {(compact ? floatingTasks : tasks).map((task) => renderCalendarTask(task, compact))}
-            {dayEvents.map((event) => renderEvent(event))}
-            {tasks.length === 0 && dayEvents.length === 0 && <span className="text-[10px] text-muted-foreground">Drop a task here to assign this day</span>}
+            {floatingTasks.map((task) => renderCalendarTask(task, compact))}
+            {dayEvents.filter(event => event.isAllDay || timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES).map((event) => renderEvent(event))}
+            {floatingTasks.length === 0 && !dayEvents.some(event => event.isAllDay || timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES) && <span className="text-[10px] text-muted-foreground">Drop a task here to assign this day</span>}
           </div>
         </div>
 
@@ -498,18 +502,13 @@ export default function SchedulePage() {
           {HOURS.map((hour) => <div key={hour} className="pointer-events-none absolute inset-x-0 border-t border-border/45" style={{ top: hour * HOUR_HEIGHT, height: HOUR_HEIGHT }} />)}
           {isToday && <div className="pointer-events-none absolute inset-x-0 top-0 bg-muted-foreground/[0.035]" style={{ height: nowMinutes / 60 * HOUR_HEIGHT }} />}
           {sleepRanges.map(([start, end], index) => <div key={index} className="pointer-events-none absolute inset-x-0 z-[1] border-y border-indigo-400/20" style={{ top: start / 60 * HOUR_HEIGHT, height: (end - start) / 60 * HOUR_HEIGHT, backgroundImage: 'repeating-linear-gradient(135deg, rgba(129,140,248,0.16) 0px, rgba(129,140,248,0.16) 1px, transparent 1px, transparent 7px)' }}><button type="button" onClick={(event) => { event.stopPropagation(); setLocation('/settings?category=plannerTasks#sleep-block-settings'); }} className="pointer-events-auto absolute right-2 top-1 rounded-full bg-background/80 px-2 py-0.5 text-[9px] font-bold uppercase text-indigo-300/80 transition hover:bg-indigo-400/20 hover:text-indigo-200" aria-label="Open sleep block settings">Sleep settings →</button></div>)}
-          {daySegments.map((segment) => {
-            const minute = timeToMinutes(segment.startTime);
-            if (minute === null) return null;
-            const linkedTasks = floatingTasks.filter((task) => task.segmentId === segment.id);
-            return <ScheduleSegmentCard key={segment.id} segment={segment} hourHeight={HOUR_HEIGHT} interactive={!compact} goalTitles={goals.filter((goal) => segment.goalIds?.includes(goal.id)).map((goal) => goal.title)} onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }} onChange={(updates) => changeSegmentTime(segment, updates)} onAction={(action) => { void handleSegmentAction(segment, action); }}>{linkedTasks.map((task) => renderCalendarTask(task, true))}</ScheduleSegmentCard>;
-          })}
-          <div className={`pointer-events-none absolute inset-y-0 left-0 [&_button]:pointer-events-auto [&_a]:pointer-events-auto ${hasLane ? compact ? 'right-[38%]' : 'right-[38%] sm:right-40' : 'right-0'}`}>
+          <div className="pointer-events-none absolute inset-0 [&_button]:pointer-events-auto [&_a]:pointer-events-auto">
             {timelineItems.map(placement => placement.item.type === 'task'
               ? scheduledBlock(placement.item.value, placement)
-              : renderEvent(placement.item.value, placement))}
+              : placement.item.type === 'event' ? renderEvent(placement.item.value, placement)
+              : placement.item.type === 'recorded' ? <RecordedTimeTile key={placement.key} placement={{ ...placement, item: placement.item.value }} style={timelineStyle(placement)} hourHeight={HOUR_HEIGHT} compact={compact} onOpen={openRecordedBlock} />
+              : <ScheduleSegmentCard key={placement.key} segment={placement.item.value} hourHeight={HOUR_HEIGHT} horizontalStyle={{ left: timelineStyle(placement).left, width: timelineStyle(placement).width, right: 'auto', pointerEvents: 'auto' }} interactive={!compact} goalTitles={goals.filter((goal) => placement.item.type === 'segment' && placement.item.value.goalIds?.includes(goal.id)).map((goal) => goal.title)} onEdit={() => { setSelectedDate(date); setViewMode('day'); if (placement.item.type === 'segment') openSegmentModal(placement.item.value); }} onChange={(updates) => placement.item.type === 'segment' ? changeSegmentTime(placement.item.value, updates) : Promise.resolve()} onAction={(action) => { if (placement.item.type === 'segment') void handleSegmentAction(placement.item.value, action); }}>{floatingTasks.filter(task => placement.item.type === 'segment' && task.segmentId === placement.item.value.id).map(task => renderCalendarTask(task, true))}</ScheduleSegmentCard>)}
           </div>
-          {hasLane && <RecordedTimeLane blocks={timeline} hourHeight={HOUR_HEIGHT} compact={compact} onOpen={openRecordedBlock} />}
           {isToday && <div ref={nowMarker} className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span className="h-2.5 w-2.5 rounded-full bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)]" /><span className="h-0.5 flex-1 bg-gradient-to-r from-rose-500 to-rose-500/40" /></div>}
         </div>
       </div>
