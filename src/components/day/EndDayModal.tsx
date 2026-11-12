@@ -50,6 +50,7 @@ import { doc, onSnapshot } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
 import type { DayRecord } from '@/types/dayCycle';
 import { blocksDayReview, pausedFocusForDayReview } from '@/utils/dayReviewTimer';
+import { restoreReviewDraft, reviewConflicts, resolveReviewConflicts, type ReflectionField, type ReviewDraft, type ReviewReflection } from '@/lib/dayClosureDraft';
 
 interface EndDayModalProps {
   isOpen: boolean;
@@ -111,6 +112,9 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const [isClosing, setIsClosing] = useState(false);
   const [ritualDate, setRitualDate] = useState<string | null>(null);
   const [draftReadyKey, setDraftReadyKey] = useState<string | null>(null);
+  const dirtyRef = useRef<Partial<Record<ReflectionField, boolean>>>({});
+  const baseRef = useRef<ReviewReflection>({ good: "", wrong: "", improve: "", rating: 4 });
+  const [resolutionVersion, setResolutionVersion] = useState(0);
 
   // Journal reflection states
   const [tomorrowExpanded, setTomorrowExpanded] = useState(true);
@@ -143,46 +147,81 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     }, () => setTargetDay({ dateId: targetDateId, loaded: true, error: 'This day’s priorities could not be loaded. Reopen the review to retry.' }));
   }, [isOpen, user?.uid, targetDateId]);
 
+  const queuedReflection = pendingReviews.find(review => review.dateId === targetDateId)?.writes.find(write => write.collection === 'reflections')?.patch;
+  const source: ReviewReflection = {
+    good: typeof queuedReflection?.good === 'string' ? queuedReflection.good : existingReflection?.good ?? '',
+    wrong: typeof queuedReflection?.wrong === 'string' ? queuedReflection.wrong : existingReflection?.wrong ?? '',
+    improve: typeof queuedReflection?.improve === 'string' ? queuedReflection.improve : existingReflection?.improve ?? '',
+    rating: typeof queuedReflection?.rating === 'number' ? queuedReflection.rating : existingReflection?.rating ?? 4,
+  };
+  const initializedKey = useRef<string | null>(null);
   useEffect(() => {
-    if (!isOpen) { setDraftReadyKey(null); setTomorrowExpanded(true); return; }
-    if (!reflectionsLoaded) return;
-    const draft = user?.uid ? localCache.get<{
-      good: string; wrong: string; improve: string; rating: number;
-      triage: Record<string, "carry" | "drop">;
-    }>(user.uid, `endDayDraft:${targetDateId}`) : null;
+    if (!isOpen) { initializedKey.current = null; setDraftReadyKey(null); setTomorrowExpanded(true); return; }
+    if (!reflectionsLoaded || !user?.uid) return;
+    const key = `${user.uid}:${targetDateId}`;
+    if (initializedKey.current === key) return;
+    const draft = localCache.get<ReviewDraft>(user.uid, `endDayDraft:${targetDateId}`);
     const queued = pendingReviews.find(review => review.dateId === targetDateId);
-    const reflection = queued?.writes.find(write => write.collection === 'reflections')?.patch;
-    setGoodText(draft?.good ?? (typeof reflection?.good === 'string' ? reflection.good : existingReflection?.good) ?? "");
-    setWrongText(draft?.wrong ?? (typeof reflection?.wrong === 'string' ? reflection.wrong : existingReflection?.wrong) ?? "");
-    setImproveText(draft?.improve ?? (typeof reflection?.improve === 'string' ? reflection.improve : existingReflection?.improve) ?? "");
-    setDayRating(draft?.rating ?? (typeof reflection?.rating === 'number' ? reflection.rating : existingReflection?.rating) ?? 4);
+    const restored = restoreReviewDraft(draft, source);
+    dirtyRef.current = restored.dirty;
+    baseRef.current = restored.base;
+    setGoodText(restored.values.good); setWrongText(restored.values.wrong);
+    setImproveText(restored.values.improve); setDayRating(restored.values.rating);
     setTriageActions(draft?.triage ?? Object.fromEntries((queued?.writes ?? [])
       .filter(write => write.collection === 'segmentTasks')
       .map(write => [write.id, write.patch.status === 'dropped' ? 'drop' as const : 'carry' as const])));
-    // Opening (or reopening) a review never opts into the crossing ritual.
-    // Legacy drafts may contain an automatically prepared cross; ignore that field.
     setRitualDate(null);
-    setDraftReadyKey(`${user?.uid ?? ""}:${targetDateId}`);
-    setIsSubmitting(false);
-    setIsClosing(false);
-    setSubmitError(null);
-    submittingRef.current = false;
+    initializedKey.current = key;
+    setDraftReadyKey(key);
+    setIsSubmitting(false); setIsClosing(false); setSubmitError(null); submittingRef.current = false;
   }, [isOpen, targetDateId, user?.uid, reflectionsLoaded]);
 
+  // Reflect later cache/network hydration and same-day saves only in untouched fields.
+  useEffect(() => {
+    if (!isOpen || !user?.uid || draftReadyKey !== `${user.uid}:${targetDateId}` || initializedKey.current !== draftReadyKey) return;
+    const dirty = dirtyRef.current;
+    if (!dirty.good) setGoodText(source.good);
+    if (!dirty.wrong) setWrongText(source.wrong);
+    if (!dirty.improve) setImproveText(source.improve);
+    if (!dirty.rating) setDayRating(source.rating);
+    for (const field of ['good', 'wrong', 'improve', 'rating'] as const) {
+      if (!dirty[field]) Object.assign(baseRef.current, { [field]: source[field] });
+    }
+  }, [isOpen, user?.uid, targetDateId, draftReadyKey, source.good, source.wrong, source.improve, source.rating, goodText, wrongText, improveText, dayRating]);
+
+  const values: ReviewReflection = {
+    good: dirtyRef.current.good ? goodText : source.good,
+    wrong: dirtyRef.current.wrong ? wrongText : source.wrong,
+    improve: dirtyRef.current.improve ? improveText : source.improve,
+    rating: dirtyRef.current.rating ? dayRating : source.rating,
+  };
+  const conflicts = draftReadyKey === `${user?.uid ?? ''}:${targetDateId}`
+    ? reviewConflicts(values, dirtyRef.current, baseRef.current, source) : [];
+  const resolveConflicts = (choice: 'saved' | 'review') => {
+    const resolved = resolveReviewConflicts(conflicts, choice, dirtyRef.current, baseRef.current, source);
+    dirtyRef.current = resolved.dirty;
+    baseRef.current = resolved.base;
+    setResolutionVersion(version => version + 1);
+  };
+  const markEdited = (field: ReflectionField) => {
+    if (!dirtyRef.current[field]) Object.assign(baseRef.current, { [field]: source[field] });
+    dirtyRef.current[field] = true;
+  };
+  const draftData = () => ({ ...values, triage: triageActions, dirty: { ...dirtyRef.current }, base: { ...baseRef.current } });
 
   const keepDraft = () => {
     if (user?.uid && draftReadyKey === `${user.uid}:${targetDateId}` && !isSubmitting && !isClosing) {
-      localCache.set(user.uid, `endDayDraft:${targetDateId}`, { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating, triage: triageActions });
+      localCache.set(user.uid, `endDayDraft:${targetDateId}`, draftData());
     }
   };
   useEffect(() => {
     if (!isOpen || isSubmitting || isClosing || draftReadyKey !== `${user?.uid ?? ''}:${targetDateId}`) return;
     const timer = window.setTimeout(keepDraft, 400);
     return () => window.clearTimeout(timer);
-  }, [isOpen, user?.uid, targetDateId, goodText, wrongText, improveText, dayRating, triageActions, ritualDate, draftReadyKey, isSubmitting, isClosing]);
+  }, [isOpen, user?.uid, targetDateId, goodText, wrongText, improveText, dayRating, triageActions, ritualDate, draftReadyKey, isSubmitting, isClosing, source.good, source.wrong, source.improve, source.rating, resolutionVersion]);
   const draftSnapshot = useRef<{ uid: string; dateId: string; data: Record<string, unknown>; writable: boolean } | null>(null);
   if (isOpen && user?.uid && draftReadyKey === `${user.uid}:${targetDateId}`) {
-    draftSnapshot.current = { uid: user.uid, dateId: targetDateId, data: { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating, triage: triageActions }, writable: !isSubmitting && !isClosing };
+    draftSnapshot.current = { uid: user.uid, dateId: targetDateId, data: draftData(), writable: !isSubmitting && !isClosing };
   }
   useEffect(() => {
     const owner = user?.uid, date = targetDateId;
@@ -221,7 +260,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const snapshot = buildDayReviewSummary({
     dateId: targetDateId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions, chillSessions,
     tasks: todayTasks, habits: [...allDayHabits, ...segments.flatMap(segment => segment.habits)],
-    history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: dayRating,
+    history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: values.rating,
   });
   const { totalFocusSeconds, totalChillSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
     topPrioritiesTotal, topPrioritiesCompleted, longestSessionSeconds, bestFocusHour, focusTimePerCategory } = snapshot;
@@ -238,7 +277,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   };
 
   const handleFinishEndDay = async () => {
-    if (submittingRef.current || habitSaving) return;
+    if (submittingRef.current || habitSaving || conflicts.length || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
     const uid = user?.uid;
     if (!uid) { setSubmitError("Sign in before saving your review."); return; }
     if (isDaySaving(`${uid}:${targetDateId}`)) {
@@ -252,14 +291,12 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       submittingRef.current = true;
       setIsSubmitting(true);
       setSubmitError(null);
-      localCache.set(uid, `endDayDraft:${targetDateId}`, {
-        good: goodText, wrong: wrongText, improve: improveText, rating: dayRating, triage: triageActions,
-      });
+      localCache.set(uid, `endDayDraft:${targetDateId}`, draftData());
       // The dialog closes only after its full recovery intent is in IndexedDB.
       await queueDayReview({
         dateId: targetDateId, tasks: pendingTasks, triage: triageActions, snapshot, pausedFocus: pausedFocusToSave,
         ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour) ? { ritual: { dateId: ritualDate } } : {}),
-        reflection: { good: goodText, wrong: wrongText, improve: improveText, rating: dayRating,
+        reflection: { ...values,
           createdAt: existingReflection?.createdAt },
       }, assertTimersForReview);
       if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
@@ -273,7 +310,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     }
   };
 
-  const activeRating = hoverRating !== null ? hoverRating : dayRating;
+  const activeRating = hoverRating !== null ? hoverRating : values.rating;
 
   let formattedDate = targetDateId;
   try {
@@ -498,7 +535,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   <button
                     key={star}
                     type="button"
-                    onClick={() => setDayRating(star)}
+                    onClick={() => { markEdited("rating"); setDayRating(star); }}
                     onMouseEnter={() => setHoverRating(star)}
                     onMouseLeave={() => setHoverRating(null)}
                     className="p-1 rounded-xl hover:scale-110 active:scale-95 transition-transform"
@@ -535,8 +572,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   </label>
                 </div>
                 <AutoResizeTextarea
-                  value={wrongText}
-                  onChange={(e) => setWrongText(e.target.value)}
+                  value={values.wrong}
+                  onChange={(e) => { markEdited("wrong"); setWrongText(e.target.value); }}
                   placeholder="What distracted you today? Did you procrastinate on certain topics? Any lessons learned?"
                   minHeight={76}
                   className="w-full bg-background/60 border border-rose-500/20 rounded-xl p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/20 transition leading-relaxed"
@@ -552,8 +589,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   </label>
                 </div>
                 <AutoResizeTextarea
-                  value={goodText}
-                  onChange={(e) => setGoodText(e.target.value)}
+                  value={values.good}
+                  onChange={(e) => { markEdited("good"); setGoodText(e.target.value); }}
                   placeholder="What did you execute well? Concepts grasped, deep focus moments, or consistency wins?"
                   minHeight={76}
                   className="w-full bg-background/60 border border-amber-500/20 rounded-xl p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/20 transition leading-relaxed"
@@ -569,8 +606,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   </label>
                 </div>
                 <AutoResizeTextarea
-                  value={improveText}
-                  onChange={(e) => setImproveText(e.target.value)}
+                  value={values.improve}
+                  onChange={(e) => { markEdited("improve"); setImproveText(e.target.value); }}
                   placeholder="What is your #1 non-negotiable target tomorrow? At what time will you begin your first sprint?"
                   minHeight={76}
                   className="w-full bg-background/60 border border-emerald-500/20 rounded-xl p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20 transition leading-relaxed"
@@ -633,7 +670,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         </div>
 
         {/* ── Scrollable Single Ultimate Column Body ── */}
-        <div ref={node => { if (node) node.inert = isSubmitting; }} className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-7">
+        <div ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-7">
           {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
             <span>Chill is running <strong className="ml-1 font-mono"><ChillClock session={chill} /></strong></span>
             <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => stopChill()}>Stop &amp; log Chill</button>
@@ -647,6 +684,14 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         </div>
 
         {statsLoading && <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">Loading the saved records for this day…</p>}
+        {conflicts.length > 0 && <div role="alert" className="space-y-2 px-6 pb-3 text-xs text-amber-600">
+          <p>Your saved journal and unfinished Day Closure edits differ. Choose which version to use before closing the day:</p>
+          {conflicts.map(field => <div key={field} className="rounded-lg border border-amber-500/30 p-2">
+            <strong>{field === 'good' ? 'Wins' : field === 'wrong' ? 'Difficulties' : field === 'improve' ? 'Improvements' : 'Rating'}</strong>
+            <p>Saved journal: {String(source[field]) || '(empty)'}</p><p>Day Closure: {String(values[field]) || '(empty)'}</p>
+          </div>)}
+          <div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('saved')}>Use saved journal</button><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('review')}>Keep Day Closure edits</button></div>
+        </div>}
         {(submitError || statsError) && <p role="alert" className="px-6 pb-3 text-xs text-rose-500">{submitError || statsError} Your review stays open so you can retry.</p>}
         {/* ── Sticky Footer ── */}
         <div className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
@@ -662,7 +707,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           <button
             type="button"
             onClick={handleFinishEndDay}
-            disabled={isSubmitting || habitSaving || runningChillInReview || statsLoading || Boolean(statsError)}
+            disabled={isSubmitting || habitSaving || runningChillInReview || statsLoading || Boolean(statsError) || conflicts.length > 0 || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`}
             className="flex items-center gap-2 px-6 py-2.5 rounded-xl bg-primary text-primary-foreground text-xs sm:text-sm font-bold shadow-lg shadow-primary/25 hover:shadow-xl hover:scale-[1.01] active:scale-[0.99] transition-all disabled:opacity-50"
           >
             <MoonStar className="w-4 h-4" />

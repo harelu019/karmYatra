@@ -26,7 +26,7 @@
   /* Keep the same timing when entering, leaving, and releasing a tab.
      Transform feedback stays on the compositor; never animate row geometry. */
   transition-property: background-color, color, border-color, transform;
-  transition-duration: var(--ui-motion-fast);
+  transition-duration: 260ms;
   transition-timing-function: var(--ui-motion-ease);
 }
 .sidebar-review-toggle svg { transition: transform var(--ui-motion-standard) var(--ui-motion-ease); }
