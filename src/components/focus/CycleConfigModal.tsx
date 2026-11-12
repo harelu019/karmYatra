@@ -15,6 +15,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
+import { cycleBreakShare } from "@/utils/cycleBreakShare";
 
 interface CycleConfigModalProps {
   isOpen: boolean;
@@ -97,11 +98,10 @@ export function CycleConfigModal({
     }
   };
 
-  // Calculate total cycle loop duration
-  const totalLoopMins =
-    mode === "pomodoro"
-      ? focusMins * roundsCount + shortBreakMins * (roundsCount - 1) + longBreakMins
-      : focusMins + longBreakMins;
+  const { totalMinutes: totalLoopMins, breakMinutes, percentage: breakPercentage } =
+    cycleBreakShare(mode === "pomodoro" ? "pomodoro" : "ultradian", focusMins, shortBreakMins, longBreakMins, roundsCount);
+  // Green at the example; red at 20 percentage points away or further.
+  const comparisonHue = 120 * (1 - Math.min(Math.abs(breakPercentage - 20) / 20, 1));
 
   return (
     <div className="fixed inset-0 z-50 bg-black/70 surface-tint flex items-center justify-center p-4 overflow-y-auto">
@@ -146,6 +146,19 @@ export function CycleConfigModal({
             <span className="font-mono text-muted-foreground">
               Total: {Math.floor(totalLoopMins / 60)}h {totalLoopMins % 60}m
             </span>
+          </div>
+
+          <div className="rounded-xl border border-border/60 bg-card/70 p-3 space-y-1.5 text-xs">
+            <div className="flex items-center justify-between gap-3">
+              <span className="font-semibold text-foreground">Break time in this loop</span>
+              <span className="inline-flex items-center gap-2 font-mono font-bold text-foreground">
+                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: `hsl(${comparisonHue} 70% 45%)` }} />{breakPercentage.toFixed(1)}%
+              </span>
+            </div>
+            <p className="text-muted-foreground">{breakMinutes} min of {totalLoopMins} min total, including {mode === "pomodoro" ? "the long break" : "recovery"}.</p>
+            <div className="h-2 rounded-full" aria-hidden="true" style={{ background: 'linear-gradient(to right, hsl(0 70% 40%), hsl(120 70% 40%))' }} />
+            <p className="text-muted-foreground">Red: 20 or more percentage points from 20% · Green: at 20%.</p>
+            <p className="text-muted-foreground">A <a className="underline text-primary" href="https://pubmed.ncbi.nlm.nih.gov/36859717/" target="_blank" rel="noreferrer">student study</a> used 24 minutes of work and 6 minutes of break (20%). Comparison only; no universal ideal. Adjust to your needs.</p>
           </div>
 
           {/* Visual Step Pills Preview */}

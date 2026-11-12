@@ -38,3 +38,12 @@ test('editing a queued session duration preserves proportions and total seconds'
   assert.equal(scaled.reduce((sum, part) => sum + part.durationSeconds, 0), 100);
   assert.deepEqual(scaleTaskWork([], 100), []);
 });
+
+test('habit and goal focus remains separately attributed through queue normalization and switches', () => {
+  const queue = normalizeFocusQueue([{ taskId: 'same', taskTitle: 'Task' }, { taskId: 'habit:same', taskTitle: 'Habit' }, { taskId: 'goal:same', taskTitle: 'Goal' }]);
+  assert.deepEqual(queue.map(item => item.taskId), ['same', 'habit:same', 'goal:same']);
+  const first = { ...session, taskId: queue[0].taskId, taskTitle: queue[0].taskTitle };
+  const habit = { ...first, ...recordTaskSwitch(first, 30), taskId: queue[1].taskId, taskTitle: queue[1].taskTitle };
+  const goal = { ...habit, ...recordTaskSwitch(habit, 70), taskId: queue[2].taskId, taskTitle: queue[2].taskTitle };
+  assert.deepEqual(finalizeTaskWork(goal, 120)!.map(item => [item.taskId, item.durationSeconds]), [['same', 30], ['habit:same', 40], ['goal:same', 50]]);
+});

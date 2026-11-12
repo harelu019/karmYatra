@@ -20,7 +20,6 @@ import {
   Activity,
   BarChart2,
   Target,
-  Orbit,
   ShieldCheck,
   Trophy,
   Archive,
@@ -113,7 +112,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
     if (loc.startsWith('/focus')) return { title: 'Focus', icon: Timer, color: 'text-rose-400' };
     if (loc.startsWith('/habit-tracker')) return { title: 'Habits · Tracker', icon: Activity, color: 'text-teal-400' };
     if (loc.startsWith('/analysis')) return { title: 'Analysis', icon: BarChart2, color: 'text-violet-400' };
-    if (loc.startsWith('/kaalchakra')) return { title: 'Goal Calendar', icon: Orbit, color: 'text-amber-500 dark:text-amber-300' };
+    if (loc.startsWith('/kaalchakra')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
     if (loc.startsWith('/goals')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
     if (loc.startsWith('/promises')) return { title: 'Promises', icon: ShieldCheck, color: 'text-blue-400' };
     if (loc.startsWith('/flashback')) return { title: 'Flashback', icon: Sparkles, color: 'text-pink-400' };

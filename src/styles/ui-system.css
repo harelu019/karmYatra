@@ -23,8 +23,11 @@
   transition: border-color var(--ui-motion-fast) var(--ui-motion-ease);
 }
 .sidebar-link, .sidebar-icon {
-  transition: background-color var(--ui-motion-fast) var(--ui-motion-ease),
-    color var(--ui-motion-fast) var(--ui-motion-ease), border-color var(--ui-motion-fast) var(--ui-motion-ease);
+  /* Keep the same timing when entering, leaving, and releasing a tab.
+     Transform feedback stays on the compositor; never animate row geometry. */
+  transition-property: background-color, color, border-color, transform;
+  transition-duration: var(--ui-motion-fast);
+  transition-timing-function: var(--ui-motion-ease);
 }
 .sidebar-review-toggle svg { transition: transform var(--ui-motion-standard) var(--ui-motion-ease); }
 .sidebar-active-sheen::after { content: none; }

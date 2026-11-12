@@ -269,7 +269,7 @@ export function CommandPalette({
         <CommandSeparator />
 
         <CommandGroup heading="Navigation">
-          <CommandItem value="Goal Calendar Kaalchakra lifetime life calendar goal countdown day closure" onSelect={() => runCommand(() => setLocation('/kaalchakra'))} className="flex cursor-pointer items-center gap-2"><Orbit className="h-4 w-4 text-amber-500" /><span>Goal Calendar</span></CommandItem>
+          <CommandItem value="Goal Calendar Kaalchakra lifetime life calendar goal countdown day closure" onSelect={() => runCommand(() => setLocation('/goals?tab=calendar'))} className="flex cursor-pointer items-center gap-2"><Orbit className="h-4 w-4 text-amber-500" /><span>Goals · Calendar</span></CommandItem>
           <CommandItem
             onSelect={() => runCommand(() => setLocation("/"))}
             className="flex items-center gap-2 cursor-pointer"

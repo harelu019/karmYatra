@@ -63,13 +63,13 @@ export const GETTING_STARTED_STEPS: { title: string; description: string }[] = [
 
 export const GUIDE_SECTIONS: GuideSection[] = [
   {
-    id: "kaalchakra", tabLabel: "Goal Calendar", href: "/kaalchakra", icon: Orbit,
+    id: "kaalchakra", tabLabel: "Goals · Calendar", href: "/goals?tab=calendar", icon: Orbit,
     shortDescription: "See your goals in the days ahead, then deliberately close today.",
-    overview: "Goal Calendar links your existing goals to a continuous month calendar. Select one goal or see them together, pin your main countdown, and make room for short events.",
+    overview: "Open Calendar inside Goals to link your existing goals to a continuous month calendar. Select one goal or see them together, pin your main countdown, and make room for short events. Switch back to Wall to manage your goals.",
     tips: [
       { title: "A deadline stays connected", body: "Link existing goals and set their dates in Manage goal links. Changing a deadline updates Goals and every Goal Calendar view. Pin a goal to make its countdown the main one in All linked goals." },
       { title: "A cross is your choice", body: "Open Review today, then choose Cross today or drag the cross onto today if you want to mark it. Remove cross undoes that choice before saving. Close day saves your review either way; opening or saving a review never adds a cross automatically." },
-      { title: "Open with your keyboard", body: "Press G then L to open Goal Calendar. Find it in keyboard shortcut help or change the binding in Settings, just like the other tabs." },
+      { title: "Open with your keyboard", body: "Press G then L to open the Calendar view in Goals, or G then G for the Wall. Find these in keyboard shortcut help or change their bindings in Settings." },
       { title: "Reflect, expand, return", body: "After journaling, use the compact calendar or expand it into a spotlight. Return to review keeps your journal, task choices, selected goal, and calendar position. Only today accepts the crossing ritual; past reflections remain available." },
       { title: "An evidence-informed practice", body: "Inspired by Don’t Break the Chain (the Seinfeld strategy) and Life Calendars. Research supports monitoring goal progress, while this particular gesture and countdown are a reflection practice rather than an independently proven intervention. Open About in Goal Calendar for sources." },
     ],

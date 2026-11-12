@@ -1,5 +1,5 @@
 import { DateField } from '@/components/ui/date-field';
-import { useState } from 'react';
+import { Fragment, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
@@ -169,11 +169,13 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
   return (
     <AnimatePresence>
       <motion.div
+        key="editor-backdrop"
         className="fixed inset-0 z-50 bg-black/70 surface-tint"
         {...fadeMotion()}
         onClick={onCancel}
       />
       <motion.div
+        key="editor-dialog"
         role="dialog"
         aria-modal="true"
         aria-label={`Edit ${habit.name}`}
@@ -438,7 +440,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
       </motion.div>
 
       {pendingTargetChange && (
-        <>
+        <Fragment key="target-change-confirmation">
           <motion.div
             className="fixed inset-0 z-[60] bg-black/70 surface-tint"
             {...fadeMotion()}
@@ -491,7 +493,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
               </button>
             </div>
           </motion.div>
-        </>
+        </Fragment>
       )}
     </AnimatePresence>
   );

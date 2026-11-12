@@ -869,7 +869,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
 .sidebar-link {
   color: hsl(var(--sidebar-foreground) / .76);
   border: 1px solid transparent;
-  transition: color var(--ui-motion-fast) var(--sidebar-motion), background-color var(--ui-motion-fast) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion), padding var(--ui-motion-standard) var(--sidebar-motion), transform var(--ui-motion-standard) var(--sidebar-motion);
+  transition: color var(--ui-motion-fast) var(--sidebar-motion), background-color var(--ui-motion-fast) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion), transform var(--ui-motion-fast) var(--sidebar-motion);
 }
 .sidebar-link:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .sidebar-icon {
@@ -877,7 +877,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   color: hsl(var(--sidebar-foreground) / .74);
   background: hsl(var(--background) / .36);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .12);
-  transition: color var(--ui-motion-fast) var(--sidebar-motion), background-color var(--ui-motion-fast) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion), transform var(--ui-motion-standard) var(--sidebar-motion);
+  transition: color var(--ui-motion-fast) var(--sidebar-motion), background-color var(--ui-motion-fast) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion), transform var(--ui-motion-fast) var(--sidebar-motion);
 }
 .sidebar-link[aria-current="page"] {
   color: hsl(var(--sidebar-foreground));
@@ -925,8 +925,20 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   }
   .sidebar-link:hover .sidebar-icon { transform: translateY(-1px) scale(1.045); border-color: hsl(var(--primary) / .3); }
 }
-.sidebar-link:active { transform: scale(.975); transition-duration: 100ms; }
+.sidebar-link:active { transform: scale(.975); }
 .sidebar-link:active .sidebar-icon { transform: scale(.96); }
+/* Preserve color and focus feedback without spatial movement for either
+   the app preference or the operating system's reduced-motion setting. */
+html.reduce-motion :is(.sidebar-link, .sidebar-icon) {
+  transform: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.sidebar-link, .sidebar-icon) {
+    transform: none !important;
+    transition: none !important;
+  }
+}
 @keyframes sidebar-sheet-arrive {
   from { opacity: 0; transform: translateX(-6px); }
   to { opacity: 1; transform: translateX(0); }

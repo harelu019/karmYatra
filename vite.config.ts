@@ -50,7 +50,6 @@ export default defineConfig({
         "favicon.svg",
         "apple-touch-icon.png",
         "manifest.json",
-        "manifest.webmanifest",
         "icon-16.png",
         "icon-32.png",
         "icon-48.png",

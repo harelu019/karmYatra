@@ -19,7 +19,6 @@ import {
   Activity,
   BarChart2,
   Target,
-  Orbit,
   ShieldCheck,
   Sparkles,
   Trophy,
@@ -143,7 +142,6 @@ export function AppSidebar({
   const SECONDARY_NAV = [
     { href: '/habit-tracker', label: 'Habits', icon: Activity },
     { href: '/goals', label: 'Goals', icon: Target },
-    { href: '/kaalchakra', label: 'Goal Calendar', icon: Orbit },
     { href: '/promises', label: 'Promises', icon: ShieldCheck },
   ];
 
