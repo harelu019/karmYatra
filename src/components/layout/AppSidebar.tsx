@@ -1,10 +1,14 @@
+import { UI_EASE, UI_TRANSITION, collapseMotion } from '@/lib/uiMotion';
 import { SidebarSelectionMarker } from './SidebarSelectionMarker';
+import { useResizableSidebar } from '@/hooks/useResizableSidebar';
+import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '@/utils/sidebarGeometry';
+import './sidebar-resize.css';
 import { FEATURES } from "@/lib/features";
 import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
-import { motion, AnimatePresence } from 'framer-motion';
+import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
 import {
   Sun,
   CalendarClock,
@@ -24,7 +28,6 @@ import {
   Settings,
   LogOut,
   UserRound,
-  ChevronLeft,
   ChevronDown,
   X,
 } from 'lucide-react';
@@ -36,10 +39,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 
-const STORAGE_COLLAPSED_KEY = 'lumina_sidebar_collapsed';
 const STORAGE_GROWTH_OPEN_KEY = 'lumina_sidebar_growth_open';
-const SIDEBAR_EASE = [0.22, 1, 0.36, 1] as const;
-const SIDEBAR_SPRING = { type: 'spring' as const, stiffness: 340, damping: 35, mass: 0.85 };
+const SIDEBAR_EASE = UI_EASE;
+
 
 export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
   '/': () => import('@/pages/home'),
@@ -88,15 +90,8 @@ export function AppSidebar({
   const { todayTasks } = useTasks();
 
   const { settings } = useSettings();
-  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
-    if (typeof window === 'undefined') return false;
-    try {
-      return localStorage.getItem(STORAGE_COLLAPSED_KEY) === 'true';
-    } catch {
-      return false;
-    }
-  });
-
+  const systemReducedMotion = useReducedMotion();
+  const { isCollapsed, setIsCollapsed, expandedWidth, isResizing, width, handleProps } = useResizableSidebar();
   // Life & Mind dropdown open by default per user request
   const [isGrowthOpen, setIsGrowthOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -116,13 +111,9 @@ export function AppSidebar({
       if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'sidebar:collapse'))) {
         e.preventDefault();
         setIsCollapsed(true);
-        try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'true'); } catch {}
-        window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: true }));
       } else if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'sidebar:expand'))) {
         e.preventDefault();
         setIsCollapsed(false);
-        try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'false'); } catch {}
-        window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: false }));
       }
     };
 
@@ -133,21 +124,10 @@ export function AppSidebar({
   useEffect(() => {
     const handleExpand = () => {
       setIsCollapsed(false);
-      try { localStorage.setItem(STORAGE_COLLAPSED_KEY, 'false'); } catch {}
-      window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: false }));
     };
     window.addEventListener('lumina_sidebar_expand', handleExpand);
     return () => window.removeEventListener('lumina_sidebar_expand', handleExpand);
   }, []);
-
-  const toggleCollapse = () => {
-    setIsCollapsed((prev) => {
-      const next = !prev;
-      try { localStorage.setItem(STORAGE_COLLAPSED_KEY, String(next)); } catch {}
-      window.dispatchEvent(new CustomEvent('lumina_sidebar_collapse', { detail: next }));
-      return next;
-    });
-  };
 
   const pendingTodayCount = todayTasks.filter((t) => t.status === 'pending').length;
 
@@ -174,7 +154,7 @@ export function AppSidebar({
     { href: '/trophies', label: 'Trophies', icon: Trophy },
   ];
 
-  const renderNavLink = (item: { href: string; label: string; icon: any; badge?: number; badgeColor?: string }) => {
+  const renderNavLink = (item: { href: string; label: string; icon: any; badge?: number; badgeColor?: string }, collapsed = isCollapsed) => {
     const isActive = location === item.href || (item.href !== '/' && location.startsWith(item.href));
     const Icon = item.icon;
     const navShortcut = NAV_SHORTCUTS.find(shortcut => shortcut.href === item.href);
@@ -200,12 +180,12 @@ export function AppSidebar({
         </span>
 
         <AnimatePresence initial={false}>
-          {!isCollapsed && (
+          {!collapsed && (
             <motion.span
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
-              transition={{ duration: 0.17, ease: SIDEBAR_EASE }}
+              transition={UI_TRANSITION}
               className="relative z-10 truncate flex-1 overflow-hidden whitespace-nowrap"
             >
               {item.label}
@@ -214,12 +194,12 @@ export function AppSidebar({
         </AnimatePresence>
 
         <AnimatePresence initial={false}>
-          {!isCollapsed && typeof item.badge === 'number' && item.badge > 0 && (
+          {!collapsed && typeof item.badge === 'number' && item.badge > 0 && (
             <motion.span
-              initial={{ opacity: 0, scale: 0.8 }}
-              animate={{ opacity: 1, scale: 1 }}
-              exit={{ opacity: 0, scale: 0.8 }}
-              transition={{ duration: 0.18 }}
+              initial={{ opacity: 0 }}
+              animate={{ opacity: 1 }}
+              exit={{ opacity: 0 }}
+              transition={UI_TRANSITION}
               className={`sidebar-badge relative z-10 px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}
             >
               {item.badge}
@@ -246,9 +226,9 @@ export function AppSidebar({
       );
   };
 
-  const sidebarBody = (
-    <div data-collapsed={isCollapsed} className="sidebar-glass relative flex min-h-0 flex-col overflow-hidden text-sidebar-foreground select-none">
-      <SidebarSelectionMarker route={location} collapsed={isCollapsed} reduceMotion={settings.reduceMotion} />
+  const sidebarBody = (collapsed: boolean) => (
+    <div data-collapsed={collapsed} className="sidebar-glass relative flex min-h-0 flex-col overflow-hidden text-sidebar-foreground select-none">
+      <SidebarSelectionMarker route={location} collapsed={collapsed} reduceMotion={settings.reduceMotion} />
       {/* Brand Header */}
       <div className="sidebar-header relative z-10 flex min-h-[72px] items-center justify-between gap-1 border-b border-border/40 p-3.5 shrink-0">
         <Link href="/" onClick={onMobileClose} className="sidebar-brand flex min-w-0 items-center gap-2.5 overflow-hidden" aria-label="Karmyatra home">
@@ -256,12 +236,12 @@ export function AppSidebar({
             <BrandIcon />
           </div>
           <AnimatePresence initial={false}>
-            {!isCollapsed && (
+            {!collapsed && (
               <motion.div
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
                 exit={{ opacity: 0 }}
-                transition={{ duration: 0.3, ease: SIDEBAR_EASE }}
+                transition={UI_TRANSITION}
                 className="flex min-w-0 flex-col items-start gap-1 overflow-visible whitespace-nowrap"
               >
                 <span className="sidebar-wordmark font-serif text-[20px] font-black tracking-tight leading-none">Karmyatra</span>
@@ -270,17 +250,6 @@ export function AppSidebar({
             )}
           </AnimatePresence>
         </Link>
-
-        {/* Desktop Collapse Button */}
-        {!isCollapsed && <button
-          type="button"
-          onClick={toggleCollapse}
-          title="Collapse sidebar (Press [ )"
-          aria-label="Collapse sidebar"
-          className="hidden md:flex p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors shrink-0"
-        >
-          <ChevronLeft className="w-4 h-4" />
-        </button>}
 
         {/* Mobile close */}
         <button
@@ -298,7 +267,7 @@ export function AppSidebar({
         {/* Work */}
         <div className="space-y-1">
           <AnimatePresence initial={false}>
-            {!isCollapsed && (
+            {!collapsed && (
               <motion.span
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -309,13 +278,13 @@ export function AppSidebar({
               </motion.span>
             )}
           </AnimatePresence>
-          {PRIMARY_NAV.map(renderNavLink)}
+          {PRIMARY_NAV.map(item => renderNavLink(item, collapsed))}
         </div>
 
         {/* Progress */}
         <div className="space-y-1 pt-2 border-t border-border/40">
           <AnimatePresence initial={false}>
-            {!isCollapsed && (
+            {!collapsed && (
               <motion.span
                 initial={{ opacity: 0 }}
                 animate={{ opacity: 1 }}
@@ -326,12 +295,12 @@ export function AppSidebar({
               </motion.span>
             )}
           </AnimatePresence>
-          {SECONDARY_NAV.map(renderNavLink)}
+          {SECONDARY_NAV.map(item => renderNavLink(item, collapsed))}
         </div>
 
         {/* Review (Collapsible, open by default) */}
         <div className="space-y-1 pt-2 border-t border-border/40">
-          {!isCollapsed ? (
+          {!collapsed ? (
             <div>
               <button
                 type="button"
@@ -350,19 +319,16 @@ export function AppSidebar({
               <AnimatePresence initial={false}>
                 {isGrowthOpen && (
                   <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.32, ease: SIDEBAR_EASE, opacity: { duration: 0.2 } }}
+                    {...collapseMotion()}
                     className="overflow-hidden space-y-1 pt-1"
                   >
-                    {GROWTH_NAV.map(renderNavLink)}
+                    {GROWTH_NAV.map(item => renderNavLink(item, collapsed))}
                   </motion.div>
                 )}
               </AnimatePresence>
             </div>
           ) : (
-            GROWTH_NAV.map(renderNavLink)
+            GROWTH_NAV.map(item => renderNavLink(item, collapsed))
           )}
         </div>
       </div>
@@ -370,7 +336,7 @@ export function AppSidebar({
       {/* Bottom Footer Actions */}
       <div className="sidebar-footer relative z-10 shrink-0 space-y-1 border-t border-border/40 px-2 py-3">
         {/* Search */}
-        {isCollapsed ? (
+        {collapsed ? (
           <Tooltip delayDuration={150}>
             <TooltipTrigger asChild>
               <button
@@ -400,15 +366,15 @@ export function AppSidebar({
 
 
         {/* Settings */}
-        {renderNavLink({ href: '/settings', label: 'Settings', icon: Settings })}
+        {renderNavLink({ href: '/settings', label: 'Settings', icon: Settings }, collapsed)}
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <button type="button" aria-label="Open user profile" className={`flex w-full items-center gap-2 rounded-xl border-t border-border/40 py-2 text-left hover:bg-muted/60 ${isCollapsed ? 'justify-center' : 'px-2'}`}>
+            <button type="button" aria-label="Open user profile" className={`flex w-full items-center gap-2 rounded-xl border-t border-border/40 py-2 text-left hover:bg-muted/60 ${collapsed ? 'justify-center' : 'px-2'}`}>
               <span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-primary/15 text-sm font-semibold text-primary">
                 {user?.photoURL ? <img src={user.photoURL} alt="" className="h-full w-full object-cover" referrerPolicy="no-referrer" /> : user?.displayName?.charAt(0).toUpperCase() || <UserRound className="h-4 w-4" />}
               </span>
-              {!isCollapsed && <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{user?.displayName || user?.email?.split('@')[0] || 'User'}</span><span className="block truncate text-[10px] text-muted-foreground">Profile & account</span></span>}
+              {!collapsed && <span className="min-w-0 flex-1"><span className="block truncate text-xs font-semibold">{user?.displayName || user?.email?.split('@')[0] || 'User'}</span><span className="block truncate text-[10px] text-muted-foreground">Profile & account</span></span>}
             </button>
           </DropdownMenuTrigger>
           <DropdownMenuContent side="top" align="start" className="max-w-[min(90vw,280px)]">
@@ -424,15 +390,35 @@ export function AppSidebar({
 
   return (
     <>
-      {/* Desktop Sidebar with Continuous Curtain Collapse/Expand Motion */}
+      {/* Resize follows the pointer; only snap and shortcut changes animate. */}
       <motion.aside
         initial={false}
-        animate={{ width: isCollapsed ? 80 : 232 }}
-        transition={{ duration: 0.38, ease: SIDEBAR_EASE }}
+        animate={{ width }}
+        transition={{ duration: settings.reduceMotion || systemReducedMotion ? 0 : isResizing && width !== SIDEBAR_COLLAPSED_WIDTH && width !== SIDEBAR_MIN_WIDTH ? 0 : 0.2, ease: SIDEBAR_EASE }}
         aria-label="Main navigation"
         className="sidebar-shell relative hidden h-full shrink-0 flex-col overflow-visible select-none sticky top-0 z-30 md:flex"
       >
-        {sidebarBody}
+        {sidebarBody(isCollapsed)}
+        <div
+          {...handleProps}
+          role="separator"
+          aria-label="Resize navigation"
+          aria-orientation="vertical"
+          aria-valuemin={SIDEBAR_COLLAPSED_WIDTH}
+          aria-valuemax={SIDEBAR_MAX_WIDTH}
+          aria-valuenow={Math.round(width)}
+          aria-valuetext={isCollapsed ? 'Collapsed. Drag right or press Enter to expand.' : `${Math.round(expandedWidth)} pixels. Drag to resize; press Enter to collapse.`}
+          tabIndex={0}
+          data-resizing={isResizing}
+          className="sidebar-resize-handle"
+          title={isCollapsed ? 'Drag to expand · Click to restore width' : 'Drag to resize · Click to collapse'}
+        >
+          <span aria-hidden="true" className="sidebar-resize-arrow">
+            <svg width="8.4" height="26.6" viewBox="0 0 12 38" fill="none">
+              <path d={isCollapsed ? 'M3 5 L9 19 L3 33' : 'M9 5 L3 19 L9 33'} stroke="currentColor" strokeWidth="1.25" strokeLinecap="round" strokeLinejoin="round" />
+            </svg>
+          </span>
+        </div>
       </motion.aside>
 
       {/* Mobile Backdrop & Drawer */}
@@ -452,10 +438,10 @@ export function AppSidebar({
               initial={{ x: -280 }}
               animate={{ x: 0 }}
               exit={{ x: -280 }}
-              transition={SIDEBAR_SPRING}
+              transition={UI_TRANSITION}
               className="sidebar-shell relative z-10 h-full w-72 text-sidebar-foreground"
             >
-              {sidebarBody}
+              {sidebarBody(false)}
             </motion.div>
           </div>
         )}

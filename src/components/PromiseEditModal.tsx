@@ -1,3 +1,5 @@
+import { surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
+import { promiseHealLimit, promiseHealCount } from '@/utils/promiseHealing';
 import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
@@ -10,6 +12,7 @@ import { getLocalTodayId } from '../utils/localDate';
 
 interface PromiseEditModalProps {
   isOpen: boolean;
+  statusNeedsConnection?: boolean;
   promise?: UserPromise | null;
   onSave: (promise: NewPromise) => Promise<void>;
   onUpdate: (promiseId: string, updates: PromiseUpdate) => Promise<void>;
@@ -19,6 +22,7 @@ interface PromiseEditModalProps {
 
 export function PromiseEditModal({
   isOpen,
+  statusNeedsConnection = false,
   promise,
   onSave,
   onUpdate,
@@ -26,6 +30,7 @@ export function PromiseEditModal({
   onClose,
 }: PromiseEditModalProps) {
   const isEditMode = Boolean(promise);
+  const mustHeal = promise?.status === 'broken' || (promise?.status === 'archived' && promise.archivedStatus === 'broken');
 
   const [images, setImages] = useState<CommitmentImage[]>([]);
   const [imagesBusy, setImagesBusy] = useState(false);
@@ -178,6 +183,7 @@ export function PromiseEditModal({
             initial={{ opacity: 0 }}
             animate={{ opacity: 1 }}
             exit={{ opacity: 0 }}
+            transition={UI_TRANSITION}
             onClick={onClose}
           />
 
@@ -192,10 +198,7 @@ export function PromiseEditModal({
               w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
               rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
             "
-            initial={{ opacity: 0, y: 40, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            {...surfaceMotion()}
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
@@ -321,11 +324,13 @@ export function PromiseEditModal({
                     onChange={(e) => setStatus(e.target.value as any)}
                     className="h-11 px-3.5 rounded-xl border border-[hsl(var(--border))] bg-transparent text-[15px] focus:outline-none focus:border-primary text-foreground"
                   >
-                    <option value="active" className="bg-[hsl(var(--popover))] text-foreground">Active</option>
-                    <option value="broken" className="bg-popover text-foreground">Broken · can be restored</option>
-                    <option value="completed" className="bg-[hsl(var(--popover))] text-foreground">Completed</option>
+                    <option value="active" disabled={mustHeal} className="bg-[hsl(var(--popover))] text-foreground">Active</option>
+                    <option value="broken" className="bg-popover text-foreground">Broken</option>
+                    <option value="completed" disabled={mustHeal} className="bg-[hsl(var(--popover))] text-foreground">Completed</option>
                     <option value="archived" className="bg-[hsl(var(--popover))] text-foreground">Archived</option>
                   </select>
+                  {statusNeedsConnection && <p className="text-xs leading-relaxed text-muted-foreground">Changing status requires an internet connection. Other edits can be saved offline.</p>}
+                  {mustHeal && <p className="text-xs leading-relaxed text-muted-foreground">{promiseHealCount(promise!) >= promiseHealLimit(promise!) ? 'This promise has reached its lifetime heal limit. Settings changes apply only to new promises.' : 'To try again, open this promise on the wall and choose Heal promise.'}</p>}
                 </div>
               )}
 

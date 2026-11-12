@@ -1,0 +1,105 @@
+/* One vocabulary for everyday interactions; immersion keeps its scene. */
+:root {
+  --ui-motion-fast: 140ms;
+  --ui-motion-standard: 200ms;
+  --ui-motion-expand: 220ms;
+  --ui-motion-ease: cubic-bezier(.2, .8, .2, 1);
+  --app-radius-small: 8px;
+  --app-radius-item: 16px;
+  --app-radius-popup: 16px;
+}
+.ui-control, .ui-status-control {
+  transition-property: background-color, border-color, color, opacity;
+  transition-duration: var(--ui-motion-fast);
+  transition-timing-function: var(--ui-motion-ease);
+}
+.ui-control::after, .hover-elevate::after, .active-elevate-2::after {
+  transition: background-color var(--ui-motion-fast) var(--ui-motion-ease);
+}
+.ui-thumb, .ui-chevron { transition: transform var(--ui-motion-standard) var(--ui-motion-ease); }
+.sidebar-shell { --sidebar-motion: var(--ui-motion-ease); }
+.sidebar-glass { animation: ui-fade-in var(--ui-motion-standard) var(--ui-motion-ease); }
+.sidebar-header, .sidebar-navigation, .sidebar-footer {
+  transition: border-color var(--ui-motion-fast) var(--ui-motion-ease);
+}
+.sidebar-link, .sidebar-icon {
+  transition: background-color var(--ui-motion-fast) var(--ui-motion-ease),
+    color var(--ui-motion-fast) var(--ui-motion-ease), border-color var(--ui-motion-fast) var(--ui-motion-ease);
+}
+.sidebar-review-toggle svg { transition: transform var(--ui-motion-standard) var(--ui-motion-ease); }
+.sidebar-active-sheen::after { content: none; }
+.ui-popup { border-radius: var(--app-radius-popup); }
+.ui-tooltip { border-radius: var(--app-radius-small); }
+.ui-dialog { border-radius: var(--app-radius-panel); }
+:is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim)[data-state="open"] {
+  animation: ui-surface-in var(--ui-motion-standard) var(--ui-motion-ease);
+}
+:is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim)[data-state="closed"] {
+  animation: ui-surface-out var(--ui-motion-fast) var(--ui-motion-ease);
+}
+.ui-scrim[data-state="open"] { animation-name: ui-fade-in; }
+.ui-scrim[data-state="closed"] { animation-name: ui-fade-out; }
+.ui-tooltip:is([data-state="delayed-open"], [data-state="instant-open"]) {
+  animation: ui-surface-in var(--ui-motion-standard) var(--ui-motion-ease);
+}
+.ui-sheet[data-state="open"] { animation: ui-sheet-in var(--ui-motion-standard) var(--ui-motion-ease); }
+.ui-sheet[data-state="closed"] { animation: ui-sheet-out var(--ui-motion-standard) var(--ui-motion-ease); }
+.ui-sheet[data-side="right"] { --ui-sheet-x: 100%; --ui-sheet-y: 0%; }
+.ui-sheet[data-side="left"] { --ui-sheet-x: -100%; --ui-sheet-y: 0%; }
+.ui-sheet[data-side="top"] { --ui-sheet-x: 0%; --ui-sheet-y: -100%; }
+.ui-sheet[data-side="bottom"] { --ui-sheet-x: 0%; --ui-sheet-y: 100%; }
+.ui-toast {
+  border-radius: var(--app-radius-popup);
+  transition: transform var(--ui-motion-standard) var(--ui-motion-ease), opacity var(--ui-motion-standard) var(--ui-motion-ease);
+  animation-duration: var(--ui-motion-standard);
+  animation-timing-function: var(--ui-motion-ease);
+}
+.ui-toast[data-swipe="move"] { transition: none; }
+.ui-navigation-content[data-motion^="from-"] { animation: ui-surface-in var(--ui-motion-standard) var(--ui-motion-ease); }
+.ui-navigation-content[data-motion^="to-"] { animation: ui-surface-out var(--ui-motion-fast) var(--ui-motion-ease); }
+.ui-navigation-indicator[data-state="visible"] { animation: ui-fade-in var(--ui-motion-fast) var(--ui-motion-ease); }
+.ui-navigation-indicator[data-state="hidden"] { animation: ui-fade-out var(--ui-motion-fast) var(--ui-motion-ease); }
+.ui-collapse { overflow: hidden; }
+.ui-collapse[data-state="open"] { animation: ui-expand var(--ui-motion-expand) var(--ui-motion-ease); }
+.ui-collapse[data-state="closed"] { animation: ui-collapse var(--ui-motion-expand) var(--ui-motion-ease); }
+.ui-tab-content[data-state="active"] { animation: ui-surface-in var(--ui-motion-standard) var(--ui-motion-ease); }
+/* Feedback belongs to the control/title, not to a filtered subtree. */
+.completion-checkbox {
+  transition: background-color var(--ui-motion-fast) var(--ui-motion-ease),
+    border-color var(--ui-motion-fast) var(--ui-motion-ease), color var(--ui-motion-fast) var(--ui-motion-ease);
+}
+.completion-title { transition: color var(--ui-motion-standard) var(--ui-motion-ease), opacity var(--ui-motion-standard) var(--ui-motion-ease); }
+[data-completing="true"] .completion-title, [data-finishing="true"] .completion-title { opacity: .65; text-decoration: line-through; }
+.completion-checkbox[aria-checked="true"] svg, .completion-checkbox[aria-pressed="true"] svg,
+.ui-status-control[data-state="checked"] svg { animation: ui-fade-in var(--ui-motion-fast) var(--ui-motion-ease); }
+.app-row, .app-button-secondary {
+  transition: background-color var(--ui-motion-fast) var(--ui-motion-ease),
+    border-color var(--ui-motion-fast) var(--ui-motion-ease), color var(--ui-motion-fast) var(--ui-motion-ease);
+}
+@layer base {
+  :where(button, input, textarea, select) {
+    transition-property: background-color, border-color, color, opacity;
+    transition-duration: var(--ui-motion-fast);
+    transition-timing-function: var(--ui-motion-ease);
+  }
+}
+@keyframes ui-surface-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
+@keyframes ui-surface-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(4px); } }
+@keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes ui-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes ui-sheet-in { from { transform: translate(var(--ui-sheet-x), var(--ui-sheet-y)); } to { transform: translate(0, 0); } }
+@keyframes ui-sheet-out { from { transform: translate(0, 0); } to { transform: translate(var(--ui-sheet-x), var(--ui-sheet-y)); } }
+@keyframes ui-expand {
+  from { height: 0; opacity: 0; }
+  to { height: var(--radix-collapsible-content-height, var(--radix-accordion-content-height)); opacity: 1; }
+}
+@keyframes ui-collapse {
+  from { height: var(--radix-collapsible-content-height, var(--radix-accordion-content-height)); opacity: 1; }
+  to { height: 0; opacity: 0; }
+}
+html.reduce-motion { --ui-motion-fast: 0ms; --ui-motion-standard: 0ms; --ui-motion-expand: 0ms; }
+@media (prefers-reduced-motion: reduce) {
+  :root { --ui-motion-fast: 0ms; --ui-motion-standard: 0ms; --ui-motion-expand: 0ms; }
+  :is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim, .ui-collapse, .ui-tab-content, .ui-sheet, .ui-toast, .ui-navigation-content, .ui-navigation-indicator) { animation: none !important; }
+}
+html.reduce-motion :is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim, .ui-collapse, .ui-tab-content, .ui-sheet, .ui-toast, .ui-navigation-content, .ui-navigation-indicator) { animation: none !important; }

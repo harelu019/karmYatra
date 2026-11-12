@@ -14,8 +14,8 @@ const readableDuration = (minutes: number) => {
   const hours = Math.floor(rounded / 60);
   return hours ? `${hours}h${rounded % 60 ? ` ${rounded % 60}m` : ''}` : `${rounded}m`;
 };
-export function PlanningFeedback({ tasks, dateId, compact = false, onReplan }: {
-  tasks: SegmentTask[]; dateId: string; compact?: boolean; onReplan?: () => void;
+export function PlanningFeedback({ tasks, dateId, compact = false, inline = false }: {
+  tasks: SegmentTask[]; dateId: string; compact?: boolean; inline?: boolean;
 }) {
   const { sessions } = useFocusSessions();
   const { settings } = useSettings();
@@ -36,17 +36,14 @@ export function PlanningFeedback({ tasks, dateId, compact = false, onReplan }: {
   if (!compact) return <aside aria-label="Planning feedback" className="app-glass-surface space-y-2 rounded-2xl border border-border/70 bg-muted/20 p-3 text-xs">{details}</aside>;
   const overbooked = feedback.overbookedMinutes > 0;
   const ratio = feedback.capacityMinutes > 0 ? Math.min(1, feedback.remainingMinutes / feedback.capacityMinutes) : feedback.remainingMinutes > 0 ? 1 : 0;
-  return <aside aria-label="Planning feedback" className="tasks-capacity" data-overbooked={overbooked || undefined}>
-    <span className="tasks-capacity-meter" aria-hidden="true"><span style={{ width: `${ratio * 100}%` }} /></span>
-    <span><strong>{readableDuration(feedback.remainingMinutes)}</strong> remaining <span aria-hidden="true">·</span> {readableDuration(feedback.capacityMinutes)} available</span>
-    {overbooked && <span className="tasks-capacity-over">{readableDuration(feedback.overbookedMinutes)} over</span>}
-    {feedback.unestimatedCount > 0 && <span>{feedback.unestimatedCount} without estimates</span>}
+  return <aside aria-label="Planning feedback" className={`tasks-capacity${inline ? ' tasks-capacity-inline' : ''}`} data-overbooked={overbooked || undefined}>
+    {!inline && <span className="tasks-capacity-meter" aria-hidden="true"><span style={{ width: `${ratio * 100}%` }} /></span>}
+    <span>{inline && '('}<strong className="font-mono tabular-nums">{readableDuration(feedback.remainingMinutes)}</strong> remaining <span aria-hidden="true">·</span> <span className="font-mono tabular-nums">{readableDuration(feedback.capacityMinutes)}</span> available{overbooked && <> <span aria-hidden="true">·</span> <span className="tasks-capacity-over"><span className="font-mono tabular-nums">{readableDuration(feedback.overbookedMinutes)}</span> over</span></>}{feedback.unestimatedCount > 0 && <> <span aria-hidden="true">·</span> {feedback.unestimatedCount} without estimates</>}{inline && ')'}</span>
     <Popover>
       <PopoverTrigger asChild><Button variant="ghost" size="icon" className="h-7 w-7" aria-label="View planning details"><Info aria-hidden="true" className="h-3.5 w-3.5" /></Button></PopoverTrigger>
       <PopoverContent align="start" className="w-[min(22rem,calc(100vw-2rem))] space-y-2 text-xs" aria-label="Planning details">
         <p className="font-semibold text-foreground">Planning capacity</p>{details}
       </PopoverContent>
     </Popover>
-    {overbooked && onReplan && <Button variant="ghost" size="sm" className="tasks-replan" onClick={onReplan}>Replan</Button>}
   </aside>;
 }

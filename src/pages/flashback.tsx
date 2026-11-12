@@ -1,3 +1,4 @@
+import { surfaceMotion } from '@/lib/uiMotion';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
@@ -61,9 +62,7 @@ export default function Flashback() {
 
           {/* ── Hero ── */}
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            {...surfaceMotion()}
           >
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
@@ -83,7 +82,7 @@ export default function Flashback() {
               type="button"
               onClick={() => onThisDayEntry && setJumpEntry(onThisDayEntry)}
               disabled={!onThisDayEntry}
-              whileHover={onThisDayEntry ? { y: -2 } : undefined}
+
               className="rounded-2xl border border-border/60 app-panel-fill p-4 text-left transition-colors hover:border-primary/30 disabled:cursor-default"
             >
               <div className="flex items-center gap-2 text-[10px] font-bold uppercase tracking-[0.16em] text-primary">
@@ -115,9 +114,7 @@ export default function Flashback() {
 
           {/* ── Content ── */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.15 }}
+            {...surfaceMotion()}
             className="app-glass-surface rounded-2xl border border-border/60 bg-card p-5 sm:p-7 flex flex-col gap-5"
           >
             {notEnoughTotal && (

@@ -1,6 +1,8 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
+import { AnimatePresence, motion } from "framer-motion";
+import { fadeMotion, sidePanelMotion, surfaceMotion } from "@/lib/uiMotion";
 import { addDays, format, startOfWeek, subMonths } from "date-fns";
 import {
   AlertTriangle,
@@ -194,12 +196,12 @@ function SearchResultsQuickMark({
                   ? `Mark ${habit.name} for today (currently ${state.status})`
                   : `${habit.name} is not scheduled today`
               }
-              className={`flex h-9 items-center gap-2 rounded-full border border-border/60 pl-1.5 pr-3 text-xs font-semibold transition-colors ${
+              className={`flex h-9 items-center gap-2 rounded-full border border-border/60 pl-1.5 pr-3 text-xs font-semibold ui-control ${
                 scheduled ? "hover:border-primary/40" : "opacity-45"
               }`}
             >
               <span
-                className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-foreground ${
+                className={`ui-status-control flex h-6 w-6 shrink-0 items-center justify-center rounded-full text-[11px] font-bold text-foreground ${
                   scheduled ? heatColor(intensity) : "bg-muted"
                 }`}
               >
@@ -289,18 +291,19 @@ function RangeDropdown({
       <button
         type="button"
         onClick={() => setOpen((current) => !current)}
+        aria-expanded={open}
         className="flex items-center gap-1 rounded-lg border border-border bg-background/60 px-2.5 py-1 text-[11px] font-bold capitalize text-foreground"
       >
         {value}
-        <ChevronDown className="h-3 w-3" />
+        <ChevronDown className={`ui-chevron h-3 w-3 ${open ? 'rotate-180' : ''}`} />
       </button>
-      {open && (
+      <AnimatePresence>{open && (
         <>
           <div
             className="fixed inset-0 z-[55]"
             onClick={() => setOpen(false)}
           />
-          <div className="absolute right-0 z-[56] mt-1 w-24 overflow-hidden rounded-lg border border-border bg-popover shadow-2xl">
+          <motion.div {...surfaceMotion()} className="absolute right-0 z-[56] mt-1 w-24 overflow-hidden rounded-[var(--app-radius-popup)] border border-border bg-popover shadow-2xl">
             {options.map((option) => (
               <button
                 key={option}
@@ -316,9 +319,9 @@ function RangeDropdown({
                 {option}
               </button>
             ))}
-          </div>
+          </motion.div>
         </>
-      )}
+      )}</AnimatePresence>
     </div>
   );
 }
@@ -349,7 +352,7 @@ function ScoreRing({ percent }: { percent: number }) {
           strokeLinecap="round"
           strokeDasharray={circumference}
           strokeDashoffset={offset}
-          className="stroke-primary transition-[stroke-dashoffset] duration-500"
+          className="stroke-primary transition-[stroke-dashoffset] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)]"
         />
       </svg>
       <span className="absolute text-base font-bold text-foreground">
@@ -694,14 +697,14 @@ export function LoopHabitTracker({
               onChange={(event) => setSearchQuery(event.target.value)}
               placeholder="Search habits…"
               aria-label="Search habits"
-              className="h-10 w-full rounded-xl border border-border bg-muted/50 pl-9 pr-8 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+              className="h-10 w-full rounded-xl border border-border bg-muted/50 pl-9 pr-8 text-sm text-foreground outline-none ui-control placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
             />
             {searchQuery && (
               <button
                 type="button"
                 onClick={() => setSearchQuery("")}
                 aria-label="Clear search"
-                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
               >
                 <X className="h-3.5 w-3.5" />
               </button>
@@ -711,7 +714,7 @@ export function LoopHabitTracker({
           <button
             type="button"
             onClick={handleExport}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
             aria-label="Export habit backup"
           >
             <Download className="h-4 w-4" />
@@ -719,12 +722,12 @@ export function LoopHabitTracker({
           <button
             type="button"
             onClick={() => void handleImport()}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl border border-border text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
             aria-label="Import habit backup"
           >
             <Upload className="h-4 w-4" />
           </button>
-          {onCreate && <button type="button" onClick={onCreate} className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+ New habit</button>}
+          {onCreate && <button type="button" onClick={onCreate} className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground ui-control hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+ New habit</button>}
           </div>
         </div>
       </div>
@@ -800,7 +803,7 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => setSelectedHabit(habit)}
-                    className={`sticky left-0 z-20 flex min-h-11 items-center justify-center border-b border-r border-border bg-card/95 px-1.5 text-left surface-tint transition-colors hover:bg-muted ${
+                    className={`sticky left-0 z-20 flex min-h-11 items-center justify-center border-b border-r border-border bg-card/95 px-1.5 text-left surface-tint ui-control hover:bg-muted ${
                       isWeeklyBroken
                         ? "ring-1 ring-red-400/70"
                         : isWeeklyAtRisk
@@ -823,7 +826,7 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => setSelectedHabit(habit)}
-                    className="sticky left-[68px] z-20 flex min-h-11 min-w-0 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left surface-tint transition-colors hover:bg-muted"
+                    className="sticky left-[68px] z-20 flex min-h-11 min-w-0 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left surface-tint ui-control hover:bg-muted"
                     title={`Open ${habit.name} details`}
                   >
                     <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-primary" />
@@ -872,7 +875,7 @@ export function LoopHabitTracker({
                           data-completing={completion.isCompleting(`${habit.id}-${date}`)}
                           aria-pressed={state.status === 'finished'}
                           onClick={(event) => handleCellClick(habit, date, event)}
-                          className={`completion-checkbox flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold transition-colors ${
+                          className={`completion-checkbox flex h-9 w-9 items-center justify-center rounded-lg text-[11px] font-bold ui-control ${
                             scheduled
                               ? heatColor(intensity)
                               : "bg-transparent opacity-35"
@@ -907,14 +910,15 @@ export function LoopHabitTracker({
         </div>
       </div>
 
-      {numericEditor &&
-        numericEditorState &&
-        createPortal(
-          <div
+      {typeof document !== 'undefined' && createPortal(
+        <AnimatePresence>{numericEditor && numericEditorState && (
+          <motion.div
+            {...fadeMotion()}
             className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 surface-tint"
             onClick={() => setNumericEditor(null)}
           >
-            <div
+            <motion.div
+              {...surfaceMotion()}
               role="dialog" aria-modal="true" aria-label="Edit habit progress"
               className="app-popup-surface flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
               onClick={(event) => event.stopPropagation()}
@@ -937,7 +941,7 @@ export function LoopHabitTracker({
                 <button
                   type="button"
                   onClick={() => setNumericEditor(null)}
-                  className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground"
                   aria-label="Close numerical habit editor"
                 >
                   <X className="h-4 w-4" />
@@ -1008,7 +1012,7 @@ export function LoopHabitTracker({
                       );
                       setNumericEditor(null);
                     }}
-                    className="h-11 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="ui-control h-11 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     Skip Day
                   </button>
@@ -1021,17 +1025,20 @@ export function LoopHabitTracker({
                   </button>
                 </div>
               </div>
-            </div>
-          </div>,
+            </motion.div>
+          </motion.div>
+        )}</AnimatePresence>,
           document.body,
         )}
 
-      {selectedHabit && (
-        <div
+      <AnimatePresence>{selectedHabit && (
+        <motion.div
+          {...fadeMotion()}
           className="fixed inset-0 z-50 bg-black/65 surface-tint"
           onClick={() => setSelectedHabit(null)}
         >
-          <aside
+          <motion.aside
+            {...sidePanelMotion()}
             role="dialog" aria-modal="true" aria-label="Habit analytics"
             className="app-popup-surface ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
             onClick={(event) => event.stopPropagation()}
@@ -1058,7 +1065,7 @@ export function LoopHabitTracker({
                       onEdit(selectedHabit);
                       setSelectedHabit(null);
                     }}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-primary/10 hover:text-primary"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-primary/10 hover:text-primary"
                     aria-label="Edit habit"
                   >
                     <PencilLine className="h-4 w-4" />
@@ -1071,7 +1078,7 @@ export function LoopHabitTracker({
                       await onArchive(selectedHabit.id);
                       setSelectedHabit(null);
                     }}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-amber-500/10 hover:text-amber-600"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-amber-500/10 hover:text-amber-600"
                     aria-label="Archive habit"
                   >
                     <Archive className="h-4 w-4" />
@@ -1081,7 +1088,7 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => setConfirmingDelete(true)}
-                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-red-500/10 hover:text-red-600"
+                    className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-red-500/10 hover:text-red-600"
                     aria-label="Delete habit"
                   >
                     <Trash2 className="h-4 w-4" />
@@ -1093,7 +1100,7 @@ export function LoopHabitTracker({
                     setSelectedHabit(null);
                     setConfirmingDelete(false);
                   }}
-                  className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
                   aria-label="Close analytics"
                 >
                   <X className="h-4 w-4" />
@@ -1121,14 +1128,14 @@ export function LoopHabitTracker({
                           toast.error(err instanceof Error ? err.message : 'Could not delete habit');
                         }
                       }}
-                      className="flex-1 rounded-lg bg-red-600 py-2 font-semibold text-white hover:bg-red-700 transition"
+                      className="ui-control flex-1 rounded-lg bg-red-600 py-2 font-semibold text-white hover:bg-red-700 "
                     >
                       Yes, Delete
                     </button>
                     <button
                       type="button"
                       onClick={() => setConfirmingDelete(false)}
-                      className="flex-1 rounded-lg bg-background/60 py-2 font-semibold text-foreground hover:bg-background transition"
+                      className="ui-control flex-1 rounded-lg bg-background/60 py-2 font-semibold text-foreground hover:bg-background "
                     >
                       Cancel
                     </button>
@@ -1439,16 +1446,18 @@ export function LoopHabitTracker({
                 </div>
               </section>
             </div>
-          </aside>
-        </div>
-      )}
+          </motion.aside>
+        </motion.div>
+      )}</AnimatePresence>
 
-      {overrideEditor && (
-        <div
+      <AnimatePresence>{overrideEditor && (
+        <motion.div
+          {...fadeMotion()}
           className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 surface-tint"
           onClick={() => setOverrideEditor(null)}
         >
-          <div
+          <motion.div
+            {...surfaceMotion()}
             role="dialog" aria-modal="true" aria-label="Habit override"
             className="app-popup-surface w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
             onClick={(event) => event.stopPropagation()}
@@ -1468,7 +1477,7 @@ export function LoopHabitTracker({
               <button
                 type="button"
                 onClick={() => setOverrideEditor(null)}
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="ui-control flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
                 aria-label="Close override editor"
               >
                 <X className="h-4 w-4" />
@@ -1499,7 +1508,7 @@ export function LoopHabitTracker({
                       { status: "skipped" },
                     )
                   }
-                  className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   Skip
                 </button>
@@ -1512,7 +1521,7 @@ export function LoopHabitTracker({
                       { status: "pending" },
                     )
                   }
-                  className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                  className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                 >
                   Uncheck
                 </button>
@@ -1595,7 +1604,7 @@ export function LoopHabitTracker({
                         { status: "skipped" },
                       )
                     }
-                    className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     Skip
                   </button>
@@ -1608,16 +1617,16 @@ export function LoopHabitTracker({
                         { status: "pending" },
                       )
                     }
-                    className="h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                    className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
                     Clear
                   </button>
                 </div>
               </div>
             )}
-          </div>
-        </div>
-      )}
+          </motion.div>
+        </motion.div>
+      )}</AnimatePresence>
     </section>
   );
 }

@@ -8,6 +8,7 @@ import {
   type TouchEvent as ReactTouchEvent,
 } from "react";
 import { AnimatePresence, motion } from "framer-motion";
+import { surfaceMotion } from "@/lib/uiMotion";
 import {
   ArrowUpDown,
   CalendarPlus,
@@ -925,8 +926,7 @@ export function HabitsTimeline({
                 ))}
                 {incomingSegments.length === 0 && (
                   <motion.div
-                    initial={{ opacity: 0, y: 8 }}
-                    animate={{ opacity: 1, y: 0 }}
+                    {...surfaceMotion()}
                     className="app-glass-surface pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center surface-tint"
                   >
                     <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">

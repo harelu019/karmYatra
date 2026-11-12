@@ -1,4 +1,5 @@
 import { useSettings } from "@/context/SettingsContext";
+import { taskDuplicateInput } from '@/utils/taskDuplicate';
 import { normalizeTaskTitle } from "@/utils/taskTitle";
 import { useActivityDay } from "./useActivityDay";
 import { createContext, createElement, useContext, type ReactNode } from "react";
@@ -111,6 +112,7 @@ export interface UseTasksReturn {
   loading: boolean;
   error: string | null;
   addTask: (task: NewSegmentTask) => Promise<SegmentTask | void>;
+  duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
   editTask: (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>) => Promise<void>;
   reorderTasks: (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]) => Promise<void>;
   setTaskQuadrant: (taskId: string, quadrant: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null) => Promise<void>;
@@ -377,6 +379,13 @@ function useTasksState(): UseTasksReturn {
       ? projectRecurringTasks(storedTasks, [projection.dateId], todayId).find((task) => task.id === taskId)
       : undefined;
   }, [storedById, storedTasks, todayId]);
+
+  const duplicateTask = async (taskId: string): Promise<SegmentTask | void> => {
+    if (!uid || activeUid.current !== uid) throw new Error('Your workspace changed. Open the current workspace to retry.');
+    const task = getTaskById(taskId);
+    if (!task) throw new Error('This task is no longer available.');
+    return addTask(taskDuplicateInput(task));
+  };
 
   const prepareTaskForFocus = async (taskId: string): Promise<SegmentTask> => {
     if (activeUid.current !== uid) throw new Error('Your workspace changed. Open the task again.');
@@ -745,6 +754,7 @@ function useTasksState(): UseTasksReturn {
     loading,
     error,
     addTask,
+    duplicateTask,
     editTask,
     reorderTasks,
     setTaskQuadrant,

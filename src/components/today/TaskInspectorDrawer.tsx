@@ -2,7 +2,7 @@ import { taskReminderEnabled } from '@/utils/taskReminders';
 import { DateField } from '@/components/ui/date-field';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { CheckCircle2, Play, Repeat, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Copy, Play, Repeat, Trash2, X } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useTasks, type TaskEdits } from '@/hooks/useTasks';
@@ -60,7 +60,7 @@ function taskDraft(task: SegmentTask, reminderDefault: 5 | 15 | 30): Draft {
 }
 
 export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline = false, onRestoreFocus, onReschedule }: TaskInspectorDrawerProps) {
-  const { allTasks, editTask, editTaskRecurrence, moveTaskDate, deleteTask, addSubtask, toggleSubtask, deleteSubtask, prepareTaskForFocus } = useTasks();
+  const { allTasks, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addSubtask, toggleSubtask, deleteSubtask, prepareTaskForFocus } = useTasks();
   const currentTask = useMemo(() => initialTask ? allTasks.find((item) => item.id === initialTask.id) ?? initialTask : null, [allTasks, initialTask]);
   const lastTask = useRef<SegmentTask | null>(null);
   if (currentTask) lastTask.current = currentTask;
@@ -78,6 +78,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const dirtyRef = useRef(dirty);
   dirtyRef.current = dirty;
   const [saving, setSaving] = useState(false);
+  const [duplicating, setDuplicating] = useState(false);
   const [error, setError] = useState('');
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [repeatOpen, setRepeatOpen] = useState(false);
@@ -207,6 +208,14 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     </div>
     <div className="flex-1 space-y-5 overflow-y-auto p-4">
       {task.status === 'pending' && <Button type="button" className="w-full" disabled={saving} onClick={() => void startFocus()}><Play className="mr-2 h-4 w-4" /> Start Focus</Button>}
+      <Button type="button" variant="outline" className="w-full" disabled={saving || duplicating} onClick={async () => {
+        if (duplicating) return;
+        setDuplicating(true);
+        try { await duplicateTask(task.id); toast.success('Saved task duplicated as a new, independent task.'); }
+        catch (err) { toast.error(err instanceof Error ? err.message : 'Could not duplicate task.'); }
+        finally { setDuplicating(false); }
+      }}><Copy className="mr-2 h-4 w-4" />{duplicating ? 'Duplicating…' : 'Duplicate task'}</Button>
+      {dirty.size > 0 && <p className="text-xs text-muted-foreground">Duplication uses the saved task; save your changes first to include them.</p>}
       <div className="space-y-1.5">
         <Label>Planned date</Label>
         <div className="flex items-center justify-between gap-2"><span className="text-sm">{formatTaskDate(task.dateId) || 'Unscheduled'}</span><Button type="button" size="sm" variant="outline" onClick={() => onReschedule ? onReschedule() : setDateOpen((open) => !open)} aria-expanded={onReschedule ? undefined : dateOpen}>Reschedule</Button></div>

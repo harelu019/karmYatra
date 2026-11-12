@@ -1,6 +1,7 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import { Check, Hash, ListChecks, Minus, NotebookPen, Pencil, SkipForward, Timer, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
@@ -117,7 +118,7 @@ function TaskRow({
   return (
     <div
       data-completing={completion.isCompleting(task.id)}
-      className={`flex flex-col gap-1.5 rounded-xl border p-2.5 transition-colors ${
+      className={`flex flex-col gap-1.5 rounded-xl border p-2.5 ui-control ${
         isDone
           ? 'border-emerald-500/25 bg-emerald-500/5'
           : 'border-border bg-background/45'
@@ -144,7 +145,7 @@ function TaskRow({
           disabled={isToggling}
           role="checkbox" aria-checked={isDone}
           aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
-          className={`completion-checkbox flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border transition-colors disabled:opacity-60 ${
+          className={`completion-checkbox flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ui-control disabled:opacity-60 ${
             isDone
               ? 'border-emerald-500/40 bg-emerald-500 text-white'
               : 'border-border bg-background/60 text-transparent hover:border-primary/50'
@@ -196,7 +197,7 @@ function TaskRow({
             type="button"
             onClick={handleEditOpen}
             aria-label="Edit task"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
           >
             <Pencil className="h-3.5 w-3.5" />
           </button>
@@ -205,7 +206,7 @@ function TaskRow({
           type="button"
           onClick={handleDeleteClick}
           aria-label="Delete task"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500"
+          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-rose-500/10 hover:text-rose-500"
         >
           <Trash2 className="h-3.5 w-3.5" />
         </button>
@@ -342,7 +343,7 @@ function NotesSection({
         placeholder="Plans, reminders, or context for this block (optional)"
         rows={3}
         maxLength={500}
-        className="resize-none rounded-xl border border-dashed border-border bg-background/45 px-3 py-2 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+        className="resize-none rounded-xl border border-dashed border-border bg-background/45 px-3 py-2 text-sm text-foreground outline-none ui-control placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
       />
     </div>
   );
@@ -382,9 +383,7 @@ export function HabitTrackingModal({
         <>
           <motion.div
             className="fixed inset-0 z-50 bg-black/70 surface-tint"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            {...fadeMotion()}
             onClick={onClose}
           />
           <motion.div
@@ -392,10 +391,7 @@ export function HabitTrackingModal({
             aria-modal="true"
             aria-label={title}
             className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-            initial={{ opacity: 0, y: 18, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 12, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            {...surfaceMotion()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4">
               <div className="min-w-0">
@@ -406,7 +402,7 @@ export function HabitTrackingModal({
                 type="button"
                 onClick={onClose}
                 aria-label="Close habit tracker"
-                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -450,7 +446,7 @@ export function HabitTrackingModal({
                           <article
                             data-completing={completion.isCompleting(habit.id)}
                             key={habit.id}
-                            className={`rounded-2xl border p-3 transition-colors ${getProgressTone(habit, state)}`}
+                            className={`rounded-2xl border p-3 ui-control ${getProgressTone(habit, state)}`}
                           >
                             <div className="flex items-start justify-between gap-3">
                               <div className="min-w-0">
@@ -475,7 +471,7 @@ export function HabitTrackingModal({
                                         : { status: 'skipped', value: habit.type !== 'checkmark' ? currentValue : undefined }
                                     )
                                   }
-                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border transition-colors ${
+                                  className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border ui-control ${
                                     isSkipped
                                       ? 'border-amber-500/30 bg-amber-500/15 text-amber-600 dark:text-amber-300'
                                       : 'border-border bg-background/55 text-muted-foreground hover:text-foreground'
@@ -496,7 +492,7 @@ export function HabitTrackingModal({
                                     completion.toggleCompletion(habit.id, state.status === 'finished', event.currentTarget, () => onUpdateState(habit.id, { status: state.status === 'finished' ? 'pending' : 'finished' }));
                                   }}
                                   role="checkbox" aria-checked={isDone} disabled={completion.isSaving(habit.id)}
-                                  className={`completion-checkbox flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold transition-colors ${
+                                  className={`completion-checkbox flex h-10 items-center justify-center gap-1.5 rounded-xl text-xs font-bold ui-control ${
                                     isDone
                                       ? 'bg-emerald-500 text-white'
                                       : 'bg-primary text-primary-foreground'
@@ -509,7 +505,7 @@ export function HabitTrackingModal({
                                   type="button"
                                   disabled={completion.isCompleting(habit.id)}
                                   onClick={() => onUpdateState(habit.id, { status: 'pending' })}
-                                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/55 text-xs font-bold text-muted-foreground transition-colors hover:text-foreground"
+                                  className="flex h-10 items-center justify-center gap-1.5 rounded-xl border border-border bg-background/55 text-xs font-bold text-muted-foreground ui-control hover:text-foreground"
                                 >
                                   <Minus className="h-3.5 w-3.5" />
                                   Pending

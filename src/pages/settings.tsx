@@ -88,6 +88,7 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   performance: <Gauge className="w-4 h-4" />,
   focus: <Timer className="w-4 h-4" />,
   plannerTasks: <CalendarCheck className="w-4 h-4" />,
+  promises: <Shield className="w-4 h-4" />,
   journal: <BookOpen className="w-4 h-4" />,
   dayTime: <Clock className="w-4 h-4" />,
   keyboard: <Keyboard className="w-4 h-4" />,
@@ -718,6 +719,7 @@ export default function SettingsPage() {
                                 )}
                                 <input
                                   type="number"
+                                  aria-label={def.label}
                                   min={def.min}
                                   max={def.max}
                                   step={def.step || 1}

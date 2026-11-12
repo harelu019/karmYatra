@@ -279,11 +279,11 @@ html.reduce-motion .page-glow { transition: none; }
 
 /* Focus has a single reading surface: its timer card, not a page-wide sheet. */
 .focus-timer-surface {
-  background-color: hsl(var(--card) / var(--app-surface-alpha));
+  background-color: var(--app-navigation-fill);
   box-shadow: var(--app-surface-shadow);
 }
 @media (prefers-reduced-transparency: reduce) {
-  .focus-timer-surface { background-color: hsl(var(--card)); }
+  .focus-timer-surface { background-color: var(--app-navigation-fill); }
 }
 
 /* Navigation shares one material in both themes. Match the sidebar's tint and
@@ -347,6 +347,14 @@ html.reduce-motion .page-glow { transition: none; }
 }
 .lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main
 :is(.kc-calendar, .kc-goal-overview, .kc-day-details, .kc-countdown-detail) { background: var(--app-panel-fill); }
+/* The full calendar is one sheet, so nested areas don't compound its alpha. */
+.lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main .kc-page > .kc-experience {
+  background: var(--app-navigation-fill);
+}
+.lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main .kc-page > .kc-experience .kc-view,
+.lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main .kc-page > .kc-experience :is(.kc-calendar, .kc-goal-overview, .kc-day-details) {
+  background: transparent;
+}
 @media (prefers-reduced-transparency: reduce) {
   :root { --app-surface-alpha: 1; }
   .connected-navigation .app-header.surface-tint,

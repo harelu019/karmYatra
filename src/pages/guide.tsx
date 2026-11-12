@@ -1,3 +1,4 @@
+import { surfaceMotion, collapseMotion } from '@/lib/uiMotion';
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
 import { motion, AnimatePresence } from "framer-motion";
@@ -51,10 +52,7 @@ function GuideCard({ section, defaultOpen }: { section: GuideSection; defaultOpe
       <AnimatePresence initial={false}>
         {open && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: "auto", opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.25, ease: "easeInOut" }}
+            {...collapseMotion()}
             className="overflow-hidden"
           >
             <div className="px-4 sm:px-5 pb-5 sm:pb-6 pt-1">
@@ -121,9 +119,7 @@ export default function Guide() {
 
           {/* ── Hero ── */}
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            {...surfaceMotion()}
           >
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
@@ -140,9 +136,7 @@ export default function Guide() {
 
           {/* ── Getting started ── */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.1 }}
+            {...surfaceMotion()}
             className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5"
           >
             <div className="flex items-center gap-2 mb-4">
@@ -172,9 +166,7 @@ export default function Guide() {
 
           {/* ── Search ── */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.15 }}
+            {...surfaceMotion()}
             className="relative"
           >
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
@@ -189,9 +181,7 @@ export default function Guide() {
 
           {/* ── Feature cards ── */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.2 }}
+            {...surfaceMotion()}
             className="flex flex-col gap-3"
           >
             {filteredSections.length > 0 ? (

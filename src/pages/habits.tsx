@@ -4,6 +4,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation } from 'wouter';
 import { addDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
+import { collapseMotion, surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { toast } from '@/lib/toast';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
 import { SegmentCard } from '@/components/SegmentCard';
@@ -374,9 +375,7 @@ export default function Habits() {
       <main className="workspace-page relative flex-1">
         <div className="flex w-full flex-col gap-4 sm:gap-6">
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            {...surfaceMotion()}
             className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
           >
             <div className="min-w-0">
@@ -456,15 +455,14 @@ export default function Habits() {
               )}
 
               <motion.div
-                initial={{ opacity: 0, y: 10 }}
-                animate={{ opacity: 1, y: 0 }}
-                transition={{ duration: 0.35, delay: 0.1 }}
+                {...surfaceMotion()}
                 className="flex flex-col gap-4"
               >
             <section id="habit-templates" hidden className="scroll-mt-4 overflow-hidden rounded-2xl border border-border app-panel-fill">
               <button
                 type="button"
                 onClick={() => setTemplatesExpanded((current) => !current)}
+                aria-expanded={templatesExpanded}
                 className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
               >
                 <div className="flex min-w-0 items-center gap-3">
@@ -484,7 +482,7 @@ export default function Habits() {
                   <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
                     {segmentTemplates.length + dayTemplates.length}
                   </span>
-                  <motion.div animate={{ rotate: templatesExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+                  <motion.div animate={{ rotate: templatesExpanded ? 180 : 0 }} transition={UI_TRANSITION}>
                     <ChevronDown className="h-4 w-4 text-muted-foreground" />
                   </motion.div>
                 </div>
@@ -493,10 +491,7 @@ export default function Habits() {
               <AnimatePresence initial={false}>
                 {templatesExpanded && (
                   <motion.div
-                    initial={{ height: 0, opacity: 0 }}
-                    animate={{ height: 'auto', opacity: 1 }}
-                    exit={{ height: 0, opacity: 0 }}
-                    transition={{ duration: 0.2 }}
+                    {...collapseMotion()}
                     className="overflow-hidden"
                   >
                     <div className="grid gap-4 px-4 py-4 md:grid-cols-2">

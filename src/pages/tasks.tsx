@@ -20,6 +20,8 @@ import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
 import { playCompletionChime } from '@/lib/confetti';
 import { observePendingWrite } from '@/lib/pendingWrite';
+import { UI_DURATION, collapseMotion, surfaceMotion } from '@/lib/uiMotion';
+import { COMPLETION_SETTLE_MS } from '@/lib/smoothCompletion';
 import { toast } from '@/lib/toast';
 import type { NewSegmentTask, SegmentTask } from '@/types/tasks';
 import {
@@ -37,7 +39,6 @@ type CompletionOverlay = {
   section: Omit<TaskListSection, 'entries'>;
   index: number;
   started: number;
-  leaving: boolean;
 };
 
 const closedSections = new Set(['finished', 'dropped']);
@@ -260,12 +261,12 @@ export default function TasksPage() {
     setModalBusy(false);
   }, []);
 
-  const persistOrder = useCallback((ids: string[], baseline: string[]) => {
+  const persistOrder = useCallback(async (ids: string[], baseline: string[]) => {
     const { pendingRows: rows, tasks: api } = current.current;
     const byId = new Map(rows.map(({ task }) => [task.id, task]));
     const ordered = ids.map((id) => byId.get(id)).filter((task): task is SegmentTask => Boolean(task));
-    if (!ordered.length) return;
-    void run(ordered.map((task) => task.id), 'earlier', () => api.reorderTasks(ordered, baseline));
+    if (!ordered.length) return false;
+    return run(ordered.map((task) => task.id), 'earlier', () => api.reorderTasks(ordered, baseline));
   }, [run]);
 
   const animateCompletion = useCallback((id: string) => {
@@ -276,32 +277,30 @@ export default function TasksPage() {
     if (!section || index < 0) return;
     const overlay: CompletionOverlay = {
       entry: section.entries[index], section: { id: section.id, title: section.title, collapsible: section.collapsible },
-      index, started: performance.now(), leaving: false,
+      index, started: performance.now(),
     };
     const scopeAtStart = completionScope.current;
     setCompletionOverlays((previous) => new Map(previous).set(id, overlay));
     return (saved: boolean) => {
       if (scopeAtStart !== completionScope.current) return;
-      function update(remove: boolean) {
+      function removeOverlay() {
         setCompletionOverlays((previous) => {
           const currentOverlay = previous.get(id);
           if (!currentOverlay || currentOverlay.started !== overlay.started) return previous;
           const next = new Map(previous);
-          if (remove) next.delete(id);
-          else next.set(id, { ...currentOverlay, leaving: true });
+          next.delete(id);
           return next;
         });
       }
-      if (!saved) { update(true); return; }
+      if (!saved) { removeOverlay(); return; }
       function after(delay: number, action: () => void) {
         const timer = setTimeout(() => { completionTimers.current.delete(timer); action(); }, delay);
         completionTimers.current.add(timer);
       }
       // The visual feedback gets a frame of its own, independent of storage latency.
-      after(Math.max(0, 135 - (performance.now() - overlay.started)), () => {
-        update(false);
-        after(130, () => {
-          update(true);
+      after(Math.max(0, COMPLETION_SETTLE_MS - (performance.now() - overlay.started)), () => {
+        removeOverlay();
+        after(UI_DURATION.standard * 1000, () => {
           if (document.activeElement === document.body) titleRef.current?.focus({ preventScroll: true });
         });
       });
@@ -334,6 +333,9 @@ export default function TasksPage() {
       } else if (action === 'template') {
         await api.saveTaskAsTemplate(id);
         setNotice('Saved as a task template.');
+      } else if (action === 'duplicate') {
+        await api.duplicateTask(id);
+        setNotice('Task duplicated as a new, independent task.');
       } else if (action === 'skip') {
         await api.skipRecurrenceOccurrence(id);
         setNotice('Occurrence skipped.');
@@ -420,8 +422,6 @@ export default function TasksPage() {
   const nextWindow = shiftTaskDate(windowStart, TASK_LIST_WINDOW);
   const selectedIds = [...visibleSelection];
   const canBulkAct = !filtering && selectedIds.length > 0 && selectedIds.every((id) => !rowActions.has(id));
-  const selectableIds = [...visibleIds].filter((id) => !rowActions.has(id));
-  const selectAll = selectableIds.length > 0 && selectableIds.every((id) => visibleSelection.has(id));
   const showDate = route.scope === 'all' || route.view === 'overdue' || route.view === 'history';
   const hasFilters = Boolean(route.search || route.categoryId || route.goalId || route.priority || route.status && route.view !== 'history');
 
@@ -445,8 +445,9 @@ export default function TasksPage() {
         <div className="tasks-list-layout">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div>
-                <h1 ref={titleRef} tabIndex={-1} className="text-xl font-semibold text-foreground focus-visible:outline-ring">{route.scope === 'all' && route.view !== 'recurring' ? 'All tasks' : heading}</h1>
+              <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
+                <h1 ref={titleRef} tabIndex={-1} className="font-serif text-2xl font-bold tracking-tight text-foreground focus-visible:outline-ring sm:text-3xl"><span key={listKey} className="tasks-view-enter inline-block">{route.scope === 'all' && route.view !== 'recurring' ? 'All tasks' : heading}</span></h1>
+                {displayedDate && route.scope === 'view' && <div key={displayedDate} className="tasks-view-enter"><PlanningFeedback tasks={dayTasks} dateId={displayedDate} compact inline /></div>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <TaskDateNavigation todayId={todayId} date={displayedDate} onDate={openDate} />
@@ -456,13 +457,11 @@ export default function TasksPage() {
                 </Button>}
               </div>
             </div>
-            {displayedDate && route.scope === 'view' && <PlanningFeedback tasks={dayTasks} dateId={displayedDate} compact onReplan={presentation.some(section => section.entries.some(({ task }) => task.status === 'pending')) ? () => {
-              if (!selecting) { setSelecting(true); setSelected(new Set()); }
-              setNotice('Select the tasks you want to move, then choose Reschedule.');
-              titleRef.current?.focus({ preventScroll: true });
-            } : undefined} />}
-            <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate} placeholder={'Add task for ' + captureLabel}
-              compact onAddTask={capture} className="tasks-capture" />
+            <motion.div initial={false} animate={{ height: selecting ? 0 : 'auto', opacity: selecting ? 0 : 1 }} transition={collapseMotion().transition}
+              className="overflow-hidden" aria-hidden={selecting} ref={node => { if (node) node.inert = selecting; }}>
+              <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate} placeholder={'Add task for ' + captureLabel}
+                compact onAddTask={capture} className="tasks-capture" />
+            </motion.div>
             {upcoming && <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground" aria-live="polite">{formatTaskDate(windowStart)} – {formatTaskDate(windowEnd)}</span>
               <div className="flex gap-1">
@@ -477,12 +476,6 @@ export default function TasksPage() {
             {route.view === 'history' && route.scope === 'view' && <div className="flex gap-2" aria-label="History status">
               <Button variant={route.status !== 'dropped' ? 'secondary' : 'ghost'} size="sm" aria-pressed={route.status !== 'dropped'} onClick={() => updateRoute({ status: null })}>Completed</Button>
               <Button variant={route.status === 'dropped' ? 'secondary' : 'ghost'} size="sm" aria-pressed={route.status === 'dropped'} onClick={() => updateRoute({ status: 'dropped' })}>Dropped</Button>
-            </div>}
-            {selecting && route.view !== 'recurring' && <div className="flex items-center gap-2">
-              <Button variant="outline" size="sm" disabled={filtering || !selectableIds.length} onClick={() => setSelected(selectAll ? new Set() : new Set(selectableIds.slice(0, TASK_SELECTION_LIMIT)))}>
-                {selectAll ? 'Clear selection' : 'Select displayed (' + Math.min(selectableIds.length, TASK_SELECTION_LIMIT) + ')'}
-              </Button>
-              {selectableIds.length > TASK_SELECTION_LIMIT && <span className="text-xs text-muted-foreground">Up to {TASK_SELECTION_LIMIT} per action</span>}
             </div>}
             <div key={listKey} className="tasks-view-enter space-y-3" aria-busy={tasks.loading || filtering}>
               {tasks.loading ? <div className="space-y-2" aria-label="Loading tasks">{[0, 1, 2].map((id) => <Skeleton key={id} className="h-12" />)}</div>
@@ -501,7 +494,6 @@ export default function TasksPage() {
                       entry, category: categoryById.get(entry.task.categoryId ?? ''), focusSeconds: focusByTask.get(entry.task.id),
                       reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
                       pending: completionOverlays.has(entry.task.id) ? 'complete' : rowActions.get(entry.task.id),
-                      leaving: completionOverlays.get(entry.task.id)?.leaving,
                       selected: visibleSelection.has(entry.task.id), selecting,
                       inspecting: route.taskId === entry.task.id, showDate, showCompletedAt: route.view === 'history' || section.id === 'finished',
                       moveUp: manualOrder && section.id === 'pending' && index > 0,
@@ -525,7 +517,7 @@ export default function TasksPage() {
         {!tasks.loading && route.taskId && !inspectorTask && <p role="alert" className="rounded-lg border border-border p-3 text-sm">
           This task is unavailable. <Button variant="link" size="sm" onClick={closeInspector}>Dismiss</Button>
         </p>}
-        <AnimatePresence>{selecting && visibleSelection.size > 0 && <motion.div key="bulk-actions" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: 8 }} transition={{ duration: .2, ease: [.2, .8, .2, 1] }} className="tasks-selection-bar" aria-label="Selected task actions">
+        <AnimatePresence>{selecting && visibleSelection.size > 0 && <motion.div key="bulk-actions" {...surfaceMotion()} className="tasks-selection-bar" aria-label="Selected task actions">
           <span className="mr-auto text-sm font-medium tabular-nums" role="status">{visibleSelection.size} selected</span>
           <Button variant="outline" size="sm" disabled={!canBulkAct} onClick={() => openModal({ kind: 'move', ids: selectedIds, fromSelection: true })}>Reschedule</Button>
           <Button variant="ghost" size="sm" disabled={!canBulkAct} onClick={() => void applyBulk('complete')}>Complete</Button>

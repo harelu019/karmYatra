@@ -49,6 +49,7 @@ interface SmartCaptureInputProps {
   initialValue?: string;
   onAddTask?: (task: NewSegmentTask) => Promise<any>;
   onClose?: () => void;
+  closeOnSuccess?: boolean;
   autoFocus?: boolean;
   compact?: boolean;
   appearance?: 'panel' | 'inline';
@@ -78,6 +79,7 @@ export function SmartCaptureInput({
   initialValue = "",
   onAddTask,
   onClose,
+  closeOnSuccess = true,
   autoFocus = false,
   compact = false,
   appearance = 'panel',
@@ -286,7 +288,8 @@ export function SmartCaptureInput({
       } catch { /* Keep recoverable content when storage is unavailable. */ }
       if (captureDraftSignature(currentDraft.current.rawText, currentDraft.current.fields) === submittedState) {
         setDraftRestored(false); setRawText(''); setFields({});
-        if (onClose) onClose();
+        if (onClose && closeOnSuccess) onClose();
+        else if (autoFocus) inputRef.current?.focus();
       }
     } catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save the task. Please try again.'); }
     finally { setSavingTask(false); }

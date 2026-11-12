@@ -1,4 +1,5 @@
 import { DEFAULT_DAY_REVIEW_SECTIONS, normalizeDayReviewSections } from '@/utils/dayReviewSections';
+import { DEFAULT_PROMISE_HEAL_LIMIT, normalizePromiseHealLimit } from '@/utils/promiseHealing';
 import { LuminaSettings, SettingDefinition, SettingsCategory } from "../types/settings";
 import { REMAPPABLE_SHORTCUTS } from '../hooks/useKeyboardShortcuts';
 
@@ -25,6 +26,11 @@ export const CATEGORY_METADATA: Record<
     label: "Planner & Tasks",
     description: "Task durations, history limit, and daily sleep block",
     icon: "CalendarCheck",
+  },
+  promises: {
+    label: "Promises",
+    description: "Second chances and lifetime healing allowance",
+    icon: "Shield",
   },
   journal: {
     label: "Journal",
@@ -111,6 +117,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   sleepBlockEnabled: true,
   sleepBlockStart: "23:00",
   sleepBlockEnd: "07:00",
+  promiseHealLimit: DEFAULT_PROMISE_HEAL_LIMIT,
   lateNightCutoffHour: 4,
   draftAutoSaveIntervalMs: 2000,
   dayBoundaryHour: 4,
@@ -157,6 +164,17 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
 };
 
 export const SETTINGS_REGISTRY: SettingDefinition[] = [
+  {
+    id: 'promiseHealLimit',
+    category: 'promises',
+    label: 'Heals allowed per promise',
+    description: 'Lifetime healing allowance for new promises. Default: 2; 0 disables healing for new promises. Existing promises keep their original allowance, breaks, and heals.',
+    type: 'number',
+    defaultValue: DEFAULT_PROMISE_HEAL_LIMIT,
+    min: 0,
+    step: 1,
+    unit: 'heals',
+  },
   // ── Appearance ────────────────────────────────────────────────────────
   {
     id: "theme",
@@ -837,6 +855,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
 
 export function validateSettingValue(def: SettingDefinition, val: unknown): unknown {
   if (val === undefined || val === null) return def.defaultValue;
+  if (def.id === 'promiseHealLimit') return normalizePromiseHealLimit(val);
   if (def.type === "day-review-sections") return normalizeDayReviewSections(val);
   if (def.type === "boolean") return Boolean(val);
   if (def.type === "number") {

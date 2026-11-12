@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { collapseMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { ChevronDown, Layers, Pencil } from 'lucide-react';
 import type { HabitDefinition } from '../types/habits';
 import { HabitIcon } from './habits/HabitIcon';
@@ -23,6 +24,7 @@ export function SegmentHabits({ entries, onEdit }: SegmentHabitsProps) {
       <button
         type="button"
         onClick={() => setExpanded((current) => !current)}
+        aria-expanded={expanded}
         className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
       >
         <div className="flex min-w-0 items-center gap-3">
@@ -44,7 +46,7 @@ export function SegmentHabits({ entries, onEdit }: SegmentHabitsProps) {
               {entries.length}
             </span>
           )}
-          <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+          <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={UI_TRANSITION}>
             <ChevronDown className="h-4 w-4 text-muted-foreground" />
           </motion.div>
         </div>
@@ -53,10 +55,7 @@ export function SegmentHabits({ entries, onEdit }: SegmentHabitsProps) {
       <AnimatePresence initial={false}>
         {expanded && (
           <motion.div
-            initial={{ height: 0, opacity: 0 }}
-            animate={{ height: 'auto', opacity: 1 }}
-            exit={{ height: 0, opacity: 0 }}
-            transition={{ duration: 0.2 }}
+            {...collapseMotion()}
             className="overflow-hidden"
           >
             <div className="space-y-3 px-4 py-4">
@@ -87,7 +86,7 @@ export function SegmentHabits({ entries, onEdit }: SegmentHabitsProps) {
                       <button
                         type="button"
                         onClick={() => onEdit(habit)}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
                         aria-label="Edit segment habit"
                       >
                         <Pencil className="h-3.5 w-3.5" />

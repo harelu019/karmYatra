@@ -1,3 +1,4 @@
+import { surfaceMotion } from '@/lib/uiMotion';
 import { BadgesDisplay } from "@/components/BadgesDisplay";
 import { motion } from "framer-motion";
 
@@ -10,9 +11,7 @@ export default function Trophies() {
 
           {/* ── Hero ── */}
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            {...surfaceMotion()}
           >
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
@@ -29,9 +28,7 @@ export default function Trophies() {
 
           {/* ── Badges widget ── */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.15 }}
+            {...surfaceMotion()}
           >
             <BadgesDisplay />
           </motion.div>

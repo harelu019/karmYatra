@@ -105,7 +105,7 @@ function SeriesDetails({ series, storedTasks, todayId, onOpenTask, onOpenDate, o
       <CollapsibleTrigger asChild><Button type="button" variant="ghost" size="sm" aria-expanded={historyVisible} aria-controls={historyVisible ? historyId : undefined}>
         <ChevronDown className={`tasks-series-chevron size-3.5 ${historyVisible ? '' : '-rotate-90'}`} aria-hidden="true" />Occurrence history
       </Button></CollapsibleTrigger>
-      <CollapsibleContent id={historyId} className="tasks-section-content">
+      <CollapsibleContent id={historyId} className="ui-collapse tasks-section-content">
         {history.length > 0 ? <ul className="divide-y divide-border/50">
           {history.slice(0, historyLimit).map(({ task, state, moved }) => <li key={task.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2 text-xs">
             <div className="min-w-0">
@@ -156,7 +156,7 @@ function SeriesRow({ series, expanded, onToggle, category, ...details }: Omit<Re
         </CollapsibleTrigger>
         {next && <Button type="button" variant="ghost" size="sm" className="shrink-0" onClick={() => details.onOpenTask(next.task.id, next.task.dateId)} aria-label={`Open next task for ${root.title}, ${displayDate(next.task.dateId)}`}>Open task</Button>}
       </div>
-      <CollapsibleContent id={detailsId} className="tasks-section-content"><SeriesDetails series={series} {...details} /></CollapsibleContent>
+      <CollapsibleContent id={detailsId} className="ui-collapse tasks-section-content"><SeriesDetails series={series} {...details} /></CollapsibleContent>
     </li>
   </Collapsible>;
 }
@@ -355,7 +355,7 @@ export function RecurringTaskList({ storedTasks, todayId, filter, onOpenTask, on
       <CollapsibleTrigger asChild><Button type="button" className="tasks-section-heading tasks-section-trigger" variant="ghost" size="sm" aria-expanded={endedVisible} aria-controls={endedVisible ? endedHeading : undefined}>
         <ChevronDown aria-hidden="true" className={`tasks-series-chevron size-4 ${endedVisible ? '' : '-rotate-90'}`} />Ended series <span className="tasks-section-count">{ended.length}</span>
       </Button></CollapsibleTrigger>
-      <CollapsibleContent id={endedHeading} className="tasks-section-content space-y-2">
+      <CollapsibleContent id={endedHeading} className="ui-collapse tasks-section-content space-y-2">
         {renderRows(ended, endedLimit)}
         {endedLimit < ended.length && <Button type="button" variant="outline" size="sm" onClick={() => setEndedLimit((count) => count + seriesPageSize)}>Load more ended series</Button>}
       </CollapsibleContent>

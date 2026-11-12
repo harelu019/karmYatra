@@ -1,3 +1,4 @@
+import { surfaceMotion } from '@/lib/uiMotion';
 import { Skeleton } from '@/components/ui/skeleton';
 import * as React from "react";
 import { useState, useMemo, useEffect } from "react";
@@ -59,13 +60,7 @@ function EntryCard({
           onClick();
         }
       }}
-      initial={{ opacity: 0, y: 16 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{
-        duration: 0.35,
-        delay: Math.min(index * 0.055, 0.35),
-        ease: [0.22, 1, 0.36, 1],
-      }}
+      {...surfaceMotion()}
       onClick={onClick}
       data-testid={`card-accomplishment-${entry.date}`}
       className="w-full text-left group cursor-pointer"
@@ -206,9 +201,7 @@ export default function accomplishments() {
           {error && <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">{error}</div>}
           {/* ── Page Header ── */}
           <motion.div
-            initial={{ opacity: 0, y: -8 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.45 }}
+            {...surfaceMotion()}
           >
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
@@ -226,9 +219,7 @@ export default function accomplishments() {
 
           {/* ── Filters ── */}
           <motion.div
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            transition={{ delay: 0.15 }}
+            {...surfaceMotion()}
             className="flex flex-col gap-3"
           >
             {/* Search */}
@@ -305,8 +296,7 @@ export default function accomplishments() {
           {/* ── Grid or empty state ── */}
           {filteredEntries.length === 0 ? (
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
+              {...surfaceMotion()}
               className="flex flex-col items-center justify-center py-20 gap-5 text-center"
             >
               <div className="w-16 h-16 rounded-2xl bg-muted/80 border border-border/50 flex items-center justify-center">

@@ -1,3 +1,6 @@
+import { surfaceMotion } from '@/lib/uiMotion';
+import { useSettings } from '@/context/SettingsContext';
+import { normalizePromiseHealLimit } from '@/utils/promiseHealing';
 import { usePromiseAccess } from '@/hooks/usePromiseAccess';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
@@ -15,6 +18,8 @@ import type { Promise as UserPromise, NewPromise } from '../types/promises';
 import { toast } from '@/lib/toast';
 
 export default function PromisesPage() {
+  const { settings } = useSettings();
+  const healLimit = normalizePromiseHealLimit(settings.promiseHealLimit);
   const { access, unlocked, error: securityError, retry: retrySecurity } = usePromiseAccess();
   const hasPIN = access.kind === 'pending' ? null : access.kind === 'locked';
   const checkingPIN = access.kind === 'pending' && !securityError;
@@ -22,6 +27,7 @@ export default function PromisesPage() {
 
   const {
     promises,
+    statusNeedsConnection,
     error: promisesError,
     reorderPromises,
     loading: promisesLoading,
@@ -30,6 +36,7 @@ export default function PromisesPage() {
     deletePromise,
     archivePromise,
     restorePromise,
+    healPromise,
     getActivePromises,
     getArchivedPromises,
   } = usePromises();
@@ -73,7 +80,7 @@ export default function PromisesPage() {
       await updatePromise(id, updates);
       toast.success('Promise updated!');
     } catch (err) {
-      toast.error('Failed to update promise.');
+      toast.error(err instanceof Error ? err.message : 'Failed to update promise.');
       throw err;
     }
   };
@@ -85,15 +92,11 @@ export default function PromisesPage() {
         updates.status = 'completed';
         updates.completedAt = new Date().toISOString();
         updates.archivedAt = null;
-      } else {
-        updates.status = 'active';
-        updates.completedAt = null;
-        updates.archivedAt = null;
       }
       await updatePromise(id, updates);
       toast.success(health === 'completed' ? 'Promise completed! Great work!' : 'Check-in saved!', { icon: '✨' });
     } catch (err) {
-      toast.error('Failed to check in.');
+      toast.error(err instanceof Error ? err.message : 'Failed to check in.');
     }
   };
 
@@ -102,16 +105,16 @@ export default function PromisesPage() {
       await archivePromise(id);
       toast.success('Promise moved to archive.');
     } catch (err) {
-      toast.error('Failed to archive.');
+      toast.error(err instanceof Error ? err.message : 'Failed to archive.');
     }
   };
 
   const handleRestorePromise = async (id: string) => {
     try {
       await restorePromise(id);
-      toast.success('Promise restored to active.');
+      toast.success('Promise restored.');
     } catch (err) {
-      toast.error('Failed to restore.');
+      toast.error(err instanceof Error ? err.message : 'Failed to restore.');
     }
   };
 
@@ -133,9 +136,7 @@ export default function PromisesPage() {
           
           {/* Header Hero */}
           <motion.div
-            initial={{ opacity: 0, y: -10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.5 }}
+            {...surfaceMotion()}
           >
             <div className="flex items-center justify-between">
               <div>
@@ -168,6 +169,7 @@ export default function PromisesPage() {
             <p className="text-sm text-muted-foreground mt-2 font-normal leading-relaxed">
               Promises and commitments you make to yourself. An optional access PIN can be added whenever you choose.
             </p>
+            {canAccess && statusNeedsConnection && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Cloud promise status changes and healing require an internet connection to protect your chosen heal limit. Title, notes, images, and health check-ins can still be edited offline.</p>}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
           </motion.div>
 
@@ -181,8 +183,7 @@ export default function PromisesPage() {
           ) : hasPIN && !canAccess ? (
             /* PIN LOCKED STATE */
             <motion.div
-              initial={{ opacity: 0, y: 10 }}
-              animate={{ opacity: 1, y: 0 }}
+              {...surfaceMotion()}
               className="app-glass-surface rounded-3xl border border-border bg-card p-10 flex flex-col items-center text-center gap-5 mt-2"
             >
               <div className="w-14 h-14 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
@@ -209,9 +210,7 @@ export default function PromisesPage() {
           ) : (
             /* ACTIVE PROMISES MAIN DASHBOARD */
             <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              transition={{ duration: 0.3 }}
+              {...surfaceMotion()}
               className="flex flex-col gap-6"
             >
               {/* Tab Selector & Add button */}
@@ -262,7 +261,7 @@ export default function PromisesPage() {
               ) : tab === 'active' ? (
                 <section aria-label="Promises wall" className="app-glass-surface rounded-2xl border border-border/60 bg-background/25 p-3">
                   <h2 className="mb-1 font-serif text-2xl font-semibold">Keep your word. Build your world.</h2>
-                  <p className="mb-4 text-xs text-muted-foreground">Every promise has a place. Completed promises form your foundation; broken ones can be rebuilt.</p>
+                  <p className="mb-4 text-xs text-muted-foreground">Every promise has a place. Completed promises form your foundation. New promises get {healLimit} lifetime {healLimit === 1 ? 'heal' : 'heals'}; existing promises keep their original allowance.</p>
                   {promisesError ? <p role="alert" className="p-4 text-sm text-destructive">{promisesError}</p> : getActivePromises().length === 0 ? <p className="py-14 text-center text-sm text-muted-foreground">Add your first promise to start building.</p> : <GoalWallBoard kind="promise" goals={getActivePromises()} onExpand={item => setSpotlightId(item.id)} onDrop={async (ids, placement) => {
                     try { await reorderPromises(ids, placement); } catch (error) { toast.error('Could not save the new layout.'); throw error; }
                   }} />}
@@ -298,15 +297,17 @@ export default function PromisesPage() {
 
       <AnimatePresence>
       {canAccess && spotlightId && promises.find(item => item.id === spotlightId) && <CommitmentSpotlight key={spotlightId}
-        item={promises.find(item => item.id === spotlightId)!} kind="promise" onClose={() => setSpotlightId(null)}
+        item={promises.find(item => item.id === spotlightId)!} kind="promise" statusNeedsConnection={statusNeedsConnection} onClose={() => setSpotlightId(null)}
         onEdit={item => { setSelectedPromise(item); setEditModalOpen(true); }}
-        onStatus={async (item, status) => { await updatePromise(item.id, commitmentStatusUpdate(status)); toast.success(status === 'broken' ? 'Marked as broken. You can restore this promise any time.' : 'Promise updated.'); }}
+        onStatus={async (item, status) => { await updatePromise(item.id, commitmentStatusUpdate(status)); toast.success(status === 'broken' ? 'Promise marked as broken.' : 'Promise updated.'); }}
+        onHeal={async item => { await healPromise(item.id); toast.success('Promise healed. You have another chance to keep your word.'); }}
       ><dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-border p-4 text-sm"><div><dt className="text-xs text-muted-foreground">Deadline</dt><dd>{promises.find(item => item.id === spotlightId)?.deadline ? formatCommitmentDate(promises.find(item => item.id === spotlightId)?.deadline, false) : 'No deadline'}</dd></div><div><dt className="text-xs text-muted-foreground">Commitment</dt><dd className="capitalize">{promises.find(item => item.id === spotlightId)?.type}</dd></div></dl></CommitmentSpotlight>}
       </AnimatePresence>
 
       {/* Promise Edit/Add Modal */}
       <PromiseEditModal
         isOpen={editModalOpen && canAccess}
+        statusNeedsConnection={statusNeedsConnection}
         promise={selectedPromise}
         onSave={handleCreatePromise}
         onUpdate={handleUpdatePromise}

@@ -12,15 +12,16 @@ interface TaskDateOptionsProps {
   initialDateId: string;
   disabled?: boolean;
   calendarInitiallyOpen?: boolean;
+  calendarOnly?: boolean;
   submitLabel?: string;
   onSelect: (dateId: string) => void;
 }
 
-export function TaskDateOptions({ todayId, initialDateId, disabled, calendarInitiallyOpen = false, submitLabel = 'Apply date', onSelect }: TaskDateOptionsProps) {
+export function TaskDateOptions({ todayId, initialDateId, disabled, calendarInitiallyOpen = false, calendarOnly = false, submitLabel = 'Apply date', onSelect }: TaskDateOptionsProps) {
   const inputId = useId();
   const [value, setValue] = useState(initialDateId);
   const [month, setMonth] = useState(() => parseLocalDateId(initialDateId) ?? parseLocalDateId(todayId) ?? new Date());
-  const [showCalendar, setShowCalendar] = useState(calendarInitiallyOpen);
+  const [showCalendar, setShowCalendar] = useState(calendarOnly || calendarInitiallyOpen);
   const selected = parseLocalDateId(value);
   const tomorrow = shiftTaskDate(todayId, 1);
 
@@ -35,11 +36,11 @@ export function TaskDateOptions({ todayId, initialDateId, disabled, calendarInit
       event.preventDefault();
       if (selected && !disabled) onSelect(value);
     }}>
-      <div className="flex flex-wrap gap-2">
+      {!calendarOnly && <div className="flex flex-wrap gap-2">
         <Button type="button" variant={value === todayId ? 'secondary' : 'outline'} size="sm" disabled={disabled} onClick={() => pickDate(todayId)}>Today</Button>
         <Button type="button" variant={value === tomorrow ? 'secondary' : 'outline'} size="sm" disabled={disabled || !tomorrow} onClick={() => pickDate(tomorrow)}>Tomorrow</Button>
         <Button type="button" variant="ghost" size="sm" aria-expanded={showCalendar} disabled={disabled} onClick={() => setShowCalendar((open) => !open)}>Calendar</Button>
-      </div>
+      </div>}
       {showCalendar && <Calendar
         mode="single"
         month={month}
@@ -49,10 +50,10 @@ export function TaskDateOptions({ todayId, initialDateId, disabled, calendarInit
         disabled={disabled}
         className="mx-auto"
       />}
-      <div className="space-y-1.5">
+      {!calendarOnly && <div className="space-y-1.5">
         <Label htmlFor={inputId}>Date</Label>
         <DateField id={inputId} showCalendarButton={false} required value={value} max="9999-12-31" onChange={(event) => pickDate(event.target.value)} disabled={disabled} />
-      </div>
+      </div>}
       <Button type="submit" className="w-full" disabled={disabled || !selected}>{submitLabel}</Button>
     </form>
   );

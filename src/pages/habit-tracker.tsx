@@ -1,6 +1,7 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { useMemo, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { collapseMotion, surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { Archive, ChevronDown, Pencil, RotateCcw, Trash2 } from 'lucide-react';
 import { LoopHabitTracker } from '@/components/LoopHabitTracker';
 import { HabitEditor } from '@/components/HabitEditor';
@@ -83,24 +84,20 @@ export default function HabitTrackerPage() {
 
           <div className="grid items-start gap-4 md:grid-cols-2">
             <motion.div
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: 0.08 }}
+              {...surfaceMotion()}
             >
               <WishlistHabits habits={wishlistHabits} onRemove={removeWishlistHabit} />
             </motion.div>
 
             <motion.section
-              initial={{ opacity: 0, y: 12 }}
-              animate={{ opacity: 1, y: 0 }}
-              transition={{ duration: 0.25, delay: 0.12 }}
+              {...surfaceMotion()}
               className="overflow-hidden rounded-2xl border border-border app-panel-fill"
             >
             <button
               type="button"
               onClick={() => setArchivedExpanded((current) => !current)}
               aria-expanded={archivedExpanded}
-              className="flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left"
+              className="ui-control flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left hover:bg-muted/40"
             >
               <span className="flex min-w-0 items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-muted/70 text-muted-foreground">
@@ -113,14 +110,14 @@ export default function HabitTrackerPage() {
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 {archivedHabits.length > 0 && <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">{archivedHabits.length}</span>}
-                <motion.span animate={{ rotate: archivedExpanded ? 180 : 0 }} transition={{ duration: 0.18 }}>
+                <motion.span animate={{ rotate: archivedExpanded ? 180 : 0 }} transition={UI_TRANSITION}>
                   <ChevronDown className="h-4 w-4 text-muted-foreground" />
                 </motion.span>
               </span>
             </button>
             <AnimatePresence initial={false}>
               {archivedExpanded && (
-                <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: 0.2 }} className="overflow-hidden">
+                <motion.div {...collapseMotion()} className="overflow-hidden">
                   <div className="space-y-2 px-4 py-4">
                     {archivedHabits.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">No archived habits.</p>
@@ -133,17 +130,17 @@ export default function HabitTrackerPage() {
                           <span className="block truncate text-sm font-semibold text-foreground">{habit.name}</span>
                           <span className="block truncate text-[11px] font-semibold text-muted-foreground">{getHabitTargetLabel(habit)}</span>
                         </span>
-                        <button type="button" onClick={() => setEditingHabit(habit)} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label={`Edit ${habit.name}`} title="Edit">
+                        <button type="button" onClick={() => setEditingHabit(habit)} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-muted hover:text-foreground" aria-label={`Edit ${habit.name}`} title="Edit">
                           <Pencil className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" onClick={async () => { try { await unarchiveHabit(habit.id); toast.success('Habit restored'); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not restore habit'); } }} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-emerald-500/10 hover:text-emerald-600" aria-label={`Restore ${habit.name}`} title="Restore">
+                        <button type="button" onClick={async () => { try { await unarchiveHabit(habit.id); toast.success('Habit restored'); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not restore habit'); } }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-emerald-500/10 hover:text-emerald-600" aria-label={`Restore ${habit.name}`} title="Restore">
                           <RotateCcw className="h-3.5 w-3.5" />
                         </button>
                         <button type="button" onClick={async () => {
                           if (!confirm(`Permanently delete “${habit.name}” and its history? This cannot be undone.`)) return;
                           try { await deleteHabit(habit.id); toast.success('Archived habit deleted'); }
                           catch (error) { toast.error(error instanceof Error ? error.message : 'Could not delete habit'); }
-                        }} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete permanently">
+                        }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete permanently">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>

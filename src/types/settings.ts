@@ -5,6 +5,7 @@ export type SettingsCategory =
   | "performance"
   | "focus"
   | "plannerTasks"
+  | "promises"
   | "journal"
   | "dayTime"
   | "keyboard"
@@ -80,6 +81,7 @@ export interface LuminaSettings {
   sleepBlockEnabled: boolean;
   sleepBlockStart: string;
   sleepBlockEnd: string;
+  promiseHealLimit: number;
   // Journal
   lateNightCutoffHour: number;
   draftAutoSaveIntervalMs: number;

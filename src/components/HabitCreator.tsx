@@ -133,7 +133,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                   key={value}
                   type="button"
                   onClick={() => setDestination(value as HabitDestination)}
-                  className={`h-7 rounded-lg px-2 text-[11px] font-bold transition-colors ${
+                  className={`h-7 rounded-lg px-2 text-[11px] font-bold ui-control ${
                     destination === value
                       ? 'bg-primary text-primary-foreground'
                       : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -152,12 +152,12 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
             value={name}
             onChange={(event) => setName(event.target.value)}
             placeholder="e.g. Read for 30 min, Take a walk, Practice guitar..."
-            className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-xs sm:text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+            className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-xs sm:text-sm text-foreground outline-none ui-control placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
           />
           <button
             type="submit"
             disabled={saving || name.trim().length === 0}
-            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+            className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-md shadow-primary/20 ui-control hover:bg-primary/95 disabled:opacity-45"
             aria-label="Create habit"
           >
             <Plus className="h-4 w-4" />
@@ -182,7 +182,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                   key={itemType}
                   type="button"
                   onClick={() => setType(itemType)}
-                  className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-bold transition-colors ${
+                  className={`flex h-8 items-center justify-center gap-1.5 rounded-lg text-xs font-bold ui-control ${
                     type === itemType
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'bg-muted/60 text-muted-foreground hover:text-foreground'
@@ -199,7 +199,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <div>
                   <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Target rule</label>
-                  <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+                  <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="ui-control h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
                     <option value="at_least">At least</option>
                     <option value="at_most">At most</option>
                   </select>
@@ -212,7 +212,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                     step={5}
                     value={targetFocusMinutes}
                     onChange={(e) => setTargetFocusMinutes(Number(e.target.value))}
-                    className="w-full h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs font-mono text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    className="ui-control w-full h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs font-mono text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                   />
                 </div>
                 <div>
@@ -222,7 +222,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                   <select
                     value={categoryId}
                     onChange={(e) => setCategoryId(e.target.value)}
-                    className="w-full h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    className="ui-control w-full h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                   >
                     <option value="">Any Category</option>
                     {categories.map((c) => (
@@ -240,7 +240,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
               <div className="grid grid-cols-2 gap-2 pt-1">
                 <div>
                   <label className="mb-1 block text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Target rule</label>
-                  <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+                  <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="ui-control h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
                     <option value="at_least">At least</option>
                     <option value="at_most">At most</option>
                   </select>
@@ -252,7 +252,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                     min={0}
                     value={targetOperator === 'at_least' ? targetAtLeast : targetAtMost}
                     onChange={(event) => targetOperator === 'at_least' ? setTargetAtLeast(Number(event.target.value)) : setTargetAtMost(Number(event.target.value))}
-                    className="h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    className="ui-control h-8 w-full rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                   />
                 </div>
                 <input
@@ -260,7 +260,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                   value={unit}
                   onChange={(event) => setUnit(event.target.value)}
                   placeholder="Unit (e.g. questions, pages)"
-                  className="h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                  className="ui-control h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                 />
                 {targetOperator === 'at_least' && <div className="app-glass-surface col-span-2 flex flex-col gap-2 rounded-lg border border-border/50 bg-background/40 p-2">
                   <label className="flex cursor-pointer items-center justify-between gap-3">
@@ -290,7 +290,7 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                     setMinimumTarget(e.target.value ? Number(e.target.value) : undefined)
                   }
                   placeholder={type === 'time_based' ? 'e.g. 20 (minutes)' : 'e.g. 10 (units)'}
-                  className="w-full h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs font-mono text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+                  className="ui-control w-full h-8 rounded-lg border border-border bg-muted/50 px-2 text-xs font-mono text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
                 />
               </div>
             )}

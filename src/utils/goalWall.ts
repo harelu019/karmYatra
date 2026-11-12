@@ -3,6 +3,10 @@ import type { Goal } from '../types/goals';
 /** Shared wall contract: goals and promises keep their own domain models. */
 export type WallItem = Pick<Goal, 'id' | 'title' | 'description' | 'images' | 'status' | 'type' | 'deadline' | 'wallColumn'> & {
   term?: Goal['term'];
+  healCount?: number;
+  healLimit?: number;
+  breakCount?: number;
+  healedAt?: string[];
   createdAt?: string;
   completedAt?: string;
   updatedAt?: string;

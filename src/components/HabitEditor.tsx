@@ -1,6 +1,7 @@
 import { DateField } from '@/components/ui/date-field';
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
+import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitSchedule, HabitTargetOperator, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
@@ -169,9 +170,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
     <AnimatePresence>
       <motion.div
         className="fixed inset-0 z-50 bg-black/70 surface-tint"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        exit={{ opacity: 0 }}
+        {...fadeMotion()}
         onClick={onCancel}
       />
       <motion.div
@@ -179,10 +178,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
         aria-modal="true"
         aria-label={`Edit ${habit.name}`}
         className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-        initial={{ opacity: 0, y: 18, scale: 0.96 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        exit={{ opacity: 0, y: 12, scale: 0.96 }}
-        transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+        {...surfaceMotion()}
         onClick={(e) => e.stopPropagation()}
       >
         <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -196,7 +192,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
               type="button"
               onClick={onCancel}
               aria-label="Close editor"
-              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+              className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
             >
               <X className="h-4 w-4" />
             </button>
@@ -212,7 +208,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
               value={name}
               onChange={(e) => setName(e.target.value)}
               placeholder="Habit name"
-              className="h-10 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+              className="ui-control h-10 rounded-xl border border-border bg-muted/50 px-3 text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
             />
           </div>
 
@@ -252,7 +248,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
           {type === 'numerical' && (
             <div className="app-glass-surface rounded-xl border border-border/60 bg-background/35 p-3 flex flex-col gap-2.5">
               <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Targets</p>
-              <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator | 'between')} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+              <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator | 'between')} className="ui-control h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
                 <option value="at_least">At least</option>
                 <option value="at_most">At most</option>
                 <option value="between">Between</option>
@@ -265,7 +261,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                     min={0}
                     value={targetAtLeast}
                     onChange={(e) => setTargetAtLeast(Number(e.target.value))}
-                    className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    className="ui-control h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                   />
                 </div>}
                 {targetOperator !== 'at_least' && <div className="flex flex-col gap-1">
@@ -275,7 +271,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                     min={0}
                     value={targetAtMost}
                     onChange={(e) => setTargetAtMost(Number(e.target.value))}
-                    className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    className="ui-control h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                   />
                 </div>}
               </div>
@@ -284,7 +280,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 value={unit}
                 onChange={(e) => setUnit(e.target.value)}
                 placeholder='Unit label (e.g. "glasses", "pages", "km")'
-                className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
+                className="ui-control h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground"
               />
 
               {/* Backlog tracking is only meaningful for a minimum target. */}
@@ -300,7 +296,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                     role="checkbox"
                     aria-checked={backlogEnabled}
                     onClick={() => setBacklogEnabled(!backlogEnabled)}
-                    className={`h-5 w-5 shrink-0 cursor-pointer rounded border-2 flex items-center justify-center transition-colors ${
+                    className={`h-5 w-5 shrink-0 cursor-pointer rounded border-2 flex items-center justify-center ui-control ${
                       backlogEnabled ? 'border-primary bg-primary' : 'border-border bg-transparent'
                     }`}
                   >
@@ -317,7 +313,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                       value={backlogStartDate}
                       max={todayId()}
                       onChange={(e) => setBacklogStartDate(e.target.value)}
-                      className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                      className="ui-control h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
                     />
                   </div>
                 )}
@@ -334,7 +330,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                       role="checkbox"
                       aria-checked={backlogCountSkipped}
                       onClick={() => setBacklogCountSkipped(!backlogCountSkipped)}
-                      className={`h-4 w-4 shrink-0 cursor-pointer rounded border-2 flex items-center justify-center transition-colors ${
+                      className={`h-4 w-4 shrink-0 cursor-pointer rounded border-2 flex items-center justify-center ui-control ${
                         backlogCountSkipped ? 'border-primary bg-primary' : 'border-border bg-transparent'
                       }`}
                     >
@@ -350,11 +346,11 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
             <div className="app-glass-surface rounded-xl border border-border/60 bg-background/35 p-3">
               <label className="mb-2 block text-[11px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Focus-time target</label>
               <div className="grid grid-cols-[1fr_1.4fr] gap-2">
-                <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
+                <select value={targetOperator} onChange={(event) => setTargetOperator(event.target.value as HabitTargetOperator)} className="ui-control h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary">
                   <option value="at_least">At least</option>
                   <option value="at_most">At most</option>
                 </select>
-                <input type="number" min={1} step={5} value={targetFocusMinutes} onChange={(event) => setTargetFocusMinutes(Number(event.target.value))} className="h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary" aria-label="Target minutes" />
+                <input type="number" min={1} step={5} value={targetFocusMinutes} onChange={(event) => setTargetFocusMinutes(Number(event.target.value))} className="ui-control h-9 rounded-lg border border-border bg-muted/50 px-2 text-xs text-foreground outline-none focus:border-primary" aria-label="Target minutes" />
               </div>
             </div>
           )}
@@ -374,7 +370,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
               role="checkbox"
               aria-checked={allowSkipDays}
               onClick={() => setAllowSkipDays(!allowSkipDays)}
-              className={`h-5 w-5 cursor-pointer rounded border-2 flex items-center justify-center transition-colors ${
+              className={`h-5 w-5 cursor-pointer rounded border-2 flex items-center justify-center ui-control ${
                 allowSkipDays ? 'border-primary bg-primary' : 'border-border bg-transparent'
               }`}
             >
@@ -390,14 +386,14 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
               <button
                 type="submit"
                 disabled={saving || !name.trim()}
-                className="flex h-11 flex-1 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+                className="flex h-11 flex-1 items-center justify-center rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 ui-control hover:bg-primary/95 disabled:opacity-45"
               >
                 {saving ? 'Saving...' : 'Save Changes'}
               </button>
               <button
                 type="button"
                 onClick={onCancel}
-                className="flex h-11 w-24 items-center justify-center rounded-xl border border-border bg-background/45 text-sm font-bold text-muted-foreground transition-colors hover:text-foreground"
+                className="flex h-11 w-24 items-center justify-center rounded-xl border border-border bg-background/45 text-sm font-bold text-muted-foreground ui-control hover:text-foreground"
               >
                 Cancel
               </button>
@@ -408,7 +404,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
               <button
                 type="button"
                 onClick={() => setConfirmingArchive(true)}
-                className={`flex h-9 w-full items-center justify-center gap-2 rounded-xl border text-xs font-bold transition-colors ${
+                className={`flex h-9 w-full items-center justify-center gap-2 rounded-xl border text-xs font-bold ui-control ${
                   isArchived
                     ? 'border-emerald-500/30 bg-emerald-500/10 text-emerald-600 hover:bg-emerald-500/15 dark:text-emerald-300'
                     : 'border-amber-500/30 bg-amber-500/10 text-amber-700 hover:bg-amber-500/15 dark:text-amber-300'
@@ -423,7 +419,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                   type="button"
                   onClick={handleArchive}
                   disabled={archiving}
-                  className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-bold text-rose-600 transition-colors hover:bg-rose-500/15 disabled:opacity-45 dark:text-rose-300"
+                  className="flex h-9 flex-1 items-center justify-center gap-2 rounded-xl border border-rose-500/30 bg-rose-500/10 text-xs font-bold text-rose-600 ui-control hover:bg-rose-500/15 disabled:opacity-45 dark:text-rose-300"
                 >
                   <Archive className="h-3.5 w-3.5" />
                   {archiving ? 'Updating...' : isArchived ? 'Confirm unarchive' : 'Confirm archive'}
@@ -445,19 +441,14 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
         <>
           <motion.div
             className="fixed inset-0 z-[60] bg-black/70 surface-tint"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            {...fadeMotion()}
           />
           <motion.div
             role="alertdialog"
             aria-modal="true"
             aria-label="Choose how to apply the new target to existing backlog"
             className="app-popup-surface fixed left-1/2 top-1/2 z-[60] w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-            initial={{ opacity: 0, y: 12, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 8, scale: 0.96 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            {...surfaceMotion()}
           >
             <div className="mb-3 flex items-center gap-2">
               <History className="h-4 w-4 text-primary" />
@@ -472,7 +463,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 type="button"
                 disabled={saving}
                 onClick={() => resolveTargetChange('recalculate')}
-                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-45"
+                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left ui-control hover:bg-muted disabled:opacity-45"
               >
                 <span className="text-xs font-bold text-foreground">Recalculate from the start</span>
                 <span className="text-[10px] text-muted-foreground">
@@ -483,7 +474,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 type="button"
                 disabled={saving}
                 onClick={() => resolveTargetChange('keep_and_rebase')}
-                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left transition-colors hover:bg-muted disabled:opacity-45"
+                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left ui-control hover:bg-muted disabled:opacity-45"
               >
                 <span className="text-xs font-bold text-foreground">Keep past backlog as-is</span>
                 <span className="text-[10px] text-muted-foreground">
@@ -494,7 +485,7 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
                 type="button"
                 disabled={saving}
                 onClick={() => setPendingTargetChange(null)}
-                className="flex h-9 items-center justify-center rounded-xl border border-border text-xs font-bold text-muted-foreground transition-colors hover:text-foreground disabled:opacity-45"
+                className="flex h-9 items-center justify-center rounded-xl border border-border text-xs font-bold text-muted-foreground ui-control hover:text-foreground disabled:opacity-45"
               >
                 Cancel
               </button>

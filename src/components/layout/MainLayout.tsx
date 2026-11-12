@@ -17,9 +17,6 @@ interface MainLayoutProps {
 export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayoutProps) {
   const { settings } = useSettings();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
-  const [sidebarCollapsed, setSidebarCollapsed] = useState(() => {
-    try { return localStorage.getItem('lumina_sidebar_collapsed') === 'true'; } catch { return false; }
-  });
   const [location] = useLocation();
   const mainScrollRef = React.useRef<HTMLElement | null>(null);
   const frameRef = React.useRef<HTMLDivElement>(null);
@@ -66,11 +63,6 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     : location.startsWith('/trophies') ? 'rgba(234, 179, 8, .38)'
     : location.startsWith('/accomplishments') ? 'rgba(168, 85, 247, .38)'
     : 'rgba(139, 92, 246, .36)';
-  React.useEffect(() => {
-    const syncSidebar = (event: Event) => setSidebarCollapsed(Boolean((event as CustomEvent<boolean>).detail));
-    window.addEventListener('lumina_sidebar_collapse', syncSidebar);
-    return () => window.removeEventListener('lumina_sidebar_collapse', syncSidebar);
-  }, []);
   React.useLayoutEffect(() => {
     if (!location.startsWith('/planner')) {
       const main = mainScrollRef.current;
@@ -120,8 +112,6 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
       <div className="flex-1 flex flex-col min-w-0 min-h-0">
         <AppHeader
           onOpenMobileMenu={() => setIsMobileOpen(true)}
-          onExpandSidebar={() => window.dispatchEvent(new Event('lumina_sidebar_expand'))}
-          sidebarCollapsed={sidebarCollapsed}
         />
         <main id="workspace-main" tabIndex={-1} ref={mainScrollRef} className={`flex-1 min-h-0 overscroll-contain focus:outline-none ${location.startsWith('/focus') ? 'overflow-hidden pb-16 md:pb-0' : 'overflow-y-auto pb-[calc(3.5rem+env(safe-area-inset-bottom))] md:pb-0'}`}>
           {children}

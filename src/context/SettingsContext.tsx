@@ -252,7 +252,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     value: LuminaSettings[K]
   ) => {
     const prevValue = settings[key];
-    const next = { ...settings, [key]: value };
+    const next = sanitizeSettings({ ...settings, [key]: value });
     if (!(await persist(next))) return;
     undoStackRef.current.push({ prev: { [key]: prevValue }, label: key });
 

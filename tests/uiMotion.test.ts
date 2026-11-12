@@ -2,6 +2,32 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { goalSize, packGoalWall, WALL_COLUMNS, type WallItem } from '../src/utils/goalWall';
 import { restoreMotionPreference } from '../src/utils/motionPreference';
+import { collapseMotion, fadeMotion, listItemMotion, surfaceMotion } from '../src/lib/uiMotion';
+
+test('reduced motion immediately settles custom surfaces, fades, disclosures and list layout', () => {
+  for (const preset of [surfaceMotion(true), fadeMotion(true), collapseMotion(true), listItemMotion(true)]) {
+    assert.equal(preset.transition.duration, 0);
+  }
+  assert.equal(surfaceMotion(true).initial.y, 0);
+  assert.equal(surfaceMotion(true).exit.y, 0);
+  assert.equal(listItemMotion(true).layout, undefined);
+  assert.equal(listItemMotion(true).transition.layout.duration, 0);
+  assert.equal(collapseMotion(true).animate.height, 'auto');
+});
+
+test('ordinary list changes preserve row proportions and collapse padded rows completely', () => {
+  const row = listItemMotion(false);
+  assert.equal(row.layout, 'position');
+  assert.equal(row.animate.height, 'auto');
+  assert.equal(row.exit.height, 0);
+  assert.equal(row.exit.paddingTop, 0);
+  assert.equal(row.exit.paddingBottom, 0);
+  for (const preset of [row, surfaceMotion(false), fadeMotion(false), collapseMotion(false)]) {
+    for (const phase of [preset.initial, preset.animate, preset.exit]) {
+      assert.ok(!('scale' in phase || 'filter' in phase || 'boxShadow' in phase));
+    }
+  }
+});
 
 test('promise cards occupy an intermediate footprint and pack without overlaps', () => {
   const items: WallItem[] = Array.from({ length: 30 }, (_, index) => ({ id: `promise-${index}`, title: 'Promise', type: 'committed', health: 'on-track', status: index % 3 ? 'active' : 'completed' }));

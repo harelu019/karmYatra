@@ -155,10 +155,12 @@
   --text-9xl: 8rem;
   --text-9xl--line-height: 1;
 
-  --radius-sm: calc(var(--radius) - 4px);
-  --radius-md: calc(var(--radius) - 2px);
-  --radius-lg: var(--radius);
-  --radius-xl: calc(var(--radius) + 4px);
+  --radius-sm: 6px;
+  --radius-md: var(--app-radius-small);
+  --radius-lg: var(--app-radius-control);
+  --radius-xl: var(--app-radius-item);
+  --radius-2xl: var(--app-radius-panel);
+  --radius-3xl: var(--app-radius-panel);
 }
 
 
@@ -812,7 +814,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
 
 /* Sidebar glass: a single translucent sheet, crisp edges and finite motion. */
 .sidebar-shell {
-  --sidebar-motion: cubic-bezier(.22, 1, .36, 1);
+  --sidebar-motion: var(--ui-motion-ease);
   background: radial-gradient(ellipse at 0% 16%, hsl(var(--primary) / .065), transparent 64%);
 }
 .sidebar-glass {
@@ -827,8 +829,8 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
     linear-gradient(180deg, hsl(var(--primary) / .025), transparent 58%),
     var(--app-navigation-fill, hsl(var(--background) / .60));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .5), inset 1px 0 0 rgb(255 255 255 / .22), 0 12px 28px -24px rgb(20 16 40 / .4);
-  animation: sidebar-sheet-arrive 440ms var(--sidebar-motion) both;
-  transition: margin 380ms var(--sidebar-motion), width 380ms var(--sidebar-motion), border-radius 380ms var(--sidebar-motion), border-color 260ms ease;
+  animation: sidebar-sheet-arrive var(--ui-motion-standard) var(--sidebar-motion) both;
+  transition: margin var(--ui-motion-standard) var(--sidebar-motion), border-radius var(--ui-motion-standard) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion);
 }
 .dark .sidebar-glass {
   border-color: rgb(255 255 255 / .12);
@@ -853,13 +855,13 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   }
 }
 .sidebar-header, .sidebar-navigation, .sidebar-footer {
-  transition: padding 380ms var(--sidebar-motion), border-color 260ms ease;
+  transition: padding var(--ui-motion-standard) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion);
 }
 .sidebar-brandmark {
   border: 1px solid rgb(255 255 255 / .3);
   background: linear-gradient(145deg, hsl(var(--primary) / .8), hsl(var(--primary)) 62%, hsl(var(--primary) / .72));
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .4), 0 4px 10px -5px hsl(var(--primary) / .4);
-  transition: transform 320ms var(--sidebar-motion);
+  transition: transform var(--ui-motion-standard) var(--sidebar-motion);
 }
 .sidebar-wordmark { color: hsl(var(--foreground)); }
 .dark .sidebar-wordmark { color: #ffdbb0; }
@@ -867,7 +869,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
 .sidebar-link {
   color: hsl(var(--sidebar-foreground) / .76);
   border: 1px solid transparent;
-  transition: color 220ms ease, background-color 220ms ease, border-color 220ms ease, padding 380ms var(--sidebar-motion), transform 300ms var(--sidebar-motion);
+  transition: color var(--ui-motion-fast) var(--sidebar-motion), background-color var(--ui-motion-fast) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion), padding var(--ui-motion-standard) var(--sidebar-motion), transform var(--ui-motion-standard) var(--sidebar-motion);
 }
 .sidebar-link:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .sidebar-icon {
@@ -875,7 +877,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   color: hsl(var(--sidebar-foreground) / .74);
   background: hsl(var(--background) / .36);
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .12);
-  transition: color 220ms ease, background-color 220ms ease, border-color 220ms ease, transform 320ms var(--sidebar-motion);
+  transition: color var(--ui-motion-fast) var(--sidebar-motion), background-color var(--ui-motion-fast) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion), transform var(--ui-motion-standard) var(--sidebar-motion);
 }
 .sidebar-link[aria-current="page"] {
   color: hsl(var(--sidebar-foreground));
@@ -892,7 +894,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   position: absolute;
   inset: 0;
   background: linear-gradient(110deg, transparent 22%, rgb(255 255 255 / .11) 48%, transparent 72%);
-  animation: sidebar-selection-glint 650ms var(--sidebar-motion) both;
+  animation: sidebar-selection-glint var(--ui-motion-expand) var(--sidebar-motion) both;
 }
 
 .sidebar-link[aria-current="page"] .sidebar-icon {
@@ -902,8 +904,8 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
 }
 .sidebar-badge { border: 1px solid hsl(var(--primary) / .15); }
 .sidebar-footer { background: linear-gradient(180deg, transparent, hsl(var(--background) / .24)); }
-.sidebar-review-toggle { transition: color 200ms ease; }
-.sidebar-review-toggle svg { transition: transform 320ms var(--sidebar-motion); }
+.sidebar-review-toggle { transition: color var(--ui-motion-fast) var(--sidebar-motion); }
+.sidebar-review-toggle svg { transition: transform var(--ui-motion-standard) var(--sidebar-motion); }
 .sidebar-glass[data-collapsed="true"] {
   margin: 0 6px 0 0;
   width: calc(100% - 6px);

@@ -40,10 +40,10 @@ export function TaskDateNavigation({ todayId, date, onDate }: { todayId: string;
     {date && <Button variant="ghost" size="icon" aria-label="Previous day" disabled={!previous} onClick={() => onDate(previous)}><ChevronLeft aria-hidden="true" /></Button>}
     <Popover open={pickerOpen} onOpenChange={setPickerOpen}>
       <PopoverTrigger asChild>
-        <Button variant="ghost" size="sm" className="tasks-date-label" aria-label={date ? `Choose date, currently ${formatTaskDate(date, true)}` : 'Choose a date'}><CalendarDays aria-hidden="true" />{date ? formatTaskDate(date, true) : 'Choose date'}</Button>
+        <Button variant="ghost" size="sm" className="tasks-date-label" aria-label={date ? `Choose date, currently ${formatTaskDate(date, true)}` : 'Choose a date'}><CalendarDays aria-hidden="true" /><span key={date || 'choose'} className="tasks-view-enter inline-block">{date ? formatTaskDate(date, true) : 'Choose date'}</span></Button>
       </PopoverTrigger>
       <PopoverContent align="end" aria-label="Jump to date" className="max-h-[var(--radix-popover-content-available-height)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto">
-        {pickerOpen && <TaskDateOptions todayId={todayId} initialDateId={date || todayId} calendarInitiallyOpen submitLabel="Open date"
+        {pickerOpen && <TaskDateOptions todayId={todayId} initialDateId={date || todayId} calendarOnly submitLabel="Open date"
           onSelect={(value) => { onDate(value); setPickerOpen(false); }} />}
       </PopoverContent>
     </Popover>

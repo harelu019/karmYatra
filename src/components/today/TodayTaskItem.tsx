@@ -16,6 +16,7 @@ interface TodayTaskItemProps {
   onInspect: (task: SegmentTask) => void;
   onReorderEnd?: () => void;
   isDraggable?: boolean;
+  reorderBusy?: boolean;
 }
 
 export function TodayTaskItem({
@@ -27,6 +28,7 @@ export function TodayTaskItem({
   onInspect,
   onReorderEnd,
   isDraggable = true,
+  reorderBusy = false,
 }: TodayTaskItemProps) {
   const completion = useSmoothCompletion(task.id);
   const settling = completion.isCompleting(task.id);
@@ -60,7 +62,7 @@ export function TodayTaskItem({
             className="flex h-8 w-7 shrink-0 touch-none cursor-grab items-center justify-center -ml-1 rounded-lg text-muted-foreground/45 transition-colors hover:bg-muted/70 hover:text-foreground active:cursor-grabbing sm:opacity-60 sm:group-hover:opacity-100"
             onPointerDown={(event) => {
               event.stopPropagation();
-              dragControls.start(event);
+              if (event.button === 0 && !reorderBusy) dragControls.start(event);
             }}
             onClick={(event) => event.stopPropagation()}
             onKeyDown={(event) => event.stopPropagation()}
@@ -89,13 +91,11 @@ export function TodayTaskItem({
         dragListener={false}
         dragControls={dragControls}
         dragElastic={0.08}
-        dragSnapToOrigin
         onDragEnd={() => {
           dragEndedAt.current = Date.now();
           onReorderEnd?.();
         }}
-        whileDrag={{ scale: 1.015, zIndex: 2, boxShadow: '0 18px 36px -18px hsl(var(--foreground) / .35)' }}
-        transition={{ layout: { type: 'spring', stiffness: 520, damping: 38, mass: 0.8 } }}
+        whileDrag={{ scale: 1.012, zIndex: 2 }}
         className={itemClassName}
         onClick={() => {
           if (Date.now() - dragEndedAt.current < 250) return;

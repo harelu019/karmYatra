@@ -1,5 +1,3 @@
-import { motion, useReducedMotion } from 'framer-motion';
-import { useSettings } from '@/context/SettingsContext';
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -9,7 +7,6 @@ import { useMemo, useState } from 'react';
 import { useLocation } from 'wouter';
 import {
   Menu,
-  ChevronRight,
   Timer,
   Wifi,
   WifiOff,
@@ -43,14 +40,10 @@ import { TodayAgenda } from './TodayAgenda';
 
 interface AppHeaderProps {
   onOpenMobileMenu: () => void;
-  onExpandSidebar: () => void;
-  sidebarCollapsed?: boolean;
 }
 
-export function AppHeader({ onOpenMobileMenu, onExpandSidebar, sidebarCollapsed = false }: AppHeaderProps) {
+export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const { todayId } = useActivityDay();
-  const { settings } = useSettings();
-  const reducedMotion = useReducedMotion() || settings.reduceMotion;
   const [location, setLocation] = useLocation();
   const { isLocalWorkspace } = useAuth();
   const { isOnline, justReconnected } = useOnlineStatus();
@@ -146,15 +139,6 @@ export function AppHeader({ onOpenMobileMenu, onExpandSidebar, sidebarCollapsed 
             >
               <Menu className="w-5 h-5" />
             </button>
-            {sidebarCollapsed && <button
-              type="button"
-              onClick={onExpandSidebar}
-              title="Expand sidebar (Press ])"
-              aria-label="Expand sidebar"
-              className="hidden h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border/60 bg-background/50 text-muted-foreground shadow-sm surface-tint transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring md:flex"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>}
             <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-foreground flex items-center gap-2">
               <span className={`p-1.5 rounded-xl bg-muted/60 ${headerInfo.color} flex items-center justify-center`}>
                 <HeaderIcon className="w-5 h-5" />
@@ -199,11 +183,11 @@ export function AppHeader({ onOpenMobileMenu, onExpandSidebar, sidebarCollapsed 
                   {headerHabits.map((habit) => {
                     const log = historyLogs[habit.id]?.[todayId];
                     const active = log?.status === 'finished' || (log?.status !== 'skipped' && habit.type !== 'checkmark' && (log?.value ?? 0) > 0);
-                    return <Tooltip key={habit.id} delayDuration={100}><TooltipTrigger asChild><motion.button type="button" whileTap={reducedMotion ? undefined : { scale: .92 }} onClick={() => { void markHeaderHabit(habit).catch(() => toast.error(`Could not save ${habit.name}. Please try again.`)); }}
+                    return <Tooltip key={habit.id} delayDuration={100}><TooltipTrigger asChild><button type="button" onClick={() => { void markHeaderHabit(habit).catch(() => toast.error(`Could not save ${habit.name}. Please try again.`)); }}
                       aria-label={`${habit.name}${active ? ', progress logged' : ', log progress'}`} aria-pressed={active}
-                      className={`header-habit-shortcut group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[color,border-color,background-color] duration-[420ms] ease-out motion-safe:hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-teal-400 bg-teal-400 text-teal-950 hover:bg-teal-300' : 'border-teal-400/25 bg-teal-950 text-teal-400 hover:border-teal-400/60'}`}>
-                      <motion.span initial={false} animate={{ scale: active && !reducedMotion ? [1, 1.16, 1] : 1 }} transition={{ duration: reducedMotion ? 0 : .38 }}><HabitIcon name={habit.icon} className="h-4 w-4 shrink-0" /></motion.span>
-                    </motion.button></TooltipTrigger><TooltipContent side="bottom" sideOffset={8} className="flex items-center gap-2 rounded-xl font-semibold">{habit.name}{active && <span className="text-[10px] font-medium opacity-75">Progress logged</span>}</TooltipContent></Tooltip>;
+                      className={`header-habit-shortcut group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[color,border-color,background-color] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-teal-400 bg-teal-400 text-teal-950 hover:bg-teal-300' : 'border-teal-400/25 bg-teal-950 text-teal-400 hover:border-teal-400/60'}`}>
+                      <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0" />
+                    </button></TooltipTrigger><TooltipContent side="bottom" sideOffset={8} className="flex items-center gap-2 rounded-xl font-semibold">{habit.name}{active && <span className="text-[10px] font-medium opacity-75">Progress logged</span>}</TooltipContent></Tooltip>;
                   })}
                 </div>
               )}

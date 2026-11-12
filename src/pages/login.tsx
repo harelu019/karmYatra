@@ -1,3 +1,4 @@
+import { surfaceMotion } from '@/lib/uiMotion';
 import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import { motion } from 'framer-motion';
@@ -309,9 +310,7 @@ export default function Login() {
             role="dialog"
             aria-modal="true"
             aria-labelledby="auth-dialog-title"
-            initial={{ opacity: 0, y: 18, scale: .98 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            transition={{ duration: .2, ease: 'easeOut' }}
+            {...surfaceMotion()}
             className="relative z-10 my-auto w-full max-w-[440px] rounded-3xl border border-border bg-card p-5 shadow-2xl shadow-black/60 sm:p-8"
             onMouseDown={(event) => event.stopPropagation()}
           >

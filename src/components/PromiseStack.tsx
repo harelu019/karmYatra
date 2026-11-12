@@ -1,3 +1,6 @@
+import { surfaceMotion } from '@/lib/uiMotion';
+import { PromiseScars } from './PromiseScars';
+import { promiseHealLimit, promiseHealCount } from '@/utils/promiseHealing';
 import * as React from 'react';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
@@ -65,18 +68,17 @@ export function PromiseStack({
 
   return (
     <div className="flex flex-col gap-3">
-      {promises.map((promise, index) => {
+      {promises.map((promise) => {
         const hc = HEALTH_COLORS[promise.health] || HEALTH_COLORS['on-track'];
         const isCompleted = promise.status === 'completed';
 
         return (
           <motion.div
             key={promise.id}
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.3, delay: index * 0.05 }}
-            className={`app-glass-surface relative rounded-2xl border border-l-[5px] p-4.5 bg-card hover:shadow-md transition-all duration-200 flex flex-col gap-3 ${hc.border}`}
+            {...surfaceMotion()}
+            className={`app-glass-surface relative rounded-2xl border border-l-[5px] p-4.5 bg-card transition-colors flex flex-col gap-3 ${hc.border}`}
           >
+            <PromiseScars breakCount={promise.breakCount} broken={promise.status === 'broken' || promise.archivedStatus === 'broken'} />
             {/* Title / Description */}
             <div className="flex items-start justify-between gap-4">
               <div className="min-w-0">
@@ -109,6 +111,7 @@ export function PromiseStack({
                   <span className="capitalize text-[10px]">{promise.health.replace('-', ' ')}</span>
                 </div>
 
+                {promiseHealCount(promise) > 0 && <span className="text-[10px] font-semibold text-amber-700 dark:text-amber-300">Healed {promiseHealCount(promise)}/{promiseHealLimit(promise)}</span>}
                 {/* Type Badge */}
                 <span className="text-[10px] text-muted-foreground uppercase font-semibold tracking-wider">
                   {promise.type}
@@ -130,7 +133,7 @@ export function PromiseStack({
                   onRestore && (
                     <button
                       onClick={() => onRestore(promise.id)}
-                      className="px-2.5 py-1 rounded-lg border border-border hover:bg-muted font-medium text-[11px] text-foreground transition-all"
+                      className="px-2.5 py-1 rounded-lg border border-border hover:bg-muted font-medium text-[11px] text-foreground ui-control"
                     >
                       Restore
                     </button>
@@ -138,7 +141,7 @@ export function PromiseStack({
                 ) : (
                   <button
                     onClick={() => onArchive(promise.id)}
-                    className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-all"
+                    className="p-1 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground ui-control"
                     title="Archive"
                   >
                     <Archive className="w-3.5 h-3.5" />
@@ -150,7 +153,7 @@ export function PromiseStack({
                   <div className="relative">
                     <button
                       onClick={() => setActiveCheckInId(activeCheckInId === promise.id ? null : promise.id)}
-                      className="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary font-bold text-[11px] transition-all flex items-center gap-1"
+                      className="px-2.5 py-1 rounded-lg bg-primary/10 hover:bg-primary/20 text-primary font-bold text-[11px] ui-control flex items-center gap-1"
                     >
                       Check-In
                     </button>
@@ -173,7 +176,7 @@ export function PromiseStack({
                                 await onCheckIn(promise.id, opt.val as any);
                                 setActiveCheckInId(null);
                               }}
-                              className="text-left w-full px-2.5 py-1 rounded-lg hover:bg-muted text-[10px] font-semibold capitalize text-foreground transition-all"
+                              className="text-left w-full px-2.5 py-1 rounded-lg hover:bg-muted text-[10px] font-semibold capitalize text-foreground ui-control"
                             >
                               {opt.label}
                             </button>

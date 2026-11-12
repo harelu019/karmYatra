@@ -1,4 +1,9 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import { useAuth } from '@/context/AuthContext';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { surfaceMotion } from '@/lib/uiMotion';
+import { advanceUntrackedIdleSince, readUntrackedIdleSince, untrackedActivityBoundary, untrackedIdleKey, UNTRACKED_IDLE_CHANGED } from '@/utils/untrackedIdleSince';
 import { Clock3, X } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -9,21 +14,44 @@ import { AssignUntrackedModal } from './AssignUntrackedModal';
 
 export function UntrackedTimeReminder() {
   const { settings } = useSettings();
-  const { activeSession } = useFocusTimer();
+  const { user } = useAuth();
+  const uid = user?.uid ?? '';
+  const { activeSession, pendingFocusRecords } = useFocusTimer();
+  const { sessions } = useFocusSessions();
   const running = activeSession?.status === 'running';
   const enabled = settings.untrackedReminderEnabled;
-  const [idleSince, setIdleSince] = useState(() => Date.now());
+  const [savedIdleSince, setSavedIdleSince] = useState(() => readUntrackedIdleSince(uid));
   const [assignment, setAssignment] = useState<ReturnType<typeof untrackedWorkInterval>>(null);
-  const previouslyRunning = useRef(running);
+  // Reconcile durable records too, including assignments saved just before reload.
+  const activityBoundary = useMemo(() => untrackedActivityBoundary(activeSession, [...sessions, ...pendingFocusRecords].filter(session =>
+    // addSession publishes an optimistic record before its durable save settles.
+    // The open assignment is consumed only by its successful onAssigned callback.
+    !assignment || Date.parse(session.startedAt) !== assignment.startedAt || Date.parse(session.endedAt) !== assignment.endedAt)),
+    [activeSession, sessions, pendingFocusRecords, assignment]);
+  const idleSince = Math.max(savedIdleSince, activityBoundary);
   const now = useWallClock(1000, enabled && !running);
 
   useEffect(() => {
-    if (running || previouslyRunning.current || !enabled) {
-      setIdleSince(Date.now());
-      setAssignment(null);
-    }
-    previouslyRunning.current = running;
-  }, [running, enabled]);
+    const sync = () => setSavedIdleSince(readUntrackedIdleSince(uid));
+    const onStorage = (event: StorageEvent) => { if (event.key === untrackedIdleKey(uid)) sync(); };
+    const onIdleChanged = (event: Event) => { if ((event as CustomEvent<{ uid: string }>).detail.uid === uid) sync(); };
+    sync();
+    window.addEventListener('storage', onStorage);
+    window.addEventListener(UNTRACKED_IDLE_CHANGED, onIdleChanged);
+    return () => {
+      window.removeEventListener('storage', onStorage);
+      window.removeEventListener(UNTRACKED_IDLE_CHANGED, onIdleChanged);
+    };
+  }, [uid]);
+
+  useEffect(() => {
+    setSavedIdleSince(advanceUntrackedIdleSince(uid, running ? Date.now() : activityBoundary));
+    if (running) setAssignment(null);
+  }, [uid, running, activityBoundary]);
+
+  function consumeThrough(boundary: number) {
+    setSavedIdleSince(advanceUntrackedIdleSince(uid, boundary));
+  }
 
   if (!enabled || running) return null;
   const currentInterval = untrackedWorkInterval(now, idleSince, settings.sleepBlockEnd, settings.sleepBlockStart);
@@ -38,23 +66,28 @@ export function UntrackedTimeReminder() {
 
   return (
     <>
+      <AnimatePresence>
       {currentInterval && seconds >= threshold && !assignment && (
-        <section aria-label="Untracked time reminder" className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-40 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl motion-safe:animate-in motion-safe:fade-in motion-safe:slide-in-from-bottom-2 md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50">
+        <motion.section {...surfaceMotion()} aria-label="Untracked time reminder" className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-40 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50">
           <span className="rounded-xl bg-amber-200/70 p-2 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"><Clock3 aria-hidden="true" className="h-5 w-5" /></span>
           <div className="min-w-0 flex-1">
             <p role="status" className="text-sm font-semibold">Time to check in</p>
             <p className="mt-1 flex flex-wrap items-baseline gap-x-2 leading-tight">
-              <strong className="text-3xl font-bold tabular-nums">{formatDurationSeconds(seconds)}</strong>
+              <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+                <strong className="text-3xl font-bold tabular-nums">{formatDurationSeconds(seconds)}</strong>
+                <span className="text-sm font-medium tabular-nums">{String(seconds % 60).padStart(2, '0')}s</span>
+              </span>
               <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
             </p>
             <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to the task you worked on.</p>
             <button type="button" onClick={openAssignment} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
           </div>
-          <button type="button" onClick={() => setIdleSince(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
-        </section>
+          <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
+        </motion.section>
       )}
+      </AnimatePresence>
       {assignment && <AssignUntrackedModal isOpen onClose={() => setAssignment(null)} startedAt={assignment.startedAt} endedAt={assignment.endedAt}
-        onAssigned={() => { setIdleSince(assignment.endedAt); setAssignment(null); }} />}
+        onAssigned={() => { consumeThrough(assignment.endedAt); setAssignment(null); }} />}
     </>
   );
 }

@@ -1,3 +1,4 @@
+import { UI_TRANSITION } from '@/lib/uiMotion';
 import { useLayoutEffect, useRef, useState } from 'react';
 import { motion, useReducedMotion } from 'framer-motion';
 
@@ -25,5 +26,5 @@ export function SidebarSelectionMarker({ route, collapsed, reduceMotion }: { rou
     navigation.addEventListener('scroll', update, { passive: true });
     return () => { observer.disconnect(); navigation.removeEventListener('scroll', update); };
   }, [route, collapsed]);
-  return <motion.span ref={marker} aria-hidden="true" initial={false} animate={{ top: position.top, opacity: position.visible ? 1 : 0 }} transition={{ duration: reduced ? 0 : .16 }} className="pointer-events-none absolute left-0 z-20 h-[19px] w-[3px] rounded-r-full bg-primary" />;
+  return <motion.span ref={marker} aria-hidden="true" initial={false} style={{ top: 0 }} animate={{ y: position.top, opacity: position.visible ? 1 : 0 }} transition={{ ...UI_TRANSITION, duration: reduced ? 0 : UI_TRANSITION.duration }} className="pointer-events-none absolute left-0 z-20 h-[19px] w-[3px] rounded-r-full bg-primary" />;
 }

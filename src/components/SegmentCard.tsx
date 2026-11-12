@@ -1,3 +1,4 @@
+import { surfaceMotion } from '@/lib/uiMotion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
@@ -263,13 +264,12 @@ export const SegmentCard = React.memo(function SegmentCard({
     [habitStatusKey, taskStatusKey],
   );
 
+  const entryMotion = surfaceMotion();
   return (
     <motion.article
-      layout
-      initial={{ opacity: 0, scale: 0.96, y: 6 }}
-      animate={{ opacity: 1, scale: 1, y: 0 }}
-      exit={{ opacity: 0, scale: 0.96 }}
-      transition={{ duration: 0.2 }}
+      {...entryMotion}
+      layout={entryMotion.transition.duration ? 'position' : false}
+      transition={{ ...entryMotion.transition, layout: entryMotion.transition }}
       onClick={isLogged ? undefined : () => onTrack(segment)}
       onMouseDown={onMoveStart}
       onTouchStart={onMoveStart}

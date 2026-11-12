@@ -35,7 +35,6 @@ export function GlobalQuickAddModal({
       const created = await addTask(task);
       if (created) onCreated?.(created);
       toast.success("Task created");
-      onClose();
     } catch (e: any) {
       toast.error(e?.message || "Failed to create task");
       throw e;
@@ -86,6 +85,7 @@ export function GlobalQuickAddModal({
             defaultScheduledTime={defaultScheduledTime}
             onAddTask={handleAddTask}
             onClose={onClose}
+            closeOnSuccess={false}
           />
           <div className="text-[11px] text-muted-foreground/80 leading-relaxed px-1">
             Tip: Type{" "}

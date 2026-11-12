@@ -6,6 +6,7 @@ import { ThemeProvider } from "next-themes";
 import { AuthProvider, useAuth } from "@/context/AuthContext";
 import { SettingsProvider } from "@/context/SettingsContext";
 import { MotionConfig } from "framer-motion";
+import { UI_TRANSITION } from '@/lib/uiMotion';
 import Login from "@/pages/login";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { useSettings } from "@/context/SettingsContext";
@@ -74,7 +75,7 @@ function AppShell() {
   }, [loading, user?.uid]);
 
   return (
-    <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'} transition={settings.reduceMotion ? { duration: 0, delay: 0 } : undefined}>
+    <MotionConfig reducedMotion={settings.reduceMotion ? 'always' : 'user'} transition={settings.reduceMotion ? { duration: 0, delay: 0 } : UI_TRANSITION}>
       {!IS_FOCUS_OVERLAY_WINDOW && startupStatus === 'loading' && <StartupProgressScreen />}
       {!loading && user && <ErrorBoundary onError={() => {
         const run = getStartupProgress();

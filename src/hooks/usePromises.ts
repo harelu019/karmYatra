@@ -1,4 +1,5 @@
 import { normalizeCommitmentImages, validateCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
+import { commitPromiseHeal, commitPromiseRestore, commitPromiseStatus } from '@/utils/promiseCommands';
 import { useState, useEffect } from 'react';
 import {
   collection,
@@ -13,10 +14,13 @@ import {
 } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
+import { useSettings } from '@/context/SettingsContext';
+import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { localCache } from '../lib/localCache';
+import { normalizePromiseHealLimit, promiseHealLimit, promiseHealCount, promiseBreakCount } from '@/utils/promiseHealing';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
 
-export type PromiseUpdate = Omit<Partial<UserPromise>, 'archivedAt' | 'completedAt' | 'deadline' | 'description'> & {
+export type PromiseUpdate = Omit<Partial<UserPromise>, 'archivedAt' | 'completedAt' | 'deadline' | 'description' | 'healCount' | 'healLimit' | 'breakCount' | 'healedAt' | 'archivedStatus'> & {
   archivedAt?: string | null;
   completedAt?: string | null;
   deadline?: string | null;
@@ -25,6 +29,7 @@ export type PromiseUpdate = Omit<Partial<UserPromise>, 'archivedAt' | 'completed
 
 export function usePromises() {
   const { user } = useAuth();
+  const { settings } = useSettings();
   const uid = user?.uid ?? '';
 
   const cached = uid ? localCache.get<UserPromise[]>(uid, 'promises') : null;
@@ -92,6 +97,11 @@ export function usePromises() {
             order: typeof data.order === 'number' && !isNaN(data.order) ? data.order : 0,
             wallColumn: typeof data.wallColumn === 'number' ? data.wallColumn : undefined,
             deadline: data.deadline || undefined,
+            healCount: promiseHealCount(data),
+            healLimit: promiseHealLimit(data),
+            breakCount: promiseBreakCount(data),
+            healedAt: Array.isArray(data.healedAt) ? data.healedAt.filter((value: unknown) => typeof value === 'string').slice(-32) : [],
+            archivedStatus: data.archivedStatus,
             completedAt: data.completedAt || undefined,
             archivedAt: data.archivedAt || undefined,
             createdAt,
@@ -142,6 +152,10 @@ export function usePromises() {
 
     await addDoc(promisesRef, {
       ...cleanedPromise,
+      healCount: 0,
+      healLimit: normalizePromiseHealLimit(settings.promiseHealLimit),
+      breakCount: newPromise.status === 'broken' ? 1 : 0,
+      healedAt: [],
       order: nextOrder,
       createdAt: nowISO,
       updatedAt: nowISO,
@@ -177,7 +191,11 @@ export function usePromises() {
       payload.archivedAt = (!updates.archivedAt) ? deleteField() : updates.archivedAt;
     }
 
-    await updateDoc(promiseRef, payload);
+    if (updates.status !== undefined) {
+      await commitPromiseStatus(db, uid, promiseId, updates.status, payload);
+    } else {
+      await updateDoc(promiseRef, payload);
+    }
   };
 
   const reorderPromises = async (orderedIds: string[], placement: { goalId: string; column: number }): Promise<void> => {
@@ -209,12 +227,13 @@ export function usePromises() {
   };
 
   const restorePromise = async (promiseId: string): Promise<void> => {
-    await updatePromise(promiseId, {
-      status: 'active',
-      archivedAt: null,
-      completedAt: null,
-      health: 'on-track',
-    });
+    if (!uid) throw new Error('User not authenticated');
+    await commitPromiseRestore(db, uid, promiseId);
+  };
+
+  const healPromise = async (promiseId: string): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    await commitPromiseHeal(db, uid, promiseId);
   };
 
   const getActivePromises = (): UserPromise[] =>
@@ -225,6 +244,7 @@ export function usePromises() {
 
   return {
     promises,
+    statusNeedsConnection: Boolean(uid && uid !== LOCAL_WORKSPACE_UID),
     loading,
     error,
     addPromise,
@@ -232,6 +252,7 @@ export function usePromises() {
     deletePromise,
     archivePromise,
     restorePromise,
+    healPromise,
     reorderPromises,
     getActivePromises,
     getArchivedPromises,

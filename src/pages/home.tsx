@@ -2,9 +2,11 @@ import { useSettings } from '@/context/SettingsContext';
 import { timeLeftInDayMinutes } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
-import { useState, useMemo, useRef, useEffect } from 'react';
+import { useState, useMemo } from 'react';
 import { format, subDays } from 'date-fns';
 import { Reorder, AnimatePresence, motion } from 'framer-motion';
+import { collapseMotion, surfaceMotion } from '@/lib/uiMotion';
+import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { toast } from '@/lib/toast';
 import {
   MoonStar,
@@ -81,8 +83,6 @@ export default function HomePage() {
   const [startDayModalOpen, setStartDayModalOpen] = useState(false);
   const [endDayModalOpen, setEndDayModalOpen] = useState(false);
   const [journalModalOpen, setJournalModalOpen] = useState(false);
-  const [reorderedActiveTasks, setReorderedActiveTasks] = useState<SegmentTask[] | null>(null);
-  const reorderedActiveTasksRef = useRef<SegmentTask[] | null>(null);
   const now = new Date(useWallClock());
   const { settings } = useSettings();
   const dayMinutesLeft = timeLeftInDayMinutes(todayId, settings.sleepBlockStart, settings.dayBoundaryHour, now.getTime());
@@ -96,7 +96,8 @@ export default function HomePage() {
     return todayTasks.filter((t) => t.status === 'finished');
   }, [todayTasks]);
 
-  const orderedActiveTasks = reorderedActiveTasks ?? activeTasks;
+  const taskOrder = useTaskReorder(activeTasks, todayId);
+  const orderedActiveTasks = taskOrder.items;
 
   // Filter active tasks by category if selected
   const filteredActiveTasks = useMemo(() => {
@@ -167,7 +168,7 @@ export default function HomePage() {
   const handleReorder = (newVisibleOrder: SegmentTask[]) => {
     // Keep Framer Motion's controlled list in sync during the gesture, then
     // persist once the drag ends instead of writing on every crossed row.
-    const nextOrder = (reorderedActiveTasksRef.current ?? activeTasks).slice();
+    const nextOrder = orderedActiveTasks.slice();
     const visibleIds = new Set(filteredActiveTasks.map((task) => task.id));
     let visibleIndex = 0;
     for (let index = 0; index < nextOrder.length; index += 1) {
@@ -175,16 +176,15 @@ export default function HomePage() {
         nextOrder[index] = newVisibleOrder[visibleIndex++];
       }
     }
-    reorderedActiveTasksRef.current = nextOrder;
-    setReorderedActiveTasks(nextOrder);
+    taskOrder.reorder(nextOrder.map((task) => task.id));
   };
 
-  const handleReorderEnd = async () => {
-    const finalOrder = reorderedActiveTasksRef.current;
-    if (!finalOrder) return;
-    await reorderTasks(finalOrder);
-    reorderedActiveTasksRef.current = null;
-    setReorderedActiveTasks(null);
+  const handleReorderEnd = () => {
+    void taskOrder.commit(async (ids, baseline) => {
+      const byId = new Map(activeTasks.map((task) => [task.id, task]));
+      const next = ids.map((id) => byId.get(id)).filter((task): task is SegmentTask => Boolean(task));
+      await reorderTasks(next, baseline);
+    }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not save task order. Please try again.'));
   };
 
   const handleStartFocus = (task: SegmentTask) => {
@@ -257,7 +257,7 @@ export default function HomePage() {
       {/* ── 5. Active Task List (Drag & Drop Reorderable with Framer Motion) ── */}
       <div className="space-y-2">
         {filteredActiveTasks.length === 0 && (
-          <motion.div initial={{ height: 0, opacity: 0, paddingTop: 0, paddingBottom: 0 }} animate={{ height: 'auto', opacity: 1, paddingTop: 48, paddingBottom: 48 }} transition={{ delay: .32, duration: .18 }} className="app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
+          <motion.div {...surfaceMotion()} className="app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
             <p className="text-sm font-semibold text-foreground">All clear for now</p>
             <p className="text-xs text-muted-foreground mt-1">
               {selectedCategoryId
@@ -285,6 +285,7 @@ export default function HomePage() {
                   onStartFocus={handleStartFocus}
                   onInspect={setInspectingTask}
                   onReorderEnd={handleReorderEnd}
+                  reorderBusy={taskOrder.busy}
                 />
               );
             })}
@@ -300,6 +301,8 @@ export default function HomePage() {
         <div className="pt-4 border-t border-border/50">
           <button
             type="button"
+            aria-expanded={showCompleted}
+            aria-controls="today-completed-tasks"
             onClick={() => setShowCompleted((prev) => !prev)}
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors mb-3 select-none"
           >
@@ -310,13 +313,11 @@ export default function HomePage() {
           <AnimatePresence initial={false}>
             {showCompleted && (
               <motion.div
-                initial={{ height: 0, opacity: 0 }}
-                animate={{ height: 'auto', opacity: 1 }}
-                exit={{ height: 0, opacity: 0 }}
-                transition={{ duration: 0.15 }}
+                {...collapseMotion()}
+                id="today-completed-tasks"
                 className="app-panel overflow-hidden"
               >
-                {completedTasks.map((task) => {
+                <AnimatePresence initial={false}>{completedTasks.map((task) => {
                   const category = categories.find((c) => c.id === task.categoryId);
                   return (
                     <TodayTaskItem
@@ -330,7 +331,7 @@ export default function HomePage() {
                       isDraggable={false}
                     />
                   );
-                })}
+                })}</AnimatePresence>
               </motion.div>
             )}
           </AnimatePresence>

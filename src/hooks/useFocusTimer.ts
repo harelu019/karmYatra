@@ -1,4 +1,5 @@
 import { accumulateTaskRun } from '@/utils/taskFocusProgress';
+import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
 import { normalizeFocusQueue, rebaseTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
 import type { FocusTaskTarget } from '@/types/focus';
 import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
@@ -143,6 +144,11 @@ function useFocusTimerEngine() {
 
   // Save active session to localStorage and emit cross-tab event
   const persistActiveSession = useCallback((sess: ActiveFocusSession | null) => {
+    // Persist the idle boundary synchronously with timer transitions, including
+    // a stop immediately followed by refresh before React effects can run.
+    if (activeSessionRef.current?.status === 'running' || sess?.status === 'running') {
+      advanceUntrackedIdleSince(uid, Date.now());
+    }
     activeSessionRef.current = sess;
     setActiveSession(sess);
     if (typeof window === "undefined") return;

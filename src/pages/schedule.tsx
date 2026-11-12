@@ -1,3 +1,4 @@
+import { surfaceMotion } from '@/lib/uiMotion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { EventEditor } from '@/components/schedule/EventEditor';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
@@ -516,7 +517,7 @@ export default function SchedulePage() {
       <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
         <div>
           <div className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-primary">Schedule · {getISOWeek(selectedDate)}</div>
-          <motion.h1 key={headerLabel} initial={{ opacity: 0, y: 5 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }} className="font-serif text-3xl font-bold italic leading-tight tracking-tight sm:text-4xl">{headerLabel}</motion.h1>
+          <motion.h1 key={headerLabel} {...surfaceMotion()} className="font-serif text-3xl font-bold italic leading-tight tracking-tight sm:text-4xl">{headerLabel}</motion.h1>
           <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Plan your days, place tasks on the timeline, and see how focused work adds up.</p>
         </div>
         <div className="flex flex-wrap items-center gap-2">

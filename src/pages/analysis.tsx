@@ -1,3 +1,4 @@
+import { surfaceMotion } from '@/lib/uiMotion';
 import { useMemo, useState } from "react";
 import { differenceInCalendarDays } from "date-fns";
 import { WeeklyAnalysisButton } from "@/components/WeeklyAnalysisButton";
@@ -79,9 +80,7 @@ export default function Analysis() {
 
           {/* AI Prompt Generator */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.15 }}
+            {...surfaceMotion()}
             className="app-glass-surface rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
           >
             <div className="flex items-center gap-2.5">
@@ -109,9 +108,7 @@ export default function Analysis() {
 
           {/* Generate reports in-app */}
           <motion.div
-            initial={{ opacity: 0, y: 10 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.2 }}
+            {...surfaceMotion()}
             className="app-glass-surface rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
           >
             <div className="flex items-center gap-2.5">
@@ -145,9 +142,7 @@ export default function Analysis() {
 
           {/* Saved Reports History List */}
           <motion.div
-            initial={{ opacity: 0, y: 15 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.4, delay: 0.25 }}
+            {...surfaceMotion()}
             className="flex flex-col gap-4 pb-8"
           >
             <div className="flex items-center gap-2.5 pt-3 border-t border-border/50">
