@@ -11,6 +11,7 @@ import { useGoals } from '@/hooks/useGoals';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { getLocalTodayId } from '@/utils/localDate';
+import { compareTaskManualOrder } from '@/utils/taskLists';
 import { nextFocusTarget, normalizeFocusQueue } from '@/utils/focusQueue';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
@@ -42,7 +43,7 @@ export function FocusTaskPicker({ minimal = false }: { minimal?: boolean }) {
   const { todayId: activityTodayId } = useActivityDay();
   const today = activityTodayId;
   const classify = (item: SegmentTask) => item.status === 'finished' ? 'Completed' : item.isInbox || !item.dateId || item.dateId === 'inbox' ? 'Unscheduled' : item.dateId < today ? 'Overdue' : item.dateId === today ? 'Today' : 'Upcoming';
-  const tasks = allTasks.filter(item => item.status !== 'dropped' && (bucket === 'All' || classify(item) === bucket) && `${item.title} ${item.segmentName}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.dateId.localeCompare(b.dateId) || a.title.localeCompare(b.title));
+  const tasks = allTasks.filter(item => item.status !== 'dropped' && (bucket === 'All' || classify(item) === bucket) && `${item.title} ${item.segmentName}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b));
   const otherTargets: FocusTaskTarget[] = kind === 'Habits'
     ? savedHabits.filter(item => !item.archivedAt).map(item => ({ taskId: `habit:${item.id}`, taskTitle: item.name, categoryId: item.categoryId ?? null, ...(item.targetFocusMinutes && item.targetFocusMinutes > 0 ? { targetSeconds: Math.round(item.targetFocusMinutes * 60) } : {}) }))
     : kind === 'Goals' ? goals.filter(item => item.status === 'active').map(item => ({ taskId: `goal:${item.id}`, taskTitle: item.title })) : [];

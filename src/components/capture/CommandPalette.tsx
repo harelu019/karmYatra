@@ -37,6 +37,7 @@ import { useGoals } from "@/hooks/useGoals";
 import { useReflections } from "@/hooks/useReflections";
 import { useSettings } from '@/context/SettingsContext';
 import { shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { FocusNchillLabel } from '@/components/FocusNchillLabel';
 
 interface CommandPaletteProps {
   onOpenQuickAdd: (initialText?: string) => void;
@@ -293,11 +294,12 @@ export function CommandPalette({
           </CommandItem>
 
           <CommandItem
+            value="Focus FocusNchill Chill Workspace"
             onSelect={() => runCommand(() => setLocation("/focus"))}
             className="flex items-center gap-2 cursor-pointer"
           >
             <Timer className="w-4 h-4 text-rose-400" />
-            <span>Focus Workspace</span>
+            <span><FocusNchillLabel /> Workspace</span>
             <kbd className="ml-auto text-[10px] font-mono bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
               g f
             </kbd>

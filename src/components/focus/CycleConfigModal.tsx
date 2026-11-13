@@ -1,4 +1,5 @@
 import { DurationDialModal } from '@/components/modals/DurationDialModal';
+import { CaptureDialog } from '@/components/capture/CaptureDialog';
 import * as React from "react";
 import { useSettings } from "@/context/SettingsContext";
 import { FocusMode } from "@/types/focus";
@@ -15,7 +16,7 @@ import {
   ArrowRight,
 } from "lucide-react";
 import { toast } from "@/lib/toast";
-import { cycleBreakShare } from "@/utils/cycleBreakShare";
+import { cycleBreakShare, singleSessionBreakShare } from "@/utils/cycleBreakShare";
 
 interface CycleConfigModalProps {
   isOpen: boolean;
@@ -62,8 +63,6 @@ export function CycleConfigModal({
     setAutoAdvance(settings.autoAdvanceTimer);
   }, [settings, mode, isOpen]);
 
-  if (!isOpen) return null;
-
   const handleSave = async () => {
     try {
       if (mode === "pomodoro") {
@@ -98,31 +97,45 @@ export function CycleConfigModal({
     }
   };
 
-  const { totalMinutes: totalLoopMins, breakMinutes, percentage: breakPercentage } =
-    cycleBreakShare(mode === "pomodoro" ? "pomodoro" : "ultradian", focusMins, shortBreakMins, longBreakMins, roundsCount);
-  // Green at the example; red at 20 percentage points away or further.
-  const comparisonHue = 120 * (1 - Math.min(Math.abs(breakPercentage - 20) / 20, 1));
+  const { totalMinutes: totalLoopMins } = cycleBreakShare(
+    mode === "pomodoro" ? "pomodoro" : "ultradian",
+    focusMins,
+    shortBreakMins,
+    longBreakMins,
+    roundsCount
+  );
+  const { percentage: singleBreakPercentage } = singleSessionBreakShare(
+    focusMins,
+    mode === "pomodoro" ? shortBreakMins : longBreakMins
+  );
+  const formattedSingleBreakPct = singleBreakPercentage.toFixed(1).replace(/\.0$/, "");
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/70 surface-tint flex items-center justify-center p-4 overflow-y-auto">
-      <div role="dialog" aria-modal="true" aria-label="Configure focus cycles" className="app-popup-surface w-full max-w-lg rounded-3xl border border-border/80 bg-card p-6 shadow-2xl flex flex-col gap-6 relative animate-in fade-in zoom-in-95 duration-200">
+    <>
+      <CaptureDialog
+        open={isOpen}
+        onClose={onClose}
+        title="Configure focus cycles"
+        className="app-popup-surface max-w-4xl rounded-3xl border border-border/80 bg-card p-5 sm:p-6 shadow-2xl flex flex-col gap-4 relative"
+      >
         {/* Close button */}
         <button
           type="button"
           onClick={onClose}
-          className="absolute right-5 top-5 p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition"
+          aria-label="Close cycle configurator"
+          className="absolute right-4 top-4 sm:right-5 sm:top-5 p-2 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted transition"
         >
           <X className="w-4 h-4" />
         </button>
 
         {/* Modal Header */}
-        <div className="flex items-center gap-3">
-          <div className="w-10 h-10 rounded-2xl bg-primary/15 text-primary flex items-center justify-center font-bold border border-primary/20">
-            <Sliders className="w-5 h-5" />
+        <div className="flex items-center gap-3 pr-9">
+          <div className="w-9 h-9 rounded-2xl bg-primary/15 text-primary flex items-center justify-center font-bold border border-primary/20 shrink-0">
+            <Sliders className="w-4 h-4" />
           </div>
-          <div>
-            <h3 className="font-serif text-xl font-bold text-foreground">
-              Cycle & Break Configurator
+          <div className="min-w-0">
+            <h3 className="font-serif text-lg sm:text-xl font-bold text-foreground leading-tight">
+              Cycle &amp; Break Configurator
             </h3>
             <p className="text-xs text-muted-foreground">
               Configure focus block lengths, break frequencies, and recovery durations for {mode === "pomodoro" ? "Pomodoro" : "Ultradian"} mode.
@@ -131,9 +144,9 @@ export function CycleConfigModal({
         </div>
 
         {/* Live Cycle Summary Flow Bar */}
-        <div className="p-4 rounded-2xl border border-primary/25 bg-primary/5 flex flex-col gap-2.5">
-          <div className="flex items-center justify-between text-xs font-semibold">
-            <span className="flex items-center gap-1.5 text-primary">
+        <div className="p-3.5 rounded-2xl border border-primary/25 bg-primary/5 flex flex-col gap-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1 text-xs">
+            <span className="flex items-center gap-1.5 font-semibold text-primary">
               {mode === "pomodoro" ? (
                 <Flame className="w-4 h-4 text-rose-500" />
               ) : (
@@ -143,26 +156,18 @@ export function CycleConfigModal({
                 ? `${roundsCount} Cycles Block Summary`
                 : "Ultradian Sprint Flow"}
             </span>
-            <span className="font-mono text-muted-foreground">
-              Total: {Math.floor(totalLoopMins / 60)}h {totalLoopMins % 60}m
-            </span>
-          </div>
-
-          <div className="rounded-xl border border-border/60 bg-card/70 p-3 space-y-1.5 text-xs">
-            <div className="flex items-center justify-between gap-3">
-              <span className="font-semibold text-foreground">Break time in this loop</span>
-              <span className="inline-flex items-center gap-2 font-mono font-bold text-foreground">
-                <span aria-hidden="true" className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: `hsl(${comparisonHue} 70% 45%)` }} />{breakPercentage.toFixed(1)}%
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+              <span className="font-bold text-muted-foreground tabular-nums">
+                {formattedSingleBreakPct}% break in a single session
+              </span>
+              <span className="font-mono text-muted-foreground">
+                Total: {Math.floor(totalLoopMins / 60)}h {totalLoopMins % 60}m
               </span>
             </div>
-            <p className="text-muted-foreground">{breakMinutes} min of {totalLoopMins} min total, including {mode === "pomodoro" ? "the long break" : "recovery"}.</p>
-            <div className="h-2 rounded-full" aria-hidden="true" style={{ background: 'linear-gradient(to right, hsl(0 70% 40%), hsl(120 70% 40%))' }} />
-            <p className="text-muted-foreground">Red: 20 or more percentage points from 20% · Green: at 20%.</p>
-            <p className="text-muted-foreground">A <a className="underline text-primary" href="https://pubmed.ncbi.nlm.nih.gov/36859717/" target="_blank" rel="noreferrer">student study</a> used 24 minutes of work and 6 minutes of break (20%). Comparison only; no universal ideal. Adjust to your needs.</p>
           </div>
 
           {/* Visual Step Pills Preview */}
-          <div className="flex items-center gap-1 overflow-x-auto pb-1 scrollbar-none text-[11px] font-mono">
+          <div className="flex items-center gap-1 overflow-x-auto pb-0.5 scrollbar-none text-[11px] font-mono">
             {mode === "pomodoro" ? (
               Array.from({ length: roundsCount }).map((_, idx) => {
                 const isLast = idx === roundsCount - 1;
@@ -200,16 +205,23 @@ export function CycleConfigModal({
           </div>
         </div>
 
-        {/* Inputs Form Grid */}
-        <div className="space-y-4 text-xs">
+        {/* Multi-column Inputs Grid */}
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5 text-xs">
           {/* Focus Block Duration */}
-          <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
+          <div className="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
               <label className="font-semibold text-foreground flex items-center gap-1.5">
-                <Clock className="w-4 h-4 text-primary" />
+                <Clock className="w-4 h-4 text-primary shrink-0" />
                 Focus Block Duration
               </label>
-              <button type="button" onClick={() => setDialOpen(true)} className="rounded-lg bg-primary/10 px-3 py-1.5 font-mono font-bold text-primary text-sm" title="Drag or scroll the focus duration dial">{focusMins} mins · Dial</button>
+              <button
+                type="button"
+                onClick={() => setDialOpen(true)}
+                className="rounded-lg bg-primary/10 px-2.5 py-1 font-mono font-bold text-primary text-xs sm:text-sm shrink-0 hover:bg-primary/15 transition"
+                title="Drag or scroll the focus duration dial"
+              >
+                {focusMins} mins · Dial
+              </button>
             </div>
             <div className="flex items-center gap-3">
               <input
@@ -226,12 +238,11 @@ export function CycleConfigModal({
                 min={5}
                 max={150}
                 value={focusMins}
-                onChange={(e) => setFocusMins(Math.max(1, Math.min(150, Number(e.target.value))))}
+                onChange={(e) => setFocusMins(Math.max(1, Math.min(150, Number(e.target.value) || 1)))}
                 className="w-16 px-2.5 py-1.5 rounded-xl border border-border/60 bg-card font-mono text-center text-xs text-foreground focus:outline-none"
               />
             </div>
-            {/* Presets */}
-            <div className="flex items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {(mode === "pomodoro" ? [15, 25, 45, 50, 60] : [60, 75, 90, 120]).map((m) => (
                 <button
                   key={m}
@@ -249,99 +260,64 @@ export function CycleConfigModal({
             </div>
           </div>
 
-          {/* Pomodoro Short Break & Frequency Controls */}
+          {/* Short Break Duration (Pomodoro only) */}
           {mode === "pomodoro" && (
-            <>
-              {/* Short Break Duration */}
-              <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="font-semibold text-foreground flex items-center gap-1.5">
-                    <Coffee className="w-4 h-4 text-emerald-400" />
-                    Short Break Duration
-                  </label>
-                  <span className="font-mono font-bold text-emerald-400 text-sm">
-                    {shortBreakMins} mins
-                  </span>
-                </div>
-                <div className="flex items-center gap-3">
-                  <input
-                    type="range"
-                    min={1}
-                    max={30}
-                    step={1}
-                    value={shortBreakMins}
-                    onChange={(e) => setShortBreakMins(Number(e.target.value))}
-                    className="w-full accent-emerald-500 h-2 rounded-lg bg-muted cursor-pointer"
-                  />
-                  <input
-                    type="number"
-                    min={1}
-                    max={30}
-                    value={shortBreakMins}
-                    onChange={(e) => setShortBreakMins(Math.max(1, Number(e.target.value)))}
-                    className="w-16 px-2.5 py-1.5 rounded-xl border border-border/60 bg-card font-mono text-center text-xs text-foreground focus:outline-none"
-                  />
-                </div>
-                <div className="flex items-center gap-1.5 pt-1">
-                  {[3, 5, 8, 10, 15].map((m) => (
-                    <button
-                      key={m}
-                      type="button"
-                      onClick={() => setShortBreakMins(m)}
-                      className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold transition ${
-                        shortBreakMins === m
-                          ? "bg-emerald-500 text-white"
-                          : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      }`}
-                    >
-                      {m}m
-                    </button>
-                  ))}
-                </div>
+            <div className="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col gap-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <label className="font-semibold text-foreground flex items-center gap-1.5">
+                  <Coffee className="w-4 h-4 text-emerald-400 shrink-0" />
+                  Short Break Duration
+                </label>
+                <span className="font-mono font-bold text-emerald-400 text-xs sm:text-sm shrink-0">
+                  {shortBreakMins} mins
+                </span>
               </div>
-
-              {/* Long Break Frequency (Number of Cycles) */}
-              <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col gap-2.5">
-                <div className="flex items-center justify-between">
-                  <label className="font-semibold text-foreground flex items-center gap-1.5">
-                    <Sparkles className="w-4 h-4 text-blue-400" />
-                    Long Break Frequency (Cycles Count)
-                  </label>
-                  <span className="font-mono font-bold text-blue-400 text-sm">
-                    Every {roundsCount} cycles
-                  </span>
-                </div>
-                <p className="text-[11px] text-muted-foreground">
-                  Number of completed focus blocks before triggering an extended long break.
-                </p>
-                <div className="flex items-center gap-2 pt-1">
-                  {[2, 3, 4, 5, 6, 8].map((c) => (
-                    <button
-                      key={c}
-                      type="button"
-                      onClick={() => setRoundsCount(c)}
-                      className={`flex-1 py-1.5 rounded-xl text-xs font-semibold transition border ${
-                        roundsCount === c
-                          ? "bg-blue-500 text-white border-blue-500"
-                          : "bg-card text-muted-foreground border-border/50 hover:text-foreground"
-                      }`}
-                    >
-                      {c} {c === 1 ? "Cycle" : "Cycles"}
-                    </button>
-                  ))}
-                </div>
+              <div className="flex items-center gap-3">
+                <input
+                  type="range"
+                  min={1}
+                  max={30}
+                  step={1}
+                  value={shortBreakMins}
+                  onChange={(e) => setShortBreakMins(Number(e.target.value))}
+                  className="w-full accent-emerald-500 h-2 rounded-lg bg-muted cursor-pointer"
+                />
+                <input
+                  type="number"
+                  min={1}
+                  max={30}
+                  value={shortBreakMins}
+                  onChange={(e) => setShortBreakMins(Math.max(1, Math.min(30, Number(e.target.value) || 1)))}
+                  className="w-16 px-2.5 py-1.5 rounded-xl border border-border/60 bg-card font-mono text-center text-xs text-foreground focus:outline-none"
+                />
               </div>
-            </>
+              <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
+                {[3, 5, 8, 10, 15].map((m) => (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => setShortBreakMins(m)}
+                    className={`px-2.5 py-1 rounded-xl text-[11px] font-semibold transition ${
+                      shortBreakMins === m
+                        ? "bg-emerald-500 text-white"
+                        : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
+                    }`}
+                  >
+                    {m}m
+                  </button>
+                ))}
+              </div>
+            </div>
           )}
 
           {/* Long Break / Recovery Duration */}
-          <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col gap-2.5">
-            <div className="flex items-center justify-between">
+          <div className="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col gap-2.5">
+            <div className="flex items-center justify-between gap-2">
               <label className="font-semibold text-foreground flex items-center gap-1.5">
-                <Coffee className="w-4 h-4 text-blue-400" />
+                <Coffee className="w-4 h-4 text-blue-400 shrink-0" />
                 {mode === "pomodoro" ? "Long Break Duration" : "Ultradian Recovery Duration"}
               </label>
-              <span className="font-mono font-bold text-blue-400 text-sm">
+              <span className="font-mono font-bold text-blue-400 text-xs sm:text-sm shrink-0">
                 {longBreakMins} mins
               </span>
             </div>
@@ -360,11 +336,11 @@ export function CycleConfigModal({
                 min={5}
                 max={60}
                 value={longBreakMins}
-                onChange={(e) => setLongBreakMins(Math.max(1, Number(e.target.value)))}
+                onChange={(e) => setLongBreakMins(Math.max(1, Math.min(60, Number(e.target.value) || 1)))}
                 className="w-16 px-2.5 py-1.5 rounded-xl border border-border/60 bg-card font-mono text-center text-xs text-foreground focus:outline-none"
               />
             </div>
-            <div className="flex items-center gap-1.5 pt-1">
+            <div className="flex flex-wrap items-center gap-1.5 pt-0.5">
               {[15, 20, 25, 30, 45].map((m) => (
                 <button
                   key={m}
@@ -382,15 +358,51 @@ export function CycleConfigModal({
             </div>
           </div>
 
-          {/* Auto-advance Toggle */}
-          <div className="p-4 rounded-2xl border border-border/60 bg-muted/20 flex items-center justify-between">
-            <div className="space-y-0.5">
+          {/* Long Break Frequency (Pomodoro only) */}
+          {mode === "pomodoro" && (
+            <div className="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-muted/20 flex flex-col justify-between gap-2.5">
+              <div className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <label className="font-semibold text-foreground flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-blue-400 shrink-0" />
+                    Long Break Frequency
+                  </label>
+                  <span className="font-mono font-bold text-blue-400 text-xs sm:text-sm shrink-0">
+                    Every {roundsCount} cycles
+                  </span>
+                </div>
+                <p className="text-[11px] text-muted-foreground">
+                  Completed focus blocks before triggering an extended long break.
+                </p>
+              </div>
+              <div className="grid grid-cols-3 gap-1.5 pt-0.5">
+                {[2, 3, 4, 5, 6, 8].map((c) => (
+                  <button
+                    key={c}
+                    type="button"
+                    onClick={() => setRoundsCount(c)}
+                    className={`py-1.5 px-2 rounded-xl text-[11px] font-semibold transition border whitespace-nowrap ${
+                      roundsCount === c
+                        ? "bg-blue-500 text-white border-blue-500"
+                        : "bg-card text-muted-foreground border-border/50 hover:text-foreground"
+                    }`}
+                  >
+                    {c} {c === 1 ? "Cycle" : "Cycles"}
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+
+          {/* Auto-advance Toggle spanning both columns */}
+          <div className="md:col-span-2 p-3.5 rounded-2xl border border-border/60 bg-muted/20 flex items-center justify-between gap-4">
+            <div className="space-y-0.5 min-w-0">
               <span className="font-semibold text-foreground">Auto-advance Phases</span>
               <p className="text-[11px] text-muted-foreground">
-                Automatically launch breaks & next focus cycles when countdown ends.
+                Automatically launch breaks &amp; next focus cycles when countdown ends.
               </p>
             </div>
-            <label className="relative inline-flex items-center cursor-pointer">
+            <label className="relative inline-flex items-center cursor-pointer shrink-0">
               <input
                 type="checkbox"
                 checked={autoAdvance}
@@ -403,7 +415,7 @@ export function CycleConfigModal({
         </div>
 
         {/* Modal Action Footer */}
-        <div className="flex items-center justify-between pt-2 border-t border-border/40">
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-3 border-t border-border/40">
           <button
             type="button"
             onClick={() => resetCategory("focus")}
@@ -413,7 +425,7 @@ export function CycleConfigModal({
             Reset Defaults
           </button>
 
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 ml-auto">
             <button
               type="button"
               onClick={onClose}
@@ -431,8 +443,15 @@ export function CycleConfigModal({
             </button>
           </div>
         </div>
-      </div>
-      <DurationDialModal isOpen={dialOpen} initialMinutes={focusMins} maxMinutes={150} title="Focus block duration" onClose={() => setDialOpen(false)} onSave={setFocusMins} />
-    </div>
+      </CaptureDialog>
+      <DurationDialModal
+        isOpen={dialOpen}
+        initialMinutes={focusMins}
+        maxMinutes={150}
+        title="Focus block duration"
+        onClose={() => setDialOpen(false)}
+        onSave={setFocusMins}
+      />
+    </>
   );
 }

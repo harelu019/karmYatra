@@ -139,7 +139,7 @@ export default function TasksPage() {
   const visibleSelection = useMemo(() => visibleTaskSelection(selected, visibleIds), [selected, visibleIds]);
   const pendingSection = visible.find((section) => section.id === 'pending');
   const pendingRows = pendingSection?.entries ?? [];
-  const manualOrder = route.view === 'today' && route.scope === 'view' && route.sort === 'default' && !selecting && !filtering;
+  const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && !selecting && !filtering;
   const count = sections.reduce((total, section) => total + section.entries.length, 0);
   const inspectorTask = route.taskId ? tasks.getTaskById(route.taskId) ?? null : null;
   const presentation = useMemo(() => {

@@ -86,8 +86,8 @@
     transition-timing-function: var(--ui-motion-ease);
   }
 }
-@keyframes ui-surface-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-@keyframes ui-surface-out { from { opacity: 1; transform: translateY(0); } to { opacity: 0; transform: translateY(4px); } }
+@keyframes ui-surface-in { from { opacity: 0; transform: translateY(8px) scale(.98); } to { opacity: 1; transform: translateY(0) scale(1); } }
+@keyframes ui-surface-out { from { opacity: 1; transform: translateY(0) scale(1); } to { opacity: 0; transform: translateY(6px) scale(.98); } }
 @keyframes ui-fade-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes ui-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes ui-sheet-in { from { transform: translate(var(--ui-sheet-x), var(--ui-sheet-y)); } to { transform: translate(0, 0); } }

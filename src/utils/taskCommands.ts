@@ -2,17 +2,20 @@ import type { Firestore } from 'firebase/firestore';
 import { deleteField, doc, runTransaction, writeBatch, type ApplicationTransaction } from '../lib/dataStore';
 import { LOCAL_WORKSPACE_UID } from '../lib/storage/localDatabase';
 import type { HabitTemplates, TimeSegment } from '../types/habits';
-import type { RecurrenceEditScope, SegmentTask, TaskRecurrence, TaskStatus } from '../types/tasks';
+import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskRecurrence, TaskStatus } from '../types/tasks';
 import { parseLocalDateId } from './localDate';
 import { shiftTaskDate } from './taskLists';
 import { assertTaskDate, assertTaskWriteLimit, normalizeRecurrenceRule, taskMoveFields, taskStatusFields, type TaskPatch } from './taskCommandRules';
 import {
+  captureBaselineFieldChanges,
   getNextRecurringOccurrence,
   getOccurrenceDate,
   getRecurrenceOccurrenceId,
   getTaskSeriesId,
+  mergeRecurrenceFieldChanges,
   projectRecurringTasks,
   replaceRecurringSeriesRules,
+  stripRecurrenceFieldChanges,
 } from './taskRecurrence';
 import {
   assertTaskUndoAllowed,
@@ -406,6 +409,156 @@ export async function commitRecurringSeriesChange(
     assertWorkspace(context);
     return {
       uid: context.workspaceUid, label: 'Repeat schedule updated',
+      changes: saveTaskChanges(context, transaction, records, patches, now),
+    };
+  });
+}
+
+export async function commitRecurringTaskEdits(
+  context: TaskCommandContext,
+  taskId: string,
+  patch: TaskPatch,
+  scope: TaskEditScope,
+  expected?: Partial<SegmentTask>,
+  label = 'Task updated',
+): Promise<TaskUndoAction> {
+  if (!Object.keys(patch).length) return { uid: context.workspaceUid, label, changes: [] };
+  const now = new Date().toISOString();
+  return taskTransaction(context, async (transaction) => {
+    const reader = createTaskReader(context, transaction);
+    const selected = await reader.resolve(taskId);
+    if (!selected || selected.task.deletedAt) throw new Error('This occurrence is no longer available.');
+    assertExpectedTaskFields(selected.task, expected);
+
+    const seriesId = getTaskSeriesId(selected.task);
+    const rootSaved = await reader.read(seriesId);
+    const root = rootSaved && getTaskSeriesId(rootSaved) === seriesId ? rootSaved : undefined;
+    const keys = Object.keys(patch);
+
+    const records = new Map<string, TaskRecord>([[selected.task.id, selected]]);
+    if (root) records.set(seriesId, { task: root, saved: true });
+    const patches = new Map<string, TaskPatch>();
+
+    if (scope === 'occurrence') {
+      if (root && selected.task.id === seriesId) {
+        const anchor = getOccurrenceDate(root);
+        patches.set(seriesId, {
+          ...patch,
+          recurrenceSeriesId: seriesId,
+          recurrenceException: true,
+          recurrenceFieldChanges: captureBaselineFieldChanges(root, anchor, keys),
+        });
+      } else {
+        patches.set(selected.task.id, {
+          ...patch,
+          recurrenceSeriesId: seriesId,
+          recurrenceException: true,
+        });
+      }
+    } else {
+      const candidateIds = new Set<string>(
+        reader.cached
+          .filter((item) => !item.deletedAt && getTaskSeriesId(item) === seriesId)
+          .map((item) => item.id),
+      );
+      if (context.todayId) {
+        try {
+          candidateIds.add(getRecurrenceOccurrenceId(seriesId, context.todayId));
+        } catch {
+          // Ignore malformed date IDs.
+        }
+      }
+      candidateIds.delete(selected.task.id);
+      candidateIds.delete(seriesId);
+      const loaded = await Promise.all([...candidateIds].map(async (id) => ({ id, task: await reader.read(id) })));
+      for (const { id, task: member } of loaded) {
+        if (member && !member.deletedAt && getTaskSeriesId(member) === seriesId) {
+          records.set(id, { task: member, saved: true });
+        }
+      }
+
+      if (scope === 'series') {
+        if (root) {
+          patches.set(seriesId, {
+            ...patch,
+            recurrenceSeriesId: seriesId,
+            recurrenceFieldChanges: stripRecurrenceFieldChanges(root.recurrenceFieldChanges, keys),
+          });
+        }
+        for (const [id, record] of records) {
+          if (id === seriesId) continue;
+          if (id === selected.task.id && !record.saved && root) continue;
+          patches.set(id, { ...patch, recurrenceSeriesId: seriesId });
+        }
+      } else if (scope === 'future') {
+        const cutoff = getOccurrenceDate(selected.task);
+        if (root && selected.task.id === seriesId) {
+          const anchor = getOccurrenceDate(root);
+          patches.set(seriesId, {
+            ...patch,
+            recurrenceSeriesId: seriesId,
+            recurrenceFieldChanges: stripRecurrenceFieldChanges(root.recurrenceFieldChanges, keys, anchor),
+          });
+        } else if (root) {
+          patches.set(seriesId, {
+            recurrenceSeriesId: seriesId,
+            recurrenceFieldChanges: mergeRecurrenceFieldChanges(root.recurrenceFieldChanges, cutoff, patch as Record<string, unknown>),
+          });
+        }
+        patches.set(selected.task.id, {
+          ...(patches.get(selected.task.id) ?? {}),
+          ...patch,
+          recurrenceSeriesId: seriesId,
+        });
+        for (const [id, record] of records) {
+          if (id === seriesId || id === selected.task.id) continue;
+          const member = record.task;
+          if (member.recurrenceException) continue;
+          if (getOccurrenceDate(member) >= cutoff || member.dateId >= cutoff) {
+            patches.set(id, { ...patch, recurrenceSeriesId: seriesId });
+          }
+        }
+      } else if (scope === 'others') {
+        if (root && selected.task.id === seriesId) {
+          const anchor = getOccurrenceDate(root);
+          patches.set(seriesId, {
+            recurrenceSeriesId: seriesId,
+            recurrenceFieldChanges: mergeRecurrenceFieldChanges(root.recurrenceFieldChanges, anchor, patch as Record<string, unknown>),
+          });
+        } else {
+          patches.set(selected.task.id, {
+            recurrenceSeriesId: seriesId,
+            recurrenceException: true,
+          });
+          if (root) {
+            patches.set(seriesId, {
+              ...patch,
+              recurrenceSeriesId: seriesId,
+              recurrenceFieldChanges: stripRecurrenceFieldChanges(root.recurrenceFieldChanges, keys),
+            });
+          }
+        }
+        for (const [id] of records) {
+          if (id === seriesId || id === selected.task.id) continue;
+          patches.set(id, { ...patch, recurrenceSeriesId: seriesId });
+        }
+      }
+    }
+
+    for (const [id, itemPatch] of patches) {
+      const record = records.get(id)!;
+      const changed = changedFields(record.task, itemPatch);
+      if (Object.keys(changed).length) patches.set(id, changed);
+      else if (record.saved) patches.delete(id);
+      else if (scope === 'others' && id === selected.task.id) patches.set(id, itemPatch);
+      else patches.delete(id);
+    }
+
+    assertTaskWriteLimit(patches.size);
+    assertWorkspace(context);
+    return {
+      uid: context.workspaceUid,
+      label,
       changes: saveTaskChanges(context, transaction, records, patches, now),
     };
   });

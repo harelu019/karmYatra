@@ -1,13 +1,14 @@
 import { ChillClock } from '@/components/chill/ChillClock';
 import * as React from "react";
 import { useLocation } from "wouter";
-import { motion, useDragControls } from "framer-motion";
+import { AnimatePresence, motion, useDragControls, useReducedMotion } from "framer-motion";
 import { Maximize2, X, Timer, GripVertical, Pin } from "lucide-react";
 import { invoke } from "@tauri-apps/api/core";
 import { useFocusTimer, useFocusTimerDisplay } from "@/hooks/useFocusTimer";
 import { formatDigitalTimer } from "@/utils/focusTime";
 import { clampFloatingPosition } from "@/utils/viewportPosition";
 import { isDesktopApp } from "@/lib/platform/runtime";
+import { notificationMotion } from "@/lib/uiMotion";
 import { FocusTimerPill } from './FocusTimerPill';
 import { toast } from "@/lib/toast";
 import { useSettings } from "@/context/SettingsContext";
@@ -56,16 +57,15 @@ export function GlobalFloatingTimer() {
 
   const timer = useFocusTimer();
   const { settings } = useSettings();
+  const systemReducedMotion = useReducedMotion();
+  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
 
   const { activeSession, startTimer, pauseTimer, resumeTimer, chill, stopChill } = timer;
   const desktop = isDesktopApp();
 
-  // The standalone desktop overlay has its own compact timer surface.
-  if (new URLSearchParams(window.location.search).get("window") === "focus-overlay") return null;
-  // Do not render on the focus page itself. Desktop users can pin a quick-start pill
-  // before a session exists; browser behavior remains unchanged.
-  if (location.split("?")[0] === "/focus") return null;
-  if (!settings.showFloatingFocusStarter) return null;
+  const isOverlayWindow = new URLSearchParams(window.location.search).get("window") === "focus-overlay";
+  const isFocusRoute = location.split("?")[0] === "/focus";
+  const visible = !isOverlayWindow && !isFocusRoute && settings.showFloatingFocusStarter;
 
   const isRunning = Boolean(chill) || activeSession?.status === "running";
   const isPaused = activeSession?.status === "paused";
@@ -95,55 +95,64 @@ export function GlobalFloatingTimer() {
     try { localStorage.setItem("focus-floating-timer-position", JSON.stringify(next)); } catch { /* Position is optional. */ }
   };
 
+  const motionProps = notificationMotion(reducedMotion);
+
   return (
     <>
-      <div ref={boundsRef} className="fixed inset-0 z-50 pointer-events-none" aria-hidden="true" />
-      <motion.div
-        initial={{ opacity: 0, y: 20, scale: 0.9 }}
-        animate={{ opacity: 1, y: 0, scale: 1 }}
-        drag
-        dragListener={false}
-        dragControls={dragControls}
-        dragConstraints={boundsRef}
-        dragMomentum={false}
-        dragElastic={0}
-        onDragEnd={handleDragEnd}
-        style={{ x: savedPosition.x, y: savedPosition.y }}
-        className="fixed bottom-5 right-5 z-50 select-none pointer-events-auto"
-      >
-        {minimized ? (
-          /* Minimized Badge Bubble */
-          <div className="group flex items-center gap-2 rounded-full border border-primary/40 bg-card/90 px-2.5 py-1.5 shadow-2xl surface-tint transition-all hover:scale-105">
-            <button
-              type="button"
-              onClick={() => setMinimizedAndPersist(false)}
-              onPointerDown={(event) => dragControls.start(event)}
-              className="flex items-center gap-2.5 py-1 text-left"
-              title="Drag to move · click to expand"
-            >
-              <span className={`h-2.5 w-2.5 rounded-full ${isRunning ? "bg-emerald-500" : "bg-amber-400"}`} />
-              <span className="font-mono text-xs font-bold tabular-nums text-foreground">
-                {chill ? <><span className="mr-1">Chill</span><ChillClock session={chill} /></> : activeSession ? <FloatingTimeText /> : "Focus"}
-              </span>
-              <Timer className="h-3.5 w-3.5 text-primary transition-transform group-hover:rotate-12" />
-            </button>
-            {desktop && <button
-              type="button"
-              onClick={handlePinToDesktop}
-              onPointerDown={(event) => event.stopPropagation()}
-              className="rounded-full p-1.5 text-primary hover:bg-primary/15"
-              title="Pin focus pill above your other apps"
-              aria-label="Pin focus pill above other apps"
-            ><Pin className="h-3 w-3" /></button>}
-          </div>
-        ) : (
-          <FocusTimerPill label={chill ? "Floating Chill timer" : "Floating focus timer"} className="w-72" running={isRunning} phase={chill ? "Chill" : activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : <FloatingTimeText />} stopInstead={Boolean(chill)} onToggle={() => { if (chill) stopChill(); else if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
-            <button type="button" onClick={handleOpenFocusPage} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Open focus workspace"><Maximize2 className="h-4 w-4" /></button>
-            {desktop && <button type="button" onClick={handlePinToDesktop} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Pin focus timer above other apps"><Pin className="h-4 w-4" /></button>}
-            <button type="button" onClick={() => setMinimizedAndPersist(true)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Minimize focus timer"><X className="h-4 w-4" /></button>
-          </FocusTimerPill>
+      {visible && <div ref={boundsRef} className="fixed inset-0 z-50 pointer-events-none" aria-hidden="true" />}
+      <AnimatePresence initial={false}>
+        {visible && (
+          <motion.div
+            key="global-floating-timer"
+            initial={motionProps.initial}
+            animate={motionProps.animate}
+            exit={motionProps.exit}
+            transition={motionProps.transition}
+            drag
+            dragListener={false}
+            dragControls={dragControls}
+            dragConstraints={boundsRef}
+            dragMomentum={false}
+            dragElastic={0}
+            onDragEnd={handleDragEnd}
+            style={{ x: savedPosition.x, y: savedPosition.y }}
+            className="fixed bottom-5 right-5 z-50 select-none pointer-events-auto"
+          >
+            {minimized ? (
+              /* Minimized Badge Bubble */
+              <div className="group flex items-center gap-2 rounded-full border border-primary/40 bg-card/90 px-2.5 py-1.5 shadow-2xl surface-tint transition-all hover:scale-105">
+                <button
+                  type="button"
+                  onClick={() => setMinimizedAndPersist(false)}
+                  onPointerDown={(event) => dragControls.start(event)}
+                  className="flex items-center gap-2.5 py-1 text-left"
+                  title="Drag to move · click to expand"
+                >
+                  <span className={`h-2.5 w-2.5 rounded-full ${isRunning ? "bg-emerald-500" : "bg-amber-400"}`} />
+                  <span className="font-mono text-xs font-bold tabular-nums text-foreground">
+                    {chill ? <><span className="mr-1">Chill</span><ChillClock session={chill} /></> : activeSession ? <FloatingTimeText /> : "Focus"}
+                  </span>
+                  <Timer className="h-3.5 w-3.5 text-primary transition-transform group-hover:rotate-12" />
+                </button>
+                {desktop && <button
+                  type="button"
+                  onClick={handlePinToDesktop}
+                  onPointerDown={(event) => event.stopPropagation()}
+                  className="rounded-full p-1.5 text-primary hover:bg-primary/15"
+                  title="Pin focus pill above your other apps"
+                  aria-label="Pin focus pill above other apps"
+                ><Pin className="h-3 w-3" /></button>}
+              </div>
+            ) : (
+              <FocusTimerPill label={chill ? "Floating Chill timer" : "Floating focus timer"} className="w-72" running={isRunning} phase={chill ? "Chill" : activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : <FloatingTimeText />} stopInstead={Boolean(chill)} onToggle={() => { if (chill) stopChill(); else if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
+                <button type="button" onClick={handleOpenFocusPage} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Open focus workspace"><Maximize2 className="h-4 w-4" /></button>
+                {desktop && <button type="button" onClick={handlePinToDesktop} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Pin focus timer above other apps"><Pin className="h-4 w-4" /></button>}
+                <button type="button" onClick={() => setMinimizedAndPersist(true)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Minimize focus timer"><X className="h-4 w-4" /></button>
+              </FocusTimerPill>
+            )}
+          </motion.div>
         )}
-      </motion.div>
+      </AnimatePresence>
     </>
   );
 }

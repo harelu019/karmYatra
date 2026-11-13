@@ -316,13 +316,13 @@ export const GUIDE_SECTIONS: GuideSection[] = [
   },
   {
     id: "focus",
-    tabLabel: "Focus",
+    tabLabel: "FocusNchill",
     href: "/focus",
     icon: Timer,
     shortDescription:
-      "Distraction-free Pomodoro and Ultradian timer workspace with task linking, ambient audio, notes, and session analytics.",
+      "Distraction-free Pomodoro, Ultradian, and Chill timer workspace with task linking, ambient audio, notes, and session analytics.",
     overview:
-      "Focus gives you a dedicated deep-work environment. Link any task directly, play procedural ambient sounds (pink noise, brown noise, or binaural beats), jot down distractions in the Parking Lot, and analyze your focus habits in Focus Stats.",
+      "FocusNchill gives you a dedicated deep-work and chill environment. Link any task directly, play procedural ambient sounds (pink noise, brown noise, or binaural beats), jot down distractions in the Parking Lot, and analyze your focus habits in Focus Stats.",
     tips: [
       {
         title: "Match the mode to the cognitive demand",

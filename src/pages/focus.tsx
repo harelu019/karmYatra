@@ -18,6 +18,7 @@ import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { useSettings } from '@/context/SettingsContext';
 import { FocusNotesHistory } from '@/components/focus/FocusNotesHistory';
 import { observePendingWrite } from '@/lib/pendingWrite';
+import { bannerMotion, surfaceMotion } from '@/lib/uiMotion';
 
 export default function FocusPage() {
   const { isLocalWorkspace } = useAuth();
@@ -173,12 +174,15 @@ export default function FocusPage() {
     });
   };
 
+  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
+  const tabPanelMotion = surfaceMotion(reducedMotion);
+
   const viewSwitcher = (
     <div className="flex flex-wrap items-center gap-3"><div className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
       <button
         type="button"
         onClick={() => setActiveTab("timer")}
-        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${
           activeTab === "timer"
             ? "bg-card text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground"
@@ -188,14 +192,14 @@ export default function FocusPage() {
         Deep work
       </button>
       <button type="button" aria-pressed={activeTab === 'chill'} onClick={() => setActiveTab('chill')}
-        className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors ${activeTab === 'chill' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+        className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${activeTab === 'chill' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
         <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" /> Chill
       </button>
 
       <button
         type="button"
         onClick={() => setActiveTab("stats")}
-        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${
+        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${
           activeTab === "stats"
             ? "bg-card text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground"
@@ -204,7 +208,7 @@ export default function FocusPage() {
         <BarChart3 className="w-3.5 h-3.5 text-violet-400" />
         Stats
       </button>
-      <button type="button" onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5" />Notes</button>
+      <button type="button" onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5" />Notes</button>
     </div><BreakInspirationSettings /></div>
   );
 
@@ -231,25 +235,36 @@ export default function FocusPage() {
           {/* Active Tab Content */}
           <AnimatePresence mode="wait" initial={false}>
             {activeTab === "timer" ? (
-              <motion.div className="flex min-h-0 flex-1 flex-col gap-2" key="focus-timer" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }}>
-                {calendarConflicts.length > 0 && <section role="status" className="flex shrink-0 flex-col gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-                  <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
-                  <button type="button" onClick={() => setLocation('/schedule')} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
-                </section>}
-                {timer.chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 p-3 text-sm"><span>Chill is running. Focus is paused.</span><button type="button" className="font-semibold text-teal-700 underline dark:text-teal-300" onClick={() => setActiveTab('chill')}>View Chill timer</button></div>}
+              <motion.div className="flex min-h-0 flex-1 flex-col gap-2" key="focus-timer" {...tabPanelMotion}>
+                <AnimatePresence initial={false}>
+                  {calendarConflicts.length > 0 && (
+                    <motion.section key="focus-calendar-conflicts" {...bannerMotion(reducedMotion)} role="status" className="flex shrink-0 flex-col gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                      <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
+                      <button type="button" onClick={() => setLocation('/schedule')} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
+                    </motion.section>
+                  )}
+                </AnimatePresence>
+                <AnimatePresence initial={false}>
+                  {timer.chill && (
+                    <motion.div key="focus-chill-running" {...bannerMotion(reducedMotion)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 p-3 text-sm">
+                      <span>Chill is running. Focus is paused.</span>
+                      <button type="button" className="font-semibold text-teal-700 underline dark:text-teal-300" onClick={() => setActiveTab('chill')}>View Chill timer</button>
+                    </motion.div>
+                  )}
+                </AnimatePresence>
                 <FocusTimerView timer={timer} viewSwitcher={viewSwitcher} />
               </motion.div>
             ) : activeTab === "chill" ? (
-              <motion.div key="chill-timer" className="flex min-h-0 flex-1 flex-col" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: settings.reduceMotion || systemReducedMotion ? 0 : 0.16 }}>
+              <motion.div key="chill-timer" className="flex min-h-0 flex-1 flex-col" {...tabPanelMotion}>
                 <ChillTimerView viewSwitcher={viewSwitcher} />
               </motion.div>
             ) : activeTab === "notes" ? (
-              <motion.div key="focus-notes" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+              <motion.div key="focus-notes" {...tabPanelMotion} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
                 {viewSwitcher}
                 <FocusNotesHistory sessions={sessions} editSession={editSession} />
               </motion.div>
             ) : (
-              <motion.div key="focus-stats" initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.2 }} className="flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">
+              <motion.div key="focus-stats" {...tabPanelMotion} className="flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">
                 {viewSwitcher}
                 <React.Suspense fallback={<div role="status" className="p-8 text-muted-foreground">Loading focus history…</div>}><FocusStatsView sessions={sessions} onAddSession={addSession} onEditSession={editSession} onDeleteSession={deleteSession} onExport={exportData} todayFocusSeconds={todayFocusSeconds} /></React.Suspense>
               </motion.div>

@@ -196,12 +196,7 @@ export function makeTaskListSections({ route, todayId, savedTasks, savedIds, day
     }
     const date = a.dateId.localeCompare(b.dateId);
     if (date) return date;
-    if (route.view === 'today' && route.scope === 'view' && route.sort === 'default') {
-      return compareTaskManualOrder(a, b);
-    }
-    const time = (a.scheduledTime ?? '00:00').localeCompare(b.scheduledTime ?? '00:00');
-    if (time) return time;
-    return taskTimestamp(b.createdAt) - taskTimestamp(a.createdAt) || a.id.localeCompare(b.id);
+    return compareTaskManualOrder(a, b);
   });
   const entries: TaskListEntry[] = ordered.map((task) => ({ kind: savedIds.has(task.id) ? 'saved' : 'projected', task }));
   if (route.scope === 'all') return [{ id: 'results', title: 'Search results', entries }];

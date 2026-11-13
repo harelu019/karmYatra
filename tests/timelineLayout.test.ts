@@ -4,36 +4,77 @@ import { segmentTimelineBounds } from '../src/components/schedule/ScheduleSegmen
 import type { TimeSegment } from '../src/types/habits';
 
 const interval = (key: string, top: number, height: number) => ({ key, item: key, top, height });
-const placements = layoutTimeline([
-  interval('later', 80, 20), interval('short', 20, 20), interval('long', 0, 100),
-  interval('same-start', 20, 30), interval('separate', 100, 20),
+
+// Earlier tile stays wide (leftPct = 0, widthPct = 100); later overlapping tile cascades right and renders on top.
+const pair = layoutTimeline([interval('early-short', 10, 15), interval('late-long', 20, 160)]);
+assert.deepEqual(
+  pair.map(({ key, layer, leftPct, widthPct, zIndex }) => [key, layer, leftPct, widthPct, zIndex]),
+  [
+    ['early-short', 0, 0, 100, 0],
+    ['late-long', 1, 12, 88, 1],
+  ],
+);
+
+// Same-start ties place the taller tile first underneath, shorter tile shifted right on top.
+const sameStart = layoutTimeline([interval('short', 0, 25), interval('tall', 0, 90)]);
+assert.deepEqual(
+  sameStart.map(({ key, layer, zIndex }) => [key, layer, zIndex]),
+  [
+    ['tall', 0, 0],
+    ['short', 1, 1],
+  ],
+);
+
+// A short inner overlap frees layer 1 for later non-overlapping inner tiles over the same base.
+const nested = layoutTimeline([
+  interval('base', 0, 180),
+  interval('inner-1', 20, 30),
+  interval('inner-2', 80, 30),
 ]);
-assert.deepEqual(placements.map(({ key, column, columns }) => [key, column, columns]), [
-  ['long', 0, 3], ['same-start', 1, 3], ['short', 2, 3], ['later', 1, 3], ['separate', 0, 1],
+assert.deepEqual(
+  nested.map(({ key, layer, leftPct, widthPct }) => [key, layer, leftPct, widthPct]),
+  [
+    ['base', 0, 0, 100],
+    ['inner-1', 1, 12, 88],
+    ['inner-2', 1, 12, 88],
+  ],
+);
+
+// Floating-point boundary values within 0.01px do not trigger false overlaps between back-to-back tiles.
+const backToBack = layoutTimeline([
+  interval('first', (18 * 60 + 10) / 60 * 92, (10 / 60) * 92),
+  interval('second', (18 * 60 + 20) / 60 * 92, (164 / 60) * 92),
 ]);
+assert.deepEqual(backToBack.map((p) => [p.layer, p.leftPct, p.widthPct]), [
+  [0, 0, 100],
+  [0, 0, 100],
+]);
+
 // A short event's rendered height, not just its duration, determines collisions.
-assert.deepEqual(layoutTimeline([interval('a', 0, 25), interval('b', 20, 25)]).map(p => p.columns), [2, 2]);
-assert.deepEqual(layoutTimeline([interval('b', 0, 25), interval('a', 0, 25)]).map(p => p.key), ['a', 'b']);
+assert.deepEqual(layoutTimeline([interval('a', 0, 25), interval('b', 20, 25)]).map((p) => p.layer), [0, 1]);
+assert.deepEqual(layoutTimeline([interval('b', 0, 25), interval('a', 0, 25)]).map((p) => p.key), ['a', 'b']);
 assert.deepEqual(layoutTimeline([]), []);
-// Chained overlaps share columns, but later tiles can use columns that have become free.
-assert.deepEqual(layoutTimeline([
-  interval('a', 0, 100), interval('b', 0, 40), interval('c', 0, 40), interval('d', 40, 60),
-]).map(({ key, column, columns, span }) => [key, column, columns, span]), [
-  ['a', 0, 3, 1], ['b', 1, 3, 1], ['c', 2, 3, 1], ['d', 1, 3, 2],
-]);
-// An item must not expand across a column that becomes occupied later in its duration.
-assert.deepEqual(layoutTimeline([
-  interval('a', 0, 100), interval('b', 0, 30), interval('c', 0, 30),
-  interval('d', 30, 70), interval('e', 60, 30),
-]).find(p => p.key === 'd')?.span, 1);
-// A segment occupies the same collision group as a task and a recorded session.
+
+// Long staircase chains reset cleanly without shrinking later tiles to tiny slivers.
+const staircase = layoutTimeline(
+  Array.from({ length: 7 }, (_, i) => interval(`s${i}`, i * 15, 30)),
+);
+assert.ok(staircase.every((p) => p.widthPct >= 40));
+for (let i = 1; i < staircase.length; i++) {
+  assert.ok(staircase[i].zIndex > staircase[i - 1].zIndex);
+}
+
+// A segment occupies the same layered collision group as a task and a recorded session.
 const segment = { startTime: '09:00', endTime: '10:00' } as TimeSegment;
 const bounds = segmentTimelineBounds(segment, 60);
 const mixed = layoutTimeline([
   { key: 'segment', item: 'segment', ...bounds },
-  interval('task', 9 * 60, 60), interval('recorded', 9 * 60 + 15, 30),
+  interval('task', 9 * 60, 60),
+  interval('recorded', 9 * 60 + 15, 30),
 ]);
-assert.deepEqual(mixed.map(p => p.columns), [3, 3, 3]);
-assert.equal(new Set(mixed.map(p => p.column)).size, 3);
+assert.deepEqual(mixed.map((p) => p.layer), [0, 1, 2]);
+assert.ok(mixed[2].leftPct > mixed[1].leftPct && mixed[1].leftPct > mixed[0].leftPct);
+assert.ok(mixed[2].zIndex > mixed[1].zIndex && mixed[1].zIndex > mixed[0].zIndex);
+
 const midnight = segmentTimelineBounds({ startTime: '23:59', endTime: '00:30', endsNextDay: true } as TimeSegment, 60);
 assert.ok(midnight.top + midnight.height <= 24 * 60);

@@ -9,6 +9,7 @@ import type { SegmentTask } from '../src/types/tasks';
 import {
   assertExpectedTaskFields,
   commitRecurringSeriesChange,
+  commitRecurringTaskEdits,
   commitTaskChanges,
   commitTaskStatuses,
   getProjectedTaskKey,
@@ -212,4 +213,74 @@ test('cloud transactions require reconnection while device transactions run offl
   await assert.rejects(commitTaskStatuses(context([], 'cloud-user'), ['unknown'], 'finished', 'Complete'), /Reconnect/);
   const inactiveWorkspace = { ...context([]), isCurrentWorkspace: () => false };
   await assert.rejects(commitTaskStatuses(inactiveWorkspace, ['unknown'], 'finished', 'Complete'), /workspace changed/);
+});
+
+test('repeating task field edits support only this, this and future, entire series, and all except this with undo', async () => {
+  const day4 = '2026-11-14';
+  const root = task('scoped-edit-series', {
+    title: 'Original Study',
+    notes: 'Original notes',
+    estimatedMinutes: 30,
+    recurrence: { type: 'daily' },
+  });
+  const day2Id = getRecurrenceOccurrenceId(root.id, nextDay);
+  const day3Id = getRecurrenceOccurrenceId(root.id, followingDay);
+  const day4Id = getRecurrenceOccurrenceId(root.id, day4);
+  const day2 = { ...root, id: day2Id, dateId: nextDay, recurrenceDateId: nextDay, recurrenceSeriesId: root.id, recurrence: { type: 'daily' as const, parentSeriesId: root.id } };
+  const day3 = { ...root, id: day3Id, dateId: followingDay, recurrenceDateId: followingDay, recurrenceSeriesId: root.id, recurrence: { type: 'daily' as const, parentSeriesId: root.id }, status: 'finished' as const };
+  await create([root, day2, day3]);
+
+  // 1. Editing root with scope 'occurrence' updates only root and keeps future projections intact.
+  const undoRootOnly = await commitRecurringTaskEdits(context([root, day2, day3]), root.id, { title: 'Root Only' }, 'occurrence');
+  const rootAfterOnly = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal(rootAfterOnly.title, 'Root Only');
+  assert.equal((await snapshot(day2Id))?.title, 'Original Study');
+  assert.equal(projectRecurringTasks([rootAfterOnly], [day4], todayId).find((t) => t.id === day4Id)?.title, 'Original Study');
+  await replayTaskChanges(context([rootAfterOnly, day2, day3]), undoRootOnly);
+  assert.equal((await snapshot(root.id))?.title, 'Original Study');
+  assert.equal((await snapshot(root.id))?.recurrenceFieldChanges, undefined);
+
+  // 2. Editing root with scope 'others' keeps root untouched while renaming saved and projected future occurrences.
+  const rootFresh = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  const undoOthersFromRoot = await commitRecurringTaskEdits(context([rootFresh, day2, day3]), root.id, { title: 'Others From Root' }, 'others');
+  const rootAfterOthers = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal(rootAfterOthers.title, 'Original Study');
+  assert.equal((await snapshot(day2Id))?.title, 'Others From Root');
+  assert.equal((await snapshot(day3Id))?.title, 'Others From Root');
+  assert.equal(projectRecurringTasks([rootAfterOthers], [day4], todayId).find((t) => t.id === day4Id)?.title, 'Others From Root');
+  await replayTaskChanges(context([rootAfterOthers, { ...day2, title: 'Others From Root' }, { ...day3, title: 'Others From Root' }]), undoOthersFromRoot);
+
+  // 3. Editing child (day2) with scope 'others' keeps day2 untouched while updating root, day3, and future projections.
+  const resetRoot = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  const resetDay2 = { ...await snapshot(day2Id), id: day2Id } as SegmentTask;
+  const resetDay3 = { ...await snapshot(day3Id), id: day3Id } as SegmentTask;
+  await commitRecurringTaskEdits(context([resetRoot, resetDay2, resetDay3]), day2Id, { title: 'All Except Day 2', notes: undefined }, 'others');
+  const r3 = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  const d2After = { ...await snapshot(day2Id), id: day2Id } as SegmentTask;
+  const d3After = { ...await snapshot(day3Id), id: day3Id } as SegmentTask;
+  assert.equal(d2After.title, 'Original Study');
+  assert.equal(d2After.notes, 'Original notes');
+  assert.equal(d2After.recurrenceException, true);
+  assert.equal(r3.title, 'All Except Day 2');
+  assert.equal(r3.notes, undefined);
+  assert.equal(d3After.title, 'All Except Day 2');
+  assert.equal(projectRecurringTasks([r3], [day4], todayId).find((t) => t.id === day4Id)?.title, 'All Except Day 2');
+
+  // 4. Editing child (day3) with scope 'future' updates day3 and future projections, leaving root and day2 as-is.
+  await commitRecurringTaskEdits(context([r3, d2After, d3After]), day3Id, { title: 'Future From Day 3' }, 'future');
+  const r4 = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal(r4.title, 'All Except Day 2');
+  assert.equal((await snapshot(day2Id))?.title, 'Original Study');
+  assert.equal((await snapshot(day3Id))?.title, 'Future From Day 3');
+  assert.equal(projectRecurringTasks([r4], [day4], todayId).find((t) => t.id === day4Id)?.title, 'Future From Day 3');
+
+  // 5. Editing with scope 'series' renames root, all saved occurrences (including exceptions), and future projections.
+  const d3Series = { ...await snapshot(day3Id), id: day3Id } as SegmentTask;
+  await commitRecurringTaskEdits(context([r4, d2After, d3Series]), root.id, { title: 'Unified Series Name' }, 'series');
+  const r5 = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal(r5.title, 'Unified Series Name');
+  assert.equal((await snapshot(day2Id))?.title, 'Unified Series Name');
+  assert.equal((await snapshot(day3Id))?.title, 'Unified Series Name');
+  assert.equal(r5.recurrenceFieldChanges, undefined);
+  assert.equal(projectRecurringTasks([r5], [day4], todayId).find((t) => t.id === day4Id)?.title, 'Unified Series Name');
 });

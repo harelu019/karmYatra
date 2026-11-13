@@ -1,4 +1,4 @@
-/** Assign non-overlapping visual intervals to stable columns within each collision group. */
+/** Assign overlapping visual intervals to Google-style cascading layers within each collision group. */
 export interface TimelineInterval<T> {
   item: T;
   key: string;
@@ -7,48 +7,84 @@ export interface TimelineInterval<T> {
 }
 
 export interface TimelinePlacement<T> extends TimelineInterval<T> {
-  column: number;
-  columns: number;
-  span: number;
+  /** Zero-based cascade layer within the collision group (0 = widest base tile). */
+  layer: number;
+  /** Maximum layer index present in this collision group. */
+  maxLayer: number;
+  /** Stacking order within the group; later overlapping tiles draw over earlier ones. */
+  zIndex: number;
+  /** Horizontal left offset percentage (0..100). */
+  leftPct: number;
+  /** Horizontal width percentage (0..100). */
+  widthPct: number;
 }
 
+const OVERLAP_EPSILON = 0.01;
+const MAX_NATURAL_LAYER = 4;
+const DEFAULT_STEP_PCT = 12;
+const MAX_INDENT_PCT = 56;
+
 export function layoutTimeline<T>(intervals: TimelineInterval<T>[]): TimelinePlacement<T>[] {
-  const sorted = [...intervals].sort((a, b) => a.top - b.top || b.height - a.height || a.key.localeCompare(b.key));
+  const sorted = [...intervals].sort(
+    (a, b) => a.top - b.top || b.height - a.height || a.key.localeCompare(b.key),
+  );
   const result: TimelinePlacement<T>[] = [];
   let group: TimelinePlacement<T>[] = [];
-  let ends: number[] = [];
   let groupEnd = -Infinity;
+
   const flush = () => {
-    const byColumn: TimelinePlacement<T>[][] = Array.from({ length: ends.length }, () => []);
-    for (const placement of group) byColumn[placement.column].push(placement);
+    if (group.length === 0) return;
+    let maxLayer = 0;
     for (const placement of group) {
-      placement.columns = ends.length;
-      // Expand into consecutive columns only when they are free for the whole tile.
-      for (let column = placement.column + 1; column < ends.length; column++) {
-        const entries = byColumn[column];
-        let low = 0, high = entries.length;
-        while (low < high) {
-          const middle = (low + high) >>> 1;
-          if (entries[middle].top + entries[middle].height <= placement.top) low = middle + 1;
-          else high = middle;
-        }
-        if (low < entries.length && entries[low].top < placement.top + placement.height) break;
-        placement.span++;
-      }
+      if (placement.layer > maxLayer) maxLayer = placement.layer;
+    }
+    const step = maxLayer === 0 ? 0 : Math.min(DEFAULT_STEP_PCT, MAX_INDENT_PCT / maxLayer);
+    for (const placement of group) {
+      placement.maxLayer = maxLayer;
+      placement.leftPct = placement.layer * step;
+      placement.widthPct = 100 - placement.leftPct;
     }
     result.push(...group);
     group = [];
-    ends = [];
     groupEnd = -Infinity;
   };
+
   for (const interval of sorted) {
-    if (interval.top >= groupEnd) flush();
-    let column = ends.findIndex(end => end <= interval.top);
-    if (column === -1) column = ends.length;
-    ends[column] = interval.top + interval.height;
-    groupEnd = Math.max(groupEnd, ends[column]);
-    group.push({ ...interval, column, columns: 1, span: 1 });
+    if (interval.top >= groupEnd - OVERLAP_EPSILON) flush();
+
+    const active = group.filter(
+      (placement) => placement.top + placement.height > interval.top + OVERLAP_EPSILON,
+    );
+
+    let layer = 0;
+    if (active.length > 0) {
+      let maxActiveLayer = 0;
+      const occupiedLayers = new Set<number>();
+      for (const placement of active) {
+        if (placement.layer > maxActiveLayer) maxActiveLayer = placement.layer;
+        occupiedLayers.add(placement.layer);
+      }
+      const candidate = maxActiveLayer + 1;
+      if (candidate <= MAX_NATURAL_LAYER) {
+        layer = candidate;
+      } else {
+        // Long staircase chains reset to the lowest free layer without covering active base tiles.
+        let freeLayer = -1;
+        for (let l = 0; l <= MAX_NATURAL_LAYER; l += 1) {
+          if (!occupiedLayers.has(l)) {
+            freeLayer = l;
+            break;
+          }
+        }
+        layer = freeLayer !== -1 ? freeLayer : candidate;
+      }
+    }
+
+    const zIndex = group.length;
+    groupEnd = Math.max(groupEnd, interval.top + interval.height);
+    group.push({ ...interval, layer, maxLayer: 0, zIndex, leftPct: 0, widthPct: 100 });
   }
+
   flush();
   return result;
 }

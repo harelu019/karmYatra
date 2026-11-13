@@ -5,6 +5,7 @@ import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '@
 import './sidebar-resize.css';
 import { FEATURES } from "@/lib/features";
 import { BrandIcon } from "@/components/BrandIcon";
+import { FocusNchillLabel } from "@/components/FocusNchillLabel";
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -130,13 +131,20 @@ export function AppSidebar({
 
   const pendingTodayCount = todayTasks.filter((t) => t.status === 'pending').length;
 
-  const PRIMARY_NAV = [
+  const PRIMARY_NAV: Array<{
+    href: string;
+    label: string;
+    renderLabel?: () => React.ReactNode;
+    icon: any;
+    badge?: number;
+    badgeColor?: string;
+  }> = [
     { href: '/', label: 'Today', icon: Sun, badge: pendingTodayCount, badgeColor: 'bg-primary/20 text-primary' },
     { href: '/tasks', label: 'Tasks List', icon: BookOpen },
     { href: '/planner', label: 'Planner', icon: CalendarClock },
     { href: '/schedule', label: 'Schedule', icon: CalendarDays },
     ...(FEATURES.taskBoards ? [{ href: '/boards', label: 'Matrix', icon: LayoutGrid }] : []),
-    { href: '/focus', label: 'Focus', icon: Timer },
+    { href: '/focus', label: 'FocusNchill', renderLabel: () => <FocusNchillLabel />, icon: Timer },
   ];
 
   const SECONDARY_NAV = [
@@ -152,7 +160,7 @@ export function AppSidebar({
     { href: '/trophies', label: 'Trophies', icon: Trophy },
   ];
 
-  const renderNavLink = (item: { href: string; label: string; icon: any; badge?: number; badgeColor?: string }, collapsed = isCollapsed) => {
+  const renderNavLink = (item: { href: string; label: string; renderLabel?: () => React.ReactNode; icon: any; badge?: number; badgeColor?: string }, collapsed = isCollapsed) => {
     const isActive = location === item.href || (item.href !== '/' && location.startsWith(item.href));
     const Icon = item.icon;
     const navShortcut = NAV_SHORTCUTS.find(shortcut => shortcut.href === item.href);
@@ -161,6 +169,7 @@ export function AppSidebar({
     const content = (
       <Link
         href={item.href}
+        aria-label={item.label}
         aria-current={isActive ? 'page' : undefined}
         onMouseEnter={() => preloadRoute(item.href)}
         onFocus={() => preloadRoute(item.href)}
@@ -186,7 +195,7 @@ export function AppSidebar({
               transition={UI_TRANSITION}
               className="relative z-10 truncate flex-1 overflow-hidden whitespace-nowrap"
             >
-              {item.label}
+              {item.renderLabel ? item.renderLabel() : item.label}
             </motion.span>
           )}
         </AnimatePresence>
@@ -212,7 +221,7 @@ export function AppSidebar({
         <Tooltip key={item.href} delayDuration={150}>
           <TooltipTrigger asChild>{content}</TooltipTrigger>
           <TooltipContent side="right" className="font-semibold text-xs flex items-center gap-2">
-            {item.label}
+            {item.renderLabel ? item.renderLabel() : item.label}
             {binding && <kbd className="ml-2 text-[10px] font-mono font-normal text-muted-foreground">{binding}</kbd>}
             {typeof item.badge === 'number' && item.badge > 0 && (
               <span className="px-1.5 py-0.2 rounded-full bg-primary/20 text-primary text-[10px]">

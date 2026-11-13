@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { cycleBreakShare } from '../src/utils/cycleBreakShare';
+import { cycleBreakShare, singleSessionBreakShare } from '../src/utils/cycleBreakShare';
 
 test('Pomodoro counts the long break in place of the last short break', () => {
   const result = cycleBreakShare('pomodoro', 25, 5, 15, 4);
@@ -13,3 +13,9 @@ test('Ultradian uses one focus and one recovery regardless of Pomodoro settings'
   assert.deepEqual([result.focusMinutes, result.breakMinutes, result.totalMinutes], [90, 20, 110]);
   assert.equal(result.percentage, 20 / 110 * 100);
 });
+test('singleSessionBreakShare calculates break ratio for one focus + break session', () => {
+  assert.equal(singleSessionBreakShare(24, 6).percentage, 20);
+  assert.equal(singleSessionBreakShare(35, 7).percentage, (7 / 42) * 100);
+  assert.equal(singleSessionBreakShare(0, 0).percentage, 0);
+});
+

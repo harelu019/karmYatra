@@ -1,16 +1,12 @@
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
-import { useAuth } from "@/context/AuthContext";
-import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { FocusNchillLabel } from '@/components/FocusNchillLabel';
+import { useMemo } from 'react';
 import { useLocation } from 'wouter';
 import {
   Menu,
   Timer,
-  Wifi,
-  WifiOff,
-  Clock,
   Sparkles,
   Sun,
   ListChecks,
@@ -26,7 +22,6 @@ import {
   Settings,
 } from 'lucide-react';
 import { PWAInstallButton } from '../PWAInstallButton';
-import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { useGoals } from '@/hooks/useGoals';
 import { useHabits } from '@/hooks/useHabits';
 import { HabitIcon } from '@/components/habits/HabitIcon';
@@ -44,8 +39,6 @@ interface AppHeaderProps {
 export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const { todayId } = useActivityDay();
   const [location, setLocation] = useLocation();
-  const { isLocalWorkspace } = useAuth();
-  const { isOnline, justReconnected } = useOnlineStatus();
   const { goals } = useGoals();
   const {
     savedHabits,
@@ -101,7 +94,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   };
 
   // Route title & icon mapping
-  const getPageHeaderInfo = (loc: string) => {
+  const getPageHeaderInfo = (loc: string): { title: string; titleNode?: React.ReactNode; icon: any; color: string } => {
     if (loc === '/') return { title: 'Today', icon: Sun, color: 'text-amber-500' };
     if (loc.startsWith('/tasks')) return { title: 'Tasks List', icon: ListChecks, color: 'text-primary' };
     if (loc.startsWith('/planner')) return { title: 'Planner', icon: CalendarClock, color: 'text-indigo-400' };
@@ -109,7 +102,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
     if (loc.startsWith('/daily-blocks')) return { title: 'Schedule · Daily Blocks', icon: CalendarDays, color: 'text-sky-400' };
     if (loc.startsWith('/schedule')) return { title: 'Schedule', icon: CalendarDays, color: 'text-sky-400' };
     if (loc.startsWith('/boards')) return { title: 'Matrix', icon: LayoutGrid, color: 'text-emerald-400' };
-    if (loc.startsWith('/focus')) return { title: 'Focus', icon: Timer, color: 'text-rose-400' };
+    if (loc.startsWith('/focus')) return { title: 'FocusNchill', titleNode: <FocusNchillLabel />, icon: Timer, color: 'text-rose-400' };
     if (loc.startsWith('/habit-tracker')) return { title: 'Habits · Tracker', icon: Activity, color: 'text-teal-400' };
     if (loc.startsWith('/analysis')) return { title: 'Analysis', icon: BarChart2, color: 'text-violet-400' };
     if (loc.startsWith('/kaalchakra')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
@@ -142,39 +135,18 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
               <span className={`p-1.5 rounded-xl bg-muted/60 ${headerInfo.color} flex items-center justify-center`}>
                 <HeaderIcon className="w-5 h-5" />
               </span>
-              <span>{headerInfo.title}</span>
+              <span>{headerInfo.titleNode ?? headerInfo.title}</span>
             </h1>
           </div>
 
-          {/* Center: Offline Status & Goals */}
-          <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
-            {/* Offline Indicator */}
-            {(isLocalWorkspace || !isOnline) && (
-              <div
-                className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shadow-sm"
-                title={isLocalWorkspace ? "Stored only on this device. Export backups to keep another copy." : "Working offline. Changes will sync when the connection is restored."}
-              >
-                <WifiOff className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">{isLocalWorkspace ? "On-device workspace" : "Offline Mode"}</span>
-                <span className="sm:hidden">Offline</span>
+          {/* Center: Goals */}
+          {headerGoals.length > 0 && (
+            <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
+              <div className="hidden max-w-[30vw] items-center gap-1.5 overflow-x-auto [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden" aria-label="Selected goals">
+                {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={() => setLocation(`/goals?goalId=${encodeURIComponent(goal.id)}`)} title={goal.title} className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground hover:border-violet-400/55 hover:bg-violet-500/15"><Target className="h-3.5 w-3.5 shrink-0 text-violet-300" /><span className="truncate">{goal.title}</span></button>)}
               </div>
-            )}
-
-            {/* Just Reconnected badge */}
-            {!isLocalWorkspace && isOnline && justReconnected && (
-              <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30 shadow-sm transition-opacity">
-                <Wifi className="w-3.5 h-3.5" />
-                <span className="hidden sm:inline">Connection restored</span>
-                <span className="sm:hidden">Online</span>
-              </div>
-            )}
-
-            {headerGoals.length > 0 && <div className="hidden max-w-[30vw] items-center gap-1.5 overflow-x-auto [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden" aria-label="Selected goals">
-              {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={() => setLocation(`/goals?goalId=${encodeURIComponent(goal.id)}`)} title={goal.title} className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground hover:border-violet-400/55 hover:bg-violet-500/15"><Target className="h-3.5 w-3.5 shrink-0 text-violet-300" /><span className="truncate">{goal.title}</span></button>)}
-            </div>}
-
-
-          </div>
+            </div>
+          )}
 
           <div className="ml-auto flex min-w-0 items-center justify-end gap-1.5 pl-2 sm:pl-3">
               {headerHabits.length > 0 && (

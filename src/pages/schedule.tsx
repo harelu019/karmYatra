@@ -75,8 +75,9 @@ function timelineStyle(placement: TimelinePlacement<unknown>): React.CSSProperti
   return {
     top: placement.top,
     height: placement.height,
-    left: `calc(${placement.column / placement.columns * 100}% + 2px)`,
-    width: `calc(${100 * placement.span / placement.columns}% - 4px)`,
+    left: `calc(${placement.leftPct}% + 2px)`,
+    width: `calc(${placement.widthPct}% - 4px)`,
+    zIndex: 10 + Math.min(placement.zIndex, 14),
   };
 }
 
@@ -261,9 +262,17 @@ export default function SchedulePage() {
     const color = eventColor(event.id);
     const invalidStart = !event.isAllDay && (timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES);
     const timeLabel = event.isAllDay ? 'All day' : invalidStart ? 'Invalid time' : event.startTime;
-    const content = <><CalendarClock className="h-3 w-3 shrink-0" /><span className="truncate">{timeLabel ? `${timeLabel} · ` : ''}{event.title}</span></>;
-    const className = `z-20 flex min-w-0 shrink-0 items-center gap-1.5 overflow-hidden rounded-lg border px-2 py-1 text-left text-[10px] font-medium shadow-sm ${onTimeline ? 'absolute' : 'w-full'} ${event.source && event.source !== 'manual' ? 'cursor-default' : 'hover:brightness-110'}`;
-    const style = { borderColor: color.border, backgroundColor: color.background, color: color.text, ...(placement ? timelineStyle(placement) : {}) };
+    const content = <><CalendarClock className="mt-0.5 h-3 w-3 shrink-0" /><span className="min-w-0 flex-1 truncate">{timeLabel ? `${timeLabel} · ` : ''}{event.title}</span></>;
+    const verticalPad = onTimeline && placement && placement.height < 28 ? 'py-0.5' : 'py-1';
+    const className = `pointer-events-auto flex min-w-0 shrink-0 items-start gap-1.5 overflow-hidden rounded-lg border px-2 ${verticalPad} text-left text-[10px] font-medium leading-tight shadow-sm transition-[filter,box-shadow] duration-150 ease-out ${onTimeline ? 'absolute ring-1 ring-background/85' : 'z-20 w-full'} ${event.source && event.source !== 'manual' ? 'cursor-default' : 'hover:brightness-110'}`;
+    const style: React.CSSProperties = {
+      borderColor: color.border,
+      background: onTimeline
+        ? `linear-gradient(${color.background}, ${color.background}), hsl(var(--card))`
+        : color.background,
+      color: color.text,
+      ...(placement ? timelineStyle(placement) : {}),
+    };
     if (event.source && event.source !== 'manual') return <div key={event.id} className={className} style={style} title={event.notes || event.title}>{content}</div>;
     return <button key={event.id} type="button" onClick={(click) => { click.stopPropagation(); openEventEditor(event); }} className={`${className} hover:brightness-110`} style={style}>{content}</button>;
   };
@@ -327,10 +336,14 @@ export default function SchedulePage() {
 
   const completion = useSmoothCompletion(selectedDateId);
 
-  const renderCalendarTask = (task: SegmentTask, compact = false) => {
+  const renderCalendarTask = (task: SegmentTask, compact = false, onTimeline = false, timelineHeight?: number) => {
     const category = categories.find((item) => item.id === task.categoryId);
     const completed = task.status === 'finished' || completion.isCompleting(task.id);
     const toggle = (element: Element) => completion.toggleCompletion(task.id, task.status === 'finished', element, () => toggleTaskStatus(task.id));
+    const compactTimeline = onTimeline && timelineHeight !== undefined && timelineHeight < 30;
+    const sizeClass = onTimeline
+      ? `h-full ${compactTimeline ? 'py-0.5' : 'py-1'}`
+      : 'min-h-[43px] py-1.5';
     return (
       <button
         key={task.id}
@@ -339,7 +352,7 @@ export default function SchedulePage() {
         draggable
         onDragStart={(event) => event.dataTransfer.setData('text/plain', task.id)}
         onClick={(event) => { event.stopPropagation(); setInspectingTask(task); }}
-        className={`group flex min-h-[43px] w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg border px-2 py-1.5 text-left text-xs transition hover:brightness-110 ${completed ? 'opacity-60' : ''}`}
+        className={`group flex w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg border px-2 text-left text-xs leading-tight transition-[filter,box-shadow] duration-150 ease-out hover:brightness-110 ${sizeClass} ${completed ? 'opacity-60' : ''}`}
         style={{
           borderColor: category?.color || 'rgba(167,123,243,.55)',
           backgroundColor: category?.color ? `${category.color}26` : 'rgba(167,123,243,.16)',
@@ -378,10 +391,10 @@ export default function SchedulePage() {
     return (
       <div
         key={task.id}
-        className="absolute z-10 overflow-hidden rounded-lg"
+        className="pointer-events-auto absolute overflow-hidden rounded-lg bg-card shadow-sm ring-1 ring-background/85"
         style={timelineStyle(placement)}
       >
-        {renderCalendarTask(task)}
+        {renderCalendarTask(task, false, true, placement.height)}
       </div>
     );
   };
@@ -425,14 +438,14 @@ export default function SchedulePage() {
       ...timedTasks.map(task => {
         const start = timeToMinutes(task.scheduledTime)!;
         return { item: { type: 'task' as const, value: task }, key: `task:${task.id}`, top: start / 60 * HOUR_HEIGHT,
-          height: Math.min(Math.max(38, Math.max(1, task.estimatedMinutes ?? 45) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
+          height: Math.min(Math.max(16, Math.max(1, task.estimatedMinutes ?? 45) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
       }),
       ...dayEvents.filter(event => !event.isAllDay && timeToMinutes(event.startTime) !== null && timeToMinutes(event.startTime) !== DAY_END_MINUTES).map(event => {
         const start = timeToMinutes(event.startTime)!;
         const parsedEnd = timeToMinutes(event.endTime);
         const end = parsedEnd !== null && parsedEnd > start ? parsedEnd : start + 30;
         return { item: { type: 'event' as const, value: event }, key: `event:${event.id}`, top: start / 60 * HOUR_HEIGHT,
-          height: Math.min(Math.max(25, (end - start) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
+          height: Math.min(Math.max(16, (end - start) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
       }),
       ...timeline.map(block => ({ item: { type: 'recorded' as const, value: block }, key: `recorded:${block.id}`,
         top: block.start / 60 * HOUR_HEIGHT, height: Math.min(Math.max(2, block.duration / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - block.start) / 60 * HOUR_HEIGHT) })),
@@ -509,7 +522,7 @@ export default function SchedulePage() {
               : placement.item.type === 'recorded' ? <RecordedTimeTile key={placement.key} placement={{ ...placement, item: placement.item.value }} style={timelineStyle(placement)} hourHeight={HOUR_HEIGHT} compact={compact} onOpen={openRecordedBlock} />
               : <ScheduleSegmentCard key={placement.key} segment={placement.item.value} hourHeight={HOUR_HEIGHT} horizontalStyle={{ left: timelineStyle(placement).left, width: timelineStyle(placement).width, right: 'auto', pointerEvents: 'auto' }} interactive={!compact} goalTitles={goals.filter((goal) => placement.item.type === 'segment' && placement.item.value.goalIds?.includes(goal.id)).map((goal) => goal.title)} onEdit={() => { setSelectedDate(date); setViewMode('day'); if (placement.item.type === 'segment') openSegmentModal(placement.item.value); }} onChange={(updates) => placement.item.type === 'segment' ? changeSegmentTime(placement.item.value, updates) : Promise.resolve()} onAction={(action) => { if (placement.item.type === 'segment') void handleSegmentAction(placement.item.value, action); }}>{floatingTasks.filter(task => placement.item.type === 'segment' && task.segmentId === placement.item.value.id).map(task => renderCalendarTask(task, true))}</ScheduleSegmentCard>)}
           </div>
-          {isToday && <div ref={nowMarker} className="pointer-events-none absolute inset-x-0 z-20 flex items-center" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span className="h-2.5 w-2.5 rounded-full bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)]" /><span className="h-0.5 flex-1 bg-gradient-to-r from-rose-500 to-rose-500/40" /></div>}
+          {isToday && <div ref={nowMarker} className="pointer-events-none absolute inset-x-0 z-[25] flex items-center" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span className="h-2.5 w-2.5 rounded-full bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)]" /><span className="h-0.5 flex-1 bg-gradient-to-r from-rose-500 to-rose-500/40" /></div>}
         </div>
       </div>
     );
@@ -563,7 +576,7 @@ export default function SchedulePage() {
       <div className="grid min-w-0 gap-5">
         <section className="min-w-0 overflow-hidden rounded-2xl border border-border app-panel-fill shadow-xl shadow-black/10">
           {(viewMode === 'day' || viewMode === 'week') && (
-            <div key={`${viewMode}-${selectedDateId}`} className="animate-in fade-in slide-in-from-bottom-1 duration-200">
+            <div key={`${viewMode}-${selectedDateId}`} className="animate-in fade-in slide-in-from-bottom-1 duration-200 motion-reduce:animate-none">
               <div className="app-glass-surface flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 surface-tint">
                 <div>
                   <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">{viewMode === 'day' ? 'Daily Timeline' : 'Weekly Timeline'}</p>

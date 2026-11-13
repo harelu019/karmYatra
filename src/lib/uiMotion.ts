@@ -48,6 +48,27 @@ export function surfaceMotion(reduced = prefersReducedMotion()) {
   };
 }
 
+/** Floating notification cards, reminders, and corner alerts share one calm lift. */
+export function notificationMotion(reduced = prefersReducedMotion()) {
+  return {
+    initial: { opacity: 0, y: reduced ? 0 : 10, scale: reduced ? 1 : 0.97 },
+    animate: { opacity: 1, y: 0, scale: 1 },
+    exit: { opacity: 0, y: reduced ? 0 : 8, scale: reduced ? 1 : 0.97 },
+    transition: { duration: reduced ? 0 : UI_DURATION.expand, ease: UI_EASE },
+  };
+}
+
+/** Inline status banners expand and collapse cleanly without snapping layout. */
+export function bannerMotion(reduced = prefersReducedMotion()) {
+  return {
+    initial: { opacity: 0, height: 0, y: reduced ? 0 : -4 },
+    animate: { opacity: 1, height: 'auto', y: 0 },
+    exit: { opacity: 0, height: 0, y: reduced ? 0 : -4 },
+    transition: { duration: reduced ? 0 : UI_DURATION.expand, ease: UI_EASE },
+    style: { overflow: 'hidden' as const },
+  };
+}
+
 /** Side panels share the sheet's short horizontal slide. */
 export function sidePanelMotion(reduced = prefersReducedMotion()) {
   return {
@@ -57,3 +78,4 @@ export function sidePanelMotion(reduced = prefersReducedMotion()) {
     transition: { ...UI_TRANSITION, duration: reduced ? 0 : UI_DURATION.standard },
   };
 }
+

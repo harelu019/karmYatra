@@ -20,6 +20,7 @@ export interface TaskRecurrence {
 }
 
 export type RecurrenceEditScope = 'occurrence' | 'future' | 'series';
+export type TaskEditScope = RecurrenceEditScope | 'others';
 export interface RecurrenceRuleChange {
   fromDate: string;
   rule: TaskRecurrence | null;
@@ -27,6 +28,11 @@ export interface RecurrenceRuleChange {
   anchorDate?: string;
   /** Past history at edit time is preserved; canceled future tasks stay canceled. */
   preserveBeforeDate?: string;
+}
+
+export interface RecurrenceFieldChange {
+  fromDate: string;
+  fields: Record<string, unknown>;
 }
 
 export interface TaskTemplate {
@@ -91,6 +97,7 @@ export interface SegmentTask {
   recurrenceSeriesId?: string;
   recurrenceException?: boolean;
   recurrenceRules?: RecurrenceRuleChange[];
+  recurrenceFieldChanges?: RecurrenceFieldChange[];
   deletedAt?: string;
   lastTaskMutationId?: string;
   /** If created from a template, reference template id */

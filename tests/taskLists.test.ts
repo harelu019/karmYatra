@@ -105,3 +105,25 @@ test('large Upcoming fixtures project one date window and bound rendered rows', 
   assert.equal(limitTaskListSections(groups, 80, new Set()).flatMap(({ entries }) => entries).length, 80);
   assert.equal(limitTaskListSections(groups, 80, new Set(), 5_000).flatMap(({ entries }) => entries).length, 80);
 });
+
+test('manual task order stays consistent across day, upcoming, and search views', () => {
+  const saved = [
+    task('third-today', { order: 3, scheduledTime: '08:00' }),
+    task('first-today', { order: 1, scheduledTime: '18:00' }),
+    task('second-today', { order: 2, scheduledTime: '12:00' }),
+    task('second-tmr', { dateId: tomorrow, order: 2, scheduledTime: '07:00' }),
+    task('first-tmr', { dateId: tomorrow, order: 1, scheduledTime: '20:00' }),
+  ];
+  assert.deepEqual(
+    sections('date=' + today, saved, saved.filter((t) => t.dateId === today))[0].entries.map(({ task }) => task.id),
+    ['first-today', 'second-today', 'third-today'],
+  );
+  assert.deepEqual(
+    sections('view=upcoming', saved, saved.filter((t) => t.dateId === tomorrow), [tomorrow])[0].entries.map(({ task }) => task.id),
+    ['first-tmr', 'second-tmr'],
+  );
+  assert.deepEqual(
+    sections('scope=all', saved)[0].entries.map(({ task }) => task.id),
+    ['first-today', 'second-today', 'third-today', 'first-tmr', 'second-tmr'],
+  );
+});

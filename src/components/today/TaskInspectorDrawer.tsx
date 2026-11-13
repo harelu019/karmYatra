@@ -2,6 +2,7 @@ import { taskReminderEnabled } from '@/utils/taskReminders';
 import { DateField } from '@/components/ui/date-field';
 import * as React from 'react';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Copy, Play, Repeat, Trash2, X } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -10,7 +11,9 @@ import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useSettings } from '@/context/SettingsContext';
-import type { RecurrenceEditScope, SegmentTask, TaskPriority } from '@/types/tasks';
+import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskPriority } from '@/types/tasks';
+import { prefersReducedMotion } from '@/lib/confetti';
+import { collapseMotion } from '@/lib/uiMotion';
 import { getRecurrenceLabel } from '@/utils/taskRecurrence';
 import { formatTaskDate } from '@/utils/taskLists';
 import { formatDurationSeconds } from '@/utils/focusTime';
@@ -59,9 +62,16 @@ function taskDraft(task: SegmentTask, reminderDefault: 5 | 15 | 30): Draft {
   };
 }
 
+const editScopeOptions: { value: TaskEditScope; label: string; hint: string }[] = [
+  { value: 'occurrence', label: 'Only this one', hint: 'Updates only this date’s occurrence.' },
+  { value: 'future', label: 'This & future', hint: 'Updates this occurrence and all future repeats.' },
+  { value: 'series', label: 'All occurrences', hint: 'Renames and updates every occurrence in this series.' },
+  { value: 'others', label: 'All except this', hint: 'Updates every other occurrence while keeping this one unchanged.' },
+];
+
 export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline = false, onRestoreFocus, onReschedule }: TaskInspectorDrawerProps) {
-  const { allTasks, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addSubtask, toggleSubtask, deleteSubtask, prepareTaskForFocus } = useTasks();
-  const currentTask = useMemo(() => initialTask ? allTasks.find((item) => item.id === initialTask.id) ?? initialTask : null, [allTasks, initialTask]);
+  const { allTasks, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addSubtask, toggleSubtask, deleteSubtask, prepareTaskForFocus } = useTasks();
+  const currentTask = useMemo(() => initialTask ? getTaskById(initialTask.id) ?? allTasks.find((item) => item.id === initialTask.id) ?? initialTask : null, [allTasks, getTaskById, initialTask]);
   const lastTask = useRef<SegmentTask | null>(null);
   if (currentTask) lastTask.current = currentTask;
   const task = currentTask ?? lastTask.current;
@@ -86,6 +96,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const [durationOpen, setDurationOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [repeatScope, setRepeatScope] = useState<RecurrenceEditScope>('future');
+  const [editScope, setEditScope] = useState<TaskEditScope>('occurrence');
   const taskId = currentTask?.id;
   const focusHistory = useMemo(() => taskId ? sessions.flatMap((session) => {
     if (session.phase !== 'focus') return [];
@@ -107,6 +118,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       setError('');
       setSubtaskTitle('');
       setRepeatScope('future');
+      setEditScope('occurrence');
       setDateOpen(false);
       setRepeatOpen(false);
       setDurationOpen(false);
@@ -146,6 +158,10 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     onClose();
     if (inline) onRestoreFocus?.();
   };
+  const isRepeating = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+  const reducedMotion = settings.reduceMotion || prefersReducedMotion();
+  const activeScopeOption = editScopeOptions.find((opt) => opt.value === editScope) ?? editScopeOptions[0];
+
   const save = async () => {
     if (!dirty.size || saving || !baseline.current) return;
     if (!draft.title.trim()) { setError('Enter a task title.'); return; }
@@ -167,21 +183,26 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       Object.assign(edits, { [field]: normalized[field] });
       Object.assign(expected, { [field]: baseline.current[field] });
     }
+    const appliedScope = isRepeating ? editScope : undefined;
     setSaving(true);
     setError('');
     try {
-      await editTask(task.id, edits, expected);
+      await editTask(task.id, edits, expected, appliedScope);
       if (baseline.current?.id === task.id) {
-        setDirty((current) => {
-          const next = new Set(current);
-          for (const field of dirty) next.delete(field);
-          return next;
-        });
-        const confirmed = { ...baseline.current };
-        for (const field of dirty) Object.assign(confirmed, { [field]: normalized[field] ?? undefined });
-        baseline.current = confirmed;
+        setDirty(new Set());
+        if (appliedScope === 'others') {
+          setDraft(taskDraft(task, settings.taskReminderMinutesBefore));
+          baseline.current = task;
+        } else {
+          const confirmed = { ...baseline.current };
+          for (const field of dirty) Object.assign(confirmed, { [field]: normalized[field] ?? undefined });
+          baseline.current = confirmed;
+        }
       }
       savedDrafts.current.delete(task.id);
+      if (appliedScope === 'series') toast.success('Updated all occurrences in series.');
+      else if (appliedScope === 'future') toast.success('Updated this and future occurrences.');
+      else if (appliedScope === 'others') toast.success('Updated all other occurrences (this one kept unchanged).');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save changes. Please retry.');
     } finally { setSaving(false); }
@@ -247,11 +268,45 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       <div className="space-y-2"><div className="flex items-center justify-between"><Label htmlFor="inspector-category">Category</Label><button type="button" onClick={() => setCategoryOpen(true)} className="text-xs text-primary underline">Manage</button></div><select id="inspector-category" value={draft.categoryId} onChange={(e) => update('categoryId', e.target.value)} className="w-full rounded-lg border bg-background p-2 text-sm"><option value="">None</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
       <div className="space-y-2"><Label htmlFor="inspector-goal">Supports a goal</Label><select id="inspector-goal" value={draft.goalId} onChange={(e) => update('goalId', e.target.value)} className="w-full rounded-lg border bg-background p-2 text-sm"><option value="">No goal linked</option>{goals.filter((g) => g.status === 'active' || g.id === task.goalId).map((g) => <option key={g.id} value={g.id}>{g.title}{g.status !== 'active' ? ' (inactive)' : ''}</option>)}</select></div>
       <div className="space-y-2"><Label htmlFor="inspector-notes">Notes &amp; equations</Label><Textarea id="inspector-notes" rows={4} value={draft.notes} onChange={(e) => update('notes', e.target.value)} /></div>
-      <div className="space-y-2 border-t pt-4"><div className="flex items-center justify-between"><span className="text-sm font-medium">Repeat: {getRecurrenceLabel(task.recurrence)}</span><Button type="button" variant="outline" size="sm" onClick={() => setRepeatOpen(true)}><Repeat className="mr-1 h-3 w-3" /> Configure</Button></div>{(task.recurrence || task.recurrenceSeriesId) && <label className="block text-xs">Apply repeat changes to<select value={repeatScope} onChange={(e) => setRepeatScope(e.target.value as RecurrenceEditScope)} className="mt-1 w-full rounded-lg border bg-background p-2"><option value="occurrence">Only this occurrence</option><option value="future">This and future occurrences</option><option value="series">Entire series</option></select></label>}</div>
+      <div className="space-y-2 border-t pt-4"><div className="flex items-center justify-between"><span className="text-sm font-medium">Repeat: {getRecurrenceLabel(task.recurrence)}</span><Button type="button" variant="outline" size="sm" onClick={() => setRepeatOpen(true)}><Repeat className="mr-1 h-3 w-3" /> Configure</Button></div>{isRepeating && <label className="block text-xs">Apply repeat schedule changes to<select value={repeatScope} onChange={(e) => setRepeatScope(e.target.value as RecurrenceEditScope)} className="mt-1 w-full rounded-lg border bg-background p-2"><option value="occurrence">Only this occurrence</option><option value="future">This and future occurrences</option><option value="series">Entire series</option></select></label>}</div>
       <div className="space-y-2 border-t pt-4"><h3 className="text-sm font-medium">Checklist ({subtasks.filter((s) => s.completed).length}/{subtasks.length})</h3>{subtasks.map((st) => <div key={st.id} className="flex items-center gap-2"><button type="button" onClick={() => run(toggleSubtask(task.id, st.id), 'Could not update subtask')} aria-label={`${st.completed ? 'Reopen' : 'Complete'} ${st.title}`} className="flex flex-1 items-center gap-2 text-left text-sm"><CheckCircle2 className={`h-4 w-4 ${st.completed ? 'text-primary' : 'text-muted-foreground'}`} /><span className={st.completed ? 'line-through' : ''}>{st.title}</span></button><button type="button" aria-label={`Delete ${st.title}`} onClick={() => run(deleteSubtask(task.id, st.id), 'Could not delete subtask')} className="rounded p-1 focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" /></button></div>)}<form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!subtaskTitle.trim()) return; void addSubtask(task.id, subtaskTitle.trim()).then(() => setSubtaskTitle('')).catch(() => toast.error('Could not add subtask')); }}><Input aria-label="New subtask" placeholder="Add subtask" value={subtaskTitle} onChange={(e) => setSubtaskTitle(e.target.value)} /><Button type="submit" size="sm" variant="secondary">Add</Button></form></div>
       {error && <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error} Your draft is still here.</p>{dirty.size > 0 && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => { baseline.current = task; setError('Latest task values loaded as the save baseline. Review your draft and save again to apply it.'); }}>Keep my draft</Button><Button type="button" size="sm" variant="outline" onClick={() => { baseline.current = task; setDraft(taskDraft(task, settings.taskReminderMinutesBefore)); setDirty(new Set()); setError(''); }}>Use latest values</Button></div>}</div>}
     </div>
-    <div className="flex items-center justify-between gap-2 border-t border-border/60 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]"><Button type="button" size="sm" variant="ghost" onClick={() => void remove()}><Trash2 className="mr-1 h-4 w-4" /> Delete</Button><div className="flex gap-2"><Button type="button" size="sm" variant="outline" onClick={close}>Close</Button><Button type="button" size="sm" disabled={!dirty.size || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save changes'}</Button></div></div>
+    <div className="border-t border-border/60 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+      <AnimatePresence initial={false}>
+        {isRepeating && dirty.size > 0 && (
+          <motion.div key="repeat-edit-scope" {...collapseMotion(reducedMotion)} className="overflow-hidden">
+            <div className="mb-3 space-y-2 rounded-xl border border-border/60 bg-muted/25 p-2.5">
+              <p className="text-[11px] font-semibold text-foreground">Apply changes to</p>
+              <div role="radiogroup" aria-label="Apply changes to repeating task" className="grid grid-cols-2 gap-1.5">
+                {editScopeOptions.map((option) => {
+                  const selected = editScope === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      role="radio"
+                      aria-checked={selected}
+                      disabled={saving}
+                      onClick={() => setEditScope(option.value)}
+                      className={`rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
+                        selected
+                          ? 'border-primary/60 bg-primary/12 text-primary'
+                          : 'border-border/60 bg-background/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
+                      }`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+              <p className="text-[11px] text-muted-foreground">{activeScopeOption.hint}</p>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      <div className="flex items-center justify-between gap-2"><Button type="button" size="sm" variant="ghost" onClick={() => void remove()}><Trash2 className="mr-1 h-4 w-4" /> Delete</Button><div className="flex gap-2"><Button type="button" size="sm" variant="outline" onClick={close}>Close</Button><Button type="button" size="sm" disabled={!dirty.size || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save changes'}</Button></div></div>
+    </div>
     <DurationDialModal isOpen={durationOpen} initialMinutes={draft.estimatedMinutes || 25} onClose={() => setDurationOpen(false)} onSave={(minutes) => update('estimatedMinutes', minutes)} />
     <CategoryManagerModal isOpen={categoryOpen} selectedCategoryId={draft.categoryId} onClose={() => setCategoryOpen(false)} onSelectCategory={(id) => update('categoryId', id || '')} />
     <RecurrencePickerModal isOpen={repeatOpen} initialRecurrence={task.recurrence} onClose={() => setRepeatOpen(false)} onSave={(rec) => run(editTaskRecurrence(task.id, rec ?? null, task.recurrence || task.recurrenceSeriesId ? repeatScope : 'series'), 'Could not update repeat schedule')} />

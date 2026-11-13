@@ -9,6 +9,7 @@ import { FocusStage, openImmersion, type FocusTimer } from './FocusStage';
 import { FocusNotesPill } from './FocusNotesPill';
 import { CycleConfigModal } from './CycleConfigModal';
 import { canChangeFocusMode } from '@/utils/focusTimerRules';
+import { bannerMotion } from '@/lib/uiMotion';
 
 const PRESETS = { pomodoro: [[25, 5], [50, 10], [45, 15]], ultradian: [[90, 20], [60, 15], [75, 15]] };
 export function FocusTimerView({ timer, viewSwitcher }: {
@@ -51,7 +52,16 @@ export function FocusTimerView({ timer, viewSwitcher }: {
     return () => window.removeEventListener('keydown', keydown);
   }, [timer, settings.enableShortcuts, settings.keyboardBindings, idle, running, mode, modeChangeAllowed]);
   return <div className="flex min-h-0 w-full flex-1 flex-col gap-3">
-    {timer.remoteConflict && <div role="status" className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs"><AlertTriangle className="h-4 w-4 text-amber-500" /><span className="flex-1">Active session on {timer.remoteConflict.deviceLabel || 'another device'}.</span><button onClick={timer.resolveConflictAdoptRemote} className="rounded-lg border border-border px-2 py-1">Resume that</button><button onClick={timer.resolveConflictOverride} className="rounded-lg bg-amber-500 px-2 py-1 text-black">Take over here</button></div>}
+    <AnimatePresence initial={false}>
+      {timer.remoteConflict && (
+        <motion.div key="remote-conflict-banner" {...bannerMotion(Boolean(reduceMotion))} role="status" className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
+          <AlertTriangle className="h-4 w-4 text-amber-500" />
+          <span className="flex-1">Active session on {timer.remoteConflict.deviceLabel || 'another device'}.</span>
+          <button onClick={timer.resolveConflictAdoptRemote} className="rounded-lg border border-border px-2 py-1">Resume that</button>
+          <button onClick={timer.resolveConflictOverride} className="rounded-lg bg-amber-500 px-2 py-1 text-black">Take over here</button>
+        </motion.div>
+      )}
+    </AnimatePresence>
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
       {viewSwitcher}
       <LayoutGroup id={techniqueGroup}><div role="group" aria-label="Focus mode" className="app-glass-surface flex max-w-full items-center gap-1 rounded-2xl border border-border/40 bg-muted/25 p-1">

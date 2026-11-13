@@ -90,7 +90,7 @@ const HabitTracker    = trackedLazyPage("Habit tracker", () => import("@/pages/h
 const Analysis        = trackedLazyPage("Analysis", () => import("@/pages/analysis"));
 const Flashback       = trackedLazyPage("Flashback", () => import("@/pages/flashback"));
 const Trophies        = trackedLazyPage("Trophies", () => import("@/pages/trophies"));
-const Focus           = trackedLazyPage("Focus", () => import("@/pages/focus"));
+const Focus           = trackedLazyPage("FocusNchill", () => import("@/pages/focus"));
 const Settings        = trackedLazyPage("Settings", () => import("@/pages/settings"));
 const Guide           = trackedLazyPage("Guide", () => import("@/pages/guide"));
 const NotFound        = trackedLazyPage("This page", () => import("@/pages/not-found"));
@@ -104,7 +104,7 @@ function PageLoader() {
     '/kaalchakra': 'Goal Calendar', '/planner': 'Planner', '/accomplishments': 'Archive', '/goals': 'Goals',
     '/promises': 'Promises', '/daily-blocks': 'Daily blocks', '/habit-tracker': 'Habit tracker',
     '/analysis': 'Analysis', '/flashback': 'Flashback', '/trophies': 'Trophies',
-    '/focus': 'Focus', '/settings': 'Settings', '/guide': 'Guide',
+    '/focus': 'FocusNchill', '/settings': 'Settings', '/guide': 'Guide',
   } as Record<string, string>)[location] ?? 'this page';
   return (
     <div role="status" aria-label={`Loading ${pageName}`} className="flex min-h-[min(40vh,20rem)] items-center justify-center gap-2.5 py-8 text-sm font-medium text-muted-foreground">

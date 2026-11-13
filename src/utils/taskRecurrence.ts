@@ -1,4 +1,4 @@
-import type { RecurrenceRuleChange, SegmentTask, TaskRecurrence } from '../types/tasks';
+import type { RecurrenceFieldChange, RecurrenceRuleChange, SegmentTask, TaskRecurrence } from '../types/tasks';
 import { toLocalDateId } from './localDate';
 
 const millisecondsPerDay = 86_400_000;
@@ -244,11 +244,89 @@ function pendingOnDate(policy: SeriesPolicy, dateId: string, todayId: string): S
   }
 }
 
+export function applyRecurrenceFieldChanges(root: SegmentTask, dateId: string): SegmentTask {
+  const changes = root.recurrenceFieldChanges;
+  if (!changes?.length) return root;
+  const applicable = changes
+    .filter((item) => item.fromDate <= dateId)
+    .sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+  if (!applicable.length) return root;
+  const next: Record<string, unknown> = { ...root };
+  for (const item of applicable) {
+    for (const [key, value] of Object.entries(item.fields)) {
+      if (value === null || value === undefined) delete next[key];
+      else next[key] = value;
+    }
+  }
+  return next as unknown as SegmentTask;
+}
+
+export function stripRecurrenceFieldChanges(
+  changes: RecurrenceFieldChange[] | undefined,
+  keys: readonly string[],
+  fromDateInclusive?: string,
+): RecurrenceFieldChange[] | undefined {
+  if (!changes?.length || !keys.length) return changes;
+  const removeSet = new Set(keys);
+  const next: RecurrenceFieldChange[] = [];
+  for (const entry of changes) {
+    if (fromDateInclusive !== undefined && entry.fromDate < fromDateInclusive) {
+      next.push(entry);
+      continue;
+    }
+    const filtered = Object.fromEntries(Object.entries(entry.fields).filter(([key]) => !removeSet.has(key)));
+    if (Object.keys(filtered).length > 0) next.push({ ...entry, fields: filtered });
+  }
+  return next.length ? next.sort((a, b) => a.fromDate.localeCompare(b.fromDate)) : undefined;
+}
+
+export function mergeRecurrenceFieldChanges(
+  changes: RecurrenceFieldChange[] | undefined,
+  fromDate: string,
+  patch: Record<string, unknown>,
+): RecurrenceFieldChange[] {
+  const entries = Object.entries(patch);
+  if (!entries.length) return changes ?? [];
+  const normalizedFields = Object.fromEntries(entries.map(([key, value]) => [key, value === undefined ? null : value]));
+  const base = stripRecurrenceFieldChanges(changes, entries.map(([key]) => key), fromDate) ?? [];
+  const existing = base.find((item) => item.fromDate === fromDate);
+  if (existing) {
+    return base.map((item) => item.fromDate === fromDate
+      ? { fromDate, fields: { ...item.fields, ...normalizedFields } }
+      : item);
+  }
+  return [...base, { fromDate, fields: normalizedFields }].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+}
+
+export function captureBaselineFieldChanges(
+  root: SegmentTask,
+  fromDate: string,
+  keys: readonly string[],
+): RecurrenceFieldChange[] | undefined {
+  const existing = root.recurrenceFieldChanges ?? [];
+  const toCapture: Record<string, unknown> = {};
+  for (const key of keys) {
+    const hasPriorRule = existing.some((entry) => entry.fromDate <= fromDate && Object.prototype.hasOwnProperty.call(entry.fields, key));
+    if (hasPriorRule) continue;
+    const current = (root as unknown as Record<string, unknown>)[key];
+    toCapture[key] = current === undefined ? null : current;
+  }
+  if (!Object.keys(toCapture).length) return existing.length ? existing : undefined;
+  const currentAtDate = existing.find((entry) => entry.fromDate === fromDate);
+  if (currentAtDate) {
+    return existing.map((entry) => entry.fromDate === fromDate
+      ? { fromDate, fields: { ...toCapture, ...entry.fields } }
+      : entry);
+  }
+  return [...existing, { fromDate, fields: toCapture }].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+}
+
 function projectOnDate(policy: SeriesPolicy, dateId: string): SegmentTask | undefined {
   if (policy.occupied.has(dateId)) return undefined;
   const change = effectiveChange(policy, dateId);
   if (!change?.rule || !matchesRule(change, dateId)) return undefined;
-  return createRecurringOccurrence({ ...policy.root, recurrence: change.rule }, policy.id, dateId);
+  const template = applyRecurrenceFieldChanges(policy.root, dateId);
+  return createRecurringOccurrence({ ...template, recurrence: change.rule }, policy.id, dateId);
 }
 
 /** Indexed once per task snapshot; browsing never writes future documents. */
@@ -457,7 +535,7 @@ export function previewRecurringSeriesChange(
 
 export function createRecurringOccurrence(source: SegmentTask, seriesId: string, dateId: string): SegmentTask {
   const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId,
-    recurrenceRules, recurrenceException, updatedAt, resolved, ...template } = source;
+    recurrenceRules, recurrenceFieldChanges, recurrenceException, updatedAt, resolved, ...template } = source;
   return {
     ...template, id: getRecurrenceOccurrenceId(seriesId, dateId), dateId, recurrenceDateId: dateId,
     recurrenceSeriesId: seriesId, status: 'pending', isInbox: false,

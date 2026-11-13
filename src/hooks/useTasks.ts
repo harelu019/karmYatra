@@ -29,6 +29,7 @@ import type {
   TaskRecurrence,
   TaskTemplate,
   RecurrenceEditScope,
+  TaskEditScope,
 } from '../types/tasks';
 import type { TimeSegment } from '../types/habits';
 import {
@@ -40,6 +41,7 @@ import {
 import {
   assertExpectedTaskFields,
   commitRecurringSeriesChange,
+  commitRecurringTaskEdits,
   commitTaskChanges,
   commitTaskStatuses,
   getProjectedTaskKey,
@@ -113,7 +115,7 @@ export interface UseTasksReturn {
   error: string | null;
   addTask: (task: NewSegmentTask) => Promise<SegmentTask | void>;
   duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
-  editTask: (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>) => Promise<void>;
+  editTask: (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => Promise<void>;
   reorderTasks: (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]) => Promise<void>;
   setTaskQuadrant: (taskId: string, quadrant: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null) => Promise<void>;
   toggleTaskStatus: (taskId: string) => Promise<void>;
@@ -437,7 +439,24 @@ function useTasksState(): UseTasksReturn {
     rememberUndo(action);
   };
 
-  const editTask = async (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>) => {
+  const editTask = async (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => {
+    if (scope && edits.dateId === undefined && edits.segmentId === undefined && edits.recurrence === undefined) {
+      const target = getTaskById(taskId);
+      const isRepeating = Boolean(target && (target.recurrence || target.recurrenceSeriesId || target.recurrenceRules)) || Boolean(getProjectedTaskKey(taskId));
+      if (isRepeating) {
+        const patch = taskEditFields(edits, settings.autoCapitalizeTasks);
+        if (!Object.keys(patch).length) return;
+        const label = scope === 'series'
+          ? 'All occurrences updated'
+          : scope === 'future'
+            ? 'Future occurrences updated'
+            : scope === 'others'
+              ? 'Other occurrences updated'
+              : 'Task updated';
+        rememberUndo(await commitRecurringTaskEdits(commandContext, taskId, patch, scope, expected, label));
+        return;
+      }
+    }
     await changeTaskFields([taskId], edits, edits.dateId ? 'Task moved' : 'Task updated', expected);
   };
 
@@ -570,10 +589,11 @@ function useTasksState(): UseTasksReturn {
     task.isInbox || !task.dateId || task.dateId === 'inbox'
       ? { ...task, dateId: todayId, isInbox: false }
       : task
-  ), [storedTasks, tasks, todayId]);
+  ).sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b)), [storedTasks, tasks, todayId]);
 
   const getTasksForDates = useCallback(
-    (dateIds: string[]): SegmentTask[] => projectRecurringTasks(storedTasks, dateIds, todayId),
+    (dateIds: string[]): SegmentTask[] => [...projectRecurringTasks(storedTasks, dateIds, todayId)]
+      .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b)),
     [storedTasks, todayId]
   );
   const getTasksForDate = useCallback(
@@ -616,7 +636,7 @@ function useTasksState(): UseTasksReturn {
             !task.isInbox &&
             task.dateId > todayId
         )
-        .sort((a, b) => a.dateId.localeCompare(b.dateId)),
+        .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b)),
     [allTasks, todayId]
   );
 
@@ -643,7 +663,7 @@ function useTasksState(): UseTasksReturn {
             task.dateId !== 'inbox' &&
             task.dateId > todayId
         )
-        .sort((a, b) => a.dateId.localeCompare(b.dateId)),
+        .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b)),
     [allTasks, todayId]
   );
 

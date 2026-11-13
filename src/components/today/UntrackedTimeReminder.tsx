@@ -1,9 +1,9 @@
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '@/context/AuthContext';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { surfaceMotion } from '@/lib/uiMotion';
+import { notificationMotion } from '@/lib/uiMotion';
 import { advanceUntrackedIdleSince, readUntrackedIdleSince, untrackedActivityBoundary, untrackedIdleKey, UNTRACKED_IDLE_CHANGED } from '@/utils/untrackedIdleSince';
 import { Clock3, X } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
@@ -15,6 +15,8 @@ import { AssignUntrackedModal } from './AssignUntrackedModal';
 
 export function UntrackedTimeReminder() {
   const { settings } = useSettings();
+  const systemReducedMotion = useReducedMotion();
+  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const { user } = useAuth();
   const uid = user?.uid ?? '';
   const { activeSession, pendingFocusRecords, chill, remoteChill, getChill } = useFocusTimer();
@@ -55,10 +57,12 @@ export function UntrackedTimeReminder() {
     setSavedIdleSince(advanceUntrackedIdleSince(uid, boundary));
   }
 
-  if (!enabled || running) return null;
-  const currentInterval = untrackedWorkInterval(now, idleSince, settings.sleepBlockEnd, settings.sleepBlockStart);
+  const currentInterval = enabled && !running
+    ? untrackedWorkInterval(now, idleSince, settings.sleepBlockEnd, settings.sleepBlockStart)
+    : null;
   const seconds = currentInterval ? Math.floor((currentInterval.endedAt - currentInterval.startedAt) / 1000) : 0;
   const threshold = settings.untrackedReminderMinutes * 60;
+  const showReminder = Boolean(enabled && !running && currentInterval && seconds >= threshold && !assignment);
 
   function openAssignment() {
     // A late click can occur between the last visible clock tick and bedtime.
@@ -68,25 +72,30 @@ export function UntrackedTimeReminder() {
 
   return (
     <>
-      <AnimatePresence>
-      {currentInterval && seconds >= threshold && !assignment && (
-        <motion.section {...surfaceMotion()} aria-label="Untracked time reminder" className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-40 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50">
-          <span className="rounded-xl bg-amber-200/70 p-2 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"><Clock3 aria-hidden="true" className="h-5 w-5" /></span>
-          <div className="min-w-0 flex-1">
-            <p role="status" className="text-sm font-semibold">Time to check in</p>
-            <p className="mt-1 flex flex-wrap items-baseline gap-x-2 leading-tight">
-              <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
-                <strong className="text-3xl font-bold tabular-nums">{formatDurationSeconds(seconds)}</strong>
-                <span className="text-sm font-medium tabular-nums">{String(seconds % 60).padStart(2, '0')}s</span>
-              </span>
-              <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
-            </p>
-            <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Chill.</p>
-            <button type="button" onClick={openAssignment} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
-          </div>
-          <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
-        </motion.section>
-      )}
+      <AnimatePresence initial={false}>
+        {showReminder && (
+          <motion.section
+            key="untracked-time-reminder"
+            {...notificationMotion(reducedMotion)}
+            aria-label="Untracked time reminder"
+            className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-40 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50"
+          >
+            <span className="rounded-xl bg-amber-200/70 p-2 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"><Clock3 aria-hidden="true" className="h-5 w-5" /></span>
+            <div className="min-w-0 flex-1">
+              <p role="status" className="text-sm font-semibold">Time to check in</p>
+              <p className="mt-1 flex flex-wrap items-baseline gap-x-2 leading-tight">
+                <span className="inline-flex items-baseline gap-1.5 whitespace-nowrap">
+                  <strong className="text-3xl font-bold tabular-nums">{formatDurationSeconds(seconds)}</strong>
+                  <span className="text-sm font-medium tabular-nums">{String(seconds % 60).padStart(2, '0')}s</span>
+                </span>
+                <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
+              </p>
+              <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Chill.</p>
+              <button type="button" onClick={openAssignment} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
+            </div>
+            <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
+          </motion.section>
+        )}
       </AnimatePresence>
       {assignment && <AssignUntrackedModal isOpen onClose={() => setAssignment(null)} startedAt={assignment.startedAt} endedAt={assignment.endedAt}
         canAssign={() => !remoteChill && !getChill() && activeSession?.status !== 'running' && readUntrackedIdleSince(uid) <= assignment.startedAt}

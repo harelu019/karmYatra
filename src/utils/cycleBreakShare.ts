@@ -5,3 +5,17 @@ export function cycleBreakShare(mode: 'pomodoro' | 'ultradian', focus: number, s
   const totalMinutes = focusMinutes + breakMinutes;
   return { focusMinutes, breakMinutes, totalMinutes, percentage: totalMinutes > 0 ? breakMinutes / totalMinutes * 100 : 0 };
 }
+
+/** Break share within a single focus + break session. */
+export function singleSessionBreakShare(focus: number, breakMinutes: number) {
+  const safeFocus = Math.max(0, focus);
+  const safeBreak = Math.max(0, breakMinutes);
+  const totalMinutes = safeFocus + safeBreak;
+  return {
+    focusMinutes: safeFocus,
+    breakMinutes: safeBreak,
+    totalMinutes,
+    percentage: totalMinutes > 0 ? (safeBreak / totalMinutes) * 100 : 0,
+  };
+}
+

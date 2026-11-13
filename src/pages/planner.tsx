@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/compone
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import type { SegmentTask } from '@/types/tasks';
+import { compareTaskManualOrder } from '@/utils/taskLists';
 import { Link } from 'wouter';
 import '@/styles/planner.css';
 
@@ -145,7 +146,7 @@ export default function PlannerPage() {
           <motion.div key={weekScope} ref={boardRef} {...surfaceMotion()} onAnimationComplete={revealSelectedDay} data-week-scope={weekScope} data-current-week={isCurrentWeek || undefined} className="planner-board" aria-label={`Week of ${format(weekStart, 'MMMM d, yyyy')}`}>
             {days.map((day) => {
               const id = dateId(day);
-              const tasks = plannedTasks.filter((task) => task.dateId === id).sort((a, b) => Number(a.status === 'finished') - Number(b.status === 'finished') || (a.order ?? 0) - (b.order ?? 0));
+              const tasks = plannedTasks.filter((task) => task.dateId === id).sort((a, b) => Number(a.status === 'finished') - Number(b.status === 'finished') || compareTaskManualOrder(a, b));
               // Completed work still counts toward the day's scheduled time.
               const planned = tasks.reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
               const capacity = settings.dailyFocusGoalMinutes;

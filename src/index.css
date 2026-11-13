@@ -1179,6 +1179,13 @@ html.performance-mode .kc-experience, html.performance-mode .kc-goal-pill, html.
   .capture-input { color: CanvasText; }
 }
 
+.toaster [data-sonner-toast] {
+  transition:
+    transform var(--ui-motion-expand, 220ms) var(--ui-motion-ease, cubic-bezier(.2, .8, .2, 1)),
+    opacity var(--ui-motion-expand, 220ms) var(--ui-motion-ease, cubic-bezier(.2, .8, .2, 1)),
+    height var(--ui-motion-expand, 220ms) var(--ui-motion-ease, cubic-bezier(.2, .8, .2, 1)),
+    box-shadow var(--ui-motion-standard, 200ms) var(--ui-motion-ease, cubic-bezier(.2, .8, .2, 1)) !important;
+}
 .toaster [data-sonner-toast][data-styled="true"] [data-close-button] {
   top: 8px;
   left: auto;
@@ -1204,9 +1211,14 @@ html.performance-mode .kc-experience, html.performance-mode .kc-goal-pill, html.
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
 }
+html.reduce-motion .toaster [data-sonner-toast],
+html.reduce-motion .toaster [data-sonner-toast][data-styled="true"] [data-close-button] {
+  transition-duration: 0ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
+  .toaster [data-sonner-toast],
   .toaster [data-sonner-toast][data-styled="true"] [data-close-button] {
-    transition: none;
+    transition-duration: 0ms !important;
   }
   .toaster [data-sonner-toast][data-styled="true"] [data-close-button]:hover,
   .toaster [data-sonner-toast][data-styled="true"] [data-close-button]:active {
