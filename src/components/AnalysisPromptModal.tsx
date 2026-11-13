@@ -39,7 +39,11 @@ import {
   resolveAnalysisWindow,
   type AnalysisTelemetrySnapshot,
 } from '@/utils/analysisTelemetry';
-import { generateCoachingPrompt, isBrutalTruthStyle } from '@/utils/generateAnalysisPrompt';
+import {
+  generateCoachingPrompt,
+  generateMemorySnapshot,
+  isBrutalTruthStyle,
+} from '@/utils/generateAnalysisPrompt';
 
 const AI_SERVICES = [
   { name: 'Claude', url: 'https://claude.ai' },
@@ -103,7 +107,7 @@ export interface CoachingStudioPanelProps {
 }
 
 export function CoachingStudioPanel({
-  initialPreset = '7w',
+  initialPreset = '7d',
   initialCustomStart,
   initialCustomEnd,
   externalTelemetry,
@@ -147,6 +151,7 @@ export function CoachingStudioPanel({
 
   const [hasPIN, setHasPIN] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copiedCard, setCopiedCard] = useState(false);
   const [showPasteBack, setShowPasteBack] = useState(false);
   const [providerLabel, setProviderLabel] = useState<string>('Claude');
   const [responseTitle, setResponseTitle] = useState('');
@@ -298,6 +303,18 @@ export function CoachingStudioPanel({
       window.setTimeout(() => setCopied(false), 2500);
     } catch {
       promptRef.current?.select();
+    }
+  }
+
+  async function handleCopyContextCard() {
+    try {
+      const card = generateMemorySnapshot({ telemetry, goals, coreWhyNote });
+      await navigator.clipboard.writeText(card);
+      setCopiedCard(true);
+      toast.success('Personal Context Card copied — ready to seed your AI agent.');
+      window.setTimeout(() => setCopiedCard(false), 2400);
+    } catch {
+      toast.error('Clipboard copy unavailable.');
     }
   }
 
@@ -639,6 +656,16 @@ export function CoachingStudioPanel({
           <span>{copied ? 'Copied! Paste into your AI agent' : 'Copy Coaching Prompt'}</span>
         </button>
 
+        <button
+          type="button"
+          onClick={() => void handleCopyContextCard()}
+          title="Copy compact Personal Context Card (Goals + Core Why + Keystone Habits + Weaknesses) to seed any new AI chat"
+          className="ui-control flex h-10 items-center justify-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-card px-3 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+        >
+          {copiedCard ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5 text-primary" />}
+          <span>{copiedCard ? 'Card Copied' : 'Copy Context Card'}</span>
+        </button>
+
         <div className="grid grid-cols-4 gap-1.5 sm:w-auto">
           {AI_SERVICES.map((service) => (
             <a
@@ -747,7 +774,7 @@ interface AnalysisPromptModalProps {
 export function AnalysisPromptModal({
   isOpen,
   onClose,
-  initialPreset = '7w',
+  initialPreset = '7d',
   initialCustomStart,
   initialCustomEnd,
   externalTelemetry,

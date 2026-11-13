@@ -61,8 +61,12 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
     }));
   }, [effectiveBucket, weeklySeries, dailySeries]);
 
-  const handleChartClick = (state: { activePayload?: Array<{ payload?: { dateId?: string | null } }> } | null | undefined) => {
-    const clickedDateId = state?.activePayload?.[0]?.payload?.dateId;
+  const handleChartClick = (
+    state: { activePayload?: Array<{ payload?: { dateId?: string | null } }>; activeTooltipIndex?: number } | null | undefined,
+  ) => {
+    const clickedDateId =
+      state?.activePayload?.[0]?.payload?.dateId ??
+      (typeof state?.activeTooltipIndex === 'number' ? chartSeries[state.activeTooltipIndex]?.dateId : null);
     if (clickedDateId && onOpenDay) {
       onOpenDay(clickedDateId);
     }
@@ -163,6 +167,9 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
                           <p className="mb-1 font-sans font-semibold text-foreground">{row.rangeLabel}</p>
                           <p className="text-primary">Focus: {row.focusMinutes}m ({row.sessions} sess)</p>
                           <p className="text-teal-600 dark:text-teal-400">Chill: {row.chillMinutes}m</p>
+                          {row.dateId && onOpenDay && (
+                            <p className="mt-1 font-sans text-[10px] text-primary">Click to inspect day timeline &amp; journal</p>
+                          )}
                         </div>
                       );
                     }}
@@ -249,6 +256,9 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
                           <p className="text-amber-600 dark:text-amber-400">
                             Day Rating: {row.dayRating !== null ? `${row.dayRating} / 5` : '—'}
                           </p>
+                          {row.dateId && onOpenDay && (
+                            <p className="mt-1 font-sans text-[10px] text-primary">Click to inspect day timeline &amp; journal</p>
+                          )}
                         </div>
                       );
                     }}

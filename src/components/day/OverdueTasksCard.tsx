@@ -57,6 +57,11 @@ export function OverdueTasksCard() {
     return `${diffDays}d ago`;
   };
 
+  const totalOverdueMins = React.useMemo(
+    () => overdueTasks.reduce((acc, t) => acc + (t.estimatedMinutes && t.estimatedMinutes > 0 ? t.estimatedMinutes : 25), 0),
+    [overdueTasks],
+  );
+
   return (
     <>
       <AnimatePresence initial={false}>
@@ -75,7 +80,7 @@ export function OverdueTasksCard() {
                 </span>
               </h3>
               <p className="text-[11px] text-muted-foreground">
-                Incomplete tasks carried over from yesterday &amp; earlier
+                Incomplete tasks carried over ({totalOverdueMins >= 60 ? `${Math.floor(totalOverdueMins / 60)}h ${totalOverdueMins % 60 ? `${totalOverdueMins % 60}m` : ''}` : `${totalOverdueMins}m`} backlog)
               </p>
             </div>
           </div>

@@ -210,6 +210,10 @@ export default function Flashback() {
         entry={jumpEntry}
         isOpen={!!jumpEntry}
         onClose={() => setJumpEntry(null)}
+        onOpenDayTimeline={(dateId) => {
+          setJumpEntry(null);
+          setInspectDateId(dateId);
+        }}
       />
 
       <DayDrilldownModal

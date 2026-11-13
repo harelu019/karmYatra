@@ -14,11 +14,11 @@ interface WeeklyAnalysisButtonProps {
 }
 
 export function WeeklyAnalysisButton({
-  initialPreset = '7w',
+  initialPreset = '7d',
   initialCustomStart,
   initialCustomEnd,
   externalTelemetry,
-  label = 'Open 7-Week AI Prompt',
+  label = 'Open AI Coaching Prompt',
   onSavedAiResponse,
 }: WeeklyAnalysisButtonProps) {
   const [modalOpen, setModalOpen] = useState(false);

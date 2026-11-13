@@ -89,7 +89,7 @@ export default function Analysis() {
   const { categories } = useCategories();
   const { coreWhyNote } = useCoreWhyNote();
 
-  const [preset, setPreset] = useState<AnalysisRangePreset>('7w');
+  const [preset, setPreset] = useState<AnalysisRangePreset>('7d');
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [activeTab, setActiveTab] = useState<AnalysisTabId>(() => parseTabParam(search) ?? 'overview');
@@ -247,7 +247,7 @@ export default function Analysis() {
                   initialCustomStart={windowSpec.startDateId}
                   initialCustomEnd={windowSpec.endDateId}
                   externalTelemetry={telemetry}
-                  label="7-Week AI Prompt"
+                  label="AI Coaching Prompt"
                   onSavedAiResponse={() => setActiveTab('reports')}
                 />
 

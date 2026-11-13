@@ -7,13 +7,14 @@ import {
 } from "@/components/ui/dialog";
 import { ReflectionEntry } from "@/hooks/useReflections";
 import { DayRating } from "@/components/DayRating";
-import { Star } from "lucide-react";
+import { Clock, Star } from "lucide-react";
 
 interface EntryDetailModalProps {
   entry: ReflectionEntry | null;
   isOpen: boolean;
   onClose: () => void;
   onUpdateEntry?: (entry: ReflectionEntry) => Promise<void>;
+  onOpenDayTimeline?: (dateId: string) => void;
 }
 
 const favKeyMap = {
@@ -57,6 +58,7 @@ export function EntryDetailModal({
   isOpen,
   onClose,
   onUpdateEntry,
+  onOpenDayTimeline,
 }: EntryDetailModalProps) {
   if (!entry) return null;
 
@@ -137,6 +139,18 @@ export function EntryDetailModal({
           {onUpdateEntry && (
             <div className="flex items-center justify-center pt-3">
               <DayRating value={entry.rating ?? 0} onChange={handleRatingChange} size="lg" />
+            </div>
+          )}
+          {onOpenDayTimeline && (
+            <div className="flex items-center justify-center pt-2.5">
+              <button
+                type="button"
+                onClick={() => onOpenDayTimeline(entry.date)}
+                className="inline-flex items-center gap-1.5 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-1.5 text-xs font-semibold text-primary transition-colors hover:bg-primary/15"
+              >
+                <Clock className="h-3.5 w-3.5" />
+                <span>Inspect Day Timeline &amp; Habits</span>
+              </button>
             </div>
           )}
         </DialogHeader>
