@@ -26,10 +26,11 @@ import {
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { getRecordedMinutesByTask } from '@/utils/planningFeedback';
+import { computeHistoricalPlanningInsights, getRecordedMinutesByTask } from '@/utils/planningFeedback';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { SegmentTask } from '@/types/tasks';
 import { YesterdayReflectionBanner } from '@/components/today/YesterdayReflectionBanner';
+import { WeeklyReviewNudge } from '@/components/analysis/WeeklyReviewNudge';
 import { SubjectFilterBar } from '@/components/today/SubjectFilterBar';
 import { TodayTaskItem } from '@/components/today/TodayTaskItem';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
@@ -120,6 +121,19 @@ export default function HomePage() {
 
   const recordedMinutesByTask = useMemo(() => getRecordedMinutesByTask(sessions), [sessions]);
 
+  const historicalInsights = useMemo(
+    () =>
+      computeHistoricalPlanningInsights({
+        allTasks,
+        dayTasks: todayTasks,
+        sessions,
+        todayId,
+        settings,
+        now: now.getTime(),
+      }),
+    [allTasks, todayTasks, sessions, todayId, settings, now],
+  );
+
   const todaySessions = useMemo(() => {
     return sessions.filter(
       (s) => s.phase === 'focus' && (s.attributedDayId === todayId || (!s.attributedDayId && s.startedAt.startsWith(todayId)))
@@ -207,8 +221,9 @@ export default function HomePage() {
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
       <div className="flex min-w-0 flex-col gap-5">
 
-      {/* ── 1. Top Section: Yesterday's Reflection & Intentions (Collapsible with memory) ── */}
+      {/* ── 1. Top Section: Yesterday's Reflection & Weekly Review Nudge ── */}
       <YesterdayReflectionBanner />
+      <WeeklyReviewNudge />
 
       {/* ── 2. Time & Day Metrics Bar (Super Productivity Style) ── */}
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 app-panel">
@@ -223,12 +238,24 @@ export default function HomePage() {
         </div>
 
         <div className="flex items-center gap-4 sm:gap-6 text-xs text-muted-foreground flex-wrap">
-          <div className="flex items-center gap-1.5 font-medium">
-            <Clock className="w-3.5 h-3.5 text-primary" />
+          <div
+            className="flex items-center gap-1.5 font-medium"
+            title={
+              historicalInsights.projectedMultiplier > 1
+                ? `30-day average runs ${historicalInsights.overrunPercent}% over estimate (${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely)`
+                : undefined
+            }
+          >
+            <Clock className={`w-3.5 h-3.5 ${historicalInsights.lateEveningCaution ? 'text-amber-500' : 'text-primary'}`} />
             <span>Estimate remaining:</span>
             <span className="font-mono font-medium text-foreground">
               {formatMinutesToHours(totalEstimateRemaining)}
             </span>
+            {historicalInsights.projectedMultiplier > 1 && totalEstimateRemaining > 0 && (
+              <span className="font-mono text-[11px] text-amber-600 dark:text-amber-400">
+                (likely {formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)})
+              </span>
+            )}
           </div>
 
           <div className="flex items-center gap-1.5 font-medium" title={`Until your saved bedtime (${settings.sleepBlockStart})`}>

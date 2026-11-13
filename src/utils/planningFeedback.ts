@@ -66,3 +66,118 @@ export function getPlanningFeedback(tasks: SegmentTask[], sessions: FocusSession
     actualByTask,
   };
 }
+
+export interface HistoricalPlanningInsights {
+  calibratedCount: number;
+  overrunPercent: number | null;
+  projectedMultiplier: number;
+  adjustedRemainingMinutes: number;
+  peakWindowLabel: string | null;
+  peakEndHour: number | null;
+  overdueCount: number;
+  overdueMinutes: number;
+  lateEveningCaution: boolean;
+}
+
+export function computeHistoricalPlanningInsights(options: {
+  allTasks: SegmentTask[];
+  dayTasks: SegmentTask[];
+  sessions: FocusSession[];
+  todayId: string;
+  settings: PlanningSettings;
+  now: number;
+  lookbackDays?: number;
+}): HistoricalPlanningInsights {
+  const { allTasks, dayTasks, sessions, todayId, settings, now, lookbackDays = 30 } = options;
+  const actualByTask = getRecordedMinutesByTask(sessions);
+
+  const [todayStart] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
+  const lookbackStart = todayStart - lookbackDays * 86_400_000;
+
+  let estSum = 0;
+  let actualSum = 0;
+  let calibratedCount = 0;
+  let overdueCount = 0;
+  let overdueMinutes = 0;
+
+  for (const task of allTasks) {
+    if (task.deletedAt || task.status === 'dropped') continue;
+    if (task.status === 'pending' && task.dateId && task.dateId < todayId) {
+      overdueCount += 1;
+      overdueMinutes += task.estimatedMinutes && task.estimatedMinutes > 0 ? task.estimatedMinutes : 25;
+    }
+
+    if (task.status !== 'finished' || !(task.estimatedMinutes && task.estimatedMinutes > 0)) continue;
+    const actualMins = Math.max(task.actualMinutes ?? 0, actualByTask.get(task.id) ?? 0);
+    if (actualMins <= 0) continue;
+
+    // Filter roughly to lookback window if dateId exists
+    if (task.dateId) {
+      const [taskDayStart] = getReviewDayBounds(task.dateId, settings.dayBoundaryHour);
+      if (taskDayStart < lookbackStart) continue;
+    }
+
+    estSum += task.estimatedMinutes;
+    actualSum += actualMins;
+    calibratedCount += 1;
+  }
+
+  const rawRatio = estSum > 0 ? actualSum / estSum : 1;
+  const overrunPercent = calibratedCount >= 2 && estSum > 0 ? Math.round((rawRatio - 1) * 100) : null;
+  const projectedMultiplier =
+    calibratedCount >= 3 && rawRatio > 1.15 ? Math.min(2.5, Number(rawRatio.toFixed(2))) : 1;
+
+  // Remaining pending estimate on dayTasks
+  const pendingToday = dayTasks.filter((t) => !t.deletedAt && t.status === 'pending');
+  const rawRemaining = pendingToday.reduce(
+    (sum, task) => sum + Math.max(0, (task.estimatedMinutes ?? 25) - (actualByTask.get(task.id) ?? 0)),
+    0,
+  );
+  const adjustedRemainingMinutes = Math.round(rawRemaining * projectedMultiplier);
+
+  // Determine peak 4-hour focus window over lookbackDays
+  const blockSeconds = new Array<number>(6).fill(0);
+  const [, todayEnd] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
+  for (const session of sessions) {
+    if (session.phase !== 'focus' || session.durationSeconds <= 0) continue;
+    const ms = Date.parse(session.startedAt);
+    if (!Number.isFinite(ms) || ms < lookbackStart || ms > todayEnd) continue;
+    const hour = new Date(ms).getHours();
+    blockSeconds[Math.floor(hour / 4)] += session.durationSeconds;
+  }
+
+  let bestBlock = -1;
+  let bestSec = 0;
+  for (let b = 0; b < 6; b++) {
+    if (blockSeconds[b] > bestSec) {
+      bestSec = blockSeconds[b];
+      bestBlock = b;
+    }
+  }
+  const peakWindowLabel =
+    bestBlock >= 0 && bestSec >= 1800
+      ? `${String(bestBlock * 4).padStart(2, '0')}:00–${String((bestBlock + 1) * 4).padStart(2, '0')}:00`
+      : null;
+  const peakEndHour = bestBlock >= 0 && bestSec >= 1800 ? (bestBlock + 1) * 4 : null;
+
+  const availBeforeSleep = availablePlanningMinutes(todayId, settings, now);
+  const nowHour = new Date(now).getHours();
+  const isLateAfterPeak = peakEndHour !== null && nowHour >= Math.max(19, peakEndHour);
+  const lateEveningCaution =
+    rawRemaining > 0 &&
+    ((availBeforeSleep > 0 && availBeforeSleep <= 150 && adjustedRemainingMinutes > availBeforeSleep) ||
+      (isLateAfterPeak && adjustedRemainingMinutes > 60));
+
+  return {
+    calibratedCount,
+    overrunPercent,
+    projectedMultiplier,
+    adjustedRemainingMinutes,
+    peakWindowLabel,
+    peakEndHour,
+    overdueCount,
+    overdueMinutes,
+    lateEveningCaution,
+  };
+}
+

@@ -10,6 +10,8 @@ import { addDays, differenceInCalendarDays, endOfWeek, endOfYear, format, getISO
 import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Clock, GripVertical, Timer, Zap, Check, Plus } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useTasks } from '@/hooks/useTasks';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useWallClock } from '@/hooks/useWallClock';
 import { useSettings } from '@/context/SettingsContext';
 import { useCategories } from '@/hooks/useCategories';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
@@ -19,6 +21,7 @@ import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import type { SegmentTask } from '@/types/tasks';
 import { compareTaskManualOrder } from '@/utils/taskLists';
+import { computeHistoricalPlanningInsights } from '@/utils/planningFeedback';
 import { Link } from 'wouter';
 import '@/styles/planner.css';
 
@@ -42,9 +45,23 @@ export default function PlannerPage() {
   const [yearInput, setYearInput] = useState('');
   const boardRef = useRef<HTMLDivElement | null>(null);
   const { allTasks, getTasksForDates, overdueTasks, moveTaskDate, toggleTaskStatus } = useTasks();
+  const { sessions: focusSessions } = useFocusSessions();
+  const now = useWallClock(60_000);
   const completion = useSmoothCompletion(weekLabelScope(weekDate));
   const { settings } = useSettings();
   const { categories } = useCategories();
+  const historicalInsights = useMemo(
+    () =>
+      computeHistoricalPlanningInsights({
+        allTasks,
+        dayTasks: getTasksForDates([today]),
+        sessions: focusSessions,
+        todayId: today,
+        settings,
+        now,
+      }),
+    [allTasks, getTasksForDates, today, focusSessions, settings, now],
+  );
   const weekStart = useMemo(() => startOfWeek(weekDate, { weekStartsOn: 1 }), [weekDate]);
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)), [weekStart]);
   const isCurrentWeek = dateId(weekStart) === dateId(startOfWeek(activeDate, { weekStartsOn: 1 }));
@@ -130,10 +147,34 @@ export default function PlannerPage() {
       </Dialog>
 
       {overdueTasks.length > 0 && <section aria-label="Overdue tasks" className="planner-overdue flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--app-radius-small)] border border-rose-400/20 bg-rose-400/[.05] px-3 py-2.5">
-        <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-foreground"><Zap className="h-3.5 w-3.5 text-rose-400" />{overdueTasks.length} overdue</span>
+        <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-foreground"><Zap className="h-3.5 w-3.5 text-rose-400" />{overdueTasks.length} overdue ({duration(historicalInsights.overdueMinutes)})</span>
         <span className="text-[11px] text-muted-foreground">Bring one forward:</span>
         {overdueTasks.slice(0, 2).map((task) => <button key={task.id} type="button" title={`Move ${task.title} to today`} onClick={() => void moveTask(task.id, activeDate)} className="max-w-64 truncate rounded-[var(--app-radius-small)] border border-rose-400/20 bg-background/50 px-2 py-1 text-[11px] font-medium text-foreground ui-control hover:border-rose-400/50">{task.title} <span className="text-muted-foreground">· Today</span></button>)}
       </section>}
+
+      {(historicalInsights.overrunPercent !== null || historicalInsights.peakWindowLabel) && (
+        <aside aria-label="Planning reality check" className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--app-radius-small)] border border-border/60 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground">
+          {historicalInsights.overrunPercent !== null && (
+            <span className="font-mono tabular-nums">
+              30d Estimate Reality:{' '}
+              <strong className={historicalInsights.overrunPercent >= 15 ? 'text-amber-600 dark:text-amber-400' : 'text-foreground'}>
+                {historicalInsights.overrunPercent > 0 ? `+${historicalInsights.overrunPercent}%` : `${historicalInsights.overrunPercent}%`}
+              </strong>{' '}
+              actual vs. estimated
+            </span>
+          )}
+          {historicalInsights.peakWindowLabel && (
+            <span className="font-mono tabular-nums">
+              Peak Focus Window: <strong className="text-foreground">{historicalInsights.peakWindowLabel}</strong>
+            </span>
+          )}
+          {historicalInsights.lateEveningCaution && (
+            <span className="font-medium text-amber-600 dark:text-amber-400">
+              Late evening — remaining today exceeds pre-sleep window.
+            </span>
+          )}
+        </aside>
+      )}
 
       <div className="planner-board-shell min-w-0">
         <nav className="planner-day-jumps" aria-label="Jump to day">

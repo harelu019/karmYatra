@@ -1,17 +1,20 @@
-import { useState, useEffect } from 'react';
-import {
-  collection,
-  onSnapshot,
-  addDoc,
-  doc,
-  query,
-  orderBy,
-} from '@/lib/dataStore';
-import { db } from '../lib/firebase';
-import { useAuth } from '../context/AuthContext';
-import { localCache } from '../lib/localCache';
-import type { SavedAnalysisReport } from '../types/reports';
+import { useEffect, useState } from 'react';
 import { differenceInCalendarDays } from 'date-fns';
+import {
+  addDoc,
+  collection,
+  deleteDoc,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+} from '@/lib/dataStore';
+import { useAuth } from '../context/AuthContext';
+import { db } from '../lib/firebase';
+import { localCache } from '../lib/localCache';
+import type { SavedAiCoachingResponse, SavedAnalysisReport } from '../types/reports';
+import type { AnalysisTelemetrySnapshot } from '../utils/analysisTelemetry';
+import { compileFivePillarDigest } from '../utils/generateAnalysisPrompt';
 import { getLocalTodayId, parseLocalDateId } from '../utils/localDate';
 
 interface ReflectionEntry {
@@ -23,20 +26,32 @@ interface ReflectionEntry {
   rating?: number;
 }
 
+export interface GenerateDigestOptions {
+  type: SavedAnalysisReport['type'];
+  periodLabel: string;
+  telemetry?: AnalysisTelemetrySnapshot;
+  sourceReflections?: ReflectionEntry[];
+}
+
 export function useAnalysisReports() {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
 
-  const cached = uid ? localCache.get<SavedAnalysisReport[]>(uid, 'analysisReports') : null;
+  const cachedReports = uid ? localCache.get<SavedAnalysisReport[]>(uid, 'analysisReports') : null;
+  const cachedAi = uid ? localCache.get<SavedAiCoachingResponse[]>(uid, 'analysisHistory') : null;
 
-  const [reports, setReports] = useState<SavedAnalysisReport[]>(cached ?? []);
-  const [loading, setLoading] = useState(cached === null);
+  const [reports, setReports] = useState<SavedAnalysisReport[]>(cachedReports ?? []);
+  const [aiResponses, setAiResponses] = useState<SavedAiCoachingResponse[]>(cachedAi ?? []);
+  const [loading, setLoading] = useState(cachedReports === null);
+  const [aiLoading, setAiLoading] = useState(cachedAi === null);
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!uid) {
       setReports([]);
+      setAiResponses([]);
       setLoading(false);
+      setAiLoading(false);
       return;
     }
 
@@ -49,39 +64,73 @@ export function useAnalysisReports() {
       setLoading(true);
     }
 
-    const reportsRef = collection(db, 'users', uid, 'analysisReports');
-    const q = query(reportsRef, orderBy('timestamp', 'desc'));
+    const freshAiCached = localCache.get<SavedAiCoachingResponse[]>(uid, 'analysisHistory');
+    if (freshAiCached !== null) {
+      setAiResponses(freshAiCached);
+      setAiLoading(false);
+    } else {
+      setAiResponses([]);
+      setAiLoading(true);
+    }
 
-    const unsubscribe = onSnapshot(
-      q,
+    const reportsRef = collection(db, 'users', uid, 'analysisReports');
+    const reportsQuery = query(reportsRef, orderBy('timestamp', 'desc'));
+
+    const unsubReports = onSnapshot(
+      reportsQuery,
       (snapshot) => {
         const fetched: SavedAnalysisReport[] = snapshot.docs.map((docSnap) => ({
           id: docSnap.id,
           ...(docSnap.data() as Omit<SavedAnalysisReport, 'id'>),
         }));
-        
-        // Cache only the 10 most recent reports
-        const recent = fetched.slice(0, 10);
         setReports(fetched);
-        localCache.set(uid, 'analysisReports', recent);
+        localCache.set(uid, 'analysisReports', fetched.slice(0, 20));
         setLoading(false);
         setError(null);
       },
       (err) => {
-        console.error('[useAnalysisReports] Firestore listener error:', err);
+        console.error('[useAnalysisReports] Firestore reports listener error:', err);
         setError('Failed to load analysis reports.');
         setLoading(false);
-      }
+      },
     );
 
-    return () => unsubscribe();
+    const historyRef = collection(db, 'users', uid, 'analysisHistory');
+    const historyQuery = query(historyRef, orderBy('createdAt', 'desc'));
+
+    const unsubAi = onSnapshot(
+      historyQuery,
+      (snapshot) => {
+        const fetched: SavedAiCoachingResponse[] = snapshot.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<SavedAiCoachingResponse, 'id'>),
+        }));
+        setAiResponses(fetched);
+        localCache.set(uid, 'analysisHistory', fetched.slice(0, 25));
+        setAiLoading(false);
+      },
+      (err) => {
+        console.warn('[useAnalysisReports] AI coaching history listener error:', err);
+        setAiLoading(false);
+      },
+    );
+
+    return () => {
+      unsubReports();
+      unsubAi();
+    };
   }, [uid]);
 
   const deleteReport = async (reportId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
     const reportRef = doc(db, 'users', uid, 'analysisReports', reportId);
-    const { deleteDoc } = await import('firebase/firestore');
     await deleteDoc(reportRef);
+  };
+
+  const deleteAiResponse = async (entryId: string): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    const entryRef = doc(db, 'users', uid, 'analysisHistory', entryId);
+    await deleteDoc(entryRef);
   };
 
   const saveReport = async (reportData: Omit<SavedAnalysisReport, 'id' | 'userId'>): Promise<void> => {
@@ -93,16 +142,72 @@ export function useAnalysisReports() {
     });
   };
 
-  const generateAndSave = async (type: 'weekly' | 'monthly', sourceReflections?: ReflectionEntry[]): Promise<SavedAnalysisReport> => {
+  const saveAiResponse = async (
+    entry: Omit<SavedAiCoachingResponse, 'id' | 'userId' | 'createdAt'>,
+  ): Promise<SavedAiCoachingResponse> => {
+    if (!uid) throw new Error('User not authenticated');
+    const createdAt = new Date().toISOString();
+    const payload = {
+      ...entry,
+      userId: uid,
+      createdAt,
+    };
+    const historyRef = collection(db, 'users', uid, 'analysisHistory');
+    const docRef = await addDoc(historyRef, payload);
+    return {
+      id: docRef.id,
+      ...payload,
+    };
+  };
+
+  const generateAndSave = async (
+    input: 'weekly' | 'monthly' | GenerateDigestOptions,
+    legacyReflections?: ReflectionEntry[],
+  ): Promise<SavedAnalysisReport> => {
     if (!uid) throw new Error('User not authenticated');
 
-    // Fetch reflections from cache to generate content offline-friendly
-    const reflections = sourceReflections ?? localCache.get<ReflectionEntry[]>(uid, 'reflections') ?? [];
-    
-    // Filter reflections based on timeframe
+    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
+    const timestamp = new Date().toISOString();
+
+    if (typeof input === 'object' && input.telemetry) {
+      const compiled = compileFivePillarDigest({
+        telemetry: input.telemetry,
+        periodLabel: input.periodLabel,
+      });
+
+      const newReport: Omit<SavedAnalysisReport, 'id' | 'userId'> = {
+        title: compiled.title,
+        content: compiled.content,
+        type: input.type,
+        rangeStart: input.telemetry.window.startDateId,
+        rangeEnd: input.telemetry.window.endDateId,
+        rangeLabel: input.telemetry.window.label,
+        timestamp,
+        generatedOffline: isOffline,
+      };
+
+      const docRef = await addDoc(collection(db, 'users', uid, 'analysisReports'), {
+        ...newReport,
+        userId: uid,
+      });
+
+      return {
+        id: docRef.id,
+        userId: uid,
+        ...newReport,
+      };
+    }
+
+    // Legacy simple reflection digest path
+    const type = typeof input === 'string' ? input : input.type;
+    const reflections =
+      (typeof input === 'object' ? input.sourceReflections : legacyReflections) ??
+      localCache.get<ReflectionEntry[]>(uid, 'reflections') ??
+      [];
+
     const today = parseLocalDateId(getLocalTodayId()) ?? new Date();
-    const daysLimit = type === 'weekly' ? 7 : 30;
-    
+    const daysLimit = type === 'monthly' ? 30 : type === '7weeks' ? 49 : 7;
+
     const filtered = reflections.filter((entry) => {
       const entryDate = parseLocalDateId(entry.date);
       if (!entryDate) return false;
@@ -110,10 +215,9 @@ export function useAnalysisReports() {
       return age >= 0 && age < daysLimit;
     });
 
-    // Compile content
-    let wrongPoints: string[] = [];
-    let goodPoints: string[] = [];
-    let improvePoints: string[] = [];
+    const wrongPoints: string[] = [];
+    const goodPoints: string[] = [];
+    const improvePoints: string[] = [];
 
     filtered.forEach((r) => {
       if (r.wrong?.trim()) wrongPoints.push(r.wrong.trim());
@@ -121,25 +225,27 @@ export function useAnalysisReports() {
       if (r.improve?.trim()) improvePoints.push(r.improve.trim());
     });
 
-    const isOffline = typeof navigator !== 'undefined' && !navigator.onLine;
     const loggedDays = new Set(filtered.map((entry) => entry.date)).size;
-    const ratings = filtered.map((entry) => entry.rating).filter((rating): rating is number => typeof rating === 'number' && rating > 0);
-    const averageRating = ratings.length ? (ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length).toFixed(1) : null;
+    const ratings = filtered
+      .map((entry) => entry.rating)
+      .filter((rating): rating is number => typeof rating === 'number' && rating > 0);
+    const averageRating = ratings.length
+      ? (ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length).toFixed(1)
+      : null;
 
-    // Build markdown content for the report
     const content = `## Reflection Summary
-Compiled locally from ${filtered.length} journal ${filtered.length === 1 ? 'entry' : 'entries'} across ${loggedDays} ${loggedDays === 1 ? 'day' : 'days'} in the past ${type === 'weekly' ? 'week' : 'month'}. This is a factual digest of your notes, not an AI-generated interpretation.
+Compiled locally from ${filtered.length} journal ${filtered.length === 1 ? 'entry' : 'entries'} across ${loggedDays} ${loggedDays === 1 ? 'day' : 'days'} in the past ${daysLimit} days. This is a factual digest of your notes, not an AI-generated interpretation.
 
-### 💭 What felt difficult
-${wrongPoints.length > 0 ? wrongPoints.map(p => `- ${p}`).join('\n') : '- No notes in this section.'}
+### What felt difficult
+${wrongPoints.length > 0 ? wrongPoints.map((p) => `- ${p}`).join('\n') : '- No notes in this section.'}
 
-### ⭐ What went well
-${goodPoints.length > 0 ? goodPoints.map(p => `- ${p}`).join('\n') : '- No notes in this section.'}
+### What went well
+${goodPoints.length > 0 ? goodPoints.map((p) => `- ${p}`).join('\n') : '- No notes in this section.'}
 
-### 🌱 Intentions for next time
-${improvePoints.length > 0 ? improvePoints.map(p => `- ${p}`).join('\n') : '- No notes in this section.'}
+### Intentions for next time
+${improvePoints.length > 0 ? improvePoints.map((p) => `- ${p}`).join('\n') : '- No notes in this section.'}
 
-### 📈 Check-in
+### Check-in
 - Days with an entry: ${loggedDays} of ${daysLimit}
 - Average day rating: ${averageRating ? `${averageRating} / 5 across ${ratings.length} rated days` : 'No ratings recorded'}
 
@@ -148,37 +254,39 @@ ${improvePoints.length > 0 ? improvePoints.map(p => `- ${p}`).join('\n') : '- No
 - Is there one intention you want to carry into the next period?
 `;
 
-    const title = `${type === 'weekly' ? 'Weekly' : 'Monthly'} Reflection Summary — ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
+    const label = type === 'monthly' ? 'Monthly' : type === '7weeks' ? '7-Week' : 'Weekly';
+    const title = `${label} Reflection Summary — ${new Date().toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' })}`;
 
     const newReport: Omit<SavedAnalysisReport, 'id' | 'userId'> = {
       title,
       content,
       type,
-      timestamp: new Date().toISOString(),
+      timestamp,
       generatedOffline: isOffline,
     };
 
-    // Save to Firestore
     const docRef = await addDoc(collection(db, 'users', uid, 'analysisReports'), {
       ...newReport,
       userId: uid,
     });
 
-    const report: SavedAnalysisReport = {
+    return {
       id: docRef.id,
       userId: uid,
       ...newReport,
     };
-
-    return report;
   };
 
   return {
     reports,
+    aiResponses,
     loading,
+    aiLoading,
     error,
     saveReport,
     deleteReport,
+    saveAiResponse,
+    deleteAiResponse,
     generateAndSave,
   };
 }

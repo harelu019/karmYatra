@@ -3,7 +3,9 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { addDays, format } from "date-fns";
-import { CalendarDays, Dice5, Sparkles } from "lucide-react";
+import { ArrowUpRight, CalendarDays, Dice5, Sparkles } from "lucide-react";
+import { Link } from "wouter";
+import { DayDrilldownModal } from "@/components/analysis/DayDrilldownModal";
 import { EntryCompareView } from "@/components/EntryCompareView";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useRandomEntry } from "@/hooks/useRandomEntry";
@@ -16,6 +18,7 @@ export default function Flashback() {
   const { reflections, getReflectionByDate, error, isLoaded } = useReflections();
   const { oldEntries, totalEntries, currentPick, pickRandom } = useRandomEntry(reflections, isLoaded);
   const [jumpEntry, setJumpEntry] = useState<ReflectionEntry | null>(null);
+  const [inspectDateId, setInspectDateId] = useState<string | null>(null);
 
   const today = getLocalTodayId();
   const todayEntry = getReflectionByDate(today) ?? null;
@@ -101,14 +104,32 @@ export default function Flashback() {
             <div className="rounded-2xl border border-border/60 app-panel-fill p-4">
               <div className="flex items-center justify-between gap-2">
                 <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-muted-foreground">Journal rhythm</p>
-                <span className="text-[10px] font-medium text-muted-foreground">Last 12 weeks</span>
+                <div className="flex items-center gap-2.5">
+                  <span className="text-[10px] font-medium text-muted-foreground">Last 12 weeks</span>
+                  <Link
+                    href="/analysis?tab=trends"
+                    className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-primary hover:underline"
+                  >
+                    <span>Full Trends</span>
+                    <ArrowUpRight className="h-3 w-3" />
+                  </Link>
+                </div>
               </div>
               <div className="mt-3 grid grid-flow-col grid-rows-7 gap-1" aria-label="Journal entries over the last twelve weeks">
                 {recentDays.map(({ dateId, date, hasEntry }) => (
-                  <span key={dateId} title={`${format(date, 'EEE, MMM d')}${hasEntry ? ' · journal saved' : ' · no entry'}`} className={`aspect-square rounded-[3px] border border-border/30 ${hasEntry ? 'bg-primary/80 shadow-[0_0_10px_hsl(var(--primary)/0.2)]' : 'bg-muted/35'}`} />
+                  <button
+                    key={dateId}
+                    type="button"
+                    onClick={() => setInspectDateId(dateId)}
+                    aria-label={`Inspect ${format(date, 'EEEE, MMMM d')}${hasEntry ? ' (journal saved)' : ''}`}
+                    title={`${format(date, 'EEE, MMM d')}${hasEntry ? ' · journal saved — click to inspect day' : ' · inspect recorded sessions'}`}
+                    className={`aspect-square rounded-[3px] border border-border/30 transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                      hasEntry ? 'bg-primary/80' : 'bg-muted/35 hover:bg-muted/60'
+                    }`}
+                  />
                 ))}
               </div>
-              <p className="mt-2 text-[10px] text-muted-foreground">{reflections.length} saved {reflections.length === 1 ? 'day' : 'days'} · Select a memory to revisit it</p>
+              <p className="mt-2 text-[10px] text-muted-foreground">{reflections.length} saved {reflections.length === 1 ? 'day' : 'days'} · Click any square to inspect journal + focus timeline</p>
             </div>
           </section>
 
@@ -189,6 +210,11 @@ export default function Flashback() {
         entry={jumpEntry}
         isOpen={!!jumpEntry}
         onClose={() => setJumpEntry(null)}
+      />
+
+      <DayDrilldownModal
+        dateId={inspectDateId}
+        onClose={() => setInspectDateId(null)}
       />
     </div>
   );

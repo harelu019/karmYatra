@@ -1,234 +1,308 @@
-import { useChillSessions } from '@/hooks/useChillSessions';
-// ─── AnalysisPromptModal ─────────────────────────────────────────
-// Shows the generated AI analysis prompt in a copyable modal.
-// No API keys required — user copies the prompt and pastes into
-// any AI (Claude.ai, ChatGPT, Gemini, etc.)
-
-import { useState, useRef, useEffect, type MouseEvent } from 'react';
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { motion, AnimatePresence } from 'framer-motion';
-import { toast } from '@/lib/toast';
+import { AnimatePresence, motion } from 'framer-motion';
 import {
-  X,
-  Copy,
   Check,
-  ExternalLink,
   ChevronDown,
-  ChevronUp,
-  Sparkles,
-  Save,
+  Copy,
+  ExternalLink,
   Loader2,
+  Lock,
+  Save,
+  Sparkles,
+  X,
 } from 'lucide-react';
-import { collection, addDoc, doc, getDoc } from '@/lib/dataStore';
-import { db } from '@/lib/firebase'; // 👈 adjust to your firebase init path
-import { useAuth } from '../context/AuthContext';
-import { useGoals } from '../hooks/useGoals';
-import { usePromises } from '../hooks/usePromises';
-import { getLocalTodayId } from '@/utils/localDate';
-import { useReflections } from '../hooks/useReflections';
-import { useFocusSessions } from '../hooks/useFocusSessions';
-import { generateAnalysisPrompt } from '../utils/generateAnalysisPrompt';
+import { DateField } from '@/components/ui/date-field';
+import { useAuth } from '@/context/AuthContext';
+import { useCategories } from '@/hooks/useCategories';
+import { useSettings } from '@/context/SettingsContext';
+import { useActivityDay } from '@/hooks/useActivityDay';
+import { useAnalysisReports } from '@/hooks/useAnalysisReports';
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useDayCycle } from '@/hooks/useDayCycle';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useGoals } from '@/hooks/useGoals';
+import { useHabits } from '@/hooks/useHabits';
+import { usePromises } from '@/hooks/usePromises';
+import { useReflections } from '@/hooks/useReflections';
+import { useTasks } from '@/hooks/useTasks';
+import { useWeeklyReview } from '@/hooks/useWeeklyReview';
+import { useCoreWhyNote } from '@/hooks/useCoreWhyNote';
+import { doc, getDoc } from '@/lib/dataStore';
+import { db } from '@/lib/firebase';
 import { isDesktopApp } from '@/lib/platform/runtime';
-
-// ── AI service links ──────────────────────────────────────────────
+import { toast } from '@/lib/toast';
+import { collapseMotion, fadeMotion, surfaceMotion } from '@/lib/uiMotion';
+import type { AnalysisRangePreset, AnalyticalCoachingStyle, BrutalTruthStyle, CoachingStyle } from '@/types/reports';
+import {
+  computeAnalysisTelemetry,
+  resolveAnalysisWindow,
+  type AnalysisTelemetrySnapshot,
+} from '@/utils/analysisTelemetry';
+import { generateCoachingPrompt, isBrutalTruthStyle } from '@/utils/generateAnalysisPrompt';
 
 const AI_SERVICES = [
-  {
-    name: 'Claude',
-    url: 'https://claude.ai',
-    color: 'text-orange-400',
-    bg: 'hover:bg-orange-500/10',
-    border: 'hover:border-orange-400/50',
-  },
-  {
-    name: 'ChatGPT',
-    url: 'https://chatgpt.com',
-    color: 'text-emerald-400',
-    bg: 'hover:bg-emerald-500/10',
-    border: 'hover:border-emerald-400/50',
-  },
-  {
-    name: 'Gemini',
-    url: 'https://gemini.google.com',
-    color: 'text-blue-400',
-    bg: 'hover:bg-blue-500/10',
-    border: 'hover:border-blue-400/50',
-  },
-  {
-    name: 'Perplexity',
-    url: 'https://www.perplexity.ai',
-    color: 'text-violet-400',
-    bg: 'hover:bg-violet-500/10',
-    border: 'hover:border-violet-400/50',
-  },
+  { name: 'Claude', url: 'https://claude.ai' },
+  { name: 'ChatGPT', url: 'https://chatgpt.com' },
+  { name: 'Gemini', url: 'https://gemini.google.com' },
+  { name: 'Perplexity', url: 'https://www.perplexity.ai' },
 ] as const;
 
-// ── Props ─────────────────────────────────────────────────────────
+const ANALYTICAL_STYLES: Array<{ id: AnalyticalCoachingStyle; label: string; hint: string }> = [
+  {
+    id: 'balanced',
+    label: 'Balanced Coach',
+    hint: 'Patterns, friction, goal alignment, and 3 concrete next steps',
+  },
+  {
+    id: 'friction',
+    label: 'Friction Audit',
+    hint: 'Distractions, estimate overruns, dropped tasks, and habit slips',
+  },
+  {
+    id: 'course_correction',
+    label: '7-Week Trajectory',
+    hint: 'Multi-week momentum, keystone habits, and strategic cuts',
+  },
+];
 
-interface AnalysisPromptModalProps {
-  isOpen: boolean;
-  onClose: () => void;
+const BRUTAL_STYLES: Array<{ id: BrutalTruthStyle; label: string; hint: string }> = [
+  {
+    id: 'brutal_ego_check',
+    label: 'Ego-Check',
+    hint: 'Hits ego hard on slipping discipline to spark drive; backs genuine grit',
+  },
+  {
+    id: 'brutal_witty',
+    label: 'Blunt & Witty',
+    hint: 'Dry-humored roasting of excuses & procrastination, plus honest respect',
+  },
+  {
+    id: 'brutal_tough_love',
+    label: 'Tough Love',
+    hint: 'Calm, unfiltered best-friend truth focused on self-respect & growth',
+  },
+];
+
+const ALL_COACHING_STYLES = [...ANALYTICAL_STYLES, ...BRUTAL_STYLES];
+
+const PRESET_OPTIONS: Array<{ id: AnalysisRangePreset; label: string }> = [
+  { id: '7d', label: '7 Days' },
+  { id: '7w', label: '7 Weeks' },
+  { id: '30d', label: '30 Days' },
+  { id: 'custom', label: 'Custom' },
+];
+
+export interface CoachingStudioPanelProps {
+  initialPreset?: AnalysisRangePreset;
+  initialCustomStart?: string;
+  initialCustomEnd?: string;
+  externalTelemetry?: AnalysisTelemetrySnapshot;
+  onSavedAiResponse?: () => void;
+  compact?: boolean;
 }
 
-// ── Component ─────────────────────────────────────────────────────
+export function CoachingStudioPanel({
+  initialPreset = '7w',
+  initialCustomStart,
+  initialCustomEnd,
+  externalTelemetry,
+  onSavedAiResponse,
+  compact = false,
+}: CoachingStudioPanelProps) {
+  const { user, isPINVerified } = useAuth();
+  const uid = user?.uid ?? '';
+  const { settings } = useSettings();
+  const { todayId, boundaryHour } = useActivityDay();
+  const { goals } = useGoals();
+  const { promises } = usePromises();
+  const { reflections } = useReflections();
+  const { sessions: focusSessions } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const { allTasks } = useTasks();
+  const { savedHabits, historyLogs } = useHabits();
+  const { allReviews } = useWeeklyReview();
+  const { dayRecords } = useDayCycle();
+  const { categories } = useCategories();
+  const { saveAiResponse } = useAnalysisReports();
+  const { coreWhyNote, saveState: whySavedState, updateCoreWhyNote } = useCoreWhyNote();
 
-export function AnalysisPromptModal({
-  isOpen,
-  onClose,
-}: AnalysisPromptModalProps) {
+  const [preset, setPreset] = useState<AnalysisRangePreset>(initialPreset);
+  const [customStart, setCustomStart] = useState(initialCustomStart ?? '');
+  const [customEnd, setCustomEnd] = useState(initialCustomEnd ?? '');
+  const [coachingStyle, setCoachingStyle] = useState<CoachingStyle>('balanced');
+  const [lastAnalyticalStyle, setLastAnalyticalStyle] = useState<AnalyticalCoachingStyle>('balanced');
+  const [lastBrutalStyle, setLastBrutalStyle] = useState<BrutalTruthStyle>('brutal_ego_check');
+  const [showCoreWhy, setShowCoreWhy] = useState(false);
+
+  const [includeFocus, setIncludeFocus] = useState(true);
+  const [includeChill, setIncludeChill] = useState(true);
+  const [includeHabits, setIncludeHabits] = useState(true);
+  const [includeTasks, setIncludeTasks] = useState(true);
+  const [includeGoals, setIncludeGoals] = useState(true);
+  const [includeReflections, setIncludeReflections] = useState(true);
+  const [includeWeeklyReviews, setIncludeWeeklyReviews] = useState(true);
+  const [includePromises, setIncludePromises] = useState(false);
+  const [verbatimScope, setVerbatimScope] = useState<'recent_14' | 'all'>('recent_14');
+
+  const [hasPIN, setHasPIN] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
   const [showPasteBack, setShowPasteBack] = useState(false);
+  const [providerLabel, setProviderLabel] = useState<string>('Claude');
+  const [responseTitle, setResponseTitle] = useState('');
   const [aiResponse, setAiResponse] = useState('');
   const [savingResponse, setSavingResponse] = useState(false);
   const [savedResponse, setSavedResponse] = useState(false);
   const promptRef = useRef<HTMLTextAreaElement>(null);
 
-  const { user, isPINVerified } = useAuth();
-  const { goals } = useGoals();
-  const { promises } = usePromises();
-  const { reflections, isLoaded: reflectionsLoaded } = useReflections();
-  const { sessions } = useFocusSessions();
-  const { sessions: chillSessions } = useChillSessions();
-
-  const [timeframe, setTimeframe] = useState<'week' | 'month' | 'all'>('week');
-  const [includeGoals, setIncludeGoals] = useState(true);
-  const [includePromises, setIncludePromises] = useState(true);
-  const [includeFocus, setIncludeFocus] = useState(true);
-  const [includeChill, setIncludeChill] = useState(false);
-  const [hasPIN, setHasPIN] = useState<boolean | null>(null);
-
-  const uid = user?.uid ?? '';
-
-  // Check if PIN settings exist in database
   useEffect(() => {
-    if (!uid || !isOpen) return;
+    setPreset(initialPreset);
+  }, [initialPreset]);
+
+  useEffect(() => {
+    if (initialCustomStart) setCustomStart(initialCustomStart);
+    if (initialCustomEnd) setCustomEnd(initialCustomEnd);
+  }, [initialCustomStart, initialCustomEnd]);
+
+  useEffect(() => {
+    if (!uid) return;
     const securityRef = doc(db, 'users', uid, 'userSettings', 'security');
-    getDoc(securityRef).then((snap) => {
-      if (snap.exists() && snap.data().pinHash) {
-        setHasPIN(true);
-      } else {
-        setHasPIN(false);
-      }
-    }).catch(err => {
-      console.error('[AnalysisPromptModal] Error checking security PIN:', err);
-      setHasPIN(false);
-    });
-  }, [uid, isOpen]);
+    getDoc(securityRef)
+      .then((snap) => setHasPIN(Boolean(snap.exists() && snap.data()?.pinHash)))
+      .catch(() => setHasPIN(false));
+  }, [uid]);
 
-  // Filter reflections based on timeframe
-  const now = new Date();
-  const filteredEntries = reflections.filter((entry) => {
-    try {
-      const entryDate = new Date(entry.date);
-      if (isNaN(entryDate.getTime())) return false;
-
-      if (timeframe === 'week') {
-        const weekAgo = new Date();
-        weekAgo.setDate(now.getDate() - 7);
-        return entryDate >= weekAgo;
-      }
-      if (timeframe === 'month') {
-        const monthAgo = new Date();
-        monthAgo.setDate(now.getDate() - 30);
-        return entryDate >= monthAgo;
-      }
-      return true; // all-time
-    } catch {
-      return false;
-    }
-  });
-
-  const filteredFocusSessions = sessions.filter((s) => {
-    try {
-      const sessionDate = new Date(s.startedAt);
-      if (isNaN(sessionDate.getTime())) return false;
-      if (timeframe === 'week') {
-        const weekAgo = new Date();
-        weekAgo.setDate(now.getDate() - 7);
-        return sessionDate >= weekAgo;
-      }
-      if (timeframe === 'month') {
-        const monthAgo = new Date();
-        monthAgo.setDate(now.getDate() - 30);
-        return sessionDate >= monthAgo;
-      }
-      return true;
-    } catch {
-      return false;
-    }
-  });
-
-  // Sort chronologically (oldest -> newest) for prompt presentation
-  const sortedEntries = [...filteredEntries].sort((a, b) => a.date.localeCompare(b.date));
-  const hasEnoughEntries = sortedEntries.length >= 2;
-
-  // Determine if goals and promises should be shown/filtered
-  const activeGoals = goals.filter(g => g.status === 'active');
-  const activePromises = promises.filter(p => p.status === 'active');
   const promisesLocked = hasPIN === true && !isPINVerified;
+  const brutalMode = isBrutalTruthStyle(coachingStyle);
 
-  const finalGoals = includeGoals ? activeGoals : [];
-  const finalPromises = (includePromises && !promisesLocked) ? activePromises : [];
-
-  const chillRangeStart = new Date(now);
-  if (timeframe !== 'all') chillRangeStart.setDate(chillRangeStart.getDate() - (timeframe === 'week' ? 7 : 30));
-  const chillStart = timeframe === 'week' || timeframe === 'month' ? chillRangeStart.getTime() : 0;
-  const selectedChill = chillSessions.filter(session => Date.parse(session.endedAt) > chillStart && Date.parse(session.startedAt) < now.getTime());
-
-  const timeframeLabel = timeframe === 'week' ? 'past week' : timeframe === 'month' ? 'past month' : 'all-time';
-  const prompt = generateAnalysisPrompt(
-    sortedEntries,
-    finalGoals,
-    finalPromises,
-    timeframeLabel,
-    includeFocus ? filteredFocusSessions : [],
-    includeChill ? { sessions: selectedChill, start: chillStart, end: now.getTime() } : undefined
-  );
-
-  const dateRangeStr = (() => {
-    if (sortedEntries.length === 0) return 'No entries';
-    const first = new Date(sortedEntries[0].date);
-    const last = new Date(sortedEntries[sortedEntries.length - 1].date);
-    const options: Intl.DateTimeFormatOptions = { month: 'short', day: 'numeric' };
-    if (isNaN(first.getTime()) || isNaN(last.getTime())) return '';
-    return `${first.toLocaleDateString(undefined, options)} – ${last.toLocaleDateString(undefined, options)}`;
-  })();
-
-  // Close on Escape
-  useEffect(() => {
-    const handleKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    if (isOpen) document.addEventListener('keydown', handleKey);
-    return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
-
-  // Reset state when modal opens
-  useEffect(() => {
-    if (isOpen) {
-      setCopied(false);
-      setShowPasteBack(false);
-      setAiResponse('');
-      setSavedResponse(false);
-      setIncludeGoals(true);
-      setIncludePromises(true);
-      setTimeframe('week');
+  const telemetry = useMemo(() => {
+    if (
+      externalTelemetry &&
+      externalTelemetry.window.preset === preset &&
+      (preset !== 'custom' ||
+        (externalTelemetry.window.startDateId === customStart && externalTelemetry.window.endDateId === customEnd))
+    ) {
+      return externalTelemetry;
     }
-  }, [isOpen]);
+    const window = resolveAnalysisWindow({
+      preset,
+      todayId,
+      weekStartsOn: settings.weekStartsOn,
+      customStart,
+      customEnd,
+    });
+    return computeAnalysisTelemetry({
+      window,
+      todayId,
+      dayBoundaryHour: boundaryHour,
+      weekStartsOn: settings.weekStartsOn,
+      focusSessions,
+      chillSessions,
+      tasks: allTasks,
+      habits: savedHabits,
+      habitHistory: historyLogs,
+      goals,
+      reflections,
+      weeklyReviews: allReviews,
+      dayRecords,
+      categories,
+    });
+  }, [
+    externalTelemetry,
+    preset,
+    todayId,
+    settings.weekStartsOn,
+    customStart,
+    customEnd,
+    boundaryHour,
+    focusSessions,
+    chillSessions,
+    allTasks,
+    savedHabits,
+    historyLogs,
+    goals,
+    reflections,
+    allReviews,
+    dayRecords,
+    categories,
+  ]);
 
-  // ── Copy to clipboard ──────────────────────────────────────────
+  const hasAnySignal = useMemo(() => {
+    return (
+      (includeFocus && telemetry.kpis.focusSeconds > 0) ||
+      (includeChill && telemetry.kpis.chillSeconds > 0) ||
+      (includeHabits && telemetry.habits.scheduledOpportunities > 0) ||
+      (includeTasks && telemetry.tasks.planned > 0) ||
+      (includeGoals && telemetry.goals.activeCount > 0) ||
+      (includeReflections && telemetry.reflections.daysJournaled > 0) ||
+      (includeWeeklyReviews && telemetry.reflections.weeklyReviewsInWindow.length > 0) ||
+      (includePromises && !promisesLocked && promises.some((p) => p.status === 'active'))
+    );
+  }, [
+    telemetry,
+    includeFocus,
+    includeChill,
+    includeHabits,
+    includeTasks,
+    includeGoals,
+    includeReflections,
+    includeWeeklyReviews,
+    includePromises,
+    promisesLocked,
+    promises,
+  ]);
+
+  const prompt = useMemo(() => {
+    return generateCoachingPrompt({
+      telemetry,
+      goals,
+      promises,
+      coachingStyle,
+      coreWhyNote,
+      includeFocus,
+      includeChill,
+      includeHabits,
+      includeTasks,
+      includeGoals,
+      includeReflections,
+      includeWeeklyReviews,
+      includePromises: includePromises && !promisesLocked,
+      verbatimReflectionLimit: verbatimScope,
+    });
+  }, [
+    telemetry,
+    goals,
+    promises,
+    coachingStyle,
+    coreWhyNote,
+    includeFocus,
+    includeChill,
+    includeHabits,
+    includeTasks,
+    includeGoals,
+    includeReflections,
+    includeWeeklyReviews,
+    includePromises,
+    promisesLocked,
+    verbatimScope,
+  ]);
+
+  const promptWordCount = useMemo(() => prompt.trim().split(/\s+/).filter(Boolean).length, [prompt]);
+
   async function handleCopy() {
-    if (!hasEnoughEntries) return;
+    if (!hasAnySignal) return;
     try {
       await navigator.clipboard.writeText(prompt);
       setCopied(true);
-      setTimeout(() => setCopied(false), 2500);
+      toast.success('Coaching prompt copied to clipboard.');
+      window.setTimeout(() => setCopied(false), 2500);
     } catch {
       promptRef.current?.select();
     }
   }
 
-  async function handleProviderLink(event: MouseEvent<HTMLAnchorElement>, url: string) {
+  async function handleProviderLink(event: MouseEvent<HTMLAnchorElement>, url: string, name: string) {
+    setProviderLabel(name);
     if (!isDesktopApp()) return;
     event.preventDefault();
     try {
@@ -240,29 +314,453 @@ export function AnalysisPromptModal({
     }
   }
 
-  // ── Save AI response to Firebase ──────────────────────────────
+  function handleSelectMode(nextBrutal: boolean) {
+    if (nextBrutal) {
+      setCoachingStyle(lastBrutalStyle);
+    } else {
+      setCoachingStyle(lastAnalyticalStyle);
+    }
+  }
+
+  function handleSelectStyle(styleId: CoachingStyle) {
+    setCoachingStyle(styleId);
+    if (isBrutalTruthStyle(styleId)) {
+      setLastBrutalStyle(styleId as BrutalTruthStyle);
+    } else {
+      setLastAnalyticalStyle(styleId as AnalyticalCoachingStyle);
+    }
+  }
+
   async function handleSaveResponse() {
     if (!aiResponse.trim() || !uid) return;
-
     setSavingResponse(true);
     try {
-      const weekId = `${timeframe}-${getLocalTodayId()}`;
-      const historyRef = collection(db, 'users', uid, 'analysisHistory');
-      await addDoc(historyRef, {
-        weekId,
-        weekRange: timeframe === 'all' ? 'All-Time' : dateRangeStr,
-        entryCount: sortedEntries.length,
+      const styleLabel = ALL_COACHING_STYLES.find((s) => s.id === coachingStyle)?.label ?? 'Coaching';
+      const prefix = isBrutalTruthStyle(coachingStyle) ? `Brutal Truth (${styleLabel})` : styleLabel;
+      const defaultTitle = `${providerLabel} ${prefix} — ${telemetry.window.label}`;
+      await saveAiResponse({
+        weekId: `${preset}-${telemetry.window.endDateId}`,
+        weekRange: telemetry.window.label,
+        preset,
+        coachingStyle,
+        providerLabel,
+        title: responseTitle.trim() || defaultTitle,
+        entryCount: telemetry.reflections.daysJournaled,
         generatedPrompt: prompt,
         aiResponse: aiResponse.trim(),
-        createdAt: new Date().toISOString(),
       });
       setSavedResponse(true);
+      setAiResponse('');
+      setResponseTitle('');
+      toast.success('AI coaching response saved to Reports.');
+      onSavedAiResponse?.();
+      window.setTimeout(() => setSavedResponse(false), 2400);
     } catch (err) {
-      console.error('[AnalysisPromptModal] Error saving response:', err);
+      console.error('[CoachingStudioPanel] Failed saving AI response:', err);
+      toast.error('Could not save AI response.');
     } finally {
       setSavingResponse(false);
     }
   }
+
+  const activeGoalsCount = goals.filter((g) => g.status === 'active').length;
+  const activePromisesCount = promises.filter((p) => p.status === 'active').length;
+
+  return (
+    <div className="flex flex-col gap-4">
+      {/* Range & Coaching Lens row */}
+      <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
+        <div className="rounded-xl border border-border/60 bg-muted/25 p-3">
+          <div className="mb-2 flex items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Data Window
+            </span>
+            <span className="font-mono text-[11px] tabular-nums text-muted-foreground">
+              {telemetry.window.label} ({telemetry.window.dayCount}d)
+            </span>
+          </div>
+          <div className="grid grid-cols-4 gap-1.5">
+            {PRESET_OPTIONS.map((opt) => (
+              <button
+                key={opt.id}
+                type="button"
+                onClick={() => setPreset(opt.id)}
+                className={`ui-control rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                  preset === opt.id
+                    ? 'border-primary bg-primary text-primary-foreground'
+                    : 'border-border/60 bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          {preset === 'custom' && (
+            <div className="mt-2.5 grid grid-cols-2 gap-2">
+              <DateField
+                value={customStart || telemetry.window.startDateId}
+                max={todayId}
+                onChange={(e) => setCustomStart(e.target.value)}
+                aria-label="Custom start date"
+                className="h-8 py-1 text-xs font-mono"
+              />
+              <DateField
+                value={customEnd || telemetry.window.endDateId}
+                max={todayId}
+                onChange={(e) => setCustomEnd(e.target.value)}
+                aria-label="Custom end date"
+                className="h-8 py-1 text-xs font-mono"
+              />
+            </div>
+          )}
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-muted/25 p-3">
+          <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+            <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+              Coaching Mode
+            </span>
+            <div role="tablist" aria-label="Prompt mode" className="inline-flex rounded-lg border border-border/60 bg-card p-0.5 text-[11px]">
+              <button
+                type="button"
+                role="tab"
+                aria-selected={!brutalMode}
+                onClick={() => handleSelectMode(false)}
+                className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                  !brutalMode ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Analytical
+              </button>
+              <button
+                type="button"
+                role="tab"
+                aria-selected={brutalMode}
+                onClick={() => handleSelectMode(true)}
+                className={`rounded-md px-2.5 py-0.5 font-semibold transition-colors ${
+                  brutalMode ? 'bg-rose-600 text-white' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Brutal Truth
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-3 gap-1.5">
+            {(brutalMode ? BRUTAL_STYLES : ANALYTICAL_STYLES).map((style) => (
+              <button
+                key={style.id}
+                type="button"
+                onClick={() => handleSelectStyle(style.id)}
+                className={`ui-control rounded-lg border px-2 py-1.5 text-xs font-semibold transition-colors ${
+                  coachingStyle === style.id
+                    ? brutalMode
+                      ? 'border-rose-500/70 bg-rose-500/15 text-rose-600 dark:text-rose-300'
+                      : 'border-primary bg-primary/15 text-primary'
+                    : 'border-border/60 bg-card text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                {style.label}
+              </button>
+            ))}
+          </div>
+
+          <p className="mt-2 text-[11px] leading-snug text-muted-foreground">
+            {ALL_COACHING_STYLES.find((s) => s.id === coachingStyle)?.hint}
+            {brutalMode ? ' · Outputs full report first, then chats 1 question at a time.' : ''}
+          </p>
+        </div>
+      </div>
+
+      {/* Optional Persistent Personal "Core Why" Note */}
+      <div className="overflow-hidden rounded-xl border border-border/60 bg-muted/20">
+        <button
+          type="button"
+          onClick={() => setShowCoreWhy((v) => !v)}
+          aria-expanded={showCoreWhy}
+          className="flex w-full items-center justify-between gap-2 px-3.5 py-2.5 text-left text-xs transition-colors hover:bg-muted/35"
+        >
+          <div className="flex min-w-0 items-center gap-2">
+            <span className="font-semibold text-foreground">Personal &ldquo;Core Why&rdquo; Anchor (Optional)</span>
+            <span className="truncate text-[11px] text-muted-foreground">
+              {coreWhyNote.trim()
+                ? 'Attached to prompt alongside active goals'
+                : 'Uses AI memory first, or explores with you in chat'}
+            </span>
+          </div>
+          <div className="flex shrink-0 items-center gap-2">
+            {whySavedState === 'saving' && <span className="font-mono text-[10px] text-muted-foreground">Saving…</span>}
+            {whySavedState === 'saved' && <span className="font-mono text-[10px] text-emerald-600 dark:text-emerald-400">Saved</span>}
+            <ChevronDown className={`h-3.5 w-3.5 text-muted-foreground transition-transform ${showCoreWhy ? 'rotate-180' : ''}`} />
+          </div>
+        </button>
+
+        <AnimatePresence initial={false}>
+          {showCoreWhy && (
+            <motion.div {...collapseMotion()} className="overflow-hidden">
+              <div className="space-y-2 border-t border-border/50 px-3.5 py-3">
+                <p className="text-[11px] leading-relaxed text-muted-foreground">
+                  Optional identity note included so the AI knows who you&apos;re trying to become and what you&apos;re fighting for. Leave blank if you prefer letting your AI check its saved memory or guide you to discover your Why in chat.
+                </p>
+                <textarea
+                  value={coreWhyNote}
+                  onChange={(e) => updateCoreWhyNote(e.target.value)}
+                  rows={2}
+                  placeholder="e.g., Building unshakable discipline to prove to myself I finish what I start and create freedom for my family..."
+                  aria-label="Personal Core Why and Identity Note"
+                  className="w-full resize-y rounded-lg border border-border bg-card px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+
+      {/* Signal Pillar Checkboxes */}
+      <div className="rounded-xl border border-border/60 bg-muted/25 p-3.5">
+        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+          <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+            Signals Included
+          </span>
+          {includeReflections && telemetry.reflections.entriesInWindow.length > 14 && (
+            <div className="flex items-center gap-1 rounded-lg border border-border/60 bg-card p-0.5 text-[11px]">
+              <button
+                type="button"
+                onClick={() => setVerbatimScope('recent_14')}
+                className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                  verbatimScope === 'recent_14' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                Recent 14d logs
+              </button>
+              <button
+                type="button"
+                onClick={() => setVerbatimScope('all')}
+                className={`rounded-md px-2 py-0.5 font-medium transition-colors ${
+                  verbatimScope === 'all' ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                All {telemetry.reflections.entriesInWindow.length}d logs
+              </button>
+            </div>
+          )}
+        </div>
+
+        <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeFocus} onChange={(e) => setIncludeFocus(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
+            <span>Focus & Distractions</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{telemetry.kpis.sessionsCount}</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeChill} onChange={(e) => setIncludeChill(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
+            <span>Chill Recovery</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{telemetry.chill.sessionsCount}</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeHabits} onChange={(e) => setIncludeHabits(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
+            <span>Habits & Streaks</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{telemetry.habits.perHabit.length}</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeTasks} onChange={(e) => setIncludeTasks(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
+            <span>Tasks & Estimates</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{telemetry.tasks.planned}</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeGoals} onChange={(e) => setIncludeGoals(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
+            <span>Active Goals</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{activeGoalsCount}</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeReflections} onChange={(e) => setIncludeReflections(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
+            <span>Reflections</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{telemetry.reflections.daysJournaled}</span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeWeeklyReviews} onChange={(e) => setIncludeWeeklyReviews(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
+            <span>Weekly Reviews</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{telemetry.reflections.weeklyReviewsInWindow.length}</span>
+          </label>
+          <label className={`flex items-center gap-2 text-xs ${promisesLocked ? 'cursor-not-allowed text-muted-foreground/50' : 'cursor-pointer text-foreground'}`}>
+            <input
+              type="checkbox"
+              disabled={promisesLocked}
+              checked={!promisesLocked && includePromises}
+              onChange={(e) => setIncludePromises(e.target.checked)}
+              className="h-3.5 w-3.5 accent-primary disabled:opacity-40"
+            />
+            <span className="truncate">{promisesLocked ? 'Promises (PIN)' : 'Promises'}</span>
+            <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">
+              {promisesLocked ? <Lock className="h-3 w-3" /> : activePromisesCount}
+            </span>
+          </label>
+        </div>
+      </div>
+
+      {/* Prompt Preview */}
+      <div className="relative">
+        {!hasAnySignal ? (
+          <div className="flex min-h-[160px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/15 p-6 text-center">
+            <Sparkles className="mb-2 h-6 w-6 text-muted-foreground/60" />
+            <p className="text-sm font-semibold text-foreground">No recorded signals in this window</p>
+            <p className="mt-1 max-w-sm text-xs text-muted-foreground">
+              Select a wider range like 7 Weeks or enable additional pillars with logged activity.
+            </p>
+          </div>
+        ) : (
+          <>
+            <textarea
+              ref={promptRef}
+              readOnly
+              value={prompt}
+              aria-label="Generated AI coaching prompt"
+              className={`w-full resize-none rounded-xl border border-border bg-muted/40 px-3.5 py-3 font-mono text-xs leading-relaxed text-foreground focus:outline-none focus:ring-2 focus:ring-primary/50 ${
+                compact ? 'h-48' : 'h-60 sm:h-72'
+              }`}
+            />
+            <div className="mt-1.5 flex items-center justify-between text-[11px] font-mono tabular-nums text-muted-foreground">
+              <span>{telemetry.weeklySeries.length > 1 ? `Includes ${telemetry.weeklySeries.length}-week comparison table` : `${telemetry.window.dayCount}-day detailed breakdown`}</span>
+              <span>{promptWordCount.toLocaleString()} words · {prompt.length.toLocaleString()} chars</span>
+            </div>
+          </>
+        )}
+      </div>
+
+      {/* Copy + External AI Quick Launch */}
+      <div className="flex flex-col gap-2.5 sm:flex-row sm:items-center">
+        <button
+          type="button"
+          onClick={handleCopy}
+          disabled={!hasAnySignal}
+          className="ui-control flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45"
+        >
+          {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+          <span>{copied ? 'Copied! Paste into your AI agent' : 'Copy Coaching Prompt'}</span>
+        </button>
+
+        <div className="grid grid-cols-4 gap-1.5 sm:w-auto">
+          {AI_SERVICES.map((service) => (
+            <a
+              key={service.name}
+              href={service.url}
+              target="_blank"
+              rel="noopener noreferrer"
+              onClick={(event) => void handleProviderLink(event, service.url, service.name)}
+              className="ui-control flex h-10 items-center justify-center gap-1 rounded-xl border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+            >
+              <ExternalLink className="h-3 w-3 text-muted-foreground" />
+              <span>{service.name}</span>
+            </a>
+          ))}
+        </div>
+      </div>
+
+      {/* Paste-Back & Save AI Coaching Guidance */}
+      <div className="overflow-hidden rounded-xl border border-border/70 bg-card/50">
+        <button
+          type="button"
+          onClick={() => setShowPasteBack((v) => !v)}
+          aria-expanded={showPasteBack}
+          className="flex w-full items-center justify-between px-4 py-3 text-left text-xs font-semibold text-foreground transition-colors hover:bg-muted/40"
+        >
+          <span>Paste & Archive AI Coaching Response</span>
+          <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${showPasteBack ? 'rotate-180' : ''}`} />
+        </button>
+
+        <AnimatePresence initial={false}>
+          {showPasteBack && (
+            <motion.div {...collapseMotion()} className="overflow-hidden">
+              <div className="space-y-3 border-t border-border/60 p-4">
+                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+                  <input
+                    type="text"
+                    value={responseTitle}
+                    onChange={(e) => setResponseTitle(e.target.value)}
+                    placeholder={`Title (e.g. 7-Week Reset Plan)`}
+                    className="sm:col-span-2 rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  />
+                  <select
+                    value={providerLabel}
+                    onChange={(e) => setProviderLabel(e.target.value)}
+                    aria-label="AI provider used"
+                    className="rounded-lg border border-border bg-background px-2.5 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                  >
+                    <option value="Claude">Claude</option>
+                    <option value="ChatGPT">ChatGPT</option>
+                    <option value="Gemini">Gemini</option>
+                    <option value="Perplexity">Perplexity</option>
+                    <option value="Other AI">Other AI</option>
+                  </select>
+                </div>
+
+                <textarea
+                  value={aiResponse}
+                  onChange={(e) => {
+                    setAiResponse(e.target.value);
+                    if (savedResponse) setSavedResponse(false);
+                  }}
+                  placeholder="Paste the AI coach's full guidance here to keep it alongside your saved reports..."
+                  rows={6}
+                  className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+                />
+
+                <div className="flex items-center justify-between gap-3">
+                  <p className="text-[11px] text-muted-foreground">
+                    Saved locally & synced to your workspace archive.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={handleSaveResponse}
+                    disabled={!aiResponse.trim() || savingResponse}
+                    className="ui-control flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45"
+                  >
+                    {savingResponse ? (
+                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                    ) : savedResponse ? (
+                      <Check className="h-3.5 w-3.5" />
+                    ) : (
+                      <Save className="h-3.5 w-3.5" />
+                    )}
+                    <span>{savedResponse ? 'Saved!' : 'Save AI Response'}</span>
+                  </button>
+                </div>
+              </div>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </div>
+    </div>
+  );
+}
+
+interface AnalysisPromptModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  initialPreset?: AnalysisRangePreset;
+  initialCustomStart?: string;
+  initialCustomEnd?: string;
+  externalTelemetry?: AnalysisTelemetrySnapshot;
+  onSavedAiResponse?: () => void;
+}
+
+export function AnalysisPromptModal({
+  isOpen,
+  onClose,
+  initialPreset = '7w',
+  initialCustomStart,
+  initialCustomEnd,
+  externalTelemetry,
+  onSavedAiResponse,
+}: AnalysisPromptModalProps) {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') onClose();
+    };
+    document.addEventListener('keydown', handleKey);
+    return () => document.removeEventListener('keydown', handleKey);
+  }, [isOpen, onClose]);
 
   if (typeof document === 'undefined') return null;
 
@@ -270,352 +768,58 @@ export function AnalysisPromptModal({
     <AnimatePresence>
       {isOpen && (
         <>
-          {/* Backdrop */}
           <motion.div
-            key="backdrop"
+            key="ai-studio-backdrop"
             className="fixed inset-0 z-50 bg-black/70 surface-tint"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            {...fadeMotion()}
             onClick={onClose}
           />
 
-          {/* Modal */}
           <motion.div
-            key="modal"
+            key="ai-studio-dialog"
             role="dialog"
             aria-modal="true"
-            aria-label="AI analysis prompt"
-            className="app-popup-surface
-              fixed z-50
-              inset-0 sm:inset-auto sm:top-1/2 sm:left-1/2
-              sm:-translate-x-1/2 sm:-translate-y-1/2
-              sm:w-full sm:max-w-2xl sm:max-h-[90vh]
-              flex flex-col
-              bg-[hsl(var(--card))] border border-[hsl(var(--border))]
-              sm:rounded-2xl shadow-2xl overflow-hidden
-            "
-            initial={{ opacity: 0, scale: 0.96, y: 20 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            exit={{ opacity: 0, scale: 0.96, y: 10 }}
-            transition={{ type: 'spring', stiffness: 380, damping: 32 }}
+            aria-label="AI Coaching Prompt Studio"
+            className="app-popup-surface fixed inset-0 z-50 flex flex-col overflow-hidden bg-card sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[90vh] sm:w-full sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-border"
+            {...surfaceMotion()}
           >
-            {/* ── Header ─────────────────────────────────────── */}
-            <div className="flex items-start justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
+            <div className="flex items-start justify-between border-b border-border px-5 py-4 shrink-0">
               <div>
-                <div className="flex items-center gap-2 mb-0.5">
-                  <Sparkles className="w-4 h-4 text-violet-400" />
-                  <h2 className="text-base font-semibold text-[hsl(var(--foreground))]">
-                    AI Analysis Prompt Generator
-                  </h2>
-                  <span className="text-xs text-[hsl(var(--muted-foreground))] bg-[hsl(var(--muted))] px-2.5 py-0.5 rounded-full font-medium">
-                    {timeframe === 'all' ? 'All-Time' : dateRangeStr}
-                  </span>
+                <div className="flex items-center gap-2">
+                  <Sparkles className="h-4 w-4 text-primary" />
+                  <h2 className="text-base font-semibold text-foreground">AI Coaching Prompt Studio</h2>
                 </div>
-                <p className="text-xs text-[hsl(var(--muted-foreground))]">
-                  Select timeframe, adjust options, and paste the prompt into any AI.
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Package your multi-week telemetry, copy into any external AI, and archive the guidance received.
                 </p>
               </div>
               <button
+                type="button"
                 onClick={onClose}
-                aria-label="Close modal"
-                className="
-                  w-8 h-8 flex items-center justify-center rounded-lg shrink-0 ml-3
-                  text-[hsl(var(--muted-foreground))]
-                  hover:bg-[hsl(var(--muted))] hover:text-[hsl(var(--foreground))]
-                  transition-colors
-                "
+                aria-label="Close studio"
+                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
-                <X className="w-4 h-4" />
+                <X className="h-4 w-4" />
               </button>
             </div>
 
-            {/* ── Scrollable body ─────────────────────────────── */}
-            <div className="flex-1 overflow-y-auto px-5 py-4 space-y-4 min-h-0 scrollbar-thin">
-
-              {/* Timeframe Selector */}
-              <div className="flex flex-col gap-2 bg-[hsl(var(--muted))]/30 border border-[hsl(var(--border))] p-3.5 rounded-xl">
-                <p className="text-xs font-semibold text-[hsl(var(--foreground))]">
-                  Select Timeframe:
-                </p>
-                <div className="grid grid-cols-3 gap-2">
-                  {(['week', 'month', 'all'] as const).map((t) => (
-                    <button
-                      key={t}
-                      type="button"
-                      onClick={() => setTimeframe(t)}
-                      className={`
-                        py-2 rounded-lg text-xs font-semibold transition-all border capitalize cursor-pointer
-                        ${
-                          timeframe === t
-                            ? 'bg-violet-600 border-violet-500 text-white shadow-sm shadow-violet-500/20'
-                            : 'bg-[hsl(var(--card))] border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))]/50'
-                        }
-                      `}
-                    >
-                      {t === 'week' ? 'Past Week' : t === 'month' ? 'Past Month' : 'All-Time'}
-                    </button>
-                  ))}
-                </div>
-              </div>
-
-              {/* Toggles */}
-              <div className="flex flex-wrap items-center gap-3 bg-[hsl(var(--muted))]/30 border border-[hsl(var(--border))] p-3.5 rounded-xl">
-                <p className="text-xs font-semibold text-[hsl(var(--foreground))] w-full">
-                  Include in AI Analysis:
-                </p>
-                
-                {/* Goals Toggle */}
-                <label className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={includeGoals}
-                    onChange={(e) => setIncludeGoals(e.target.checked)}
-                    className="
-                      rounded border-[hsl(var(--border))] bg-[hsl(var(--muted))] text-violet-600
-                      focus:ring-violet-500/20 focus:ring-offset-0 focus:outline-none cursor-pointer w-4 h-4
-                    "
-                  />
-                  <span>Active Goals</span>
-                  <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))]">
-                    {activeGoals.length}
-                  </span>
-                </label>
-
-                {/* Promises Toggle */}
-                <div className="flex items-center gap-2">
-                  <label className={`flex items-center gap-2 text-xs select-none ${promisesLocked ? 'text-[hsl(var(--muted-foreground))]/40 cursor-not-allowed' : 'text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer'}`}>
-                    <input
-                      type="checkbox"
-                      disabled={promisesLocked}
-                      checked={!promisesLocked && includePromises}
-                      onChange={(e) => setIncludePromises(e.target.checked)}
-                      className="
-                        rounded border-[hsl(var(--border))] bg-[hsl(var(--muted))] text-violet-600
-                        focus:ring-violet-500/20 focus:ring-offset-0 focus:outline-none cursor-pointer w-4 h-4
-                        disabled:opacity-40 disabled:cursor-not-allowed
-                      "
-                    />
-                    <span>Active Promises</span>
-                    <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))] shrink-0">
-                      {activePromises.length}
-                    </span>
-                  </label>
-                  {promisesLocked && (
-                    <span className="text-[10px] text-amber-500/80 bg-amber-500/10 border border-amber-500/20 px-2 py-0.5 rounded flex items-center gap-1 shrink-0">
-                      🔒 PIN Locked (verify in Promises tab)
-                    </span>
-                  )}
-                </div>
-
-                {/* Focus Study Time Toggle */}
-                <label className="flex items-center gap-2 text-xs text-[hsl(var(--muted-foreground))] hover:text-[hsl(var(--foreground))] cursor-pointer select-none">
-                  <input
-                    type="checkbox"
-                    checked={includeFocus}
-                    onChange={(e) => setIncludeFocus(e.target.checked)}
-                    className="
-                      rounded border-[hsl(var(--border))] bg-[hsl(var(--muted))] text-violet-600
-                      focus:ring-violet-500/20 focus:ring-offset-0 focus:outline-none cursor-pointer w-4 h-4
-                    "
-                  />
-                  <span>Focus Time</span>
-                  <span className="text-[10px] bg-[hsl(var(--muted))] border border-[hsl(var(--border))] px-1.5 py-0.5 rounded text-[hsl(var(--muted-foreground))]">
-                    {filteredFocusSessions.length}
-                  </span>
-                </label>
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground">
-                  <input type="checkbox" checked={includeChill} onChange={event => setIncludeChill(event.target.checked)} />
-                  <span>Chill Time</span><span className="rounded border border-border px-1.5 text-[10px]">{selectedChill.length}</span>
-                </label>
-              </div>
-
-              {/* Prompt textarea or warning nudge */}
-              <div className="relative">
-                {reflectionsLoaded && !hasEnoughEntries ? (
-                  <div className="flex flex-col items-center justify-center text-center p-8 rounded-xl border border-dashed border-amber-500/30 bg-amber-500/5 min-h-[220px]">
-                    <Sparkles className="w-8 h-8 text-amber-500/80 mb-2" />
-                    <p className="text-sm font-semibold text-[hsl(var(--foreground))]">
-                      Not Enough Reflections
-                    </p>
-                    <p className="text-xs text-[hsl(var(--muted-foreground))] mt-1 max-w-[320px] leading-relaxed">
-                      You need at least 2 reflections logged during this timeframe to generate an AI analysis prompt. Currently found: <span className="font-bold text-amber-500">{sortedEntries.length} entries</span>.
-                    </p>
-                  </div>
-                ) : (
-                  <textarea
-                    ref={promptRef}
-                    readOnly
-                    value={prompt}
-                    aria-label="Generated analysis prompt"
-                    className="
-                      w-full h-56 sm:h-72 px-3 py-3 rounded-xl text-xs leading-relaxed
-                      font-mono resize-none
-                      bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
-                      text-[hsl(var(--foreground))]
-                      focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
-                      scrollbar-thin
-                    "
-                  />
-                )}
-                {/* Entry count badge */}
-                {hasEnoughEntries && (
-                  <div className="absolute top-2.5 right-2.5">
-                    <span className="text-[10px] text-[hsl(var(--muted-foreground))] bg-[hsl(var(--card))] border border-[hsl(var(--border))] px-2 py-0.5 rounded-full font-medium">
-                      {sortedEntries.length} {sortedEntries.length === 1 ? 'entry' : 'entries'}
-                    </span>
-                  </div>
-                )}
-              </div>
-
-              {/* Copy button */}
-              <motion.button
-                onClick={handleCopy}
-                disabled={!hasEnoughEntries}
-                whileTap={hasEnoughEntries ? { scale: 0.98 } : undefined}
-                className={`
-                  w-full flex items-center justify-center gap-2 py-3 rounded-xl
-                  font-medium text-sm transition-all
-                  ${hasEnoughEntries 
-                    ? 'bg-violet-600 hover:bg-violet-500 text-white cursor-pointer' 
-                    : 'bg-[hsl(var(--muted))] border border-[hsl(var(--border))] text-[hsl(var(--muted-foreground))] cursor-not-allowed opacity-50'}
-                `}
-              >
-                <AnimatePresence mode="wait">
-                  {copied ? (
-                    <motion.span
-                      key="copied"
-                      className="flex items-center gap-2"
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                    >
-                      <Check className="w-4 h-4" />
-                      Copied! Now paste into your AI
-                    </motion.span>
-                  ) : (
-                    <motion.span
-                      key="copy"
-                      className="flex items-center gap-2"
-                      initial={{ opacity: 0, y: 4 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0, y: -4 }}
-                    >
-                      <Copy className="w-4 h-4" />
-                      Copy Prompt to Clipboard
-                    </motion.span>
-                  )}
-                </AnimatePresence>
-              </motion.button>
-
-              {/* Open in AI service buttons */}
-              <div>
-                <p className="text-[11px] text-[hsl(var(--muted-foreground))] mb-2 text-center">
-                  Or open an AI directly — paste the copied prompt there
-                </p>
-                <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
-                  {AI_SERVICES.map((service) => (
-                    <a
-                      key={service.name}
-                      href={service.url}
-                      target="_blank"
-                      rel="noopener noreferrer"
-                      onClick={(event) => void handleProviderLink(event, service.url)}
-                      className={`
-                        flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl
-                        text-xs font-medium border border-[hsl(var(--border))]
-                        ${service.color} ${service.bg} ${service.border}
-                        transition-colors
-                      `}
-                    >
-                      <ExternalLink className="w-3 h-3" />
-                      {service.name}
-                    </a>
-                  ))}
-                </div>
-              </div>
-
-              {/* ── Paste-back section ─────────────────────────── */}
-              <div className="border border-[hsl(var(--border))] rounded-xl overflow-hidden">
-                <button
-                  onClick={() => setShowPasteBack((v) => !v)}
-                  className="
-                    w-full flex items-center justify-between px-4 py-3
-                    text-sm text-[hsl(var(--muted-foreground))]
-                    hover:text-[hsl(var(--foreground))] hover:bg-[hsl(var(--muted))/50]
-                    transition-colors
-                  "
-                >
-                  <span className="font-medium">Save AI's response (optional)</span>
-                  {showPasteBack ? (
-                    <ChevronUp className="w-4 h-4 shrink-0" />
-                  ) : (
-                    <ChevronDown className="w-4 h-4 shrink-0" />
-                  )}
-                </button>
-
-                <AnimatePresence>
-                  {showPasteBack && (
-                    <motion.div
-                      initial={{ height: 0, opacity: 0 }}
-                      animate={{ height: 'auto', opacity: 1 }}
-                      exit={{ height: 0, opacity: 0 }}
-                      transition={{ duration: 0.2 }}
-                      className="overflow-hidden"
-                    >
-                      <div className="px-4 pb-4 space-y-3 border-t border-[hsl(var(--border))]">
-                        <p className="text-xs text-[hsl(var(--muted-foreground))] pt-3">
-                          Paste the AI's full response below to save it to your history.
-                        </p>
-                        <textarea
-                          value={aiResponse}
-                          onChange={(e) => setAiResponse(e.target.value)}
-                          placeholder="Paste the AI's analysis here..."
-                          rows={6}
-                          className="
-                            w-full px-3 py-2.5 rounded-lg text-xs leading-relaxed resize-none
-                            bg-[hsl(var(--muted))] border border-[hsl(var(--border))]
-                            text-[hsl(var(--foreground))] placeholder:text-[hsl(var(--muted-foreground))]
-                            focus:outline-none focus:ring-2 focus:ring-violet-500 focus:border-transparent
-                            transition-colors
-                          "
-                        />
-                        <button
-                          onClick={handleSaveResponse}
-                          disabled={!aiResponse.trim() || savingResponse || savedResponse}
-                          className="
-                            flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-medium
-                            bg-violet-600 hover:bg-violet-500 text-white
-                            disabled:opacity-50 disabled:cursor-not-allowed
-                            transition-colors
-                          "
-                        >
-                          {savingResponse ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : savedResponse ? (
-                            <Check className="w-3.5 h-3.5" />
-                          ) : (
-                            <Save className="w-3.5 h-3.5" />
-                          )}
-                          {savedResponse ? 'Saved to history!' : 'Save to my history'}
-                        </button>
-                      </div>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </div>
+            <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scrollbar-thin">
+              <CoachingStudioPanel
+                initialPreset={initialPreset}
+                initialCustomStart={initialCustomStart}
+                initialCustomEnd={initialCustomEnd}
+                externalTelemetry={externalTelemetry}
+                onSavedAiResponse={onSavedAiResponse}
+              />
             </div>
 
-            {/* ── Footer ─────────────────────────────────────── */}
-            <div className="px-5 py-3 border-t border-[hsl(var(--border))] shrink-0">
-              <p className="text-[11px] text-center text-[hsl(var(--muted-foreground))]">
-                Your reflections never leave your device — no data is sent to any AI automatically.
-              </p>
+            <div className="shrink-0 border-t border-border px-5 py-2.5 text-center text-[11px] text-muted-foreground">
+              Nothing leaves your workspace automatically — you control every prompt you copy.
             </div>
           </motion.div>
         </>
       )}
     </AnimatePresence>,
-    document.body
+    document.body,
   );
 }

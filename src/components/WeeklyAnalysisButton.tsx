@@ -1,40 +1,49 @@
-// ─── WeeklyAnalysisButton ─────────────────────────────────────────
-// Renders the "Generate AI Prompt" button on the Analysis page.
-// The modal now manages its own data (timeframe, reflections, goals,
-// promises) — this component just triggers it.
-
 import { useState } from 'react';
-import { motion } from 'framer-motion';
 import { Sparkles } from 'lucide-react';
+import type { AnalysisRangePreset } from '@/types/reports';
+import type { AnalysisTelemetrySnapshot } from '@/utils/analysisTelemetry';
 import { AnalysisPromptModal } from './AnalysisPromptModal';
 
-export function WeeklyAnalysisButton() {
+interface WeeklyAnalysisButtonProps {
+  initialPreset?: AnalysisRangePreset;
+  initialCustomStart?: string;
+  initialCustomEnd?: string;
+  externalTelemetry?: AnalysisTelemetrySnapshot;
+  label?: string;
+  onSavedAiResponse?: () => void;
+}
+
+export function WeeklyAnalysisButton({
+  initialPreset = '7w',
+  initialCustomStart,
+  initialCustomEnd,
+  externalTelemetry,
+  label = 'Open 7-Week AI Prompt',
+  onSavedAiResponse,
+}: WeeklyAnalysisButtonProps) {
   const [modalOpen, setModalOpen] = useState(false);
 
   return (
     <>
-      <motion.button
+      <button
+        type="button"
         onClick={() => setModalOpen(true)}
-        whileHover={{ scale: 1.01 }}
-        whileTap={{ scale: 0.98 }}
-        className="
-          flex items-center gap-2.5 px-4 py-2.5 rounded-xl
-          border border-violet-500/30 bg-violet-500/8
-          text-sm font-medium text-violet-300
-          hover:border-violet-400/60 hover:bg-violet-500/14 hover:text-violet-200
-          transition-all w-fit
-        "
-        aria-label="Generate AI analysis prompt"
+        className="ui-control flex items-center gap-2 rounded-xl border border-primary/30 bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:border-primary/50 hover:bg-primary/15"
+        aria-label={label}
       >
-        <Sparkles className="w-4 h-4 shrink-0" />
-        <span>Generate AI Prompt</span>
-      </motion.button>
+        <Sparkles className="h-3.5 w-3.5 shrink-0" />
+        <span>{label}</span>
+      </button>
 
       <AnalysisPromptModal
         isOpen={modalOpen}
         onClose={() => setModalOpen(false)}
+        initialPreset={initialPreset}
+        initialCustomStart={initialCustomStart}
+        initialCustomEnd={initialCustomEnd}
+        externalTelemetry={externalTelemetry}
+        onSavedAiResponse={onSavedAiResponse}
       />
     </>
   );
 }
-

@@ -1,187 +1,526 @@
-import { useChillSessions } from '@/hooks/useChillSessions';
-import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useEffect, useMemo, useState } from 'react';
+import { AnimatePresence, motion } from 'framer-motion';
+import {
+  Activity,
+  BarChart3,
+  Check,
+  Clock,
+  Coffee,
+  Copy,
+  FileText,
+  Flame,
+  ListChecks,
+  RefreshCw,
+  Star,
+} from 'lucide-react';
+import { useSearch } from 'wouter';
+import { Skeleton } from '@/components/ui/skeleton';
+import { DateField } from '@/components/ui/date-field';
+import { WeeklyAnalysisButton } from '@/components/WeeklyAnalysisButton';
+import { AnalysisOverviewTab } from '@/components/analysis/AnalysisOverviewTab';
+import { AnalysisTrendsTab } from '@/components/analysis/AnalysisTrendsTab';
+import { AnalysisReportsTab } from '@/components/analysis/AnalysisReportsTab';
+import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
+import { useSettings } from '@/context/SettingsContext';
 import { useActivityDay } from '@/hooks/useActivityDay';
-import { focusSecondsWithin, getReviewDayBounds } from '@/utils/dayReviewSummary';
-import { totalChillSeconds } from '@/utils/chillTime';
-import { formatDurationSeconds } from '@/utils/focusTime';
+import { useAnalysisReports } from '@/hooks/useAnalysisReports';
+import { useCategories } from '@/hooks/useCategories';
+import { useChillSessions } from '@/hooks/useChillSessions';
+import { useCoreWhyNote } from '@/hooks/useCoreWhyNote';
+import { useDayCycle } from '@/hooks/useDayCycle';
+import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useGoals } from '@/hooks/useGoals';
+import { useHabits } from '@/hooks/useHabits';
+import { useReflections } from '@/hooks/useReflections';
+import { useTasks } from '@/hooks/useTasks';
+import { useWeeklyReview } from '@/hooks/useWeeklyReview';
+import { toast } from '@/lib/toast';
 import { surfaceMotion } from '@/lib/uiMotion';
-import { useMemo, useState } from "react";
-import { differenceInCalendarDays, format, subDays } from "date-fns";
-import { WeeklyAnalysisButton } from "@/components/WeeklyAnalysisButton";
-import { useAnalysisReports } from "@/hooks/useAnalysisReports";
-import { AnalysisReports } from "@/components/AnalysisReports";
-import { motion } from "framer-motion";
-import { Sparkles, RefreshCw, FileText, ChevronRight } from "lucide-react";
-import { toast } from "@/lib/toast";
-import { useReflections } from "@/hooks/useReflections";
-import { getLocalTodayId, parseLocalDateId } from "@/utils/localDate";
+import type { AnalysisRangePreset } from '@/types/reports';
+import { computeAnalysisTelemetry, resolveAnalysisWindow } from '@/utils/analysisTelemetry';
+import { formatDurationSeconds } from '@/utils/focusTime';
+import { generateMemorySnapshot } from '@/utils/generateAnalysisPrompt';
+
+type AnalysisTabId = 'overview' | 'trends' | 'reports';
+
+const RANGE_PRESETS: Array<{ id: AnalysisRangePreset; label: string }> = [
+  { id: '7d', label: '7 Days' },
+  { id: '7w', label: '7 Weeks' },
+  { id: '30d', label: '30 Days' },
+  { id: 'custom', label: 'Custom' },
+];
+
+function formatDeltaDuration(secondsDelta: number): string {
+  if (secondsDelta === 0) return '0m';
+  const sign = secondsDelta > 0 ? '+' : '-';
+  return `${sign}${formatDurationSeconds(Math.abs(secondsDelta))}`;
+}
+
+function parseTabParam(search: string): AnalysisTabId | null {
+  const params = new URLSearchParams(search);
+  const raw = params.get('tab');
+  if (raw === 'overview' || raw === 'trends' || raw === 'reports') return raw;
+  return null;
+}
 
 export default function Analysis() {
-  const { reports, loading, deleteReport, generateAndSave } = useAnalysisReports();
-  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
-  const [generating, setGenerating] = useState<'weekly' | 'monthly' | null>(null);
-  const [period, setPeriod] = useState<'weekly' | 'monthly'>('weekly');
+  const search = useSearch();
+  const { settings } = useSettings();
   const { todayId, boundaryHour } = useActivityDay();
-  const { sessions: focusSessions } = useFocusSessions();
-  const { sessions: chillSessions } = useChillSessions();
-  const reportStartDay = format(subDays(new Date(`${todayId}T12:00:00`), period === 'weekly' ? 6 : 29), 'yyyy-MM-dd');
-  const [periodStart] = getReviewDayBounds(reportStartDay, boundaryHour);
-  const [, periodEnd] = getReviewDayBounds(todayId, boundaryHour);
-  const focusTotal = focusSessions.reduce((sum, session) => sum + focusSecondsWithin(session, periodStart, periodEnd), 0);
-  const chillTotal = totalChillSeconds(chillSessions, periodStart, periodEnd);
-  const periodEntries = useMemo(() => {
-    const today = parseLocalDateId(getLocalTodayId()) ?? new Date();
-    const days = period === 'weekly' ? 7 : 30;
-    return reflections.filter((entry) => {
-      const date = parseLocalDateId(entry.date);
-      if (!date) return false;
-      const age = differenceInCalendarDays(today, date);
-      return age >= 0 && age < days;
-    });
-  }, [period, reflections]);
-  const periodWordCount = periodEntries.reduce((count, entry) => {
-    const words = `${entry.good} ${entry.wrong} ${entry.improve}`.trim().split(/\s+/).filter(Boolean);
-    return count + words.length;
-  }, 0);
-  const periodRatings = periodEntries.map((entry) => entry.rating).filter((rating): rating is number => typeof rating === 'number' && rating > 0);
-  const periodAverageRating = periodRatings.length ? (periodRatings.reduce((sum, rating) => sum + rating, 0) / periodRatings.length).toFixed(1) : '—';
+  const {
+    reports,
+    aiResponses,
+    loading: reportsLoading,
+    aiLoading,
+    error: reportsError,
+    deleteReport,
+    deleteAiResponse,
+    generateAndSave,
+  } = useAnalysisReports();
 
-  const handleGenerate = async (type: 'weekly' | 'monthly') => {
-    setGenerating(type);
+  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
+  const { sessions: focusSessions, loading: focusLoading } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const { allTasks, loading: tasksLoading } = useTasks();
+  const { savedHabits, historyLogs, savedHabitsLoading } = useHabits();
+  const { goals, loading: goalsLoading } = useGoals();
+  const { allReviews } = useWeeklyReview();
+  const { dayRecords } = useDayCycle();
+  const { categories } = useCategories();
+  const { coreWhyNote } = useCoreWhyNote();
+
+  const [preset, setPreset] = useState<AnalysisRangePreset>('7w');
+  const [customStart, setCustomStart] = useState('');
+  const [customEnd, setCustomEnd] = useState('');
+  const [activeTab, setActiveTab] = useState<AnalysisTabId>(() => parseTabParam(search) ?? 'overview');
+  const [generatingDigest, setGeneratingDigest] = useState(false);
+  const [copiedContextCard, setCopiedContextCard] = useState(false);
+  const [inspectingDateId, setInspectingDateId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const requested = parseTabParam(search);
+    if (requested) {
+      setActiveTab(requested);
+    }
+  }, [search]);
+
+  const windowSpec = useMemo(
+    () =>
+      resolveAnalysisWindow({
+        preset,
+        todayId,
+        weekStartsOn: settings.weekStartsOn,
+        customStart,
+        customEnd,
+      }),
+    [preset, todayId, settings.weekStartsOn, customStart, customEnd],
+  );
+
+  const telemetry = useMemo(
+    () =>
+      computeAnalysisTelemetry({
+        window: windowSpec,
+        todayId,
+        dayBoundaryHour: boundaryHour,
+        weekStartsOn: settings.weekStartsOn,
+        focusSessions,
+        chillSessions,
+        tasks: allTasks,
+        habits: savedHabits,
+        habitHistory: historyLogs,
+        goals,
+        reflections,
+        weeklyReviews: allReviews,
+        dayRecords,
+        categories,
+      }),
+    [
+      windowSpec,
+      todayId,
+      boundaryHour,
+      settings.weekStartsOn,
+      focusSessions,
+      chillSessions,
+      allTasks,
+      savedHabits,
+      historyLogs,
+      goals,
+      reflections,
+      allReviews,
+      dayRecords,
+      categories,
+    ],
+  );
+
+  const isBootstrapping =
+    !reflectionsLoaded && focusLoading && tasksLoading && savedHabitsLoading && goalsLoading;
+
+  const digestType =
+    preset === '7w'
+      ? '7weeks'
+      : preset === '30d'
+        ? 'monthly'
+        : preset === 'custom'
+          ? 'custom'
+          : 'weekly';
+
+  const periodTitleLabel =
+    preset === '7w'
+      ? '7-Week'
+      : preset === '30d'
+        ? '30-Day'
+        : preset === 'custom'
+          ? 'Custom'
+          : 'Weekly';
+
+  async function handleCompileDigest() {
+    setGeneratingDigest(true);
     try {
-      await generateAndSave(type, reflections);
-      toast.success(`${type === 'weekly' ? 'Weekly' : 'Monthly'} reflection summary generated & saved!`, {
-        icon: "📊"
+      await generateAndSave({
+        type: digestType,
+        periodLabel: periodTitleLabel,
+        telemetry,
       });
+      toast.success(`${periodTitleLabel} five-pillar digest saved to Reports.`);
+      setActiveTab('reports');
     } catch (err) {
       console.error(err);
-      toast.error("Failed to generate report.");
+      toast.error('Failed to compile digest.');
     } finally {
-      setGenerating(null);
+      setGeneratingDigest(false);
     }
-  };
+  }
+
+  async function handleCopyContextCard() {
+    const card = generateMemorySnapshot({ telemetry, goals, coreWhyNote });
+    try {
+      await navigator.clipboard.writeText(card);
+      setCopiedContextCard(true);
+      toast.success('Personal Context Card copied — paste into any new AI chat.');
+      window.setTimeout(() => setCopiedContextCard(false), 2200);
+    } catch {
+      toast.error('Clipboard copy unavailable.');
+    }
+  }
+
+  const { kpis, deltas } = telemetry;
+  const archiveCount = reports.length + aiResponses.length;
 
   return (
     <div className="app-glass-canvas min-h-0 flex flex-col bg-background lumina-mesh-bg">
-
       <main className="workspace-page relative flex-1 w-full">
-        <div className="w-full flex flex-col gap-6 sm:gap-7">
+        <div className="mx-auto flex w-full max-w-6xl flex-col gap-5 pb-10">
+          {/* Top Telemetry Control Bar */}
+          <header className="flex flex-col gap-3 rounded-2xl border border-border/60 app-panel-fill p-4 sm:p-5">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+              <div className="min-w-0">
+                <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+                  <h1 className="text-lg font-bold tracking-tight text-foreground">
+                    Telemetry & Coaching
+                  </h1>
+                  <span className="font-mono text-xs tabular-nums text-muted-foreground">
+                    {windowSpec.label} · {windowSpec.dayCount} days
+                  </span>
+                </div>
+                <p className="mt-0.5 text-xs text-muted-foreground">
+                  Cross-pillar patterns across focus sessions, habits, tasks, goals, and journal reflections.
+                </p>
+              </div>
 
-          {/* Subtitle description */}
-          <div className="pt-1">
-            <p className="text-xs text-muted-foreground leading-relaxed">
-              Review patterns from your journal, create a prompt to use with an AI service, or save a factual summary of your reflections.
-            </p>
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <button
+                  type="button"
+                  onClick={() => void handleCopyContextCard()}
+                  title="Copy compact snapshot of your Goals, Core Why, Keystone Habits & Recurring Weaknesses to seed any new AI chat"
+                  className="ui-control flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
+                >
+                  {copiedContextCard ? (
+                    <Check className="h-3.5 w-3.5 text-emerald-500" />
+                  ) : (
+                    <Copy className="h-3.5 w-3.5 text-primary" />
+                  )}
+                  <span>{copiedContextCard ? 'Copied Card' : 'Copy Context Card'}</span>
+                </button>
+
+                <WeeklyAnalysisButton
+                  initialPreset={preset}
+                  initialCustomStart={windowSpec.startDateId}
+                  initialCustomEnd={windowSpec.endDateId}
+                  externalTelemetry={telemetry}
+                  label="7-Week AI Prompt"
+                  onSavedAiResponse={() => setActiveTab('reports')}
+                />
+
+                <button
+                  type="button"
+                  onClick={() => void handleCompileDigest()}
+                  disabled={generatingDigest}
+                  className="ui-control flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                >
+                  {generatingDigest ? (
+                    <RefreshCw className="h-3.5 w-3.5 animate-spin" />
+                  ) : (
+                    <FileText className="h-3.5 w-3.5 text-teal-600 dark:text-teal-400" />
+                  )}
+                  <span>Save Digest</span>
+                </button>
+              </div>
+            </div>
+
+            {/* Period Switcher + Custom Date Inputs */}
+            <div className="flex flex-col gap-2.5 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
+              <div
+                role="group"
+                aria-label="Analysis time range"
+                className="inline-flex w-fit rounded-xl border border-border/60 bg-muted/35 p-1"
+              >
+                {RANGE_PRESETS.map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    aria-pressed={preset === item.id}
+                    onClick={() => setPreset(item.id)}
+                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold whitespace-nowrap transition-colors ${
+                      preset === item.id
+                        ? 'bg-card text-foreground shadow-2xs'
+                        : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+
+              {preset === 'custom' ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <DateField
+                    value={customStart || windowSpec.startDateId}
+                    max={todayId}
+                    onChange={(e) => setCustomStart(e.target.value)}
+                    aria-label="Analysis start date"
+                    className="h-8 w-36 py-1 font-mono text-xs"
+                  />
+                  <span className="text-xs text-muted-foreground">to</span>
+                  <DateField
+                    value={customEnd || windowSpec.endDateId}
+                    max={todayId}
+                    onChange={(e) => setCustomEnd(e.target.value)}
+                    aria-label="Analysis end date"
+                    className="h-8 w-36 py-1 font-mono text-xs"
+                  />
+                </div>
+              ) : (
+                <p className="font-mono text-[11px] tabular-nums text-muted-foreground">
+                  Baseline comparison: {windowSpec.comparisonLabel} ({windowSpec.baselineStartDateId} → {windowSpec.baselineEndDateId})
+                </p>
+              )}
+            </div>
+          </header>
+
+          {/* Anchored 5-Metric KPI Telemetry Strip */}
+          {isBootstrapping ? (
+            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <Skeleton key={i} className="h-24 rounded-2xl border border-border/60 bg-card" />
+              ))}
+            </div>
+          ) : (
+            <section
+              aria-label="Key telemetry metrics"
+              className="grid grid-cols-2 gap-3 sm:grid-cols-3 lg:grid-cols-5"
+            >
+              {/* KPI 1: Focus Time */}
+              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider">Focus Time</span>
+                  <Clock className="h-3.5 w-3.5 text-primary" />
+                </div>
+                <div className="mt-2">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                    {formatDurationSeconds(kpis.focusSeconds)}
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    <span
+                      className={
+                        deltas.focusSecondsDelta > 0
+                          ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                          : deltas.focusSecondsDelta < 0
+                            ? 'font-semibold text-rose-500'
+                            : ''
+                      }
+                    >
+                      {formatDeltaDuration(deltas.focusSecondsDelta)}
+                    </span>{' '}
+                    · {kpis.sessionsCount} sess
+                  </p>
+                </div>
+              </div>
+
+              {/* KPI 2: Chill Recovery */}
+              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider">Chill Time</span>
+                  <Coffee className="h-3.5 w-3.5 text-teal-500" />
+                </div>
+                <div className="mt-2">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-teal-700 dark:text-teal-300">
+                    {kpis.chillSeconds > 0 && kpis.chillSeconds < 60
+                      ? `${kpis.chillSeconds}s`
+                      : formatDurationSeconds(kpis.chillSeconds)}
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {kpis.chillSharePercent !== null ? `${kpis.chillSharePercent}% of tracked` : 'No tracked ratio'}
+                  </p>
+                </div>
+              </div>
+
+              {/* KPI 3: Habit Consistency */}
+              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider">Habits</span>
+                  <Flame className="h-3.5 w-3.5 text-emerald-500" />
+                </div>
+                <div className="mt-2">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                    {kpis.habitAdherenceRate !== null ? `${kpis.habitAdherenceRate}%` : '—'}
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {deltas.habitRateDelta !== null ? (
+                      <span
+                        className={
+                          deltas.habitRateDelta > 0
+                            ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                            : deltas.habitRateDelta < 0
+                              ? 'font-semibold text-rose-500'
+                              : ''
+                        }
+                      >
+                        {deltas.habitRateDelta > 0 ? `+${deltas.habitRateDelta}` : deltas.habitRateDelta} pts ·{' '}
+                      </span>
+                    ) : null}
+                    {kpis.habitCompleted}/{kpis.habitScheduled}
+                  </p>
+                </div>
+              </div>
+
+              {/* KPI 4: Task Completion */}
+              <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider">Tasks Done</span>
+                  <ListChecks className="h-3.5 w-3.5 text-primary" />
+                </div>
+                <div className="mt-2">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                    {kpis.taskCompletionRate !== null ? `${kpis.taskCompletionRate}%` : '—'}
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {deltas.taskRateDelta !== null ? (
+                      <span
+                        className={
+                          deltas.taskRateDelta > 0
+                            ? 'font-semibold text-emerald-600 dark:text-emerald-400'
+                            : deltas.taskRateDelta < 0
+                              ? 'font-semibold text-rose-500'
+                              : ''
+                        }
+                      >
+                        {deltas.taskRateDelta > 0 ? `+${deltas.taskRateDelta}` : deltas.taskRateDelta} pts ·{' '}
+                      </span>
+                    ) : null}
+                    {kpis.tasksCompleted}/{kpis.tasksPlanned}
+                  </p>
+                </div>
+              </div>
+
+              {/* KPI 5: Day & Focus Rating */}
+              <div className="col-span-2 flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4 sm:col-span-1">
+                <div className="flex items-center justify-between text-muted-foreground">
+                  <span className="text-[11px] font-semibold uppercase tracking-wider">Avg Rating</span>
+                  <Star className="h-3.5 w-3.5 text-amber-500" />
+                </div>
+                <div className="mt-2">
+                  <p className="font-mono text-2xl font-bold tabular-nums text-foreground">
+                    {kpis.avgDayRating !== null ? kpis.avgDayRating : kpis.avgSessionRating ?? '—'}
+                    <span className="ml-1 text-xs font-normal text-muted-foreground">/ 5</span>
+                  </p>
+                  <p className="mt-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    {kpis.daysJournaled} journaled · {kpis.ratedSessionsCount} focus★
+                  </p>
+                </div>
+              </div>
+            </section>
+          )}
+
+          {(reflectionsError || reportsError) && (
+            <div role="status" className="rounded-xl border border-amber-500/30 bg-amber-500/10 px-4 py-2.5 text-xs text-amber-700 dark:text-amber-200">
+              {reflectionsError || reportsError}
+            </div>
+          )}
+
+          {/* Sub-Navigation Tabs: Overview | Trends | Reports */}
+          <div className="flex items-center justify-between border-b border-border/60">
+            <nav role="tablist" aria-label="Analysis views" className="flex items-center gap-1">
+              {(
+                [
+                  { id: 'overview', label: 'Overview', icon: Activity },
+                  { id: 'trends', label: 'Trends', icon: BarChart3 },
+                  { id: 'reports', label: `Reports (${archiveCount})`, icon: FileText },
+                ] as const
+              ).map((tab) => {
+                const Icon = tab.icon;
+                const active = activeTab === tab.id;
+                return (
+                  <button
+                    key={tab.id}
+                    type="button"
+                    role="tab"
+                    aria-selected={active}
+                    onClick={() => setActiveTab(tab.id)}
+                    className={`relative flex items-center gap-2 px-4 py-2.5 text-xs font-semibold transition-colors ${
+                      active ? 'text-primary' : 'text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    <Icon className="h-3.5 w-3.5" />
+                    <span className="tabular-nums">{tab.label}</span>
+                    {active && (
+                      <span className="absolute inset-x-2 bottom-0 h-0.5 rounded-full bg-primary" />
+                    )}
+                  </button>
+                );
+              })}
+            </nav>
           </div>
 
-          <section className="rounded-2xl border border-border/60 app-panel-fill p-4 sm:p-5">
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold text-foreground">Reflection snapshot</p>
-                <p className="mt-0.5 text-xs text-muted-foreground">A count-based view of what you logged. No inferred scores.</p>
-              </div>
-              <div role="group" aria-label="Snapshot period" className="app-glass-surface flex rounded-xl border border-border/60 bg-muted/35 p-1">
-                {(['weekly', 'monthly'] as const).map((value) => <button key={value} type="button" aria-pressed={period === value} onClick={() => setPeriod(value)} className={`rounded-lg px-3 py-1.5 text-[11px] font-semibold transition ${period === value ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{value === 'weekly' ? 'This week' : 'This month'}</button>)}
-              </div>
-            </div>
-            <div className="mt-4 grid grid-cols-2 gap-2 sm:grid-cols-3">
-              <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Journal days</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodEntries.length : '—'}</p></div>
-              <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Words captured</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodWordCount : '—'}</p></div>
-              <div className="app-glass-surface rounded-xl border border-border/50 bg-background/35 px-3 py-3"><p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">Average rating</p><p className="mt-1 font-mono text-xl font-semibold text-foreground">{reflectionsLoaded ? periodAverageRating : '—'}<span className="ml-1 text-xs text-muted-foreground">/ 5</span></p></div>
-            </div>
-            <div className="mt-3 flex flex-wrap gap-x-6 gap-y-2 border-t border-border/60 pt-3 text-xs text-muted-foreground">
-              <span>Focus Time <strong className="ml-1 tabular-nums text-foreground">{formatDurationSeconds(focusTotal)}</strong></span>
-              <span>Chill Time <strong className="ml-1 tabular-nums text-teal-700 dark:text-teal-300">{chillTotal > 0 && chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</strong></span>
-            </div>
-            {reflectionsError && <p role="status" className="mt-3 rounded-xl border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-xs text-amber-700 dark:text-amber-200">{reflectionsError}</p>}
-          </section>
-
-          {/* AI Prompt Generator */}
-          <motion.div
-            {...surfaceMotion()}
-            className="app-glass-surface rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-violet-500/10 flex items-center justify-center shrink-0">
-                <Sparkles className="w-4 h-4 text-violet-400" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">AI Prompt Generator</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Works with Claude, ChatGPT, Gemini, or Perplexity
-                </p>
-              </div>
-            </div>
-
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Once you have at least 2 reflections logged this week, generate a structured analysis
-              prompt. Copy it and paste into any AI to get personalised insights on your patterns,
-              wins, and areas to improve.
-            </p>
-
-            <div className="flex justify-start">
-              <WeeklyAnalysisButton />
-            </div>
-          </motion.div>
-
-          {/* Generate reports in-app */}
-          <motion.div
-            {...surfaceMotion()}
-            className="app-glass-surface rounded-2xl border border-border/60 bg-card p-6 flex flex-col gap-4 shadow-sm"
-          >
-            <div className="flex items-center gap-2.5">
-              <div className="w-8 h-8 rounded-xl bg-violet-500/10 flex items-center justify-center shrink-0">
-                <FileText className="w-4 h-4 text-violet-400" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-foreground">Compile a Reflection Summary</p>
-                <p className="text-xs text-muted-foreground mt-0.5">
-                  Uses your saved journal entries; no AI service is called
-                </p>
-              </div>
-            </div>
-
-            <p className="text-xs sm:text-sm text-muted-foreground leading-relaxed">
-              Create a saved digest of wins, difficulties, intentions, and ratings from the past week or month. It keeps your notes factual and includes review questions instead of inferring advice.
-            </p>
-
-            <div className="flex items-center justify-between gap-3">
-              <p className="text-xs text-muted-foreground">Compile the current {period === 'weekly' ? '7-day' : '30-day'} view.</p>
-              <button
-                onClick={() => handleGenerate(period)}
-                disabled={generating !== null || !reflectionsLoaded}
-                className="h-10 px-4 rounded-xl border border-primary/20 hover:border-primary/40 bg-primary/5 hover:bg-primary/10 text-primary font-bold text-xs transition-all flex items-center justify-center gap-1.5"
-              >
-                {generating === period && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
-                Save {period === 'weekly' ? 'Weekly' : 'Monthly'} Summary
-              </button>
-            </div>
-          </motion.div>
-
-          {/* Saved Reports History List */}
-          <motion.div
-            {...surfaceMotion()}
-            className="flex flex-col gap-4 pb-8"
-          >
-            <div className="flex items-center gap-2.5 pt-3 border-t border-border/50">
-              <FileText className="w-4 h-4 text-muted-foreground" />
-              <h2 className="text-sm font-bold text-foreground tracking-tight">
-                Saved Reports History
-              </h2>
-              <span className="ml-auto text-xs font-semibold text-muted-foreground bg-muted px-2.5 py-1 rounded-full">
-                {reports.length}
-              </span>
-            </div>
-
-            <AnalysisReports
-              reports={reports}
-              loading={loading}
-              onDelete={deleteReport}
-            />
-          </motion.div>
-
+          {/* Tab Panels */}
+          <AnimatePresence mode="wait">
+            <motion.div key={activeTab} {...surfaceMotion()}>
+              {activeTab === 'overview' && (
+                <AnalysisOverviewTab telemetry={telemetry} onOpenDay={setInspectingDateId} />
+              )}
+              {activeTab === 'trends' && (
+                <AnalysisTrendsTab telemetry={telemetry} onOpenDay={setInspectingDateId} />
+              )}
+              {activeTab === 'reports' && (
+                <AnalysisReportsTab
+                  telemetry={telemetry}
+                  reports={reports}
+                  aiResponses={aiResponses}
+                  loading={reportsLoading || aiLoading}
+                  generatingDigest={generatingDigest}
+                  onCompileDigest={handleCompileDigest}
+                  onDeleteReport={deleteReport}
+                  onDeleteAiResponse={deleteAiResponse}
+                />
+              )}
+            </motion.div>
+          </AnimatePresence>
         </div>
       </main>
+
+      <DayDrilldownModal
+        dateId={inspectingDateId}
+        onClose={() => setInspectingDateId(null)}
+      />
     </div>
   );
 }
