@@ -1,7 +1,7 @@
 import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip';
 import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
-import { FocusNchillLabel } from '@/components/FocusNchillLabel';
+import { FocusLabel } from '@/components/FocusLabel';
 import { useMemo } from 'react';
 import { useLocation } from 'wouter';
 import {
@@ -102,7 +102,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
     if (loc.startsWith('/daily-blocks')) return { title: 'Schedule · Daily Blocks', icon: CalendarDays, color: 'text-sky-400' };
     if (loc.startsWith('/schedule')) return { title: 'Schedule', icon: CalendarDays, color: 'text-sky-400' };
     if (loc.startsWith('/boards')) return { title: 'Matrix', icon: LayoutGrid, color: 'text-emerald-400' };
-    if (loc.startsWith('/focus')) return { title: 'FocusNchill', titleNode: <FocusNchillLabel />, icon: Timer, color: 'text-rose-400' };
+    if (loc.startsWith('/focus')) return { title: 'Focus', titleNode: <FocusLabel />, icon: Timer, color: 'text-rose-400' };
     if (loc.startsWith('/habit-tracker')) return { title: 'Habits · Tracker', icon: Activity, color: 'text-teal-400' };
     if (loc.startsWith('/analysis')) return { title: 'Analysis', icon: BarChart2, color: 'text-violet-400' };
     if (loc.startsWith('/kaalchakra')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };

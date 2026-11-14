@@ -46,9 +46,13 @@ export function isScheduledOnDate(habit: HabitDefinition, date: Date): boolean {
   }
 
   if (schedule.type === 'interval') {
-    const anchor = schedule.anchorDate ? new Date(`${schedule.anchorDate}T00:00:00`) : new Date();
+    // Legacy incomplete schedules remain available; never anchor them to the wall clock.
+    if (!schedule.anchorDate) return true;
+    const anchor = new Date(`${schedule.anchorDate}T00:00:00`);
+    if (!Number.isFinite(anchor.getTime())) return true;
     const period = Math.max(1, schedule.intervalPeriod ?? 1);
-    return differenceInCalendarDays(date, anchor) % period === 0;
+    const elapsed = differenceInCalendarDays(date, anchor);
+    return elapsed >= 0 && elapsed % period === 0;
   }
 
   return true;

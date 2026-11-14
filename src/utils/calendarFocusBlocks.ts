@@ -39,11 +39,11 @@ export function calendarFocusBlocks(
     blocks.push({ ...block, from, to, start: minute(from), duration: Math.max(0.1, minute(to) - minute(from)) });
   };
   for (const session of chillSessions) {
-    add({ id: `chill:${session.id}`, title: 'Chill', kind: 'chill', from: Date.parse(session.startedAt), to: Date.parse(session.endedAt), chill: session });
+    add({ id: `chill:${session.id}`, title: 'Break', kind: 'chill', from: Date.parse(session.startedAt), to: Date.parse(session.endedAt), chill: session });
   }
   if (activeChill && !chillSessions.some(session => session.id === activeChill.id)) {
     const deadline = chillDeadline(activeChill);
-    add({ id: `chill:${activeChill.id}`, title: 'Chill · Running', kind: 'chill-running',
+    add({ id: `chill:${activeChill.id}`, title: 'Break · Running', kind: 'chill-running',
       from: activeChill.startedAt, to: Math.min(Math.max(now, activeChill.startedAt + 1000), deadline ?? now + 1000),
       ...(deadline && deadline >= start && deadline < end ? { deadline: minute(deadline) } : {}),
     });
@@ -68,10 +68,10 @@ export function calendarFocusBlocks(
       const to = intervals[0].start;
       for (const chill of chillBlocks) {
         if (chill.from >= to || chill.to <= from) continue;
-        add({ id: `break:${session.id}:${from}`, title: 'Break', kind: 'break', from, to: chill.from });
+        add({ id: `break:${session.id}:${from}`, title: 'Session gap', kind: 'break', from, to: chill.from });
         from = Math.max(from, chill.to);
       }
-      add({ id: `break:${session.id}:${from}`, title: 'Break', kind: 'break', from, to });
+      add({ id: `break:${session.id}:${from}`, title: 'Session gap', kind: 'break', from, to });
     });
   }
   return blocks;

@@ -24,7 +24,7 @@ import type { SegmentTask } from '@/types/tasks';
 
 type NotificationKind = 'chill' | 'focus' | 'focus-warning' | 'focus-task' | 'flow' | 'task' | 'routine' | 'backup' | 'sync';
 type DeliveryState = 'pending' | 'scheduled' | 'delivered' | 'cancelled' | 'snoozed';
-type NotificationRoute = '/' | '/focus' | '/focus?tab=chill' | '/tasks' | '/schedule' | '/accomplishments' | '/analysis' | '/settings?category=data' | '/settings?category=plugins';
+type NotificationRoute = '/' | '/focus' | '/focus?tab=break' | '/tasks' | '/schedule' | '/accomplishments' | '/analysis' | '/settings?category=data' | '/settings?category=plugins';
 
 interface PlannedNotification {
   id: string;
@@ -140,9 +140,9 @@ function buildPlan(
     const countdown = chill.mode === 'countdown';
     add({
       id: chillId, kind: 'chill', fireAt: chillAt, eventAt: chillAt,
-      title: countdown ? 'Chill time is up' : 'Chill time reminder',
-      body: countdown ? 'Your Chill session is complete.' : 'Your Chill timer is still running.',
-      route: '/focus?tab=chill', alarmSound: chill.chime, systemNotification: chill.notification,
+      title: countdown ? 'Break time is up' : 'Break time reminder',
+      body: countdown ? 'Your Break session is complete.' : 'Your Break timer is still running.',
+      route: '/focus?tab=break', alarmSound: chill.chime, systemNotification: chill.notification,
     });
   }
 

@@ -8,7 +8,7 @@ import { cn } from '@/lib/utils';
 import { HabitIcon } from '@/components/habits/HabitIcon';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { DayReviewItem, type DayReviewLayoutProps } from './DayReviewItem';
+import { DayReviewItem } from './DayReviewItem';
 
 const selectedStatusClasses: Record<HabitStatus, string> = {
   finished: 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-emerald-950',
@@ -16,7 +16,7 @@ const selectedStatusClasses: Record<HabitStatus, string> = {
   pending: 'border-primary bg-primary text-primary-foreground',
 };
 
-export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave, size, style }: DayReviewLayoutProps & {
+export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave }: {
   habit: HabitDefinition; state: HabitState; history: HabitHistory; dateId: string; busy: boolean;
   onSave: (habitId: string, state: HabitState) => Promise<boolean>;
 }) {
@@ -76,7 +76,7 @@ export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave
     </form>}
   </>;
 
-  return <DayReviewItem size={size} style={style} title={habit.name} detail={<span className="flex flex-wrap items-center justify-end gap-2">
+  return <DayReviewItem title={habit.name} detail={<span className="flex flex-wrap items-center justify-end gap-2">
       {amount && <span>{amount}</span>}
       {streak !== null && <span title={'Streak through ' + dateId} className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-1 text-amber-800 dark:text-amber-300">
         <Flame aria-hidden="true" className="size-3.5" />{streak} {streakUnit}{streak === 1 ? '' : 's'} streak

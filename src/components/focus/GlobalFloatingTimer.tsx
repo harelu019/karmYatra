@@ -72,7 +72,7 @@ export function GlobalFloatingTimer() {
   const phase = activeSession?.phase;
 
   const handleOpenFocusPage = () => {
-    setLocation(chill ? "/focus?tab=chill" : "/focus");
+    setLocation(chill ? "/focus?tab=break" : "/focus");
   };
 
   const handlePinToDesktop = async (event: React.MouseEvent) => {
@@ -130,7 +130,7 @@ export function GlobalFloatingTimer() {
                 >
                   <span className={`h-2.5 w-2.5 rounded-full ${isRunning ? "bg-emerald-500" : "bg-amber-400"}`} />
                   <span className="font-mono text-xs font-bold tabular-nums text-foreground">
-                    {chill ? <><span className="mr-1">Chill</span><ChillClock session={chill} /></> : activeSession ? <FloatingTimeText /> : "Focus"}
+                    {chill ? <><span className="mr-1">Break</span><ChillClock session={chill} /></> : activeSession ? <FloatingTimeText /> : "Focus"}
                   </span>
                   <Timer className="h-3.5 w-3.5 text-primary transition-transform group-hover:rotate-12" />
                 </button>
@@ -144,7 +144,7 @@ export function GlobalFloatingTimer() {
                 ><Pin className="h-3 w-3" /></button>}
               </div>
             ) : (
-              <FocusTimerPill label={chill ? "Floating Chill timer" : "Floating focus timer"} className="w-72" running={isRunning} phase={chill ? "Chill" : activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : <FloatingTimeText />} stopInstead={Boolean(chill)} onToggle={() => { if (chill) stopChill(); else if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
+              <FocusTimerPill label={chill ? "Floating Break timer" : "Floating focus timer"} className="w-72" running={isRunning} phase={chill ? "Break" : activeSession ? phase === "focus" ? "Focus" : "Break" : "Ready"} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : <FloatingTimeText />} stopInstead={Boolean(chill)} onToggle={() => { if (chill) stopChill(); else if (isRunning) pauseTimer(); else if (isPaused) resumeTimer(); else startTimer(); }} leading={<button type="button" onPointerDown={event => dragControls.start(event)} className="cursor-grab touch-none text-muted-foreground" aria-label="Drag focus timer"><GripVertical className="h-4 w-4" /></button>}>
                 <button type="button" onClick={handleOpenFocusPage} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Open focus workspace"><Maximize2 className="h-4 w-4" /></button>
                 {desktop && <button type="button" onClick={handlePinToDesktop} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Pin focus timer above other apps"><Pin className="h-4 w-4" /></button>}
                 <button type="button" onClick={() => setMinimizedAndPersist(true)} className="rounded-lg p-1.5 text-muted-foreground hover:bg-muted" aria-label="Minimize focus timer"><X className="h-4 w-4" /></button>

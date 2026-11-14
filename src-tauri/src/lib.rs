@@ -986,7 +986,7 @@ mod desktop {
     ) -> Result<(), String> {
         let has_session = status == "running" || status == "paused";
         let label = match status.as_str() {
-            "chill" => "Stop Chill timer",
+            "chill" => "Stop Break timer",
             "running" => "Pause focus session",
             "paused" => "Resume focus session",
             _ => "Start focus session",

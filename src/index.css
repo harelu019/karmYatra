@@ -15,16 +15,47 @@
   .workspace-page { padding-inline: 40px; }
 }
 
-/* Keep Today's tasks alongside the agenda on desktop, as a planning workspace. */
-@media (min-width: 1024px) {
-  #workspace-main { transition: margin-right 220ms cubic-bezier(.22, 1, .36, 1); }
-  html[data-today-agenda-open="true"] #workspace-main {
-    margin-right: 440px;
-  }
-  html.reduce-motion #workspace-main { transition: none; }
+/* Leave a usable task lane next to the non-modal agenda on smaller screens. */
+#today-agenda { width: min(420px, 62vw); }
+@media (min-width: 640px) {
+  #today-agenda { width: min(420px, 48vw); }
 }
-@media (prefers-reduced-motion: reduce) {
-  #workspace-main { transition: none; }
+
+.task-reorder-list { position: relative; overflow-anchor: none; }
+.task-reorder-list > [data-task-reorder-row] { position: relative; min-width: 0; user-select: none; touch-action: pan-y pinch-zoom; }
+.task-reorder-list > [data-task-reorder-primed="touch"] { touch-action: none; }
+.task-reorder-list [data-task-notes] { user-select: text; }
+.task-reorder-list > [data-task-reorder-row] [data-task-open] { cursor: grab; }
+.task-reorder-list > [data-task-reorder-active] { z-index: 2; }
+.task-reorder-list > [data-task-reorder-active] [data-task-reorder-content] {
+  cursor: grabbing;
+  pointer-events: none;
+  background: hsl(var(--card));
+  outline: 1px solid hsl(var(--primary) / .4);
+}
+[data-task-reorder-scrolling] { scroll-behavior: auto !important; overflow-anchor: none; }
+[data-task-reorder-scheduling] [data-task-reorder-content] { opacity: .55; }
+.task-reorder-agenda-ghost {
+  position: fixed;
+  inset: 0 auto auto 0;
+  z-index: 110;
+  max-width: min(15rem, 80vw);
+  overflow: hidden;
+  padding: .375rem .625rem;
+  border: 1px solid hsl(var(--primary) / .6);
+  border-radius: .5rem;
+  background: hsl(var(--popover));
+  color: hsl(var(--foreground));
+  font-size: .75rem;
+  font-weight: 600;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+}
+.task-reorder-touch { display: none; }
+@media (pointer: coarse) {
+  .task-reorder-mouse { display: none; }
+  .task-reorder-touch { display: inline; }
 }
 
 @font-face {
@@ -1267,6 +1298,7 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
 .day-review-bento {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
+  align-items: start;
   gap: .65rem;
   list-style: none;
   padding: .25rem;
@@ -1278,25 +1310,21 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
   background: linear-gradient(145deg, hsl(var(--primary) / .055), transparent 80%), hsl(var(--muted) / .25);
   transition: border-color 160ms ease;
 }
-.day-review-bento-item[data-notes] { min-height: 8rem; }
-.day-review-bento-item[data-size="wide"] { min-height: 10rem; }
+.day-review-bento-item[data-size="medium"] { min-height: 6rem; }
+.day-review-bento-item[data-size="wide"] { min-height: 7rem; }
 .day-review-bento-item:focus-within { border-color: hsl(var(--primary) / .6); }
 @container (min-width: 560px) {
-  .day-review-bento { grid-template-columns: repeat(6, minmax(0, 1fr)); }
-  .day-review-bento-item { grid-column: span 3; }
+  .day-review-bento { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .day-review-bento-item[data-size="medium"],
   .day-review-bento-item[data-size="wide"] { grid-column: 1 / -1; }
 }
-@container (min-width: 800px) {
-  .day-review-bento {
-    grid-template-columns: repeat(12, minmax(0, 1fr));
-    grid-auto-flow: row;
-    grid-auto-rows: minmax(5rem, auto);
-  }
-  .day-review-bento-item[data-size] {
-    grid-column: span var(--review-bento-span, 6);
-    grid-row: span var(--review-bento-rows, 1);
-  }
+@container (min-width: 760px) {
+  .day-review-bento { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .day-review-bento-item[data-size="compact"] { grid-column: span 2; }
+  .day-review-bento-item[data-size="medium"] { grid-column: span 3; }
 }
+.day-review-bento-item:only-child { grid-column: 1 / -1; }
+html.reduce-motion .day-review-bento-item { transition: none; }
 @media (prefers-reduced-motion: reduce) {
   .day-review-bento-item { transition: none; }
 }

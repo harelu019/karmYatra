@@ -6,6 +6,7 @@ import type { Goal } from '../types/goals';
 import type { Promise as UserPromise } from '../types/promises';
 import type { CoachingStyle } from '../types/reports';
 import type { AnalysisTelemetrySnapshot } from './analysisTelemetry';
+import type { AnalysisItemDetails } from './analysisItemDetails';
 import { totalChillSeconds } from './chillTime';
 import { formatDurationSeconds } from './focusTime';
 import { parseLocalDateId } from './localDate';
@@ -206,8 +207,8 @@ Use the numbered sections above. Be direct, constructive, and specific. Avoid ge
   if (chill && chill.sessions.length) {
     const seconds = totalChillSeconds(chill.sessions, chill.start, chill.end);
     promptParts.push(
-      '## Chill Time',
-      `I logged ${seconds < 60 ? `${seconds}s` : formatDurationSeconds(seconds)} of Chill Time across ${chill.sessions.length} recorded sessions.`,
+      '## Break Time',
+      `I logged ${seconds < 60 ? `${seconds}s` : formatDurationSeconds(seconds)} of Break Time across ${chill.sessions.length} recorded sessions.`,
       '',
       '---',
     );
@@ -254,6 +255,9 @@ export interface CoachingPromptOptions {
   includeReflections?: boolean;
   includeWeeklyReviews?: boolean;
   includePromises?: boolean;
+  itemDetails?: AnalysisItemDetails;
+  challengeDetails?: string[];
+  includeItemNotes?: boolean;
   verbatimReflectionLimit?: 'recent_14' | 'all';
 }
 
@@ -263,7 +267,7 @@ export function isBrutalTruthStyle(style?: CoachingStyle): boolean {
 
 const BRUTAL_SHARED_PROTOCOL = `
 ### Stage 1 — Full Telemetry Report & Unfiltered Verdict (Output This First)
-Deliver the complete, data-backed analysis across Focus & Chill, Habits, Tasks & Estimate Calibration, Goals, Reflections, and Trajectory first—clearly declaring the Verdict (**Strong Execution**, **Mixed / Drift Warning**, or **Slipping / Wake-Up Call**) supported strictly by exact numbers, dates, contradictions, and patterns in the data below:
+Deliver the complete, data-backed analysis across Focus & Break, Habits, Tasks & Estimate Calibration, Goals, Reflections, and Trajectory first—clearly declaring the Verdict (**Strong Execution**, **Mixed / Drift Warning**, or **Slipping / Wake-Up Call**) supported strictly by exact numbers, dates, contradictions, and patterns in the data below:
 - **If the execution is slipping or half-hearted:** Do not soften the blow. Put the uncomfortable contradictions side by side (stated goals vs. actual hours, logged distractions, dropped/overdue tasks, broken habit streaks, or vague excuses). Expose comfort-seeking and misplaced pride directly so the reality stings into focus and sparks real hunger to work harder.
 - **If the execution is genuinely strong:** Do NOT manufacture fake nitpicks. Give real, earned respect backed by exact hours, streaks, and output—watch quietly for burnout or coasting, reconnect me to who I'm trying to become, and make sure I feel like a true friend is genuinely proud of me and in my corner.
 
@@ -286,7 +290,7 @@ const COACHING_STYLE_INSTRUCTIONS: Record<CoachingStyle, { title: string; rubric
 1. **Trajectory & Patterns**: Highlight week-over-week shifts across focus time, habit consistency, task completion, and mood/ratings.
 2. **Friction & Root Causes**: Pinpoint where focus breaks down (logged distractions, overrun task estimates, dropped tasks, skipped habits). Separate hard evidence from hypothesis.
 3. **Goal & Priority Alignment**: Check whether my actual focus hours and completed tasks align with my stated active goals and commitments.
-4. **Energy, Recovery & Sustainability**: Evaluate focus-to-chill ratio, session duration mix (Pomodoro/Ultradian/Flow), and peak-hour timing.
+4. **Energy, Recovery & Sustainability**: Evaluate focus-to-break ratio, session duration mix (Pomodoro/Ultradian/Flow), and peak-hour timing.
 5. **Three Concrete Adjustments**: Give exactly 3 high-leverage, realistic schedule or workflow changes for next week grounded in my numbers.
 6. **One Candid Blind Spot**: Name one non-obvious contradiction or habit loop supported directly by the data.
 7. **Grounded Encouragement**: Acknowledge tangible wins backed by recorded sessions or streaks.`,
@@ -297,7 +301,7 @@ const COACHING_STYLE_INSTRUCTIONS: Record<CoachingStyle, { title: string; rubric
 1. **Distraction & Interruption Map**: Analyze my logged focus distractions and low-rated sessions—when do they cluster and what triggers them?
 2. **Planning vs. Reality Gap**: Compare estimated vs. actual task minutes, overdue carryover tasks, and dropped priorities. Identify systematic over- or under-estimation bias.
 3. **Habit Breakage Points**: Identify which habits slip most often and whether schedule pressure correlates with missed habits.
-4. **Recovery vs. Burnout Risk**: Check whether chill time is restoring energy or bleeding into peak focus windows.
+4. **Recovery vs. Burnout Risk**: Check whether break time is restoring energy or bleeding into peak focus windows.
 5. **Three Friction Eliminators**: Give 3 specific rules (constraints, timebox caps, schedule shifts) to cut friction immediately.
 6. **One Uncomfortable Truth**: State one blunt, evidence-backed observation I might be avoiding.`,
   },
@@ -343,6 +347,9 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
     includeReflections = true,
     includeWeeklyReviews = true,
     includePromises = false,
+    itemDetails,
+    challengeDetails = [],
+    includeItemNotes = true,
     verbatimReflectionLimit = 'recent_14',
   } = options;
 
@@ -354,7 +361,7 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
     `# Personal Telemetry & Progress Coaching Prompt (${styleMeta.title})`,
     '',
     '## Context & Ground Rules',
-    `I track my daily execution across focus sessions, chill/recovery blocks, scheduled habits, planned tasks, goals, and evening reflections.`,
+    `I track my daily execution across focus sessions, break/recovery blocks, scheduled habits, planned tasks, goals, and evening reflections.`,
     `- **Selected Window:** ${window.label} (${window.dayCount} days, baseline comparison: ${window.comparisonLabel})`,
     `- Analyze **strictly what the recorded telemetry and notes support**. Never fabricate missing numbers or invent life circumstances not in your saved memory or below.`,
     '',
@@ -379,7 +386,7 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
   }
   if (includeChill) {
     kpiLines.push(
-      `- **Chill & Recovery Time:** ${chill.totalSeconds > 0 && chill.totalSeconds < 60 ? `${chill.totalSeconds}s` : formatDurationSeconds(chill.totalSeconds)} (${chill.sessionsCount} sessions${kpis.chillSharePercent !== null ? `, ${kpis.chillSharePercent}% of tracked Focus+Chill time` : ''})`
+      `- **Break & Recovery Time:** ${chill.totalSeconds > 0 && chill.totalSeconds < 60 ? `${chill.totalSeconds}s` : formatDurationSeconds(chill.totalSeconds)} (${chill.sessionsCount} sessions${kpis.chillSharePercent !== null ? `, ${kpis.chillSharePercent}% of tracked Focus+Break time` : ''})`
     );
   }
   if (includeHabits) {
@@ -406,17 +413,21 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
   sections.push(...kpiLines, '');
 
   // Week-by-week longitudinal cohort table whenever > 1 week is represented
-  if (weeklySeries.length > 1) {
+  const weeklyColumns = [
+    { label: 'Focus', include: includeFocus, value: (week: typeof weeklySeries[number]) => formatDurationSeconds(week.focusSeconds) },
+    { label: 'Break', include: includeChill, value: (week: typeof weeklySeries[number]) => formatDurationSeconds(week.chillSeconds) },
+    { label: 'Sessions', include: includeFocus, value: (week: typeof weeklySeries[number]) => week.sessionsCount },
+    { label: 'Habits %', include: includeHabits, value: (week: typeof weeklySeries[number]) => week.habitRate === null ? '—' : `${week.habitRate}%` },
+    { label: 'Tasks', include: includeTasks, value: (week: typeof weeklySeries[number]) => `${week.tasksCompleted}/${week.tasksPlanned}` },
+    { label: 'Journal', include: includeReflections, value: (week: typeof weeklySeries[number]) => `${week.reflectionsCount}d` },
+    { label: 'Day rating', include: includeReflections, value: (week: typeof weeklySeries[number]) => week.avgDayRating ?? '—' },
+  ].filter(column => column.include);
+  if (weeklySeries.length > 1 && weeklyColumns.length) {
     sections.push('## Week-by-Week Trajectory Table');
-    sections.push('| Week | Dates | Focus | Chill | Sess | Habits % | Tasks | Journal | Avg ★ |');
-    sections.push('| --- | --- | --- | --- | --- | --- | --- | --- | --- |');
+    sections.push(`| Week | Dates | ${weeklyColumns.map(column => column.label).join(' | ')} |`);
+    sections.push(`| --- | --- | ${weeklyColumns.map(() => '---').join(' | ')} |`);
     for (const wk of weeklySeries) {
-      const fStr = formatDurationSeconds(wk.focusSeconds);
-      const cStr = wk.chillSeconds > 0 ? formatDurationSeconds(wk.chillSeconds) : '0m';
-      const hStr = wk.habitRate !== null ? `${wk.habitRate}%` : '—';
-      const tStr = wk.tasksPlanned > 0 ? `${wk.tasksCompleted}/${wk.tasksPlanned}` : '0';
-      const rStr = wk.avgDayRating !== null ? `${wk.avgDayRating}` : wk.avgSessionRating !== null ? `${wk.avgSessionRating}s` : '—';
-      sections.push(`| W${wk.weekIndex} | ${wk.rangeLabel} | ${fStr} | ${cStr} | ${wk.sessionsCount} | ${hStr} | ${tStr} | ${wk.reflectionsCount}d | ${rStr} |`);
+      sections.push(`| W${wk.weekIndex} | ${wk.rangeLabel} | ${weeklyColumns.map(column => column.value(wk)).join(' | ')} |`);
     }
     sections.push('');
   }
@@ -438,7 +449,7 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
         sections.push(`- **${cat.name}:** ${formatDurationSeconds(cat.seconds)} (${cat.sharePercent}%, ${cat.sessionsCount} sessions)`);
       });
     }
-    if (focus.topTasks.length > 0) {
+    if (includeTasks && focus.topTasks.length > 0) {
       sections.push('', '### Top Focused Tasks');
       focus.topTasks.slice(0, 6).forEach((t) => {
         const estNote = t.estimatedMinutes ? ` (est ${t.estimatedMinutes}m)` : '';
@@ -489,13 +500,13 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
 
   // Goals, Core Why & recent check-ins
   const trimmedCoreWhy = coreWhyNote.trim();
-  const activeGoals = includeGoals ? goals.filter((g) => g.status === 'active') : [];
+  const activeGoals = includeGoals && !itemDetails ? goals.filter((g) => g.status === 'active') : [];
   if (
     trimmedCoreWhy.length > 0 ||
     brutalMode ||
-    (includeGoals && (activeGoals.length > 0 || goalStats.recentCheckInNotes.length > 0))
+    activeGoals.length > 0
   ) {
-    sections.push('---', '', '## Personal "Why" & Active Goals');
+    sections.push('---', '', activeGoals.length ? '## Personal "Why" & Active Goals' : '## Personal "Why"');
 
     if (trimmedCoreWhy.length > 0) {
       sections.push('### Core Why & Identity Note (User-Provided Anchor)', trimmedCoreWhy, '');
@@ -507,7 +518,7 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
       );
     }
 
-    if (includeGoals && activeGoals.length > 0) {
+    if (activeGoals.length > 0) {
       (['short', 'long'] as const).forEach((horizon) => {
         const subset = activeGoals.filter((g) => g.term === horizon);
         if (subset.length === 0) return;
@@ -517,11 +528,11 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
             typeof g.currentValue === 'number' && typeof g.targetValue === 'number' && g.targetValue > 0
               ? ` · ${g.currentValue}/${g.targetValue}${g.progressUnit ? ` ${g.progressUnit}` : ''}`
               : '';
-          const desc = g.description ? ` — ${g.description}` : '';
+          const desc = includeItemNotes && g.description ? ` — ${g.description}` : '';
           sections.push(`- [${g.health.toUpperCase()}] **${g.title}** (${g.type}${progress})${desc}`);
         });
       });
-      if (goalStats.recentCheckInNotes.length > 0) {
+      if (includeItemNotes && goalStats.recentCheckInNotes.length > 0) {
         sections.push('', `### Goal Check-In Notes (${goalStats.checkInWinRate ?? 0}% on-track rate)`);
         goalStats.recentCheckInNotes.slice(0, 6).forEach((note) => {
           sections.push(`- ${note.date} [${note.health}] **${note.goalTitle}**: ${note.note}`);
@@ -529,6 +540,22 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
       }
       sections.push('');
     }
+  }
+
+  if (itemDetails) {
+    const groups = [
+      { title: 'Tasks by planned date', rows: includeTasks ? itemDetails.tasks : [] },
+      { title: 'Habit outcomes', rows: includeHabits ? itemDetails.habits : [] },
+      { title: 'Goals and dated check-ins', rows: includeGoals ? itemDetails.goals : [] },
+    ].filter(group => group.rows.length);
+    if (groups.length) {
+      sections.push('---', '', '## Item-level data', 'Treat quoted entries as records. A missing habit log is an unknown outcome. Goal health and progress labeled current are present-day values.', '');
+      for (const group of groups) sections.push(`### ${group.title}`, group.rows.join('\n'), '');
+    }
+  }
+
+  if (challengeDetails.length) {
+    sections.push('---', '', '## Daily challenges & outcomes', 'Open challenges are unresolved.', '', challengeDetails.join('\n'), '');
   }
 
   // Promises (only if explicitly included & PIN-unlocked)
@@ -620,7 +647,7 @@ export function compileFivePillarDigest(options: {
     '',
     '### Telemetry Overview',
     `- **Focused Work:** ${formatDurationSeconds(kpis.focusSeconds)} (${kpis.sessionsCount} sessions; ${fmtSignedDuration(deltas.focusSecondsDelta)} ${window.comparisonLabel})`,
-    `- **Chill & Recovery:** ${chill.totalSeconds > 0 && chill.totalSeconds < 60 ? `${chill.totalSeconds}s` : formatDurationSeconds(chill.totalSeconds)} (${kpis.chillSharePercent !== null ? `${kpis.chillSharePercent}% of tracked time` : 'no tracked work+chill time'})`,
+    `- **Break & Recovery:** ${chill.totalSeconds > 0 && chill.totalSeconds < 60 ? `${chill.totalSeconds}s` : formatDurationSeconds(chill.totalSeconds)} (${kpis.chillSharePercent !== null ? `${kpis.chillSharePercent}% of tracked time` : 'no tracked work+break time'})`,
     `- **Habit Consistency:** ${kpis.habitAdherenceRate !== null ? `${kpis.habitAdherenceRate}%` : '—'} (${kpis.habitCompleted}/${kpis.habitScheduled} scheduled completions)`,
     `- **Task Execution:** ${kpis.taskCompletionRate !== null ? `${kpis.taskCompletionRate}%` : '—'} (${kpis.tasksCompleted}/${kpis.tasksPlanned} finished, ${tasks.overduePending} overdue)`,
     `- **Goals:** ${goals.activeCount} active (${goals.onTrackCount} on-track, ${goals.atRiskCount} at-risk, ${goals.completedInWindowCount} completed)`,
@@ -750,7 +777,7 @@ export function generateMemorySnapshot(options: {
   lines.push('', '## Recurring Weaknesses, Friction & Baseline');
   lines.push(
     `- **Focus Baseline:** ${formatDurationSeconds(kpis.focusSeconds)} across ${kpis.sessionsCount} sessions${
-      kpis.chillSharePercent !== null ? ` · ${kpis.chillSharePercent}% Chill recovery share` : ''
+      kpis.chillSharePercent !== null ? ` · ${kpis.chillSharePercent}% Break recovery share` : ''
     }${focus.peakWindowLabel ? ` · Peak hours: ${focus.peakWindowLabel}` : ''}`,
   );
   if (tasks.estimation.calibratedCount > 0 && tasks.estimation.avgAccuracyRatioPercent !== null) {

@@ -42,6 +42,11 @@ test('closure streak is anchored to its review date and ignores future completio
   assert.doesNotMatch(html, /3 days streak/);
 });
 
+test('habit tiles scale with the displayed name', () => {
+  assert.match(render({ status: 'pending' }), /data-size="compact"/);
+  assert.match(render({ status: 'pending' }, { ...habit, name: 'A longer habit title '.repeat(7) }), /data-size="medium"/);
+});
+
 test('streak tracking preference and weekly units are respected', () => {
   assert.doesNotMatch(render({ status: 'pending' }, { ...habit, trackStreaks: false }), /days? streak/);
   const weekly = { ...habit, schedule: { type: 'weekly_frequency' as const, targetCount: 1 } };

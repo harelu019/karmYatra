@@ -1,8 +1,7 @@
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { completionMotion } from '@/components/ui/completion-motion';
 import * as React from 'react';
-import { Reorder, motion, useDragControls } from 'framer-motion';
-import { GripVertical, CalendarClock } from 'lucide-react';
+import { motion } from 'framer-motion';
 import { TaskRowBody } from '@/components/tasks/TaskRowBody';
 import { SegmentTask } from '@/types/tasks';
 import { Category } from '@/types/categories';
@@ -14,9 +13,8 @@ interface TodayTaskItemProps {
   onToggleStatus: (id: string) => void | Promise<void>;
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
-  onReorderEnd?: () => void;
   isDraggable?: boolean;
-  reorderBusy?: boolean;
+  isDragging?: boolean;
 }
 
 export function TodayTaskItem({
@@ -26,14 +24,11 @@ export function TodayTaskItem({
   onToggleStatus,
   onStartFocus,
   onInspect,
-  onReorderEnd,
   isDraggable = true,
-  reorderBusy = false,
+  isDragging = false,
 }: TodayTaskItemProps) {
   const completion = useSmoothCompletion(task.id);
   const settling = completion.isCompleting(task.id);
-  const dragControls = useDragControls();
-  const dragEndedAt = React.useRef(0);
   const isCompleted = task.status === 'finished' || settling;
   const canDrag = isDraggable && task.status !== 'finished';
 
@@ -55,67 +50,28 @@ export function TodayTaskItem({
 
   const innerContent = <TaskRowBody task={task} category={category} recordedMinutes={recordedMinutes}
     completed={isCompleted} disabled={completion.isSaving(task.id)} onComplete={handleCheckboxClick} onFocus={handlePlayClick}
-    leading={canDrag ? (<button
-            type="button"
-            aria-label={`Drag to reorder ${task.title}`}
-            title="Drag to reorder"
-            className="flex h-8 w-7 shrink-0 touch-none cursor-grab items-center justify-center -ml-1 rounded-lg text-muted-foreground/45 transition-colors hover:bg-muted/70 hover:text-foreground active:cursor-grabbing sm:opacity-60 sm:group-hover:opacity-100"
-            onPointerDown={(event) => {
-              event.stopPropagation();
-              if (event.button === 0 && !reorderBusy) dragControls.start(event);
-            }}
-            onClick={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-          >
-            <GripVertical className="w-3.5 h-3.5" />
-          </button>) : undefined}
-    schedule={!isCompleted ? (<button
-          type="button"
-          draggable
-          aria-label={`Schedule ${task.title}`}
-          title="Drag to today's schedule, or click to set a time"
-          className="flex h-8 w-8 cursor-grab items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground active:cursor-grabbing"
-          onPointerDown={event => event.stopPropagation()}
-          onClick={event => { event.stopPropagation(); window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } })); }}
-          onDragStart={event => { event.stopPropagation(); event.dataTransfer.setData('application/x-karmyatra-task', task.id); event.dataTransfer.setData('text/plain', task.id); event.dataTransfer.effectAllowed = 'move'; window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } })); }}
-          onDragEnd={event => event.stopPropagation()}
-        ><CalendarClock className="h-4 w-4" /></button>) : <span className="w-8" aria-hidden="true" />} />;
+    title={<button type="button" data-task-open aria-keyshortcuts={canDrag ? 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowRight' : undefined}
+      onKeyDown={event => {
+        if (!canDrag || !event.altKey || event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } }));
+      }}
+      className={`task-title completion-title text-left text-xs font-medium tracking-tight sm:text-sm ${task.status === 'finished' ? 'line-through text-muted-foreground' : isCompleted ? 'text-muted-foreground' : 'text-foreground'}`}
+      onClick={(event) => { event.stopPropagation(); onInspect(task); }}>{task.title}</button>} />;
 
-  if (canDrag) {
-    return (
-      <Reorder.Item
-        {...completionMotion()}
-        data-completing={settling}
-        value={task}
-        id={task.id}
-        dragListener={false}
-        dragControls={dragControls}
-        dragElastic={0.08}
-        onDragEnd={() => {
-          dragEndedAt.current = Date.now();
-          onReorderEnd?.();
-        }}
-        whileDrag={{ scale: 1.012, zIndex: 2 }}
-        className={itemClassName}
-        onClick={() => {
-          if (Date.now() - dragEndedAt.current < 250) return;
-          onInspect(task);
-        }}
-      >
-        {innerContent}
-      </Reorder.Item>
-    );
-  }
+  const row = <div className={itemClassName} data-task-reorder-content onClick={() => onInspect(task)}>{innerContent}</div>;
+
+  const rowMotion = completionMotion();
+  if (canDrag) return <motion.li {...rowMotion} layout={isDragging ? false : rowMotion.layout} style={{ overflow: 'visible' }}
+    id={task.id} data-task-reorder-row={task.id} data-completing={settling}>{row}</motion.li>;
 
   return (
     <motion.div
       {...completionMotion()}
       data-completing={settling}
       id={task.id}
-      className={itemClassName}
-      onClick={() => onInspect(task)}
     >
-      {innerContent}
+      {row}
     </motion.div>
   );
 }

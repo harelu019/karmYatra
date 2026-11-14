@@ -282,7 +282,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
   };
   subscription.listeners.add(listener);
   const current = subscription;
-  if (current.snapshot) queueMicrotask(() => { if (current.listeners.has(listener)) next(current.snapshot); });
+  if (current.snapshot) queueMicrotask(() => { if (current.listeners.has(listener)) listener.next(current.snapshot); });
   else current.refresh();
   return () => {
     current.listeners.delete(listener);

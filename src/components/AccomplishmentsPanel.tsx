@@ -61,7 +61,7 @@ export function AccomplishmentsPanel({
   return (
     <aside className="rounded-2xl border border-border/60 app-panel-fill p-3 md:sticky md:top-4 flex flex-col gap-3">
       {chillTotal > 0 && <div className="flex items-center justify-between gap-2 rounded-xl border border-teal-600/25 bg-teal-500/5 p-3 text-xs">
-        <span className="font-semibold text-teal-700 dark:text-teal-300">Chill Time</span><span className="tabular-nums">{chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</span>
+        <span className="font-semibold text-teal-700 dark:text-teal-300">Break Time</span><span className="tabular-nums">{chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</span>
       </div>}
       {totalFocusSec > 0 && (
         <div className="rounded-xl border border-primary/25 bg-primary/5 p-3 flex flex-col gap-2">

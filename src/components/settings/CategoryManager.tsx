@@ -240,7 +240,7 @@ export function CategoryManager() {
 
                   <button
                     type="button"
-                    onClick={() => archiveCategory(cat.id)}
+                    onClick={() => { void archiveCategory(cat.id).catch(err => toast.error(err?.message || "Failed to archive category")); }}
                     className="p-1.5 rounded-lg text-muted-foreground hover:text-rose-400 transition"
                     title="Archive category"
                   >
@@ -275,7 +275,7 @@ export function CategoryManager() {
                   </span>
                   <button
                     type="button"
-                    onClick={() => unarchiveCategory(cat.id)}
+                    onClick={() => { void unarchiveCategory(cat.id).catch(err => toast.error(err?.message || "Failed to restore category")); }}
                     className="flex items-center gap-1 text-[11px] font-semibold text-primary hover:underline"
                   >
                     <RotateCcw className="w-3 h-3" />
@@ -297,8 +297,8 @@ export function CategoryManager() {
               Merge Category &ldquo;{allCategories.find((c) => c.id === mergeSourceId)?.name}&rdquo;
             </h4>
             <p className="text-xs text-muted-foreground leading-relaxed">
-              All tasks, focus sessions, and segment references under this category
-              will be reassigned to the target category. History is safely preserved.
+              Tasks and recorded focus sessions in this category will move to the selected
+              category. The original category is archived after the move succeeds.
             </p>
 
             <div>

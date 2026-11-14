@@ -3,7 +3,7 @@ import * as React from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, Flame, Zap, Sparkles, Sliders, Maximize2 } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
-import { isTypingTarget, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import type { FocusMode } from '@/types/focus';
 import { FocusStage, openImmersion, type FocusTimer } from './FocusStage';
 import { FocusNotesPill } from './FocusNotesPill';
@@ -37,8 +37,7 @@ export function FocusTimerView({ timer, viewSwitcher }: {
   }, [timer.switchMode]);
   React.useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (!settings.enableShortcuts || event.defaultPrevented || isTypingTarget(event.target) || document.querySelector('[role="dialog"]')) return;
-      if (event.code === 'Space' && event.target instanceof Element && event.target.closest('button, a, select')) return;
+      if (!settings.enableShortcuts || !canHandleFocusShortcut(event, false) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
       const bindings = settings.keyboardBindings || {};
       if (shortcutMatches(event, bindings['focus:toggle'] || 'Space')) {
         event.preventDefault();
@@ -82,7 +81,7 @@ export function FocusTimerView({ timer, viewSwitcher }: {
     </div>
     <div className="focus-timer-surface flex min-h-0 flex-1 flex-col overflow-hidden rounded-3xl border border-border/60">
       <AnimatePresence initial={false} mode="wait">
-        <motion.div key={mode} initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduceMotion ? 0 : -6 }} transition={{ duration: reduceMotion ? 0 : .16, ease: [0.22, 1, 0.36, 1] }} className="flex min-h-0 w-full flex-1">
+        <motion.div key={`${mode}:${session?.phase ?? "focus"}`} initial={{ opacity: 0, y: reduceMotion ? 0 : 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: reduceMotion ? 0 : -6 }} transition={{ duration: reduceMotion ? 0 : .16, ease: [0.22, 1, 0.36, 1] }} className="flex min-h-0 w-full flex-1">
           <FocusStage timer={timer} />
         </motion.div>
       </AnimatePresence>

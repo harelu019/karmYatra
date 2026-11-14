@@ -53,7 +53,7 @@ export function AnalysisReportsTab({
               </h3>
             </div>
             <p className="text-xs leading-relaxed text-muted-foreground">
-              Snapshots all recorded signals—focus & chill totals, category distribution, habit adherence, task completion, goal health, and journal entries—into a factual Markdown summary. Works completely offline without external AI.
+              Snapshots all recorded signals—focus & break totals, category distribution, habit adherence, task completion, goal health, and journal entries—into a factual Markdown summary. Works completely offline without external AI.
             </p>
           </div>
 

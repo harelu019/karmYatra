@@ -27,7 +27,7 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { key: 'f', href: '/flashback', label: 'Flashback' },
   { key: 'y', href: '/trophies', label: 'Trophies' },
   { key: 's', href: '/settings', label: 'Settings' },
-  { key: 'o', href: '/focus', label: 'FocusNchill' },
+  { key: 'o', href: '/focus', label: 'Focus' },
 ];
 
 /** Sequence prefix key and how long (ms) it stays "armed" waiting for the next key. */
@@ -46,6 +46,14 @@ export function isTypingTarget(target: EventTarget | null): boolean {
     el.isContentEditable === true ||
     el.closest?.('[contenteditable="true"]') != null
   );
+}
+
+export function canHandleFocusShortcut(event: Pick<KeyboardEvent, 'target' | 'code' | 'defaultPrevented' | 'repeat' | 'isComposing'>, immersive: boolean): boolean {
+  if (event.defaultPrevented || event.repeat || event.isComposing || isTypingTarget(event.target)) return false;
+  const target = event.target as HTMLElement | null;
+  const owner = target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
+  if (immersive ? !owner?.hasAttribute('data-break-immersive-overlay') : Boolean(owner)) return false;
+  return event.code !== 'Space' || !target?.closest?.('button, a, select, summary, [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"]');
 }
 
 /**

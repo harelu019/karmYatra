@@ -38,12 +38,11 @@ test('rendering the review never writes a default status or changes completion',
   assert.equal(writes, 0);
 });
 
-test('interactive commitment cards retain bento layout styles and escape descriptions', () => {
-  const first = card('goal', 'on-track', { size: 'medium', item: { id: 'goal', title: 'Goal', description: '<script>unsafe</script>' } });
-  const second = card('promise', 'at-risk', { size: 'medium' });
+test('interactive commitment cards size by text and escape descriptions', () => {
+  const first = card('goal', 'on-track', { item: { id: 'goal', title: 'Goal', description: '<script>unsafe</script>' + ' Longer context.'.repeat(16) } });
+  const second = card('promise', 'at-risk');
   const html = renderToStaticMarkup(createElement(DayReviewGrid, null, first, second));
-  assert.match(html, /--review-bento-span:8/);
-  assert.match(html, /--review-bento-span:4/);
+  assert.deepEqual([...html.matchAll(/data-size="([a-z]+)"/g)].map(match => match[1]), ['wide', 'compact']);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
 });

@@ -1,9 +1,7 @@
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { DateField } from '@/components/ui/date-field';
-import * as React from 'react';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Copy, Play, Repeat, Trash2, X } from 'lucide-react';
+import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { CalendarClock, CheckCircle2, ChevronDown, ClipboardList, Copy, FileText, Layers3, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useTasks, type TaskEdits } from '@/hooks/useTasks';
@@ -12,11 +10,11 @@ import { useGoals } from '@/hooks/useGoals';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useSettings } from '@/context/SettingsContext';
 import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskPriority } from '@/types/tasks';
-import { prefersReducedMotion } from '@/lib/confetti';
-import { collapseMotion } from '@/lib/uiMotion';
-import { getRecurrenceLabel } from '@/utils/taskRecurrence';
+import { getOccurrenceDate, getRecurrenceLabel } from '@/utils/taskRecurrence';
+import { parseLocalDateId } from '@/utils/localDate';
 import { formatTaskDate } from '@/utils/taskLists';
 import { formatDurationSeconds } from '@/utils/focusTime';
+import { taskEditFields } from '@/utils/taskCommandRules';
 import { DurationDialModal } from '@/components/modals/DurationDialModal';
 import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
 import { RecurrencePickerModal } from '@/components/modals/RecurrencePickerModal';
@@ -25,9 +23,12 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Button } from '@/components/ui/button';
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
 import { toast } from '@/lib/toast';
 import { requestFocusNotificationPermission } from '@/lib/platform/notifications';
+import './taskInspector.css';
 
 interface TaskInspectorDrawerProps {
   task: SegmentTask | null;
@@ -62,12 +63,34 @@ function taskDraft(task: SegmentTask, reminderDefault: 5 | 15 | 30): Draft {
   };
 }
 
-const editScopeOptions: { value: TaskEditScope; label: string; hint: string }[] = [
-  { value: 'occurrence', label: 'Only this one', hint: 'Updates only this date’s occurrence.' },
-  { value: 'future', label: 'This & future', hint: 'Updates this occurrence and all future repeats.' },
-  { value: 'series', label: 'All occurrences', hint: 'Renames and updates every occurrence in this series.' },
-  { value: 'others', label: 'All except this', hint: 'Updates every other occurrence while keeping this one unchanged.' },
-];
+function InspectorTile({ title, icon: Icon, summary, tone, wide, children }: {
+  title: string;
+  icon: LucideIcon;
+  summary?: string;
+  tone: 'timing' | 'organize' | 'notes' | 'activity';
+  wide?: boolean;
+  children: ReactNode;
+}) {
+  return <Collapsible defaultOpen className="task-inspector-tile min-w-0" data-tone={tone} data-wide={wide || undefined}>
+    <h3>
+      <CollapsibleTrigger className="group flex w-full min-w-0 items-center gap-2.5 rounded-[inherit] px-3.5 py-3 text-left focus-visible:outline-ring">
+        <span className="task-inspector-tile-icon grid size-8 shrink-0 place-items-center rounded-lg">
+          <Icon aria-hidden="true" className="size-4" />
+        </span>
+        <span className="min-w-0 flex-1">
+          <span className="block text-sm font-semibold leading-tight">{title}</span>
+          {summary && <span className="mt-0.5 block truncate text-xs font-normal text-muted-foreground">{summary}</span>}
+        </span>
+        <ChevronDown aria-hidden="true" className="size-4 shrink-0 text-muted-foreground transition-transform duration-150 group-data-[state=open]:rotate-180 motion-reduce:transition-none" />
+      </CollapsibleTrigger>
+    </h3>
+    <CollapsibleContent>
+      <div className="space-y-3 border-t border-border/50 px-3.5 py-3.5">{children}</div>
+    </CollapsibleContent>
+  </Collapsible>;
+}
+
+const fieldSelect = 'min-h-9 w-full min-w-0 rounded-xl border border-input bg-background px-2.5 text-sm focus-visible:outline-ring';
 
 export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline = false, onRestoreFocus, onReschedule }: TaskInspectorDrawerProps) {
   const { allTasks, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addSubtask, toggleSubtask, deleteSubtask, prepareTaskForFocus } = useTasks();
@@ -93,18 +116,25 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const [subtaskTitle, setSubtaskTitle] = useState('');
   const [repeatOpen, setRepeatOpen] = useState(false);
   const [dateOpen, setDateOpen] = useState(false);
+  const [movingDate, setMovingDate] = useState(false);
+  const [dateError, setDateError] = useState('');
   const [durationOpen, setDurationOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [repeatScope, setRepeatScope] = useState<RecurrenceEditScope>('future');
-  const [editScope, setEditScope] = useState<TaskEditScope>('occurrence');
+  const savingRef = useRef(false);
+  const openingControl = useRef<HTMLElement | null>(null);
+  const titleInput = useRef<HTMLInputElement | null>(null);
+  const rescheduleButton = useRef<HTMLButtonElement | null>(null);
+  const moveInProgress = useRef(false);
+  const controlsId = useId();
   const taskId = currentTask?.id;
-  const focusHistory = useMemo(() => taskId ? sessions.flatMap((session) => {
+  const focusHistory = useMemo(() => taskId && isOpen ? sessions.flatMap((session) => {
     if (session.phase !== 'focus') return [];
     const seconds = session.taskAttributions?.length
       ? session.taskAttributions.reduce((total, part) => total + (part.taskId === taskId ? part.durationSeconds : 0), 0)
       : session.taskId === taskId ? session.durationSeconds : 0;
     return seconds > 0 ? [{ id: session.id, startedAt: session.startedAt, seconds }] : [];
-  }).sort((a, b) => b.startedAt.localeCompare(a.startedAt)) : [], [sessions, taskId]);
+  }).sort((a, b) => b.startedAt.localeCompare(a.startedAt)) : [], [sessions, taskId, isOpen]);
 
   // A new selection starts a draft. Refreshes merge only fields the user has not edited.
   useEffect(() => {
@@ -118,8 +148,8 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       setError('');
       setSubtaskTitle('');
       setRepeatScope('future');
-      setEditScope('occurrence');
       setDateOpen(false);
+      setDateError('');
       setRepeatOpen(false);
       setDurationOpen(false);
       setCategoryOpen(false);
@@ -144,27 +174,39 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const update = <K extends Field>(field: K, value: Draft[K]) => {
     if (saving) return;
     setDraft((current) => current ? { ...current, [field]: value } : current);
-    setDirty((current) => new Set(current).add(field));
+    const original = taskDraft(baseline.current ?? task, settings.taskReminderMinutesBefore)[field];
+    setDirty((current) => {
+      const next = new Set(current);
+      if (Object.is(value, original)) next.delete(field);
+      else next.add(field);
+      return next;
+    });
     setError('');
   };
   const close = () => {
-    if (saving) return;
+    if (savingRef.current || moveInProgress.current) return;
     if (dirty.size && !window.confirm('Discard unsaved task changes?')) return;
     savedDrafts.current.delete(task.id);
     setDraft(taskDraft(task, settings.taskReminderMinutesBefore));
     baseline.current = task;
     setDirty(new Set());
     setError('');
+    setDateOpen(false);
+    setDateError('');
+    setRepeatOpen(false);
+    setDurationOpen(false);
+    setCategoryOpen(false);
+    setSubtaskTitle('');
+    setRepeatScope('future');
     onClose();
     if (inline) onRestoreFocus?.();
   };
   const isRepeating = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
-  const reducedMotion = settings.reduceMotion || prefersReducedMotion();
-  const activeScopeOption = editScopeOptions.find((opt) => opt.value === editScope) ?? editScopeOptions[0];
 
-  const save = async () => {
-    if (!dirty.size || saving || !baseline.current) return;
-    if (!draft.title.trim()) { setError('Enter a task title.'); return; }
+  const save = async (scope?: TaskEditScope) => {
+    if (!dirty.size || savingRef.current || moveInProgress.current || !baseline.current) return;
+    if (!draft.title.trim()) { setError('Enter a task title.'); titleInput.current?.focus(); return; }
+    if (draft.dueDate && !parseLocalDateId(draft.dueDate)) { setError('Enter a valid deadline in YYYY-MM-DD format.'); return; }
     const edits: TaskEdits = {};
     const expected: Partial<SegmentTask> = {};
     const normalized: TaskEdits = {
@@ -183,21 +225,18 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       Object.assign(edits, { [field]: normalized[field] });
       Object.assign(expected, { [field]: baseline.current[field] });
     }
-    const appliedScope = isRepeating ? editScope : undefined;
+    const appliedScope = isRepeating ? scope ?? 'occurrence' : undefined;
+    savingRef.current = true;
     setSaving(true);
     setError('');
     try {
+      const normalizedEdits = taskEditFields(edits, settings.autoCapitalizeTasks);
       await editTask(task.id, edits, expected, appliedScope);
       if (baseline.current?.id === task.id) {
         setDirty(new Set());
-        if (appliedScope === 'others') {
-          setDraft(taskDraft(task, settings.taskReminderMinutesBefore));
-          baseline.current = task;
-        } else {
-          const confirmed = { ...baseline.current };
-          for (const field of dirty) Object.assign(confirmed, { [field]: normalized[field] ?? undefined });
-          baseline.current = confirmed;
-        }
+        const confirmed = appliedScope === 'others' ? task : { ...baseline.current, ...normalizedEdits };
+        baseline.current = confirmed;
+        setDraft(taskDraft(confirmed, settings.taskReminderMinutesBefore));
       }
       savedDrafts.current.delete(task.id);
       if (appliedScope === 'series') toast.success('Updated all occurrences in series.');
@@ -205,7 +244,29 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       else if (appliedScope === 'others') toast.success('Updated all other occurrences (this one kept unchanged).');
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Could not save changes. Please retry.');
-    } finally { setSaving(false); }
+    } finally { savingRef.current = false; setSaving(false); }
+  };
+  const moveToDate = async (dateId: string) => {
+    if (savingRef.current || moveInProgress.current) return;
+    moveInProgress.current = true;
+    setMovingDate(true);
+    setDateError('');
+    try {
+      await moveTaskDate(task.id, dateId);
+      if (baseline.current?.id === task.id) {
+        setDateOpen(false);
+        requestAnimationFrame(() => rescheduleButton.current?.focus({ preventScroll: true }));
+      }
+    } catch (err) {
+      if (baseline.current?.id === task.id) setDateError(err instanceof Error ? err.message : 'Could not reschedule task.');
+    } finally { moveInProgress.current = false; setMovingDate(false); }
+  };
+  const duplicate = async () => {
+    if (duplicating) return;
+    setDuplicating(true);
+    try { await duplicateTask(task.id); toast.success('Task duplicated.'); }
+    catch (err) { toast.error(err instanceof Error ? err.message : 'Could not duplicate task.'); }
+    finally { setDuplicating(false); }
   };
   const run = (action: Promise<unknown>, message: string) => { void action.catch((err) => toast.error(err instanceof Error ? err.message : message)); };
   const startFocus = async () => {
@@ -221,95 +282,249 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     try { await deleteTask(task.id); onClose(); if (inline) onRestoreFocus?.(); }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not delete this task.'); }
   };
-  const subtasks = task.subtasks || [];
+  const subtasks = task.subtasks ?? [];
+  const completedSubtasks = subtasks.filter((item) => item.completed).length;
+  const focusSeconds = focusHistory.reduce((total, session) => total + session.seconds, 0) || (task.actualMinutes ?? 0) * 60;
+  const plannedDate = formatTaskDate(task.dateId) || 'Unscheduled';
+  const categoryName = categories.find((category) => category.id === draft.categoryId)?.name;
+  const goalName = goals.find((goal) => goal.id === draft.goalId)?.title;
+  const repeatLabel = getRecurrenceLabel(task.recurrence);
+  const repeatStart = getOccurrenceDate(task);
+  const canSave = dirty.size > 0 && !saving && !movingDate;
   const content = <>
-    <div className="flex items-center justify-between border-b border-border/60 p-4">
-      {inline ? <h2 className="text-sm font-semibold">Task details</h2> : <SheetTitle className="text-sm">Task details</SheetTitle>}
-      {inline && <button type="button" onClick={close} aria-label="Close task details" className="rounded-lg p-1 focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" /></button>}
-    </div>
-    <div className="flex-1 space-y-5 overflow-y-auto p-4">
-      {task.status === 'pending' && <Button type="button" className="w-full" disabled={saving} onClick={() => void startFocus()}><Play className="mr-2 h-4 w-4" /> Start Focus</Button>}
-      <Button type="button" variant="outline" className="w-full" disabled={saving || duplicating} onClick={async () => {
-        if (duplicating) return;
-        setDuplicating(true);
-        try { await duplicateTask(task.id); toast.success('Saved task duplicated as a new, independent task.'); }
-        catch (err) { toast.error(err instanceof Error ? err.message : 'Could not duplicate task.'); }
-        finally { setDuplicating(false); }
-      }}><Copy className="mr-2 h-4 w-4" />{duplicating ? 'Duplicating…' : 'Duplicate task'}</Button>
-      {dirty.size > 0 && <p className="text-xs text-muted-foreground">Duplication uses the saved task; save your changes first to include them.</p>}
-      <div className="space-y-1.5">
-        <Label>Planned date</Label>
-        <div className="flex items-center justify-between gap-2"><span className="text-sm">{formatTaskDate(task.dateId) || 'Unscheduled'}</span><Button type="button" size="sm" variant="outline" onClick={() => onReschedule ? onReschedule() : setDateOpen((open) => !open)} aria-expanded={onReschedule ? undefined : dateOpen}>Reschedule</Button></div>
-        {!onReschedule && dateOpen && <TaskDateOptions key={task.id} todayId={todayId} initialDateId={task.dateId || todayId} submitLabel="Move task" onSelect={(dateId) => { void moveTaskDate(task.id, dateId).then(() => setDateOpen(false)).catch((err) => toast.error(err instanceof Error ? err.message : 'Could not reschedule task')); }} />}
+    <header className="task-inspector-header flex items-start justify-between gap-4 border-b border-border/60 px-4 py-3.5 sm:px-5">
+      <div className="min-w-0 pr-8">
+        {inline ? <h2 className="text-base font-semibold">Task details</h2> : <SheetTitle tabIndex={-1} className="text-base focus:outline-none">Task details</SheetTitle>}
+        <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground">
+          <span>{plannedDate}</span>
+          <span aria-hidden="true">·</span>
+          <span>{task.status === 'finished' ? 'Completed' : task.status === 'dropped' ? 'Dropped' : 'Pending'}</span>
+          {isRepeating && <span className="inline-flex items-center gap-1"><Repeat aria-hidden="true" className="size-3" /> Repeating</span>}
+        </div>
       </div>
-      <div className="space-y-1.5"><Label htmlFor="inspector-title">Title</Label><Input id="inspector-title" value={draft.title} onChange={(e) => update('title', e.target.value)} /></div>
-      <div className="grid grid-cols-2 gap-3">
-        <div className="space-y-1.5"><Label htmlFor="inspector-time">Scheduled start</Label><Input id="inspector-time" type="time" value={draft.scheduledTime} onChange={(e) => update('scheduledTime', e.target.value)} /></div>
-        <div className="space-y-1.5"><div className="flex items-center justify-between"><Label htmlFor="inspector-estimate">Estimate (minutes)</Label><button type="button" onClick={() => setDurationOpen(true)} className="text-xs text-primary underline">Dial</button></div><Input id="inspector-estimate" type="number" min="1" max="600" value={draft.estimatedMinutes || ''} onChange={(e) => update('estimatedMinutes', Number(e.target.value))} /></div>
-      </div>
-      <div className="space-y-1.5"><Label htmlFor="inspector-deadline">Deadline</Label><DateField id="inspector-deadline" value={draft.dueDate} onChange={(e) => update('dueDate', e.target.value)} /></div>
-      {(focusHistory.length > 0 || Boolean(task.actualMinutes)) && <details className="rounded-xl border border-border/60 p-3">
-        <summary className="cursor-pointer text-sm font-medium">Focus history <span className="text-xs font-normal text-muted-foreground">
-          {formatDurationSeconds(focusHistory.reduce((seconds, session) => seconds + session.seconds, 0) || (task.actualMinutes ?? 0) * 60)}
-        </span></summary>
-        {focusHistory.length > 0 && <ul className="mt-2 divide-y divide-border text-xs">
-          {focusHistory.slice(0, 5).map((session) => <li className="flex justify-between gap-2 py-1.5" key={session.id}>
-            <time dateTime={session.startedAt}>{new Date(session.startedAt).toLocaleDateString()}</time>
-            <span>{formatDurationSeconds(session.seconds)}</span>
-          </li>)}
-        </ul>}
-      </details>}
-      <div className="space-y-3 rounded-xl border border-border/60 p-3">
-        <label className="flex items-center justify-between gap-3 text-sm"><span>Remind me before this task</span><input type="checkbox" checked={draft.reminderEnabled} onChange={(e) => { update('reminderEnabled', e.target.checked); if (e.target.checked && settings.taskRemindersEnabled) void requestFocusNotificationPermission().catch(() => false); }} /></label>
-        <label className="flex items-center justify-between gap-3 text-xs">Reminder lead time<select value={draft.reminderMinutesBefore} onChange={(e) => update('reminderMinutesBefore', Number(e.target.value) as 5 | 15 | 30)} className="rounded-lg border bg-background p-2"><option value={5}>5 minutes</option><option value={15}>15 minutes</option><option value={30}>30 minutes</option></select></label>
-        {!settings.taskRemindersEnabled && <p className="text-xs text-muted-foreground">Enable scheduled task reminders in Settings to receive them.</p>}
-      </div>
-      <div className="space-y-2"><Label htmlFor="inspector-priority">Priority</Label><select id="inspector-priority" value={draft.priority ?? ''} onChange={(e) => update('priority', e.target.value ? Number(e.target.value) as TaskPriority : undefined)} className="w-full rounded-lg border bg-background p-2 text-sm"><option value="">None</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option></select></div>
-      <div className="space-y-2"><div className="flex items-center justify-between"><Label htmlFor="inspector-category">Category</Label><button type="button" onClick={() => setCategoryOpen(true)} className="text-xs text-primary underline">Manage</button></div><select id="inspector-category" value={draft.categoryId} onChange={(e) => update('categoryId', e.target.value)} className="w-full rounded-lg border bg-background p-2 text-sm"><option value="">None</option>{categories.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}</select></div>
-      <div className="space-y-2"><Label htmlFor="inspector-goal">Supports a goal</Label><select id="inspector-goal" value={draft.goalId} onChange={(e) => update('goalId', e.target.value)} className="w-full rounded-lg border bg-background p-2 text-sm"><option value="">No goal linked</option>{goals.filter((g) => g.status === 'active' || g.id === task.goalId).map((g) => <option key={g.id} value={g.id}>{g.title}{g.status !== 'active' ? ' (inactive)' : ''}</option>)}</select></div>
-      <div className="space-y-2"><Label htmlFor="inspector-notes">Notes &amp; equations</Label><Textarea id="inspector-notes" rows={4} value={draft.notes} onChange={(e) => update('notes', e.target.value)} /></div>
-      <div className="space-y-2 border-t pt-4"><div className="flex items-center justify-between"><span className="text-sm font-medium">Repeat: {getRecurrenceLabel(task.recurrence)}</span><Button type="button" variant="outline" size="sm" onClick={() => setRepeatOpen(true)}><Repeat className="mr-1 h-3 w-3" /> Configure</Button></div>{isRepeating && <label className="block text-xs">Apply repeat schedule changes to<select value={repeatScope} onChange={(e) => setRepeatScope(e.target.value as RecurrenceEditScope)} className="mt-1 w-full rounded-lg border bg-background p-2"><option value="occurrence">Only this occurrence</option><option value="future">This and future occurrences</option><option value="series">Entire series</option></select></label>}</div>
-      <div className="space-y-2 border-t pt-4"><h3 className="text-sm font-medium">Checklist ({subtasks.filter((s) => s.completed).length}/{subtasks.length})</h3>{subtasks.map((st) => <div key={st.id} className="flex items-center gap-2"><button type="button" onClick={() => run(toggleSubtask(task.id, st.id), 'Could not update subtask')} aria-label={`${st.completed ? 'Reopen' : 'Complete'} ${st.title}`} className="flex flex-1 items-center gap-2 text-left text-sm"><CheckCircle2 className={`h-4 w-4 ${st.completed ? 'text-primary' : 'text-muted-foreground'}`} /><span className={st.completed ? 'line-through' : ''}>{st.title}</span></button><button type="button" aria-label={`Delete ${st.title}`} onClick={() => run(deleteSubtask(task.id, st.id), 'Could not delete subtask')} className="rounded p-1 focus-visible:ring-2 focus-visible:ring-ring"><X className="h-4 w-4" /></button></div>)}<form className="flex gap-2" onSubmit={(e) => { e.preventDefault(); if (!subtaskTitle.trim()) return; void addSubtask(task.id, subtaskTitle.trim()).then(() => setSubtaskTitle('')).catch(() => toast.error('Could not add subtask')); }}><Input aria-label="New subtask" placeholder="Add subtask" value={subtaskTitle} onChange={(e) => setSubtaskTitle(e.target.value)} /><Button type="submit" size="sm" variant="secondary">Add</Button></form></div>
-      {error && <div role="alert" className="space-y-2 text-sm text-destructive"><p>{error} Your draft is still here.</p>{dirty.size > 0 && <div className="flex flex-wrap gap-2"><Button type="button" size="sm" variant="outline" onClick={() => { baseline.current = task; setError('Latest task values loaded as the save baseline. Review your draft and save again to apply it.'); }}>Keep my draft</Button><Button type="button" size="sm" variant="outline" onClick={() => { baseline.current = task; setDraft(taskDraft(task, settings.taskReminderMinutesBefore)); setDirty(new Set()); setError(''); }}>Use latest values</Button></div>}</div>}
-    </div>
-    <div className="border-t border-border/60 p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
-      <AnimatePresence initial={false}>
-        {isRepeating && dirty.size > 0 && (
-          <motion.div key="repeat-edit-scope" {...collapseMotion(reducedMotion)} className="overflow-hidden">
-            <div className="mb-3 space-y-2 rounded-xl border border-border/60 bg-muted/25 p-2.5">
-              <p className="text-[11px] font-semibold text-foreground">Apply changes to</p>
-              <div role="radiogroup" aria-label="Apply changes to repeating task" className="grid grid-cols-2 gap-1.5">
-                {editScopeOptions.map((option) => {
-                  const selected = editScope === option.value;
-                  return (
-                    <button
-                      key={option.value}
-                      type="button"
-                      role="radio"
-                      aria-checked={selected}
-                      disabled={saving}
-                      onClick={() => setEditScope(option.value)}
-                      className={`rounded-lg border px-2.5 py-1.5 text-left text-xs font-medium transition-[background-color,border-color,color] duration-150 ${
-                        selected
-                          ? 'border-primary/60 bg-primary/12 text-primary'
-                          : 'border-border/60 bg-background/60 text-muted-foreground hover:bg-muted/60 hover:text-foreground'
-                      }`}
-                    >
-                      {option.label}
-                    </button>
-                  );
-                })}
+      {inline && <button type="button" onClick={close} aria-label="Close task details" className="rounded-lg p-1 focus-visible:ring-2 focus-visible:ring-ring"><X className="size-4" /></button>}
+    </header>
+
+    <div className="task-inspector-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5" aria-busy={saving || movingDate}>
+      <div className="task-inspector-grid grid items-start gap-2.5" key={task.id}>
+        <section className="task-inspector-tile task-inspector-title min-w-0 space-y-3 p-3.5" data-wide>
+          <div className="space-y-1.5">
+            <Label htmlFor={controlsId + '-title'}>Title</Label>
+            <Input ref={titleInput} id={controlsId + '-title'} value={draft.title} disabled={saving} autoComplete="off"
+              aria-invalid={error === 'Enter a task title.' || undefined} onChange={(event) => update('title', event.target.value)} className="min-w-0 font-semibold" />
+          </div>
+          <div className="flex flex-wrap gap-2">
+            {task.status === 'pending' && <Button type="button" size="sm" disabled={saving || movingDate} onClick={() => void startFocus()}>
+              <Play aria-hidden="true" /> Start Focus
+            </Button>}
+            <Button type="button" size="sm" variant="outline" disabled={saving || movingDate || duplicating} onClick={() => void duplicate()}>
+              <Copy aria-hidden="true" /> {duplicating ? 'Duplicating…' : 'Duplicate task'}
+            </Button>
+          </div>
+          {dirty.size > 0 && <p className="text-xs text-muted-foreground">Duplicates use the last saved version.</p>}
+        </section>
+
+        <div className="task-inspector-planning" data-date-open={dateOpen || undefined}>
+          <InspectorTile title="Schedule & reminders" icon={CalendarClock} tone="timing"
+            summary={[draft.scheduledTime, draft.estimatedMinutes ? draft.estimatedMinutes + ' min' : '', draft.reminderEnabled ? 'Reminder on' : ''].filter(Boolean).join(' · ') || plannedDate}>
+            <fieldset disabled={saving} className="min-w-0 space-y-3">
+              <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
+                <div><p className="text-xs text-muted-foreground">Planned date</p><p className="font-medium">{plannedDate}</p></div>
+                <Button ref={rescheduleButton} type="button" size="sm" variant="outline" disabled={movingDate} onClick={() => {
+                  if (onReschedule) onReschedule();
+                  else { setDateError(''); setDateOpen((open) => !open); }
+                }}
+                  aria-expanded={onReschedule ? undefined : dateOpen} aria-controls={!onReschedule && dateOpen ? controlsId + '-move' : undefined}>Reschedule</Button>
               </div>
-              <p className="text-[11px] text-muted-foreground">{activeScopeOption.hint}</p>
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-      <div className="flex items-center justify-between gap-2"><Button type="button" size="sm" variant="ghost" onClick={() => void remove()}><Trash2 className="mr-1 h-4 w-4" /> Delete</Button><div className="flex gap-2"><Button type="button" size="sm" variant="outline" onClick={close}>Close</Button><Button type="button" size="sm" disabled={!dirty.size || saving} onClick={() => void save()}>{saving ? 'Saving…' : 'Save changes'}</Button></div></div>
+              {!onReschedule && <Collapsible open={dateOpen}>
+                <CollapsibleContent id={controlsId + '-move'}>
+                  <TaskDateOptions key={task.id} todayId={todayId} initialDateId={task.dateId || todayId} disabled={movingDate}
+                    submitLabel={movingDate ? 'Moving…' : 'Move task'} onSelect={(dateId) => void moveToDate(dateId)} />
+                  {dateError && <p role="alert" className="mt-2 text-xs text-destructive">{dateError}</p>}
+                </CollapsibleContent>
+              </Collapsible>}
+              <div className="space-y-1.5">
+                <Label htmlFor={controlsId + '-time'}>Scheduled start</Label>
+                <Input id={controlsId + '-time'} type="time" value={draft.scheduledTime} onChange={(event) => update('scheduledTime', event.target.value)} />
+              </div>
+              <div className="space-y-1.5">
+                <div className="flex flex-wrap items-center justify-between gap-1">
+                  <Label htmlFor={controlsId + '-estimate'}>Estimate (minutes)</Label>
+                  <button type="button" onClick={() => setDurationOpen(true)} className="text-xs font-semibold text-primary hover:underline">Use dial</button>
+                </div>
+                <Input id={controlsId + '-estimate'} type="number" min="1" max="600" value={draft.estimatedMinutes || ''}
+                  onChange={(event) => update('estimatedMinutes', Number(event.target.value))} />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor={controlsId + '-deadline'} className="block">Deadline</Label>
+                <DateField id={controlsId + '-deadline'} value={draft.dueDate} onDraftChange={(value) => update('dueDate', value)} />
+              </div>
+              <label className="flex items-center justify-between gap-2 text-sm">
+                <span>Remind me before this task</span>
+                <input type="checkbox" checked={draft.reminderEnabled} className="size-4 shrink-0 accent-primary" onChange={(event) => {
+                  update('reminderEnabled', event.target.checked);
+                  if (event.target.checked && settings.taskRemindersEnabled) void requestFocusNotificationPermission().catch(() => false);
+                }} />
+              </label>
+              <label className="block space-y-1.5 text-sm">
+                <span>Reminder lead time</span>
+                <select value={draft.reminderMinutesBefore} onChange={(event) => update('reminderMinutesBefore', Number(event.target.value) as 5 | 15 | 30)} className={fieldSelect}>
+                  <option value={5}>5 minutes</option>
+                  <option value={15}>15 minutes</option>
+                  <option value={30}>30 minutes</option>
+                </select>
+              </label>
+              {!settings.taskRemindersEnabled && <p className="text-xs text-muted-foreground">Enable scheduled task reminders in Settings to receive them.</p>}
+            </fieldset>
+          </InspectorTile>
+
+          <div className="grid min-w-0 content-start gap-2.5">
+            <InspectorTile title="Organization" icon={Layers3} tone="organize"
+              summary={[draft.priority ? ['High priority', 'Medium priority', 'Low priority'][draft.priority - 1] : '', categoryName, goalName].filter(Boolean).join(' · ') || 'Priority, category, goal'}>
+              <fieldset disabled={saving} className="min-w-0 space-y-3">
+                <div className="space-y-1.5">
+                  <Label htmlFor={controlsId + '-priority'}>Priority</Label>
+                  <select id={controlsId + '-priority'} value={draft.priority ?? ''} onChange={(event) => update('priority', event.target.value ? Number(event.target.value) as TaskPriority : undefined)} className={fieldSelect}>
+                    <option value="">None</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option>
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <Label htmlFor={controlsId + '-category'}>Category</Label>
+                    <button type="button" onClick={() => setCategoryOpen(true)} className="text-xs font-semibold text-primary hover:underline">Manage</button>
+                  </div>
+                  <select id={controlsId + '-category'} value={draft.categoryId} onChange={(event) => update('categoryId', event.target.value)} className={fieldSelect}>
+                    <option value="">None</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
+                  </select>
+                </div>
+                <div className="space-y-1.5">
+                  <Label htmlFor={controlsId + '-goal'}>Supports a goal</Label>
+                  <select id={controlsId + '-goal'} value={draft.goalId} onChange={(event) => update('goalId', event.target.value)} className={fieldSelect}>
+                    <option value="">No goal linked</option>
+                    {goals.filter((goal) => goal.status === 'active' || goal.id === task.goalId).map((goal) =>
+                      <option key={goal.id} value={goal.id}>{goal.title}{goal.status !== 'active' ? ' (inactive)' : ''}</option>)}
+                  </select>
+                </div>
+              </fieldset>
+            </InspectorTile>
+            <InspectorTile title="Repeat schedule" icon={Repeat} tone="organize" summary={repeatLabel}>
+              {isRepeating && <label className="block space-y-1.5 text-sm">
+                <span>Change the repeat schedule for</span>
+                <select value={repeatScope} disabled={saving} onChange={(event) => setRepeatScope(event.target.value as RecurrenceEditScope)} className={fieldSelect}>
+                  <option value="occurrence">This occurrence</option>
+                  <option value="future">This and future occurrences</option>
+                  <option value="series">Entire series</option>
+                </select>
+              </label>}
+              <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => setRepeatOpen(true)}>
+                <Repeat aria-hidden="true" /> Configure repeats
+              </Button>
+            </InspectorTile>
+          </div>
+        </div>
+
+        <InspectorTile title="Notes & equations" icon={FileText} tone="notes" wide
+          summary={draft.notes.trim() ? draft.notes.trim().replace(/\s+/g, ' ').slice(0, 96) : undefined}>
+          <Textarea aria-label="Notes and equations" rows={4} value={draft.notes} disabled={saving}
+            placeholder="Add notes or equations…" onChange={(event) => update('notes', event.target.value)} />
+        </InspectorTile>
+
+        <InspectorTile title="Checklist" icon={ClipboardList} tone="activity" summary={completedSubtasks + ' of ' + subtasks.length + ' completed'} wide>
+          {subtasks.length > 0 && <ul className="divide-y divide-border/50">
+            {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-1.5">
+              <button type="button" onClick={() => run(toggleSubtask(task.id, item.id), 'Could not update subtask')}
+                aria-pressed={item.completed} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
+                <CheckCircle2 aria-hidden="true" className={item.completed ? 'size-4 shrink-0 text-primary' : 'size-4 shrink-0 text-muted-foreground'} />
+                <span className={item.completed ? 'min-w-0 break-words line-through' : 'min-w-0 break-words'}>{item.title}</span>
+              </button>
+              <button type="button" aria-label={'Delete ' + item.title} onClick={() => run(deleteSubtask(task.id, item.id), 'Could not delete subtask')}
+                className="shrink-0 rounded p-1 text-muted-foreground hover:text-destructive focus-visible:ring-2 focus-visible:ring-ring"><X aria-hidden="true" className="size-4" /></button>
+            </li>)}
+          </ul>}
+          <form className="flex min-w-0 gap-1.5" onSubmit={(event) => {
+            event.preventDefault();
+            if (!subtaskTitle.trim()) return;
+            void addSubtask(task.id, subtaskTitle.trim()).then(() => setSubtaskTitle('')).catch(() => toast.error('Could not add subtask'));
+          }}>
+            <Input aria-label="New subtask" className="min-w-0" placeholder="Add subtask" value={subtaskTitle} onChange={(event) => setSubtaskTitle(event.target.value)} />
+            <Button type="submit" size="sm" variant="secondary" disabled={!subtaskTitle.trim()}>Add</Button>
+          </form>
+        </InspectorTile>
+
+        {focusSeconds > 0 && <InspectorTile title="Focus history" icon={Timer} tone="timing" summary={formatDurationSeconds(focusSeconds)} wide>
+          {focusHistory.length > 0 ? <ul className="divide-y divide-border/50 text-sm">
+            {focusHistory.slice(0, 5).map((session) => <li className="flex justify-between gap-2 py-1.5" key={session.id}>
+              <time dateTime={session.startedAt}>{new Date(session.startedAt).toLocaleDateString()}</time>
+              <span>{formatDurationSeconds(session.seconds)}</span>
+            </li>)}
+          </ul> : <p className="text-sm">{formatDurationSeconds(focusSeconds)} recorded</p>}
+        </InspectorTile>}
+      </div>
     </div>
-    <DurationDialModal isOpen={durationOpen} initialMinutes={draft.estimatedMinutes || 25} onClose={() => setDurationOpen(false)} onSave={(minutes) => update('estimatedMinutes', minutes)} />
-    <CategoryManagerModal isOpen={categoryOpen} selectedCategoryId={draft.categoryId} onClose={() => setCategoryOpen(false)} onSelectCategory={(id) => update('categoryId', id || '')} />
-    <RecurrencePickerModal isOpen={repeatOpen} initialRecurrence={task.recurrence} onClose={() => setRepeatOpen(false)} onSave={(rec) => run(editTaskRecurrence(task.id, rec ?? null, task.recurrence || task.recurrenceSeriesId ? repeatScope : 'series'), 'Could not update repeat schedule')} />
+
+    <footer className="task-inspector-footer shrink-0 space-y-2.5 border-t border-border/60 px-4 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))] sm:px-5">
+      {error && <div role="alert" className="space-y-2 rounded-xl border border-destructive/25 bg-destructive/5 p-2.5 text-xs text-destructive">
+        <p>{error}</p>
+        {dirty.size > 0 && error.startsWith('This field was changed elsewhere') && <div className="flex flex-wrap gap-2">
+          <Button type="button" size="sm" variant="outline" onClick={() => { baseline.current = task; setError('Review your draft and save again to apply it over the latest values.'); }}>Keep my draft</Button>
+          <Button type="button" size="sm" variant="outline" onClick={() => { baseline.current = task; setDraft(taskDraft(task, settings.taskReminderMinutesBefore)); setDirty(new Set()); setError(''); }}>Use latest values</Button>
+        </div>}
+      </div>}
+      {isRepeating && dirty.size > 0 && <div className="space-y-1.5">
+        <div className="task-inspector-save-grid grid gap-1.5">
+          <Button type="button" size="sm" variant="outline" disabled={!canSave} onClick={() => void save('occurrence')}>Save this occurrence</Button>
+          <Button type="button" size="sm" disabled={!canSave} aria-describedby={controlsId + '-repeat-scope'} onClick={() => void save('future')}>
+            {saving ? 'Saving…' : 'Save this and future'}
+          </Button>
+        </div>
+        <p id={controlsId + '-repeat-scope'} className="text-xs text-muted-foreground">
+          {repeatStart !== task.dateId || repeatStart < todayId
+            ? 'Future edits start at the original repeat date, ' + formatTaskDate(repeatStart, true) + '. '
+            : ''}
+          Fields customized on later occurrences keep their values.
+        </p>
+      </div>}
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <Button type="button" size="sm" variant="ghost" className="text-muted-foreground hover:text-destructive" disabled={saving || movingDate} onClick={() => void remove()}>
+          <Trash2 aria-hidden="true" /> Delete
+        </Button>
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-1.5">
+          <Button type="button" size="sm" variant="ghost" disabled={saving || movingDate} onClick={close}>Close</Button>
+          {isRepeating ? dirty.size > 0 && <DropdownMenu>
+            <DropdownMenuTrigger asChild>
+              <Button type="button" size="sm" variant="outline" disabled={!canSave}>More save options <ChevronDown aria-hidden="true" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => void save('series')}>Save to all occurrences</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void save('others')}>Save to all except this occurrence</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu> : <Button type="button" size="sm" disabled={!canSave} onClick={() => void save()}>{saving ? 'Saving…' : 'Save changes'}</Button>}
+        </div>
+      </div>
+    </footer>
+
+    {durationOpen && <DurationDialModal isOpen initialMinutes={draft.estimatedMinutes || 25} onClose={() => setDurationOpen(false)} onSave={(minutes) => update('estimatedMinutes', minutes)} />}
+    {categoryOpen && <CategoryManagerModal isOpen selectedCategoryId={draft.categoryId} onClose={() => setCategoryOpen(false)} onSelectCategory={(id) => update('categoryId', id || '')} />}
+    {repeatOpen && <RecurrencePickerModal isOpen initialRecurrence={task.recurrence} onClose={() => setRepeatOpen(false)}
+      onSave={(recurrence) => run(editTaskRecurrence(task.id, recurrence ?? null, isRepeating ? repeatScope : 'series'), 'Could not update repeat schedule')} />}
   </>;
-  return inline ? <aside aria-label="Task details" className="app-glass-surface tasks-view-enter flex max-h-[calc(100dvh-11rem)] min-h-0 w-full flex-col overflow-hidden rounded-xl border border-border">{content}</aside> : <Sheet open={isOpen && Boolean(currentTask)} onOpenChange={(open) => { if (!open) close(); }}><SheetContent side="right" aria-describedby={undefined} onCloseAutoFocus={(event) => { if (onRestoreFocus) { event.preventDefault(); onRestoreFocus(); } }} className={`flex h-full w-full max-w-md flex-col gap-0 overflow-hidden p-0 data-[state=closed]:duration-150 data-[state=open]:duration-200 motion-reduce:animate-none motion-reduce:transition-none ${settings.reduceMotion ? '!animate-none !transition-none' : ''}`}>{content}</SheetContent></Sheet>;
+  if (inline) return <aside aria-label="Task details" className="task-inspector tasks-view-enter flex max-h-[calc(100dvh-11rem)] min-h-0 w-full flex-col overflow-hidden rounded-xl border border-border bg-card">{content}</aside>;
+  return <Sheet open={isOpen && Boolean(currentTask)} onOpenChange={(open) => { if (!open) close(); }}>
+    <SheetContent side="right" aria-describedby={undefined}
+      onOpenAutoFocus={(event) => {
+        const current = document.activeElement;
+        openingControl.current = current instanceof HTMLElement && current !== document.body ? current : null;
+        event.preventDefault();
+        if (event.target instanceof HTMLElement) event.target.querySelector<HTMLElement>('h2')?.focus({ preventScroll: true });
+      }}
+      onCloseAutoFocus={(event) => {
+        const target = openingControl.current;
+        openingControl.current = null;
+        if (onRestoreFocus) { event.preventDefault(); onRestoreFocus(); }
+        else if (target?.isConnected) { event.preventDefault(); target.focus({ preventScroll: true }); }
+      }}
+      className="task-inspector flex h-full w-full max-w-[38rem] flex-col gap-0 overflow-hidden p-0 shadow-none sm:max-w-[38rem]">
+      {content}
+    </SheetContent>
+  </Sheet>;
 }

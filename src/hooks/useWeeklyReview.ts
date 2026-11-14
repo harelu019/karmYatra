@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   collection,
   deleteDoc,
@@ -11,6 +11,11 @@ import {
 } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
+import { useLocalDateId } from './useWallClock';
+import { getWeekId, getWeekDates } from '@/utils/weeklyReviewDates';
+import { parseLocalDateId } from '@/utils/localDate';
+import { createScopedRequestGate } from '@/utils/scopedRequest';
+export { getWeekId, getWeekDates } from '@/utils/weeklyReviewDates';
 
 export interface WeeklyReviewResponses {
   goalsProgress: string;
@@ -36,69 +41,27 @@ export const EMPTY_WEEKLY_REVIEW_RESPONSES: WeeklyReviewResponses = {
   bigWin: '',
 };
 
-function startOfIsoWeek(date: Date): Date {
-  const copy = new Date(date);
-  copy.setHours(0, 0, 0, 0);
-  const day = copy.getDay() || 7;
-  copy.setDate(copy.getDate() - day + 1);
-  return copy;
-}
-
-function formatLocalDate(date: Date): string {
-  const year = date.getFullYear();
-  const month = String(date.getMonth() + 1).padStart(2, '0');
-  const day = String(date.getDate()).padStart(2, '0');
-  return `${year}-${month}-${day}`;
-}
-
-function getIsoWeekYear(date: Date): number {
-  const target = new Date(date.valueOf());
-  target.setDate(target.getDate() + 4 - (target.getDay() || 7));
-  return target.getFullYear();
-}
-
-function getIsoWeekNumber(date: Date): number {
-  const target = new Date(date.valueOf());
-  target.setDate(target.getDate() + 4 - (target.getDay() || 7));
-  const yearStart = new Date(target.getFullYear(), 0, 1);
-  return Math.ceil((((target.getTime() - yearStart.getTime()) / 86400000) + 1) / 7);
-}
-
-export function getWeekId(date: Date = new Date()): string {
-  const year = getIsoWeekYear(date);
-  const week = getIsoWeekNumber(date);
-  return `${year}-W${String(week).padStart(2, '0')}`;
-}
-
-export function getWeekDates(weekId: string): { start: string; end: string } {
-  const [yearStr, weekStr] = weekId.split('-W');
-  const year = Number(yearStr);
-  const week = Number(weekStr);
-  const jan4 = new Date(year, 0, 4);
-  const monday = startOfIsoWeek(jan4);
-  monday.setDate(monday.getDate() + (week - 1) * 7);
-  const sunday = new Date(monday);
-  sunday.setDate(monday.getDate() + 6);
-  return {
-    start: formatLocalDate(monday),
-    end: formatLocalDate(sunday),
-  };
-}
-
 export function useWeeklyReview() {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
-  const currentWeekId = useMemo(() => getWeekId(), []);
-  const [currentWeek, setCurrentWeek] = useState<WeeklyReview | null>(null);
-  const [allReviews, setAllReviews] = useState<WeeklyReview[]>([]);
+  const todayId = useLocalDateId();
+  const currentWeekId = useMemo(() => getWeekId(parseLocalDateId(todayId) ?? new Date()), [todayId]);
+  const [reviewState, setReviewState] = useState<{ uid: string; reviews: WeeklyReview[] }>({ uid, reviews: [] });
+  const allReviews = reviewState.uid === uid ? reviewState.reviews : [];
+  const currentWeek = allReviews.find(review => review.weekId === currentWeekId) ?? null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const requestGate = useRef(createScopedRequestGate()).current;
+  const scope = `${uid}:${currentWeekId}`;
+  requestGate.setScope(scope);
 
   const fetchAllReviews = useCallback(async () => {
+    const isCurrent = requestGate.begin(scope);
+    if (!isCurrent) return;
     if (!uid) {
-      setAllReviews([]);
-      setCurrentWeek(null);
+      setReviewState({ uid, reviews: [] });
       setLoading(false);
+      setError(null);
       return;
     }
 
@@ -107,21 +70,25 @@ export function useWeeklyReview() {
       const reviewsRef = collection(db, 'users', uid, 'weeklyReviews');
       const reviewsQuery = query(reviewsRef, orderBy('weekId', 'desc'));
       const snapshot = await getDocs(reviewsQuery);
+      if (!isCurrent()) return;
       const reviews = snapshot.docs.map((reviewDoc) => reviewDoc.data() as WeeklyReview);
-      setAllReviews(reviews);
-      setCurrentWeek(reviews.find((review) => review.weekId === currentWeekId) ?? null);
+      setReviewState({ uid, reviews });
       setError(null);
     } catch (err) {
+      if (!isCurrent()) return;
       console.error('[useWeeklyReview] Failed to fetch reviews:', err);
       setError('Failed to load weekly reviews.');
     } finally {
-      setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [uid, currentWeekId]);
+  }, [uid, requestGate, scope]);
 
   useEffect(() => {
-    fetchAllReviews();
-  }, [fetchAllReviews]);
+    requestGate.activate();
+    setError(null);
+    void fetchAllReviews();
+    return () => requestGate.invalidate();
+  }, [fetchAllReviews, requestGate]);
 
   const createOrUpdateReview = useCallback(
     async (weekId: string, responses: WeeklyReviewResponses) => {

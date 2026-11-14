@@ -1,0 +1,65 @@
+import { useRef, useState } from 'react';
+import { ChallengeDateActions, ChallengeOutcome, ChallengeOutcomeControls } from '@/components/challenges/ChallengeOutcome';
+import { Button } from '@/components/ui/button';
+import { useChallengeActions, useDayChallenges } from '@/hooks/useDayChallenges';
+import { formatTaskDate } from '@/utils/taskLists';
+import { DayReviewGrid, DayReviewItem } from './DayReviewItem';
+import { DayReviewSection } from './DayReviewSection';
+
+export function DayReviewChallenges({ dateId, todayId, onBusyChange }: { dateId: string; todayId: string; onBusyChange: (busy: boolean) => void }) {
+  const { challenges, loading, error, reload } = useDayChallenges(dateId);
+  const actions = useChallengeActions();
+  const [busy, setBusy] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [feedback, setFeedback] = useState('');
+  const saving = useRef(false);
+  const statusMessage = useRef<HTMLParagraphElement>(null);
+  const updateFeedback = (message: string) => { setSaveError(''); setFeedback(message); };
+
+  const save = async (action: () => Promise<void>, error: string) => {
+    if (saving.current) return;
+    saving.current = true;
+    setBusy(true);
+    onBusyChange(true);
+    setSaveError('');
+    setFeedback('');
+    try {
+      await action();
+      return true;
+    } catch (failure) {
+      setSaveError(failure instanceof Error ? failure.message : error);
+    } finally {
+      saving.current = false;
+      setBusy(false);
+      onBusyChange(false);
+    }
+  };
+
+  return <DayReviewSection title="Challenges" count={loading || error ? undefined : challenges.length} busy={busy}>
+    {saveError && <p role="alert" className="text-xs text-destructive">{saveError}</p>}
+    <p role="status" ref={statusMessage} tabIndex={-1} className={feedback ? 'text-xs font-medium text-primary' : 'sr-only'}>{feedback}</p>
+    {busy && <p role="status" className="text-xs text-muted-foreground">Saving challenge…</p>}
+    {error ? <div className="flex flex-wrap items-center gap-2">
+      <p role="status" className="text-xs text-muted-foreground">Could not load challenges for this day.</p>
+      <Button type="button" size="sm" variant="outline" onClick={reload}>Retry</Button>
+    </div> : loading ? <p role="status" className="text-xs text-muted-foreground">Loading challenges…</p>
+      : challenges.length ? <DayReviewGrid>
+        {challenges.map(challenge => <DayReviewItem key={challenge.id} title={challenge.title} notes={challenge.notes}
+          detail={<ChallengeOutcome status={challenge.status} />}
+          actions={<div className="space-y-1.5">
+            <ChallengeOutcomeControls title={challenge.title} status={challenge.status} busy={busy}
+              onChange={status => { void save(() => actions.setStatus(challenge.id, status), 'Could not save the challenge outcome. Please retry.'); }} />
+            <ChallengeDateActions challenge={challenge} isToday={dateId === todayId} busy={busy}
+              onKeep={() => updateFeedback(dateId === todayId ? 'Challenge kept for today.' : `Challenge kept on ${formatTaskDate(dateId)}.`)}
+              onMove={nextDate => {
+                void save(() => actions.reschedule(challenge, nextDate), 'Could not reschedule this challenge. Please retry.')
+                  .then(saved => {
+                    if (!saved) return;
+                    updateFeedback(`Challenge scheduled for ${formatTaskDate(nextDate)}.`);
+                    if (challenge.status === 'open') statusMessage.current?.focus({ preventScroll: true });
+                  });
+              }} />
+          </div>} />)}
+      </DayReviewGrid> : <p className="text-xs text-muted-foreground">No challenges saved for this day.</p>}
+  </DayReviewSection>;
+}

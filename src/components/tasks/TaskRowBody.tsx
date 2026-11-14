@@ -15,10 +15,8 @@ interface TaskRowBodyProps {
   disabled?: boolean;
   selecting?: boolean;
   title?: ReactNode;
-  leading?: ReactNode;
   checkbox?: ReactNode;
   metadata?: ReactNode;
-  schedule?: ReactNode;
   trailing?: ReactNode;
   onComplete: MouseEventHandler<HTMLButtonElement>;
   onFocus: MouseEventHandler<HTMLButtonElement>;
@@ -32,8 +30,8 @@ function duration(minutes?: number) {
 }
 
 /** The same task presentation in Today and the extended task lists. */
-export function TaskRowBody({ task, category, recordedMinutes, completed, disabled, selecting, title, leading, checkbox,
-  metadata, schedule, trailing, onComplete, onFocus }: TaskRowBodyProps) {
+export function TaskRowBody({ task, category, recordedMinutes, completed, disabled, selecting, title, checkbox,
+  metadata, trailing, onComplete, onFocus }: TaskRowBodyProps) {
   const { settings } = useSettings();
   const [notesOpen, setNotesOpen] = useState(false);
   const notesId = useId();
@@ -46,7 +44,6 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
     <div className="flex w-full min-w-0 flex-col">
       <div className="flex w-full min-w-0 items-center justify-between gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-3">
-          {leading}
           {checkbox ?? <button type="button" role="checkbox" aria-checked={completed}
             aria-label={`${completed ? 'Reopen' : 'Complete'} ${task.title}`} disabled={disabled} onClick={onComplete}
             className={`completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-[background-color,border-color,color,transform] duration-200 disabled:cursor-wait ${completed ? 'border-primary bg-primary text-primary-foreground' : 'border-border/80 hover:border-primary group-hover:scale-105'}`}>
@@ -88,7 +85,6 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
           ) : (
             <span className="hidden w-7 sm:block" aria-hidden="true" />
           )}
-          {schedule}
           <div className="flex w-10 flex-col items-end gap-0.5 text-right font-mono leading-tight sm:w-12" aria-label={`${Math.round(recordedMinutes)} minutes focused, ${task.estimatedMinutes || 0} minutes estimated`}>
             <span className="text-xs font-bold tabular-nums text-foreground">{recordedMinutes ? `${Math.round(recordedMinutes)}m` : '–'}</span>
             <span className="text-[10px] tabular-nums text-muted-foreground">{duration(task.estimatedMinutes)}</span>
@@ -106,12 +102,13 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
           <motion.div
             key="task-notes"
             id={notesId}
+            data-task-notes
             {...collapseMotion(reduced)}
             onClick={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
             className="overflow-hidden"
           >
-            <div className={`mt-2.5 ${leading ? 'ml-7 sm:ml-14' : 'ml-7'} mr-1 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words select-text`}>
+            <div className="mt-2.5 ml-7 mr-1 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words select-text">
               {trimmedNotes}
             </div>
           </motion.div>

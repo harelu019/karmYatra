@@ -199,9 +199,13 @@ function getSnapshot(tasks: SegmentTask[]): RecurrenceSnapshot {
     const occupied = new Set<string>();
     const movedDates = new Set<string>();
     for (const task of items) {
-      occupied.add(task.dateId);
       occupied.add(getOccurrenceDate(task));
-      if (isMoved(task)) movedDates.add(task.dateId);
+      // A replacement reserves its destination, including after finishing, dropping, or trashing the replacement.
+      // A carry that keeps both reserves only its original occurrence date.
+      if (isMoved(task) && task.recurrenceCarry !== 'keep') {
+        occupied.add(task.dateId);
+        movedDates.add(task.dateId);
+      }
       if (task.status === 'pending' && !task.deletedAt) append(pendingByDate, task.dateId, task);
     }
     for (const pending of pendingByDate.values()) pending.sort(comparePending);
@@ -236,12 +240,20 @@ function savedPendingTask(task: SegmentTask, policy: SeriesPolicy, todayId: stri
   return { ...task, recurrence: change.rule ? { ...change.rule, parentSeriesId: policy.id } : undefined };
 }
 
-function pendingOnDate(policy: SeriesPolicy, dateId: string, todayId: string): SegmentTask | undefined {
+function pendingOnDate(policy: SeriesPolicy, dateId: string, todayId: string): SegmentTask[] {
+  const pending: SegmentTask[] = [];
+  let includedRegularOrLegacy = false;
   for (const task of policy.pendingByDate.get(dateId) ?? []) {
     if (policy.movedDates.has(dateId) && !isMoved(task)) continue;
-    const pending = savedPendingTask(task, policy, todayId);
-    if (pending) return pending;
+    const carried = isMoved(task) && task.recurrenceCarry !== undefined;
+    if (!carried && includedRegularOrLegacy) continue;
+    const visible = savedPendingTask(task, policy, todayId);
+    if (visible) {
+      pending.push(visible);
+      if (!carried) includedRegularOrLegacy = true;
+    }
   }
+  return pending;
 }
 
 export function applyRecurrenceFieldChanges(root: SegmentTask, dateId: string): SegmentTask {
@@ -261,6 +273,14 @@ export function applyRecurrenceFieldChanges(root: SegmentTask, dateId: string): 
   return next as unknown as SegmentTask;
 }
 
+export function getRecurringDeadline(root: SegmentTask, dateId: string, inherited: SegmentTask): SegmentTask['dueDate'] {
+  if (!inherited.dueDate) return undefined;
+  const latest = root.recurrenceFieldChanges?.reduce<RecurrenceFieldChange | undefined>((previous, entry) =>
+    entry.fromDate <= dateId && (!previous || entry.fromDate >= previous.fromDate) && 'dueDate' in entry.fields
+      ? entry : previous, undefined);
+  return latest?.deadlineIsAbsolute ? inherited.dueDate : dateId;
+}
+
 export function stripRecurrenceFieldChanges(
   changes: RecurrenceFieldChange[] | undefined,
   keys: readonly string[],
@@ -275,7 +295,9 @@ export function stripRecurrenceFieldChanges(
       continue;
     }
     const filtered = Object.fromEntries(Object.entries(entry.fields).filter(([key]) => !removeSet.has(key)));
-    if (Object.keys(filtered).length > 0) next.push({ ...entry, fields: filtered });
+    if (Object.keys(filtered).length > 0) {
+      next.push({ fromDate: entry.fromDate, fields: filtered, ...('dueDate' in filtered && entry.deadlineIsAbsolute ? { deadlineIsAbsolute: true } : {}) });
+    }
   }
   return next.length ? next.sort((a, b) => a.fromDate.localeCompare(b.fromDate)) : undefined;
 }
@@ -289,13 +311,14 @@ export function mergeRecurrenceFieldChanges(
   if (!entries.length) return changes ?? [];
   const normalizedFields = Object.fromEntries(entries.map(([key, value]) => [key, value === undefined ? null : value]));
   const base = stripRecurrenceFieldChanges(changes, entries.map(([key]) => key), fromDate) ?? [];
+  const deadline = 'dueDate' in patch ? { deadlineIsAbsolute: true } : {};
   const existing = base.find((item) => item.fromDate === fromDate);
   if (existing) {
     return base.map((item) => item.fromDate === fromDate
-      ? { fromDate, fields: { ...item.fields, ...normalizedFields } }
+      ? { ...item, ...deadline, fields: { ...item.fields, ...normalizedFields } }
       : item);
   }
-  return [...base, { fromDate, fields: normalizedFields }].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
+  return [...base, { fromDate, ...deadline, fields: normalizedFields }].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
 }
 
 export function captureBaselineFieldChanges(
@@ -315,7 +338,7 @@ export function captureBaselineFieldChanges(
   const currentAtDate = existing.find((entry) => entry.fromDate === fromDate);
   if (currentAtDate) {
     return existing.map((entry) => entry.fromDate === fromDate
-      ? { fromDate, fields: { ...toCapture, ...entry.fields } }
+      ? { ...entry, fields: { ...toCapture, ...entry.fields } }
       : entry);
   }
   return [...existing, { fromDate, fields: toCapture }].sort((a, b) => a.fromDate.localeCompare(b.fromDate));
@@ -326,7 +349,8 @@ function projectOnDate(policy: SeriesPolicy, dateId: string): SegmentTask | unde
   const change = effectiveChange(policy, dateId);
   if (!change?.rule || !matchesRule(change, dateId)) return undefined;
   const template = applyRecurrenceFieldChanges(policy.root, dateId);
-  return createRecurringOccurrence({ ...template, recurrence: change.rule }, policy.id, dateId);
+  return createRecurringOccurrence({ ...template, recurrence: change.rule }, policy.id, dateId,
+    getRecurringDeadline(policy.root, dateId, template));
 }
 
 /** Indexed once per task snapshot; browsing never writes future documents. */
@@ -338,7 +362,7 @@ export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], t
   if (cached) return cached;
   const result: SegmentTask[] = [];
   for (const dateId of dates) {
-    const pending = new Map<string, SegmentTask | undefined>();
+    const pending = new Map<string, Map<string, SegmentTask>>();
     for (const task of snapshot.byDate.get(dateId) ?? []) {
       if (task.deletedAt) continue;
       const policy = snapshot.byTaskId.get(task.id);
@@ -346,9 +370,9 @@ export function projectRecurringTasks(tasks: SegmentTask[], dateIds: string[], t
         result.push(task);
         continue;
       }
-      if (!pending.has(policy.id)) pending.set(policy.id, pendingOnDate(policy, dateId, todayId));
-      const winner = pending.get(policy.id);
-      if (winner?.id === task.id) result.push(winner);
+      if (!pending.has(policy.id)) pending.set(policy.id, new Map(pendingOnDate(policy, dateId, todayId).map(item => [item.id, item])));
+      const visible = pending.get(policy.id)?.get(task.id);
+      if (visible) result.push(visible);
     }
     if (!includePreviews || dateId < todayId || !Number.isFinite(calendarNumber(dateId))) continue;
     for (const policy of snapshot.series.values()) {
@@ -401,10 +425,10 @@ function nextInSeries(policy: SeriesPolicy, fromDate: string, todayId: string, s
   for (let index = lowerBound(policy.pendingDates, fromDate); index < policy.pendingDates.length; index++) {
     const dateId = policy.pendingDates[index];
     if (projectedDate && dateId > projectedDate) break;
-    const pending = pendingOnDate(policy, dateId, todayId);
-    if (!pending) continue;
-    const slot = getOccurrenceDate(pending);
-    if (!scheduledOnly || matchesRule(effectiveChange(policy, slot), slot)) return pending;
+    for (const pending of pendingOnDate(policy, dateId, todayId)) {
+      const slot = getOccurrenceDate(pending);
+      if (!scheduledOnly || matchesRule(effectiveChange(policy, slot), slot)) return pending;
+    }
   }
   return projectedDate ? projectOnDate(policy, projectedDate) : undefined;
 }
@@ -431,7 +455,7 @@ export interface RecurringSeriesSummary {
 }
 
 function describeOccurrence(task: SegmentTask, policy: SeriesPolicy): RecurringSeriesOccurrence {
-  return { task, projected: !policy.occupied.has(task.dateId) };
+  return { task, projected: !policy.occupied.has(getOccurrenceDate(task)) };
 }
 
 function lastRecurringRule(rules: RecurrenceRuleChange[]): TaskRecurrence | null {
@@ -473,11 +497,15 @@ export function getRecurringSeriesSummaries(tasks: SegmentTask[], todayId: strin
 
 function seriesPreview(policy: SeriesPolicy, todayId: string, limit: number): RecurringSeriesOccurrence[] {
   const preview: RecurringSeriesOccurrence[] = [];
+  const count = Math.min(30, limit);
   let from: string | undefined = todayId;
-  for (let index = 0; index < Math.min(30, limit) && from; index++) {
+  while (preview.length < count && from) {
     const next = nextInSeries(policy, from, todayId);
     if (!next) break;
-    preview.push(describeOccurrence(next, policy));
+    const onDate = pendingOnDate(policy, next.dateId, todayId);
+    const projected = projectOnDate(policy, next.dateId);
+    if (projected) onDate.push(projected);
+    preview.push(...onDate.slice(0, count - preview.length).map(task => describeOccurrence(task, policy)));
     from = calendarDateId(calendarNumber(next.dateId) + 1);
   }
   return preview;
@@ -503,7 +531,7 @@ export function getRecurringSeriesHistory(tasks: SegmentTask[], seriesId: string
     else if (task.status === 'finished') state = 'completed';
     else if (task.status === 'dropped') state = 'dropped';
     else if (!savedPendingTask(task, policy, todayId)) state = 'canceled';
-    else if (pendingOnDate(policy, task.dateId, todayId)?.id !== task.id) state = 'overlapping';
+    else if (!pendingOnDate(policy, task.dateId, todayId).some(pending => pending.id === task.id)) state = 'overlapping';
     return { task, state, moved: isMoved(task) };
   }).sort((a, b) => b.task.dateId.localeCompare(a.task.dateId) || a.task.id.localeCompare(b.task.id));
 }
@@ -523,19 +551,17 @@ export function previewRecurringSeriesChange(
   let restored = 0;
   for (const dateId of policy.pendingDates) {
     if (dateId < todayId) continue;
-    const before = pendingOnDate(policy, dateId, todayId);
-    const after = pendingOnDate(updated, dateId, todayId);
-    if (before?.id !== after?.id) {
-      if (before) hidden++;
-      if (after) restored++;
-    }
+    const before = new Set(pendingOnDate(policy, dateId, todayId).map(task => task.id));
+    const after = new Set(pendingOnDate(updated, dateId, todayId).map(task => task.id));
+    hidden += [...before].filter(id => !after.has(id)).length;
+    restored += [...after].filter(id => !before.has(id)).length;
   }
   return { hidden, restored, upcoming: seriesPreview(updated, todayId, 3) };
 }
 
-export function createRecurringOccurrence(source: SegmentTask, seriesId: string, dateId: string): SegmentTask {
-  const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId,
-    recurrenceRules, recurrenceFieldChanges, recurrenceException, updatedAt, resolved, ...template } = source;
+export function createRecurringOccurrence(source: SegmentTask, seriesId: string, dateId: string, dueDate = source.dueDate ? dateId : undefined): SegmentTask {
+  const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId, dueDate: sourceDeadline,
+    recurrenceRules, recurrenceFieldChanges, recurrenceFieldOverrides, recurrenceException, recurrenceCarry, updatedAt, resolved, ...template } = source;
   return {
     ...template, id: getRecurrenceOccurrenceId(seriesId, dateId), dateId, recurrenceDateId: dateId,
     recurrenceSeriesId: seriesId, status: 'pending', isInbox: false,
@@ -543,7 +569,7 @@ export function createRecurringOccurrence(source: SegmentTask, seriesId: string,
     segmentId: '', segmentName: '',
     ...(source.linkedTemplateId ? { resolved: false } : {}),
     recurrence: { ...source.recurrence!, parentSeriesId: seriesId },
-    ...(source.dueDate ? { dueDate: dateId } : {}),
+    ...(dueDate ? { dueDate } : {}),
     ...(source.subtasks ? { subtasks: source.subtasks.map((task) => ({ ...task, completed: false })) } : {}),
   };
 }

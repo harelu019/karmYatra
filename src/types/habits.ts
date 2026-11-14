@@ -57,6 +57,9 @@ export interface HabitDefinition {
   schedule?: HabitSchedule;
   backlogTracking?: BacklogTracking;
   archivedAt?: Timestamp | string | null;
+  /** Activity-day ids stay stable when the user's day boundary changes. */
+  createdOnDate?: string;
+  archivedOnDate?: string | null;
   createdAt?: Timestamp | string;
   updatedAt?: Timestamp | string;
 
@@ -147,7 +150,7 @@ export interface DayTemplate {
 
 export interface HabitTemplates {
   /** Persistent definitions, independent of the currently selected activity day. */
-  habitDefinitions?: Record<string, HabitDefinition & { deletedAt?: string }>;
+  habitDefinitions?: Record<string, HabitDefinition & { deletedAt?: string; deletedOnDate?: string }>;
   segmentTemplates: SegmentTemplate[];
   dayTemplates: DayTemplate[];
   historyLogs?: HabitHistory;

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import { CheckCircle2, AlertTriangle } from 'lucide-react';
 import { normalizeGoalHealth } from '@/types/goals';
-import { DayReviewItem, type DayReviewLayoutProps } from './DayReviewItem';
+import { DayReviewItem } from './DayReviewItem';
 
 type ReviewHealth = 'on-track' | 'at-risk';
 export interface ReviewCommitment {
@@ -11,7 +11,7 @@ export interface ReviewCommitment {
   health?: unknown;
 }
 
-export function DayReviewCommitmentCard({ item, kind, onChange, style, size }: DayReviewLayoutProps & {
+export function DayReviewCommitmentCard({ item, kind, onChange }: {
   item: ReviewCommitment;
   kind: 'goal' | 'promise';
   onChange: (id: string, health: ReviewHealth) => Promise<void>;
@@ -37,7 +37,7 @@ export function DayReviewCommitmentCard({ item, kind, onChange, style, size }: D
     finally { busy.current = false; setSaving(false); }
   }
 
-  return <DayReviewItem title={item.title} notes={item.description} style={style} size={size ?? 'medium'}
+  return <DayReviewItem title={item.title} notes={item.description}
     className={`day-review-commitment day-review-commitment--${health}`}
     detail={<span role="status">{saving ? 'Saving…' : health === 'at-risk' ? 'At risk' : 'On track'}</span>}
     actions={<div className="w-full space-y-2">

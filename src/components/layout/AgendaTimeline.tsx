@@ -9,6 +9,7 @@ import type { SegmentTask } from '@/types/tasks';
 import type { CalendarEvent } from '@/hooks/useCalendarEvents';
 import type { TimeSegment } from '@/types/habits';
 import { layoutTimeline } from '@/utils/timelineLayout';
+import { agendaDropMinute, TODAY_AGENDA_DRAG, type TodayAgendaDrag } from '@/utils/todayAgendaDrop';
 
 const minute = (time: string) => { const [h, m] = time.split(':').map(Number); return h * 60 + m; };
 const label = (n: number) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
@@ -28,12 +29,28 @@ export function AgendaTimeline({ tasks, events, segments, sessions, chillSession
   const grid = React.useRef<HTMLDivElement>(null);
   const [preview, setPreview] = React.useState<number | null>(null);
   const [dragId, setDragId] = React.useState<string | null>(null);
+  const schedule = React.useRef(onSchedule);
+  schedule.current = onSchedule;
   React.useEffect(() => {
     if (scroll.current) scroll.current.scrollTop = Math.max(0, new Date().getHours() * 60 - 90);
     const clear = () => { setPreview(null); setDragId(null); };
+    const element = scroll.current;
+    const rowDrag = (event: Event) => {
+      const detail = (event as CustomEvent<TodayAgendaDrag>).detail;
+      if (detail.kind === 'leave') { clear(); return; }
+      const at = agendaDropMinute(detail.y, grid.current?.getBoundingClientRect().top ?? detail.y);
+      if (detail.kind === 'drop') {
+        clear();
+        schedule.current(detail.taskId, label(at));
+      } else {
+        setDragId(detail.taskId);
+        setPreview(at);
+      }
+    };
+    element?.addEventListener(TODAY_AGENDA_DRAG, rowDrag);
     window.addEventListener('dragend', clear);
     window.addEventListener('drop', clear);
-    return () => { window.removeEventListener('dragend', clear); window.removeEventListener('drop', clear); };
+    return () => { element?.removeEventListener(TODAY_AGENDA_DRAG, rowDrag); window.removeEventListener('dragend', clear); window.removeEventListener('drop', clear); };
   }, []);
   const blocks = [
     ...tasks.filter(t => t.scheduledTime).map(task => ({ id: task.id, title: task.title, start: minute(task.scheduledTime!), duration: task.estimatedMinutes || 30, task, kind: 'task', chill: undefined, session: undefined as FocusSession | undefined })),
@@ -51,9 +68,9 @@ export function AgendaTimeline({ tasks, events, segments, sessions, chillSession
       height: Math.max(3, block.end - block.start - 1),
     })),
   );
-  const dropMinute = (y: number) => Math.min(1425, Math.max(0, Math.round((y - (grid.current?.getBoundingClientRect().top ?? y)) / 15) * 15));
+  const dropMinute = (y: number) => agendaDropMinute(y, grid.current?.getBoundingClientRect().top ?? y);
   const duration = Math.max(15, tasks.find(task => task.id === dragId)?.estimatedMinutes || 30);
-  return <div ref={scroll} className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3" onDragOver={event => {
+  return <div ref={scroll} data-today-agenda-drop className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3" onDragOver={event => {
     if (!event.dataTransfer.types.includes(MIME) && !event.dataTransfer.types.includes('text/plain')) return;
     event.preventDefault(); event.dataTransfer.dropEffect = 'move';
     setPreview(dropMinute(event.clientY));
@@ -82,7 +99,7 @@ export function AgendaTimeline({ tasks, events, segments, sessions, chillSession
           width: `${placement.widthPct}%`,
           zIndex: 10 + Math.min(placement.zIndex, 14),
         };
-        const cls = 'absolute flex flex-col items-start justify-start overflow-hidden rounded-md border px-1.5 py-1 text-left text-[10px] font-semibold leading-tight ring-1 ring-background/85 shadow-sm transition-[filter,box-shadow] duration-150 ease-out hover:brightness-110';
+        const cls = 'absolute flex flex-col items-start justify-start overflow-hidden rounded-md border px-1.5 py-1 text-left text-[10px] font-semibold leading-tight ring-1 ring-background/85 shadow-sm transition-colors duration-200 ease-out motion-reduce:transition-none hover:bg-muted';
         const content = <><span className="block w-full truncate font-mono opacity-70">{label(Math.floor(block.start))}{block.task?.reminderEnabled && <Bell className="ml-1 inline h-2.5 w-2.5" aria-label="Reminder enabled" />}</span><span className="block w-full truncate font-semibold">{block.title}</span></>;
         return block.task ? <button key={block.id} type="button" style={style} draggable={block.task.status === 'pending'} onDragStart={event => { setDragId(block.id); onDragTask(event, block.task!); }} onClick={() => onChoose(block.task!)} title={`${label(Math.floor(block.start))} · ${block.title}`} className={`${cls} cursor-grab border-primary/35 bg-popover text-foreground hover:border-primary active:cursor-grabbing`}>{content}</button> : block.chill || block.kind === 'chill-running' ? <button key={block.id} type="button" style={style} onClick={() => block.chill ? onChillChoose(block.chill) : onChillOpen()} aria-label={`${block.title} at ${label(Math.floor(block.start))}`} className={`${cls} border-teal-600/45 bg-teal-100 text-teal-900 hover:border-teal-600 dark:bg-teal-950 dark:text-teal-200 ${block.kind === 'chill-running' ? 'border-dashed' : ''}`}>{content}</button> : block.session ? <button key={block.id} type="button" style={style} onClick={() => onFocusChoose(block.session!)} title={`${label(Math.floor(block.start))} · ${block.title}`} className={`${cls} border-amber-500/40 bg-popover text-amber-800 hover:border-amber-500 dark:text-amber-200`}>{content}</button> : <div key={block.id} style={style} title={block.title} className={`${cls} ${block.kind === 'break' ? 'border-slate-400/30 bg-popover text-muted-foreground' : 'border-sky-500/30 bg-popover text-sky-700 dark:text-sky-300'}`}>{content}</div>;
       })}

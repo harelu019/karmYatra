@@ -50,6 +50,9 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
       : { enabled: false },
     schedule: candidate.schedule ?? { type: 'daily' },
     archivedAt: candidate.archivedAt === undefined ? null : candidate.archivedAt,
+    createdOnDate: typeof candidate.createdOnDate === 'string' ? candidate.createdOnDate : undefined,
+    archivedOnDate: typeof candidate.archivedOnDate === 'string' ? candidate.archivedOnDate : null,
+    restDays: Array.isArray(candidate.restDays) ? candidate.restDays.filter((day): day is string => typeof day === 'string') : undefined,
     createdAt: candidate.createdAt,
     updatedAt: candidate.updatedAt,
   };

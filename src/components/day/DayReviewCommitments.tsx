@@ -19,7 +19,7 @@ function Commitments({ name, kind, items, loading, error, href, onHealthChange }
     {error ? <p role="status" className="text-xs text-muted-foreground">Could not load {name.toLowerCase()}.</p>
       : loading ? <p role="status" className="text-xs text-muted-foreground">Loading…</p>
       : items.length ? <DayReviewGrid>
-        {items.map((item) => <DayReviewCommitmentCard key={item.id} item={item} kind={kind} size={(item.description?.trim().length ?? 0) > 400 ? 'wide' : 'medium'} onChange={onHealthChange} />)}
+        {items.map((item) => <DayReviewCommitmentCard key={item.id} item={item} kind={kind} onChange={onHealthChange} />)}
       </DayReviewGrid> : <p className="text-xs text-muted-foreground">No active {name.toLowerCase()}.</p>}
     <Link href={href} className="inline-block text-xs font-semibold text-primary hover:underline">Open {name}</Link>
   </div>;

@@ -27,6 +27,8 @@ export interface DayRecord {
   topPriorities?: string[]; // Up to 3 task IDs or priority texts
   intentionsForTomorrow?: string;
   summarySnapshot?: DaySummarySnapshot;
+  /** Unfinished task IDs explicitly kept pending on this date at Day Closure. */
+  keptTaskIds?: string[];
   createdAt: string;
   updatedAt?: string;
 }

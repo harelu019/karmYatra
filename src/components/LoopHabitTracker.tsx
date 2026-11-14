@@ -1113,7 +1113,7 @@ export function LoopHabitTracker({
                 <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs">
                   <p className="font-bold text-red-200">Delete Habit & History?</p>
                   <p className="mt-1 text-red-300/90 leading-relaxed">
-                    This will permanently delete "{selectedHabit.name}" and all its history logs and schedule templates. This action cannot be undone.
+                    Delete "{selectedHabit.name}" from your habits and templates? Saved check-ins will remain in past day reviews.
                   </p>
                   <div className="mt-3 flex gap-2">
                     <button

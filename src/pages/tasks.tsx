@@ -486,6 +486,7 @@ export default function TasksPage() {
                   }} onOpenDate={openDate} />
                   : count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => <TaskSection key={section.id} section={section} collapsed={collapsed.has(section.id)}
                     manual={manualOrder && section.id === 'pending'} onToggle={toggleSection} onReorder={persistOrder}
+                    scope={`${JSON.stringify(filterRoute)}:${sectionOffset(section.id, section.total)}:${collapsed.has(section.id)}`}
                     paging={sectionsPageIndependently && section.total > TASK_LIST_PAGE_SIZE ? {
                       offset: sectionOffset(section.id, section.total), size: TASK_LIST_PAGE_SIZE,
                       onChange: (next) => setSectionOffsets((previous) => new Map(previous).set(section.id, next)),

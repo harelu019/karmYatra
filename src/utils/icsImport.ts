@@ -558,8 +558,9 @@ function splitEventAcrossDays(
     throw new Error('This timed event spans more than 8 days and cannot be represented safely in the schedule.');
   }
   let cursor = startEpoch;
-  let dayCount = 0;
-  while (cursor < endEpoch && dayCount < 8) {
+  // Eight elapsed days can span nine calendar dates when starting after
+  // midnight. The duration check above bounds this loop without losing the tail.
+  while (cursor < endEpoch) {
     const current = new Date(cursor);
     const dayStart = new Date(current.getFullYear(), current.getMonth(), current.getDate()).getTime();
     const nextDay = new Date(current.getFullYear(), current.getMonth(), current.getDate() + 1).getTime();
@@ -573,7 +574,6 @@ function splitEventAcrossDays(
     segments.push({ id: `ics_${hashText(`${sourceId}|${uid}|${occurrenceKey}|${dateId}`)}`, title, dateId, startTime, endTime, notes,
       source: 'ics', sourceCalendarId: sourceId, sourceCalendarName: calendarName, sourceEventUid: uid, sourceOccurrenceId: occurrenceKey, isAllDay: false });
     cursor = segmentEnd;
-    dayCount += 1;
   }
   return segments;
 }

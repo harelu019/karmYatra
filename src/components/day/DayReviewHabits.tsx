@@ -1,24 +1,20 @@
 import { useRef, useState } from 'react';
 import type { HabitDefinition, HabitHistory, HabitState } from '@/types/habits';
-import { isScheduledOnDate } from '@/utils/habitSchedule';
-import { parseLocalDateId } from '@/utils/localDate';
+import { getHabitsScheduledForDate } from '@/utils/habitLibrary';
 import { DayReviewGrid } from './DayReviewItem';
 import { DayReviewHabitCard } from './DayReviewHabitCard';
 import { DayReviewSection } from './DayReviewSection';
 
 
-export function DayReviewHabits({ habits, history, dateId, loading, error, onUpdate, onBusyChange }: {
-  habits: HabitDefinition[]; history: HabitHistory; dateId: string; loading: boolean; error: string | null;
+export function DayReviewHabits({ habits, history, dateId, todayId, loading, error, onUpdate, onBusyChange }: {
+  habits: HabitDefinition[]; history: HabitHistory; dateId: string; todayId?: string; loading: boolean; error: string | null;
   onUpdate: (habitId: string, date: string, state: HabitState) => Promise<void>;
   onBusyChange: (busy: boolean) => void;
 }) {
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [saveError, setSaveError] = useState('');
-  const date = parseLocalDateId(dateId);
-  const scheduled = date ? [...new Map(habits.map((habit) => [habit.id, habit])).values()].filter((habit) =>
-    isScheduledOnDate(habit, date) && !habit.restDays?.includes(dateId)
-    && !(habit.allowSkipDays && habit.skipDays?.includes(date.getDay()))) : [];
+  const scheduled = getHabitsScheduledForDate(habits, history, dateId, todayId);
 
   const save = async (habitId: string, state: HabitState) => {
     if (saving.current) return false;
@@ -45,7 +41,7 @@ export function DayReviewHabits({ habits, history, dateId, loading, error, onUpd
     {error ? <p role="status" className="text-xs text-destructive">Could not load habits for this day.</p>
       : loading ? <p role="status" className="text-xs text-muted-foreground">Loading habits…</p>
       : scheduled.length ? <DayReviewGrid>
-        {scheduled.map((habit) => <DayReviewHabitCard key={habit.id} history={history} dateId={dateId} size="medium" habit={habit} state={history[habit.id]?.[dateId] ?? { status: 'pending' }}
+        {scheduled.map((habit) => <DayReviewHabitCard key={habit.id} history={history} dateId={dateId} habit={habit} state={history[habit.id]?.[dateId] ?? { status: 'pending' }}
           busy={busy} onSave={save} />)}
       </DayReviewGrid> : <p className="text-xs text-muted-foreground">No habits scheduled for this day.</p>}
   </DayReviewSection>;

@@ -37,7 +37,7 @@ import { useGoals } from "@/hooks/useGoals";
 import { useReflections } from "@/hooks/useReflections";
 import { useSettings } from '@/context/SettingsContext';
 import { shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
-import { FocusNchillLabel } from '@/components/FocusNchillLabel';
+import { FocusLabel } from '@/components/FocusLabel';
 
 interface CommandPaletteProps {
   onOpenQuickAdd: (initialText?: string) => void;
@@ -220,10 +220,10 @@ export function CommandPalette({
 
           <CommandItem onSelect={() => runCommand(() => { if (chill) stopChill(); else startQuickChill(); })}>
             <Coffee className="h-4 w-4 text-teal-600 dark:text-teal-300" />
-            <span>{chill ? 'Stop Chill Timer' : 'Start Chill Timer'}</span>
+            <span>{chill ? 'Stop Break Timer' : 'Start Break Timer'}</span>
           </CommandItem>
-          <CommandItem onSelect={() => runCommand(() => setLocation('/focus?tab=chill'))}>
-            <Timer className="h-4 w-4 text-teal-600 dark:text-teal-300" /> Chill Timer Settings
+          <CommandItem onSelect={() => runCommand(() => setLocation('/focus?tab=break'))}>
+            <Timer className="h-4 w-4 text-teal-600 dark:text-teal-300" /> Break Timer Settings
           </CommandItem>
           <CommandItem
             onSelect={() =>
@@ -294,12 +294,12 @@ export function CommandPalette({
           </CommandItem>
 
           <CommandItem
-            value="Focus FocusNchill Chill Workspace"
+            value="Focus Break Workspace"
             onSelect={() => runCommand(() => setLocation("/focus"))}
             className="flex items-center gap-2 cursor-pointer"
           >
             <Timer className="w-4 h-4 text-rose-400" />
-            <span><FocusNchillLabel /> Workspace</span>
+            <span><FocusLabel /> Workspace</span>
             <kbd className="ml-auto text-[10px] font-mono bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
               g f
             </kbd>

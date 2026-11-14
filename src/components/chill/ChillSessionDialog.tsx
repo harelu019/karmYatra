@@ -33,8 +33,8 @@ export function ChillSessionDialog({ session, onClose }: { session: ChillSession
 
   return <Dialog open onOpenChange={open => { if (!open && !deleting) onClose(); }}>
     <DialogContent>
-      <DialogHeader><DialogTitle>Chill session</DialogTitle>
-        <DialogDescription>{session.source === 'untracked' ? 'Assigned from untracked time' : 'Recorded with the Chill timer'}</DialogDescription>
+      <DialogHeader><DialogTitle>Break session</DialogTitle>
+        <DialogDescription>{session.id.startsWith('cycle_break_') ? 'Recorded between focus phases' : session.source === 'untracked' ? 'Assigned from untracked time' : 'Recorded with the Break timer'}</DialogDescription>
       </DialogHeader>
       <div className="grid gap-3 sm:grid-cols-2">
         <label className="grid gap-1 text-sm">Start<Input type="datetime-local" step="1" value={start} onChange={event => setStart(event.target.value)} /></label>

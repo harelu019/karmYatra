@@ -4,6 +4,7 @@ import { toast } from '@/lib/toast';
 import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
 import { chillDeadline, configureChillAlert, finishChillRecord, readActiveChill, readChillPreferences, validChillDuration } from '@/utils/chillTime';
 import type { ActiveChill, ChillAlertOptions, ChillOptions } from '@/types/chill';
+import { decideChillStart } from '@/utils/chillStart';
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;
 const WINDOW_ID = newId();
@@ -19,6 +20,7 @@ export function useChillTimer(uid: string) {
     catch { return null; }
   };
   const [chill, setChill] = useState(() => read(key));
+  const [breakStartError, setBreakStartError] = useState<string | null>(null);
   const [completedChill, setCompletedChill] = useState(() => read(completedKey));
   const [chillPreferences, setChillPreferences] = useState(() => {
     try { return readChillPreferences(localStorage.getItem(alertKey)); }
@@ -29,7 +31,7 @@ export function useChillTimer(uid: string) {
     const next = { ...preferencesRef.current, ...patch };
     try { localStorage.setItem(alertKey, JSON.stringify(next)); }
     catch {
-      toast.error('Chill preferences could not be saved on this device.', { id: 'chill-preferences-save' });
+      toast.error('Break preferences could not be saved on this device.', { id: 'chill-preferences-save' });
       return false;
     }
     preferencesRef.current = next;
@@ -77,10 +79,11 @@ export function useChillTimer(uid: string) {
       setCurrent(null);
       setChillSoundPlaying(false);
       setChillOwnedHere(false);
-      if (record && (deadline === null || now < deadline)) toast.success('Chill time saved');
+      setBreakStartError(null);
+      if (record && (deadline === null || now < deadline)) toast.success('Break time saved');
       return true;
     } catch {
-      toast.error('Could not save Chill time. Your timer is still available. Please try again.', { id: 'chill-save-error' });
+      toast.error('Could not save Break time. Your timer is still available. Please try again.', { id: 'chill-save-error' });
       return false;
     }
   }, [uid, key, completedKey, save, getChill, setCurrent]);
@@ -124,18 +127,34 @@ export function useChillTimer(uid: string) {
   }, [chill?.id, chill?.mode, chill?.startedAt, chill?.durationSeconds, stopChill]);
 
   const startChill = (options: ChillOptions, now: number) => {
-    if (!uid || getChill()) return false;
-    if (options.mode === 'countdown' && !validChillDuration(options.durationSeconds)) return false;
-    if (options.reminderSeconds !== undefined && !validChillDuration(options.reminderSeconds)) return false;
+    let decision = decideChillStart(uid, getChill(), options, now);
+    if (decision.kind === 'finish-expired') {
+      if (!stopChill(now, decision.session.id)) {
+        setBreakStartError('The previous Break could not be saved. Retry before starting another Break.');
+        return false;
+      }
+      decision = decideChillStart(uid, getChill(), options, now);
+    }
+    if (decision.kind === 'recover') setCurrent(decision.session);
+    if (decision.kind !== 'start') {
+      if ('error' in decision) {
+        setBreakStartError(decision.error);
+        toast.warning(decision.error, { id: 'break-start-blocked' });
+      }
+      return false;
+    }
     const session: ActiveChill = { ...options, id: `${WINDOW_ID}_${newId()}`, startedAt: now, notes: '' };
     try {
       localStorage.setItem(key, JSON.stringify(session));
       localStorage.removeItem(completedKey);
     } catch {
-      toast.error('Chill could not start because the timer cannot be saved on this device.');
+      const error = 'Break could not start because the timer cannot be saved on this device.';
+      setBreakStartError(error);
+      toast.error(error);
       return false;
     }
     setCompletedChill(null);
+    setBreakStartError(null);
     setCurrent(session);
     setChillOwnedHere(true);
     setChillSoundPlaying(chillSound !== 'none');
@@ -179,6 +198,6 @@ export function useChillTimer(uid: string) {
     setChillSoundPlaying(playing);
   };
 
-  return { chill, completedChill, chillPreferences, updateChillPreferences, getChill, getChillForAlarm, startChill, stopChill, updateChillAlerts, updateChillNotes,
+  return { chill, completedChill, breakStartError, setBreakStartError, chillPreferences, updateChillPreferences, getChill, getChillForAlarm, startChill, stopChill, updateChillAlerts, updateChillNotes,
     chillSound, chillSoundPlaying, chillOwnedHere, selectChillSound, toggleChillSound };
 }

@@ -1,8 +1,9 @@
 import { validateCommitmentImages, type CommitmentImage } from './commitmentImages';
+import { DAY_CHALLENGES_COLLECTION, readDayChallenge } from './dayChallenges';
 export const BACKUP_COLLECTIONS = [
   'reflections', 'goals', 'promises', 'segmentTasks', 'categories', 'focusSessions', 'chillSessions',
   'dayRecords', 'taskTemplates', 'dailyHabits', 'habitTemplates', 'userSettings',
-  'calendarEvents', 'analysisReports', 'checkIns', 'weeklyReviews',
+  'calendarEvents', 'analysisReports', 'analysisHistory', 'checkIns', 'weeklyReviews', DAY_CHALLENGES_COLLECTION,
 ] as const;
 export type BackupCollection = typeof BACKUP_COLLECTIONS[number];
 export type BackupItem = Record<string, unknown> & { id: string };
@@ -26,6 +27,9 @@ export function validateBackup(parsed: unknown): Partial<Record<BackupCollection
         throw new Error(`Invalid or duplicate document ID in ${name}`);
       }
       if ((name === 'goals' || name === 'promises') && 'images' in item) validateCommitmentImages(item.images as CommitmentImage[]);
+      if (name === DAY_CHALLENGES_COLLECTION && !readDayChallenge(item.id, item as Record<string, unknown>)) {
+        throw new Error('Invalid challenge record');
+      }
       ids.add(item.id);
       return item as BackupItem;
     }).filter(item => name !== 'calendarEvents' || item.source !== 'google').map(item => name === 'calendarEvents' && !item.source ? { ...item, source: 'manual' } : item);

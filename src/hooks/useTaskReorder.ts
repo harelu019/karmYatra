@@ -32,6 +32,9 @@ export function useTaskReorder<T extends { id: string }>(items: readonly T[], sc
       if (latest.current && latest.current.phase !== 'dragging') return;
       update({ ids, baseline: latest.current?.baseline ?? latestItems.current.map((item) => item.id), phase: 'dragging' });
     },
+    cancel() {
+      if (latest.current?.phase === 'dragging') update(null);
+    },
     async commit(save: (ids: string[], baseline: string[]) => Promise<boolean | void>) {
       const current = latest.current;
       if (!current || current.phase !== 'dragging') return;

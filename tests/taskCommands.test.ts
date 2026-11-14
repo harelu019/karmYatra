@@ -284,3 +284,104 @@ test('repeating task field edits support only this, this and future, entire seri
   assert.equal(r5.recurrenceFieldChanges, undefined);
   assert.equal(projectRecurringTasks([r5], [day4], todayId).find((t) => t.id === day4Id)?.title, 'Unified Series Name');
 });
+
+test('this and future protects only each occurrence’s edited fields and uses its original date', async () => {
+  const anchor = '2026-11-09';
+  const day4 = '2026-11-14';
+  const day5 = '2026-11-15';
+  const root = task('field-overrides', {
+    dateId: anchor, title: 'Review Physics', notes: 'Read the chapter', recurrence: { type: 'daily' },
+  });
+  function occurrence(dateId: string, localEdits: Partial<SegmentTask> = {}): SegmentTask {
+    return {
+      ...root, id: getRecurrenceOccurrenceId(root.id, dateId), dateId, recurrenceDateId: dateId,
+      recurrenceSeriesId: root.id, recurrence: { type: 'daily', parentSeriesId: root.id }, ...localEdits,
+    };
+  }
+  const olderMoved = occurrence('2026-11-10', { dateId: day5, recurrenceException: true });
+  const selected = occurrence(todayId);
+  const notesOverride = occurrence(nextDay);
+  const titleOverride = occurrence(followingDay);
+  const legacyNotesOverride = occurrence(day4, { recurrenceException: true, notes: 'Legacy notes' });
+  const all = [root, olderMoved, selected, notesOverride, titleOverride, legacyNotesOverride];
+  await create(all);
+  await commitRecurringTaskEdits(context(all), notesOverride.id, { notes: 'Read page 4' }, 'occurrence');
+  await commitRecurringTaskEdits(context(all), titleOverride.id, { title: 'Review optics' }, 'occurrence');
+
+  const futureEdit = await commitRecurringTaskEdits(context(all), selected.id, {
+    title: 'Review mechanics', estimatedMinutes: 45, notes: 'Practice PYQs',
+  }, 'future');
+
+  const [base, moved, chosen, n, t, legacy] = await Promise.all(all.map(async ({ id }) => ({
+    ...await snapshot(id), id,
+  }) as SegmentTask));
+  assert.equal(base.title, 'Review Physics');
+  assert.equal(moved.title, 'Review Physics');
+  assert.equal(chosen.title, 'Review mechanics');
+  assert.equal(n.title, 'Review mechanics');
+  assert.equal(n.notes, 'Read page 4');
+  assert.equal(n.estimatedMinutes, 45);
+  assert.deepEqual(n.recurrenceFieldOverrides, ['notes']);
+  assert.equal(t.title, 'Review optics');
+  assert.equal(t.notes, 'Practice PYQs');
+  assert.deepEqual(t.recurrenceFieldOverrides, ['title']);
+  assert.equal(legacy.title, 'Review mechanics');
+  assert.equal(legacy.notes, 'Legacy notes');
+  assert.deepEqual(legacy.recurrenceFieldOverrides, ['notes']);
+  assert.equal(projectRecurringTasks([base], [day5], todayId)[0]?.title, 'Review mechanics');
+
+  await replayTaskChanges(context(all), futureEdit);
+  assert.equal((await snapshot(notesOverride.id))?.title, 'Review Physics');
+  assert.equal((await snapshot(notesOverride.id))?.notes, 'Read page 4');
+  assert.equal((await snapshot(legacyNotesOverride.id))?.recurrenceFieldOverrides, undefined);
+});
+
+test('explicit scoped deadlines match on saved and virtual repeats without changing inherited deadlines', async () => {
+  const root = task('scoped-deadline', { dueDate: todayId, recurrence: { type: 'daily' } });
+  const savedRepeat = projectRecurringTasks([root], [nextDay], todayId)[0]!;
+  assert.equal(savedRepeat.dueDate, nextDay);
+  await create([root, savedRepeat]);
+
+  await commitRecurringTaskEdits(context([root, savedRepeat]), root.id, { dueDate: '2026-11-19' }, 'future');
+  let updatedRoot = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal((await snapshot(savedRepeat.id))?.dueDate, '2026-11-19');
+  assert.equal(projectRecurringTasks([updatedRoot], [followingDay], todayId)[0]?.dueDate, '2026-11-19');
+
+  await commitRecurringTaskEdits(context([updatedRoot, savedRepeat]), savedRepeat.id, { dueDate: undefined }, 'future');
+  updatedRoot = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal(updatedRoot.dueDate, '2026-11-19');
+  assert.equal((await snapshot(savedRepeat.id))?.dueDate, undefined);
+  assert.equal(projectRecurringTasks([updatedRoot], [followingDay], todayId)[0]?.dueDate, undefined);
+});
+
+test('edits from outside the inspector preserve their occurrence overrides with a future edit', async () => {
+  const root = task('calendar-field-overrides', { scheduledTime: '09:00', recurrence: { type: 'daily' } });
+  const projected = projectRecurringTasks([root], [nextDay], todayId)[0]!;
+  await create([root, projected]);
+  const commands = context([root, projected]);
+  await commitTaskChanges(commands, [projected.id], 'Set scheduled time',
+    () => new Map([[projected.id, { scheduledTime: '17:00' }]]), { captureOccurrenceEdits: true });
+  await commitTaskChanges(commands, [root.id], 'Set scheduled time',
+    () => new Map([[root.id, { scheduledTime: '15:00' }]]), { captureOccurrenceEdits: true });
+  const changedRoot = { ...await snapshot(root.id), id: root.id } as SegmentTask;
+  assert.equal(changedRoot.scheduledTime, '15:00');
+  assert.equal(projectRecurringTasks([changedRoot], [followingDay], todayId)[0]?.scheduledTime, '09:00');
+
+  await commitRecurringTaskEdits(context([changedRoot, projected]), root.id, { title: 'Updated title', scheduledTime: '10:00' }, 'future');
+  const updated = await snapshot(projected.id);
+  assert.equal(updated?.title, 'Updated title');
+  assert.equal(updated?.scheduledTime, '17:00');
+  assert.deepEqual(updated?.recurrenceFieldOverrides, ['scheduledTime']);
+});
+
+test('a legacy repeat with a missing root can edit its occurrence and rejects series updates clearly', async () => {
+  const orphan = task(getRecurrenceOccurrenceId('not-available', nextDay), {
+    dateId: nextDay, recurrenceSeriesId: 'not-available', recurrence: { type: 'daily', parentSeriesId: 'not-available' },
+  });
+  await create([orphan]);
+  const commands = context([orphan]);
+
+  await assert.rejects(commitRecurringTaskEdits(commands, orphan.id, { title: 'Cannot update' }, 'future'), /original repeat is unavailable/);
+  await commitRecurringTaskEdits(commands, orphan.id, { title: 'Occurrence can update' }, 'occurrence');
+  assert.equal((await snapshot(orphan.id))?.title, 'Occurrence can update');
+});

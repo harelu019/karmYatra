@@ -1,4 +1,5 @@
 import { Coffee } from 'lucide-react';
+import { isCurrentCycleBreak, mergeBreakSessions } from '@/utils/cycleBreaks';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { ChillClock } from '@/components/chill/ChillClock';
@@ -22,7 +23,7 @@ import {
   eachDayOfInterval, endOfMonth, endOfWeek, format, getISOWeek, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, Play, Timer,
+  CalendarClock, Check, ChevronDown, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useLocation } from 'wouter';
@@ -142,8 +143,9 @@ export default function SchedulePage() {
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const [, setLocation] = useLocation();
   const { sessions, editSession, deleteSession } = useFocusSessions();
-  const { sessions: chillSessions } = useChillSessions();
+  const { sessions: savedBreakSessions } = useChillSessions();
   const { chill, stopChill, activeSession, pendingFocusRecords } = useFocusTimer();
+  const chillSessions = React.useMemo(() => mergeBreakSessions(savedBreakSessions, activeSession, clock.getTime()), [savedBreakSessions, activeSession, clock.getTime()]);
   const selectedChillSeconds = totalChillSeconds(chillSessions, ...calendarDayBounds(toDateId(selectedDate)));
   const openRecordedBlock = (block: RecordedCalendarBlock) => {
     if (block.session) {
@@ -151,8 +153,11 @@ export default function SchedulePage() {
       if (saved) setEditingFocusSession(saved);
       else setLocation('/focus');
     }
-    if (block.chill) setEditingChill(block.chill);
-    if (block.kind === 'chill-running') setLocation('/focus?tab=chill');
+    if (block.chill) {
+      if (isCurrentCycleBreak(block.chill, activeSession)) setLocation('/focus');
+      else setEditingChill(block.chill);
+    }
+    if (block.kind === 'chill-running') setLocation('/focus?tab=break');
   };
   const { allTasks, getTasksForDates, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
@@ -479,7 +484,7 @@ export default function SchedulePage() {
             <span className="font-serif text-lg font-semibold text-foreground">{format(date, 'MMM d')}</span>
             <span className={`truncate text-[10px] font-medium ${minutes > DAILY_CAPACITY_MINUTES ? 'text-rose-400' : 'text-muted-foreground'}`}>{formatMinutes(minutes)} planned</span>
           </span>
-          {!compact && <span className="mt-0.5 text-[10px] text-muted-foreground">{formatMinutes(Math.round(sessions.reduce((sum, session) => sum + focusSecondsWithin(session, dayStart, dayEnd), 0) / 60))} focused · {formatMinutes(Math.floor(chillTotal / 60))} chill · {tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
+          {!compact && <span className="mt-0.5 text-[10px] text-muted-foreground">{formatMinutes(Math.round(sessions.reduce((sum, session) => sum + focusSecondsWithin(session, dayStart, dayEnd), 0) / 60))} focused · {formatMinutes(Math.floor(chillTotal / 60))} break · {tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
         </button>
 
         <div
@@ -543,7 +548,7 @@ export default function SchedulePage() {
         </div>
         <div className="flex flex-wrap items-center gap-2">
           {chill && <div className="flex items-center gap-2 rounded-xl border border-teal-600/30 px-2 py-1 text-xs text-teal-800 dark:text-teal-200">
-            <Coffee className="h-4 w-4" /><span>Chill</span><strong className="font-mono"><ChillClock session={chill} /></strong>
+            <Coffee className="h-4 w-4" /><span>Break</span><strong className="font-mono"><ChillClock session={chill} /></strong>
             <button type="button" onClick={() => stopChill()} className="rounded-lg px-2 py-1 font-semibold hover:bg-teal-600/10">Stop</button>
           </div>}
           <div className="app-glass-surface flex rounded-xl border border-border bg-card/70 p-1" role="group" aria-label="Schedule view">
@@ -641,7 +646,7 @@ export default function SchedulePage() {
                       {tasks.length > 0 && <span className="text-[9px] text-muted-foreground">{tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
                       {(eventsByDate[dateId] ?? []).slice(0, 2).map((event) => <span key={event.id} className="w-full truncate rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[9px] text-sky-300">{event.isAllDay ? 'All day' : event.startTime} · {event.title}</span>)}
                       {(segmentsByDate[dateId] ?? []).slice(0, 2).map((segment) => <span key={segment.id} className="w-full truncate rounded-md bg-amber-300/15 px-1.5 py-0.5 text-[9px] text-amber-200">{segment.startTime} · {segment.name}</span>)}
-                      {chillSeconds > 0 && <span className="font-mono text-[9px] text-teal-700 dark:text-teal-300">{chillSeconds < 60 ? `${chillSeconds}s` : formatMinutes(Math.floor(chillSeconds / 60))} chill</span>}
+                      {chillSeconds > 0 && <span className="font-mono text-[9px] text-teal-700 dark:text-teal-300">{chillSeconds < 60 ? `${chillSeconds}s` : formatMinutes(Math.floor(chillSeconds / 60))} break</span>}
                       {focused > 0 && <span className="mt-auto font-mono text-[9px] text-emerald-300">{formatMinutes(focused)} focus</span>}
                     </button>
                   );
@@ -669,10 +674,8 @@ export default function SchedulePage() {
           <section className="min-w-0 rounded-2xl border border-border app-panel-fill p-4">
             <div className="mb-3 flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><Timer className="h-4 w-4 text-emerald-300" />Focus</h2><span className="font-mono text-xs">{formatMinutes(totalFocusMinutes)}</span></div>
             <p className="text-xs leading-relaxed text-muted-foreground">Completed Focus sessions appear on the selected day and contribute to your Today and Analysis views.</p>
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="flex items-center gap-2 font-semibold"><Coffee className="h-4 w-4 text-teal-600 dark:text-teal-300" />Chill</span><span className="font-mono text-xs">{selectedChillSeconds < 60 && selectedChillSeconds > 0 ? `${selectedChillSeconds}s` : formatMinutes(Math.floor(selectedChillSeconds / 60))}</span></div>
-            {chillSessions.filter(session => totalChillSeconds([session], ...calendarDayBounds(selectedDateId)) > 0).map(session => <button key={session.id} type="button" onClick={() => setEditingChill(session)} className="mt-1 flex w-full justify-between gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted"><span>{format(new Date(session.startedAt), 'HH:mm')}–{format(new Date(session.endedAt), 'HH:mm')}</span><span>{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatMinutes(Math.floor(session.durationSeconds / 60))}</span></button>)}
-            <button type="button" onClick={() => setLocation('/focus?tab=chill')} className="mt-2 text-xs font-semibold text-teal-700 hover:underline dark:text-teal-300">Open Chill</button>
-            <button type="button" onClick={() => setLocation('/focus')} className="mt-3 inline-flex items-center gap-1.5 text-xs font-semibold text-primary hover:underline"><Play className="h-3 w-3" /> Open Focus</button>
+            <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="flex items-center gap-2 font-semibold"><Coffee className="h-4 w-4 text-teal-600 dark:text-teal-300" />Break</span><span className="font-mono text-xs">{selectedChillSeconds < 60 && selectedChillSeconds > 0 ? `${selectedChillSeconds}s` : formatMinutes(Math.floor(selectedChillSeconds / 60))}</span></div>
+            {chillSessions.filter(session => totalChillSeconds([session], ...calendarDayBounds(selectedDateId)) > 0).map(session => <button key={session.id} type="button" onClick={() => { if (isCurrentCycleBreak(session, activeSession)) setLocation('/focus'); else setEditingChill(session); }} className="mt-1 flex w-full justify-between gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted"><span>{format(new Date(session.startedAt), 'HH:mm')}–{format(new Date(session.endedAt), 'HH:mm')}</span><span>{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatMinutes(Math.floor(session.durationSeconds / 60))}</span></button>)}
           </section>
         </aside>
       </div>

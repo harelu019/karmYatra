@@ -3,6 +3,7 @@ import { db } from '../lib/firebase';
 import { BACKUP_COLLECTIONS, chunks, type BackupCollection, type BackupItem } from './backupValidation';
 import { validateBackupText } from './backupValidationClient';
 import { saveTextFile } from '@/lib/platform/files';
+import { DAY_CHALLENGES_COLLECTION } from './dayChallenges';
 
 export interface KarmyatraFullBackup {
   schemaVersion: 2;
@@ -16,7 +17,12 @@ export async function exportAllUserData(uid: string): Promise<boolean> {
   const data: KarmyatraFullBackup['data'] = {};
   // Do not label an incomplete cache fallback as a full backup.
   for (const name of BACKUP_COLLECTIONS) {
-    const snapshot = await getDocs(collection(db, 'users', uid, name));
+    const snapshot = await getDocs(collection(db, 'users', uid, name)).catch((failure: unknown) => {
+      if (name === DAY_CHALLENGES_COLLECTION && failure && typeof failure === 'object' && 'code' in failure && failure.code === 'permission-denied') {
+        throw new Error('The account could not read Challenges. A full backup cannot be verified until this workspace has access to its challenges.');
+      }
+      throw failure;
+    });
     if (snapshot.metadata.fromCache) throw new Error('Connect to the internet to create a verified full backup.');
     data[name] = snapshot.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => name !== 'calendarEvents' || (item as BackupItem).source !== 'google');
   }

@@ -43,7 +43,7 @@ function useChillSessionStore() {
         }, () => {
           writing.current.delete(key);
           setSyncFailed(true);
-          toast.error('Chill time is kept on this device. Retry syncing from Chill history.', { id: 'chill-sync-error' });
+          toast.error('Break time is kept on this device. Retry syncing from Break history.', { id: 'chill-sync-error' });
         });
       }
     } catch { /* The saved session list still works with restricted storage. */ }
@@ -63,7 +63,7 @@ function useChillSessionStore() {
       localCache.set(uid, 'chillSessions', records);
       setLoading(false);
       setError(null);
-    }, () => { setLoading(false); setError('Could not load synced Chill sessions.'); });
+    }, () => { setLoading(false); setError('Could not load synced Break sessions.'); });
     const onStorage = (event: StorageEvent) => { if (event.key?.startsWith(pendingKey)) syncPending(); };
     syncPending();
     window.addEventListener('storage', onStorage);
@@ -76,7 +76,7 @@ function useChillSessionStore() {
   }, [uid, pendingKey, syncPending]);
 
   const save = useCallback((record: ChillSession) => {
-    if (!uid) throw new Error('Open a workspace before saving Chill time.');
+    if (!uid) throw new Error('Open a workspace before saving Break time.');
     localStorage.setItem(pendingKey + record.id, JSON.stringify(record));
     syncPending();
   }, [uid, pendingKey, syncPending]);
@@ -101,6 +101,6 @@ export function ChillSessionsProvider({ children }: { children: ReactNode }) {
 
 export function useChillSessions() {
   const store = useContext(ChillSessionsContext);
-  if (!store) throw new Error('Chill sessions require a workspace.');
+  if (!store) throw new Error('Break sessions require a workspace.');
   return store;
 }

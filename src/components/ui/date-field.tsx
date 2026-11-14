@@ -11,10 +11,12 @@ type DateFieldProps = Omit<ComponentPropsWithoutRef<'input'>, 'type' | 'value' |
   max?: string;
   showCalendarButton?: boolean;
   onChange?: (event: { target: { value: string } }) => void;
+  /** For editors that keep invalid drafts visible and validate on an explicit save action. */
+  onDraftChange?: (value: string) => void;
 };
 
 /** Keep the ISO value and form constraints while the calendar uses the workspace theme. */
-export function DateField({ value = '', onChange, min, max, disabled, readOnly, className, placeholder, showCalendarButton = true, ...props }: DateFieldProps) {
+export function DateField({ value = '', onChange, onDraftChange, min, max, disabled, readOnly, className, placeholder, showCalendarButton = true, ...props }: DateFieldProps) {
   const [draft, setDraft] = useState(value);
   const [open, setOpen] = useState(false);
   const input = useRef<HTMLInputElement>(null);
@@ -32,6 +34,7 @@ export function DateField({ value = '', onChange, min, max, disabled, readOnly, 
 
   const change = (next: string) => {
     setDraft(next);
+    onDraftChange?.(next);
     const message = error(next);
     input.current?.setCustomValidity(message);
     if (!message) onChange?.({ target: { value: next } });

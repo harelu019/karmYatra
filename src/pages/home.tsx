@@ -5,14 +5,16 @@ import { totalChillSeconds } from '@/utils/chillTime';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { ChillClock } from '@/components/chill/ChillClock';
 import { useSettings } from '@/context/SettingsContext';
-import { timeLeftInDayMinutes } from '@/utils/timeLeftInDay';
+import { availableWorkMinutes, timeLeftInDayMinutes, workHoursPercent } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
 import { useState, useMemo } from 'react';
 import { format, subDays } from 'date-fns';
-import { Reorder, AnimatePresence, motion } from 'framer-motion';
+import { AnimatePresence, motion } from 'framer-motion';
 import { collapseMotion, surfaceMotion } from '@/lib/uiMotion';
 import { useTaskReorder } from '@/hooks/useTaskReorder';
+import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
+import { ReorderInstructions } from '@/components/tasks/ReorderInstructions';
 import { toast } from '@/lib/toast';
 import {
   MoonStar,
@@ -45,6 +47,8 @@ import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { useAuth } from '@/context/AuthContext';
 import { TodayFocusNotes } from '@/components/today/TodayFocusNotes';
 import { TodayJournalModal } from '@/components/today/TodayJournalModal';
+import { PinnedChallenges, TodayChallengesEntry, TodayChallengesPanel } from '@/components/today/TodayChallenges';
+import { useChallengeActions, useDayChallenges } from '@/hooks/useDayChallenges';
 import { OverdueTasksCard } from '@/components/day/OverdueTasksCard';
 import type { TimeSegment } from '@/types/habits';
 
@@ -92,9 +96,18 @@ export default function HomePage() {
   const [startDayModalOpen, setStartDayModalOpen] = useState(false);
   const [endDayModalOpen, setEndDayModalOpen] = useState(false);
   const [journalModalOpen, setJournalModalOpen] = useState(false);
+  const [challengesDate, setChallengesDate] = useState<string | null>(null);
+  const challengesOpen = challengesDate === todayId;
+  const desktopChallengeTrigger = React.useRef<HTMLDivElement>(null);
+  const mobileChallengeTrigger = React.useRef<HTMLDivElement>(null);
+  const todayChallenges = useDayChallenges(todayId);
+  const challengeActions = useChallengeActions();
+  const challengesEntry = <TodayChallengesEntry completed={todayChallenges.challenges.filter(challenge => challenge.status === 'met').length}
+    count={todayChallenges.challenges.length} open={challengesOpen} onClick={() => setChallengesDate(todayId)} />;
   const now = new Date(useWallClock());
   const { settings } = useSettings();
   const dayMinutesLeft = timeLeftInDayMinutes(todayId, settings.sleepBlockStart, settings.dayBoundaryHour, now.getTime());
+  const availableMinutes = availableWorkMinutes(settings.sleepBlockEnabled, settings.sleepBlockStart, settings.sleepBlockEnd);
 
   // Split tasks into active vs completed
   const activeTasks = useMemo(() => {
@@ -186,19 +199,13 @@ export default function HomePage() {
     const totalSecs = todaySessions.reduce((acc, s) => acc + s.durationSeconds, 0);
     return Math.round(totalSecs / 60);
   }, [todaySessions]);
+  const breakMinutesToday = Math.floor(totalChillSeconds(chillSessions, ...getReviewDayBounds(todayId, settings.dayBoundaryHour)) / 60);
 
-  const handleReorder = (newVisibleOrder: SegmentTask[]) => {
-    // Keep Framer Motion's controlled list in sync during the gesture, then
-    // persist once the drag ends instead of writing on every crossed row.
-    const nextOrder = orderedActiveTasks.slice();
+  const handleReorder = (visibleOrder: string[]) => {
+    // Replace only the visible slots when a category filter is active.
     const visibleIds = new Set(filteredActiveTasks.map((task) => task.id));
     let visibleIndex = 0;
-    for (let index = 0; index < nextOrder.length; index += 1) {
-      if (visibleIds.has(nextOrder[index].id) && visibleIndex < newVisibleOrder.length) {
-        nextOrder[index] = newVisibleOrder[visibleIndex++];
-      }
-    }
-    taskOrder.reorder(nextOrder.map((task) => task.id));
+    taskOrder.reorder(orderedActiveTasks.map(task => visibleIds.has(task.id) ? visibleOrder[visibleIndex++] ?? task.id : task.id));
   };
 
   const handleReorderEnd = () => {
@@ -208,6 +215,12 @@ export default function HomePage() {
       await reorderTasks(next, baseline);
     }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not save task order. Please try again.'));
   };
+
+  const taskReorder = useTaskReorderGesture({
+    ids: filteredActiveTasks.map(task => task.id), busy: taskOrder.busy,
+    scope: `${todayId}:${selectedCategoryId ?? ''}`, onReorder: handleReorder, scheduleInTodayAgenda: true,
+    onCommit: handleReorderEnd, onCancel: taskOrder.cancel,
+  });
 
   const handleStartFocus = (task: SegmentTask) => {
     setLocation(`/focus?taskId=${task.id}`);
@@ -224,6 +237,8 @@ export default function HomePage() {
       {/* ── 1. Top Section: Yesterday's Reflection & Weekly Review Nudge ── */}
       <YesterdayReflectionBanner />
       <WeeklyReviewNudge />
+      <div ref={mobileChallengeTrigger} className="xl:hidden">{challengesEntry}</div>
+      <PinnedChallenges challenges={todayChallenges.challenges} />
 
       {/* ── 2. Time & Day Metrics Bar (Super Productivity Style) ── */}
       <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 app-panel">
@@ -258,25 +273,25 @@ export default function HomePage() {
             )}
           </div>
 
-          <div className="flex items-center gap-1.5 font-medium" title={`Until your saved bedtime (${settings.sleepBlockStart})`}>
+          <div className="flex items-center gap-1.5 font-medium" title="Percentage of scheduled waking hours remaining">
             <MoonStar className="h-3.5 w-3.5 text-sky-400" />
             <span>Time left in day:</span>
-            <span className="font-mono font-semibold tabular-nums text-foreground">{dayMinutesLeft === null ? 'Set sleep time' : dayMinutesLeft === 0 ? '0m · Bedtime reached' : `${Math.floor(dayMinutesLeft / 60) ? `${Math.floor(dayMinutesLeft / 60)}h ` : ''}${dayMinutesLeft % 60}m`}</span>
+            <span className="font-mono font-semibold tabular-nums text-foreground">{dayMinutesLeft === null ? 'Set sleep time' : dayMinutesLeft === 0 ? '0m · Bedtime reached' : `${Math.floor(dayMinutesLeft / 60) ? `${Math.floor(dayMinutesLeft / 60)}h ` : ''}${dayMinutesLeft % 60}m`} ({workHoursPercent(dayMinutesLeft === null || availableMinutes === null ? null : Math.min(dayMinutesLeft, availableMinutes), availableMinutes)})</span>
           </div>
 
-          <div className="flex items-center gap-1.5 font-medium">
+          <div className="flex items-center gap-1.5 font-medium" title="Percentage of scheduled waking hours recorded as focus">
             <Timer className="w-3.5 h-3.5 text-emerald-500" />
             <span>Focus today:</span>
             <span className="font-mono font-medium text-foreground">
-              {formatMinutesToHours(totalWorkingTodayMinutes)}
+              {formatMinutesToHours(totalWorkingTodayMinutes)} ({workHoursPercent(totalWorkingTodayMinutes, availableMinutes)})
             </span>
           </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 font-medium">
+          <div className="flex flex-wrap items-center gap-1.5 font-medium" title="Percentage of scheduled waking hours recorded as breaks">
             <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" />
-            <span>Chill today:</span>
-            <span className="font-mono font-medium text-foreground">{formatMinutesToHours(Math.floor(totalChillSeconds(chillSessions, ...getReviewDayBounds(todayId, settings.dayBoundaryHour)) / 60))}</span>
-            {chill && <button type="button" onClick={() => setLocation('/focus?tab=chill')} className="rounded-md px-1.5 py-0.5 font-mono text-teal-700 hover:bg-teal-600/10 dark:text-teal-300" aria-label="View running Chill timer"><ChillClock session={chill} /></button>}
+            <span>Break today:</span>
+            <span className="font-mono font-medium text-foreground">{formatMinutesToHours(breakMinutesToday)} ({workHoursPercent(breakMinutesToday, availableMinutes)})</span>
+            {chill && <button type="button" onClick={() => setLocation('/focus?tab=break')} className="rounded-md px-1.5 py-0.5 font-mono text-teal-700 hover:bg-teal-600/10 dark:text-teal-300" aria-label="View running Break timer"><ChillClock session={chill} /></button>}
           </div>
 
           <div className="flex items-center gap-1.5 font-medium">
@@ -296,7 +311,7 @@ export default function HomePage() {
         onSelectCategory={setSelectedCategoryId}
       />
 
-      {/* ── 5. Active Task List (Drag & Drop Reorderable with Framer Motion) ── */}
+      {/* ── 5. Active task list ── */}
       <div className="space-y-2">
         {filteredActiveTasks.length === 0 && (
           <motion.div {...surfaceMotion()} className="app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
@@ -308,12 +323,8 @@ export default function HomePage() {
             </p>
           </motion.div>
         )}
-          <Reorder.Group
-            axis="y"
-            values={filteredActiveTasks}
-            onReorder={handleReorder}
-            className={`${filteredActiveTasks.length ? 'app-panel' : ''} overflow-x-clip`}
-          >
+          <ReorderInstructions announcement={taskReorder.announcement} enabled={filteredActiveTasks.length > 1} />
+          <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
             <AnimatePresence initial={false}>
             {filteredActiveTasks.map((task) => {
               const category = categories.find((c) => c.id === task.categoryId);
@@ -326,13 +337,12 @@ export default function HomePage() {
                   onToggleStatus={toggleTaskStatus}
                   onStartFocus={handleStartFocus}
                   onInspect={setInspectingTask}
-                  onReorderEnd={handleReorderEnd}
-                  reorderBusy={taskOrder.busy}
+                  isDragging={taskReorder.activeId === task.id}
                 />
               );
             })}
             </AnimatePresence>
-          </Reorder.Group>
+          </ul>
       </div>
 
       {/* ── Overdue Tasks From Previous Days ── */}
@@ -394,6 +404,7 @@ export default function HomePage() {
       </div>
 
       <aside className="flex flex-col gap-4 xl:sticky xl:top-4 xl:self-start">
+        <div ref={desktopChallengeTrigger} className="hidden xl:block">{challengesEntry}</div>
         <section className="app-panel p-5">
           <div className="mb-4 flex items-center justify-between"><p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Focus</p><span className="text-[10px] font-semibold text-primary">Today</span></div>
           <div className="flex items-center gap-4">
@@ -467,6 +478,11 @@ export default function HomePage() {
       </div>
 
       {/* ── Modals & Drawers ── */}
+      <TodayChallengesPanel key={todayId} todayId={todayId} open={challengesOpen} results={todayChallenges} actions={challengeActions}
+        onOpenChange={open => setChallengesDate(open ? todayId : null)} returnFocus={() => {
+          const trigger = [desktopChallengeTrigger.current, mobileChallengeTrigger.current].find(node => node?.getClientRects().length);
+          trigger?.querySelector('button')?.focus({ preventScroll: true });
+        }} />
       <TaskInspectorDrawer
         task={inspectingTask}
         isOpen={Boolean(inspectingTask)}

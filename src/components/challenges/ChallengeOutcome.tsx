@@ -1,0 +1,76 @@
+import { useId, useRef, useState } from 'react';
+import { ArrowRight, CalendarCheck, Check, Circle, X } from 'lucide-react';
+import { cn } from '@/lib/utils';
+import { Button } from '@/components/ui/button';
+import { CHALLENGE_STATUS_LABELS, CHALLENGE_STATUSES, type ChallengeStatus, type DayChallenge } from '@/utils/dayChallenges';
+import { formatTaskDate, shiftTaskDate } from '@/utils/taskLists';
+
+const statusIcons = { open: Circle, met: Check, unmet: X };
+const statusColors: Record<ChallengeStatus, string> = {
+  open: 'bg-muted text-muted-foreground',
+  met: 'bg-emerald-600/10 text-emerald-800 dark:text-emerald-300',
+  unmet: 'bg-amber-500/10 text-amber-900 dark:text-amber-300',
+};
+
+export function ChallengeOutcome({ status }: { status: ChallengeStatus }) {
+  const Icon = statusIcons[status];
+  return <span className={cn('inline-flex items-center gap-1 rounded-full px-2 py-1 text-xs font-medium', statusColors[status])}>
+    <Icon aria-hidden="true" className="size-3" />{CHALLENGE_STATUS_LABELS[status]}
+  </span>;
+}
+
+export function ChallengeOutcomeControls({ title, status, busy, onChange }: {
+  title: string;
+  status: ChallengeStatus;
+  busy?: boolean;
+  onChange: (status: ChallengeStatus) => void;
+}) {
+  return <div role="group" aria-label={`Outcome for ${title}`} className="flex flex-wrap gap-1">
+    {CHALLENGE_STATUSES.map(option => (
+      <Button key={option} type="button" size="sm" variant="outline" disabled={busy} aria-pressed={status === option}
+        className={cn('min-h-8 px-2.5 shadow-none', status === option && 'border-primary/40 bg-primary/10 text-primary')}
+        onClick={() => { if (status !== option) onChange(option); }}>
+        {CHALLENGE_STATUS_LABELS[option]}
+      </Button>
+    ))}
+  </div>;
+}
+
+export function ChallengeDateActions({ challenge, isToday, busy, onKeep, onMove }: {
+  challenge: DayChallenge;
+  isToday: boolean;
+  busy?: boolean;
+  onKeep: () => void;
+  onMove: (dateId: string) => void;
+}) {
+  const [confirm, setConfirm] = useState(false);
+  const confirmationId = useId();
+  const moveButton = useRef<HTMLButtonElement>(null);
+  const nextDay = shiftTaskDate(challenge.dateId, 1);
+  const nextLabel = formatTaskDate(nextDay);
+  const keepLabel = isToday ? 'Keep for today' : 'Keep on this date';
+  const resolved = challenge.status !== 'open';
+  const moveLabel = resolved
+    ? isToday ? 'Plan again tomorrow' : `Plan again on ${nextLabel}`
+    : isToday ? 'Move to tomorrow' : `Move to ${nextLabel}`;
+  return <div role="group" aria-label={`Schedule for ${challenge.title}`} className="space-y-1.5">
+    <div className="flex flex-wrap gap-1">
+      <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={() => { setConfirm(false); onKeep(); }}>
+        <CalendarCheck aria-hidden="true" />{keepLabel}
+      </Button>
+      <Button ref={moveButton} type="button" size="sm" variant="ghost" disabled={busy || !nextDay} aria-expanded={confirm} aria-controls={confirm ? confirmationId : undefined}
+        onClick={() => setConfirm(value => !value)}>
+        <ArrowRight aria-hidden="true" />{moveLabel}
+      </Button>
+    </div>
+    {confirm && <div id={confirmationId} className="ui-tab-content space-y-1.5 rounded-lg border border-border/60 bg-background/75 p-2" data-state="active">
+      <p className="text-xs text-muted-foreground">{resolved
+        ? `Your recorded outcome stays here. A fresh challenge starts on ${nextLabel}.`
+        : `This challenge moves to ${nextLabel}. You can pin it again on that day.`}</p>
+      <div className="flex flex-wrap gap-1">
+        <Button type="button" size="sm" variant="outline" onClick={() => { setConfirm(false); moveButton.current?.focus(); }}>Cancel</Button>
+        <Button type="button" size="sm" disabled={busy} onClick={() => { setConfirm(false); moveButton.current?.focus(); onMove(nextDay); }}>{resolved ? 'Schedule again' : 'Confirm move'}</Button>
+      </div>
+    </div>}
+  </div>;
+}

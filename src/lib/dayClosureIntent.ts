@@ -1,6 +1,10 @@
 import type { SegmentTask } from '../types/tasks';
 import type { DaySummarySnapshot } from '../types/dayCycle';
 import type { FocusSession } from '../types/focus';
+import { captureBaselineFieldChanges, getOccurrenceDate, getTaskSeriesId } from '../utils/taskRecurrence';
+
+export type TaskTriageAction = 'carry' | 'carry-both' | 'drop' | 'keep';
+export const carriesTask = (action: TaskTriageAction = 'carry') => action === 'carry' || action === 'carry-both';
 
 export type ClosureData = Record<string, unknown>;
 export interface ClosureWrite {
@@ -19,6 +23,7 @@ export interface PendingDayClosure {
   uid: string;
   dateId: string;
   createdAt: string;
+  triage?: Record<string, TaskTriageAction>;
   writes: ClosureWrite[];
   state: 'pending' | 'failed' | 'conflict';
   error?: string;
@@ -49,12 +54,34 @@ export function validateClosureWriteCount(intent: PendingDayClosure): void {
   if (intent.writes.filter(write => !write.guard).length > 500) throw new Error('This review has too many changes to save together. Move or drop some tasks first.');
 }
 
-export function taskTriagePatch(task: SegmentTask, action: 'carry' | 'drop', tomorrowId: string, now: string): ClosureData {
+export function taskTriagePatch(task: SegmentTask, action: TaskTriageAction, tomorrowId: string, now: string): ClosureData {
+  if (action === 'keep') return {};
   if (action === 'drop') return { status: 'dropped', updatedAt: now };
+  const occurrenceDate = getOccurrenceDate(task);
+  const rootSchedule = (task.recurrence || task.recurrenceRules) && getTaskSeriesId(task) === task.id && task.scheduledTime
+    ? captureBaselineFieldChanges(task, occurrenceDate, ['scheduledTime']) : undefined;
   return {
     dateId: tomorrowId, isInbox: false, segmentId: '', segmentName: '', scheduledTime: null, updatedAt: now,
-    ...((task.recurrence || task.recurrenceSeriesId) ? { recurrenceDateId: task.recurrenceDateId ?? (task.id.startsWith('rec_') ? task.id.slice(-10) : task.dateId) } : {}),
+    ...((task.recurrence || task.recurrenceSeriesId || task.recurrenceRules) ? {
+      recurrenceDateId: occurrenceDate, recurrenceCarry: action === 'carry-both' ? 'keep' : 'replace',
+    } : {}),
+    ...(rootSchedule && { recurrenceFieldChanges: rootSchedule }),
   };
+}
+
+export function planTaskTriage(today: SegmentTask[], tomorrow: SegmentTask[], actions: Readonly<Partial<Record<string, TaskTriageAction>>>) {
+  const carried = today.filter(task => carriesTask(actions[task.id]));
+  const replacing = new Set(carried.filter(task => actions[task.id] !== 'carry-both').map(getTaskSeriesId));
+  const planned = tomorrow.filter(task => task.dateId !== getOccurrenceDate(task) || !replacing.has(getTaskSeriesId(task)));
+  return { planned, carried };
+}
+
+export function restoreTaskTriage(intent?: PendingDayClosure): Record<string, TaskTriageAction> {
+  if (intent?.triage) return intent.triage;
+  // Older durable reviews recorded the move or drop in their task patch.
+  return Object.fromEntries((intent?.writes ?? [])
+    .filter(write => write.collection === 'segmentTasks' && !write.guard)
+    .map(write => [write.id, write.patch.status === 'dropped' ? 'drop' as const : 'carry' as const]));
 }
 
 /** Check every precondition before writing anything. The id marker makes retries idempotent. */
@@ -72,7 +99,7 @@ export interface DayReviewInput {
   dayBoundaryHour?: number;
   dateId: string;
   tasks: SegmentTask[];
-  triage: Record<string, 'carry' | 'drop'>;
+  triage: Record<string, TaskTriageAction>;
   reflection: { good: string; wrong: string; improve: string; rating: number; createdAt?: string };
   snapshot: DaySummarySnapshot;
   pausedFocus?: FocusSession;

@@ -33,6 +33,8 @@ export interface RecurrenceRuleChange {
 export interface RecurrenceFieldChange {
   fromDate: string;
   fields: Record<string, unknown>;
+  /** An explicit scoped deadline is copied as entered. Legacy inherited deadlines follow the occurrence date. */
+  deadlineIsAbsolute?: boolean;
 }
 
 export interface TaskTemplate {
@@ -94,8 +96,12 @@ export interface SegmentTask {
   recurrence?: TaskRecurrence;
   /** Original date of this occurrence; moving it must not shift the series. */
   recurrenceDateId?: string;
+  /** Whether Day Closure's carry also leaves the destination's regular occurrence available. */
+  recurrenceCarry?: 'replace' | 'keep';
   recurrenceSeriesId?: string;
   recurrenceException?: boolean;
+  /** Fields explicitly customized on this occurrence. Empty means it has no field overrides. */
+  recurrenceFieldOverrides?: (keyof SegmentTask)[];
   recurrenceRules?: RecurrenceRuleChange[];
   recurrenceFieldChanges?: RecurrenceFieldChange[];
   deletedAt?: string;

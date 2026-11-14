@@ -11,7 +11,7 @@ export function FocusTimerPill({ running, phase, task, time, onToggle, onPointer
     {leading}
     <span className={`h-2.5 w-2.5 shrink-0 rounded-full ${running ? 'bg-emerald-500' : 'bg-amber-400'}`} />
     <div className="min-w-0 flex-1"><div className="flex items-center gap-2"><span className="text-[9px] font-bold uppercase tracking-[0.15em] text-muted-foreground">{phase}</span>{task && <span className="truncate text-[10px] text-muted-foreground">{task}</span>}</div><div className="font-mono text-xl font-bold leading-tight tabular-nums">{time}</div></div>
-    <button type="button" onClick={onToggle} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow transition hover:brightness-110 active:scale-95" aria-label={stopInstead ? 'Stop Chill timer' : running ? 'Pause focus timer' : 'Start or resume focus timer'}>{stopInstead ? <Square className="h-3.5 w-3.5 fill-current" /> : running ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}</button>
+    <button type="button" onClick={onToggle} className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary text-primary-foreground shadow transition hover:brightness-110 active:scale-95" aria-label={stopInstead ? 'Stop Break timer' : running ? 'Pause focus timer' : 'Start or resume focus timer'}>{stopInstead ? <Square className="h-3.5 w-3.5 fill-current" /> : running ? <Pause className="h-4 w-4 fill-current" /> : <Play className="ml-0.5 h-4 w-4 fill-current" />}</button>
     {children}
   </div>;
 }

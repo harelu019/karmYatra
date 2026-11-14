@@ -91,6 +91,7 @@ export function taskMoveFields(
     // The original slot stays occupied and its rule still starts on its original date.
     patch.recurrenceDateId = getOccurrenceDate(task);
     patch.recurrenceException = true;
+    if (task.recurrenceCarry) patch.recurrenceCarry = undefined;
   }
   const template = explicitSegment ? undefined : templates.find((item) => item.id === task.linkedTemplateId);
   patch.linkedTemplateId = template?.id;

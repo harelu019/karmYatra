@@ -6,12 +6,13 @@ import { getFirestore } from 'firebase/firestore';
 import { doc, getDoc, setDoc, Timestamp } from '../src/lib/dataStore';
 import { LOCAL_WORKSPACE_UID } from '../src/lib/storage/localDatabase';
 import { commitDayClosure, getPendingDayClosures, persistDayClosure } from '../src/lib/dayClosure';
-import { closureData, taskTriagePatch, validateClosureReplay, validateClosureTaskCount, type PendingDayClosure } from '../src/lib/dayClosureIntent';
+import { closureData, planTaskTriage, restoreTaskTriage, taskTriagePatch, validateClosureReplay, validateClosureTaskCount, type PendingDayClosure } from '../src/lib/dayClosureIntent';
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from '../src/utils/dayReviewSummary';
 import type { SegmentTask } from '../src/types/tasks';
 import type { FocusSession } from '../src/types/focus';
 import { hasKaalchakraCross } from '../src/utils/kaalchakra';
 import type { DayRecord } from '../src/types/dayCycle';
+import { projectRecurringTasks } from '../src/utils/taskRecurrence';
 
 Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
 const app = initializeApp({ projectId: 'day-review-tests', apiKey: 'local-test', appId: 'local-test' }, 'day-review-tests');
@@ -127,6 +128,36 @@ test('preconditions normalize timestamps and a carried recurrence retains its or
   assert.equal(validateClosureReplay(intent, [{ updatedAt: Timestamp.fromMillis(1000) }]), 'apply');
   assert.throws(() => validateClosureTaskCount(499), /up to 498/);
   assert.doesNotThrow(() => validateClosureTaskCount(498));
+});
+
+test('review triage preserves the scheduled date when kept, and carries both only when requested', () => {
+  const tomorrow = '2026-11-03';
+  const repeat = { ...task, dateId: tomorrow, id: 'rec_study_2026-11-03' };
+  const alreadyCarried = { ...task, dateId: tomorrow, id: 'rec_study_2026-11-01' };
+  assert.deepEqual(taskTriagePatch(task, 'keep', tomorrow, 'now'), {});
+  assert.deepEqual(planTaskTriage([task], [repeat, alreadyCarried], { [task.id]: 'keep' }), { planned: [repeat, alreadyCarried], carried: [] });
+  assert.deepEqual(planTaskTriage([task], [repeat, alreadyCarried], {}), { planned: [alreadyCarried], carried: [task] });
+  assert.deepEqual(planTaskTriage([task], [repeat, alreadyCarried], { [task.id]: 'carry-both' }), { planned: [repeat, alreadyCarried], carried: [task] });
+  assert.equal(taskTriagePatch(task, 'carry-both', tomorrow, 'now').recurrenceCarry, 'keep');
+});
+
+test('queued reviews preserve explicit keep and collision decisions and recover legacy intents', async () => {
+  const intent = makeIntent('2032-01-04');
+  const decisions = { morning: 'keep', evening: 'carry-both' } as const;
+  await persistDayClosure({ ...intent, triage: decisions });
+  const saved = (await getPendingDayClosures(LOCAL_WORKSPACE_UID)).find(review => review.id === intent.id);
+  assert.deepEqual(restoreTaskTriage(saved), decisions);
+  assert.deepEqual(restoreTaskTriage(intent), { [intent.writes[0].id]: 'carry' });
+});
+
+test('carrying the root clears only its own scheduled time', () => {
+  const root: SegmentTask = { ...task, id: 'study', recurrence: { type: 'daily' } };
+  const tomorrow = '2026-11-03';
+  const saved = { ...root, ...taskTriagePatch(root, 'carry-both', tomorrow, 'now'), scheduledTime: undefined };
+  const [carried, regular] = projectRecurringTasks([saved], [tomorrow], tomorrow);
+  assert.equal(carried.id, root.id);
+  assert.equal(carried.scheduledTime, undefined);
+  assert.equal(regular.scheduledTime, '08:00');
 });
 
 const localIso = (day: number, hour: number, minute: number) => new Date(2026, 10, day, hour, minute).toISOString();

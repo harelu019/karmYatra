@@ -98,7 +98,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
   };
 
   return (
-    <FocusTimerPill label={chill ? "Pinned Chill timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "CHILL" : phase} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : time} stopInstead={Boolean(chill)} onToggle={() => sendAction("toggle")}>
+    <FocusTimerPill label={chill ? "Pinned Break timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "BREAK" : phase} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : time} stopInstead={Boolean(chill)} onToggle={() => sendAction("toggle")}>
       <button
         type="button"
         onClick={() => sendAction("skip")}

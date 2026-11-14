@@ -32,7 +32,7 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
           <div>
             <h3 className="flex items-center gap-2 text-sm font-semibold text-foreground">
               <Clock className="h-4 w-4 text-primary" />
-              <span>Focus & Chill Balance</span>
+              <span>Focus & Break Balance</span>
             </h3>
             <p className="mt-0.5 text-xs text-muted-foreground">
               Work sprints vs. intentional recovery across {window.dayCount} days
@@ -62,7 +62,7 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
               <div
                 className="h-full bg-teal-500 transition-[width] duration-300"
                 style={{ width: `${chillSharePct}%` }}
-                title={`Chill: ${chillSharePct}%`}
+                title={`Break: ${chillSharePct}%`}
               />
             </div>
             <div className="flex items-center justify-between text-xs font-mono tabular-nums">
@@ -72,13 +72,13 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
               </span>
               <span className="text-teal-700 dark:text-teal-300">
                 <span className="mr-1.5 inline-block h-2 w-2 rounded-full bg-teal-500" />
-                Chill {chill.totalSeconds > 0 && chill.totalSeconds < 60 ? `${chill.totalSeconds}s` : formatDurationSeconds(chill.totalSeconds)} ({chillSharePct}%)
+                Break {chill.totalSeconds > 0 && chill.totalSeconds < 60 ? `${chill.totalSeconds}s` : formatDurationSeconds(chill.totalSeconds)} ({chillSharePct}%)
               </span>
             </div>
           </div>
         ) : (
           <div className="rounded-xl border border-dashed border-border/70 px-4 py-5 text-center text-xs text-muted-foreground">
-            No focus or chill sessions logged in this period.
+            No focus or break sessions logged in this period.
           </div>
         )}
 

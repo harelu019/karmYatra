@@ -4,14 +4,13 @@ import {
   collection,
   addDoc,
   doc,
-  getDoc,
   serverTimestamp,
-  setDoc,
   updateDoc,
 } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import type { CheckInEntry, CheckInSummary } from '../types/goals';
+import { appendCheckInNotes } from '@/utils/checkInNotes';
 
 export function useCheckIns() {
   const { user } = useAuth();
@@ -45,41 +44,7 @@ export function useCheckIns() {
   async function appendNotesToTomorrowIntentions(checkIns: CheckInEntry[]) {
     if (!user) return;
 
-    const notes = checkIns
-      .map((entry) => ({
-        title: entry.goalTitle?.trim() || 'Goal',
-        note: entry.notes?.trim() || '',
-      }))
-      .filter((entry) => entry.note.length > 0);
-
-    if (notes.length === 0) return;
-
-    const tomorrowDate = getTomorrowDate();
-    const reflectionRef = doc(db, 'users', user.uid, 'reflections', tomorrowDate);
-    const snapshot = await getDoc(reflectionRef);
-    const existing = snapshot.exists()
-      ? (snapshot.data() as { wrong?: string; good?: string; improve?: string; createdAt?: string })
-      : null;
-
-    const noteBlock = notes
-      .map((entry) => `- ${entry.title}: ${entry.note}`)
-      .join('\n');
-    const prefix = 'Daily checkup notes:';
-    const nextImprove = [existing?.improve?.trim(), `${prefix}\n${noteBlock}`]
-      .filter(Boolean)
-      .join('\n\n');
-
-    await setDoc(
-      reflectionRef,
-      {
-        date: tomorrowDate,
-        wrong: existing?.wrong ?? '',
-        good: existing?.good ?? '',
-        improve: nextImprove,
-        createdAt: existing?.createdAt ?? new Date().toISOString(),
-      },
-      { merge: true }
-    );
+    await appendCheckInNotes(db, user.uid, getTomorrowDate(), checkIns);
   }
 
   async function saveGoalNoteHistory(checkIns: CheckInEntry[]) {

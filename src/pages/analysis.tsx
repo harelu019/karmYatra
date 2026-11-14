@@ -359,7 +359,7 @@ export default function Analysis() {
               {/* KPI 2: Chill Recovery */}
               <div className="flex flex-col justify-between rounded-2xl border border-border/60 app-panel-fill p-4">
                 <div className="flex items-center justify-between text-muted-foreground">
-                  <span className="text-[11px] font-semibold uppercase tracking-wider">Chill Time</span>
+                  <span className="text-[11px] font-semibold uppercase tracking-wider">Break Time</span>
                   <Coffee className="h-3.5 w-3.5 text-teal-500" />
                 </div>
                 <div className="mt-2">

@@ -19,18 +19,19 @@ import { useSettings } from '@/context/SettingsContext';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useAnalysisReports } from '@/hooks/useAnalysisReports';
 import { useChillSessions } from '@/hooks/useChillSessions';
+import { useDayChallenges } from '@/hooks/useDayChallenges';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useGoals } from '@/hooks/useGoals';
 import { useHabits } from '@/hooks/useHabits';
 import { usePromises } from '@/hooks/usePromises';
+import { usePromiseAccess } from '@/hooks/usePromiseAccess';
 import { useReflections } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
 import { useWeeklyReview } from '@/hooks/useWeeklyReview';
 import { useCoreWhyNote } from '@/hooks/useCoreWhyNote';
-import { doc, getDoc } from '@/lib/dataStore';
-import { db } from '@/lib/firebase';
 import { isDesktopApp } from '@/lib/platform/runtime';
+import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { toast } from '@/lib/toast';
 import { collapseMotion, fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import type { AnalysisRangePreset, AnalyticalCoachingStyle, BrutalTruthStyle, CoachingStyle } from '@/types/reports';
@@ -39,6 +40,7 @@ import {
   resolveAnalysisWindow,
   type AnalysisTelemetrySnapshot,
 } from '@/utils/analysisTelemetry';
+import { buildAnalysisChallengeDetails, buildAnalysisItemDetails } from '@/utils/analysisItemDetails';
 import {
   generateCoachingPrompt,
   generateMemorySnapshot,
@@ -114,17 +116,18 @@ export function CoachingStudioPanel({
   onSavedAiResponse,
   compact = false,
 }: CoachingStudioPanelProps) {
-  const { user, isPINVerified } = useAuth();
+  const { user } = useAuth();
   const uid = user?.uid ?? '';
   const { settings } = useSettings();
   const { todayId, boundaryHour } = useActivityDay();
-  const { goals } = useGoals();
+  const { goals, loading: goalsLoading, error: goalsError } = useGoals();
   const { promises } = usePromises();
+  const { access: promiseAccess, unlocked: promisesUnlocked } = usePromiseAccess();
   const { reflections } = useReflections();
   const { sessions: focusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks } = useTasks();
-  const { savedHabits, historyLogs } = useHabits();
+  const { allTasks, getTasksForDates, loading: tasksLoading, error: tasksError } = useTasks();
+  const { savedHabits, historyLogs, loading: habitsLoading, error: habitsError, savedHabitsLoading, savedHabitsError } = useHabits();
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
   const { categories } = useCategories();
@@ -147,9 +150,11 @@ export function CoachingStudioPanel({
   const [includeReflections, setIncludeReflections] = useState(true);
   const [includeWeeklyReviews, setIncludeWeeklyReviews] = useState(true);
   const [includePromises, setIncludePromises] = useState(false);
+  const [includeChallenges, setIncludeChallenges] = useState(false);
+  const [includeItemDetails, setIncludeItemDetails] = useState(false);
+  const [includeItemNotes, setIncludeItemNotes] = useState(false);
   const [verbatimScope, setVerbatimScope] = useState<'recent_14' | 'all'>('recent_14');
 
-  const [hasPIN, setHasPIN] = useState<boolean | null>(null);
   const [copied, setCopied] = useState(false);
   const [copiedCard, setCopiedCard] = useState(false);
   const [showPasteBack, setShowPasteBack] = useState(false);
@@ -169,15 +174,7 @@ export function CoachingStudioPanel({
     if (initialCustomEnd) setCustomEnd(initialCustomEnd);
   }, [initialCustomStart, initialCustomEnd]);
 
-  useEffect(() => {
-    if (!uid) return;
-    const securityRef = doc(db, 'users', uid, 'userSettings', 'security');
-    getDoc(securityRef)
-      .then((snap) => setHasPIN(Boolean(snap.exists() && snap.data()?.pinHash)))
-      .catch(() => setHasPIN(false));
-  }, [uid]);
-
-  const promisesLocked = hasPIN === true && !isPINVerified;
+  const promisesLocked = !promisesUnlocked;
   const brutalMode = isBrutalTruthStyle(coachingStyle);
 
   const telemetry = useMemo(() => {
@@ -232,8 +229,37 @@ export function CoachingStudioPanel({
     categories,
   ]);
 
+  const detailedExport = includeItemDetails && (includeTasks || includeHabits || includeGoals);
+  const challengeResults = useDayChallenges(telemetry.window.startDateId, telemetry.window.endDateId, includeChallenges);
+  const challengeDetails = useMemo(() => includeChallenges && !challengeResults.loading && !challengeResults.error
+    ? buildAnalysisChallengeDetails(challengeResults.challenges, includeItemNotes) : undefined,
+  [includeChallenges, challengeResults.loading, challengeResults.error, challengeResults.challenges, includeItemNotes]);
+  const canIncludeNotes = (detailedExport && (includeTasks || includeGoals)) || includeChallenges;
+  const itemDetailsLoading = detailedExport && (
+    (includeTasks && tasksLoading) || (includeHabits && (habitsLoading || savedHabitsLoading)) || (includeGoals && goalsLoading)
+  );
+  const itemDetailsError = detailedExport && (
+    (includeTasks && tasksError) || (includeHabits && (habitsError || savedHabitsError)) || (includeGoals && goalsError)
+  );
+  const itemDetails = useMemo(() => detailedExport && !itemDetailsLoading && !itemDetailsError
+    ? buildAnalysisItemDetails({
+      window: telemetry.window,
+      todayId,
+      dayBoundaryHour: boundaryHour,
+      tasks: includeTasks ? getTasksForDates(telemetry.window.dayIds) : [],
+      habits: includeHabits ? savedHabits : [],
+      habitHistory: historyLogs,
+      goals: includeGoals ? goals : [],
+      categories: includeTasks ? categories : [],
+      includeGoalLinks: includeGoals,
+      includeNotes: includeItemNotes,
+    }) : undefined, [detailedExport, itemDetailsLoading, itemDetailsError, telemetry.window, todayId, boundaryHour,
+      includeTasks, getTasksForDates, includeHabits, savedHabits, historyLogs, includeGoals, goals, categories, includeItemNotes]);
+
   const hasAnySignal = useMemo(() => {
     return (
+      Boolean(itemDetails && (itemDetails.tasks.length || itemDetails.habits.length || itemDetails.goals.length)) ||
+      Boolean(challengeDetails?.length) ||
       (includeFocus && telemetry.kpis.focusSeconds > 0) ||
       (includeChill && telemetry.kpis.chillSeconds > 0) ||
       (includeHabits && telemetry.habits.scheduledOpportunities > 0) ||
@@ -244,6 +270,8 @@ export function CoachingStudioPanel({
       (includePromises && !promisesLocked && promises.some((p) => p.status === 'active'))
     );
   }, [
+    itemDetails,
+    challengeDetails,
     telemetry,
     includeFocus,
     includeChill,
@@ -272,6 +300,9 @@ export function CoachingStudioPanel({
       includeReflections,
       includeWeeklyReviews,
       includePromises: includePromises && !promisesLocked,
+      itemDetails,
+      challengeDetails,
+      includeItemNotes: detailedExport && includeItemNotes,
       verbatimReflectionLimit: verbatimScope,
     });
   }, [
@@ -289,13 +320,25 @@ export function CoachingStudioPanel({
     includeWeeklyReviews,
     includePromises,
     promisesLocked,
+    itemDetails,
+    challengeDetails,
+    detailedExport,
+    includeItemNotes,
     verbatimScope,
   ]);
 
   const promptWordCount = useMemo(() => prompt.trim().split(/\s+/).filter(Boolean).length, [prompt]);
+  const previewLoading = itemDetailsLoading || challengeResults.loading;
+  const previewError = itemDetailsError || challengeResults.error;
+  const promptReady = hasAnySignal && !previewLoading && !previewError;
+  const reportTooLarge = useMemo(() => {
+    if (uid === LOCAL_WORKSPACE_UID || !showPasteBack || !aiResponse.trim() || prompt.length + aiResponse.length < 340_000) return false;
+    // Leave room for the archive document's keys, title and date metadata.
+    return new TextEncoder().encode(prompt + aiResponse.trim() + responseTitle.trim()).length > 1_040_000;
+  }, [uid, showPasteBack, prompt, aiResponse, responseTitle]);
 
   async function handleCopy() {
-    if (!hasAnySignal) return;
+    if (!promptReady) return;
     try {
       await navigator.clipboard.writeText(prompt);
       setCopied(true);
@@ -349,7 +392,7 @@ export function CoachingStudioPanel({
   }
 
   async function handleSaveResponse() {
-    if (!aiResponse.trim() || !uid) return;
+    if (!aiResponse.trim() || !uid || !promptReady || reportTooLarge) return;
     setSavingResponse(true);
     try {
       const styleLabel = ALL_COACHING_STYLES.find((s) => s.id === coachingStyle)?.label ?? 'Coaching';
@@ -571,7 +614,7 @@ export function CoachingStudioPanel({
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
             <input type="checkbox" checked={includeChill} onChange={(e) => setIncludeChill(e.target.checked)} className="h-3.5 w-3.5 accent-primary" />
-            <span>Chill Recovery</span>
+            <span>Break Recovery</span>
             <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{telemetry.chill.sessionsCount}</span>
           </label>
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
@@ -607,17 +650,40 @@ export function CoachingStudioPanel({
               onChange={(e) => setIncludePromises(e.target.checked)}
               className="h-3.5 w-3.5 accent-primary disabled:opacity-40"
             />
-            <span className="truncate">{promisesLocked ? 'Promises (PIN)' : 'Promises'}</span>
+            <span className="truncate">{promisesLocked && promiseAccess.kind === 'locked' ? 'Promises (PIN)' : 'Promises'}</span>
             <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">
               {promisesLocked ? <Lock className="h-3 w-3" /> : activePromisesCount}
             </span>
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
+            <input type="checkbox" checked={includeChallenges} onChange={event => setIncludeChallenges(event.target.checked)} className="size-3.5 accent-primary" />
+            <span>Challenges & outcomes</span>
+            {includeChallenges && !challengeResults.loading && !challengeResults.error && <span className="ml-auto font-mono text-[11px] tabular-nums text-muted-foreground">{challengeResults.challenges.length}</span>}
+          </label>
+        </div>
+        <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/60 pt-3">
+          <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+            <input type="checkbox" checked={detailedExport} onChange={event => {
+              setIncludeItemDetails(event.target.checked);
+            }} disabled={!includeTasks && !includeHabits && !includeGoals} className="size-3.5 accent-primary" />
+            Include individual tasks, habits and goals
+          </label>
+          <label className="flex items-center gap-2 text-xs text-muted-foreground has-[:disabled]:opacity-50">
+            <input type="checkbox" checked={canIncludeNotes && includeItemNotes} onChange={event => setIncludeItemNotes(event.target.checked)}
+              disabled={!canIncludeNotes} className="size-3.5 accent-primary" />
+            Include notes and descriptions for selected details
           </label>
         </div>
       </div>
 
       {/* Prompt Preview */}
       <div className="relative">
-        {!hasAnySignal ? (
+        {previewLoading || previewError ? (
+          <div className="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-muted/15 px-4 py-6 text-sm text-foreground">
+            <span role="status">{previewLoading ? 'Loading the selected records…' : 'Some selected records could not be loaded.'}</span>
+            {!previewLoading && challengeResults.error && <button type="button" onClick={challengeResults.reload} className="text-xs font-semibold text-primary hover:underline">Retry challenges</button>}
+          </div>
+        ) : !hasAnySignal ? (
           <div className="flex min-h-[160px] flex-col items-center justify-center rounded-xl border border-dashed border-border bg-muted/15 p-6 text-center">
             <Sparkles className="mb-2 h-6 w-6 text-muted-foreground/60" />
             <p className="text-sm font-semibold text-foreground">No recorded signals in this window</p>
@@ -649,7 +715,7 @@ export function CoachingStudioPanel({
         <button
           type="button"
           onClick={handleCopy}
-          disabled={!hasAnySignal}
+          disabled={!promptReady}
           className="ui-control flex h-10 flex-1 items-center justify-center gap-2 rounded-xl bg-primary px-4 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45"
         >
           {copied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
@@ -733,13 +799,13 @@ export function CoachingStudioPanel({
                 />
 
                 <div className="flex items-center justify-between gap-3">
-                  <p className="text-[11px] text-muted-foreground">
-                    Saved locally & synced to your workspace archive.
+                  <p className="text-[11px] text-muted-foreground" role={reportTooLarge ? 'status' : undefined}>
+                    {reportTooLarge ? 'This prompt and response exceed the synced archive limit. Use a shorter range or remove some details to save them.' : 'Save to your workspace archive.'}
                   </p>
                   <button
                     type="button"
                     onClick={handleSaveResponse}
-                    disabled={!aiResponse.trim() || savingResponse}
+                    disabled={!aiResponse.trim() || !promptReady || reportTooLarge || savingResponse}
                     className="ui-control flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45"
                   >
                     {savingResponse ? (

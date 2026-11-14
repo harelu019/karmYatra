@@ -7,7 +7,7 @@ import { invoke } from '@tauri-apps/api/core';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
 import { isDesktopApp } from '@/lib/platform/runtime';
-import { isTypingTarget, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { FocusStage } from './FocusStage';
 import { immersivePhaseKey } from '@/utils/immersivePhase';
 import { ImmersionDialog } from './ImmersionDialog';
@@ -56,10 +56,7 @@ export function BreakImmersiveOverlay() {
   React.useEffect(() => {
     if (!visible) return;
     const keydown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || isTypingTarget(event.target) || !settings.enableShortcuts) return;
-      const owner = event.target instanceof Element ? event.target.closest('[role="dialog"]') : null;
-      if (owner && !owner.hasAttribute('data-break-immersive-overlay')) return;
-      if (event.code === 'Space' && event.target instanceof Element && event.target.closest('button, a, select')) return;
+      if (!settings.enableShortcuts || !canHandleFocusShortcut(event, true)) return;
       const bindings = settings.keyboardBindings || {};
       if (shortcutMatches(event, bindings['focus:zen'] || 'Z')) { event.preventDefault(); leave(); }
       else if (shortcutMatches(event, bindings['focus:toggle'] || 'Space')) {

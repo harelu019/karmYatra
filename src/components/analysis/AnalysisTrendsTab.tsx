@@ -120,7 +120,7 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
         <section className="flex flex-col gap-3 rounded-2xl border border-border/60 app-panel-fill p-5 lg:col-span-7">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <h4 className="text-sm font-semibold text-foreground">Focus vs. Chill Minutes</h4>
+              <h4 className="text-sm font-semibold text-foreground">Focus vs. Break Minutes</h4>
               <p className="text-xs text-muted-foreground">
                 {effectiveBucket === 'weekly' ? 'Weekly work vs. recovery volume' : 'Daily work vs. recovery volume'}
               </p>
@@ -132,7 +132,7 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
               </span>
               <span className="flex items-center gap-1.5">
                 <span className="h-2.5 w-2.5 rounded-sm bg-teal-500" />
-                Chill
+                Break
               </span>
             </div>
           </div>
@@ -166,7 +166,7 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
                         <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-mono tabular-nums shadow-md">
                           <p className="mb-1 font-sans font-semibold text-foreground">{row.rangeLabel}</p>
                           <p className="text-primary">Focus: {row.focusMinutes}m ({row.sessions} sess)</p>
-                          <p className="text-teal-600 dark:text-teal-400">Chill: {row.chillMinutes}m</p>
+                          <p className="text-teal-600 dark:text-teal-400">Break: {row.chillMinutes}m</p>
                           {row.dateId && onOpenDay && (
                             <p className="mt-1 font-sans text-[10px] text-primary">Click to inspect day timeline &amp; journal</p>
                           )}
@@ -191,7 +191,7 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
             </div>
           ) : (
             <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-border/70 text-xs text-muted-foreground">
-              No focus or chill sessions recorded in this timeframe.
+              No focus or break sessions recorded in this timeframe.
             </div>
           )}
         </section>
@@ -419,7 +419,7 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
                 <tr className="border-b border-border/50 bg-muted/25 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <th className="px-4 py-2.5">Week</th>
                   <th className="px-3 py-2.5 text-right">Focus</th>
-                  <th className="px-3 py-2.5 text-right">Chill</th>
+                  <th className="px-3 py-2.5 text-right">Break</th>
                   <th className="px-3 py-2.5 text-right">Sessions</th>
                   <th className="px-3 py-2.5 text-right">Habits %</th>
                   <th className="px-3 py-2.5 text-right">Tasks</th>

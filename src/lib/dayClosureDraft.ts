@@ -1,7 +1,9 @@
+import type { TaskTriageAction } from './dayClosureIntent';
+
 export type ReflectionField = 'good' | 'wrong' | 'improve' | 'rating';
 export type ReviewReflection = { good: string; wrong: string; improve: string; rating: number };
 export type ReviewDraft = ReviewReflection & {
-  triage: Record<string, 'carry' | 'drop'>;
+  triage: Record<string, TaskTriageAction>;
   // Explicit edits survive source updates, including deliberate clearing of a field.
   dirty?: Partial<Record<ReflectionField, boolean>>;
   base?: ReviewReflection;

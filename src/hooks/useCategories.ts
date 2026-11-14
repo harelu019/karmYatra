@@ -8,15 +8,14 @@ import {
   doc,
   query,
   orderBy,
-  getDocs,
   writeBatch,
-  where,
 } from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { Category, DEFAULT_CATEGORIES } from "../types/categories";
+import { persistCategoryMerge, persistCategoryOrder } from "@/utils/categoryPersistence";
 
 function useCategoriesState() {
   const { user } = useAuth();
@@ -30,29 +29,42 @@ function useCategoriesState() {
   const [error, setError] = useState<string | null>(null);
 
   const categoriesRef = useRef(categories); categoriesRef.current = categories;
+  const currentUid = useRef(uid); currentUid.current = uid;
   const categoryCreations = useRef(new Map<string, Promise<Category>>());
 
   // Sync with Firestore
   useEffect(() => {
     if (!uid) {
+      categoriesRef.current = DEFAULT_CATEGORIES;
       setCategories(DEFAULT_CATEGORIES);
+      setError(null);
       setLoading(false);
       return;
     }
 
-    const categoriesRef = collection(db, "users", uid, "categories");
-    const q = query(categoriesRef, orderBy("order", "asc"));
+    const freshCached = localCache.get<Category[]>(uid, "categories");
+    const initial = freshCached?.length ? freshCached : DEFAULT_CATEGORIES;
+    categoriesRef.current = initial;
+    setCategories(initial);
+    setError(null);
+    setLoading(!freshCached);
+    const reference = collection(db, "users", uid, "categories");
+    const q = query(reference, orderBy("order", "asc"));
+    let active = true;
 
     const unsubscribe = onSnapshot(
       q,
       async (snapshot) => {
+        if (!active) return;
         if (snapshot.empty) {
           // A cache-only empty snapshot is not proof that the account has no
           // remote categories. Keep usable defaults on screen, then wait for
           // server confirmation before creating remote documents.
           if (snapshot.metadata.fromCache && uid !== LOCAL_WORKSPACE_UID) {
             const cachedCategories = localCache.get<Category[]>(uid, 'categories');
-            setCategories(cachedCategories && cachedCategories.length ? cachedCategories : DEFAULT_CATEGORIES);
+            const fallback = cachedCategories?.length ? cachedCategories : DEFAULT_CATEGORIES;
+            categoriesRef.current = fallback;
+            setCategories(fallback);
             setLoading(false);
             return;
           }
@@ -65,8 +77,11 @@ function useCategoriesState() {
             });
             await batch.commit();
           } catch (e) {
+            if (active) setError(e instanceof Error ? e.message : "Failed to save default categories.");
             console.warn("Failed to seed default categories:", e);
           }
+          if (!active) return;
+          categoriesRef.current = DEFAULT_CATEGORIES;
           setCategories(DEFAULT_CATEGORIES);
           localCache.set(uid, "categories", DEFAULT_CATEGORIES);
           setLoading(false);
@@ -89,18 +104,20 @@ function useCategoriesState() {
         });
 
         items.sort((a, b) => a.order - b.order);
+        categoriesRef.current = items;
         setCategories(items);
         localCache.set(uid, "categories", items);
         setLoading(false);
       },
       (err) => {
+        if (!active) return;
         console.error("Error fetching categories:", err);
         setError(err.message);
         setLoading(false);
       }
     );
 
-    return () => unsubscribe();
+    return () => { active = false; unsubscribe(); };
   }, [uid]);
 
   // Derived lists
@@ -138,8 +155,10 @@ function useCategoriesState() {
     const creation = (async () => {
       // Keep the draft until durable storage accepts the new category.
       await setDoc(doc(db, 'users', uid, 'categories', newCategory.id), newCategory);
-      const next = categoriesRef.current.some(item => item.id === newCategory.id) ? categoriesRef.current : [...categoriesRef.current, newCategory];
-      categoriesRef.current = next; setCategories(next); localCache.set(uid, 'categories', next);
+      const current = currentUid.current === uid ? categoriesRef.current : (localCache.get<Category[]>(uid, 'categories') ?? []);
+      const next = current.some(item => item.id === newCategory.id) ? current : [...current, newCategory];
+      localCache.set(uid, 'categories', next);
+      if (currentUid.current === uid) { categoriesRef.current = next; setCategories(next); }
       return newCategory;
     })().finally(() => { categoryCreations.current.delete(key); });
     categoryCreations.current.set(key, creation);
@@ -150,21 +169,11 @@ function useCategoriesState() {
     id: string,
     updates: Partial<Omit<Category, "id" | "createdAt">>
   ): Promise<void> => {
-    const nextList = categories.map((c) =>
-      c.id === id ? { ...c, ...updates, updatedAt: new Date().toISOString() } : c
-    );
-    setCategories(nextList);
-    if (uid) {
-      localCache.set(uid, "categories", nextList);
-      try {
-        await updateDoc(doc(db, "users", uid, "categories", id), {
-          ...updates,
-          updatedAt: new Date().toISOString(),
-        });
-      } catch (e) {
-        console.error("Error updating category:", e);
-      }
-    }
+    if (!uid) throw new Error('A signed-in workspace is required.');
+    const persisted = { ...updates, updatedAt: new Date().toISOString() };
+    await updateDoc(doc(db, "users", uid, "categories", id), persisted);
+    // The subscription publishes committed values, avoiding an older write's
+    // acknowledgement overwriting a newer snapshot in memory.
   };
 
   const archiveCategory = async (id: string): Promise<void> => {
@@ -176,71 +185,18 @@ function useCategoriesState() {
   };
 
   const reorderCategories = async (orderedIds: string[]): Promise<void> => {
-    const nextList = [...categories];
-    orderedIds.forEach((id, index) => {
-      const idx = nextList.findIndex((c) => c.id === id);
-      if (idx !== -1) {
-        nextList[idx] = { ...nextList[idx], order: index };
-      }
-    });
-    nextList.sort((a, b) => a.order - b.order);
-    setCategories(nextList);
-
-    if (uid) {
-      localCache.set(uid, "categories", nextList);
-      try {
-        const batch = writeBatch(db);
-        orderedIds.forEach((id, index) => {
-          const docRef = doc(db, "users", uid, "categories", id);
-          batch.update(docRef, { order: index });
-        });
-        await batch.commit();
-      } catch (e) {
-        console.error("Error reordering categories:", e);
-      }
+    if (!uid) throw new Error('A signed-in workspace is required.');
+    const ids = [...new Set(orderedIds)];
+    if (ids.some(id => !categoriesRef.current.some(category => category.id === id))) {
+      throw new Error('A category no longer exists. Refresh before reordering.');
     }
+    await persistCategoryOrder(db, uid, ids);
   };
 
-  // Merge source category into target category:
-  // Re-points tasks and focus sessions from source to target, then archives source.
-  const mergeCategories = async (
-    sourceId: string,
-    targetId: string
-  ): Promise<void> => {
-    if (sourceId === targetId) return;
-
-    // Archive source
-    await archiveCategory(sourceId);
-
-    if (!uid) return;
-
-    try {
-      // Update tasks with sourceId
-      const tasksRef = collection(db, "users", uid, "segmentTasks");
-      const qTasks = query(tasksRef, where("categoryId", "==", sourceId));
-      const taskSnaps = await getDocs(qTasks);
-      if (!taskSnaps.empty) {
-        const batch = writeBatch(db);
-        taskSnaps.forEach((d) => {
-          batch.update(d.ref, { categoryId: targetId });
-        });
-        await batch.commit();
-      }
-
-      // Update focus sessions with sourceId
-      const sessionsRef = collection(db, "users", uid, "focusSessions");
-      const qSessions = query(sessionsRef, where("categoryId", "==", sourceId));
-      const sessionSnaps = await getDocs(qSessions);
-      if (!sessionSnaps.empty) {
-        const batch = writeBatch(db);
-        sessionSnaps.forEach((d) => {
-          batch.update(d.ref, { categoryId: targetId });
-        });
-        await batch.commit();
-      }
-    } catch (e) {
-      console.error("Error updating documents during category merge:", e);
-    }
+  // Reassign records first. A failure keeps the source available for a retry.
+  const mergeCategories = async (sourceId: string, targetId: string): Promise<void> => {
+    if (!uid) throw new Error('A signed-in workspace is required.');
+    await persistCategoryMerge(db, uid, sourceId, targetId);
   };
 
   return {

@@ -48,24 +48,24 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
   const focusCount = session?.completedFocusCycles ?? 0;
   const breakCount = session?.completedBreakCycles ?? 0;
   const total = session?.mode === 'pomodoro' ? Math.max(1, settings.pomodoroRoundsBeforeLongBreak) : 0;
-  return <section ref={stage} data-density={density} aria-label={resting ? 'Rest timer' : 'Focus timer'} data-resting={resting} data-immersive={immersive} className="focus-stage relative grid min-h-0 flex-1 grid-cols-[32px_minmax(0,1fr)_32px] overflow-hidden sm:grid-cols-[64px_minmax(0,1fr)_64px]">
+  return <section ref={stage} data-density={density} aria-label={resting ? 'Break timer' : 'Focus timer'} data-resting={resting} data-immersive={immersive} className="focus-stage relative grid min-h-0 flex-1 grid-cols-[32px_minmax(0,1fr)_32px] overflow-hidden sm:grid-cols-[64px_minmax(0,1fr)_64px]">
     <aside className="relative flex min-h-0 items-center justify-center border-r border-current/10 text-muted-foreground">
       <time dateTime={new Date(now).toISOString()} aria-label={`Current time ${clockLabel}`} className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 -rotate-90 whitespace-nowrap font-mono text-lg font-medium tabular-nums tracking-[.15em] opacity-60 sm:text-2xl">{clockLabel}</time>
     </aside>
     <div className="focus-stage-content flex min-h-0 flex-col items-center justify-center gap-[clamp(8px,2dvh,22px)] px-3 py-3 text-center sm:px-8">
       {!immersive && <div className="focus-stage-heading">
         <div className="focus-stage-emblem mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-current/15 bg-current/5">{resting ? <Coffee className="h-6 w-6" /> : <BrandIcon className="h-6 w-6" />}</div>
-        <p className="text-[10px] font-bold uppercase tracking-[.24em] opacity-60">{resting ? session?.phase === 'longBreak' ? 'Long rest' : 'Rest' : flow ? 'Open-ended flow' : 'Deep work'}</p>
+        <p className="text-[10px] font-bold uppercase tracking-[.24em] opacity-60">{resting ? session?.phase === 'longBreak' ? 'Long break' : 'Break' : flow ? 'Open-ended flow' : 'Deep work'}</p>
         <h2 className="mt-2 font-serif text-[clamp(20px,3.5dvh,36px)] font-semibold">{title}</h2>
       </div>}
       <FocusTaskPicker minimal />
       <div className="w-full max-w-md">
         <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} />
-        <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Rest paused' : 'Focus paused'}</p>
+        <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Break paused' : 'Focus paused'}</p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">
         <button type="button" onClick={timer.restartPhase} disabled={idle || chillRunning} aria-label="Restart phase" title="Restart phase" className="focus-stage-secondary rounded-xl border border-current/15 p-3 disabled:opacity-30"><RotateCcw className="h-4 w-4" /></button>
-        <button type="button" onClick={() => running ? timer.pauseTimer() : idle ? timer.startTimer() : timer.resumeTimer()} disabled={chillRunning} className="focus-stage-primary inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}{chillRunning ? 'Chill running' : running ? resting ? 'Pause break' : 'Pause focus' : idle ? 'Start focus' : resting ? 'Start break' : 'Resume focus'}</button>
+        <button type="button" onClick={() => running ? timer.pauseTimer() : idle ? timer.startTimer() : timer.resumeTimer()} disabled={chillRunning} className="focus-stage-primary inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}{chillRunning ? 'Break running' : running ? resting ? 'Pause break' : 'Pause focus' : idle ? 'Start focus' : resting ? 'Start break' : 'Resume focus'}</button>
         {!flow && <button type="button" onClick={timer.skipPhase} disabled={idle || chillRunning} aria-label={resting ? 'Skip break' : 'Next phase'} title={resting ? 'Skip break' : 'Next phase'} className="focus-stage-secondary inline-flex items-center gap-2 rounded-xl border border-current/15 p-3 text-xs font-semibold disabled:opacity-30"><SkipForward className="h-4 w-4" /><span className="hidden sm:inline">{resting ? 'Skip break' : 'Next phase'}</span></button>}
       </div>
       {!idle && <div className="focus-stage-extra flex items-center justify-center gap-4 text-[11px] opacity-65">

@@ -105,7 +105,7 @@ export default function HabitTrackerPage() {
                 </span>
                 <span className="min-w-0">
                   <span className="block text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Archived Habits</span>
-                  <span className="block truncate text-xs text-muted-foreground">Restore or permanently delete habits you’ve put away</span>
+                  <span className="block truncate text-xs text-muted-foreground">Restore or delete habits you’ve put away</span>
                 </span>
               </span>
               <span className="flex shrink-0 items-center gap-2">
@@ -137,10 +137,10 @@ export default function HabitTrackerPage() {
                           <RotateCcw className="h-3.5 w-3.5" />
                         </button>
                         <button type="button" onClick={async () => {
-                          if (!confirm(`Permanently delete “${habit.name}” and its history? This cannot be undone.`)) return;
+                          if (!confirm(`Delete “${habit.name}” from your habits? Saved check-ins will remain in past day reviews.`)) return;
                           try { await deleteHabit(habit.id); toast.success('Archived habit deleted'); }
                           catch (error) { toast.error(error instanceof Error ? error.message : 'Could not delete habit'); }
-                        }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete permanently">
+                        }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete habit">
                           <Trash2 className="h-3.5 w-3.5" />
                         </button>
                       </div>

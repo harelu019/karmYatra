@@ -225,7 +225,7 @@ export default function accomplishments() {
                 ? "No entries yet — start reflecting on the Today tab."
                 : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} in total`}
             </p>
-            {chillTotal > 0 && <Link href="/focus?tab=chill" className="mt-2 inline-flex rounded-lg bg-teal-600/10 px-2 py-1 text-xs font-medium text-teal-800 hover:underline dark:text-teal-200">Chill Time · {chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</Link>}
+            {chillTotal > 0 && <Link href="/focus?tab=break" className="mt-2 inline-flex rounded-lg bg-teal-600/10 px-2 py-1 text-xs font-medium text-teal-800 hover:underline dark:text-teal-200">Break Time · {chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</Link>}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
 

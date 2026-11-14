@@ -164,6 +164,34 @@ test('a moved occurrence owns its destination even after it is skipped', () => {
   }
 });
 
+test('a carry that keeps both preserves the regular occurrence in every schedule surface', () => {
+  const original = '2026-11-04';
+  const destination = '2026-11-05';
+  const carriedRoot = { ...root, dateId: destination, recurrenceDateId: root.dateId, recurrenceCarry: 'keep' as const };
+  const carried = savedOccurrence(original, { dateId: destination, recurrenceCarry: 'keep' });
+  const regular = savedOccurrence(destination);
+  const projected = projectRecurringTasks([carried, carriedRoot], [original, destination], original);
+  assert.deepEqual(projected.map(task => task.id), [carried.id, root.id, regular.id]);
+  assert.equal(projected[2].recurrenceCarry, undefined);
+  const preview = getRecurringSeriesPreview([carriedRoot, carried], root.id, destination, 4);
+  assert.deepEqual(preview.map(({ task, projected }) => [task.dateId, projected]), [
+    [destination, false], [destination, true], ['2026-11-06', true], ['2026-11-07', true],
+  ]);
+  const history = getRecurringSeriesHistory([regular, carried, carriedRoot], root.id, original);
+  assert.deepEqual(Object.fromEntries(history.map(({ task, state }) => [task.id, state])), {
+    [regular.id]: 'pending', [carried.id]: 'pending', [carriedRoot.id]: 'completed',
+  });
+});
+
+test('a replacement carry does not rewrite completed or dropped regular history', () => {
+  const destination = '2026-11-05';
+  const carried = savedOccurrence('2026-11-04', { dateId: destination, recurrenceCarry: 'replace' });
+  for (const status of ['finished', 'dropped'] as const) {
+    const regular = savedOccurrence(destination, { status });
+    assert.deepEqual(projectRecurringTasks([root, carried, regular], [destination], destination), [carried, regular]);
+  }
+});
+
 test('a series can end while keeping saved tasks and a moved exception visible', () => {
   const today = '2026-11-05';
   const master = { ...root, recurrenceRules: [

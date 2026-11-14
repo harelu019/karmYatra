@@ -59,6 +59,7 @@
 .tasks-section-trigger[data-state="closed"] .tasks-section-chevron { transform: rotate(-90deg); }
 .tasks-section-content { overflow: clip; }
 .tasks-rows { list-style: none; padding: 0; margin: 0; border: 1px solid var(--app-surface-edge); border-radius: var(--app-radius-panel); background: var(--tasks-panel-fill); box-shadow: var(--app-surface-shadow); overflow: clip; }
+.tasks-rows.task-reorder-list:has(> [data-task-reorder-active]) { overflow: visible; }
 .tasks-rows > li + li { border-top: 1px solid hsl(var(--border) / .45); }
 .tasks-row { display: flex; align-items: center; gap: .75rem; min-height: 4.25rem; cursor: pointer; padding: .75rem 1rem; border: 0; transition: background-color var(--ui-motion-standard) var(--tasks-motion-ease), opacity var(--ui-motion-standard) var(--ui-motion-ease); }
 .tasks-row[data-inspecting] { background: hsl(var(--muted) / .6); }
@@ -69,11 +70,6 @@
 .tasks-row-actions button { width: 2.25rem; height: 2.25rem; border-radius: var(--app-radius-control); }
 .tasks-row[data-finishing] { opacity: .6; }
 .tasks-select-hit { display: grid; place-items: center; flex: 0 0 auto; width: 1rem; height: 1rem; }
-.tasks-reorder-row { display: flex; align-items: stretch; position: relative; background: transparent; }
-.tasks-reorder-row .tasks-row { flex: 1; min-width: 0; padding-left: .25rem; }
-.tasks-drag-handle { display: grid; flex: 0 0 auto; place-items: center; align-self: center; width: 1.75rem; height: 2rem; margin-left: .5rem; border-radius: var(--app-radius-small); color: hsl(var(--muted-foreground) / .45); touch-action: none; cursor: grab; transition: color var(--ui-motion-standard) var(--ui-motion-ease), background-color var(--ui-motion-standard) var(--ui-motion-ease); }
-.tasks-drag-handle:active { cursor: grabbing; }
-.tasks-drag-handle:hover { color: hsl(var(--foreground)); background: hsl(var(--muted) / .45); }
 .tasks-workspace :is(button, input):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .tasks-selection-bar { position: sticky; bottom: .5rem; z-index: 13; display: flex; flex-wrap: wrap; align-items: center; gap: .375rem; padding: .625rem .875rem; border: 1px solid var(--app-surface-edge); border-radius: var(--app-radius-popup); background: var(--tasks-controls-fill); box-shadow: 0 8px 32px -16px hsl(var(--foreground) / .25); }
 @media (max-width: 639px) {

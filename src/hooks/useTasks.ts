@@ -427,8 +427,10 @@ function useTasksState(): UseTasksReturn {
     }
     if (clearTemplateLink) Object.assign(patch, { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined });
     if (!Object.keys(patch).length && date === undefined) return;
-    const options = !expected && date === undefined && edits.segmentId === undefined && edits.recurrence === undefined
-      ? { queuePatch: patch } : undefined;
+    const options = {
+      captureOccurrenceEdits: true,
+      ...(!expected && date === undefined && edits.segmentId === undefined && edits.recurrence === undefined ? { queuePatch: patch } : {}),
+    };
     const action = await commitTaskChanges(commandContext, taskIds, label, async (current, _now, transaction) => {
       current.forEach((task) => assertExpectedTaskFields(task, expected));
       const moves = date === undefined ? undefined : await getTaskMoveFields(

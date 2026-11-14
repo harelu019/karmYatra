@@ -117,7 +117,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
               </div>
               <div className="rounded-xl border border-teal-600/25 bg-background/60 p-2.5">
                 <span className="text-base font-bold text-teal-700 dark:text-teal-300">{formatDurationSeconds(yesterdayRecord.summarySnapshot?.totalChillSeconds ?? 0)}</span>
-                <p className="text-[10px] text-muted-foreground">Chill Time</p>
+                <p className="text-[10px] text-muted-foreground">Break Time</p>
               </div>
               <div className="p-2.5 rounded-xl bg-background/60 border border-border/40">
                 <span className="text-base font-bold text-foreground">

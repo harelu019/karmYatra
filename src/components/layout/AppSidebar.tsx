@@ -5,7 +5,7 @@ import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '@
 import './sidebar-resize.css';
 import { FEATURES } from "@/lib/features";
 import { BrandIcon } from "@/components/BrandIcon";
-import { FocusNchillLabel } from "@/components/FocusNchillLabel";
+import { FocusLabel } from "@/components/FocusLabel";
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
@@ -144,7 +144,7 @@ export function AppSidebar({
     { href: '/planner', label: 'Planner', icon: CalendarClock },
     { href: '/schedule', label: 'Schedule', icon: CalendarDays },
     ...(FEATURES.taskBoards ? [{ href: '/boards', label: 'Matrix', icon: LayoutGrid }] : []),
-    { href: '/focus', label: 'FocusNchill', renderLabel: () => <FocusNchillLabel />, icon: Timer },
+    { href: '/focus', label: 'Focus', renderLabel: () => <FocusLabel />, icon: Timer },
   ];
 
   const SECONDARY_NAV = [

@@ -358,7 +358,7 @@ export function resolveAnalysisWindow(options: {
   };
 }
 
-function isHabitCompletedOnDate(habit: HabitDefinition, history: HabitHistory, dateId: string): boolean {
+export function isHabitCompletedOnDate(habit: HabitDefinition, history: HabitHistory, dateId: string): boolean {
   const state = history[habit.id]?.[dateId];
   if (!state) return false;
   if (state.status === 'finished') return true;
@@ -366,9 +366,8 @@ function isHabitCompletedOnDate(habit: HabitDefinition, history: HabitHistory, d
     return isHabitTargetMet(habit, state.value);
   }
   if (habit.type === 'time_based' && typeof state.value === 'number') {
-    const { min } = getHabitTargetBounds(habit);
-    const target = min ?? habit.targetFocusMinutes ?? 0;
-    return target > 0 ? state.value >= target : state.value > 0;
+    const { min, max } = getHabitTargetBounds(habit);
+    return min !== undefined || max !== undefined ? isHabitTargetMet(habit, state.value) : state.value > 0;
   }
   return false;
 }

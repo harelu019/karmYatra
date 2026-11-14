@@ -90,7 +90,7 @@ export function UntrackedTimeReminder() {
                 </span>
                 <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
               </p>
-              <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Chill.</p>
+              <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Break.</p>
               <button type="button" onClick={openAssignment} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
             </div>
             <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>

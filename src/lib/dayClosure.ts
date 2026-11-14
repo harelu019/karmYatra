@@ -64,7 +64,6 @@ async function updateQueuedIntent(intent: PendingDayClosure, replacement: Pendin
 /** Capture durable preconditions while the dialog is still open. */
 export async function prepareDayClosure(uid: string, input: DayReviewInput, isCurrentUser: () => boolean): Promise<PendingDayClosure> {
   if (!uid || !isCurrentUser()) throw new Error('Your workspace changed. Open the review again.');
-  validateClosureTaskCount(input.tasks.length, input.pausedFocus ? 1 : 0);
   if (input.ritual) {
     if (input.ritual.dateId !== input.dateId) throw new Error('The ritual must belong to the day being reviewed.');
     assertTodayRitual(input.ritual.dateId, new Date(), input.dayBoundaryHour ?? 4);
@@ -87,26 +86,31 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
     cached('reflections', input.dateId),
   ]);
   if (!isCurrentUser()) throw new Error('Your workspace changed. Open the review again.');
-  const writes: ClosureWrite[] = input.tasks.map((task, index) => {
+  const writes: ClosureWrite[] = [];
+  const projectedTasks = new Map<string, typeof input.tasks[number]>();
+  input.tasks.forEach((task, index) => {
+    const action = input.triage[task.id] || 'carry';
     const { id: ignoredId, ...fallback } = task;
     const saved = taskSnapshots[index].data() ?? (!task.id.startsWith('rec_') ? fallback : undefined);
+    if (action === 'keep' && saved) return;
     // A projected task can be newly materialized in another window. Never copy
     // its stale pending status over a saved completion, move, or deletion.
     if (saved && (saved.status !== 'pending' || saved.dateId !== input.dateId || saved.deletedAt)) throw new DayClosureConflict();
     if (!saved && !task.id.startsWith('rec_')) throw new DayClosureConflict();
     const currentTask = saved ? { ...saved, id: task.id } as typeof task : task;
     const { id: taskId, ...projected } = currentTask;
-    return {
+    writes.push({
       collection: 'segmentTasks', id: taskId, before: saved ? closureData(saved) : null,
-      patch: { ...taskTriagePatch(currentTask, input.triage[taskId] || 'carry', tomorrowId, now), lastTaskMutationId: id },
+      patch: { ...taskTriagePatch(currentTask, action, tomorrowId, now), lastTaskMutationId: id },
       ...(!saved ? { create: closureData(projected) } : {}),
-    };
+    });
+    if (!saved) projectedTasks.set(taskId, currentTask);
   });
-  const guarded = new Set<string>();
-  for (const task of input.tasks) {
-    if (taskSnapshots[input.tasks.indexOf(task)].exists()) continue;
+  validateClosureTaskCount(writes.length, input.pausedFocus ? 1 : 0);
+  const guarded = new Set(writes.map(write => write.id));
+  for (const task of projectedTasks.values()) {
     const seriesId = task.recurrenceSeriesId || task.recurrence?.parentSeriesId;
-    if (!seriesId || guarded.has(seriesId) || writes.some(write => write.id === seriesId)) continue;
+    if (!seriesId || guarded.has(seriesId)) continue;
     guarded.add(seriesId);
     const root = await cached('segmentTasks', seriesId);
     writes.push({ collection: 'segmentTasks', id: seriesId, before: root.exists() ? closureData(root.data()) : null, patch: {}, guard: true });
@@ -140,9 +144,10 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
       // Clear an earlier gesture when a reopened review is saved without opting in.
       closureRitual: input.ritual ? { kind: 'kaalchakra', acknowledgedAt: now } : null,
       intentionsForTomorrow: input.reflection.improve, summarySnapshot: closureData(input.snapshot), lastClosureId: id,
+      keptTaskIds: input.tasks.filter(task => input.triage[task.id] === 'keep').map(task => task.id),
     },
   });
-  return { version: 1, id, uid, dateId: input.dateId, createdAt: now, state: 'pending', writes };
+  return { version: 1, id, uid, dateId: input.dateId, createdAt: now, state: 'pending', triage: input.triage, writes };
 }
 
 export async function commitDayClosure(intent: PendingDayClosure, database: Firestore, isCurrentUser: () => boolean): Promise<void> {

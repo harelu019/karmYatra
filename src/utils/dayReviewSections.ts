@@ -8,6 +8,7 @@ export const DAY_REVIEW_SECTIONS = {
   goals: 'Goals',
   promises: 'Promises',
   habits: 'Habits',
+  challenges: 'Challenges',
 } as const;
 
 export type DayReviewSection = keyof typeof DAY_REVIEW_SECTIONS;

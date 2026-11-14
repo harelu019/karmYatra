@@ -2,54 +2,27 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
 import { renderToStaticMarkup } from 'react-dom/server';
-import { DayReviewGrid, DayReviewItem, type DayReviewLayoutProps } from '../src/components/day/DayReviewItem';
+import { DayReviewGrid, DayReviewItem } from '../src/components/day/DayReviewItem';
+import { DayReviewCommitmentCard } from '../src/components/day/DayReviewCommitmentCard';
 
-// Interactive cards own their labels; the grid must accept their layout contract.
-function HabitCard({ size, style }: DayReviewLayoutProps) {
-  return createElement(DayReviewItem, { title: 'Read', size, style, detail: 'Pending' });
-}
-
-test('review grid renders wrapped habit cards without requiring a title prop', () => {
+test('wrapped goal cards size from their own titles and notes instead of their position', () => {
+  const makeCard = (title: string, description?: string) => createElement(DayReviewCommitmentCard, {
+    item: { id: title, title, description }, kind: 'goal', onChange: async () => {},
+  });
   const html = renderToStaticMarkup(createElement(DayReviewGrid, null,
-    createElement(HabitCard, { size: 'medium' }),
-    createElement(HabitCard, { size: 'medium' })));
-  assert.equal((html.match(/data-size="medium"/g) ?? []).length, 2);
-  assert.match(html, /--review-bento-span:8/);
-  assert.match(html, /--review-bento-span:4/);
-  assert.match(html, /Read/);
+    makeCard('Read'), makeCard('A goal title at length to test combined sizing', 'with a twenty-word description that pushes this entry toward a medium tile.'),
+    makeCard('A long title '.repeat(20))));
+  assert.deepEqual([...html.matchAll(/data-size="([a-z]+)"/g)].map(match => match[1]), ['compact', 'medium', 'wide']);
 });
 
-test('review grid gives the longer note more room and keeps its content escaped', () => {
+test('review grid keeps content order and gives a long final note a wide card', () => {
   const notes = '<script>' + 'Long note. '.repeat(50);
   const html = renderToStaticMarkup(createElement(DayReviewGrid, null,
-    createElement(DayReviewItem, { title: 'Goal', notes }),
-    createElement(DayReviewItem, { title: 'Promise' })));
-  assert.match(html, /--review-bento-span:8/);
-  assert.match(html, /--review-bento-span:4/);
-  assert.match(html, /data-size="wide"/);
+    createElement(DayReviewItem, { title: 'First', actions: createElement('button', null, 'Action') }),
+    createElement(DayReviewItem, { title: 'Second' }),
+    createElement(DayReviewItem, { title: 'Long note', notes })));
+  assert.deepEqual([...html.matchAll(/data-size="([a-z]+)"/g)].map(match => match[1]), ['compact', 'compact', 'wide']);
+  assert.deepEqual([...html.matchAll(/>(First|Second|Long note)<\/span>/g)].map(match => match[1]), ['First', 'Second', 'Long note']);
   assert.match(html, /&lt;script&gt;/);
   assert.doesNotMatch(html, /<script>/);
-});
-
-test('review grid handles an empty section', () => {
-  assert.doesNotThrow(() => renderToStaticMarkup(createElement(DayReviewGrid, null)));
-});
-
-
-test('review grid combines a tall feature with stacked side cards without reordering content', () => {
-  const html = renderToStaticMarkup(createElement(DayReviewGrid, null,
-    ...['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth'].map((title) => createElement(DayReviewItem, { key: title, title }))));
-  assert.equal((html.match(/--review-bento-rows:2/g) ?? []).length, 2);
-  assert.equal((html.match(/--review-bento-span:8/g) ?? []).length, 2);
-  const labels = [...html.matchAll(/>(First|Second|Third|Fourth|Fifth|Sixth)<\/span>/g)].map((match) => match[1]);
-  assert.deepEqual(labels, ['First', 'Second', 'Third', 'Fourth', 'Fifth', 'Sixth']);
-});
-
-test('a long final note gets full width instead of a narrow side tile', () => {
-  const html = renderToStaticMarkup(createElement(DayReviewGrid, null,
-    createElement(DayReviewItem, { title: 'First' }),
-    createElement(DayReviewItem, { title: 'Second' }),
-    createElement(DayReviewItem, { title: 'Long note', notes: 'Note '.repeat(100) })));
-  assert.match(html, /--review-bento-span:12/);
-  assert.equal((html.match(/--review-bento-rows:2/g) ?? []).length, 0);
 });

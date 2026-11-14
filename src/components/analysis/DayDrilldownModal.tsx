@@ -1,3 +1,4 @@
+import { totalChillSeconds } from '@/utils/chillTime';
 import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -25,7 +26,7 @@ import { useReflections, type ReflectionEntry } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
 import { toast } from '@/lib/toast';
 import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
-import { calendarFocusBlocks } from '@/utils/calendarFocusBlocks';
+import { calendarDayBounds, calendarFocusBlocks } from '@/utils/calendarFocusBlocks';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { parseLocalDateId } from '@/utils/localDate';
@@ -91,11 +92,8 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
   );
 
   const chillTotalSec = useMemo(
-    () =>
-      timelineBlocks
-        .filter((b) => b.kind === 'chill' || b.kind === 'chill-running')
-        .reduce((acc, b) => acc + Math.max(0, Math.round((b.to - b.from) / 1000)), 0),
-    [timelineBlocks],
+    () => dateId ? totalChillSeconds(chillSessions, ...calendarDayBounds(dateId)) : 0,
+    [chillSessions, dateId],
   );
 
   const dayTasks = useMemo(() => {
@@ -198,7 +196,7 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
                   <span>Focus {formatDurationSeconds(focusTotalSec)}</span>
                   <span>·</span>
-                  <span>Chill {chillTotalSec > 0 && chillTotalSec < 60 ? `${chillTotalSec}s` : formatDurationSeconds(chillTotalSec)}</span>
+                  <span>Break {chillTotalSec > 0 && chillTotalSec < 60 ? `${chillTotalSec}s` : formatDurationSeconds(chillTotalSec)}</span>
                   <span>·</span>
                   <span>Tasks {finishedTasks}/{dayTasks.length}</span>
                   <span>·</span>
@@ -482,7 +480,7 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
                       </div>
                     ) : (
                       <div className="rounded-lg border border-dashed border-border/60 px-4 py-8 text-center text-xs text-muted-foreground">
-                        No chronological focus or chill blocks recorded on {dateId}.
+                        No chronological focus or break blocks recorded on {dateId}.
                       </div>
                     )}
 

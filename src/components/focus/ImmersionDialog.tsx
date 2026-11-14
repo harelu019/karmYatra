@@ -21,6 +21,7 @@ export function ImmersionDialog({ open, onLeave, resting, children, onExitComple
   open: boolean; onLeave: () => void; resting: boolean; children: React.ReactNode; onExitComplete?: () => void;
 }) {
   const opener = React.useRef<HTMLElement | null>(null);
+  const content = React.useRef<HTMLDivElement>(null);
   return <Dialog.Root open={open} onOpenChange={next => { if (!next) onLeave(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="focus-immersion-backdrop fixed inset-0 z-[10000] overflow-hidden" aria-hidden="true">
@@ -28,8 +29,12 @@ export function ImmersionDialog({ open, onLeave, resting, children, onExitComple
         <span className="focus-immersion-cloud focus-immersion-cloud-middle" />
         <span className="focus-immersion-cloud focus-immersion-cloud-far" />
       </Dialog.Overlay>
-      <Dialog.Content data-break-immersive-overlay="true" aria-describedby="immersion-hint"
-        onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
+      <Dialog.Content ref={content} tabIndex={-1} data-break-immersive-overlay="true" aria-describedby="immersion-hint"
+        onOpenAutoFocus={event => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+          event.preventDefault();
+          content.current?.focus({ preventScroll: true });
+        }}
         onCloseAutoFocus={event => {
           // Immersion is opened by a shared event, so there is no Radix Trigger.
           event.preventDefault();

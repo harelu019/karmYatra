@@ -27,12 +27,13 @@ export default function FocusPage() {
   const searchParams = new URLSearchParams(search);
   const requestedTaskId = searchParams.get('taskId');
   const handledTaskRequest = React.useRef<string | null>(null);
-  const requestedTab = searchParams.get('tab');
-  const initialTab = requestedTab === 'stats' || requestedTab === 'notes' || requestedTab === 'chill' ? requestedTab : 'timer';
-  const [activeTab, setActiveTab] = React.useState<'timer' | 'stats' | 'notes' | 'chill'>(initialTab);
+  const tabParam = searchParams.get('tab');
+  const requestedTab = tabParam === 'chill' ? 'break' : tabParam;
+  const initialTab = requestedTab === 'stats' || requestedTab === 'notes' || requestedTab === 'break' ? requestedTab : 'timer';
+  const [activeTab, setActiveTab] = React.useState<'timer' | 'stats' | 'notes' | 'break'>(initialTab);
   React.useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
   React.useEffect(() => {
-    const showTechnique = () => setActiveTab(current => current === 'chill' ? current : 'timer');
+    const showTechnique = () => setActiveTab(current => current === 'break' ? current : 'timer');
     window.addEventListener('karmyatra:focus-session-ended', showTechnique);
     return () => window.removeEventListener('karmyatra:focus-session-ended', showTechnique);
   }, []);
@@ -181,8 +182,9 @@ export default function FocusPage() {
     <div className="flex flex-wrap items-center gap-3"><div className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
       <button
         type="button"
+        aria-pressed={activeTab === "timer"}
         onClick={() => setActiveTab("timer")}
-        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${
+        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${
           activeTab === "timer"
             ? "bg-card text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground"
@@ -191,15 +193,16 @@ export default function FocusPage() {
         <Timer className="w-3.5 h-3.5 text-primary" />
         Deep work
       </button>
-      <button type="button" aria-pressed={activeTab === 'chill'} onClick={() => setActiveTab('chill')}
-        className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${activeTab === 'chill' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
-        <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" /> Chill
+      <button type="button" aria-pressed={activeTab === 'break'} onClick={() => setActiveTab('break')}
+        className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === 'break' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
+        <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" /> Break
       </button>
 
       <button
         type="button"
+        aria-pressed={activeTab === "stats"}
         onClick={() => setActiveTab("stats")}
-        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${
+        className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${
           activeTab === "stats"
             ? "bg-card text-foreground shadow-sm"
             : "text-muted-foreground hover:text-foreground"
@@ -208,7 +211,7 @@ export default function FocusPage() {
         <BarChart3 className="w-3.5 h-3.5 text-violet-400" />
         Stats
       </button>
-      <button type="button" onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-[background-color,color,box-shadow] duration-150 ease-out ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5" />Notes</button>
+      <button type="button" aria-pressed={activeTab === "notes"} onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5" />Notes</button>
     </div><BreakInspirationSettings /></div>
   );
 
@@ -247,14 +250,14 @@ export default function FocusPage() {
                 <AnimatePresence initial={false}>
                   {timer.chill && (
                     <motion.div key="focus-chill-running" {...bannerMotion(reducedMotion)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 p-3 text-sm">
-                      <span>Chill is running. Focus is paused.</span>
-                      <button type="button" className="font-semibold text-teal-700 underline dark:text-teal-300" onClick={() => setActiveTab('chill')}>View Chill timer</button>
+                      <span>Break is running. Your focus session is paused.</span>
+                      <button type="button" className="font-semibold text-teal-700 underline dark:text-teal-300" onClick={() => setActiveTab('break')}>View Break timer</button>
                     </motion.div>
                   )}
                 </AnimatePresence>
                 <FocusTimerView timer={timer} viewSwitcher={viewSwitcher} />
               </motion.div>
-            ) : activeTab === "chill" ? (
+            ) : activeTab === "break" ? (
               <motion.div key="chill-timer" className="flex min-h-0 flex-1 flex-col" {...tabPanelMotion}>
                 <ChillTimerView viewSwitcher={viewSwitcher} />
               </motion.div>
