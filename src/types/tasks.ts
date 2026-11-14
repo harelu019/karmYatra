@@ -1,3 +1,4 @@
+import type { AlertPolicyOverride } from '@/lib/alerts/policy';
 import type { Timestamp } from 'firebase/firestore';
 
 export type TaskStatus = 'pending' | 'finished' | 'dropped';
@@ -116,6 +117,7 @@ export interface SegmentTask {
   reminderEnabled?: boolean;
   /** Lead time for the task reminder, in minutes. */
   reminderMinutesBefore?: 5 | 15 | 30;
+  alertPolicy?: AlertPolicyOverride;
   /** Eisenhower Matrix quadrant override */
   matrixQuadrant?: 'do_first' | 'schedule' | 'delegate' | 'eliminate';
   /** Day record attribution for analytics / day cycle */
@@ -145,5 +147,6 @@ export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'da
       | 'scheduledTime'
       | 'reminderEnabled'
       | 'reminderMinutesBefore'
+      | 'alertPolicy'
     >
   >;

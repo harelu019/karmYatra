@@ -1,4 +1,4 @@
-import { NotificationPermissionStatus } from '@/components/settings/NotificationPermissionStatus';
+import { AudioAlertsSettings } from '@/components/settings/AudioAlertsSettings';
 import { DayReviewSectionsEditor } from '@/components/settings/DayReviewSectionsEditor';
 import * as React from "react";
 import { useSettings } from "@/context/SettingsContext";
@@ -252,8 +252,8 @@ export default function SettingsPage() {
   React.useEffect(() => () => focusAudio.stopChimePreview(), []);
 
   const changeSetting = (id: string, value: unknown) => {
-    if (id === 'chimePreset' && typeof value === 'string') focusAudio.previewChime(value, settings.soundVolume);
-    if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, settings.soundVolume);
+    if (id === 'chimePreset' && typeof value === 'string') focusAudio.previewChime(value, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0);
+    if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0);
     if (id === "closeToTray" && value === true) {
       void updateSettings({ showSystemTray: true, closeToTray: true });
       return;
@@ -653,7 +653,7 @@ export default function SettingsPage() {
               ) : (
                 /* Dynamic registry settings */
                 <div className="app-panel flex flex-col px-5 py-2">
-                  {activeCategory === 'notificationsSound' && <NotificationPermissionStatus />}
+                  {activeCategory === 'notificationsSound' && !searchQuery && <AudioAlertsSettings />}
                   {activeCategory === 'keyboard' && <ShortcutRemapper bindings={settings.keyboardBindings || {}} onChange={(id, value) => updateSetting('keyboardBindings', id === '__reset__' ? DEFAULT_SETTINGS.keyboardBindings : { ...(settings.keyboardBindings || {}), [id]: value })} />}
                   {filteredDefinitions.length === 0 ? (
                     <p className="text-xs text-muted-foreground text-center py-10">
@@ -755,7 +755,7 @@ export default function SettingsPage() {
                                     {opt.label}
                                   </option>
                                 ))}
-                              </select>{def.id === 'chimePreset' && <button type="button" onClick={() => focusAudio.previewChime(settings.chimePreset, settings.soundVolume)} aria-label="Preview selected alert sound" title="Preview alert sound" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10"><Volume2 className="h-4 w-4" /></button>}</div>
+                              </select>{def.id === 'chimePreset' && <button type="button" onClick={() => focusAudio.previewChime(settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0)} aria-label="Preview selected alert sound" title="Preview alert sound" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10"><Volume2 className="h-4 w-4" /></button>}</div>
                             ) : (
                               <input
                                 type="text"

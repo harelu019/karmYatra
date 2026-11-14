@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ImagePlus, Settings2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ImagePlus, Settings2, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { prepareCommitmentImage, normalizeCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
@@ -75,7 +75,9 @@ export function ImmersiveBreakLayout({ resting, children }: { resting: boolean; 
   const { settings } = useSettings();
   const reduced = useReducedMotion() || settings.reduceMotion;
   const enabled = resting && Boolean(value.images.length || value.quote.trim());
+  const [expanded, setExpanded] = useState(true);
   const [index, setIndex] = useState(0);
+  useEffect(() => { if (!resting) setExpanded(true); }, [resting]);
   useEffect(() => {
     setIndex(0);
     if (!enabled || reduced || value.images.length < 2) return;
@@ -83,13 +85,22 @@ export function ImmersiveBreakLayout({ resting, children }: { resting: boolean; 
     return () => window.clearInterval(id);
   }, [enabled, reduced, value.images.length]);
   const image = value.images[index % Math.max(1, value.images.length)];
-  return <div data-inspiration={enabled} className="immersive-break-layout flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
+  return <div className="flex min-h-0 flex-1 flex-col">
+    {enabled && <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-8">
+      <button type="button" onClick={() => setExpanded(current => !current)} aria-expanded={expanded} aria-controls="break-inspiration-panel" className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white/70 hover:bg-white/5 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
+        {expanded ? 'Hide inspiration' : 'Show inspiration'} {expanded ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+      </button>
+    </div>}
+    <div data-inspiration={enabled && expanded} className="immersive-break-layout flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
     <div className="immersive-break-timer flex min-h-[260px] flex-1 flex-col">{children}</div>
-    <AnimatePresence initial={false}>{enabled && <motion.aside key="inspiration" aria-label="Break inspiration" initial={{ opacity: 0, x: reduced ? 0 : 20 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: reduced ? 0 : 20 }} transition={{ duration: reduced ? 0 : .4 }} className="flex min-h-[220px] flex-col justify-center gap-6 px-6 pb-6 md:w-[42%] md:min-w-0 md:py-8 md:pr-10">
+    {enabled && <aside id="break-inspiration-panel" aria-label="Break inspiration" aria-hidden={!expanded} className={`shrink-0 overflow-hidden ${reduced ? '' : 'transition-[width,max-height,opacity] duration-500 ease-in-out'} ${expanded ? 'max-h-[1000px] opacity-100 md:w-[42%]' : 'max-h-0 opacity-0 md:w-0'} md:min-w-0 md:max-h-none`}>
+      <div className="flex min-h-[220px] flex-col justify-center gap-6 px-6 pb-6 md:h-full md:py-8 md:pr-10">
       {image && <div className="relative min-h-[180px] flex-1 overflow-hidden rounded-3xl border border-white/10 bg-white/5 md:max-h-[65dvh]">
         <AnimatePresence initial={false}>{<motion.img key={image.id} src={image.src} alt={image.alt} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : .8 }} className="absolute inset-0 h-full w-full object-contain" />}</AnimatePresence>
       </div>}
       {value.quote.trim() && <blockquote className="whitespace-pre-wrap break-words font-serif text-[clamp(18px,2.4vw,30px)] font-semibold leading-relaxed text-white/90">{value.quote}</blockquote>}
-    </motion.aside>}</AnimatePresence>
+      </div>
+    </aside>}
+    </div>
   </div>;
 }

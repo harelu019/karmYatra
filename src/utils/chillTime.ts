@@ -1,3 +1,4 @@
+import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
 import type { ActiveChill, ChillAlertOptions, ChillOptions, ChillSession } from '../types/chill';
 
 export const MAX_CHILL_SECONDS = 24 * 60 * 60;
@@ -8,7 +9,8 @@ export function chillDeadline(session: ActiveChill): number | null {
 }
 
 export function chillAlertTime(session: ActiveChill): number | null {
-  if (!session.chime && !session.notification) return null;
+  const contextualAlert = session.alertPolicy && Object.keys(session.alertPolicy).length > 0 && session.alertPolicy.enabled !== false;
+  if (!session.chime && !session.notification && !contextualAlert) return null;
   return chillDeadline(session) ?? session.reminderAt ??
     (session.reminderSeconds ? session.startedAt + session.reminderSeconds * 1000 : null);
 }
@@ -29,6 +31,7 @@ export function readChillPreferences(raw: string | null): ChillOptions {
       ...(validChillDuration(saved.reminderSeconds) ? { reminderSeconds: saved.reminderSeconds } : {}),
       chime: typeof saved.chime === 'boolean' ? saved.chime : defaults.chime,
       notification: saved.notification === true,
+      ...(sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy }).breakCountdown ? { alertPolicy: sanitizeAlertPolicies({ breakCountdown: saved.alertPolicy }).breakCountdown } : {}),
     };
   } catch { return defaults; }
 }
@@ -73,9 +76,9 @@ export function readActiveChill(raw: string | null): ActiveChill | null {
     if (!data || typeof data.id !== 'string' || typeof data.startedAt !== 'number' || !Number.isFinite(new Date(data.startedAt).getTime()) || data.startedAt <= 0 ||
         (data.mode !== 'count-up' && data.mode !== 'countdown') ||
         (data.mode === 'countdown' && !validChillDuration(data.durationSeconds))) return null;
-    const { reminderSeconds, reminderAt, ...saved } = data;
+    const { reminderSeconds, reminderAt, alertPolicy, ...saved } = data;
     return {
-      ...saved, notes: typeof data.notes === 'string' ? data.notes : '',
+      ...saved, ...(sanitizeAlertPolicies({ breakCountdown: alertPolicy }).breakCountdown ? { alertPolicy: sanitizeAlertPolicies({ breakCountdown: alertPolicy }).breakCountdown } : {}), notes: typeof data.notes === 'string' ? data.notes : '',
       chime: data.chime === true, notification: data.notification === true,
       ...(validChillDuration(reminderSeconds) ? { reminderSeconds } : {}),
       ...(typeof reminderAt === 'number' && Number.isFinite(reminderAt) && reminderAt >= data.startedAt ? { reminderAt } : {}),

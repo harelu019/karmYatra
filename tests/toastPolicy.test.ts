@@ -30,6 +30,7 @@ test('quiet completion dismisses an existing progress notice instead of leaving 
 test('loading notices retain their spinner and expose the standard dismiss button', () => {
   toast.loading('Waiting to sync', { id: 'test-dismissible', dismissible: false, closeButton: false });
   const notice = sonnerToast.getToasts().find(item => item.id === 'test-dismissible')!;
+  assert.ok(!('dismiss' in notice));
   assert.notEqual(notice.type, 'loading', 'the built-in loading type suppresses close buttons');
   assert.equal(notice.dismissible, true);
   assert.equal(notice.closeButton, true);

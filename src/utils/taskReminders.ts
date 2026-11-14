@@ -33,7 +33,7 @@ export function planTaskReminders(tasks: SegmentTask[], settings: Pick<LuminaSet
     return [{ id, kind: 'task' as const,
       title: `Coming up: ${task.title}`, body: `Scheduled to start at ${task.scheduledTime}.`,
       ...(snoozedUntil !== undefined ? { snoozedUntil } : {}),
-      fireAt: snoozedUntil ?? eventAt - leadTime * 60_000, eventAt, route: '/tasks' as const, taskId: task.id }];
+      fireAt: snoozedUntil ?? eventAt - leadTime * 60_000, eventAt, alertPolicy: task.alertPolicy, route: '/tasks' as const, taskId: task.id }];
   });
 }
 

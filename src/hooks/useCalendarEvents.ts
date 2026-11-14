@@ -2,14 +2,16 @@ import { normalizeEventInput } from '@/utils/kaalchakra';
 import { applyDeviceGoogleCalendarSync, clearDeviceGoogleCalendar, readGoogleCalendarCache, setDeviceGoogleCalendarInterval, subscribeGoogleCalendarCache, type GoogleCalendarCache } from '@/lib/storage/googleCalendarCache';
 import { migrateLegacyGoogleCalendar } from '@/lib/storage/googleCalendarMigration';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { addDoc, collection, deleteDoc, doc, onSnapshot, getDoc, getDocs, query, where, updateDoc, writeBatch } from '@/lib/dataStore';
+import { collection, deleteDoc, doc, onSnapshot, getDoc, getDocs, query, where, setDoc, updateDoc, writeBatch } from '@/lib/dataStore';
 import { useAuth } from '@/context/AuthContext';
 import { auth, db } from '@/lib/firebase';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import type { ImportedCalendarEvent } from '@/utils/icsImport';
 import type { GoogleCalendarEventInput, GoogleCalendarSyncIntervalMinutes, GoogleCalendarTombstones } from '@/utils/googleCalendar';
+import { emptyCalendarAlertPreferences, type CalendarAlertSource, type CalendarOccurrenceMetadata, type CalendarReminderOverride } from '@/lib/alerts/sources/calendar';
+import { readCalendarAlertPreferences, setCalendarAlertSourceEnabled as saveCalendarAlertSource, setCalendarEventReminder, subscribeCalendarAlertPreferences } from '@/lib/storage/calendarAlertPreferences';
 
-export interface CalendarEvent {
+export interface CalendarEvent extends CalendarOccurrenceMetadata {
   id: string;
   title: string;
   dateId: string;
@@ -36,7 +38,7 @@ export interface GoogleCalendarConnection {
   autoSyncIntervalMinutes?: GoogleCalendarSyncIntervalMinutes;
 }
 
-export type NewCalendarEvent = Omit<CalendarEvent, 'id' | 'createdAt'>;
+export type NewCalendarEvent = Omit<CalendarEvent, 'id' | 'createdAt'> & { reminderOverride?: CalendarReminderOverride | null };
 
 const IMPORT_BATCH_SIZE = 400;
 
@@ -56,14 +58,44 @@ export function useCalendarEvents() {
   const [eventError, setEventError] = useState('');
   const [cacheReadError, setCacheReadError] = useState('');
   const [cacheMigrationError, setCacheMigrationError] = useState('');
+  const [eventScope, setEventScope] = useState(uid);
+  const [savedAlertPreferences, setAlertPreferences] = useState(emptyCalendarAlertPreferences);
+  const [alertPreferencesScope, setAlertPreferencesScope] = useState(uid);
+  const [alertPreferencesLoading, setAlertPreferencesLoading] = useState(true);
+  const alertPreferences = alertPreferencesScope === uid ? savedAlertPreferences : emptyCalendarAlertPreferences();
+  const [alertPreferencesError, setAlertPreferencesError] = useState('');
   const googleCalendarCacheError = cacheReadError || cacheMigrationError;
   const googleCalendarConnection = deviceCache?.connection ?? null;
-  const events = [...new Map([...legacyEvents, ...nativeEvents, ...(deviceCache?.events ?? [])].map(event => [event.id, event])).values()];
+  const events = eventScope === uid ? [...new Map([...legacyEvents, ...nativeEvents, ...(deviceCache?.events ?? [])].map(event => [event.id, event])).values()] : [];
   const currentEvents = useRef<CalendarEvent[]>([]);
   currentEvents.current = events;
 
   useEffect(() => {
-    setEventError(''); setNativeEvents([]); setLegacyEvents([]); setDeviceCache(null); setCacheReadError(''); setCacheMigrationError('');
+    setAlertPreferences(emptyCalendarAlertPreferences()); setAlertPreferencesScope(uid); setAlertPreferencesError(''); setAlertPreferencesLoading(true);
+    if (!uid) { setAlertPreferencesLoading(false); return; }
+    let active = true, request = 0;
+    const refresh = async () => {
+      const ticket = ++request;
+      try { const preferences = await readCalendarAlertPreferences(uid); if (active && ticket === request) { setAlertPreferences(preferences); setAlertPreferencesError(''); } }
+      catch { if (active) setAlertPreferencesError('Calendar reminder settings could not be read on this device.'); }
+      finally { if (active && ticket === request) setAlertPreferencesLoading(false); }
+    };
+    const unsubscribe = subscribeCalendarAlertPreferences(uid, () => { void refresh(); });
+    const onFocus = () => { void refresh(); };
+    window.addEventListener('focus', onFocus); void refresh();
+    return () => { active = false; unsubscribe(); window.removeEventListener('focus', onFocus); };
+  }, [uid]);
+  const setCalendarAlertSourceEnabled = useCallback(async (source: CalendarAlertSource, enabled: boolean) => {
+    if (!uid) throw new Error('Open a workspace before changing reminders.');
+    await saveCalendarAlertSource(uid, source, enabled);
+  }, [uid]);
+  const setEventReminder = useCallback(async (event: CalendarEvent, reminder: CalendarReminderOverride | null) => {
+    if (!uid) throw new Error('Open a workspace before changing reminders.');
+    await setCalendarEventReminder(uid, event, reminder);
+  }, [uid]);
+
+  useEffect(() => {
+    setEventScope(uid); setEventError(''); setNativeEvents([]); setLegacyEvents([]); setDeviceCache(null); setCacheReadError(''); setCacheMigrationError('');
     if (!uid) { setLoading(false); return; }
     let active = true, reading = 0, migrating = false;
     setLoading(true);
@@ -128,7 +160,14 @@ export function useCalendarEvents() {
   const addEvent = async (input: NewCalendarEvent) => {
     const workspaceUid = getWritableUid('Open a workspace before adding an event');
     if (input.source === 'google') throw new Error('Use the device cache for Google Calendar events.');
-    await addDoc(collection(db, 'users', workspaceUid, 'calendarEvents'), { ...normalizeEventInput(input), source: input.source === 'ics' ? 'ics' : 'manual', createdAt: new Date().toISOString() });
+    const { reminderOverride, ...fields } = input;
+    const value = { ...normalizeEventInput(fields), source: input.source === 'ics' ? 'ics' as const : 'manual' as const, createdAt: new Date().toISOString() };
+    const reference = doc(collection(db, 'users', workspaceUid, 'calendarEvents'));
+    // Save choices against the reserved ID before publishing the event. Until
+    // the event exists these choices cannot arm anything, and a failed local
+    // write cannot accidentally expose the source default instead of Off.
+    if (reminderOverride !== undefined) await setCalendarEventReminder(workspaceUid, { ...value, id: reference.id }, reminderOverride);
+    await setDoc(reference, value);
   };
   const editEvent = async (id: string, changes: Partial<NewCalendarEvent>) => {
     const workspaceUid = getWritableUid('Open a workspace before editing an event');
@@ -140,6 +179,7 @@ export function useCalendarEvents() {
       title: value.title, dateId: value.dateId, startTime: value.startTime, endTime: value.endTime,
       notes: value.notes, isAllDay: value.isAllDay === true, goalIds: value.goalIds,
     });
+    if (changes.reminderOverride !== undefined) await setCalendarEventReminder(workspaceUid, previous, changes.reminderOverride);
   };
   const removeEvent = async (id: string) => {
     const workspaceUid = getWritableUid('Open a workspace before deleting an event');
@@ -235,5 +275,6 @@ export function useCalendarEvents() {
     events, loading, eventError, addEvent, editEvent, removeEvent, replaceImportedCalendar, removeImportedCalendar,
     googleCalendarConnection, googleCalendarCacheError, getGoogleCalendarCacheState, saveGoogleCalendarSyncInterval, removeGoogleCalendarConnection,
     applyGoogleCalendarSync,
+    alertPreferences, alertPreferencesError, alertPreferencesLoading, setCalendarAlertSourceEnabled, setEventReminder,
   };
 }

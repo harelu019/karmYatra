@@ -115,6 +115,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   // Undo history stack
   const undoStackRef = React.useRef<{ prev: Partial<LuminaSettings>; label: string }[]>([]);
 
+  React.useLayoutEffect(() => {
+    document.documentElement.dataset.feedbackSound = settings.soundEnabled && settings.soundVolume > 0 ? 'on' : 'off';
+  }, [settings.soundEnabled, settings.soundVolume]);
+
   // Reflect settings onto DOM / next-themes
   React.useEffect(() => {
     // Theme sync
@@ -292,6 +296,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
       (updates as any)[d.id] = d.defaultValue;
     }
     if (category === 'keyboard') updates.keyboardBindings = DEFAULT_SETTINGS.keyboardBindings;
+    if (category === 'notificationsSound') updates.alertCategoryPolicies = {};
     await updateSettings(updates);
     toast.success(`Reset ${category} to defaults`);
   };

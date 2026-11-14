@@ -9,7 +9,7 @@ export type TaskPatch = Partial<Omit<SegmentTask, 'id'>>;
 
 export type TaskEdits = {
   [K in 'title' | 'subtasks' | 'tags' | 'isInbox' | 'actualMinutes' | 'order' | 'dateId' |
-    'segmentId' | 'segmentName' | 'reminderEnabled' | 'reminderMinutesBefore']?: SegmentTask[K];
+    'segmentId' | 'segmentName' | 'reminderEnabled' | 'reminderMinutesBefore' | 'alertPolicy']?: SegmentTask[K];
 } & {
   [K in 'estimatedMinutes' | 'notes' | 'categoryId' | 'priority' | 'dueDate' | 'goalId' |
     'recurrence' | 'matrixQuadrant' | 'attributedDayId' | 'scheduledTime']?: SegmentTask[K] | null;

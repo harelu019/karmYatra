@@ -1,3 +1,4 @@
+import type { AlertCategoryPolicies } from '@/lib/alerts/policy';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
 // ── Karmyatra Settings Schema v1.2 ──────────────────────────────────────────
 export type SettingsCategory =
@@ -96,6 +97,9 @@ export interface LuminaSettings {
   sequenceTimeoutMs: number;
   shiftFToggleFocus: boolean;
   // Notifications & Sound
+  alertCategoryPolicies?: AlertCategoryPolicies;
+  alertSoundPaused: boolean;
+  alertVolume: number;
   soundEnabled: boolean;
   notificationsEnabled: boolean;
   notificationsPaused: boolean;

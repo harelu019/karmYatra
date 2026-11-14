@@ -182,7 +182,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "Design your ideal day: time segments, habits inside them, and how you actually want a normal day to look.",
     overview:
-      "Planner is where you build the template for a day — segments like Morning or Deep Work, habits assigned inside each, and how much time and capacity each segment realistically holds.",
+      "Planner is where you build the template for a day — segments like Morning or Focus, habits assigned inside each, and how much time and capacity each segment realistically holds.",
     tips: [
       {
         title: "Design around energy, not just time",
@@ -300,7 +300,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     href: "/trophies",
     icon: Trophy,
     shortDescription:
-      "Streaks and milestone badges earned from reflections, goal check-ins, and logged deep work.",
+      "Streaks and milestone badges earned from reflections, goal check-ins, and logged focus.",
     overview:
       "Trophies gamifies the quieter parts of the app — consistency, reflection, follow-through — turning them into visible milestones instead of invisible effort.",
     tips: [
@@ -322,7 +322,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "Distraction-free Pomodoro, Ultradian, and Break timer workspace with task linking, ambient audio, notes, and session analytics.",
     overview:
-      "Focus gives you a dedicated deep-work and break environment. Link any task directly, play procedural ambient sounds (pink noise, brown noise, or binaural beats), jot down distractions in the Parking Lot, and analyze your focus habits in Focus Stats.",
+      "Focus gives you a dedicated focus and break environment. Link any task directly, play procedural ambient sounds (pink noise, brown noise, or binaural beats), jot down distractions in the Parking Lot, and analyze your focus habits in Focus Stats.",
     tips: [
       {
         title: "Match the mode to the cognitive demand",

@@ -1,3 +1,4 @@
+import { AlertControl } from '@/components/alerts/AlertControl';
 import { isCurrentCycleBreak, mergeBreakSessions } from '@/utils/cycleBreaks';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { surfaceMotion } from '@/lib/uiMotion';
@@ -6,7 +7,7 @@ import { focusAudio } from '@/utils/focusSound';
 import { useWallClock } from '@/hooks/useWallClock';
 import { useNotificationPermission } from '@/hooks/useNotificationPermission';
 import { toast } from '@/lib/toast';
-import { useMemo, useState, type ReactNode } from 'react';
+import { useMemo, useState } from 'react';
 import { Bell, Coffee, Headphones, NotebookPen, Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -34,7 +35,7 @@ function ChillAlertStatus({ session, onRepeat }: { session: ActiveChill; onRepea
   </div>;
 }
 
-export function ChillTimerView({ viewSwitcher }: { viewSwitcher: ReactNode }) {
+export function ChillTimerView() {
   const timer = useFocusTimer();
   const [, navigate] = useLocation();
   const systemReducedMotion = useReducedMotion();
@@ -87,7 +88,6 @@ export function ChillTimerView({ viewSwitcher }: { viewSwitcher: ReactNode }) {
   const toggle = (next: typeof panel) => setPanel(current => current === next ? null : next);
 
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
-    {viewSwitcher}
     <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">
       <div className="flex items-center gap-2 text-sm font-semibold text-teal-700 dark:text-teal-300"><Coffee aria-hidden="true" size={17} /> Break Time</div>
       {!chill && <div role="group" aria-label="Timer mode" className="inline-flex gap-1 rounded-xl bg-muted p-1">
@@ -132,9 +132,10 @@ export function ChillTimerView({ viewSwitcher }: { viewSwitcher: ReactNode }) {
           const seconds = value === '' ? undefined : Number(value) * 60;
           if (seconds === undefined || validChillDuration(seconds)) updateChillAlerts({ reminderSeconds: seconds });
         }} /></label>}
+        <AlertControl category={(chill?.mode ?? mode) === 'countdown' ? 'breakCountdown' : 'breakReminder'} label="This break alert" override={(chill ?? chillPreferences).alertPolicy} onOverrideChange={alertPolicy => updateChillAlerts({ alertPolicy })} />
         <label className="flex items-center gap-2"><input type="checkbox" checked={chime} onChange={event => updateChillAlerts({ chime: event.target.checked })} /> Play a chime</label>
         <label className="flex items-center gap-2"><input type="checkbox" checked={notification} onChange={event => updateChillAlerts({ notification: event.target.checked })} /> Background system notification</label>
-        {chime && (!settings.soundEnabled || settings.soundVolume === 0) && <p className="text-xs text-muted-foreground">App sound is muted. <Link href="/settings?category=notificationsSound" className="underline">Sound settings</Link></p>}
+        {chime && (!settings.soundEnabled || settings.alertVolume === 0 || settings.alertSoundPaused) && <p className="text-xs text-muted-foreground">App sound is muted. <Link href="/settings?category=notificationsSound" className="underline">Sound settings</Link></p>}
         {notification && !settings.notificationsEnabled && <p className="text-xs text-muted-foreground">“Enable system notifications” is off in <Link href="/settings?category=notificationsSound" className="underline">Audio &amp; Alerts</Link>.</p>}
         {notification && settings.notificationsEnabled && permission === 'default' &&
           <Button type="button" size="sm" variant="outline" onClick={() => void requestPermission().catch(() => toast.warning('Check notification permissions in your browser or system.'))}>Allow notifications</Button>}
@@ -142,11 +143,8 @@ export function ChillTimerView({ viewSwitcher }: { viewSwitcher: ReactNode }) {
         {(chill?.mode ?? mode) === 'count-up' && reminder !== '' && !chime && !notification &&
           <p className="text-xs text-muted-foreground">Choose a chime or system notification to set this reminder.</p>}
         <div className="flex flex-wrap gap-2">
-          {chime && settings.soundEnabled && settings.soundVolume > 0 && <Button type="button" size="sm" variant="outline" onClick={() => {
-            void focusAudio.resumeFromUserGesture().then(ready => {
-              if (ready) focusAudio.previewChime(settings.chimePreset || 'school_bell', settings.soundVolume);
-              else toast.warning('Audio is blocked. Check this tab and your system output.');
-            });
+          {chime && settings.soundEnabled && !settings.alertSoundPaused && settings.alertVolume > 0 && <Button type="button" size="sm" variant="outline" onClick={() => {
+            focusAudio.previewChime(settings.chimePreset || 'school_bell', settings.alertVolume);
           }}>Test chime</Button>}
         </div>
       </fieldset>}

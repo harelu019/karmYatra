@@ -30,6 +30,7 @@ import { getLocalTodayId } from '@/utils/localDate';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { isHabitTargetMet } from '@/utils/habitTargets';
 import { toast } from '@/lib/toast';
+import { AlertCenter } from '@/components/alerts/AlertCenter';
 import { TodayAgenda } from './TodayAgenda';
 
 interface AppHeaderProps {
@@ -164,6 +165,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
               )}
 
 
+            <AlertCenter />
             <LateNightNotice />
             <PWAInstallButton />
             <TodayAgenda />

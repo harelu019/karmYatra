@@ -1,11 +1,13 @@
 #[cfg(desktop)]
 mod google_oauth;
+#[cfg(desktop)]
+mod desktop_lifecycle;
 
 #[cfg(desktop)]
 mod desktop {
     use rodio::{buffer::SamplesBuffer, OutputStream, Sink, Source};
     use std::sync::{
-        atomic::{AtomicBool, Ordering},
+        atomic::{AtomicBool, AtomicU64, Ordering},
         Arc, Mutex,
     };
     use std::{
@@ -18,22 +20,15 @@ mod desktop {
     use tauri::{
         menu::{Menu, MenuItem, PredefinedMenuItem},
         tray::{MouseButton, MouseButtonState, TrayIcon, TrayIconBuilder, TrayIconEvent},
-        AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder, Window, WindowEvent,
+        AppHandle, Emitter, Manager, State, WebviewUrl, WebviewWindowBuilder,
     };
     use tauri_plugin_notification::NotificationExt;
+    use chrono::Timelike;
+    use std::{fs, io::Write, path::PathBuf};
 
     const QUICK_CAPTURE_SHORTCUT: &str = "Ctrl+Alt+Space";
     const AMBIENT_SAMPLE_RATE: u32 = 44_100;
     const AMBIENT_BUFFER_SECONDS: usize = 4;
-
-    #[derive(Clone)]
-    struct BreakAlarm { session_id: String, fire_at: u64 }
-
-    #[derive(Default)]
-    pub(super) struct BreakAlarmQueue { alarm: Mutex<Option<BreakAlarm>>, changed: Condvar }
-
-    #[derive(Default)]
-    struct BreakWindowRestore { fullscreen: bool, visible: bool, minimized: bool, always_on_top: bool }
 
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -106,57 +101,6 @@ mod desktop {
         Ok(focus_overlay_status(&window))
     }
 
-    fn show_break_immersion(app: &AppHandle, session_id: &str) {
-        let mut raised = false;
-        if let Some(window) = app.get_webview_window("main") {
-            let _ = window.unminimize();
-            raised = window.show().is_ok();
-            #[cfg(any(target_os = "macos", target_os = "linux"))]
-            {
-                // A fullscreen window on one virtual desktop is not enough for
-                // this feature. Treat a compositor refusal as a partial raise
-                // and provide the OS notification fallback as well.
-                raised = window.set_visible_on_all_workspaces(true).is_ok() && raised;
-            }
-            raised = window.set_always_on_top(true).is_ok() && raised;
-            raised = window.set_fullscreen(true).is_ok() && raised;
-            raised = window.set_focus().is_ok() && raised;
-            let _ = app.emit("desktop:break-immersion-due", serde_json::json!({ "sessionId": session_id }));
-        }
-        if !raised {
-            let _ = app.notification().builder().title("Break time").body("Your focus block is complete. Take a breath before the next one.").show();
-        }
-    }
-
-    #[tauri::command]
-    pub fn replace_break_immersion_alarm(
-        state: State<'_, DesktopState>,
-        session_id: Option<String>,
-        fire_at: Option<u64>,
-    ) -> Result<(), String> {
-        let next = session_id.zip(fire_at).map(|(session_id, fire_at)| BreakAlarm { session_id, fire_at });
-        *state.break_alarms.alarm.lock().map_err(|_| "Break alarm is unavailable".to_owned())? = next;
-        state.break_alarms.changed.notify_all();
-        Ok(())
-    }
-
-    #[tauri::command]
-    pub fn restore_main_window_after_break(app: AppHandle, state: State<'_, DesktopState>) -> Result<(), String> {
-        if let Some(window) = app.get_webview_window("main") {
-            if let Ok(mut previous) = state.break_window_restore.lock() {
-                if let Some(restore) = previous.take() {
-                    let _ = window.set_fullscreen(restore.fullscreen);
-                    let _ = window.set_always_on_top(restore.always_on_top);
-                    #[cfg(any(target_os = "macos", target_os = "linux"))]
-                    let _ = window.set_visible_on_all_workspaces(false);
-                    if restore.minimized { let _ = window.minimize(); }
-                    if !restore.visible { let _ = window.hide(); }
-                }
-            }
-        }
-        Ok(())
-    }
-
     #[tauri::command]
     pub fn set_focus_overlay_pinned(
         app: AppHandle,
@@ -196,6 +140,8 @@ mod desktop {
         ambient_sink: Option<Sink>,
         alarm_stream: Option<OutputStream>,
         alarm_sink: Option<Sink>,
+        preview: bool,
+        looping: bool,
     }
 
     impl Default for NativeAudioEngine {
@@ -204,7 +150,7 @@ mod desktop {
                 stream: None,
                 ambient_sink: None,
                 alarm_stream: None,
-                alarm_sink: None,
+                alarm_sink: None, preview: false, looping: false,
             }
         }
     }
@@ -237,9 +183,7 @@ mod desktop {
             if let Some(sink) = &self.ambient_sink {
                 sink.set_volume(volume.clamp(0.0, 1.0));
             }
-            if let Some(sink) = &self.alarm_sink {
-                sink.set_volume(volume.clamp(0.0, 1.0));
-            }
+
         }
 
         fn play_alarm_chime(
@@ -247,11 +191,22 @@ mod desktop {
             preset: &str,
             volume: f32,
             repeat_count: u8,
+            continuous: bool,
+            ramp_seconds: u32,
+            preview: bool,
+            fence: Option<(&AtomicU64, u64)>,
         ) -> Result<(), String> {
             if volume <= 0.0 {
                 return Ok(());
             }
-            let samples = generate_chime_samples(preset, repeat_count.clamp(1, 5));
+            if self.alarm_sink.as_ref().is_some_and(|sink| !sink.empty()) && !self.preview {
+                if preview { return Err("An alert is already playing".into()); }
+                if self.looping || !continuous { return Ok(()); }
+            }
+            let mut samples = generate_chime_samples(preset, repeat_count.clamp(1, 5));
+            if continuous { samples.resize(samples.len() + AMBIENT_SAMPLE_RATE as usize / 2, 0.0); }
+            self.preview = preview;
+            self.looping = continuous;
             if let Some(sink) = self.alarm_sink.take() {
                 sink.stop();
             }
@@ -260,8 +215,16 @@ mod desktop {
                 .map_err(|error| format!("No desktop audio output is available: {error}"))?;
             let sink = Sink::try_new(&stream_handle)
                 .map_err(|error| format!("Desktop alarm audio could not be opened: {error}"))?;
+            sink.pause();
             sink.set_volume(volume.clamp(0.0, 1.0));
-            sink.append(SamplesBuffer::new(1, AMBIENT_SAMPLE_RATE, samples));
+            if continuous && ramp_seconds > 0 {
+                let length = ramp_seconds as usize * AMBIENT_SAMPLE_RATE as usize;
+                let prefix: Vec<f32> = (0..length).map(|i| samples[i % samples.len()] * (0.15 + 0.85 * i as f32 / length as f32)).collect();
+                sink.append(SamplesBuffer::new(1, AMBIENT_SAMPLE_RATE, prefix));
+            }
+            let source = SamplesBuffer::new(1, AMBIENT_SAMPLE_RATE, samples);
+            if continuous { sink.append(source.repeat_infinite()); } else { sink.append(source); }
+            if fence.is_some_and(|(current, expected)| current.load(Ordering::Acquire) != expected) { sink.stop(); return Err("Alarm start was cancelled".into()); }
             sink.play();
             self.alarm_stream = Some(stream);
             self.alarm_sink = Some(sink);
@@ -282,7 +245,13 @@ mod desktop {
             volume: f32,
             reply: mpsc::SyncSender<Result<(), String>>,
         },
+        Preview { preset: String, volume: f32, reply: mpsc::SyncSender<Result<(), String>> },
+        StopPreview,
+        StopAlarm { reply: mpsc::SyncSender<Result<(), String>> },
         PlayAlarmChime {
+            generation: u64,
+            continuous: bool,
+            ramp_seconds: u32,
             preset: String,
             volume: f32,
             repeat_count: u8,
@@ -295,11 +264,14 @@ mod desktop {
     /// owns the stream for the duration of playback.
     pub(super) struct NativeAudioController {
         sender: mpsc::Sender<NativeAudioCommand>,
+        generation: Arc<AtomicU64>,
     }
 
     impl Default for NativeAudioController {
         fn default() -> Self {
             let (sender, receiver) = mpsc::channel::<NativeAudioCommand>();
+            let generation = Arc::new(AtomicU64::new(0));
+            let worker_generation = generation.clone();
             let _ = thread::Builder::new()
                 .name("karmyatra-ambient-audio".into())
                 .spawn(move || {
@@ -321,23 +293,38 @@ mod desktop {
                                 engine.set_volume(volume);
                                 let _ = reply.send(Ok(()));
                             }
+                            NativeAudioCommand::Preview { preset, volume, reply } => {
+                                let _ = reply.send(engine.play_alarm_chime(&preset, volume, 1, false, 0, true, None));
+                            }
+                            NativeAudioCommand::StopPreview => {
+                                if engine.preview { if let Some(sink) = engine.alarm_sink.take() { sink.stop(); } engine.alarm_stream = None; }
+                            }
+                            NativeAudioCommand::StopAlarm { reply } => { if let Some(sink) = engine.alarm_sink.take() { sink.stop(); } engine.alarm_stream = None; let _ = reply.send(Ok(())); }
                             NativeAudioCommand::PlayAlarmChime {
+                                generation,
+                                continuous,
+                                ramp_seconds,
                                 preset,
                                 volume,
                                 repeat_count,
                                 reply,
                             } => {
+                                if generation != worker_generation.load(Ordering::Acquire) { let _ = reply.send(Err("Alarm start was cancelled".into())); continue; }
                                 let _ = reply.send(engine.play_alarm_chime(
                                     &preset,
                                     volume,
                                     repeat_count,
+                                    continuous,
+                                    ramp_seconds,
+                                    false,
+                                    Some((&worker_generation, generation)),
                                 ));
                             }
                         }
                     }
                     engine.stop();
                 });
-            Self { sender }
+            Self { sender, generation }
         }
     }
 
@@ -381,9 +368,15 @@ mod desktop {
             preset: String,
             volume: f32,
             repeat_count: u8,
+            continuous: bool,
+            ramp_seconds: u32,
+            generation: u64,
         ) -> Result<(), String> {
             let (reply, response) = mpsc::sync_channel(1);
             self.request(NativeAudioCommand::PlayAlarmChime {
+                generation,
+                continuous,
+                ramp_seconds,
                 preset,
                 volume,
                 repeat_count,
@@ -392,6 +385,11 @@ mod desktop {
             response
                 .recv_timeout(Duration::from_secs(2))
                 .map_err(|_| "Desktop audio worker did not respond".to_owned())?
+        }
+        fn invalidate(&self) { self.generation.fetch_add(1, Ordering::AcqRel); }
+        fn stop_alarm(&self) -> Result<(), String> {
+            let (reply, _response) = mpsc::sync_channel(1);
+            self.request(NativeAudioCommand::StopAlarm { reply })
         }
     }
 
@@ -491,7 +489,10 @@ mod desktop {
         (left, right)
     }
 
-    #[derive(Clone, serde::Deserialize)]
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
+    #[serde(rename_all = "camelCase")]
+    struct QuietHours { start: String, end: String }
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     #[serde(rename_all = "camelCase")]
     pub struct ScheduledNotification {
         id: String,
@@ -505,29 +506,349 @@ mod desktop {
         alarm_sound: bool,
         chime_preset: String,
         sound_volume: f32,
+        #[serde(default)] sound_mode: Option<String>,
+        #[serde(default)] ramp_seconds: u32,
+        #[serde(default)] expires_at: Option<u64>,
+        #[serde(default)] attention: bool,
+        #[serde(default)] fullscreen: bool,
+        #[serde(default)] category: String,
+        #[serde(default)] private_banner: bool,
+        #[serde(default)] quiet_hours: Option<QuietHours>,
+        #[serde(default)] paused: bool,
+        #[serde(default)] parent_id: Option<String>,
+        #[serde(default)] remote_timer: bool,
     }
 
     #[derive(Default)]
     pub(super) struct NotificationAlarmQueue {
         state: Mutex<NotificationQueueState>,
         changed: Condvar,
+        journal: Mutex<Option<PathBuf>>,
     }
 
-    #[derive(Default)]
+    #[derive(Default, Clone, serde::Serialize, serde::Deserialize)]
     struct NotificationQueueState {
+        #[serde(default)]
+        namespace: String,
+        #[serde(default)]
+        epoch: u64,
+        #[serde(default)]
+        revision: u64,
         alarms: HashMap<String, ScheduledNotification>,
         fired: HashMap<String, FiredNotification>,
     }
 
-    #[derive(Clone)]
+    #[derive(Clone, serde::Serialize, serde::Deserialize)]
     struct FiredNotification {
         fired_at: u64,
-        delivered: Option<(bool, bool)>,
+        delivered: Option<(Option<bool>, Option<bool>)>,
+        #[serde(default)] alarm: Option<ScheduledNotification>,
+        #[serde(default)] acknowledged: bool,
+        #[serde(default)] terminal_reason: Option<String>,
+    }
+
+    impl NotificationAlarmQueue {
+        fn persist(&self, state: &NotificationQueueState) -> Result<(), String> {
+            let path = self.journal.lock().map_err(|_| "Alert journal unavailable")?.clone()
+                .ok_or("Alert journal unavailable")?;
+            let bytes = serde_json::to_vec(state).map_err(|e| e.to_string())?;
+            let temporary = path.with_extension("tmp");
+            let mut file = fs::File::create(&temporary).map_err(|e| e.to_string())?;
+            file.write_all(&bytes).and_then(|_| file.sync_all()).map_err(|e| e.to_string())?;
+            #[cfg(not(windows))]
+            fs::rename(&temporary, &path).map_err(|e| e.to_string())?;
+            #[cfg(windows)]
+            {
+                use std::os::windows::ffi::OsStrExt;
+                use windows_sys::Win32::Storage::FileSystem::{MoveFileExW, MOVEFILE_REPLACE_EXISTING, MOVEFILE_WRITE_THROUGH};
+                let from: Vec<u16> = temporary.as_os_str().encode_wide().chain(Some(0)).collect();
+                let to: Vec<u16> = path.as_os_str().encode_wide().chain(Some(0)).collect();
+                // Both paths are nul-terminated and remain alive during the call.
+                if unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), MOVEFILE_REPLACE_EXISTING | MOVEFILE_WRITE_THROUGH) } == 0 { return Err(std::io::Error::last_os_error().to_string()); }
+            }
+            #[cfg(unix)]
+            if let Some(parent) = path.parent() { fs::File::open(parent).and_then(|f| f.sync_all()).map_err(|e| e.to_string())?; }
+            Ok(())
+        }
+        pub(super) fn initialize(&self, path: PathBuf) -> Result<(), String> {
+            if let Some(parent) = path.parent() { fs::create_dir_all(parent).map_err(|e| e.to_string())?; }
+            let restored = if path.exists() {
+                let bytes = fs::read(&path).map_err(|e| e.to_string())?;
+                serde_json::from_slice::<NotificationQueueState>(&bytes).map_err(|e| format!("Invalid alert journal: {e}"))?
+            } else { NotificationQueueState::default() };
+            *self.state.lock().map_err(|_| "Alert queue unavailable")? = restored;
+            *self.journal.lock().map_err(|_| "Alert journal unavailable")? = Some(path);
+            Ok(())
+        }
+    }
+
+    fn parse_clock(value: &str) -> Option<u32> {
+        let (h, m) = value.split_once(':')?;
+        if h.len() != 2 || m.len() != 2 { return None; }
+        let h: u32 = h.parse().ok()?; let m: u32 = m.parse().ok()?;
+        if h > 23 || m > 59 { return None; } Some(h * 60 + m)
+    }
+    fn quiet_now(hours: &QuietHours, minute: u32) -> bool {
+        let (Some(start), Some(end)) = (parse_clock(&hours.start), parse_clock(&hours.end)) else { return false; };
+        if start == end { false } else if start < end { minute >= start && minute < end } else { minute >= start || minute < end }
+    }
+    fn validate_alarms(alarms: &[ScheduledNotification]) -> Result<(), String> {
+        if alarms.len() > 5000 { return Err("Too many alerts".into()); }
+        let mut ids = std::collections::HashSet::new();
+        for alarm in alarms {
+            if alarm.id.is_empty() || alarm.id.len() > 512 || !ids.insert(&alarm.id)
+                || alarm.title.is_empty() || alarm.title.chars().count() > 256 || alarm.body.chars().count() > 2048
+                || alarm.task_id.len() > 256 || alarm.route.len() > 512
+                || !alarm.route.starts_with('/') || alarm.route.starts_with("//")
+                || alarm.route.chars().any(char::is_control)
+                || alarm.fire_at == 0 || alarm.fire_at > 253_402_300_799_999
+                || !alarm.sound_volume.is_finite() || !(0.0..=1.0).contains(&alarm.sound_volume)
+                || alarm.sound_mode.as_deref().is_some_and(|v| !matches!(v, "silent" | "chime" | "alarm"))
+                || !matches!(alarm.ramp_seconds, 0 | 10 | 20 | 30 | 60)
+                || alarm.quiet_hours.as_ref().is_some_and(|q| parse_clock(&q.start).is_none() || parse_clock(&q.end).is_none())
+                || !matches!(alarm.category.as_str(), "focus" | "cycleBreak" | "breakCountdown" | "breakReminder" | "flow" | "task" | "calendar" | "routine" | "maintenance")
+                || !matches!(alarm.chime_preset.as_str(), "school_bell" | "zen_gong" | "digital_chime" | "default" | "classic" | "soft_bell" | "singing_bowl") {
+                return Err(format!("Invalid alert: {}", alarm.id.chars().take(64).collect::<String>()));
+            }
+        }
+        Ok(())
+    }
+
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct NativeAlertStatus { revision: u64, pending: Vec<String>, active: Vec<String> }
+
+    fn has_audible_loop(data: &NotificationQueueState) -> bool {
+        data.fired.values().any(|f| !f.acknowledged && f.alarm.as_ref().is_some_and(|a| a.alarm_sound && a.sound_mode.as_deref() == Some("alarm")))
+    }
+    fn verify_owner(data: &NotificationQueueState, namespace: &str, epoch: u64) -> Result<(), String> {
+        if data.namespace != namespace || data.epoch != epoch || namespace.is_empty() {
+            return Err("The active alert workspace changed".into());
+        }
+        Ok(())
+    }
+    #[tauri::command]
+    pub fn get_native_alert_epoch(state: State<'_, DesktopState>) -> Result<u64, String> {
+        Ok(state.notification_alarms.state.lock().map_err(|_| "Alert queue unavailable")?.epoch)
+    }
+    #[tauri::command]
+    pub fn bind_native_alert_namespace(state: State<'_, DesktopState>, namespace: String, expected_epoch: u64) -> Result<u64, String> {
+        if namespace.is_empty() || namespace.len() > 256 || namespace.chars().any(char::is_control) { return Err("Invalid alert workspace".into()); }
+        let queue = &state.notification_alarms;
+        let mut data = queue.state.lock().map_err(|_| "Alert queue unavailable")?;
+        if data.epoch != expected_epoch { return Err("The active alert workspace changed".into()); }
+        if data.namespace == namespace { return Ok(data.epoch); }
+        let mut next = NotificationQueueState::default();
+        next.namespace = namespace;
+        next.epoch = data.epoch.checked_add(1).ok_or("Alert session exhausted")?;
+        queue.persist(&next)?;
+        *data = next;
+        state.native_audio.invalidate();
+        state.native_audio.stop_alarm()?;
+        queue.changed.notify_all();
+        Ok(data.epoch)
+    }
+    #[tauri::command]
+    pub fn reconcile_native_alerts(app: AppHandle, state: State<'_, DesktopState>, namespace: String, epoch: u64, revision: u64, alarms: Vec<ScheduledNotification>) -> Result<NativeAlertStatus, String> {
+        if !state.notification_scheduler_ready.load(Ordering::Acquire) { return Err("Native alarm scheduler is unavailable".into()); }
+        if namespace.is_empty() || namespace.len() > 256 || namespace.chars().any(char::is_control) { return Err("Invalid alert namespace".into()); }
+        validate_alarms(&alarms)?;
+        let queue = &state.notification_alarms;
+        let mut data = queue.state.lock().map_err(|_| "Alert queue unavailable")?;
+        let previous = data.clone();
+        verify_owner(&data, &namespace, epoch)?;
+        if revision < data.revision { return Err("Stale alert revision".into()); }
+        if revision > data.revision {
+            data.revision = revision;
+            let retention_cutoff = now_unix_ms().saturating_sub(90 * 24 * 60 * 60 * 1000);
+            data.fired.retain(|_, fired| !fired.acknowledged || fired.fired_at >= retention_cutoff);
+            let incoming: HashMap<_, _> = alarms.iter().map(|a| (a.id.clone(), a)).collect();
+            let mut silence = false;
+            for (id, fired) in data.fired.iter_mut().filter(|(_, f)| !f.acknowledged) {
+                let Some(active) = fired.alarm.as_mut() else { continue };
+                let root = active.parent_id.as_deref().unwrap_or(id.as_str());
+                if let Some(replacement) = incoming.get(root) {
+                    if active.alarm_sound && (!replacement.alarm_sound || replacement.paused) {
+                        active.alarm_sound = false;
+                        active.sound_mode = Some("silent".into());
+                        silence = true;
+                    }
+                } else {
+                    fired.acknowledged = true;
+                    fired.terminal_reason = Some("cancelled".into());
+                    silence |= active.alarm_sound;
+                }
+            }
+            if silence && !has_audible_loop(&data) {
+                state.native_audio.invalidate();
+                state.native_audio.stop_alarm()?;
+            }
+            let snoozes: Vec<_> = data.alarms.values().filter_map(|a| {
+                let replacement = incoming.get(a.parent_id.as_ref()?)?;
+                let mut next = (*replacement).clone();
+                next.id = a.id.clone(); next.parent_id = a.parent_id.clone();
+                next.fire_at = a.fire_at; next.expires_at = a.expires_at;
+                Some(next)
+            }).collect();
+            let now = now_unix_ms();
+            data.alarms = alarms.into_iter().chain(snoozes).filter(|alarm| {
+                let historical = matches!(alarm.category.as_str(), "routine" | "task" | "calendar")
+                    && alarm.expires_at.is_some_and(|expiry| expiry <= now);
+                !data.fired.contains_key(&alarm.id) && (!historical || data.alarms.contains_key(&alarm.id))
+            }).map(|alarm| (alarm.id.clone(), alarm)).collect();
+            if let Err(error) = queue.persist(&data) { *data = previous; return Err(error); }
+        }
+        let status = NativeAlertStatus { revision: data.revision, pending: data.alarms.keys().cloned().collect(), active: data.fired.iter().filter(|(_,f)| !f.acknowledged).map(|(id,_)| id.clone()).collect() };
+        queue.changed.notify_all();
+        drop(data); crate::desktop_lifecycle::refresh_attention(&app);
+        let _ = app.emit("desktop:alerts-changed", ());
+        Ok(status)
+    }
+
+    #[tauri::command]
+    pub fn acknowledge_native_alert(app: AppHandle, state: State<'_, DesktopState>, namespace: String, epoch: u64, id: String) -> Result<(), String> {
+        let queue = &state.notification_alarms;
+        let mut data = queue.state.lock().map_err(|_| "Alert queue unavailable")?;
+        let previous = data.clone();
+        verify_owner(&data, &namespace, epoch)?;
+        data.alarms.remove(&id);
+        if let Some(fired) = data.fired.get_mut(&id) { fired.acknowledged = true; if matches!(fired.terminal_reason.as_deref(), Some("expired" | "quiet-hours" | "paused")) { fired.terminal_reason = None; fired.fired_at = now_unix_ms(); } } else { data.fired.insert(id, FiredNotification { fired_at: now_unix_ms(), delivered: Some((Some(false), Some(false))), alarm: None, acknowledged: true, terminal_reason: None }); }
+        if let Err(error) = queue.persist(&data) { *data = previous; return Err(error); }
+        if !has_audible_loop(&data) { state.native_audio.invalidate(); state.native_audio.stop_alarm()?; }
+        queue.changed.notify_all();
+        drop(data); crate::desktop_lifecycle::refresh_attention(&app);
+        let _ = app.emit("desktop:alerts-changed", ());
+        Ok(())
+    }
+
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct NativeAlertRow { #[serde(flatten)] alarm: ScheduledNotification, status: String, audio: String, banner: String, updated_at: u64 }
+    fn alert_row(a: &ScheduledNotification, status: &str, result: Option<(Option<bool>, Option<bool>)>, updated_at: u64) -> NativeAlertRow {
+        NativeAlertRow { alarm: a.clone(), status: status.into(),
+            audio: if !a.alarm_sound || a.sound_mode.as_deref() == Some("silent") || a.sound_volume == 0.0 { "not-requested" } else if let Some((_, Some(true))) = result { if a.sound_mode.as_deref() == Some("alarm") { "running" } else { "accepted" } } else if let Some((_, Some(false))) = result { "failed" } else if result.is_some() { "unknown" } else { "queued" }.into(),
+            banner: if !a.system_notification { "not-requested" } else if let Some((Some(true), _)) = result { "accepted" } else if let Some((Some(false), _)) = result { "failed" } else if result.is_some() { "unknown" } else { "queued" }.into(), updated_at }
+    }
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct NativeAlertSnapshot { namespace: String, revision: u64, pending: Vec<NativeAlertRow>, active: Vec<NativeAlertRow>, recent: Vec<NativeAlertRow> }
+    #[tauri::command]
+    pub fn get_native_alert_namespace(state: State<'_, DesktopState>) -> Result<String, String> {
+        Ok(state.notification_alarms.state.lock().map_err(|_| "Alert queue unavailable")?.namespace.clone())
+    }
+    #[tauri::command]
+    pub fn get_native_alert_state(state: State<'_, DesktopState>, namespace: String) -> Result<NativeAlertSnapshot, String> {
+        let data = state.notification_alarms.state.lock().map_err(|_| "Alert queue unavailable")?;
+        if data.namespace != namespace && !data.namespace.is_empty() { return Err("Alert namespace does not match".into()); }
+        let pending = data.alarms.values().map(|a| alert_row(a, "armed", None, a.fire_at)).collect();
+        let active = data.fired.values().filter(|f| !f.acknowledged).filter_map(|f| f.alarm.as_ref().map(|a| alert_row(a, "active", f.delivered, f.fired_at))).collect();
+        let recent = data.fired.values().filter(|f| f.acknowledged).filter_map(|f| f.alarm.as_ref().map(|a| alert_row(a, f.terminal_reason.as_deref().unwrap_or("acknowledged"), f.delivered, f.fired_at))).collect();
+        Ok(NativeAlertSnapshot { namespace: data.namespace.clone(), revision: data.revision, pending, active, recent })
+    }
+    #[tauri::command]
+    pub fn revoke_native_alerts(app: AppHandle, state: State<'_, DesktopState>, namespace: String, epoch: u64) -> Result<(), String> {
+        let queue = &state.notification_alarms;
+        let mut data = queue.state.lock().map_err(|_| "Alert queue unavailable")?;
+        let previous = data.clone();
+        verify_owner(&data, &namespace, epoch)?;
+        state.native_audio.invalidate();
+        data.alarms.clear(); data.fired.clear(); data.namespace.clear(); data.revision = 0; data.epoch = data.epoch.checked_add(1).ok_or("Alert epoch exhausted")?;
+        if let Err(error) = queue.persist(&data) { *data = previous; return Err(error); } state.native_audio.stop_alarm()?; queue.changed.notify_all(); drop(data); crate::desktop_lifecycle::refresh_attention(&app); let _ = app.emit("desktop:alerts-changed", ()); Ok(())
+    }
+    #[tauri::command]
+    pub fn stop_native_alerts(app: AppHandle, state: State<'_, DesktopState>) -> Result<(), String> {
+        let queue = &state.notification_alarms;
+        let mut data = queue.state.lock().map_err(|_| "Alert queue unavailable")?;
+        let previous = data.clone();
+        state.native_audio.invalidate();
+        for f in data.fired.values_mut() { f.acknowledged = true; }
+        if let Err(error) = queue.persist(&data) { *data = previous; return Err(error); } state.native_audio.stop_alarm()?; drop(data); crate::desktop_lifecycle::refresh_attention(&app); let _ = app.emit("desktop:alerts-changed", ()); Ok(())
+    }
+    #[tauri::command]
+    pub fn snooze_native_alert(app: AppHandle, state: State<'_, DesktopState>, namespace: String, epoch: u64, id: String, minutes: u32) -> Result<String, String> {
+        if !(1..=120).contains(&minutes) { return Err("Invalid snooze duration".into()); }
+        let queue = &state.notification_alarms;
+        let mut data = queue.state.lock().map_err(|_| "Alert queue unavailable")?;
+        let previous = data.clone();
+        verify_owner(&data, &namespace, epoch)?;
+        let fired = data.fired.get_mut(&id).ok_or("Alert not found")?;
+        if fired.acknowledged { return Ok(id); }
+        let mut alarm = fired.alarm.clone().ok_or("Alert details unavailable")?;
+        fired.acknowledged = true; fired.terminal_reason = Some("snoozed".into());
+        let grace = alarm.expires_at.map(|expiry| expiry.saturating_sub(alarm.fire_at)).unwrap_or(300_000);
+        alarm.fire_at = now_unix_ms().saturating_add(u64::from(minutes) * 60_000);
+        alarm.expires_at = Some(alarm.fire_at.saturating_add(grace.max(1)));
+        alarm.parent_id = Some(alarm.parent_id.unwrap_or_else(|| id.clone()));
+        alarm.id = format!("{}:snooze:{}", alarm.parent_id.as_deref().unwrap_or(&id), alarm.fire_at);
+        let new_id = alarm.id.clone(); data.alarms.insert(new_id.clone(), alarm);
+        if let Err(error) = queue.persist(&data) { *data = previous; return Err(error); } if !has_audible_loop(&data) { state.native_audio.invalidate(); state.native_audio.stop_alarm()?; } queue.changed.notify_all(); drop(data); crate::desktop_lifecycle::refresh_attention(&app); let _ = app.emit("desktop:alerts-changed", ()); Ok(new_id)
+    }
+
+    #[cfg(test)]
+    mod alert_tests {
+        use super::*;
+        #[test] fn quiet_hours_cross_midnight() {
+            let q = QuietHours { start: "22:00".into(), end: "07:00".into() };
+            assert!(quiet_now(&q, 23 * 60)); assert!(quiet_now(&q, 6 * 60)); assert!(!quiet_now(&q, 12 * 60));
+            assert_eq!(parse_clock("25:00"), None);
+        }
+        #[test] fn channel_outcomes_are_independent() {
+            let alarm: ScheduledNotification = serde_json::from_value(serde_json::json!({
+                "id":"one", "title":"Alert", "body":"Body", "fireAt":1000, "route":"/focus", "taskId":"",
+                "highPriority":false, "systemNotification":true, "alarmSound":true,
+                "chimePreset":"school_bell", "soundVolume":0.5, "soundMode":"chime", "category":"focus"
+            })).unwrap();
+            let row = alert_row(&alarm, "active", Some((Some(true), Some(false))), 1000);
+            assert_eq!(row.banner, "accepted"); assert_eq!(row.audio, "failed");
+            let row = alert_row(&alarm, "active", Some((None, Some(true))), 1000);
+            assert_eq!(row.banner, "unknown"); assert_eq!(row.audio, "accepted");
+        }
+        #[test] fn namespace_epoch_rejects_old_owner() {
+            let mut state = NotificationQueueState::default();
+            state.namespace = "workspace-a".into(); state.epoch = 4;
+            assert!(verify_owner(&state, "workspace-a", 4).is_ok());
+            state.epoch = 5; state.namespace = "workspace-b".into();
+            assert!(verify_owner(&state, "workspace-a", 4).is_err());
+            assert!(verify_owner(&state, "workspace-b", 4).is_err());
+            assert!(verify_owner(&state, "workspace-b", 5).is_ok());
+        }
+        #[test] fn stopped_generation_cannot_start_on_audio_worker() {
+            let audio = NativeAudioController::default();
+            let old = audio.generation.load(Ordering::Acquire);
+            audio.invalidate();
+            let result = audio.play_alarm_chime("school_bell".into(), 0.5, 1, true, 0, old);
+            assert_eq!(result.unwrap_err(), "Alarm start was cancelled");
+        }
+        #[test] fn journal_round_trips_and_rejects_corruption() {
+            let root = std::env::temp_dir().join(format!("karmyatra-alert-test-{}-{}", std::process::id(), now_unix_ms()));
+            let path = root.join("alerts.json"); let queue = NotificationAlarmQueue::default();
+            queue.initialize(path.clone()).unwrap();
+            { let mut data = queue.state.lock().unwrap(); data.namespace = "test".into(); data.revision = 5; queue.persist(&data).unwrap(); }
+            let recovered = NotificationAlarmQueue::default(); recovered.initialize(path.clone()).unwrap();
+            assert_eq!(recovered.state.lock().unwrap().revision, 5);
+            fs::write(&path, b"broken").unwrap(); assert!(NotificationAlarmQueue::default().initialize(path).is_err());
+            let _ = fs::remove_dir_all(root);
+        }
+    }
+
+    pub(super) fn attention_read(app: &AppHandle) -> Result<Vec<crate::desktop_lifecycle::AttentionAlert>, String> {
+        let state = app.state::<DesktopState>(); let data = state.notification_alarms.state.lock().map_err(|_| "Alert queue unavailable")?;
+        Ok(data.fired.values().filter(|f| !f.acknowledged).filter_map(|f| f.alarm.as_ref()).map(|a| crate::desktop_lifecycle::AttentionAlert { namespace: data.namespace.clone(), id: a.id.clone(), title: a.title.clone(), body: a.body.clone(), fullscreen:a.fullscreen && a.attention, fire_at: a.fire_at }).collect())
+    }
+    pub(super) fn attention_ack(app: &AppHandle, namespace: &str, id: &str) -> Result<(), String> {
+        acknowledge_native_alert(app.clone(), app.state::<DesktopState>(), namespace.into(), get_native_alert_epoch(app.state::<DesktopState>())?, id.into())?;
+        crate::desktop_lifecycle::refresh_attention(app); Ok(())
+    }
+    pub(super) fn attention_snooze(app: &AppHandle, namespace: &str, id: &str, minutes: u32) -> Result<(), String> {
+        snooze_native_alert(app.clone(), app.state::<DesktopState>(), namespace.into(), get_native_alert_epoch(app.state::<DesktopState>())?, id.into(), minutes)?;
+        crate::desktop_lifecycle::refresh_attention(app); Ok(())
+    }
+    pub(super) fn attention_stop_all(app: &AppHandle) -> Result<(), String> {
+        stop_native_alerts(app.clone(), app.state::<DesktopState>())?; crate::desktop_lifecycle::refresh_attention(app); Ok(())
     }
 
     #[derive(Default)]
     pub struct DesktopState {
-        close_to_tray: AtomicBool,
         quick_capture_enabled: AtomicBool,
         tray: Mutex<Option<TrayIcon>>,
         focus_action: Mutex<Option<MenuItem<tauri::Wry>>>,
@@ -535,10 +856,52 @@ mod desktop {
         pub(super) notification_alarms: Arc<NotificationAlarmQueue>,
         pub(super) notification_scheduler_ready: AtomicBool,
         pub(super) native_audio: NativeAudioController,
-        pub(super) break_alarms: Arc<BreakAlarmQueue>,
-        break_window_restore: Mutex<Option<BreakWindowRestore>>,
     }
 
+    #[tauri::command]
+    pub fn preview_alert_sound(state: State<'_, DesktopState>, preset: String, volume: f32) -> Result<(), String> {
+        if !volume.is_finite() || !(0.0..=1.0).contains(&volume) { return Err("Invalid alert volume".into()); }
+        let (reply, response) = mpsc::sync_channel(1);
+        state.native_audio.request(NativeAudioCommand::Preview {preset, volume, reply})?;
+        response.recv_timeout(Duration::from_secs(2)).map_err(|_| "Audio preview timed out".to_owned())?
+    }
+    #[tauri::command]
+    pub fn stop_alert_preview(state: State<'_, DesktopState>) -> Result<(), String> {
+        state.native_audio.request(NativeAudioCommand::StopPreview)
+    }
+    pub(super) fn silence_before_exit(app: &AppHandle) {
+        let state = app.state::<DesktopState>();
+        state.native_audio.invalidate();
+        let _ = state.native_audio.stop_alarm();
+    }
+
+    #[tauri::command]
+    pub fn quit_desktop_app(app: AppHandle) {
+        silence_before_exit(&app);
+        app.exit(0);
+    }
+    pub(super) fn setup_banner_actions(app: &AppHandle) -> Result<(), String> {
+        use tauri_plugin_notification::{Action, ActionType};
+        let actions = ActionType::builder("karmyatra-alert").actions(vec![
+            Action::builder("stop", "Stop alarm").build(),
+            Action::builder("snooze", "Snooze 5 min").build(),
+        ]).build();
+        app.notification().register_action_types(vec![actions]).map_err(|e| e.to_string())?;
+        let handle = app.clone();
+        app.notification().on_action(move |action| {
+            let Some(details) = action.notification().map(|n| n.extra()) else { return };
+            let Some(id) = details.get("id").and_then(|v| v.as_str()) else { return };
+            let Some(ns) = details.get("namespace").and_then(|v| v.as_str()) else { return };
+            let Some(epoch) = details.get("epoch").and_then(|v| v.as_u64()) else { return };
+            let state = handle.state::<DesktopState>();
+            match action.action_id() {
+                "stop" => { let _ = acknowledge_native_alert(handle.clone(), state, ns.into(), epoch, id.into()); }
+                "snooze" => { let _ = snooze_native_alert(handle.clone(), state, ns.into(), epoch, id.into(), 5); }
+                "tap" if state.notification_alarms.state.lock().is_ok_and(|q| q.namespace == ns && q.epoch == epoch) => show_main_window(&handle),
+                _ => {}
+            }
+        }).map_err(|e| e.to_string())
+    }
     #[tauri::command]
     pub async fn start_ambient_sound(
         state: State<'_, DesktopState>,
@@ -574,7 +937,25 @@ mod desktop {
     ) -> bool {
         let started = thread::Builder::new()
             .name("karmyatra-notifications".into())
-            .spawn(move || loop {
+            .spawn(move || {
+                let recovered = queue.state.lock().ok().and_then(|state| {
+                    let generation = app.state::<DesktopState>().native_audio.generation.load(Ordering::Acquire);
+                    state.fired.values().filter(|f| !f.acknowledged)
+                        .filter_map(|f| f.alarm.as_ref())
+                        .find(|a| a.sound_mode.as_deref() == Some("alarm") && a.alarm_sound)
+                        .map(|alarm| (alarm.clone(), state.epoch, generation))
+                });
+                if let Some((alarm, epoch, generation)) = recovered {
+                    if alarm.attention { let _ = crate::desktop_lifecycle::present_attention(&app); }
+                    else { let _ = crate::desktop_lifecycle::ensure_alarm_controls(&app); }
+                    let recovery_app = app.clone();
+                    let _ = thread::Builder::new().name("karmyatra-alert-recovery".into()).spawn(move || {
+                        if eligible_channel(&recovery_app, epoch, &alarm.id, true) {
+                            let _ = recovery_app.state::<DesktopState>().native_audio.play_alarm_chime(alarm.chime_preset, alarm.sound_volume, 3, true, alarm.ramp_seconds, generation);
+                        }
+                    });
+                }
+                loop {
                 let mut state = match queue.state.lock() {
                     Ok(state) => state,
                     Err(_) => {
@@ -606,21 +987,48 @@ mod desktop {
                     continue;
                 }
                 state.alarms.remove(&alarm.id);
+                let now = now_unix_ms();
+                let local = chrono::Local::now();
+                let reason = if alarm.paused { Some("paused") }
+                    else if alarm.quiet_hours.as_ref().is_some_and(|q| quiet_now(q, local.hour() * 60 + local.minute())) { Some("quiet-hours") }
+                    else if alarm.expires_at.unwrap_or(alarm.fire_at.saturating_add(300_000)) <= now { Some("expired") }
+                    else { None };
+                if let Some(reason) = reason {
+                    state.fired.insert(alarm.id.clone(), FiredNotification { fired_at: now, delivered: None, alarm: Some(alarm.clone()), acknowledged: true, terminal_reason: Some(reason.into()) });
+                    if let Err(error) = queue.persist(&state) {
+                        eprintln!("[alerts] Could not persist outcome: {error}");
+                        state.fired.remove(&alarm.id); state.alarms.insert(alarm.id.clone(), alarm);
+                        drop(state); thread::sleep(Duration::from_secs(1)); continue;
+                    }
+                    drop(state); let _ = app.emit("desktop:alerts-changed", ()); continue;
+                }
                 state.fired.insert(
                     alarm.id.clone(),
                     FiredNotification {
                         fired_at: now_unix_ms(),
                         delivered: None,
+                        alarm: Some(alarm.clone()), acknowledged: false, terminal_reason: None,
                     },
                 );
+                if let Err(error) = queue.persist(&state) { eprintln!("[notifications] Could not persist claim: {error}"); state.fired.remove(&alarm.id); state.alarms.insert(alarm.id.clone(), alarm); drop(state); thread::sleep(Duration::from_secs(1)); continue; }
+                let generation = app.state::<DesktopState>().native_audio.generation.load(Ordering::Acquire);
+                let epoch = state.epoch;
+                let namespace = state.namespace.clone();
                 drop(state);
-                let delivered = deliver_scheduled_notification(&app, alarm.clone());
-                if let Ok(mut state) = queue.state.lock() {
-                    if let Some(fired) = state.fired.get_mut(&alarm.id) {
-                        fired.delivered = Some(delivered);
+                let dispatch_app = app.clone(); let dispatch_queue = queue.clone();
+                let _ = thread::Builder::new().name("karmyatra-alert-delivery".into()).spawn(move || {
+                    let eligible = dispatch_queue.state.lock().map(|s| s.epoch == epoch && s.fired.get(&alarm.id).is_some_and(|f| !f.acknowledged)).unwrap_or(false);
+                    if !eligible { return; }
+                    if alarm.attention { let _ = crate::desktop_lifecycle::present_attention(&dispatch_app); } else if alarm.sound_mode.as_deref() == Some("alarm") && alarm.alarm_sound { let _ = crate::desktop_lifecycle::ensure_alarm_controls(&dispatch_app); }
+                    let delivered = deliver_scheduled_notification(&dispatch_app, &namespace, epoch, alarm.clone(), generation);
+                    if let Ok(mut state) = dispatch_queue.state.lock() {
+                        if state.epoch != epoch { return; }
+                        if let Some(fired) = state.fired.get_mut(&alarm.id) { if !fired.acknowledged { fired.delivered = Some(delivered); } }
+                        let _ = dispatch_queue.persist(&state);
                     }
-                }
-            });
+                    let _ = dispatch_app.emit("desktop:alerts-changed", ());
+                });
+            }});
         match started {
             Ok(_) => true,
             Err(error) => {
@@ -630,39 +1038,6 @@ mod desktop {
         }
     }
 
-    pub(super) fn start_break_alarm_scheduler(app: AppHandle, queue: Arc<BreakAlarmQueue>) -> bool {
-        thread::Builder::new().name("karmyatra-break-immersion".into()).spawn(move || loop {
-            let mut guard = match queue.alarm.lock() { Ok(value) => value, Err(_) => return };
-            let Some(alarm) = guard.clone() else {
-                guard = match queue.changed.wait(guard) { Ok(value) => value, Err(_) => return };
-                drop(guard);
-                continue;
-            };
-            let remaining = alarm.fire_at.saturating_sub(now_unix_ms());
-            if remaining > 0 {
-                match queue.changed.wait_timeout(guard, Duration::from_millis(remaining.min(30_000))) {
-                    Ok((value, _)) => drop(value), Err(_) => return,
-                }
-                continue;
-            }
-            *guard = None;
-            drop(guard);
-            if let Some(window) = app.get_webview_window("main") {
-                if let Ok(mut restore) = app.state::<DesktopState>().break_window_restore.lock() {
-                    if restore.is_none() {
-                        *restore = Some(BreakWindowRestore {
-                            fullscreen: window.is_fullscreen().unwrap_or(false),
-                            visible: window.is_visible().unwrap_or(false),
-                            minimized: window.is_minimized().unwrap_or(false),
-                            always_on_top: window.is_always_on_top().unwrap_or(false),
-                        });
-                    }
-                }
-                show_break_immersion(&app, &alarm.session_id);
-            }
-        }).is_ok()
-    }
-
     fn native_notification_id(id: &str) -> i32 {
         let hash = id.bytes().fold(2_166_136_261_u32, |hash, byte| {
             (hash ^ u32::from(byte)).wrapping_mul(16_777_619)
@@ -670,35 +1045,35 @@ mod desktop {
         (hash & 0x7fff_ffff) as i32
     }
 
-    fn deliver_scheduled_notification(app: &AppHandle, alarm: ScheduledNotification) -> (bool, bool) {
-        // The foreground React scheduler owns visible toasts/navigation.
-        // The native scheduler only raises OS alerts while the window is unfocused.
-        let foreground = app
-            .get_webview_window("main")
-            .and_then(|window| window.is_focused().ok())
-            .unwrap_or(false);
-        let mut chime_played = false;
-        if !foreground && alarm.alarm_sound {
-            match app.state::<DesktopState>().native_audio.play_alarm_chime(
-                alarm.chime_preset.clone(),
-                alarm.sound_volume,
-                3,
-            ) {
-                Ok(_) => chime_played = true,
-                Err(error) => eprintln!("[notifications] Native alarm sound failed: {error}"),
-            }
-        }
-        let delivered = if foreground || !alarm.system_notification {
+    fn eligible_channel(app: &AppHandle, epoch: u64, id: &str, audio: bool) -> bool {
+        let state = app.state::<DesktopState>();
+        let Ok(queue) = state.notification_alarms.state.lock() else { return false };
+        if epoch != queue.epoch { return false; }
+        let Some(alarm) = queue.fired.get(id).filter(|f| !f.acknowledged).and_then(|f| f.alarm.as_ref()) else { return false };
+        let now = chrono::Local::now();
+        let quiet = alarm.quiet_hours.as_ref().is_some_and(|q| quiet_now(q, now.hour() * 60 + now.minute()));
+        !alarm.paused && !quiet && if audio { alarm.alarm_sound && alarm.sound_volume > 0.0 } else { alarm.system_notification }
+    }
+
+    fn deliver_scheduled_notification(app: &AppHandle, namespace: &str, epoch: u64, alarm: ScheduledNotification, generation: u64) -> (Option<bool>, Option<bool>) {
+        let namespace = namespace.to_string();
+        let banner_app = app.clone(); let banner_alarm = alarm.clone();
+        let (banner_reply, banner_result) = mpsc::sync_channel(1);
+        let _ = thread::Builder::new().name("karmyatra-alert-banner".into()).spawn(move || {
+            let delivered = if !banner_alarm.system_notification || !eligible_channel(&banner_app, epoch, &banner_alarm.id, false) {
             false
         } else {
-            app.notification()
+            banner_app.notification()
                 .builder()
-                .id(native_notification_id(&alarm.id))
-                .title(alarm.title)
-                .body(alarm.body)
-                .extra("route", alarm.route)
-                .extra("taskId", alarm.task_id)
-                .extra("id", alarm.id.clone())
+                .id(native_notification_id(&banner_alarm.id))
+                .title(if banner_alarm.private_banner { "Karmyatra reminder".to_string() } else { banner_alarm.title })
+                .body(if banner_alarm.private_banner { "Open Karmyatra to view this reminder.".to_string() } else { banner_alarm.body })
+                .action_type_id("karmyatra-alert")
+                .extra("epoch", epoch)
+                .extra("namespace", namespace)
+                .extra("route", banner_alarm.route)
+                .extra("taskId", banner_alarm.task_id)
+                .extra("id", banner_alarm.id.clone())
                 .show()
                 .map(|_| true)
                 .unwrap_or_else(|error| {
@@ -706,97 +1081,31 @@ mod desktop {
                     false
                 })
         };
+            let _ = banner_reply.send(delivered);
+        });
+        let mut chime_played = None;
+        if alarm.alarm_sound && alarm.sound_mode.as_deref() != Some("silent") && alarm.sound_volume > 0.0 {
+            for delay in [0, 1, 3, 10] {
+                if delay > 0 { thread::sleep(Duration::from_secs(delay)); }
+                let state = app.state::<DesktopState>();
+                if !eligible_channel(app, epoch, &alarm.id, true) || generation != state.native_audio.generation.load(Ordering::Acquire) || alarm.expires_at.is_some_and(|expiry| expiry <= now_unix_ms()) { break; }
+                match state.native_audio.play_alarm_chime(alarm.chime_preset.clone(), alarm.sound_volume, 3, alarm.sound_mode.as_deref() == Some("alarm"), alarm.ramp_seconds, generation) {
+                    Ok(_) => { chime_played = Some(true); break; }
+                    Err(error) if error.starts_with("No desktop audio output") || error.starts_with("Desktop alarm audio could not be opened") => { chime_played = Some(false); eprintln!("[notifications] Native alarm sound failed: {error}"); },
+                    Err(error) => { eprintln!("[notifications] Native alarm sound outcome is uncertain: {error}"); break; }
+                }
+            }
+        }
+        let delivered = banner_result.recv_timeout(Duration::from_secs(2)).ok();
         let _ = app.emit(
             "desktop:notification-fired",
             serde_json::json!({
                 "id": alarm.id,
-                "delivered": delivered,
-                "chimePlayed": chime_played,
+                "delivered": delivered.unwrap_or(false),
+                "chimePlayed": chime_played.unwrap_or(false),
             }),
         );
         (delivered, chime_played)
-    }
-
-    #[tauri::command]
-    pub fn replace_scheduled_notifications(
-        state: State<'_, DesktopState>,
-        alarms: Vec<ScheduledNotification>,
-    ) -> Result<(), String> {
-        if !state.notification_scheduler_ready.load(Ordering::Acquire) {
-            return Err("Native alarm scheduler is unavailable".to_owned());
-        }
-        let now = now_unix_ms();
-        let mut queue = state
-            .notification_alarms
-            .state
-            .lock()
-            .map_err(|_| "Native alarm queue is unavailable".to_owned())?;
-        queue.alarms.clear();
-        queue
-            .fired
-            .retain(|_, fired| now.saturating_sub(fired.fired_at) <= 90 * 24 * 60 * 60 * 1000);
-        for alarm in alarms {
-            if alarm.id.trim().is_empty()
-                || alarm.fire_at <= now
-                || alarm.title.is_empty()
-                || queue.fired.contains_key(&alarm.id)
-            {
-                continue;
-            }
-            queue.alarms.insert(alarm.id.clone(), alarm);
-        }
-        state.notification_alarms.changed.notify_all();
-        Ok(())
-    }
-
-    #[tauri::command]
-    pub fn fire_scheduled_notification(
-        app: AppHandle,
-        state: State<'_, DesktopState>,
-        id: String,
-    ) -> Result<bool, String> {
-        if !state.notification_scheduler_ready.load(Ordering::Acquire) {
-            return Err("Native alarm scheduler is unavailable".to_owned());
-        }
-        let alarm = {
-            let mut queue = state
-                .notification_alarms
-                .state
-                .lock()
-                .map_err(|_| "Native alarm queue is unavailable".to_owned())?;
-            if let Some(fired) = queue.fired.get(&id) {
-                if let Some((delivered, chime_played)) = fired.delivered {
-                    let _ = app.emit(
-                        "desktop:notification-fired",
-                        serde_json::json!({
-                            "id": id,
-                            "delivered": delivered,
-                            "chimePlayed": chime_played,
-                        }),
-                    );
-                }
-                return Ok(true);
-            }
-            let Some(alarm) = queue.alarms.remove(&id) else {
-                return Ok(false);
-            };
-            queue.fired.insert(
-                id.clone(),
-                FiredNotification {
-                    fired_at: now_unix_ms(),
-                    delivered: None,
-                },
-            );
-            alarm
-        };
-        state.notification_alarms.changed.notify_all();
-        let delivered = deliver_scheduled_notification(&app, alarm.clone());
-        if let Ok(mut queue) = state.notification_alarms.state.lock() {
-            if let Some(fired) = queue.fired.get_mut(&alarm.id) {
-                fired.delivered = Some(delivered);
-            }
-        }
-        Ok(true)
     }
 
     fn show_main_window(app: &AppHandle) {
@@ -811,7 +1120,7 @@ mod desktop {
         let _ = app.emit(event, payload.to_owned());
     }
 
-    fn create_tray(app: &AppHandle) -> tauri::Result<()> {
+    pub(super) fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         let state = app.state::<DesktopState>();
         let mut tray_slot = state.tray.lock().expect("tray state mutex poisoned");
         if tray_slot.is_some() {
@@ -836,6 +1145,7 @@ mod desktop {
         )?;
         let end_focus_action =
             MenuItem::with_id(app, "focus:end", "End focus session", false, None::<&str>)?;
+        let stop_alerts = MenuItem::with_id(app, "stop-alerts", "Stop all alarms on this device", true, None::<&str>)?;
         let quit = MenuItem::with_id(app, "quit", "Quit Karmyatra", true, None::<&str>)?;
         let separator_one = PredefinedMenuItem::separator(app)?;
         let separator_two = PredefinedMenuItem::separator(app)?;
@@ -856,6 +1166,7 @@ mod desktop {
                 &separator_three,
                 &focus_action,
                 &end_focus_action,
+                &stop_alerts,
                 &quit,
             ],
         )?;
@@ -912,7 +1223,8 @@ mod desktop {
                     show_main_window(app);
                     emit_action(app, "desktop:focus-end", "");
                 }
-                "quit" => app.exit(0),
+                "stop-alerts" => { let _ = attention_stop_all(app); },
+                "quit" => { silence_before_exit(app); app.exit(0); },
                 _ => {}
             })
             .on_tray_icon_event(|tray, event| {
@@ -941,6 +1253,7 @@ mod desktop {
         close_to_tray: bool,
         global_quick_capture: bool,
     ) -> Result<(), String> {
+        crate::desktop_lifecycle::persist_options(&app, close_to_tray)?;
         let show_tray = show_tray || close_to_tray;
         if show_tray {
             create_tray(&app).map_err(|error| format!("System tray is unavailable: {error}"))?;
@@ -954,7 +1267,8 @@ mod desktop {
             tray.set_visible(show_tray)
                 .map_err(|error| format!("System tray could not be updated: {error}"))?;
         }
-        state.close_to_tray.store(close_to_tray, Ordering::Release);
+        crate::desktop_lifecycle::set_tray_available(&app, show_tray);
+
 
         let currently_enabled = state.quick_capture_enabled.load(Ordering::Acquire);
         if global_quick_capture && !currently_enabled {
@@ -1009,25 +1323,6 @@ mod desktop {
                 .map_err(|error| error.to_string())?;
         }
         Ok(())
-    }
-
-    pub fn close_window_to_tray(window: &Window, event: &WindowEvent) {
-        if let WindowEvent::CloseRequested { api, .. } = event {
-            if window.label() == "focus-overlay" {
-                api.prevent_close();
-                let _ = window.hide();
-                return;
-            }
-            let app = window.app_handle();
-            if app
-                .state::<DesktopState>()
-                .close_to_tray
-                .load(Ordering::Acquire)
-            {
-                api.prevent_close();
-                let _ = window.hide();
-            }
-        }
     }
 
     #[cfg(test)]
@@ -1090,36 +1385,52 @@ pub fn run() {
     let builder = builder
         .plugin(tauri_plugin_global_shortcut::Builder::new().build())
         .manage(desktop::DesktopState::default())
+        .manage(desktop_lifecycle::LifecycleState::default())
         .invoke_handler(tauri::generate_handler![
             google_oauth::google_oauth,
             desktop::update_desktop_options,
             desktop::update_tray_focus_state,
             desktop::show_focus_overlay,
-            desktop::replace_break_immersion_alarm,
-            desktop::restore_main_window_after_break,
             desktop::set_focus_overlay_pinned,
             desktop::get_focus_overlay_status,
             desktop::hide_focus_overlay,
-            desktop::replace_scheduled_notifications,
-            desktop::fire_scheduled_notification,
+            desktop::reconcile_native_alerts,
+            desktop::acknowledge_native_alert,
+            desktop::get_native_alert_state,
+            desktop::get_native_alert_namespace,
+            desktop::get_native_alert_epoch,
+            desktop::bind_native_alert_namespace,
+            desktop::revoke_native_alerts,
+            desktop::stop_native_alerts,
+            desktop::snooze_native_alert,
+            desktop_lifecycle::read_active_attention,
+            desktop_lifecycle::acknowledge_attention,
+            desktop_lifecycle::snooze_attention,
+            desktop_lifecycle::stop_all_attention,
+            desktop_lifecycle::attention_panel_ready,
+            desktop::preview_alert_sound,
+            desktop::stop_alert_preview,
+            desktop::quit_desktop_app,
             desktop::start_ambient_sound,
             desktop::stop_ambient_sound,
             desktop::set_ambient_sound_volume
         ])
         .setup(|app| {
+            if !desktop_lifecycle::ensure_single_instance(app.handle()).map_err(std::io::Error::other)? { app.handle().exit(0); return Ok(()); }
+            desktop_lifecycle::initialize(app.handle(), desktop_lifecycle::AttentionBackend { read_active: desktop::attention_read, acknowledge: desktop::attention_ack, snooze: Some(desktop::attention_snooze), stop_all: desktop::attention_stop_all }).map_err(std::io::Error::other)?;
+            if let Err(error) = desktop::setup_banner_actions(app.handle()) { eprintln!("[alerts] Banner actions unavailable: {error}"); }
+            match desktop::create_tray(app.handle()) { Ok(()) => desktop_lifecycle::set_tray_available(app.handle(), true), Err(e) => eprintln!("[desktop] Tray unavailable: {e}") }
             let state = app.state::<desktop::DesktopState>();
             let queue = state.notification_alarms.clone();
-            let ready = desktop::start_notification_scheduler(app.handle().clone(), queue);
+            let journal_ready = app.path().app_data_dir().map_err(|e| e.to_string()).and_then(|path| queue.initialize(path.join("alerts-v1.json")));
+            if let Err(error) = &journal_ready { eprintln!("[notifications] Alert journal unavailable: {error}"); }
+            let ready = journal_ready.is_ok() && desktop::start_notification_scheduler(app.handle().clone(), queue);
             state
                 .notification_scheduler_ready
                 .store(ready, std::sync::atomic::Ordering::Release);
-            let break_queue = state.break_alarms.clone();
-            if !desktop::start_break_alarm_scheduler(app.handle().clone(), break_queue) {
-                eprintln!("[focus] Native break immersion scheduler could not start");
-            }
             Ok(())
         })
-        .on_window_event(desktop::close_window_to_tray);
+        .on_window_event(desktop_lifecycle::handle_window_event);
 
     builder
         .run(tauri::generate_context!())

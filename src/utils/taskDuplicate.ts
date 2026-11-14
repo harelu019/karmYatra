@@ -8,7 +8,7 @@ export function taskDuplicateInput(task: SegmentTask): NewSegmentTask {
     estimatedMinutes: task.estimatedMinutes, notes: task.notes, categoryId: task.categoryId,
     priority: task.priority, dueDate: task.dueDate, tags: task.tags ? [...task.tags] : undefined,
     goalId: task.goalId, matrixQuadrant: task.matrixQuadrant, scheduledTime: task.scheduledTime,
-    reminderEnabled: task.reminderEnabled, reminderMinutesBefore: task.reminderMinutesBefore,
+    reminderEnabled: task.reminderEnabled, reminderMinutesBefore: task.reminderMinutesBefore, alertPolicy: task.alertPolicy,
     subtasks: task.subtasks?.map(item => ({ id: crypto.randomUUID(), title: item.title, completed: false })),
   };
 }

@@ -385,3 +385,77 @@ test('a legacy repeat with a missing root can edit its occurrence and rejects se
   await commitRecurringTaskEdits(commands, orphan.id, { title: 'Occurrence can update' }, 'occurrence');
   assert.equal((await snapshot(orphan.id))?.title, 'Occurrence can update');
 });
+
+test('per-task alert override persists independently of category settings', async () => {
+  const item = task('task-alert-policy', { scheduledTime: '10:30' });
+  await create([item]);
+  const policy = { soundMode: 'alarm' as const, quietException: true };
+  await commitTaskChanges(context([item]), [item.id], 'Update alert', () => new Map([[item.id, taskEditFields({ alertPolicy: policy }, false)]]));
+  assert.deepEqual((await snapshot(item.id))?.alertPolicy, policy);
+  await commitTaskChanges(context([item]), [item.id], 'Use default', () => new Map([[item.id, taskEditFields({ alertPolicy: {} }, false)]]));
+  assert.deepEqual((await snapshot(item.id))?.alertPolicy, {});
+});
+
+test('persisted rescheduling and completion retire reminders and their snoozes without modifying task time', async () => {
+  const { IDBFactory } = await import('fake-indexeddb');
+  const { AlertWebStore } = await import('../src/lib/alerts/web/store');
+  const { scheduledFacts, applyAlertPolicy } = await import('../src/lib/alerts/planner');
+  const { DEFAULT_SETTINGS } = await import('../src/lib/settingsRegistry');
+  const item = task('reminder-workflow', { scheduledTime:'10:00', reminderMinutesBefore:5 });
+  await create([item]);
+  const commands = context([item]);
+  const journal = new AlertWebStore('task-workflow', new IDBFactory());
+  const now = new Date(2026,10,11,9,55).getTime();
+  const settings = {...DEFAULT_SETTINGS, taskRemindersEnabled:true};
+  const reconcile = async () => {
+    const saved = await snapshot(item.id);
+    assert.ok(saved);
+    const facts = scheduledFacts([{...item,...saved}],settings,now,LOCAL_WORKSPACE_UID,now);
+    const inputs = facts.filter(fact => fact.category === 'task').map(fact => applyAlertPolicy(fact,settings)!);
+    await journal.reconcile(LOCAL_WORKSPACE_UID,inputs,now);
+    return inputs;
+  };
+  try {
+    const [original] = await reconcile();
+    assert.equal(original.fireAt, now);
+    const delayed = await journal.snooze(LOCAL_WORKSPACE_UID,original.id,now+300_000,now);
+    assert.ok(delayed);
+    assert.equal((await snapshot(item.id))?.scheduledTime,'10:00');
+    await commitTaskChanges(commands,[item.id],'Reschedule',() => new Map([[item.id,{scheduledTime:'11:00'}]]));
+    const [moved] = await reconcile();
+    assert.notEqual(moved.id,original.id);
+    assert.equal(moved.fireAt-original.fireAt,3_600_000);
+    assert.equal((await journal.get(LOCAL_WORKSPACE_UID,delayed.id))?.status,'cancelled');
+    await commitTaskStatuses(commands,[item.id],'finished','Complete');
+    assert.deepEqual(await reconcile(),[]);
+    assert.equal(await journal.claim(LOCAL_WORKSPACE_UID,moved.id,'owner',1000,moved.fireAt),null);
+    assert.equal((await snapshot(item.id))?.status,'finished');
+  } finally { await journal.close(); }
+});
+
+test('deleting a goal unlinks stored children and tasks while preserving other calendar goals across a retry', async () => {
+  const { deleteGoalAndUnlink } = await import('../src/utils/deleteGoal');
+  const goalRef = (id: string) => doc(database, 'users', LOCAL_WORKSPACE_UID, 'goals', id);
+  const eventRef = doc(database, 'users', LOCAL_WORKSPACE_UID, 'calendarEvents', 'linked-event');
+  const parent = 'parent-for-removal';
+  const child = 'offline-child';
+  const other = 'unrelated-goal';
+  const linked = task('goal-linked-task', {goalId:parent});
+  await create([linked]);
+  await Promise.all([
+    setDoc(goalRef(parent),{title:'Parent'}), setDoc(goalRef(child),{parentGoalId:parent,title:'Keep child'}),
+    setDoc(goalRef(other),{title:'Keep other'}), setDoc(eventRef,{goalIds:[parent,other],title:'Keep event'}),
+  ]);
+  for (let attempt = 0; attempt < 2; attempt++) {
+    await deleteGoalAndUnlink(database,LOCAL_WORKSPACE_UID,parent);
+    assert.equal((await getDoc(goalRef(parent))).exists(),false);
+    const savedChild = (await getDoc(goalRef(child))).data();
+    assert.equal(savedChild?.title,'Keep child');
+    assert.equal(savedChild?.parentGoalId,undefined);
+    const savedTask = await snapshot(linked.id);
+    assert.equal(savedTask?.title,linked.title);
+    assert.equal(savedTask?.goalId,undefined);
+    assert.deepEqual((await getDoc(eventRef)).data(),{goalIds:[other],title:'Keep event'});
+    assert.deepEqual((await getDoc(goalRef(other))).data(),{title:'Keep other'});
+  }
+});

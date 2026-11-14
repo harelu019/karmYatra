@@ -2,6 +2,8 @@
 // Native Tauri playback with a browser Web Audio implementation/fallback.
 // Both backends are 100% offline; no media downloads or codecs are required.
 
+import { webAlertAudio } from "@/lib/alerts/web/audio";
+import { toast } from "@/lib/toast";
 import { invoke } from "@tauri-apps/api/core";
 
 class FocusAudioEngine {
@@ -15,8 +17,6 @@ class FocusAudioEngine {
   private pendingType: string | null = null;
   private operation = 0;
   private nativeQueue: Promise<unknown> = Promise.resolve();
-  private previewNodes = new Set<OscillatorNode>();
-  private previewVersion = 0;
 
   private isTauriRuntime() {
     return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
@@ -347,97 +347,20 @@ class FocusAudioEngine {
     if (operation === this.operation) this.stop();
   }
 
-  public playChime(presetName: string = "school_bell", repeatCount: number = 3) {
-    const ctx = this.initContext();
-    if (!ctx) return;
-
-    for (let i = 0; i < repeatCount; i++) {
-      const delay = i * 0.45;
-      this.strikeChimePreset(ctx, presetName, delay);
-    }
-  }
-
   public stopChimePreview() {
-    this.previewVersion++;
-    for (const oscillator of this.previewNodes) {
-      try { oscillator.stop(); oscillator.disconnect(); } catch { /* Already ended. */ }
-    }
-    this.previewNodes.clear();
+    if (this.isTauriRuntime()) void this.queueNative('stop_alert_preview').catch(() => {});
+    else webAlertAudio.stopPreview();
   }
 
-  /** Audition exactly the alert synthesis, independently of ambient playback. */
-  public previewChime(presetName: string, volumePercent: number) {
-    this.stopChimePreview();
-    const version = this.previewVersion;
-    const ctx = this.initContext();
-    if (!ctx) return;
-    const play = () => {
-      if (version !== this.previewVersion) return;
-      const volume = Math.max(0, Math.min(1, volumePercent / 100));
-      for (let index = 0; index < 3; index++) this.strikeChimePreset(ctx, presetName, index * .45, volume);
-    };
-    if (ctx.state === 'running') play();
-    else void ctx.resume().then(play).catch(() => {});
-  }
-
-  private strikeChimePreset(ctx: AudioContext, presetName: string, delaySeconds: number, previewVolume?: number) {
-    const chimeGain = ctx.createGain();
-    const startTime = ctx.currentTime + delaySeconds;
-    chimeGain.gain.setValueAtTime(0.4 * (previewVolume ?? this.currentVolume), startTime);
-    chimeGain.connect(ctx.destination);
-
-    let freqs: number[] = [];
-    let decayTime = 2.0;
-
-    switch (presetName) {
-      case "school_bell":
-        // School bell chime (crisp high metallic frequencies)
-        freqs = [1046.5, 1318.5, 1567.9, 2093.0];
-        decayTime = 1.2;
-        break;
-      case "zen_gong":
-        // Low fundamental gong with resonant overtones
-        freqs = [144, 288, 432, 576];
-        decayTime = 3.5;
-        break;
-      case "digital_chime":
-        // Modern bright digital chime
-        freqs = [523.25, 659.25, 783.99, 1046.5];
-        decayTime = 1.5;
-        break;
-      case "singing_bowl":
-      default:
-        // Warm Tibetan bowl chord
-        freqs = [440, 554.37, 659.25, 880];
-        decayTime = 2.5;
-        break;
-    }
-
-    let remainingPreviewOscillators = freqs.length;
-    freqs.forEach((freq, idx) => {
-      const osc = ctx.createOscillator();
-      const oscGain = ctx.createGain();
-      if (previewVolume !== undefined) {
-        this.previewNodes.add(osc);
-        osc.onended = () => {
-          this.previewNodes.delete(osc);
-          osc.disconnect(); oscGain.disconnect();
-          if (--remainingPreviewOscillators === 0) chimeGain.disconnect();
-        };
-      }
-      osc.type = "sine";
-      osc.frequency.setValueAtTime(freq, startTime);
-
-      oscGain.gain.setValueAtTime(0, startTime);
-      oscGain.gain.linearRampToValueAtTime(0.3 / (idx + 1), startTime + 0.04);
-      oscGain.gain.exponentialRampToValueAtTime(0.0001, startTime + decayTime);
-
-      osc.connect(oscGain);
-      oscGain.connect(chimeGain);
-
-      osc.start(startTime);
-      osc.stop(startTime + decayTime + 0.1);
-    });
+  public previewChime(preset: string, volumePercent: number) {
+    if (volumePercent <= 0) return;
+    const volume = Math.max(0, Math.min(1, volumePercent / 100));
+    const request = this.isTauriRuntime()
+      ? this.queueNative('preview_alert_sound', {preset, volume})
+      : webAlertAudio.preview(preset, volume).then(played => {
+          if (!played) throw new Error('Check audio permission or stop the active alarm before previewing.');
+        });
+    void request.catch(error => toast.warning(error instanceof Error ? error.message : String(error)));
   }
 }
 

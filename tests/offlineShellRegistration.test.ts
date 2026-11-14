@@ -10,7 +10,7 @@ test('a transient shell fetch failure retries and stops once registration succee
   const events = new EventTarget();
   const stop = installOfflineShellRegistration(async () => {
     if (++attempts === 1) throw new Error('ERR_NETWORK_CHANGED');
-  }, { events, online: () => true, warn: assert.fail });
+  }, { events, online: () => true, warn: error => { throw error; } });
   await flush();
   t.mock.timers.tick(1500);
   await flush();
@@ -29,7 +29,7 @@ test('offline startup waits for connectivity and never overlaps registration att
   const stop = installOfflineShellRegistration(() => {
     attempts++;
     return new Promise<void>(done => { resolve = done; });
-  }, { events, online: () => online, warn: assert.fail });
+  }, { events, online: () => online, warn: error => { throw error; } });
   assert.equal(attempts, 0);
   online = true;
   events.dispatchEvent(new Event('online'));
@@ -67,7 +67,7 @@ test('cleanup cancels scheduled retries and removes the connection listener', as
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const events = new EventTarget();
   let attempts = 0;
-  const stop = installOfflineShellRegistration(async () => { attempts++; throw new Error('network'); }, { events, online: () => true, warn: assert.fail });
+  const stop = installOfflineShellRegistration(async () => { attempts++; throw new Error('network'); }, { events, online: () => true, warn: error => { throw error; } });
   await flush();
   stop();
   events.dispatchEvent(new Event('online'));

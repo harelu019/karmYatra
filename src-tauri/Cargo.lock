@@ -2112,6 +2112,7 @@ name = "karmyatra"
 version = "1.10.0"
 dependencies = [
  "base64 0.22.1",
+ "chrono",
  "rand 0.8.8",
  "reqwest 0.12.28",
  "rodio",
@@ -2126,6 +2127,7 @@ dependencies = [
  "tauri-plugin-notification",
  "tauri-plugin-opener",
  "url",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]

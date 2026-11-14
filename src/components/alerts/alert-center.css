@@ -1,0 +1,9 @@
+@keyframes ky-alert-enter {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.reduce-motion):not(.performance-mode) .ky-alarm-panel {
+    animation: ky-alert-enter 160ms ease-out;
+  }
+}

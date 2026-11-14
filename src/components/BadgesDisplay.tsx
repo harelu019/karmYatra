@@ -27,7 +27,7 @@ const CATEGORY_LABELS: Record<BadgeCategory, string> = {
   consistency: "Consistency 🔥",
   goals_promises: "Goals & Promises 🎯",
   reflection_growth: "Reflection & Growth 🧠",
-  focus: "Focus & Deep Work ⏱️",
+  focus: "Focus ⏱️",
   special: "Special Trophies 🌟",
 };
 
@@ -243,7 +243,7 @@ export function BadgesDisplay() {
         <StatPill label="Unlocked Trophies" value={`${stats.totalBadgesEarned}/${badges.length}`} icon={Award} />
         <StatPill label="Journal Streak" value={`${stats.currentStreak} days`} icon={Flame} />
         <StatPill label="Focus Streak" value={`${stats.focusStreak ?? 0} days`} icon={Timer} />
-        <StatPill label="Deep Work" value={`${focusHours} hrs`} icon={Sparkles} />
+        <StatPill label="Focus" value={`${focusHours} hrs`} icon={Sparkles} />
       </div>
 
       {/* ── Filters & Search Control ── */}

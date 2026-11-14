@@ -52,7 +52,14 @@ self.addEventListener('notificationclick', (event) => {
   const taskId = typeof data.taskId === 'string' && data.taskId ? data.taskId : undefined;
   const target = taskId ? `/tasks?taskId=${encodeURIComponent(taskId)}` : route;
   const safeTarget = target.startsWith('/') && !target.startsWith('//') ? target : '/';
-  const targetUrl = new URL(safeTarget, self.location.origin).href;
+  // With a workspace-bound reminder, pass the target only to a matching signed-in workspace.
+  const targetUrl = new URL(data.namespace ? '/' : safeTarget, self.location.origin);
+  if (targetUrl.origin !== self.location.origin) return;
+  if (data.namespace) {
+    targetUrl.searchParams.set('alertNamespace', data.namespace);
+    targetUrl.searchParams.set('alertRoute', route);
+    if (taskId) targetUrl.searchParams.set('alertTask', taskId);
+  }
   event.notification.close();
 
   event.waitUntil((async () => {
@@ -60,9 +67,9 @@ self.addEventListener('notificationclick', (event) => {
     for (const client of windows) {
       if (new URL(client.url).origin !== self.location.origin) continue;
       await client.focus();
-      client.postMessage({ type: 'karmyatra:notification-open', route: safeTarget, taskId });
+      client.postMessage({ type: 'karmyatra:notification-open', route, taskId, namespace: data.namespace });
       return;
     }
-    await self.clients.openWindow(targetUrl);
+    await self.clients.openWindow(targetUrl.href);
   })());
 });

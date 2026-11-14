@@ -1,3 +1,4 @@
+import { mergeFocusIntervals } from './focusIntervals';
 import type { ActiveFocusSession } from '../types/focus';
 import type { ChillSession } from '../types/chill';
 import { makeChillRecord } from './chillTime';
@@ -5,9 +6,7 @@ import { makeChillRecord } from './chillTime';
 /** Cycle breaks share the existing break ledger, but only include clock-running intervals. */
 export function cycleBreakRecords(session: ActiveFocusSession | null, now = Date.now()): ChillSession[] {
   if (!session || session.phase === 'focus' || !Number.isFinite(now) || !Number.isFinite(session.targetDurationSeconds)) return [];
-  const intervals = (session.activeIntervals ?? []).filter(interval =>
-    Number.isFinite(interval.start) && Number.isFinite(interval.end) && interval.end > interval.start,
-  );
+  const intervals = mergeFocusIntervals(session.activeIntervals ?? []);
   // Older saved timers did not persist intervals. Keep their accumulated time
   // recoverable without assigning the paused wall-clock gap to the break.
   const recordedSeconds = intervals.reduce((sum, interval) => sum + (interval.end - interval.start) / 1000, 0);

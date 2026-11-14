@@ -37,3 +37,19 @@ test('an open challenge moves and a resolved challenge keeps its historic outcom
   assert.equal(CHALLENGE_STATUS_LABELS[won.status], 'Won');
   assert.equal(CHALLENGE_STATUS_LABELS[lost.status], 'Lost');
 });
+
+test('invalid restored records are rejected and resolving/repeating never changes the original', () => {
+  const original = { id: 'stable', ...createDayChallenge('2026-12-31', text, now), status: 'met' as const, pinned: true };
+  const copy = structuredClone(original);
+  const repeated = rescheduleChallenge(original, '2027-01-01', '2027-01-01T09:00:00Z');
+  assert.deepEqual(original, copy);
+  assert.equal(repeated.kind, 'repeat');
+  assert.equal(repeated.fields.status, 'open');
+  assert.equal(repeated.fields.pinned, false);
+  for (const invalid of [
+    { ...original, dateId: '2026-02-29' }, { ...original, status: 'won' },
+    { ...original, pinned: 'true' }, { ...original, updatedAt: 'yesterday' },
+    { ...original, notes: 'x'.repeat(2001) },
+  ]) assert.equal(readDayChallenge('bad', invalid), null);
+  for (const invalidDate of ['2026-12-31', '2026-12-30', '2027-02-29']) assert.throws(() => rescheduleChallenge(original, invalidDate, now), /date/);
+});

@@ -1,3 +1,4 @@
+import {AlertControl} from '@/components/alerts/AlertControl';
 import { DateField } from '@/components/ui/date-field';
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
@@ -5,6 +6,8 @@ import { CalendarClock, Trash2, X } from 'lucide-react';
 import type { CalendarEvent, NewCalendarEvent } from '@/hooks/useCalendarEvents';
 import type { Goal } from '@/types/goals';
 import { normalizeEventInput } from '@/utils/kaalchakra';
+import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
+import { calendarOccurrenceKey, calendarReminderIssue, type CalendarReminderOverride } from '@/lib/alerts/sources/calendar';
 
 interface Props {
   open: boolean; initial: NewCalendarEvent; event?: CalendarEvent | null; goals?: Goal[];
@@ -16,21 +19,26 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
   const [confirmDelete, setConfirmDelete] = useState(false);
+  const { calendar } = useCalendarIntegration();
+  const [reminder, setReminder] = useState<CalendarReminderOverride | null>(null);
   const busy = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
-  const readOnly = event?.source === 'google';
+  const readOnly = event?.source === 'google' || event?.source === 'ics';
   // A parent re-render must never replace text while an event is being edited.
   const seed = useRef({ initial, event }); seed.current = { initial, event };
   useEffect(() => {
-    if (open) { setDraft(seed.current.event ?? seed.current.initial); setError(''); setConfirmDelete(false); }
+    if (open) { setDraft(seed.current.event ?? seed.current.initial); setError(''); setConfirmDelete(false);
+      setReminder(seed.current.event ? calendar.alertPreferences.overrides[calendarOccurrenceKey(seed.current.event)] ?? null : null); }
   }, [open, event?.id]);
   const save = async () => {
-    if (busy.current || readOnly) return;
+    if (busy.current || calendar.alertPreferencesLoading) return;
     setError('');
     try {
-      const value = normalizeEventInput(draft);
+      if (reminder?.enabled && draft.isAllDay && !reminder.allDayTime) throw new Error('Choose a local reminder time for this all-day event.');
       busy.current = true; setSaving(true);
-      await onSave(value); onClose();
+      if (readOnly && event) await calendar.setEventReminder(event, reminder);
+      else await onSave({ ...normalizeEventInput(draft), reminderOverride: reminder });
+      onClose();
     } catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not save this event. Your changes are still here.'); }
     finally { busy.current = false; setSaving(false); }
   };
@@ -50,7 +58,7 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
       onEscapeKeyDown={e => { if (busy.current) e.preventDefault(); }} onPointerDownOutside={e => { if (busy.current) e.preventDefault(); }}>
       <div className="app-popup-surface kc-small-dialog max-h-[90dvh] w-[min(94vw,560px)] overflow-y-auto rounded-3xl border border-border p-5 shadow-2xl sm:p-6">
       <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
-        <div className="flex items-center gap-3"><div className="rounded-xl bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><Dialog.Title className="font-serif text-xl font-semibold">{event ? 'A moment on your calendar' : 'Make room for a moment'}</Dialog.Title><Dialog.Description id="kc-event-description" className="mt-1 text-xs text-muted-foreground">{readOnly ? 'From Google Calendar. Edit this event in Google Calendar.' : 'A small commitment, a milestone, or something to look forward to.'}</Dialog.Description></div><Dialog.Close disabled={saving} aria-label="Close event" className="kc-icon-button"><X className="h-4 w-4" /></Dialog.Close></div>
+        <div className="flex items-center gap-3"><div className="rounded-xl bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><Dialog.Title className="font-serif text-xl font-semibold">{event ? 'A moment on your calendar' : 'Make room for a moment'}</Dialog.Title><Dialog.Description id="kc-event-description" className="mt-1 text-xs text-muted-foreground">{readOnly ? event?.source === 'google' ? 'From Google Calendar. Edit this event in Google Calendar.' : 'From an imported calendar. Reimport the source to update event details.' : 'A small commitment, a milestone, or something to look forward to.'}</Dialog.Description></div><Dialog.Close disabled={saving} aria-label="Close event" className="kc-icon-button"><X className="h-4 w-4" /></Dialog.Close></div>
         <fieldset disabled={saving || readOnly} className="space-y-4 disabled:opacity-70">
           <label className="kc-label">Title<input required maxLength={240} className={field} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="What would you like to remember?" /></label>
           <div className="grid grid-cols-[1fr_auto] items-end gap-3"><label className="kc-label">Day<DateField required min="1000-01-01" max="9998-12-31" className={field} value={draft.dateId} onChange={e => setDraft(d => ({ ...d, dateId: e.target.value }))} /></label><label className="flex min-h-10 items-center gap-2 text-xs font-medium"><input type="checkbox" checked={draft.isAllDay === true} onChange={e => setDraft(d => ({ ...d, isAllDay: e.target.checked }))} />All day</label></div>
@@ -58,8 +66,21 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
           <label className="kc-label">Notes<textarea rows={3} maxLength={8000} className={`${field} h-auto py-3`} value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} placeholder="Location or anything to remember…" /></label>
           {goals.length > 0 && <div><p className="kc-eyebrow mb-2">Linked goals · optional</p><div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto">{goals.filter(goal => goal.status === 'active' || draft.goalIds?.includes(goal.id)).map(goal => <label key={goal.id} className="flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-2 text-xs"><input type="checkbox" checked={draft.goalIds?.includes(goal.id) ?? false} onChange={e => setDraft(d => ({ ...d, goalIds: e.target.checked ? [...(d.goalIds ?? []), goal.id] : (d.goalIds ?? []).filter(id => id !== goal.id) }))} /><span className="truncate">{goal.title}</span></label>)}</div></div>}
         </fieldset>
+        <fieldset disabled={saving || calendar.alertPreferencesLoading} className="space-y-3 rounded-2xl border border-border bg-muted/25 p-4">
+          <legend className="px-1 text-sm font-medium">Karmyatra reminder</legend>
+          <p className="text-xs text-muted-foreground">{readOnly ? 'Saved on this device. This does not change the source calendar.' : 'Reminder choices stay on this device and survive calendar refreshes.'}</p>
+          {!calendar.alertPreferences.sources[event?.source ?? 'manual'] && <p className="text-xs text-muted-foreground">Enable {event?.source === 'google' ? 'Google' : event?.source === 'ics' ? 'ICS' : 'manual'} calendar reminders in Audio &amp; Alerts to receive this reminder.</p>}
+          {event && calendarReminderIssue(event) && <p className="text-xs text-amber-700 dark:text-amber-300">{calendarReminderIssue(event)}</p>}
+          <label className="kc-label">Reminder<select className={field} value={reminder === null ? 'default' : reminder.enabled ? 'custom' : 'off'} onChange={e => setReminder(e.target.value === 'default' ? null : { enabled: e.target.value === 'custom', minutesBefore: reminder?.minutesBefore ?? 10, ...(reminder?.allDayTime ? { allDayTime: reminder.allDayTime } : {}) })}>
+            <option value="default">Use source default · timed events 10 min before</option><option value="custom">Custom reminder</option><option value="off">Off for this occurrence</option>
+          </select></label>
+          {reminder?.enabled && <div className="grid grid-cols-2 gap-3"><label className="kc-label">Minutes before<input className={field} type="number" min={0} max={40320} required value={reminder.minutesBefore} onChange={e => setReminder(value => value ? { ...value, minutesBefore: Number(e.target.value) } : value)} /></label>
+            {draft.isAllDay && <label className="kc-label">Local reminder time<input type="time" required className={field} value={reminder.allDayTime ?? ''} onChange={e => setReminder(value => value ? { ...value, allDayTime: e.target.value } : value)} /></label>}</div>}
+          {reminder?.enabled && <AlertControl category="calendar" label="This event alert" override={reminder.alertPolicy} onOverrideChange={alertPolicy => setReminder(previous => previous ? {...previous,alertPolicy} : previous)} />}
+          {draft.isAllDay && !reminder?.enabled && <p className="text-xs text-muted-foreground">All-day events are silent until you choose Custom reminder and a local reminder time.</p>}
+        </fieldset>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        {!readOnly && <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">{event && onDelete ? confirmDelete ? <span className="flex items-center gap-2 text-xs"><button type="button" disabled={saving} className="text-destructive underline" onClick={() => void remove()}>Delete this event</button><button type="button" onClick={() => setConfirmDelete(false)}>Keep it</button></span> : <button type="button" disabled={saving} onClick={() => setConfirmDelete(true)} className="flex items-center gap-1 text-xs text-destructive"><Trash2 className="h-3.5 w-3.5" />Delete</button> : <span />}<button disabled={saving || !draft.title.trim()} type="submit" className="kc-primary">{saving ? 'Saving…' : event ? 'Save changes' : 'Add event'}</button></div>}
+        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">{!readOnly && event && onDelete ? confirmDelete ? <span className="flex items-center gap-2 text-xs"><button type="button" disabled={saving} className="text-destructive underline" onClick={() => void remove()}>Delete this event</button><button type="button" onClick={() => setConfirmDelete(false)}>Keep it</button></span> : <button type="button" disabled={saving} onClick={() => setConfirmDelete(true)} className="flex items-center gap-1 text-xs text-destructive"><Trash2 className="h-3.5 w-3.5" />Delete</button> : <span />}<button disabled={saving || calendar.alertPreferencesLoading || !draft.title.trim()} type="submit" className="kc-primary">{saving ? 'Saving…' : readOnly ? 'Save reminder' : event ? 'Save changes' : 'Add event'}</button></div>
       </form>
       </div>
     </Dialog.Content>

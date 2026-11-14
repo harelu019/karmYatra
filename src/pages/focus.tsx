@@ -1,6 +1,5 @@
 import { ChillTimerView } from '@/components/chill/ChillTimerView';
 import { Coffee } from 'lucide-react';
-import { BreakInspirationSettings } from '@/components/focus/BreakInspiration';
 import { useAuth } from '@/context/AuthContext';
 import * as React from "react";
 import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
@@ -195,7 +194,7 @@ export default function FocusPage() {
       </button>
       <button type="button" aria-pressed={activeTab === 'break'} onClick={() => setActiveTab('break')}
         className={`flex items-center gap-2 rounded-xl px-4 py-2 text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === 'break' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>
-        <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" /> Break
+        <Coffee className="h-3.5 w-3.5 text-violet-400" /> Break
       </button>
 
       <button
@@ -211,8 +210,8 @@ export default function FocusPage() {
         <BarChart3 className="w-3.5 h-3.5 text-violet-400" />
         Stats
       </button>
-      <button type="button" aria-pressed={activeTab === "notes"} onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5" />Notes</button>
-    </div><BreakInspirationSettings /></div>
+      <button type="button" aria-pressed={activeTab === "notes"} onClick={() => setActiveTab("notes")} className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-colors duration-200 ease-out motion-reduce:transition-none ${activeTab === "notes" ? "bg-card text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground"}`}><NotebookPen className="h-3.5 w-3.5 text-violet-400" />Notes</button>
+    </div></div>
   );
 
   React.useEffect(() => {
@@ -235,6 +234,7 @@ export default function FocusPage() {
     <div className="flex h-full min-h-0 flex-col bg-transparent text-foreground">
       <main className="workspace-page relative flex min-h-0 flex-1">
         <div className="flex w-full min-h-0 flex-1 flex-col gap-3">
+          <div className="shrink-0">{viewSwitcher}</div>
           {/* Active Tab Content */}
           <AnimatePresence mode="wait" initial={false}>
             {activeTab === "timer" ? (
@@ -255,20 +255,18 @@ export default function FocusPage() {
                     </motion.div>
                   )}
                 </AnimatePresence>
-                <FocusTimerView timer={timer} viewSwitcher={viewSwitcher} />
+                <FocusTimerView timer={timer} />
               </motion.div>
             ) : activeTab === "break" ? (
               <motion.div key="chill-timer" className="flex min-h-0 flex-1 flex-col" {...tabPanelMotion}>
-                <ChillTimerView viewSwitcher={viewSwitcher} />
+                <ChillTimerView />
               </motion.div>
             ) : activeTab === "notes" ? (
               <motion.div key="focus-notes" {...tabPanelMotion} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-                {viewSwitcher}
                 <FocusNotesHistory sessions={sessions} editSession={editSession} />
               </motion.div>
             ) : (
               <motion.div key="focus-stats" {...tabPanelMotion} className="flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">
-                {viewSwitcher}
                 <React.Suspense fallback={<div role="status" className="p-8 text-muted-foreground">Loading focus history…</div>}><FocusStatsView sessions={sessions} onAddSession={addSession} onEditSession={editSession} onDeleteSession={deleteSession} onExport={exportData} todayFocusSeconds={todayFocusSeconds} /></React.Suspense>
               </motion.div>
             )}

@@ -1,3 +1,4 @@
+import type { AlertPolicyOverride } from '@/lib/alerts/policy';
 import type { FocusInterval } from '../utils/focusIntervals';
 
 export interface FocusTaskTarget {
@@ -83,6 +84,8 @@ export interface ActiveFocusSession {
   taskWork?: FocusTaskWork[];
   taskRunTotals?: Record<string, number>;
   taskElapsedAtLink?: number;
+  focusAlertPolicy?: AlertPolicyOverride;
+  breakAlertPolicy?: AlertPolicyOverride;
   flowAlertIntervalMinutes?: number; // optional periodic milestone alert interval for Flow mode
   /** The current phase uses a duration explicitly chosen in the timer UI. */
   durationOverride?: boolean;

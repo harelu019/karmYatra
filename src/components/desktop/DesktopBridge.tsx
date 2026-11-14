@@ -67,21 +67,6 @@ export function DesktopBridge() {
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;
-    // A focus target is now a reminder, not an automatic break transition.
-    void invoke('replace_break_immersion_alarm', {
-      sessionId: null,
-      fireAt: null,
-    }).catch((error: unknown) => console.warn('[Desktop] Break presentation could not be scheduled natively.', error));
-  }, []);
-
-  React.useEffect(() => () => {
-    if (isDesktopApp()) {
-      void invoke('replace_break_immersion_alarm', { sessionId: null, fireAt: null }).catch(() => {});
-    }
-  }, []);
-
-  React.useEffect(() => {
-    if (!isDesktopApp()) return;
     let cancelled = false;
     const unlisten: Array<() => void> = [];
     const register = async () => {

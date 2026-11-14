@@ -543,12 +543,26 @@ function splitEventAcrossDays(
   notes: string,
 ): ImportedCalendarEvent[] {
   const segments: ImportedCalendarEvent[] = [];
+  const civilStart = `${dateIdFromCivil(eventStart.civil)}T${timeFromCivil(eventStart.civil)}:${String(eventStart.civil.second).padStart(2, '0')}`;
+  const endCivil = eventStart.civil.isDate
+    ? civilFromScalar(civilScalar(eventStart.civil) + allDayDays * DAY_MS, true)
+    : eventStart.zone ? partsInZone(endEpoch, eventStart.zone) ?? localCivilFromDate(new Date(endEpoch))
+      : eventStart.utc ? civilFromScalar(endEpoch) : localCivilFromDate(new Date(endEpoch));
+  const occurrence = {
+    sourceStartAt: new Date(startEpoch).toISOString(), sourceEndAt: new Date(endEpoch).toISOString(),
+    sourceLocalStart: civilStart,
+    sourceLocalEnd: `${dateIdFromCivil(endCivil)}T${timeFromCivil(endCivil)}:${String(endCivil.second).padStart(2, '0')}`,
+    sourceStartDate: dateIdFromCivil(eventStart.civil),
+    ...(eventStart.zone ? { sourceTimeZone: eventStart.zone } : {}),
+    sourceTimeSemantics: eventStart.civil.isDate ? 'date' as const : !eventStart.utc && !eventStart.zone ? 'floating' as const : 'instant' as const,
+    ...(eventStart.civil.isDate ? { sourceEndDate: dateIdFromCivil(civilFromScalar(civilScalar(eventStart.civil) + allDayDays * DAY_MS, true)) } : {}),
+  };
   if (eventStart.civil.isDate) {
     if (allDayDays > MAX_IMPORTED_EVENTS) throw new Error('This all-day event spans too many dates to import safely.');
     for (let offset = 0; offset < allDayDays; offset += 1) {
       const date = civilFromScalar(civilScalar(eventStart.civil) + offset * DAY_MS, true);
       const dateId = dateIdFromCivil(date);
-      segments.push({ id: `ics_${hashText(`${sourceId}|${uid}|${occurrenceKey}|${dateId}`)}`, title, dateId, startTime: '', endTime: '', notes,
+      segments.push({ ...occurrence, id: `ics_${hashText(`${sourceId}|${uid}|${occurrenceKey}|${dateId}`)}`, title, dateId, startTime: '', endTime: '', notes,
         source: 'ics', sourceCalendarId: sourceId, sourceCalendarName: calendarName, sourceEventUid: uid, sourceOccurrenceId: occurrenceKey, isAllDay: true });
     }
     return segments;
@@ -571,7 +585,7 @@ function splitEventAcrossDays(
     const endTime = endsAtMidnight ? '24:00' : timeFromCivil(localCivilFromDate(endDate));
     const localDate = localCivilFromDate(new Date(dayStart));
     const dateId = dateIdFromCivil(localDate);
-    segments.push({ id: `ics_${hashText(`${sourceId}|${uid}|${occurrenceKey}|${dateId}`)}`, title, dateId, startTime, endTime, notes,
+    segments.push({ ...occurrence, id: `ics_${hashText(`${sourceId}|${uid}|${occurrenceKey}|${dateId}`)}`, title, dateId, startTime, endTime, notes,
       source: 'ics', sourceCalendarId: sourceId, sourceCalendarName: calendarName, sourceEventUid: uid, sourceOccurrenceId: occurrenceKey, isAllDay: false });
     cursor = segmentEnd;
   }
@@ -653,7 +667,9 @@ function expandEvent(
     const end = exception
       ? getEventEndDate(exception, actual, actualStart, zones, warn)
       : { epoch: actualStart + (endInfo.epoch - startEpoch), allDayDays: endInfo.allDayDays };
-    const occurrenceKey = key;
+    const recurring = rule || event.properties.some(item => item.name === 'RDATE');
+    const civilKey = `${dateIdFromCivil(occurrence.civil)}T${timeFromCivil(occurrence.civil)}:${String(occurrence.civil.second).padStart(2, '0')}`;
+    const occurrenceKey = !recurring ? 'single' : occurrence.civil.isDate ? `date:${dateIdFromCivil(occurrence.civil)}` : !occurrence.utc && !occurrence.zone ? `floating:${civilKey}` : key;
     results.push(...splitEventAcrossDays(actualComponent, actual, actualStart, end.epoch, end.allDayDays, sourceId, calendarName, uid, occurrenceKey,
       unescapeText(property(actualComponent, 'SUMMARY')?.value || title).trim().slice(0, 180) || title,
       eventDescription(actualComponent).slice(0, 5000)));

@@ -433,7 +433,7 @@ export async function commitRecurringSeriesChange(
 
 const occurrenceEditFields: readonly (keyof SegmentTask)[] = [
   'title', 'notes', 'estimatedMinutes', 'scheduledTime', 'dueDate', 'reminderEnabled',
-  'reminderMinutesBefore', 'priority', 'categoryId', 'goalId',
+  'reminderMinutesBefore', 'alertPolicy', 'priority', 'categoryId', 'goalId',
 ];
 
 function occurrenceFieldOverrides(

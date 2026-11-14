@@ -3,10 +3,8 @@ import { AmbientSoundPill } from './AmbientSoundPill';
 import { FocusNotesPill } from './FocusNotesPill';
 import * as React from 'react';
 import { useLocation } from 'wouter';
-import { invoke } from '@tauri-apps/api/core';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
-import { isDesktopApp } from '@/lib/platform/runtime';
 import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { FocusStage } from './FocusStage';
 import { immersivePhaseKey } from '@/utils/immersivePhase';
@@ -27,7 +25,6 @@ export function BreakImmersiveOverlay() {
   const [requested, setRequested] = React.useState(false);
   const [foreground, setForeground] = React.useState(document.visibilityState === 'visible');
   const visible = !timer.pendingRatingSession && (requested || (breakPhase && dismissedKey !== phaseKey && foreground));
-  const isDesktop = isDesktopApp();
   React.useEffect(() => {
     const sync = (event: StorageEvent) => { if (event.key === DISMISSED_KEY) setDismissedKey(readDismissal()); };
     const visibility = () => setForeground(document.visibilityState === 'visible');
@@ -46,13 +43,6 @@ export function BreakImmersiveOverlay() {
     }
     setRequested(false);
   }, [breakPhase, phaseKey]);
-  const restoreWindow = React.useCallback(() => {
-    if (isDesktop) void invoke('restore_main_window_after_break').catch(() => {});
-  }, [isDesktop]);
-  React.useEffect(() => {
-    // A mounted scene owns restoration until Radix completes its exit animation.
-    if (!breakPhase && !visible && !document.documentElement.dataset.focusImmersive) restoreWindow();
-  }, [breakPhase, visible, restoreWindow]);
   React.useEffect(() => {
     if (!visible) return;
     const keydown = (event: KeyboardEvent) => {
@@ -70,7 +60,7 @@ export function BreakImmersiveOverlay() {
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [visible, leave, activeSession, timer, settings.enableShortcuts, settings.keyboardBindings]);
-  return <ImmersionDialog open={visible} onLeave={leave} resting={breakPhase} onExitComplete={restoreWindow}>
+  return <ImmersionDialog open={visible} onLeave={leave} resting={breakPhase}>
         <ImmersiveBreakLayout resting={breakPhase}><FocusStage timer={timer} immersive />
         <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 pb-1 pt-2"><AmbientSoundPill immersive /><FocusNotesPill timer={timer} immersive /></div>
         </ImmersiveBreakLayout>

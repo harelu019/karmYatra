@@ -38,7 +38,7 @@ function translateFirebaseError(error: unknown): string {
 }
 
 const FEATURES = [
-  { title: 'Focus', text: 'Timed deep-work sessions with gentle breaks, so attention stays on one thing.', icon: Timer, tone: 'text-amber-300 bg-amber-300/10' },
+  { title: 'Focus', text: 'Timed focus sessions with gentle breaks, so attention stays on one thing.', icon: Timer, tone: 'text-amber-300 bg-amber-300/10' },
   { title: 'Day', text: 'Set three intentions each morning and watch the day take shape.', icon: CalendarDays, tone: 'text-violet-300 bg-violet-300/10' },
   { title: 'Reflection', text: 'A short nightly journal that turns busy days into things you learn from.', icon: BookOpen, tone: 'text-emerald-300 bg-emerald-300/10' },
   { title: 'Access controlled', text: 'A PIN can gate Promises inside the app. It does not encrypt synced or cached content.', icon: ShieldCheck, tone: 'text-sky-300 bg-sky-300/10' },

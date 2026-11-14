@@ -158,11 +158,11 @@ export function fireConfettiBurst(origin: ConfettiOrigin, particleCount = 30): v
 export function playCompletionChime(): void {
   if (typeof window === 'undefined' || prefersReducedMotion()) return;
   try {
-    if (!window.AudioContext) return;
+    if (document.documentElement.dataset.feedbackSound === 'off' || !window.AudioContext) return;
     audioContext ??= new AudioContext();
     const ctx = audioContext;
     const play = () => {
-      if (ctx.state !== 'running') return;
+      if (document.documentElement.dataset.feedbackSound === 'off' || ctx.state !== 'running') return;
       const oscillator = ctx.createOscillator();
       const gain = ctx.createGain();
       oscillator.frequency.value = 520;

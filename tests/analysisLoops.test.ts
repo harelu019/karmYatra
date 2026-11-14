@@ -20,7 +20,7 @@ function localIso(dateId: string, hour: number, minute = 0): string {
 }
 
 const CATEGORIES: Category[] = [
-  { id: 'cat-core', name: 'Deep Work', color: '#7c3aed', icon: 'Flame', order: 0 },
+  { id: 'cat-core', name: 'Deep Work', color: '#7c3aed', icon: 'Flame', order: 0, isSubject: true, createdAt: '2026-01-01T00:00:00Z' },
 ];
 
 const HABITS: HabitDefinition[] = [
@@ -67,6 +67,7 @@ test('generateMemorySnapshot formats Core Why, Goals, Keystone Habits, and Weakn
   const focusSessions: FocusSession[] = [
     {
       id: 'fs-1',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 3600,
       mode: 'pomodoro',
       phase: 'focus',
       durationSeconds: 3600,
@@ -169,6 +170,7 @@ test('computeCoachingFollowUpOutcome computes post-coaching deltas against coach
     // During coached week (Oct 30 - Nov 5) -> 30m
     {
       id: 'fs-before',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 1800,
       mode: 'pomodoro',
       phase: 'focus',
       durationSeconds: 1800,
@@ -179,6 +181,7 @@ test('computeCoachingFollowUpOutcome computes post-coaching deltas against coach
     // During follow-up week (Nov 6 - Nov 12) -> 90m
     {
       id: 'fs-after',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 5400,
       mode: 'ultradian',
       phase: 'focus',
       durationSeconds: 5400,
@@ -188,8 +191,8 @@ test('computeCoachingFollowUpOutcome computes post-coaching deltas against coach
     },
   ];
   const reflections: ReflectionEntry[] = [
-    { date: '2026-11-03', wrong: '', good: 'Okay', improve: '', rating: 3 },
-    { date: '2026-11-08', wrong: '', good: 'Great', improve: '', rating: 5 },
+    { createdAt: localIso('2026-11-03', 20), date: '2026-11-03', wrong: '', good: 'Okay', improve: '', rating: 3 },
+    { createdAt: localIso('2026-11-08', 20), date: '2026-11-08', wrong: '', good: 'Great', improve: '', rating: 5 },
   ];
 
   const outcome = computeCoachingFollowUpOutcome({
@@ -357,6 +360,7 @@ test('computeHistoricalPlanningInsights calculates overrun bias, peak 4h window,
   const sessions: FocusSession[] = [
     {
       id: 's1',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 5400,
       mode: 'ultradian',
       phase: 'focus',
       durationSeconds: 5400,

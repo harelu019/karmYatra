@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-bind-native-alert-namespace"
+description = "Enables the bind_native_alert_namespace command without any pre-configured scope."
+commands.allow = ["bind_native_alert_namespace"]
+
+[[permission]]
+identifier = "deny-bind-native-alert-namespace"
+description = "Denies the bind_native_alert_namespace command without any pre-configured scope."
+commands.deny = ["bind_native_alert_namespace"]

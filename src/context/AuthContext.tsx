@@ -17,6 +17,10 @@ import { localCache } from "@/lib/localCache";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { adoptStartupWorkspace, beginStartupRun, completeStartupRun, getStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 
+async function releaseAlerts(uid?: string) {
+  if (uid) await (await import('@/lib/alerts/service')).revokeWorkspaceAlerts(uid);
+}
+
 export type AppUser = Pick<User, "uid" | "email" | "displayName" | "photoURL" | "isAnonymous">;
 const LOCAL_MODE_KEY = "karmyatra:workspace-mode:v1";
 const LEGACY_LOCAL_MODE_KEY = "karmyatra:device-workspace";
@@ -137,7 +141,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       } else {
         // Signed out — clear cached uid so next open goes to login
         const prev = localCache.getCachedUid();
-        if (prev) localCache.clear(prev);
+        if (prev) {
+          void releaseAlerts(prev).catch(err => console.error('[alerts] Workspace revocation failed', err));
+          localCache.clear(prev);
+        }
         localCache.clearCachedUid();
       }
       if (firebaseUser || !sessionTimedOut) setAuthError(null);
@@ -174,6 +181,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(LOCAL_MODE_KEY, 'device');
       localStorage.removeItem(LEGACY_LOCAL_MODE_KEY);
     } catch { /* The current session can still use the durable IndexedDB workspace. */ }
+    if (user?.uid !== LOCAL_WORKSPACE_UID) await releaseAlerts(user?.uid);
     localCache.setCachedUid(LOCAL_WORKSPACE_UID);
     setLocalWorkspace(true);
     setAuthError(null);
@@ -183,6 +191,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const switchToAccountWorkspace = async () => {
+    await releaseAlerts(user?.uid);
     try {
       localStorage.removeItem(LOCAL_MODE_KEY);
       localStorage.removeItem(LEGACY_LOCAL_MODE_KEY);
@@ -220,6 +229,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
   const signOut = async () => {
     const uid = user?.uid;
+    await releaseAlerts(uid);
     if (isLocalWorkspace) {
       try {
         localStorage.removeItem(LOCAL_MODE_KEY);

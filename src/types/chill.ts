@@ -1,6 +1,8 @@
+import type { AlertPolicyOverride } from '@/lib/alerts/policy';
 export type ChillMode = 'count-up' | 'countdown';
 
 export interface ChillAlertOptions {
+  alertPolicy?: AlertPolicyOverride;
   reminderSeconds?: number;
   chime: boolean;
   notification: boolean;

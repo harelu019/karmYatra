@@ -1,3 +1,4 @@
+import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
 import { DEFAULT_DAY_REVIEW_SECTIONS, normalizeDayReviewSections } from '@/utils/dayReviewSections';
 import { DEFAULT_PROMISE_HEAL_LIMIT, normalizePromiseHealLimit } from '@/utils/promiseHealing';
 import { LuminaSettings, SettingDefinition, SettingsCategory } from "../types/settings";
@@ -128,6 +129,8 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   sequenceTimeoutMs: 900,
   shiftFToggleFocus: true,
   soundEnabled: true,
+  alertSoundPaused: false,
+  alertVolume: 50,
   notificationsEnabled: true,
   notificationsPaused: false,
   breakOneMinuteWarning: false,
@@ -158,7 +161,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   topPrioritiesCount: 3,
   enableHabitsV2: true,
   showSystemTray: false,
-  closeToTray: false,
+  closeToTray: true,
   globalQuickCaptureShortcut: false,
   backupReminderEnabled: true,
 };
@@ -256,10 +259,10 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
     id: "closeToTray",
     category: "desktop",
-    label: "Close to tray",
-    description: "Keep Karmyatra running when the window is closed. This also enables the tray icon.",
+    label: "Keep running after close",
+    description: "Keep reminders running. Reopen from the tray, taskbar or app launcher.",
     type: "boolean",
-    defaultValue: false,
+    defaultValue: true,
     isPerDevice: true,
   },
   {
@@ -433,9 +436,9 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   },
   {
     id: "soundVolume",
-    category: "focus",
-    label: "Audio Volume",
-    description: "Playback volume for ambient sounds and tones.",
+    category: "notificationsSound",
+    label: "Ambient volume",
+    description: "Playback volume for ambient sounds.",
     type: "number",
     defaultValue: 50,
     min: 0,
@@ -462,7 +465,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   },
   {
     id: "alertChime",
-    category: "focus",
+    category: "notificationsSound",
     label: "Audio Bell Chime",
     description: "Plays a chime bell when a session or break completes.",
     type: "boolean",
@@ -470,7 +473,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   },
   {
     id: "chimePreset",
-    category: "focus",
+    category: "notificationsSound",
     label: "Bell Chime Sound Preset",
     description: "Choose the sound style for phase completions and break alerts.",
     type: "select",
@@ -504,7 +507,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   },
   {
     id: "alertSystemNotification",
-    category: "focus",
+    category: "notificationsSound",
     label: "System Notifications",
     description: "Send a system alert for focus and break transitions when the app is in the background. Karmyatra prioritizes these alarms; notification prominence and sound follow your operating system settings.",
     type: "boolean",
@@ -702,6 +705,14 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     defaultValue: true,
   },
   {
+    id: "alertVolume", category: "notificationsSound", label: "Alert volume",
+    description: "Volume for alert chimes and alarms.", type: "number", defaultValue: 50, min: 0, max: 100, step: 5, unit: "%",
+  },
+  {
+    id: "alertSoundPaused", category: "notificationsSound", label: "Pause all alert sound",
+    description: "Silence alert audio while keeping visual alerts. Changes also stop currently playing alert sound.", type: "boolean", defaultValue: false,
+  },
+  {
     id: "notificationsEnabled",
     category: "notificationsSound",
     label: "Enable system notifications",
@@ -885,6 +896,8 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
       (result as any)[key] = validateSettingValue(def, (raw as any)[key]);
     }
   }
+  if (raw.alertVolume === undefined) result.alertVolume = result.soundVolume;
+  result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);
   if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
     result.keyboardBindings = { ...DEFAULT_SETTINGS.keyboardBindings };
     for (const [id, value] of Object.entries(raw.keyboardBindings)) {

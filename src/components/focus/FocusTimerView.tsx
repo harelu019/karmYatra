@@ -1,4 +1,6 @@
+import { AlertControl } from '@/components/alerts/AlertControl';
 import { AmbientSoundPill } from './AmbientSoundPill';
+import { BreakInspirationSettings } from './BreakInspiration';
 import * as React from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, Flame, Zap, Sparkles, Sliders, Maximize2 } from 'lucide-react';
@@ -12,8 +14,8 @@ import { canChangeFocusMode } from '@/utils/focusTimerRules';
 import { bannerMotion } from '@/lib/uiMotion';
 
 const PRESETS = { pomodoro: [[25, 5], [50, 10], [45, 15]], ultradian: [[90, 20], [60, 15], [75, 15]] };
-export function FocusTimerView({ timer, viewSwitcher }: {
-  timer: FocusTimer; viewSwitcher: React.ReactNode;
+export function FocusTimerView({ timer }: {
+  timer: FocusTimer;
 }) {
   const { settings, updateSetting } = useSettings();
   const systemReducedMotion = useReducedMotion();
@@ -62,13 +64,12 @@ export function FocusTimerView({ timer, viewSwitcher }: {
       )}
     </AnimatePresence>
     <header className="flex shrink-0 flex-wrap items-center justify-between gap-2">
-      {viewSwitcher}
       <LayoutGroup id={techniqueGroup}><div role="group" aria-label="Focus mode" className="app-glass-surface flex max-w-full items-center gap-1 rounded-2xl border border-border/40 bg-muted/25 p-1">
         {([{ id: 'pomodoro', label: 'Pomodoro', Icon: Flame }, { id: 'ultradian', label: 'Ultradian', Icon: Zap }, { id: 'flow', label: 'Flow', Icon: Sparkles }] as const).map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={mode === id} disabled={!modeChangeAllowed} onClick={() => timer.switchMode(id)} className={`relative isolate inline-flex items-center gap-1.5 rounded-xl px-3 py-2 text-xs font-semibold transition-colors ${mode === id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'} disabled:opacity-40 disabled:cursor-not-allowed`}>
           {mode === id && <motion.span layoutId="technique-highlight" aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 rounded-xl border border-border/50 bg-card/70 shadow-sm" transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} />}
           <Icon className="h-3.5 w-3.5 text-primary" />{label}</button>)}
       </div></LayoutGroup>
-      <button type="button" onClick={openImmersion} className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground"><Maximize2 className="h-3.5 w-3.5" />Immersion</button>
+      <div className="flex flex-wrap items-center gap-2"><button type="button" onClick={openImmersion} className="inline-flex items-center gap-1.5 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground"><Maximize2 className="h-3.5 w-3.5" />Immersion</button><BreakInspirationSettings /></div>
     </header>
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs">
       <motion.div key={mode} initial={{ opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : .2 }} className="flex flex-wrap items-center gap-1.5">
@@ -89,6 +90,8 @@ export function FocusTimerView({ timer, viewSwitcher }: {
 
         <AmbientSoundPill />
         <FocusNotesPill timer={timer} />
+        <AlertControl category={mode === 'flow' ? 'flow' : 'focus'} label="When target is reached" {...(session ? { override: session.focusAlertPolicy, onOverrideChange: value => timer.updateSessionAlertPolicy('focus', value) } : {})} />
+        {mode !== 'flow' && <AlertControl category="cycleBreak" label="When break ends" {...(session ? { override: session.breakAlertPolicy, onOverrideChange: value => timer.updateSessionAlertPolicy('break', value) } : {})} />}
       </footer>
     </div>
     <CycleConfigModal isOpen={cycleOpen} onClose={() => setCycleOpen(false)} mode={mode} timer={timer} />

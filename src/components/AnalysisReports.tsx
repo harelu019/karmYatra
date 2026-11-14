@@ -782,7 +782,7 @@ export function AnalysisReports({
                               type="text"
                               value={customCommitment}
                               onChange={(e) => setCustomCommitment(e.target.value)}
-                              placeholder="e.g., No phone before first 90m deep work block"
+                              placeholder="e.g., No phone before first 90m focus block"
                               className="flex-1 rounded-lg border border-border bg-card px-3 py-1.5 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
                             />
                             <div className="flex flex-wrap items-center gap-1.5">

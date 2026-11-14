@@ -4,7 +4,7 @@ import { canHandleFocusShortcut } from '../src/hooks/useKeyboardShortcuts';
 
 const immersion = { hasAttribute: (name: string) => name === 'data-break-immersive-overlay' };
 const anotherDialog = { hasAttribute: () => false };
-const target = (tagName: string, owner: typeof immersion | null = null, control = false) => ({
+const target = (tagName: string, owner: { hasAttribute: (name: string) => boolean } | null = null, control = false) => ({
   tagName,
   closest: (selector: string) => selector.startsWith('[role="dialog"]') ? owner : selector.startsWith('button') && control ? {} : null,
 }) as unknown as EventTarget;

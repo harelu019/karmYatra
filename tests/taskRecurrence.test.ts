@@ -50,7 +50,7 @@ test('weekdays, specific days and interval previews follow their rule', () => {
     [{ type: 'weekdays' as const }, ['2026-11-06', '2026-11-09']],
     [{ type: 'specific_days' as const, daysOfWeek: [1, 5] }, ['2026-11-06', '2026-11-09']],
     [{ type: 'interval' as const, intervalDays: 2 }, ['2026-11-06', '2026-11-08']],
-  ] as const) {
+  ] satisfies [NonNullable<SegmentTask['recurrence']>, string[]][]) {
     assert.deepEqual(projectRecurringTasks([{ ...root, recurrence }], dates, '2026-11-02').map((task) => task.dateId), expected);
   }
 });
@@ -238,7 +238,7 @@ test('a scoped change previews schedule changes and retains finished or trashed 
   assert.equal(getRecurringSeriesSummaries(tasks, today)[0]?.canEdit, true);
   const wholeSeries = previewRecurringSeriesChange(tasks, root.id, rule, 'series', today);
   assert.deepEqual(wholeSeries?.upcoming.map(({ task }) => task.dateId), ['2026-11-05', '2026-11-08', '2026-11-09']);
-  assert.equal(anchor.recurrence.type, 'daily');
+  assert.equal(anchor.recurrence?.type, 'daily');
   assert.equal(getRecurringSeriesHistory(tasks, root.id, today).find(({ task }) => task.id === root.id)?.state, 'trashed');
 });
 

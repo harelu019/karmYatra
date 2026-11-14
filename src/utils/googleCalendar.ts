@@ -1,4 +1,6 @@
-export interface GoogleCalendarEventInput {
+import type { CalendarOccurrenceMetadata } from '@/lib/alerts/sources/calendar';
+
+export interface GoogleCalendarEventInput extends CalendarOccurrenceMetadata {
   id: string;
   title: string;
   dateId: string;
@@ -39,8 +41,8 @@ export interface GoogleCalendarEventResource {
   summary?: string;
   description?: string;
   location?: string;
-  start?: { date?: string; dateTime?: string };
-  end?: { date?: string; dateTime?: string };
+  start?: { date?: string; dateTime?: string; timeZone?: string };
+  end?: { date?: string; dateTime?: string; timeZone?: string };
   recurringEventId?: string;
 }
 
@@ -101,6 +103,12 @@ function materializeEvent(
   const notes = notesFor(event);
   const sourceEventUid = event.recurringEventId || event.id;
   const sourceOccurrenceId = event.id;
+  const occurrence: CalendarOccurrenceMetadata = event.start.date ? {
+    sourceTimeSemantics: 'date', sourceStartDate: event.start.date, sourceEndDate: event.end.date,
+  } : {
+    sourceTimeSemantics: 'instant', sourceStartAt: event.start.dateTime, sourceEndAt: event.end.dateTime,
+    ...(event.start.timeZone ? { sourceTimeZone: event.start.timeZone } : {}),
+  };
   const segments: GoogleCalendarEventInput[] = [];
 
   if (event.start.date && event.end.date) {
@@ -111,7 +119,7 @@ function materializeEvent(
     while (cursor < end) {
       if (segments.length >= MAX_EVENT_SEGMENTS) throw new Error('A Google Calendar event spans too many dates to import safely.');
       const day = dateId(cursor);
-      segments.push({ id: makeEventId(sourceCalendarId, event.id, day), title, dateId: day, startTime: '', endTime: '', notes,
+      segments.push({ ...occurrence, id: makeEventId(sourceCalendarId, event.id, day), title, dateId: day, startTime: '', endTime: '', notes,
         source: 'google', sourceCalendarId, sourceCalendarName, sourceEventUid, sourceOccurrenceId, isAllDay: true });
       cursor.setDate(cursor.getDate() + 1);
     }
@@ -131,6 +139,7 @@ function materializeEvent(
     const segmentEnd = end < nextDay ? end : nextDay;
     const day = dateId(cursor);
     segments.push({
+      ...occurrence,
       id: makeEventId(sourceCalendarId, event.id, day), title, dateId: day,
       startTime: timeId(segmentStart), endTime: segmentEnd >= nextDay ? '24:00' : timeId(segmentEnd), notes,
       source: 'google', sourceCalendarId, sourceCalendarName, sourceEventUid, sourceOccurrenceId, isAllDay: false,

@@ -26,7 +26,7 @@ import {
   CalendarClock, Check, ChevronDown, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
-import { useLocation } from 'wouter';
+import { useLocation, useSearch } from 'wouter';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { getTodayId, useHabits, useScheduleSegments } from '@/hooks/useHabits';
 import { useTasks } from '@/hooks/useTasks';
@@ -142,6 +142,8 @@ export default function SchedulePage() {
   const clock = new Date(useWallClock());
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
   const [, setLocation] = useLocation();
+  const search = useSearch();
+  const openedCalendarLink = React.useRef('');
   const { sessions, editSession, deleteSession } = useFocusSessions();
   const { sessions: savedBreakSessions } = useChillSessions();
   const { chill, stopChill, activeSession, pendingFocusRecords } = useFocusTimer();
@@ -261,6 +263,23 @@ export default function SchedulePage() {
     setEditingEvent(event);
 
   };
+  useEffect(() => {
+    const query = new URLSearchParams(search);
+    const date = query.get('date');
+    const id = query.get('event');
+    const key = `${date ?? ''}:${id ?? ''}`;
+    if (openedCalendarLink.current === key) return;
+    if (date && /^\d{4}-\d{2}-\d{2}$/.test(date)) {
+      const parsed = parseISO(date);
+      if (!Number.isNaN(parsed.getTime()) && toDateId(parsed) === date) { setSelectedDate(parsed); setViewMode('day'); }
+    }
+    if (id) {
+      const event = events.find(event => event.id === id);
+      if (!event) return; // A cache or cloud snapshot may still be loading.
+      setEditingEvent(event); setSelectedDate(parseISO(event.dateId)); setViewMode('day');
+    }
+    openedCalendarLink.current = key;
+  }, [search, events]);
   const renderEvent = (event: CalendarEvent, placement?: TimelinePlacement<unknown>) => {
     const onTimeline = Boolean(placement);
     if (onTimeline && event.isAllDay) return null;

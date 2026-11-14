@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="color-scheme" content="light dark" />
+  <title>Karmyatra · Active alarms</title>
+  <link rel="stylesheet" href="attention.css" />
+  <script src="attention.js" defer></script>
+</head>
+<body>
+  <main>
+    <header><span class="eyebrow">KARMYATRA</span><h1>Active alarms</h1><p>Stop sound on this device. Your timer keeps going.</p></header>
+    <p id="status" role="status" aria-live="polite">Connecting to your alarms…</p>
+    <div id="alerts" aria-label="Active alarms"></div>
+    <button id="stop-all" class="quiet" type="button" hidden>Stop all on this device</button>
+    <button id="collapse" class="quiet" type="button" aria-expanded="true">Collapse details</button>
+    <footer>Closing this window keeps alarms active. Reopen Karmyatra or use the tray to stop them.</footer>
+  </main>
+</body>
+</html>

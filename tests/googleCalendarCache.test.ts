@@ -9,7 +9,7 @@ import type { GoogleCalendarEventInput } from '../src/utils/googleCalendar';
 Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
 const connection = { accountEmail: 'calendar@example.com', sourceCalendarId: 'source-a', connectedAt: '2026-11-03T00:00:00Z', syncToken: 'cursor-1' };
 const event = (id: string, occurrence = id): GoogleCalendarEventInput => ({ id, title: id, dateId: '2026-11-03', startTime: '10:00', endTime: '11:00', source: 'google', sourceCalendarId: 'source-a', sourceCalendarName: 'Calendar', sourceEventUid: 'series-a', sourceOccurrenceId: occurrence, isAllDay: false });
-const tombstones = { deletedOccurrenceIds: [], deletedSeriesIds: [] };
+const tombstones: { deletedOccurrenceIds: string[]; deletedSeriesIds: string[] } = { deletedOccurrenceIds: [], deletedSeriesIds: [] };
 async function sync(uid: string, imported: GoogleCalendarEventInput[], fullSync = false, deleted = tombstones) {
   const cache = await readGoogleCalendarCache(uid);
   return applyDeviceGoogleCalendarSync(uid, { sourceId: 'source-a', imported, fullSync, tombstones: deleted, expectedRevision: cache.revision, connection });

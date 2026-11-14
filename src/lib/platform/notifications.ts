@@ -7,6 +7,7 @@ export interface AppNotificationOptions {
   route?: string;
   taskId?: string;
   id?: string;
+  namespace?: string;
   priority?: 'normal' | 'high';
 }
 
@@ -47,12 +48,12 @@ export async function sendAppNotification(options: AppNotificationOptions): Prom
       await notification.sendNotification({
         title: options.title,
         body: options.body,
-        extra: { route: options.route ?? '', taskId: options.taskId ?? '', id: options.id ?? '' },
+        extra: { route: options.route ?? '', taskId: options.taskId ?? '', id: options.id ?? '', namespace: options.namespace ?? '' },
       });
       return true;
     }
     if ("Notification" in window && Notification.permission === "granted") {
-      const data = { route: options.route ?? '', taskId: options.taskId ?? '', id: options.id ?? '' };
+      const data = { route: options.route ?? '', taskId: options.taskId ?? '', id: options.id ?? '', namespace: options.namespace ?? '' };
       const tag = options.id ? `karmyatra-${options.id}` : options.taskId ? `karmyatra-task-${options.taskId}` : undefined;
       const notificationOptions = {
         body: options.body,
@@ -60,11 +61,9 @@ export async function sendAppNotification(options: AppNotificationOptions): Prom
         badge: "/icon-96.png",
         data,
         tag,
-        renotify: Boolean(tag),
         requireInteraction: options.priority === 'high',
-        silent: false,
-        vibrate: options.priority === 'high' ? [250, 100, 250] : undefined,
-      } as NotificationOptions & { vibrate?: number[] };
+        silent: true,
+      } satisfies NotificationOptions;
 
       // Installed PWAs and mobile browsers expect notifications to be shown by
       // their service worker. Keep the page API as a compatibility fallback.
@@ -96,7 +95,7 @@ export async function sendAppNotification(options: AppNotificationOptions): Prom
   }
 }
 
-export function listenForNotificationActions(onOpen: (route?: string, taskId?: string) => void): () => void {
+export function listenForNotificationActions(onOpen: (route?: string, taskId?: string, namespace?: string) => void): () => void {
   let unlisten: (() => void) | undefined;
   let disposed = false;
   const api = window.__TAURI__?.notification;
@@ -107,10 +106,10 @@ export function listenForNotificationActions(onOpen: (route?: string, taskId?: s
       const extra = event.notification?.extra;
       const route = typeof extra?.route === 'string' ? extra.route : undefined;
       const taskId = typeof extra?.taskId === 'string' && extra.taskId ? extra.taskId : undefined;
-      if (route || taskId) onOpen(route, taskId);
+      if (route || taskId) onOpen(route, taskId, typeof extra?.namespace === 'string' ? extra.namespace : undefined);
     }).then((stop) => {
-      unlisten = stop;
-      if (disposed) stop();
+      unlisten = () => { void stop.remove().catch(error => console.warn('[notifications] Listener removal failed', error)); };
+      if (disposed) unlisten();
     }).catch((error) => console.warn('[notifications] Could not subscribe to notification clicks', error));
   } catch (error) {
     console.warn('[notifications] Could not subscribe to notification clicks', error);

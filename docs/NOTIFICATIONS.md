@@ -1,46 +1,27 @@
-# Notification system
+# Alerts in Karmyatra
 
-## Current coverage
+Use **Settings → Audio & Alerts** to set delivery by category. Focus targets, cycle breaks, standalone Break countdowns and count-up reminders, Flow milestones, scheduled tasks, calendar events, routines and maintenance share the same alert center. The bell shows the installation's accepted schedule, active alerts and recent outcomes. Stop and Snooze act on this installation. They leave the task, timer and time records intact.
 
-The global `NotificationScheduler` runs with the signed-in or device workspace and currently plans:
+## Choosing delivery
 
-- Focus block and break completion alerts for Pomodoro and Ultradian sessions.
-- An optional one-minute break warning.
-- Flow State milestones at the configured interval. These now use the same delivery path as other focus alarms; setting the interval to `0` disables them.
-- Scheduled task reminders, when both the workspace preference and each task's reminder are enabled.
-- Daily start/reflection and weekly review reminders.
-- A full-backup reminder.
-- One-per-day Google Calendar sync attention alerts for reconnect and sync failures.
+Silent keeps a visual record. Chime plays a finite motif. Alarm repeats until handled or its source is cancelled. Sound, OS banner and desktop attention have separate controls. Item overrides are available where the timer, task or calendar event is configured. Master mute, sound pause and quiet hours apply to delivery. A quiet-hours exception applies to its category or item. OS notification sounds follow platform settings. Generic banner text is available for privacy.
 
-Those notifications open Focus, Tasks, Analysis, Data & Storage, or Plugins as appropriate. Task notifications include a five-minute snooze action in the foreground. Browser and Tauri notification clicks route to the task or page.
+Use **Test now** or **Test in 10 seconds** to exercise the selected category through this installation's executor. App-reported audio and banner outcomes describe what the adapter accepted. The two follow-up questions record what the user actually heard and saw in the test view.
 
-The notification/alarm paths are separate from the many `sonner` toasts used for save confirmations, errors, and other immediate UI feedback. Tray menu commands are also separate; they control the running focus timer but do not schedule alerts.
+## Runtime and recovery
 
-## Runtime behavior
+| Runtime | Durable state and delivery | Availability |
+| --- | --- | --- |
+| Browser and installed PWA | IndexedDB stores occurrences, transactional claims, snoozes and terminal state. An active page handles audio and worker wakeups. The service worker handles supported OS banners and click routing. | A user gesture can be required for Web Audio. Suspended pages catch up on resume. Closing all app pages ends local delivery until reopened. |
+| Desktop | Rust stores the installation journal on disk and owns scheduling and audio. Native attention controls operate independently of the main renderer. | Background operation can keep the app running after closing its main window. Explicit Quit or shutdown ends delivery until relaunch. System sleep delays delivery. |
+| Connected installations | A passive timer snapshot can arm another installation. Each installation keeps its own Stop/Snooze history. | Offline receivers use the last synchronized timer. A remote cancellation reaches them after synchronization. Google Calendar reminders need the corresponding calendar available on that device. |
 
-| Runtime | Foreground | Background while app remains open | App closed or process exited | Offline |
-|---|---|---|---|---|
-| Web browser | In-app toasts, focus navigation, and procedural focus chimes | A dedicated worker tracks deadlines; the page asks the service worker to show OS notifications | No alarm. Browser APIs do not provide a reliable cross-browser local alarm that wakes a closed PWA | Works while the app runtime remains open; app shell and scheduling code are local |
-| Installed PWA | Same web delivery, with service-worker notification display and click routing | Same worker/service-worker path, subject to browser background suspension rules | No alarm without a server push service or a platform-specific local alarm API | Works while the PWA runtime remains open; no network is needed |
-| Tauri desktop | In-app focus navigation and toasts | A native Rust queue delivers OS notifications while the process is alive, including minimized or tray-hidden operation | No alarm after the user exits the process; the native queue is in memory | Works offline while the process remains alive |
+A newly overdue alert can fire within its configured grace window. Older pending occurrences expire. A previously activated continuous alarm can remain actionable across restart. Routine deadlines use local civil time and calendar reminders use the event's source timing. Calendar import, recurrence and legacy-data behavior are documented in [Calendar alerts](CALENDAR_ALERTS.md).
 
-Notification permission, operating-system Do Not Disturb, and OS notification settings remain authoritative. Browser notification sounds and procedural Web Audio are best-effort because browsers may suspend audio in the background. Tauri uses a native audio worker for configured focus chimes and the OS notification channel for banners. A standard web PWA cannot reliably wake itself to deliver a local alarm after it has been closed, especially while offline; doing so requires a platform-specific scheduling API or an online push sender.
+## Diagnostics and migration
 
-## Reliability measures
+The bell's export includes category, schedule time, update time and delivery outcomes. It omits titles, descriptions, routes and account, event and task identifiers. A successful banner submission cannot verify OS presentation or audio output. Use the settings test to distinguish audio and notification problems.
 
-- Alarm IDs are stable across recalculation, and the local delivery ledger prevents repeats. Browser tabs serialize due-alert delivery with Web Locks, with a short local-storage lease fallback.
-- Web alarms use a dedicated worker rather than relying only on a throttled page interval. The one-second app clock remains as a recovery path if the worker is unavailable or suspended.
-- The PWA service worker precaches the app shell, supports offline route fallback, shows notifications, and routes notification clicks to an open or newly opened app window.
-- Tauri keeps one native deadline queue, replaces/cancels it as settings and tasks change, and prioritizes focus alarms when deadlines coincide. OS banners and configured alarm chimes are queued independently, so disabling banners does not disable an enabled focus chime. The notification plugin displays alerts without a network connection.
-- Quiet hours are applied before native alarms are queued and again when web alarms are delivered. Task snooze and account-specific ledgers remain local to the current workspace.
-- Flow milestones and focus phase transitions use stable session-based IDs, so the worker and timer callback do not intentionally deliver the same alert twice.
+Legacy notification preferences and the old local delivery ledger are read during migration. Preserve both the old ledger and the new journal when diagnosing an upgrade. The renderer also mirrors handled occurrences and pending snoozes into the old ledger for downgrade compatibility. Native activity while the renderer is closed can reach that mirror only after the renderer reads the journal. Before rolling back, stop active alarms, record future snoozes, and recheck upcoming reminders after opening the older build.
 
-## Other useful extension points
-
-The shared plan builder is the right place for new time-based reminders: calendar event preparation alerts, habit or day-cycle prompts, task deadlines, and promise/check-in reminders. State-change alerts should use a typed event and stable ID, as calendar sync attention does. Actionable storage/offline problems could also use this system when they are still unresolved after a retry, while routine page save/error confirmations should remain short in-app toasts.
-
-The app does not currently create reminders for calendar event start times, habit completion windows, goals, promise check-ins, or generic cloud/offline health changes. Adding these should include explicit settings, deduplication IDs, route targets, quiet-hour behavior, and a rule for whether they are suppressed when the underlying item is completed or resolved.
-
-## Platform verification still needed
-
-The web production bundle and Tauri Rust crate compile in this workspace. Real notification display, sound, permission prompts, sleep/resume timing, click routing, and background behavior still need smoke checks on supported browsers and each packaged desktop OS. Browser vendors and operating systems can suppress or delay alerts regardless of application code; closed-app offline PWA alarms are not a promise this implementation can make.
+Native window placement, tray fallback and packaging are covered in [Desktop operation](TAURI_DESKTOP.md). Automated and outstanding device checks are recorded in the [implementation checklist](ALERTS_IMPLEMENTATION_CHECKLIST.md).

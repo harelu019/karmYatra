@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { normalizeFocusQueue, nextFocusTarget, recordTaskSwitch, finalizeTaskWork } from '../src/utils/focusQueue';
 import type { ActiveFocusSession } from '../src/types/focus';
 
-const session = { schemaVersion: 1, sessionId: 'focus', mode: 'pomodoro', phase: 'focus', status: 'running', startedAt: 0, elapsedSeconds: 0, lastTickAt: 0, targetDurationSeconds: 1500, round: 1, taskId: 'a', taskTitle: 'Algebra', notes: '', distractions: [] } as ActiveFocusSession;
+const session = { schemaVersion: 1, sessionId: 'focus', mode: 'pomodoro', phase: 'focus', status: 'running', startedAt: 0, elapsedSeconds: 0, lastTickAt: 0, targetDurationSeconds: 1500, round: 1, deviceId: 'device', deviceLabel: 'Device', lastHeartbeat: 0, taskId: 'a', taskTitle: 'Algebra', notes: '', distractions: [] } as ActiveFocusSession;
 test('queue preserves chosen order, removes duplicates, and stops at the end', () => {
   const queue = normalizeFocusQueue([{ taskId: 'b', taskTitle: 'Biology' }, { taskId: 'a', taskTitle: 'Algebra' }, { taskId: 'b', taskTitle: 'Duplicate' }, { taskId: null }]);
   assert.deepEqual(queue.map(task => task.taskId), ['b', 'a']);

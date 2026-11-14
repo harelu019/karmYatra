@@ -10,7 +10,7 @@ declare global {
         onAction?(callback: (event: {
           actionId: string;
           notification?: { extra?: Record<string, unknown> } | null;
-        }) => void): Promise<() => void>;
+        }) => void): Promise<{ remove(): Promise<void> }>;
       };
       opener?: {
         openUrl(url: string): Promise<void>;

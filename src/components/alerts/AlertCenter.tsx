@@ -1,0 +1,151 @@
+import { useEffect, useState } from 'react';
+import { invoke } from '@tauri-apps/api/core';
+import { listen } from '@tauri-apps/api/event';
+import { useLocation } from 'wouter';
+import { Bell, BellRing, ChevronDown, Download, ExternalLink, TimerReset, VolumeX } from 'lucide-react';
+import { Button } from '@/components/ui/button';
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
+import type { AlertRow } from '@/lib/alerts/model';
+import { alertRoute } from '@/lib/alerts/planner';
+import { acknowledgeAlert, snoozeAlert, retryAlertService, useAlertCenter } from '@/lib/alerts/service';
+import { saveTextFile } from '@/lib/platform/files';
+import { isDesktopApp } from '@/lib/platform/runtime';
+import { toast } from '@/lib/toast';
+import './alert-center.css';
+
+const categoryName = {focus:'Focus target',cycleBreak:'Cycle break',breakCountdown:'Break countdown',breakReminder:'Break reminder',flow:'Focus milestone',task:'Task reminder',calendar:'Calendar',routine:'Routine',maintenance:'Maintenance'};
+const statusName = {armed:'Scheduled',active:'Active',acknowledged:'Stopped',snoozed:'Snoozed',cancelled:'Cancelled',expired:'Missed', 'quiet-hours':'Quiet hours',paused:'Paused'};
+const time = (value: number) => new Date(value).toLocaleString(undefined,{month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+const needsAction = (r: AlertRow) => r.status === 'active' && (r.soundMode === 'alarm' || r.audio === 'blocked' || r.audio === 'failed' || r.banner === 'failed' || r.banner === 'blocked' || r.attention);
+const channelSummary = (r: AlertRow) => [
+  r.audio === 'blocked' ? 'Sound blocked' : r.audio === 'failed' ? 'Sound failed' : r.audio === 'running' || r.audio === 'accepted' ? 'Audio started' : r.audio === 'unknown' ? 'Audio unconfirmed' : '',
+  r.banner === 'accepted' ? 'Banner submitted' : r.banner === 'blocked' ? 'Banner blocked' : r.banner === 'failed' ? 'Banner failed' : r.banner === 'unknown' ? 'Banner unconfirmed' : '',
+].filter(Boolean).join(' · ');
+
+function AlertCard({row,onOpen}: {row:AlertRow; onOpen?:() => void}) {
+  const [, navigate] = useLocation();
+  const [minutes,setMinutes] = useState(5);
+  const [busy,setBusy] = useState(false);
+  const path = alertRoute(row.route,row.taskId);
+  const act = async (action: () => Promise<void> | undefined) => {
+    if (busy) return;
+    setBusy(true);
+    try { await action(); }
+    catch (e) { toast.error(e instanceof Error ? e.message : 'This alert could not be updated. Try again.'); }
+    finally { setBusy(false); }
+  };
+  const repair = row.audio === 'blocked' || row.audio === 'failed' || row.banner === 'blocked' || row.banner === 'failed';
+  return <article className="rounded-xl border border-border/70 bg-card p-3">
+    <p className="text-[11px] font-medium text-muted-foreground">{categoryName[row.category]} · <time dateTime={new Date(row.fireAt).toISOString()}>{time(row.fireAt)}</time></p>
+    <h3 className="mt-1 break-words text-sm font-semibold">{row.title}</h3>
+    <p className="mt-0.5 break-words text-xs text-muted-foreground">{row.body}</p>
+    <p className="mt-2 text-xs">{[statusName[row.status],channelSummary(row)].filter(Boolean).join(' · ')}</p>
+    <div className="mt-2 flex flex-wrap items-center gap-1.5">
+      {row.status === 'active' && <>
+        <Button size="sm" disabled={busy} onClick={() => void act(() => acknowledgeAlert(row.id))}><VolumeX />{row.soundMode === 'alarm' ? 'Stop alarm' : 'Dismiss'}</Button>
+        <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => snoozeAlert(row.id,minutes))}><TimerReset />Snooze {minutes} min</Button>
+        <select aria-label="Snooze duration" className="min-h-8 rounded-lg border bg-background px-1 text-xs" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>{[5,10,15,30,60].map(n=><option key={n} value={n}>{n} min</option>)}</select>
+      </>}
+      {path && <Button variant="ghost" size="sm" onClick={() => { onOpen?.(); navigate(path); }}>{row.category === 'calendar' ? 'Open event' : row.category === 'task' ? 'Open task' : row.route.startsWith('/focus') ? 'Open timer' : 'Open'}<ExternalLink /></Button>}
+      {repair && <Button variant="link" size="sm" onClick={() => {onOpen?.(); navigate('/settings?category=notificationsSound');}}>Check delivery</Button>}
+    </div>
+  </article>;
+}
+
+async function exportDiagnostics(rows: AlertRow[]) {
+  // IDs can contain workspace, task and provider identifiers. Use ordinal references for support exports.
+  const entries = rows.slice().sort((a,b) => b.updatedAt - a.updatedAt).slice(0,250).map((r,i) => ({
+    occurrence:i+1, category:r.category, scheduledAt:r.fireAt, updatedAt:r.updatedAt,
+    status:r.status, audio:r.audio, banner:r.banner, mode:r.soundMode,
+  }));
+  await saveTextFile('karmyatra-alert-diagnostics.json',JSON.stringify({version:1,platform:isDesktopApp() ? 'desktop':'web',exportedAt:Date.now(),entries},null,2),{name:'Alert diagnostics', extensions:['json']});
+}
+
+export function AlertCenter() {
+  const {rows,error,arming,remoteStale} = useAlertCenter();
+  const [open,setOpen] = useState(false);
+  const active = rows.filter(r => r.status === 'active').sort((a,b) => b.fireAt-a.fireAt);
+  const pending = rows.filter(r => r.status === 'armed').sort((a,b) => a.fireAt-b.fireAt);
+  const recent = rows.filter(r => r.status !== 'armed').sort((a,b) => b.updatedAt-a.updatedAt);
+  const missed = recent.filter(row => row.status === 'expired');
+  const count = active.filter(needsAction).length + missed.length;
+  const [reviewMissed, setReviewMissed] = useState(false);
+  const [dismissing, setDismissing] = useState(false);
+  const dismissMissed = async () => {
+    setDismissing(true);
+    try {
+      await Promise.all(missed.map(row => acknowledgeAlert(row.id)));
+      setReviewMissed(false);
+    } catch {
+      toast.error('Some missed alerts could not be dismissed. Try again.');
+    } finally {
+      setDismissing(false);
+    }
+  };
+  return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild>
+    <Button variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Alert center${count ? ', '+count+' need attention' : ''}`} title="Alert center"><Bell />
+      {(count > 0 || error) && <span className="absolute right-1 top-1 min-w-3 rounded-full bg-primary px-0.5 text-center text-[9px] text-primary-foreground">{count || '!'}</span>}
+    </Button></PopoverTrigger>
+    <PopoverContent align="end" collisionPadding={8} aria-label="Alert center" className="w-[min(26rem,calc(100vw-1rem))] p-4">
+      <div className="flex items-center justify-between"><h2 className="font-serif text-xl">Alert center</h2>
+        <Button size="icon" variant="ghost" aria-label="Export redacted alert diagnostics" title="Export redacted diagnostics" onClick={() => {void exportDiagnostics(rows).catch(() => toast.error('Could not export alert diagnostics.'));}}><Download /></Button></div>
+      {arming && <p role="status" className="text-xs text-muted-foreground">Arming reminders…</p>}
+      {error && <p role="alert" className="rounded-lg bg-muted p-2 text-xs">Reminders need attention. {error} <button className="underline" onClick={retryAlertService}>Retry</button></p>}
+      {remoteStale && <p className="text-xs text-muted-foreground">Using the last timer update from your other device.</p>}
+      {!!missed.length && <section aria-label="Missed reminders" className="my-2 rounded-lg bg-muted p-2 text-sm">
+        <p>{missed.length} {missed.length === 1 ? 'reminder passed' : 'reminders passed'} the delivery window.</p>
+        <div className="flex flex-wrap gap-1">
+          <Button size="sm" variant="ghost" aria-expanded={reviewMissed} onClick={() => setReviewMissed(value => !value)}>{reviewMissed ? 'Hide missed' : 'Open missed'}</Button>
+          <Button size="sm" variant="ghost" disabled={dismissing} onClick={() => void dismissMissed()}>Dismiss missed</Button>
+        </div>
+        {reviewMissed && <div className="max-h-[25dvh] space-y-1 overflow-y-auto">{missed.slice(0,100).map(row => <AlertCard key={row.id} row={row} onOpen={() => setOpen(false)} />)}</div>}
+      </section>}
+      <Tabs defaultValue={active.length ? 'active' : pending.length ? 'upcoming':'recent'} className="mt-2"><TabsList className="w-full">
+        {['Active','Upcoming','Recent'].map(tab=><TabsTrigger className="flex-1" key={tab} value={tab.toLowerCase()}>{tab}</TabsTrigger>)}
+      </TabsList>
+        {([['active',active,'No active alerts.'],['upcoming',pending,'No upcoming reminders.'],['recent',recent,'No recent alerts.']] as const).map(([key,items,empty]) =>
+          <TabsContent key={key} value={key} className="max-h-[min(60dvh,32rem)] space-y-2 overflow-y-auto p-0.5">
+            {items.slice(0,100).map(row=><AlertCard key={row.id} row={row} onOpen={() => setOpen(false)} />)}
+            {!items.length && <p className="py-5 text-center text-sm text-muted-foreground">{empty}</p>}
+          </TabsContent>)}
+      </Tabs>
+    </PopoverContent>
+  </Popover>;
+}
+
+export function AlarmPanel() {
+  const {rows} = useAlertCenter();
+  const active = rows.filter(r => r.status === 'active' && (needsAction(r) || !['flow','maintenance'].includes(r.category)));
+  const signature = active.map(r => r.id).sort().join('|');
+  const [collapsed,setCollapsed] = useState(false);
+  useEffect(() => { setCollapsed(false); }, [signature]);
+  const [attentionRequest,setAttentionRequest] = useState<number | null>(null);
+  useEffect(() => {
+    if (!isDesktopApp()) return;
+    let disposed = false;
+    const registration = listen<{requestId:number}>('desktop:attention-requested', ({payload}) => {
+      if (!disposed) { setCollapsed(false); setAttentionRequest(payload.requestId); }
+    });
+    return () => { disposed = true; void registration.then(stop => stop()).catch(() => {}); };
+  }, []);
+  useEffect(() => {
+    if (attentionRequest === null || !signature || collapsed) return;
+    const frame = requestAnimationFrame(() => {
+      void invoke('attention_panel_ready',{requestId:attentionRequest}).catch(() => {});
+      setAttentionRequest(null);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [signature,attentionRequest,collapsed]);
+  if (!active.length) return null;
+  const stopAll = () => Promise.all(active.map(r => acknowledgeAlert(r.id))).catch(() => toast.error('Some alerts could not be stopped. Try again.'));
+  return <aside aria-label="Active reminders" className="ky-alarm-panel app-popup-surface pointer-events-auto fixed bottom-4 right-3 z-[100] w-[min(26rem,calc(100vw-1.5rem))] rounded-2xl border border-border bg-popover p-3 shadow-lg sm:right-6" onKeyDown={e => { if (e.key === 'Escape') {e.stopPropagation(); setCollapsed(true);} }}>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <button type="button" aria-expanded={!collapsed} className="flex min-h-9 items-center gap-2 rounded-lg px-1 text-sm font-semibold" onClick={() => setCollapsed(v=>!v)}><BellRing className="size-4 text-primary" /><span role="status">{active.length === 1 ? (collapsed ? active[0].title : 'Reminder') : `${active.length} reminders`}</span><ChevronDown className={`size-4 transition-transform motion-reduce:transition-none ${collapsed ? 'rotate-180' : ''}`} /></button>
+      {active.length > 1 && <Button size="sm" variant="outline" onClick={() => void stopAll()}>Stop all on this device</Button>}
+    </div>
+    {!collapsed ? <div className="mt-2 max-h-[min(50dvh,23rem)] space-y-2 overflow-y-auto">{active.map(row=><AlertCard key={row.id} row={row} />)}</div>
+      : <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => {void acknowledgeAlert(active[0].id)?.catch(() => toast.error('Could not stop the alarm.'));}}>Stop {active.length > 1 ? 'first alert' : 'alert'}</Button>
+        <Button variant="outline" size="sm" onClick={() => {void snoozeAlert(active[0].id,5)?.catch(() => toast.error('Could not snooze the alert.'));}}>Snooze 5 min</Button></div>}
+  </aside>;
+}

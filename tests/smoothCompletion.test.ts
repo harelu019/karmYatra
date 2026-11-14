@@ -7,7 +7,7 @@ test('second click cancels during settling without persisting', () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {
     let writes = 0;
-    const queue = new CompletionQueue(() => {}, assert.fail);
+    const queue = new CompletionQueue(() => {}, error => { throw error; });
     queue.toggle('a', false, () => { writes++; });
     mock.timers.tick(COMPLETION_SETTLE_MS - 1);
     assert.equal(writes, 0);
@@ -23,7 +23,7 @@ test('independent tasks commit once; rapid repeats while saving cannot write twi
   try {
     let writes = 0;
     let finish!: () => void;
-    const queue = new CompletionQueue(() => {}, assert.fail);
+    const queue = new CompletionQueue(() => {}, error => { throw error; });
     const commit = () => { writes++; return new Promise<void>(resolve => { finish = resolve; }); };
     queue.toggle('a', false, commit);
     queue.toggle('b', false, () => { writes++; });
@@ -56,7 +56,7 @@ test('cleanup cancels delayed writes and old saves cannot clear newer interactio
   try {
     let writes = 0;
     let finish!: () => void;
-    const queue = new CompletionQueue(() => {}, assert.fail);
+    const queue = new CompletionQueue(() => {}, error => { throw error; });
     queue.toggle('cancelled', false, () => { writes++; });
     queue.clear(); mock.timers.tick(1000);
     assert.equal(writes, 0);
@@ -70,7 +70,7 @@ test('cleanup cancels delayed writes and old saves cannot clear newer interactio
 });
 
 test('clearing or skipping a habit saves immediately without exposing completed presentation', async () => {
-  const queue = new CompletionQueue(() => {}, assert.fail);
+  const queue = new CompletionQueue(() => {}, error => { throw error; });
   let resolve!: () => void;
   assert.equal(queue.toggle('habit-day', true, () => new Promise<void>((done) => { resolve = done; })), false);
   assert.equal(queue.isSaving('habit-day'), true);

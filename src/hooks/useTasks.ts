@@ -345,6 +345,7 @@ function useTasksState(): UseTasksReturn {
       ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
       ...(typeof task.reminderEnabled === 'boolean' ? { reminderEnabled: task.reminderEnabled } : {}),
       ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
+      ...(task.alertPolicy ? { alertPolicy: task.alertPolicy } : {}),
       ...(task.linkedTemplateId
         ? { linkedTemplateId: task.linkedTemplateId, linkedTemplateName: task.linkedTemplateName ?? '', resolved: false }
         : {}),

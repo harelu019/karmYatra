@@ -20,7 +20,7 @@ export default function Trophies() {
               </p>
             </div>
             <p className="text-sm sm:text-base text-muted-foreground mt-1.5 font-normal">
-              Streaks, milestones, and small wins worth celebrating. Complete reflections, check goals, and log deep work sessions to earn trophies.
+              Streaks, milestones, and small wins worth celebrating. Complete reflections, check goals, and log focus sessions to earn trophies.
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>

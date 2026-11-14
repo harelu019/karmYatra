@@ -1,0 +1,14 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "alert-attention-capability",
+  "description": "The isolated alarm surface can only read active alerts and acknowledge or snooze validated native occurrences.",
+  "windows": ["alert-attention"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "allow-read-active-attention",
+    "allow-acknowledge-attention",
+    "allow-snooze-attention",
+    "allow-stop-all-attention"
+  ]
+}

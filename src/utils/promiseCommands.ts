@@ -67,7 +67,7 @@ export async function commitPromiseRestore(database: Firestore, workspaceUid: st
     transaction.update(reference, {
       status,
       breakCount: promiseBreakCount(current),
-      health: status === 'completed' ? 'completed' : current.health === 'completed' ? 'on-track' : current.health || 'on-track',
+      health: status === 'completed' ? 'completed' : status === 'broken' ? 'off-track' : current.health === 'completed' ? 'on-track' : current.health || 'on-track',
       archivedAt: deleteField(), archivedStatus: deleteField(), updatedAt: new Date().toISOString(),
     });
   });

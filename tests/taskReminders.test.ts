@@ -5,7 +5,7 @@ import type { SegmentTask } from '../src/types/tasks';
 
 const settings = { taskRemindersEnabled: true, taskReminderMinutesBefore: 5 as const,
   notificationsEnabled: true, notificationsPaused: false, quietHoursEnabled: false, quietHoursStart: '22:00', quietHoursEnd: '08:00' };
-const task: SegmentTask = { id: 'study', title: 'Physics', dateId: '2026-11-12', scheduledTime: '14:00', status: 'pending', segmentId: '', segmentName: '' };
+const task: SegmentTask = { createdAt: '2026-11-12T08:00:00Z', id: 'study', title: 'Physics', dateId: '2026-11-12', scheduledTime: '14:00', status: 'pending', segmentId: '', segmentName: '' };
 const start = new Date(2026, 10, 12, 14).getTime();
 
 test('timed tasks from capture and drag scheduling inherit reminders; explicit opt-outs are preserved', () => {

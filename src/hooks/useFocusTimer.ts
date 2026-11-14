@@ -1,3 +1,5 @@
+import type { AlertPolicyOverride } from '@/lib/alerts/policy';
+import { createTimerAlertSnapshot, receiveRemoteTimerAlerts, retainedTimerAlert, completedChillForAlerts, type RemoteTimerAlerts } from '@/utils/timerAlertReplication';
 import { readActiveChill } from '@/utils/chillTime';
 import { useChillTimer } from './useChillTimer';
 import { useChillSessions } from './useChillSessions';
@@ -23,6 +25,7 @@ import { readActiveSession, getElapsedSeconds, createPreparedFocusSession } from
 import { useDayCycle } from "./useDayCycle";
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
+import { webAlertAudio } from "@/lib/alerts/web/audio";
 import { samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
@@ -149,6 +152,13 @@ function useFocusTimerEngine() {
   const remoteChillRef = useRef<ActiveChill | null>(null);
   const lastCloudRun = useRef<string | null>(null);
   const forceFocusTakeover = useRef(false);
+  const completedFocusAlertRef = useRef<ActiveFocusSession | null>(null);
+  const [remoteTimerAlertState, setRemoteTimerAlertState] = useState<RemoteTimerAlerts & { uid: string }>({
+    uid, snapshot: null, connection: 'stale', updatedAt: null,
+  });
+  // Never expose a previous account's schedule while its listener is being replaced.
+  const remoteTimerAlerts: RemoteTimerAlerts = remoteTimerAlertState.uid === uid
+    ? remoteTimerAlertState : { snapshot: null, connection: 'stale', updatedAt: null };
 
   // Refs for smooth interval loop
   const originalTitleRef = useRef<string>(typeof document !== "undefined" ? document.title : "Karmyatra");
@@ -176,21 +186,25 @@ function useFocusTimerEngine() {
     if (activeSessionRef.current?.status === 'running' || sess?.status === 'running') {
       advanceUntrackedIdleSince(uid, now);
     }
-    activeSessionRef.current = sess;
-    setActiveSession(sess);
-    if (typeof window === "undefined") return true;
-    try {
-      if (sess) {
-        localStorage.setItem(storageKey, JSON.stringify(sess));
-      } else {
-        localStorage.removeItem(storageKey);
-      }
-    } catch {
-      if (!clockStorageWarningRef.current) {
-        clockStorageWarningRef.current = true;
-        toast.error("Timer state could not be saved on this device. Keep this window open until your session is logged.");
+    const previousPhase = activeSessionRef.current;
+    if (previousPhase && (previousPhase.phase !== sess?.phase || previousPhase.startedAt !== sess?.startedAt || sess?.status !== 'running')) {
+      completedFocusAlertRef.current = retainedTimerAlert(previousPhase, now);
+    }
+    if (typeof window !== "undefined") {
+      try {
+        if (sess) localStorage.setItem(storageKey, JSON.stringify(sess));
+        else localStorage.removeItem(storageKey);
+      } catch {
+        if (!clockStorageWarningRef.current) {
+          clockStorageWarningRef.current = true;
+          toast.error("The timer change could not be saved. Check device storage and try again.");
+        }
+        return false;
       }
     }
+    clockStorageWarningRef.current = false;
+    activeSessionRef.current = sess;
+    setActiveSession(sess);
     return true;
   }, [storageKey, uid, getChill, saveBreakSession]);
 
@@ -213,25 +227,44 @@ function useFocusTimerEngine() {
 
   // The existing cloud timer document coordinates ownership for both timers.
   useEffect(() => {
+    setRemoteTimerAlertState({ uid, snapshot: null, connection: 'stale', updatedAt: null });
     if (!uid || uid === LOCAL_WORKSPACE_UID) return;
     const activeDoc = doc(db, 'users', uid, 'focusActive', 'current');
+    let disposed = false;
+    const markStale = () => setRemoteTimerAlertState(current => current.uid === uid
+      ? { ...current, connection: 'stale' } : current);
+    window.addEventListener('offline', markStale);
     let expiration: number | undefined;
     const clearConflict = () => {
       remoteChillRef.current = null;
       setRemoteChill(null);
       setRemoteConflict(null);
+      markStale();
     };
     const unsubscribe = onSnapshot(activeDoc, snapshot => {
       window.clearTimeout(expiration);
+      if (disposed) return;
       const data = snapshot.data();
+      // The alert source has no ownership lease: losing a heartbeat cannot cancel
+      // a valid deadline. Only an observed domain edit/removal cancels it.
+      setRemoteTimerAlertState(current => ({ uid, ...receiveRemoteTimerAlerts(
+        current.uid === uid ? current : { snapshot: null, connection: 'stale', updatedAt: null }, {
+          raw: data?.alertSnapshot, localDeviceId: CLIENT_DEVICE_ID, localRuntime: isDesktopApp() ? 'desktop' : 'web', hasDocument: !!data,
+          fromCache: snapshot.metadata.fromCache, online: navigator.onLine,
+          heartbeatFresh: data?.status !== 'running' || Date.now() - data.lastHeartbeat < 90_000,
+        }) }));
       const remote = data && data.deviceId !== CLIENT_DEVICE_ID && data.status === 'running' && Date.now() - data.lastHeartbeat < 90_000;
       const otherChill = remote && data.timerKind === 'chill' ? readActiveChill(JSON.stringify(data.chill)) : null;
       remoteChillRef.current = otherChill;
       setRemoteChill(otherChill);
       setRemoteConflict(remote && data.timerKind !== 'chill' ? data as ActiveFocusSession : null);
       if (remote) expiration = window.setTimeout(clearConflict, Math.max(0, data.lastHeartbeat + 90_000 - Date.now()));
-    }, () => { toast.error('Timer sync is unavailable. Your local timer is still available.', { id: 'timer-sync-unavailable' }); });
-    return () => { unsubscribe(); window.clearTimeout(expiration); };
+    }, () => {
+      if (disposed) return;
+      setRemoteTimerAlertState(current => current.uid === uid ? { ...current, connection: 'unavailable' } : current);
+      toast.error('Timer sync is unavailable. Your local timer is still available.', { id: 'timer-sync-unavailable' });
+    });
+    return () => { disposed = true; unsubscribe(); window.clearTimeout(expiration); window.removeEventListener('offline', markStale); };
   }, [uid]);
 
   const activeCloudRun = chill?.id ?? (activeSession?.status === 'running' ? `${activeSession.sessionId}:${activeSession.startedAt}` : null);
@@ -255,8 +288,23 @@ function useFocusTimerEngine() {
           const existing = (await transaction.get(activeDoc)).data();
           if (disposed || !sameCurrentRun()) return null;
           if (!activeCloudRun) {
-            if (previous && existing?.deviceId === CLIENT_DEVICE_ID &&
-                (existing.timerRunId === previous || `${existing.sessionId}:${existing.startedAt}` === previous)) transaction.delete(activeDoc);
+            if (existing?.deviceId === CLIENT_DEVICE_ID && (existing.status === 'running' || previous) &&
+                (!previous || existing.timerRunId === previous || `${existing.sessionId}:${existing.startedAt}` === previous)) {
+              const completedRunId = previous ?? existing.timerRunId ?? `${existing.sessionId}:${existing.startedAt}`;
+              const completedCandidate = completedChillForAlerts(chillTimer.getChillForAlarm(), Date.now());
+              const completedChill = completedCandidate?.id === completedRunId ? completedCandidate : null;
+              const completedFocus = retainedTimerAlert(completedFocusAlertRef.current, Date.now());
+              if (completedChill || completedFocus) {
+                transaction.set(activeDoc, { timerRunId: completedRunId, status: 'idle', deviceId: CLIENT_DEVICE_ID,
+                  lastHeartbeat: Date.now(), alertSnapshot: createTimerAlertSnapshot({ ownerDeviceId: CLIENT_DEVICE_ID, ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
+                    runId: completedRunId, focus: null, chill: completedChill, completedFocus,
+                    flowAlertIntervalMinutes: settings.flowAlertIntervalMinutes, now: Date.now() }) });
+              } else transaction.delete(activeDoc);
+            }
+            // A completed occurrence remains available briefly to installations
+            // reconnecting around the deadline, then the owner removes it.
+            if (existing?.deviceId === CLIENT_DEVICE_ID && existing.status === 'idle' &&
+                existing.alertSnapshot?.updatedAt < Date.now() - 5 * 60_000) transaction.delete(activeDoc);
             return null;
           }
           const localChill = getChill();
@@ -264,8 +312,12 @@ function useFocusTimerEngine() {
           if (!force && existing?.deviceId && existing.deviceId !== CLIENT_DEVICE_ID && existing.status === 'running' && Date.now() - existing.lastHeartbeat < 90_000) return existing;
           const lease = { timerRunId: activeCloudRun, status: 'running', deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() };
           const focus = activeSessionRef.current;
-          if (localChill) transaction.set(activeDoc, { ...lease, timerKind: 'chill', chill: JSON.parse(JSON.stringify({ ...localChill, notes: '' })) });
-          else if (focus) transaction.set(activeDoc, { ...JSON.parse(JSON.stringify(focus)), ...lease, timerKind: 'focus' });
+          const alertSnapshot = createTimerAlertSnapshot({ ownerDeviceId: CLIENT_DEVICE_ID, ownerRuntime: isDesktopApp() ? 'desktop' : 'web', runId: activeCloudRun,
+            focus: localChill ? null : focus, chill: localChill,
+            completedFocus: completedFocusAlertRef.current,
+            flowAlertIntervalMinutes: settings.flowAlertIntervalMinutes, now: Date.now() });
+          if (localChill) transaction.set(activeDoc, { ...lease, timerKind: 'chill', chill: JSON.parse(JSON.stringify({ ...localChill, notes: '' })), alertSnapshot });
+          else if (focus) transaction.set(activeDoc, { ...JSON.parse(JSON.stringify(focus)), ...lease, timerKind: 'focus', alertSnapshot });
           return null;
         });
         if (disposed || !sameCurrentRun()) return;
@@ -291,7 +343,7 @@ function useFocusTimerEngine() {
     window.addEventListener('online', synchronize);
     const heartbeat = window.setInterval(synchronize, 15_000);
     return () => { disposed = true; window.clearInterval(heartbeat); window.removeEventListener('online', synchronize); };
-  }, [uid, activeCloudRun, getChill, chillTimer.stopChill, persistActiveSession]);
+  }, [uid, activeCloudRun, activeSession, chill, chillTimer.completedChill, getChill, chillTimer.getChillForAlarm, chillTimer.stopChill, persistActiveSession, settings.flowAlertIntervalMinutes]);
 
   // Cross-tab synchronization via storage event
   useEffect(() => {
@@ -569,13 +621,6 @@ function useFocusTimerEngine() {
     };
 
     if (!persistActiveSession(nextSession)) return false;
-    // Notify once the durable transition succeeds; a failed ledger write can
-    // retry on the next tick without repeatedly ringing the completion bell.
-    const canPlayWebChime = !isDesktopApp() || (document.visibilityState === "visible" && document.hasFocus());
-    if (settings.alertChime && settings.soundEnabled && canPlayWebChime) {
-      focusAudio.setVolume(settings.soundVolume);
-      focusAudio.playChime(settings.chimePreset || "school_bell", 3);
-    }
     if (typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("karmyatra:focus-phase-complete", {
         detail: {
@@ -595,6 +640,7 @@ function useFocusTimerEngine() {
 
   // User actions
   const activateSessionAmbientFromGesture = () => {
+    if (!isDesktopApp()) void webAlertAudio.activate();
     if (!shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) return;
     void focusAudio.resumeFromUserGesture().then((ready) => {
       if (ready && shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) {
@@ -695,6 +741,7 @@ function useFocusTimerEngine() {
   }, [chill?.id, activeSession?.status]);
 
   const prepareChillAlerts = (options: ChillAlertOptions) => {
+    if (!isDesktopApp()) void webAlertAudio.activate();
     if (options.chime && settings.soundEnabled) {
       void focusAudio.resumeFromUserGesture().then(ready => {
         if (!ready) toast.warning('Sound is blocked. Break reminders will still appear in the app.', { id: 'chill-audio-blocked' });
@@ -1242,12 +1289,17 @@ function useFocusTimerEngine() {
     pendingFocusRecords: pendingRatings,
     remoteConflict,
     remoteChill,
+    remoteTimerAlerts,
     setCurrentSound: setCurrentSoundFromUser,
     setSoundPlaying: setSoundPlayingFromUser,
     startTimer,
     pauseTimer,
     resumeTimer,
     setTargetDuration,
+    updateSessionAlertPolicy: (kind: 'focus' | 'break', policy: AlertPolicyOverride) => {
+      const session = activeSessionRef.current;
+      if (session) persistActiveSession({ ...session, [kind === 'focus' ? 'focusAlertPolicy' : 'breakAlertPolicy']: policy });
+    },
     restartPhase,
     addFiveMinutes,
     removeFiveMinutes,

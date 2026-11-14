@@ -1,3 +1,32 @@
+@property --sidebar-scrollbar-opacity {
+  syntax: '<number>';
+  inherits: true;
+  initial-value: 0;
+}
+
+/* Keep the scroll area usable while its thumb fades independently of layout. */
+.sidebar-navigation {
+  --sidebar-scrollbar-opacity: 0;
+  scrollbar-color: hsl(var(--primary) / var(--sidebar-scrollbar-opacity)) transparent;
+  transition: --sidebar-scrollbar-opacity 300ms ease 1s;
+}
+.sidebar-glass:hover .sidebar-navigation,
+.sidebar-glass:has(:focus-visible) .sidebar-navigation {
+  --sidebar-scrollbar-opacity: .35;
+  transition-delay: 0s;
+}
+.sidebar-navigation::-webkit-scrollbar-thumb,
+.sidebar-navigation::-webkit-scrollbar-thumb:hover,
+.sidebar-navigation::-webkit-scrollbar-thumb:active {
+  background-color: hsl(var(--primary) / var(--sidebar-scrollbar-opacity));
+}
+@media (hover: none) {
+  .sidebar-navigation { --sidebar-scrollbar-opacity: .35; }
+}
+html.reduce-motion .sidebar-navigation {
+  transition-duration: 0s;
+}
+
 .sidebar-resize-handle {
   position: absolute;
   inset-block: 0;

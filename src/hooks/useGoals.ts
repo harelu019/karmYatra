@@ -1,3 +1,4 @@
+import { deleteGoalAndUnlink } from '@/utils/deleteGoal';
 import { normalizeCommitmentImages, validateCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useState, useEffect } from 'react';
@@ -8,12 +9,8 @@ import {
   updateDoc,
   doc,
   query,
-  getDocs,
-  where,
   deleteField,
   writeBatch,
-  arrayRemove,
-  type DocumentReference,
 } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
@@ -291,38 +288,7 @@ function useGoalsState() {
 
   const deleteGoal = async (goalId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
-    const now = new Date().toISOString();
-    const [linkedTasks, linkedEvents] = await Promise.all([
-      getDocs(query(collection(db, 'users', uid, 'segmentTasks'), where('goalId', '==', goalId))),
-      getDocs(query(collection(db, 'users', uid, 'calendarEvents'), where('goalIds', 'array-contains', goalId))),
-    ]);
-    const operations: Array<
-      | { kind: 'update'; ref: DocumentReference; data: Record<string, unknown> }
-      | { kind: 'delete'; ref: DocumentReference }
-    > = [
-      ...goals.filter((goal) => goal.parentGoalId === goalId).map((childGoal) => ({
-        kind: 'update' as const,
-        ref: doc(db, 'users', uid, 'goals', childGoal.id),
-        data: { parentGoalId: deleteField(), updatedAt: now },
-      })),
-      ...linkedTasks.docs.map((task) => ({
-        kind: 'update' as const,
-        ref: task.ref,
-        data: { goalId: deleteField(), updatedAt: now },
-      })),
-      ...linkedEvents.docs.map(event => ({ kind: 'update' as const, ref: event.ref, data: { goalIds: arrayRemove(goalId) } })),
-      { kind: 'delete' as const, ref: doc(db, 'users', uid, 'goals', goalId) },
-    ];
-
-    // Keep each Firestore batch below the 500-write service limit.
-    for (let start = 0; start < operations.length; start += 450) {
-      const batch = writeBatch(db);
-      operations.slice(start, start + 450).forEach((operation) => {
-        if (operation.kind === 'delete') batch.delete(operation.ref);
-        else batch.update(operation.ref, operation.data);
-      });
-      await batch.commit();
-    }
+    await deleteGoalAndUnlink(db, uid, goalId);
   };
 
   return {

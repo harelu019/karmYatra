@@ -83,12 +83,12 @@ export const BADGE_DEFINITIONS: BadgeDefinition[] = [
   { id: "mostPromisesActive", emoji: "🏅", name: "Man of His Word", description: "Have 5+ promises active simultaneously", category: "special", tier: "special", rarity: "Mythic", target: 5, points: 75 },
 
   // ─── 5. FOCUS & DEEP WORK TROPHIES ⏱️ ───
-  { id: "focusNovice", emoji: "🥉", name: "Deep Work Initiate", description: "Complete your first 25-minute focus session", category: "focus", tier: "bronze", rarity: "Common", target: 1, points: 10 },
-  { id: "deepWorkSprint", emoji: "🥈", name: "Ultradian Warrior", description: "Complete a full 90-minute Ultradian deep work sprint", category: "focus", tier: "silver", rarity: "Uncommon", target: 1, points: 25 },
+  { id: "focusNovice", emoji: "🥉", name: "Focus Initiate", description: "Complete your first 25-minute focus session", category: "focus", tier: "bronze", rarity: "Common", target: 1, points: 10 },
+  { id: "deepWorkSprint", emoji: "🥈", name: "Ultradian Warrior", description: "Complete a full 90-minute Ultradian focus sprint", category: "focus", tier: "silver", rarity: "Uncommon", target: 1, points: 25 },
   { id: "focusStreak3", emoji: "🥉", name: "Flow Habit", description: "Maintain a focus session streak of 3 consecutive days", category: "focus", tier: "bronze", rarity: "Common", target: 3, points: 15 },
   { id: "focusStreak7", emoji: "🥈", name: "Flow State Master", description: "Maintain a focus session streak of 7 consecutive days", category: "focus", tier: "silver", rarity: "Uncommon", target: 7, points: 30 },
-  { id: "focusHour10", emoji: "🥈", name: "Ten-Hour Focus Club", description: "Log 10 hours total focused deep work time", category: "focus", tier: "silver", rarity: "Uncommon", target: 10, points: 25 },
-  { id: "focusHour50", emoji: "🥇", name: "Master of Attention", description: "Log 50 hours total focused deep work time", category: "focus", tier: "gold", rarity: "Rare", target: 50, points: 50 },
-  { id: "focusHour100", emoji: "💎", name: "Centurion of Deep Work", description: "Log 100 hours total focused deep work time", category: "focus", tier: "platinum", rarity: "Legendary", target: 100, points: 100 },
+  { id: "focusHour10", emoji: "🥈", name: "Ten-Hour Focus Club", description: "Log 10 hours total focused time", category: "focus", tier: "silver", rarity: "Uncommon", target: 10, points: 25 },
+  { id: "focusHour50", emoji: "🥇", name: "Master of Attention", description: "Log 50 hours total focused time", category: "focus", tier: "gold", rarity: "Rare", target: 50, points: 50 },
+  { id: "focusHour100", emoji: "💎", name: "Centurion of Focus", description: "Log 100 hours total focused time", category: "focus", tier: "platinum", rarity: "Legendary", target: 100, points: 100 },
   { id: "mindfulPacer", emoji: "🥉", name: "Mindful Pacer", description: "Complete 10 mindful rest breaks to sustain cognitive stamina", category: "focus", tier: "bronze", rarity: "Common", target: 10, points: 10 },
 ];

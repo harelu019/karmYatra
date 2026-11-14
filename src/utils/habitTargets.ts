@@ -13,6 +13,7 @@ export function getHabitTargetBounds(habit: HabitDefinition): { min?: number; ma
 }
 
 export function isHabitTargetMet(habit: HabitDefinition, value: number): boolean {
+  if (!Number.isFinite(value)) return false;
   const { min, max } = getHabitTargetBounds(habit);
   return (min === undefined || value >= min) && (max === undefined || value <= max);
 }

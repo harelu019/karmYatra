@@ -19,8 +19,8 @@ function localIso(dateId: string, hour: number, minute = 0): string {
 }
 
 const CATEGORIES: Category[] = [
-  { id: 'cat-physics', name: 'Physics', color: '#7c3aed', icon: 'Atom', order: 0 },
-  { id: 'cat-math', name: 'Mathematics', color: '#0d9488', icon: 'Sigma', order: 1 },
+  { id: 'cat-physics', name: 'Physics', color: '#7c3aed', icon: 'Atom', order: 0, isSubject: true, createdAt: '2026-01-01T00:00:00Z' },
+  { id: 'cat-math', name: 'Mathematics', color: '#0d9488', icon: 'Sigma', order: 1, isSubject: true, createdAt: '2026-01-01T00:00:00Z' },
 ];
 
 test('resolveAnalysisWindow aligns 7w cohorts cleanly and handles custom bounds', () => {
@@ -56,6 +56,7 @@ test('computeAnalysisTelemetry aggregates all five pillars, distractions, estima
   const focusSessions: FocusSession[] = [
     {
       id: 'fs-1',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 3000,
       mode: 'pomodoro',
       phase: 'focus',
       durationSeconds: 3000,
@@ -70,6 +71,7 @@ test('computeAnalysisTelemetry aggregates all five pillars, distractions, estima
     },
     {
       id: 'fs-2',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 3600,
       mode: 'ultradian',
       phase: 'focus',
       durationSeconds: 3600,
@@ -85,6 +87,7 @@ test('computeAnalysisTelemetry aggregates all five pillars, distractions, estima
     // Prior baseline session (46 days earlier -> falls in baseline window)
     {
       id: 'fs-base',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 1800,
       mode: 'flow',
       phase: 'focus',
       durationSeconds: 1800,
@@ -98,7 +101,7 @@ test('computeAnalysisTelemetry aggregates all five pillars, distractions, estima
 
   const chillSessions: ChillSession[] = [
     {
-      id: 'cs-1',
+      id: 'cs-1', notes: '',
       source: 'timer',
       mode: 'countdown',
       startedAt: localIso('2026-11-11', 12, 0),
@@ -240,8 +243,6 @@ test('computeAnalysisTelemetry aggregates all five pillars, distractions, estima
 
   const weeklyReviews: WeeklyReview[] = [
     {
-      id: '2026-W46',
-      userId: 'u1',
       weekId: '2026-W46',
       weekStartDate: '2026-11-09',
       weekEndDate: '2026-11-15',
@@ -319,6 +320,7 @@ test('compileFivePillarDigest and generateCoachingPrompt produce accurate zero-h
     focusSessions: [
       {
         id: 'f1',
+      schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 1800,
         mode: 'pomodoro',
         phase: 'focus',
         durationSeconds: 1800,
@@ -371,7 +373,7 @@ test('compileFivePillarDigest and generateCoachingPrompt produce accurate zero-h
       id: 'p1',
       userId: 'u1',
       title: 'Private Promise Must Stay Hidden',
-      type: 'daily',
+      type: 'committed',
       status: 'active',
       health: 'on-track',
       order: 0,

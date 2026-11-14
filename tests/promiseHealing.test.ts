@@ -181,3 +181,15 @@ test('status edits and archive cycles cannot change the saved creation allowance
   assert.equal((await getDoc(reference)).data()?.healCount, 1);
   await assert.rejects(commitPromiseHeal(database, LOCAL_WORKSPACE_UID, reference.id), /1 allowed heal/);
 });
+
+test('restoring an archived broken promise always restores off-track health', async () => {
+  for (const [id, health] of [['missing', undefined], ['contradictory', 'completed'], ['stale', 'on-track']] as const) {
+    const reference = ref(`broken-health-${id}`);
+    await setDoc(reference, { status: 'archived', archivedStatus: 'broken', ...(health ? { health } : {}) });
+    await commitPromiseRestore(database, LOCAL_WORKSPACE_UID, reference.id);
+    const saved = (await getDoc(reference)).data()!;
+    assert.equal(saved.status, 'broken');
+    assert.equal(saved.health, 'off-track');
+    assert.equal(saved.breakCount, 1);
+  }
+});

@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-set-ambient-sound-volume"
+description = "Enables the set_ambient_sound_volume command without any pre-configured scope."
+commands.allow = ["set_ambient_sound_volume"]
+
+[[permission]]
+identifier = "deny-set-ambient-sound-volume"
+description = "Denies the set_ambient_sound_volume command without any pre-configured scope."
+commands.deny = ["set_ambient_sound_volume"]

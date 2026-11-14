@@ -1,5 +1,7 @@
 import { addDays, differenceInCalendarDays, endOfWeek, format, startOfWeek } from 'date-fns';
 import type { HabitDefinition, HabitHistory } from '../types/habits';
+import { parseLocalDateId } from './localDate';
+import { isHabitTargetMet } from './habitTargets';
 
 export interface HabitStreakStats {
   current: number;
@@ -15,13 +17,10 @@ function dateId(date: Date): string {
 
 function isComplete(habit: HabitDefinition, history: HabitHistory, date: string): boolean {
   const state = history[habit.id]?.[date];
-  if (!state) return false;
+  if (!state || state.status === 'skipped') return false;
   if (state.status === 'finished') return true;
-  if (habit.type === 'numerical') {
-    const value = state.value ?? 0;
-    const min = habit.targetAtLeast ?? 0;
-    const max = habit.targetAtMost;
-    return value >= min && (max === undefined || value <= max);
+  if (habit.type !== 'checkmark' && typeof state.value === 'number' && Number.isFinite(state.value)) {
+    return isHabitTargetMet(habit, state.value);
   }
   return false;
 }
@@ -38,8 +37,10 @@ function isScheduledAndComplete(habit: HabitDefinition, history: HabitHistory, d
 }
 
 export function isScheduledOnDate(habit: HabitDefinition, date: Date): boolean {
+  if (!Number.isFinite(date.getTime())) return false;
   const schedule = habit.schedule ?? { type: 'daily' as const };
   const day = date.getDay();
+  if (habit.restDays?.includes(dateId(date)) || habit.allowSkipDays && habit.skipDays?.includes(day)) return false;
 
   if (schedule.type === 'specific_days') {
     return (schedule.daysOfWeek ?? []).includes(day);
@@ -48,9 +49,9 @@ export function isScheduledOnDate(habit: HabitDefinition, date: Date): boolean {
   if (schedule.type === 'interval') {
     // Legacy incomplete schedules remain available; never anchor them to the wall clock.
     if (!schedule.anchorDate) return true;
-    const anchor = new Date(`${schedule.anchorDate}T00:00:00`);
-    if (!Number.isFinite(anchor.getTime())) return true;
-    const period = Math.max(1, schedule.intervalPeriod ?? 1);
+    const anchor = parseLocalDateId(schedule.anchorDate);
+    if (!anchor) return true;
+    const period = Number.isInteger(schedule.intervalPeriod) && schedule.intervalPeriod! > 0 ? schedule.intervalPeriod! : 1;
     const elapsed = differenceInCalendarDays(date, anchor);
     return elapsed >= 0 && elapsed % period === 0;
   }
@@ -58,22 +59,25 @@ export function isScheduledOnDate(habit: HabitDefinition, date: Date): boolean {
   return true;
 }
 
-export function canStillHitWeeklyTarget(habit: HabitDefinition, history: HabitHistory, today = new Date()): boolean {
-  const schedule = habit.schedule;
-  if (schedule?.type !== 'weekly_frequency') return true;
-
+function weeklyProgress(habit: HabitDefinition, history: HabitHistory, today: Date) {
   const weekStart = startOfWeek(today, { weekStartsOn: 1 });
   const weekEnd = endOfWeek(today, { weekStartsOn: 1 });
-  const target = Math.max(1, schedule.targetCount ?? 1);
+  const todayId = dateId(today);
+  const target = Math.max(1, habit.schedule?.targetCount ?? 1);
   let completed = 0;
   let remaining = 0;
 
   for (let day = weekStart; day <= weekEnd; day = addDays(day, 1)) {
     const id = dateId(day);
-    if (isComplete(habit, history, id)) completed += 1;
-    if (day >= today) remaining += 1;
+    const complete = id <= todayId && isComplete(habit, history, id);
+    if (complete) completed += 1;
+    if (id >= todayId && !complete && !isSkipped(habit, history, id) && isScheduledOnDate(habit, day)) remaining += 1;
   }
-
+  return { target, completed, remaining };
+}
+export function canStillHitWeeklyTarget(habit: HabitDefinition, history: HabitHistory, today = new Date()): boolean {
+  if (habit.schedule?.type !== 'weekly_frequency') return true;
+  const { target, completed, remaining } = weeklyProgress(habit, history, today);
   return completed >= target || completed + remaining >= target;
 }
 
@@ -85,17 +89,7 @@ export function getWeeklyTargetStatus(
   const schedule = habit.schedule;
   if (schedule?.type !== 'weekly_frequency') return 'not_applicable';
 
-  const weekStart = startOfWeek(today, { weekStartsOn: 1 });
-  const weekEnd = endOfWeek(today, { weekStartsOn: 1 });
-  const target = Math.max(1, schedule.targetCount ?? 1);
-  let completed = 0;
-  let remaining = 0;
-
-  for (let day = weekStart; day <= weekEnd; day = addDays(day, 1)) {
-    const id = dateId(day);
-    if (isComplete(habit, history, id)) completed += 1;
-    if (day >= today) remaining += 1;
-  }
+  const { target, completed, remaining } = weeklyProgress(habit, history, today);
 
   if (completed >= target) return 'met';
   if (completed + remaining < target) return 'broken';
@@ -112,12 +106,24 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
     let best = 0;
     let lastBrokenDate: string | null = null;
     let run = 0;
-
-    for (let weeksBack = 259, cursor = addDays(startOfWeek(today, { weekStartsOn: 1 }), -259 * 7); weeksBack >= 0; weeksBack -= 1, cursor = addDays(cursor, 7)) {
+    const todayId = dateId(today);
+    const currentWeek = dateId(startOfWeek(today, { weekStartsOn: 1 }));
+    const canContinue = canStillHitWeeklyTarget(habit, history, today);
+    const countCompletions = (cursor: Date) => {
       let completed = 0;
       for (let index = 0; index < 7; index += 1) {
-        if (isComplete(habit, history, dateId(addDays(cursor, index)))) completed += 1;
+        const id = dateId(addDays(cursor, index));
+        if (id <= todayId && isComplete(habit, history, id)) completed += 1;
       }
+      return completed;
+    };
+
+    for (let weeksBack = 259, cursor = addDays(startOfWeek(today, { weekStartsOn: 1 }), -259 * 7); weeksBack >= 0; weeksBack -= 1, cursor = addDays(cursor, 7)) {
+      const completed = countCompletions(cursor);
+      const isCurrentWeek = dateId(cursor) === currentWeek;
+      // A week in progress cannot break the previous streak before its target
+      // becomes unreachable. Future check-ins cannot complete it early.
+      if (isCurrentWeek && completed < target && canContinue) continue;
 
       if (completed >= target) {
         run += 1;
@@ -125,7 +131,7 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
       } else {
         best = Math.max(best, run);
         if (completed < target) {
-          lastBrokenDate = dateId(addDays(cursor, 6));
+          lastBrokenDate = isCurrentWeek ? todayId : dateId(addDays(cursor, 6));
         }
         run = 0;
       }
@@ -133,10 +139,8 @@ export function getHabitStreakStats(habit: HabitDefinition, history: HabitHistor
 
     current = 0;
     for (let weeksBack = 0, cursor = startOfWeek(today, { weekStartsOn: 1 }); weeksBack < 260; weeksBack += 1, cursor = addDays(cursor, -7)) {
-      let completed = 0;
-      for (let index = 0; index < 7; index += 1) {
-        if (isComplete(habit, history, dateId(addDays(cursor, index)))) completed += 1;
-      }
+      const completed = countCompletions(cursor);
+      if (weeksBack === 0 && completed < target && canContinue) continue;
       if (completed < target) break;
       current += 1;
     }
@@ -198,14 +202,16 @@ export function getHabitBacklog(habit: HabitDefinition, history: HabitHistory, t
 
   const startDateStr = tracking.baselineDate ?? tracking.enabledSince;
   if (!startDateStr) return null;
+  const parsedStart = parseLocalDateId(startDateStr);
+  if (!parsedStart) return null;
 
   // When a baseline exists, its value already accounts for everything through baselineDate
   // (inclusive), so the forward walk begins the day after to avoid double-counting.
   const startDate = tracking.baselineDate
-    ? addDays(new Date(`${startDateStr}T00:00:00`), 1)
-    : new Date(`${startDateStr}T00:00:00`);
+    ? addDays(parsedStart, 1)
+    : parsedStart;
   const todayId = dateId(today);
-  let backlog = tracking.baselineDate ? tracking.baselineBacklog ?? 0 : 0;
+  let backlog = tracking.baselineDate && Number.isFinite(tracking.baselineBacklog) ? tracking.baselineBacklog! : 0;
 
   for (let cursor = startDate; dateId(cursor) <= todayId; cursor = addDays(cursor, 1)) {
     if (!isScheduledOnDate(habit, cursor)) continue;
@@ -214,9 +220,9 @@ export function getHabitBacklog(habit: HabitDefinition, history: HabitHistory, t
     const skipped = isSkipped(habit, history, id);
     if (skipped && !tracking.countSkippedDays) continue;
 
-    const target = Math.max(0, habit.targetAtLeast ?? 0);
+    const target = Number.isFinite(habit.targetAtLeast) ? Math.max(0, habit.targetAtLeast!) : 0;
     const state = history[habit.id]?.[id];
-    const logged = skipped ? 0 : state?.value ?? 0;
+    const logged = skipped || !Number.isFinite(state?.value) ? 0 : state!.value!;
     backlog += target - logged;
   }
 

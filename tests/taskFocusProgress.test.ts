@@ -6,7 +6,7 @@ import { normalizeFocusQueue, rebaseTaskSwitch } from '../src/utils/focusQueue';
 import { readActiveSession } from '../src/utils/activeFocusSession';
 import { formatCommitmentDate } from '../src/utils/commitmentDates';
 
-const base = { schemaVersion: 1, sessionId: 'run', phase: 'focus', mode: 'pomodoro', status: 'running', startedAt: 1000, lastTickAt: 1000, elapsedSeconds: 0, targetDurationSeconds: 1500, round: 1, notes: '', distractions: [], taskId: 'a', taskTitle: 'Algebra', focusQueue: [{ taskId: 'a', taskTitle: 'Algebra', targetSeconds: 300 }] } as ActiveFocusSession;
+const base: ActiveFocusSession = { deviceId: 'local', deviceLabel: 'Browser', lastHeartbeat: 1000, schemaVersion: 1, sessionId: 'run', phase: 'focus', mode: 'pomodoro', status: 'running', startedAt: 1000, lastTickAt: 1000, elapsedSeconds: 0, targetDurationSeconds: 1500, round: 1, notes: '', distractions: [], taskId: 'a', taskTitle: 'Algebra', focusQueue: [{ taskId: 'a', taskTitle: 'Algebra', targetSeconds: 300 }] };
 test('live task time adds repeat visits, survives pause, and excludes breaks', () => {
   const task = { ...base, taskWork: [{ taskId: 'a', taskTitle: 'Algebra', durationSeconds: 40 }, { taskId: 'b', taskTitle: 'Biology', durationSeconds: 20 }], taskElapsedAtLink: 60, elapsedSeconds: 60, taskRunTotals: { a: 120, b: 30 } };
   assert.equal(taskRunSeconds(task, 'a', 31_000), 190);
