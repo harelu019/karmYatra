@@ -1,6 +1,6 @@
 import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { BrainCircuit, FileText, X } from 'lucide-react';
+import { FileText, X } from 'lucide-react';
 import { DistractionParkingLot } from './DistractionParkingLot';
 import type { FocusTimer } from './FocusStage';
 import './focus-notes.css';
@@ -10,7 +10,7 @@ export function FocusNotesPill({ timer, immersive = false }: { timer: FocusTimer
   const session = timer.activeSession;
   const descriptionId = React.useId();
   return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger className={`inline-flex items-center gap-2 rounded-xl border px-3 py-2 text-xs font-semibold ${immersive ? 'border-white/15 text-white/65 hover:bg-white/5 hover:text-white' : 'border-border/60 text-muted-foreground hover:text-foreground'}`}><FileText className="h-3.5 w-3.5" /><BrainCircuit className="h-3.5 w-3.5" />Notes & distractions</Dialog.Trigger>
+    <Dialog.Trigger className="focus-utility-pill" data-immersive={immersive || undefined}><FileText className="size-3.5" aria-hidden="true" />Notes &amp; distractions</Dialog.Trigger>
     <Dialog.Portal>
       <Dialog.Overlay className="focus-notes-overlay fixed inset-0 z-[10030] bg-black/70 surface-tint" />
       <Dialog.Content aria-describedby={descriptionId} className="app-popup-surface focus-notes-dialog outline-none fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-foreground/10 bg-card p-5 text-foreground sm:p-6">

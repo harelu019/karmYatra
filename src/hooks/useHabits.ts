@@ -1,3 +1,5 @@
+import { useFocusSessions } from './useFocusSessions';
+import { manualHabitState, mergeHabitFocusHistory } from '@/utils/focusHabitWork';
 import { useHistoricalHabits } from './useHistoricalHabits';
 import { resolveHabitLibrary, resolveHabitsForDate, type HabitLibraryRecords } from '@/utils/habitLibrary';
 import { useActivityDay } from './useActivityDay';
@@ -213,6 +215,8 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
     targetAtMost: typeof source.targetAtMost === 'number' ? source.targetAtMost : undefined,
     targetOperator: source.targetOperator === 'at_most' ? 'at_most' : source.targetOperator === 'at_least' ? 'at_least' : undefined,
     targetFocusMinutes: typeof source.targetFocusMinutes === 'number' ? source.targetFocusMinutes : undefined,
+    expectedMinutes: typeof source.expectedMinutes === 'number' && Number.isFinite(source.expectedMinutes) && source.expectedMinutes > 0 ? source.expectedMinutes : undefined,
+    notes: typeof source.notes === 'string' ? source.notes.trim().slice(0, 2000) : undefined,
     icon: typeof source.icon === 'string' ? source.icon : undefined,
     categoryId: typeof source.categoryId === 'string' ? source.categoryId : undefined,
     minimumTarget: typeof source.minimumTarget === 'number' ? source.minimumTarget : undefined,
@@ -272,7 +276,7 @@ function normalizeHistory(history: unknown): HabitHistory {
             state.status === 'finished' || state.status === 'skipped'
               ? state.status
               : 'pending';
-          dateAcc[date] = typeof state.value === 'number' ? { status, value: state.value } : { status };
+          dateAcc[date] = { status, ...(typeof state.value === 'number' ? { value: state.value } : {}), ...(typeof state.updatedAt === 'string' ? { updatedAt: state.updatedAt } : {}) };
           return dateAcc;
         },
         {}
@@ -286,7 +290,7 @@ function normalizeHistory(history: unknown): HabitHistory {
 }
 
 function cleanHabitState(state: HabitState): HabitState {
-  return typeof state.value === 'number' ? { status: state.status, value: state.value } : { status: state.status };
+  return { status: state.status, ...(typeof state.value === 'number' ? { value: state.value } : {}), ...(state.updatedAt ? { updatedAt: state.updatedAt } : {}) };
 }
 
 function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string, unknown> {
@@ -300,6 +304,8 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
     showInHeader: Boolean(habit.showInHeader),
     trackStreaks: habit.trackStreaks !== false,
   };
+  if (habit.expectedMinutes && habit.expectedMinutes > 0) nextHabit.expectedMinutes = habit.expectedMinutes;
+  if (habit.notes?.trim()) nextHabit.notes = habit.notes.trim().slice(0, 2000);
   if (typeof habit.unit === 'string' && habit.unit.trim()) nextHabit.unit = habit.unit.trim();
   if (typeof habit.categoryId === 'string' && habit.categoryId.trim()) nextHabit.categoryId = habit.categoryId.trim();
   if (typeof habit.minimumTarget === 'number') nextHabit.minimumTarget = habit.minimumTarget;
@@ -513,7 +519,9 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   const [wishlistHabits, setWishlistHabits] = useState<string[]>([]);
   const [segmentTemplates, setSegmentTemplates] = useState<SegmentTemplate[]>(cachedTemplates?.segmentTemplates ?? []);
   const [dayTemplates, setDayTemplates] = useState<DayTemplate[]>(cachedTemplates?.dayTemplates ?? []);
+  const { habitCredits } = useFocusSessions();
   const [historyLogs, setHistoryLogs] = useState<HabitHistory>(normalizeHistory(cachedTemplates?.historyLogs));
+  const effectiveHistory = useMemo(() => mergeHabitFocusHistory(historyLogs, habitCredits), [historyLogs, habitCredits]);
   const [defaultSleep, setDefaultSleep] = useState<DefaultSleepSettings>(normalizeDefaultSleep(cachedTemplates?.defaultSleep));
   const [loading, setLoading] = useState(cached === null);
   const [templatesLoading, setTemplatesLoading] = useState(cachedTemplates === null);
@@ -528,8 +536,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   ], definitionsUid === uid ? habitDefinitions : {}), [historical.habits, allDayHabits, segments, segmentTemplates, dayTemplates, habitDefinitions, definitionsUid, uid, loadedDayScope, dayScope]);
   const scheduledHabits = useMemo(() => resolveHabitsForDate(savedHabits,
     loadedDayScope === dayScope ? [...allDayHabits, ...segments.flatMap(segment => segment.habits)] : [],
-    definitionsUid === uid ? habitDefinitions : {}, definitionsUid === uid ? historyLogs : {}, dateId, todayId),
-  [savedHabits, allDayHabits, segments, loadedDayScope, dayScope, habitDefinitions, definitionsUid, uid, historyLogs, dateId, todayId]);
+    definitionsUid === uid ? habitDefinitions : {}, definitionsUid === uid ? effectiveHistory : {}, dateId, todayId),
+  [savedHabits, allDayHabits, segments, loadedDayScope, dayScope, habitDefinitions, definitionsUid, uid, effectiveHistory, dateId, todayId]);
 
   /** null = not yet confirmed by Firestore; false = this day's doc has never been created (safe to seed defaults). */
   const [dayDocExists, setDayDocExists] = useState<boolean | null>(null);
@@ -998,7 +1006,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       habitName = habit.name;
       segment.goalIds?.forEach(id => linkedGoals.add(id));
     });
-    const dates = Object.entries(historyLogs[habitId] ?? {}).filter(([, state]) => state.status === 'finished').map(([date]) => date);
+    const dates = Object.entries(effectiveHistory[habitId] ?? {}).filter(([, state]) => state.status === 'finished').map(([date]) => date);
     const traceGoals = [] as ReturnType<typeof doc>[];
     for (const goalId of linkedGoals) {
       const goalRef = doc(db, 'users', uid, 'goals', goalId);
@@ -1038,32 +1046,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     );
   };
 
-  const updateHabitState = async (
-    _segmentId: string,
-    habitId: string,
-    state: HabitState
-  ): Promise<void> => {
-    await persistTemplates(segmentTemplates, dayTemplates, {
-      ...historyLogs,
-      [habitId]: {
-        ...(historyLogs[habitId] ?? {}),
-        [dateId]: cleanHabitState(state),
-      },
-    });
-  };
-
-  const updateAllDayHabitState = async (
-    habitId: string,
-    state: HabitState
-  ): Promise<void> => {
-    await persistTemplates(segmentTemplates, dayTemplates, {
-      ...historyLogs,
-      [habitId]: {
-        ...(historyLogs[habitId] ?? {}),
-        [dateId]: cleanHabitState(state),
-      },
-    });
-  };
+  const updateHabitState = (_segmentId: string, habitId: string, state: HabitState) => updateHistoryState(habitId, dateId, state);
+  const updateAllDayHabitState = (habitId: string, state: HabitState) => updateHistoryState(habitId, dateId, state);
 
   const updateHistoryState = async (
     habitId: string,
@@ -1075,7 +1059,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     const batch = writeBatch(db);
     // Create a missing legacy document and replace just this day's state atomically.
     batch.set(ref, {}, { merge: true });
-    batch.update(ref, new FieldPath('historyLogs', habitId, date), cleanHabitState(state), 'updatedAt', Timestamp.now());
+    batch.update(ref, new FieldPath('historyLogs', habitId, date), manualHabitState(state, habitCredits[habitId]?.[date]), 'updatedAt', Timestamp.now());
     await batch.commit();
   };
 
@@ -1308,9 +1292,10 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     version: 1,
     exportedAt: new Date().toISOString(),
     habits: getMasterHabits(),
-    history: historyLogs,
+    history: cleanHistoryLogs(effectiveHistory),
     settings: {
       source: 'journalsAbhiTak',
+      includesFocusTime: true,
     },
   });
 
@@ -1329,6 +1314,14 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
 
     const habits = normalizeHabits(candidate.habits);
     const history = normalizeHistory(candidate.history);
+    if (candidate.settings?.includesFocusTime) {
+      for (const [id, dates] of Object.entries(history)) {
+        for (const [date, state] of Object.entries(dates)) {
+          const credit = habitCredits[id]?.[date];
+          if (credit) dates[date] = manualHabitState(state, credit);
+        }
+      }
+    }
     if (candidate.habits.length > 0 && habits.length === 0) {
       throw new Error('Backup does not contain any valid habits.');
     }
@@ -1353,7 +1346,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     wishlistHabits,
     segmentTemplates,
     dayTemplates,
-    historyLogs,
+    historyLogs: effectiveHistory,
     defaultSleep,
     loading,
     templatesLoading,

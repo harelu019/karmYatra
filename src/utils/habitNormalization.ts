@@ -30,6 +30,8 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
     targetAtMost: typeof candidate.targetAtMost === 'number' ? candidate.targetAtMost : undefined,
     targetOperator: candidate.targetOperator === 'at_most' ? 'at_most' : candidate.targetOperator === 'at_least' ? 'at_least' : undefined,
     targetFocusMinutes: typeof candidate.targetFocusMinutes === 'number' ? candidate.targetFocusMinutes : undefined,
+    expectedMinutes: typeof candidate.expectedMinutes === 'number' && Number.isFinite(candidate.expectedMinutes) && candidate.expectedMinutes > 0 ? candidate.expectedMinutes : undefined,
+    notes: typeof candidate.notes === 'string' ? candidate.notes.trim().slice(0, 2000) : undefined,
     icon: typeof candidate.icon === 'string' ? candidate.icon : undefined,
     categoryId: typeof candidate.categoryId === 'string' ? candidate.categoryId : undefined,
     minimumTarget: typeof candidate.minimumTarget === 'number' ? candidate.minimumTarget : undefined,

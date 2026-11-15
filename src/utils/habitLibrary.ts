@@ -55,7 +55,7 @@ function timestampDate(value: unknown): string | undefined {
   return milliseconds ? toLocalDateId(new Date(milliseconds)) : undefined;
 }
 
-/** One availability rule for closure cards and their saved summary. Saved check-ins remain reviewable. */
+/** Historical availability keeps saved check-ins reviewable after archiving. */
 export function getHabitsScheduledForDate(habits: HabitDefinition[], history: HabitHistory, dateId: string, todayId?: string): HabitDefinition[] {
   const date = parseLocalDateId(dateId);
   if (!date) return [];
@@ -70,6 +70,10 @@ export function getHabitsScheduledForDate(habits: HabitDefinition[], history: Ha
     return isScheduledOnDate(habit, date) && !habit.restDays?.includes(dateId)
       && !(habit.allowSkipDays && habit.skipDays?.includes(date.getDay()));
   });
+}
+
+export function getHabitsForDayReview(habits: HabitDefinition[], history: HabitHistory, dateId: string, todayId?: string): HabitDefinition[] {
+  return getHabitsScheduledForDate(habits, history, dateId, todayId).filter(habit => !habit.archivedAt);
 }
 
 /** Read recurring definitions without creating day plans or moving historical check-ins. */

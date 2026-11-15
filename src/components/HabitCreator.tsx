@@ -34,6 +34,8 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
   const [icon, setIcon] = useState('Sparkles');
   const [targetOperator, setTargetOperator] = useState<HabitTargetOperator>('at_least');
   const [trackStreaks, setTrackStreaks] = useState(true);
+  const [expectedMinutes, setExpectedMinutes] = useState('');
+  const [notes, setNotes] = useState('');
   const [showInHeader, setShowInHeader] = useState(false);
   const [unit, setUnit] = useState('');
   const [targetFocusMinutes, setTargetFocusMinutes] = useState(60);
@@ -70,6 +72,8 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
           targetFocusMinutes: type === 'time_based' ? targetFocusMinutes : undefined,
           trackStreaks,
           showInHeader,
+          expectedMinutes: expectedMinutes ? Number(expectedMinutes) : undefined,
+          notes: notes.trim() || undefined,
           categoryId: categoryId || undefined,
           minimumTarget: type !== 'checkmark' && targetOperator === 'at_least' && minimumTarget && minimumTarget > 0 ? minimumTarget : undefined,
           allowSkipDays,
@@ -89,6 +93,8 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
       }
 
       setName('');
+      setExpectedMinutes('');
+      setNotes('');
       setType('checkmark');
       setIcon('Sparkles');
       setTargetOperator('at_least');
@@ -308,7 +314,18 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
                 </span>
                 <input type="checkbox" checked={trackStreaks} onChange={(event) => setTrackStreaks(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
               </label>
-              <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
+              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <label className="grid content-start gap-1.5 text-xs font-medium">Expected minutes
+                <input type="number" min={1} max={1440} step={1} placeholder="Optional" value={expectedMinutes}
+                  onChange={event => setExpectedMinutes(event.target.value)} className="h-9 min-w-0 rounded-xl border border-border bg-background/60 px-3 text-sm" />
+                <span className="text-[11px] font-normal text-muted-foreground">Focus asks about completion at 90%.</span>
+              </label>
+              <label className="grid gap-1.5 text-xs font-medium">Habit notes
+                <textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)}
+                  placeholder="Instructions or a reminder…" className="min-w-0 resize-y rounded-xl border border-border bg-background/60 px-3 py-2 text-sm" />
+              </label>
+            </div>
+            <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
                 <span className="min-w-0">
                   <span className="block text-xs font-bold text-foreground">Show in site header</span>
                   <span className="block text-[10px] text-muted-foreground">Add a quick edit shortcut</span>

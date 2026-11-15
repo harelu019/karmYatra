@@ -7,6 +7,7 @@ import {
   AlertCircle,
   Calendar,
   Clock,
+  Check,
   CheckCircle2,
   ArrowRight,
   Trash2,
@@ -212,9 +213,9 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                         onClick={(event) => completion.toggleCompletion(task.id, false, event.currentTarget, () => handleFinish(task.id, task.title))}
                     role="checkbox" aria-checked={completion.isCompleting(task.id)} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
                         title="Mark Completed"
-                        className="completion-checkbox p-1.5 rounded-lg border border-border/60 bg-card text-emerald-400 hover:bg-emerald-500/10 transition"
+                        className="completion-checkbox task-completion-checkbox size-7"
                       >
-                        <CheckCircle2 className="w-4 h-4" />
+                        <Check aria-hidden="true" />
                       </button>
                       <button
                         type="button"

@@ -5,7 +5,7 @@ import type { FocusSession } from '../types/focus';
 import type { SegmentTask } from '../types/tasks';
 import type { HabitDefinition, HabitHistory } from '../types/habits';
 import type { DaySummarySnapshot } from '../types/dayCycle';
-import { getHabitsScheduledForDate } from './habitLibrary';
+import { getHabitsForDayReview } from './habitLibrary';
 
 /** A date id names the local study day beginning at the configured boundary. */
 export function getReviewDayBounds(dateId: string, boundaryHour: number): [number, number] {
@@ -51,7 +51,7 @@ export function buildDayReviewSummary(input: {
       hours[new Date(cursor).getHours()] += focusSecondsWithin(session, cursor, Math.min(end, cursor + 3_600_000));
     }
   }
-  const habits = getHabitsScheduledForDate(input.habits, input.history, input.dateId, input.todayId);
+  const habits = getHabitsForDayReview(input.habits, input.history, input.dateId, input.todayId);
   const priorities = [...new Set(input.priorities)];
   const tasks = input.tasks.filter(task => !('deletedAt' in task && task.deletedAt));
   return {

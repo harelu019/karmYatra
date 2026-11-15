@@ -1,3 +1,5 @@
+import { finalizeHabitWork } from './focusHabitWork';
+import { finalizeTaskWork } from './focusQueue';
 import { activeFocusIntervals } from './focusIntervals';
 import type { ActiveFocusSession, FocusSession } from '../types/focus';
 
@@ -22,6 +24,8 @@ export function pausedFocusForDayReview(session: ActiveFocusSession | null, uid:
     taskId: session.taskId ?? null, taskTitle: session.taskTitle ?? null,
     segmentId: session.segmentId ?? null, segmentName: session.segmentName ?? null,
     subject: session.subject ?? null, categoryId: session.categoryId ?? null,
+    ...(session.taskWork?.length ? { taskAttributions: finalizeTaskWork(session, durationSeconds) } : {}),
+    ...(session.focusHabit || session.habitWork?.length ? { habitAttributions: finalizeHabitWork(session, durationSeconds) } : {}),
     notes: session.notes, distractions: session.distractions,
     ...(session.attributedDayId ? { attributedDayId: session.attributedDayId } : {}),
   };
@@ -33,6 +37,9 @@ export function samePausedTimer(current: ActiveFocusSession | null, expected: Ac
     current.sessionId === expected.sessionId && current.startedAt === expected.startedAt &&
     current.elapsedSeconds === expected.elapsedSeconds && current.phase === expected.phase &&
     current.lastTickAt === expected.lastTickAt && current.taskId === expected.taskId &&
+    current.habitElapsedAtLink === expected.habitElapsedAtLink &&
+    JSON.stringify(current.focusHabit) === JSON.stringify(expected.focusHabit) &&
+    JSON.stringify(current.habitWork) === JSON.stringify(expected.habitWork) &&
     current.categoryId === expected.categoryId && current.notes === expected.notes &&
     JSON.stringify(current.distractions) === JSON.stringify(expected.distractions) &&
     JSON.stringify(current.activeIntervals) === JSON.stringify(expected.activeIntervals);

@@ -15,6 +15,9 @@ export type TaskEdits = {
     'recurrence' | 'matrixQuadrant' | 'attributedDayId' | 'scheduledTime']?: SegmentTask[K] | null;
 };
 
+export type BulkTaskEdits = Pick<TaskEdits, 'categoryId' | 'priority' | 'goalId' | 'dateId' |
+  'scheduledTime' | 'estimatedMinutes' | 'dueDate' | 'reminderEnabled' | 'reminderMinutesBefore' | 'recurrence'>;
+
 export const TASK_WRITE_LIMIT = 450;
 
 export function assertTaskWriteLimit(count: number) {

@@ -110,7 +110,7 @@ test('creating under boundary 1 then moving today backward to boundary 4 keeps a
   assert.equal(JSON.stringify({ habit, history }), before);
 });
 
-test('moving today backward never reactivates archived/deleted habits but preserves current saved check-ins', () => {
+test('moving today backward preserves archived check-ins in history and excludes them from closure totals', () => {
   const movedToday = '2026-11-13';
   const archived = { ...daily, archivedAt: '2026-11-14T01:30:00Z', archivedOnDate: today };
   const deleted = { ...daily, id: 'deleted', deletedAt: '2026-11-14T01:30:00Z', deletedOnDate: today };
@@ -123,8 +123,31 @@ test('moving today backward never reactivates archived/deleted habits but preser
   assert.deepEqual(ids(habits), ['daily', 'deleted']);
   const summary = buildDayReviewSummary({ dateId: movedToday, todayId: movedToday, dayBoundaryHour: 4,
     habits, history, sessions: [], tasks: [], priorities: [], rating: 4 });
-  assert.equal(summary.habitsTotal, 2);
-  assert.equal(summary.habitsCompleted, 1);
+  assert.equal(summary.habitsTotal, 1);
+  assert.equal(summary.habitsCompleted, 0);
+});
+
+test('Day Closure excludes archived habits with saved check-ins across backdated, current, and future reviews', () => {
+  const archived = { ...daily, id: 'archived', name: 'Archived habit', archivedAt: '2026-11-14T12:00:00Z' };
+  const dates = ['2026-11-13', today, '2026-11-15'];
+  const history: HabitHistory = { archived: Object.fromEntries(dates.map(date => [date, { status: 'finished' }])) };
+  const saved = JSON.stringify(history);
+
+  for (const dateId of dates) {
+    const habits = resolveHabitsForDate([daily, archived], [], {}, history, dateId, today);
+    assert.deepEqual(ids(habits), ['daily', 'archived']);
+    const html = renderToStaticMarkup(createElement(DayReviewHabits, {
+      habits, history, dateId, todayId: today, loading: false, error: null,
+      onUpdate: async () => {}, onBusyChange: () => {},
+    }));
+    assert.match(html, /Read daily/);
+    assert.doesNotMatch(html, /Archived habit/);
+    const summary = buildDayReviewSummary({ dateId, todayId: today, dayBoundaryHour: 4,
+      habits, history, sessions: [], tasks: [], priorities: [], rating: 4 });
+    assert.equal(summary.habitsTotal, 1);
+    assert.equal(summary.habitsCompleted, 0);
+  }
+  assert.equal(JSON.stringify(history), saved);
 });
 
 test('legacy first placement dates survive explicit definitions and historical targets stay intact', () => {

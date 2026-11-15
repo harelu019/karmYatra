@@ -8,7 +8,7 @@ import {
   TASK_REORDER_DRAG_DISTANCE,
   type TaskRowPress,
 } from '@/utils/taskReorderGesture';
-import { crossedIntoTodayAgenda, sendTodayAgendaDrag } from '@/utils/todayAgendaDrop';
+import { crossedIntoTodayAgenda, sendTodayAgendaDrag, TODAY_AGENDA_CLOSED } from '@/utils/todayAgendaDrop';
 
 const ROW = '[data-task-reorder-row]';
 const CONTENT = '[data-task-reorder-content]';
@@ -93,6 +93,13 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     window.clearTimeout(tap.current.timer);
     delete tap.current.row.dataset.taskReorderPrimed;
     tap.current = null;
+  }
+
+  function resetGesture() {
+    press.current?.stop();
+    clearTap();
+    stopDrag(false);
+    suppressClick.current = false;
   }
 
   function syncRows(active: Drag) {
@@ -218,14 +225,19 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     }
   });
 
-  useLayoutEffect(() => () => {
-    clearTap();
-    press.current?.stop();
-    stopDrag(false);
-  }, [options.scope]);
+  useLayoutEffect(() => {
+    if (options.scheduleInTodayAgenda) window.addEventListener(TODAY_AGENDA_CLOSED, resetGesture);
+    return () => {
+      window.removeEventListener(TODAY_AGENDA_CLOSED, resetGesture);
+      resetGesture();
+    };
+  }, [options.scope, options.scheduleInTodayAgenda]);
 
   function onPointerDownCapture(event: PointerEvent<HTMLElement>) {
-    if (!event.isPrimary || event.button !== 0 || press.current) return;
+    if (!event.isPrimary || event.button !== 0) return;
+    // A fresh primary press can recover from a release intercepted by a popup
+    // or by the browser before we received it.
+    if (press.current) resetGesture();
     suppressClick.current = false;
     const list = event.currentTarget;
     const selected = rowFor(event.target, list);
@@ -237,6 +249,7 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     }
     const row = selected;
     const id = taskId;
+    const title = event.target instanceof Element ? event.target.closest<HTMLElement>(OPEN) : null;
     const pressInfo = { id, pointerType: event.pointerType, x: event.clientX, y: event.clientY, time: event.timeStamp };
     const second = Boolean(tap.current && isTaskRowDoublePress(tap.current.press, pressInfo));
     // A primed touch row needs touch-action set before the second pointerdown.
@@ -283,15 +296,16 @@ export function useTaskReorderGesture(options: ReorderOptions) {
         clearTap();
         return;
       }
+      const releasedOnTitle = Boolean(title && title.contains(document.elementFromPoint(next.clientX, next.clientY)));
       if (second) {
         clearTap();
-        openRow(row);
+        if (releasedOnTitle) openRow(row);
         return;
       }
       row.dataset.taskReorderPrimed = pressInfo.pointerType;
       tap.current = {
         press: { ...pressInfo, x: next.clientX, y: next.clientY, time: next.timeStamp }, row,
-        timer: window.setTimeout(() => { clearTap(); openRow(row); }, TASK_REORDER_DOUBLE_PRESS_MS),
+        timer: window.setTimeout(() => { clearTap(); if (releasedOnTitle) openRow(row); }, TASK_REORDER_DOUBLE_PRESS_MS),
       };
     }
 
@@ -334,10 +348,14 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       stopDrag(false);
     }
 
-    window.addEventListener('pointerup', finish, { signal });
-    window.addEventListener('pointercancel', finish, { signal });
-    window.addEventListener('pointermove', move, { signal, passive: true });
+    window.addEventListener('pointerup', finish, { signal, capture: true });
+    window.addEventListener('pointercancel', finish, { signal, capture: true });
+    window.addEventListener('pointermove', move, { signal, capture: true, passive: true });
+    window.addEventListener('lostpointercapture', (next) => {
+      if (next.pointerId === pointerId) cancel();
+    }, { signal, capture: true });
     window.addEventListener('blur', cancel, { signal });
+    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); }, { signal });
     window.addEventListener('keydown', (key) => {
       if (key.key === 'Escape') cancel();
     }, { signal });

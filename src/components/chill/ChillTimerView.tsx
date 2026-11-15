@@ -1,17 +1,14 @@
-import { AlertControl } from '@/components/alerts/AlertControl';
+import { ChillAlertControl } from './ChillAlertControl';
+import { AmbientSoundPill } from '@/components/focus/AmbientSoundPill';
 import { isCurrentCycleBreak, mergeBreakSessions } from '@/utils/cycleBreaks';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { surfaceMotion } from '@/lib/uiMotion';
-import { Link, useLocation } from 'wouter';
-import { focusAudio } from '@/utils/focusSound';
+import { useLocation } from 'wouter';
 import { useWallClock } from '@/hooks/useWallClock';
-import { useNotificationPermission } from '@/hooks/useNotificationPermission';
-import { toast } from '@/lib/toast';
 import { useMemo, useState } from 'react';
-import { Bell, Coffee, Headphones, NotebookPen, Play, Square } from 'lucide-react';
+import { Coffee, NotebookPen, Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { FocusSoundController } from '@/components/focus/FocusSoundController';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
@@ -51,11 +48,9 @@ export function ChillTimerView() {
     const live = chill ? finishChillRecord(chill, now) : null;
     return mergeBreakSessions(live ? [...sessions.filter(record => record.id !== live.id), live] : sessions, activeSession, now);
   }, [sessions, chill, activeSession, now]);
-  const { chime, notification, reminderSeconds: savedReminder } = chill ?? chillPreferences;
+  const { reminderSeconds: savedReminder } = chill ?? chillPreferences;
   const [minutesDraft, setMinutesDraft] = useState<string | null>(null);
-  const [reminderDraft, setReminderDraft] = useState<string | null>(null);
-  const [panel, setPanel] = useState<'alerts' | 'sound' | 'notes' | null>(null);
-  const { permission, requestPermission } = useNotificationPermission(panel === 'alerts');
+  const [notesOpen, setNotesOpen] = useState(false);
   const [editing, setEditing] = useState<ChillSession | null>(null);
   const [limit, setLimit] = useState(10);
   const conflicts = useMemo(() => {
@@ -78,14 +73,9 @@ export function ChillTimerView() {
   const sessionPaused = activeSession?.status === 'paused' && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.taskId));
   const durationSeconds = chillPreferences.durationSeconds ?? 600;
   const minutes = minutesDraft ?? String(durationSeconds / 60);
-  const reminder = reminderDraft ?? (savedReminder ? String(savedReminder / 60) : '');
-  const reminderSeconds = reminder === '' ? undefined : Number(reminder) * 60;
-  const validReminder = reminderSeconds === undefined || validChillDuration(reminderSeconds);
-  const valid = (mode !== 'countdown' || validChillDuration(Number(minutes) * 60)) &&
-    (mode !== 'count-up' || validReminder);
+  const valid = mode !== 'countdown' || validChillDuration(Number(minutes) * 60);
   const start = () => { timer.startChill(chillPreferences); };
   const resumeLabel = cycleBreak ? 'Resume cycle break' : 'Resume focus';
-  const toggle = (next: typeof panel) => setPanel(current => current === next ? null : next);
 
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
     <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">
@@ -119,41 +109,14 @@ export function ChillTimerView() {
       {!chill && timer.remoteConflict && <p role="status" className="text-xs text-muted-foreground">A focus session is running on another device. Stop it there before starting a break.</p>}
       {!chill && timer.completedChill && <p role="status" className="text-sm text-teal-700 dark:text-teal-300">Countdown complete. Break time saved.</p>}
       <div className="flex flex-wrap justify-center gap-2">
-        <Button size="sm" variant="ghost" aria-expanded={panel === 'alerts'} onClick={() => toggle('alerts')}><Bell size={15} /> Alerts</Button>
-        <Button size="sm" variant="ghost" aria-expanded={panel === 'sound'} onClick={() => toggle('sound')}><Headphones size={15} /> Ambient sound</Button>
-        {chill && <Button size="sm" variant="ghost" aria-expanded={panel === 'notes'} onClick={() => toggle('notes')}><NotebookPen size={15} /> Notes</Button>}
+        <AmbientSoundPill kind="break" />
+        <ChillAlertControl />
+        {chill && <button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Notes</button>}
       </div>
       {chill && <ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} />}
-      <AnimatePresence initial={false} mode="wait">{panel && <motion.div key={panel} {...surfaceMotion(Boolean(settings.reduceMotion || systemReducedMotion))} className="flex w-full justify-center">
-      {panel === 'alerts' && <fieldset className="grid w-full max-w-sm gap-3 rounded-xl border border-border p-4 text-sm">
-        {(chill?.mode ?? mode) === 'count-up' && <label className="flex items-center justify-between gap-2">{chill ? 'Remind me in (minutes)' : 'Remind me after (minutes)'}<Input className="w-24" type="number" min="1" max="1440" placeholder="Off" value={reminder} onBlur={() => setReminderDraft(null)} onChange={event => {
-          const value = event.target.value;
-          setReminderDraft(value);
-          const seconds = value === '' ? undefined : Number(value) * 60;
-          if (seconds === undefined || validChillDuration(seconds)) updateChillAlerts({ reminderSeconds: seconds });
-        }} /></label>}
-        <AlertControl category={(chill?.mode ?? mode) === 'countdown' ? 'breakCountdown' : 'breakReminder'} label="This break alert" override={(chill ?? chillPreferences).alertPolicy} onOverrideChange={alertPolicy => updateChillAlerts({ alertPolicy })} />
-        <label className="flex items-center gap-2"><input type="checkbox" checked={chime} onChange={event => updateChillAlerts({ chime: event.target.checked })} /> Play a chime</label>
-        <label className="flex items-center gap-2"><input type="checkbox" checked={notification} onChange={event => updateChillAlerts({ notification: event.target.checked })} /> Background system notification</label>
-        {chime && (!settings.soundEnabled || settings.alertVolume === 0 || settings.alertSoundPaused) && <p className="text-xs text-muted-foreground">App sound is muted. <Link href="/settings?category=notificationsSound" className="underline">Sound settings</Link></p>}
-        {notification && !settings.notificationsEnabled && <p className="text-xs text-muted-foreground">“Enable system notifications” is off in <Link href="/settings?category=notificationsSound" className="underline">Audio &amp; Alerts</Link>.</p>}
-        {notification && settings.notificationsEnabled && permission === 'default' &&
-          <Button type="button" size="sm" variant="outline" onClick={() => void requestPermission().catch(() => toast.warning('Check notification permissions in your browser or system.'))}>Allow notifications</Button>}
-        {notification && settings.notificationsEnabled && (permission === 'denied' || permission === 'unsupported') && <p className="text-xs text-muted-foreground">Background notifications are blocked or unavailable. Reminders still appear in KarmYatra.</p>}
-        {(chill?.mode ?? mode) === 'count-up' && reminder !== '' && !chime && !notification &&
-          <p className="text-xs text-muted-foreground">Choose a chime or system notification to set this reminder.</p>}
-        <div className="flex flex-wrap gap-2">
-          {chime && settings.soundEnabled && !settings.alertSoundPaused && settings.alertVolume > 0 && <Button type="button" size="sm" variant="outline" onClick={() => {
-            focusAudio.previewChime(settings.chimePreset || 'school_bell', settings.alertVolume);
-          }}>Test chime</Button>}
-        </div>
-      </fieldset>}
-      {panel === 'sound' && <div className="w-full max-w-sm"><FocusSoundController currentSound={timer.chillSound} isPlaying={timer.chillSoundPlaying}
-        onSelectSound={timer.selectChillSound} onTogglePlay={timer.toggleChillSound} preference="chill" canPlay={Boolean(chill)} /></div>}
-      {panel === 'notes' && chill && <label className="grid w-full max-w-lg gap-2 text-sm">Break notes
-        <textarea rows={4} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
-          className="rounded-xl border border-input bg-background p-3" placeholder="Anything you want to remember?" />
-      </label>}
+      <AnimatePresence initial={false}>{notesOpen && chill && <motion.div key="notes" {...surfaceMotion(Boolean(settings.reduceMotion || systemReducedMotion))} className="flex w-full justify-center">
+        <label className="grid w-full max-w-lg gap-2 text-sm">Break notes<textarea rows={4} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
+          className="rounded-xl border border-input bg-background p-3" placeholder="Anything you want to remember?" /></label>
       </motion.div>}</AnimatePresence>
     </section>
     <section className="app-panel-fill rounded-2xl border border-border p-4">

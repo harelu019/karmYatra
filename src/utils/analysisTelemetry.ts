@@ -360,8 +360,9 @@ export function resolveAnalysisWindow(options: {
 
 export function isHabitCompletedOnDate(habit: HabitDefinition, history: HabitHistory, dateId: string): boolean {
   const state = history[habit.id]?.[dateId];
-  if (!state) return false;
+  if (!state || state.status === 'skipped') return false;
   if (state.status === 'finished') return true;
+  if (state.focusSeconds) return false;
   if (habit.type === 'numerical' && typeof state.value === 'number') {
     return isHabitTargetMet(habit, state.value);
   }

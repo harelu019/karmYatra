@@ -1,3 +1,4 @@
+import { focusHabitCredits, normalizeFocusHabitWork } from '@/utils/focusHabitWork';
 import { normalizeTaskWork, scaleTaskWork } from '@/utils/focusQueue';
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { createCsv } from "../utils/csv";
@@ -25,6 +26,9 @@ import { toast } from "@/lib/toast";
 export interface NewFocusSessionInput {
   recordId?: string;
   taskAttributions?: FocusTaskWork[];
+  habitAttributions?: FocusSession['habitAttributions'];
+  completedHabitIds?: string[];
+  habitDecisionAt?: string;
   mode: FocusSession["mode"];
   phase: FocusSession["phase"];
   startedAt: string;
@@ -133,6 +137,9 @@ function useFocusSessionsState() {
             }),
             activeIntervals: Array.isArray(data.activeIntervals) ? data.activeIntervals : undefined,
             focusRunId: typeof data.focusRunId === "string" ? data.focusRunId : inferLegacyFocusRunId(docSnap.id),
+            habitAttributions: Array.isArray(data.habitAttributions) ? normalizeFocusHabitWork(data.habitAttributions, data.durationSeconds) : undefined,
+            completedHabitIds: Array.isArray(data.completedHabitIds) ? data.completedHabitIds.filter((id: unknown) => typeof id === 'string') : undefined,
+            habitDecisionAt: typeof data.habitDecisionAt === 'string' ? data.habitDecisionAt : undefined,
             taskAttributions: Array.isArray(data.taskAttributions) ? normalizeTaskWork(data.taskAttributions) : undefined,
             taskId: data.taskId ?? null,
             taskTitle: data.taskTitle ?? null,
@@ -190,6 +197,9 @@ function useFocusSessionsState() {
       focusRunId: input.focusRunId,
       activeIntervals: input.activeIntervals,
       taskAttributions: input.taskAttributions,
+      habitAttributions: input.habitAttributions ? normalizeFocusHabitWork(input.habitAttributions, input.durationSeconds) : undefined,
+      completedHabitIds: input.completedHabitIds,
+      habitDecisionAt: input.habitDecisionAt,
       taskId: input.taskId ?? null,
       taskTitle: input.taskTitle ?? null,
       segmentId: input.segmentId ?? null,
@@ -253,6 +263,11 @@ function useFocusSessionsState() {
     const payload = cleanFirestoreData({
       ...edits,
       ...attributionEdits,
+      ...(edits.durationSeconds !== undefined && !edits.habitAttributions && existing?.habitAttributions?.length ? {
+        habitAttributions: normalizeFocusHabitWork(existing.habitAttributions.map(work => ({ ...work,
+          durationSeconds: existing.durationSeconds > 0 ? work.durationSeconds * edits.durationSeconds! / existing.durationSeconds : 0,
+        })), edits.durationSeconds),
+      } : {}),
       ...(typeof edits.startedAt === "string" && Number.isFinite(Date.parse(edits.startedAt))
         ? { attributedDayId: getFocusDateId(new Date(edits.startedAt), settings.dayBoundaryHour) }
         : {}),
@@ -350,8 +365,11 @@ function useFocusSessionsState() {
     }
   };
 
+  const habitCredits = useMemo(() => focusHabitCredits(sessions, settings.dayBoundaryHour), [sessions, settings.dayBoundaryHour]);
+
   return {
     sessions,
+    habitCredits,
     loading,
     error,
     addSession,

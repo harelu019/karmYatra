@@ -8,6 +8,18 @@ export const TASK_LIST_WINDOW = 14;
 export const TASK_LIST_PAGE_SIZE = 80;
 export const TASK_SELECTION_LIMIT = 450;
 
+export function selectTaskRange(ids: readonly string[], anchor: string, end: string, selected: ReadonlySet<string>, limit = TASK_SELECTION_LIMIT) {
+  const from = ids.indexOf(anchor);
+  const to = ids.indexOf(end);
+  if (from < 0 || to < 0) return;
+  const next = new Set(selected);
+  for (let i = from; ; i += from <= to ? 1 : -1) {
+    next.add(ids[i]);
+    if (next.size > limit) return;
+    if (i === to) return next;
+  }
+}
+
 export interface TaskListRoute {
   view: typeof views[number];
   date: string;
@@ -151,6 +163,37 @@ export interface TaskListSection {
   title: string;
   entries: TaskListEntry[];
   collapsible?: boolean;
+}
+
+export interface TaskStatusOverlay {
+  entry: TaskListEntry;
+  section: Omit<TaskListSection, 'entries'>;
+  index: number;
+}
+
+export function placeTaskStatusOverlays(
+  sections: ReturnType<typeof limitTaskListSections>,
+  overlays: ReadonlyMap<string, TaskStatusOverlay>,
+  collapsed: ReadonlySet<string>,
+) {
+  if (!overlays.size) return sections;
+  const output = sections.map((section) => ({
+    ...section, entries: section.entries.filter(({ task }) => !overlays.has(task.id)),
+  }));
+  // Day sections follow status order and Upcoming sections follow date order.
+  const sectionOrder = (id: string) => isOneOf(statuses, id) ? String(statuses.indexOf(id)) : id;
+  for (const overlay of [...overlays.values()].sort((a, b) => a.index - b.index)) {
+    if (collapsed.has(overlay.section.id)) continue;
+    let section = output.find(({ id }) => id === overlay.section.id);
+    if (!section) {
+      section = { ...overlay.section, total: 0, entries: [] };
+      const next = output.findIndex(({ id }) => sectionOrder(id) > sectionOrder(overlay.section.id));
+      output.splice(next < 0 ? output.length : next, 0, section);
+    }
+    section.entries.splice(overlay.index, 0, overlay.entry);
+    section.total = Math.max(section.total, section.entries.length);
+  }
+  return output;
 }
 
 interface TaskListInput {

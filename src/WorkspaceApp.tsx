@@ -1,3 +1,4 @@
+import { FocusSessionReview } from '@/components/focus/FocusSessionReview';
 import { FEATURES } from "@/lib/features";
 import { TaskRecoveryControls } from '@/components/TaskRecoveryControls';
 import { DayClosureRecovery } from '@/components/day/DayClosureRecovery';
@@ -245,6 +246,7 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
           <DayClosureRecovery />
           <TaskRecoveryControls />
           <BreakImmersiveOverlay />
+          <FocusSessionReview />
           <NotificationScheduler />
           <AlarmPanel />
           <UntrackedTimeReminder />

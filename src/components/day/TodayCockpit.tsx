@@ -3,7 +3,7 @@ import React from "react";
 import {
   SunMedium,
   MoonStar,
-  CheckCircle2,
+  Check,
   Clock,
   Target,
   Sparkles,
@@ -199,7 +199,7 @@ export function TodayCockpit({
 
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               {priorityTasks.map((task) => {
-                const isDone = task.status === "finished" || completion.isCompleting(task.id);
+                const isDone = (task.status === "finished" && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
                 return (
                   <button
                     key={task.id}
@@ -211,11 +211,9 @@ export function TodayCockpit({
                         : "border-transparent bg-transparent text-foreground hover:bg-muted/30"
                     }`}
                   >
-                    <CheckCircle2
-                      className={`w-4 h-4 shrink-0 transition ${
-                        isDone ? "text-emerald-400" : "text-muted-foreground/40"
-                      }`}
-                    />
+                    <span aria-hidden="true" data-checked={isDone} className="task-completion-checkbox size-4">
+                      <Check />
+                    </span>
                     <span
                       className={`truncate text-xs ${
                         isDone ? "line-through text-muted-foreground" : "font-medium"

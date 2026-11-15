@@ -304,10 +304,9 @@ export default function BoardsPage() {
                             key={task.id}
                             draggable
                             onDragStartCapture={(e) => handleDragStart(e, task.id)}
-                            onClick={() => setInspectingTask(task)}
-                            className="app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer hover:scale-[1.01] transition-all"
+                            className="app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs hover:scale-[1.01] transition-all"
                           >
-                            <div className="flex items-center gap-2 min-w-0 flex-1">
+                            <div className="flex items-center gap-[0.8625rem] min-w-0 flex-1">
                               <GripVertical className="w-3 h-3 text-muted-foreground/30 group-hover:text-muted-foreground cursor-grab shrink-0" />
                               <button
                                 type="button"
@@ -316,13 +315,13 @@ export default function BoardsPage() {
                                   completion.toggleCompletion(task.id, false, e.currentTarget, () => toggleTaskStatus(task.id));
                                 }}
                                 role="checkbox" aria-checked={completion.isCompleting(task.id)} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
-                                className="completion-checkbox w-3.5 h-3.5 rounded border border-border/80 hover:border-primary flex items-center justify-center shrink-0"
+                                className="completion-checkbox task-completion-checkbox size-3.5"
                               >
-                                <Check className="w-2.5 h-2.5 opacity-0 group-hover:opacity-40" />
+                                <Check aria-hidden="true" />
                               </button>
-                              <span className="completion-title text-xs font-medium text-foreground truncate">
+                              <button type="button" onClick={() => setInspectingTask(task)} className="task-detail-trigger completion-title min-w-0 text-left text-xs font-medium text-foreground truncate hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                                 {task.title}
-                              </span>
+                              </button>
                             </div>
 
                             <div className="flex items-center gap-1.5 shrink-0">
@@ -391,14 +390,13 @@ export default function BoardsPage() {
                       <motion.div
                         {...completionMotion()} data-completing={completion.isCompleting(task.id)}
                         key={task.id}
-                        onClick={() => setInspectingTask(task)}
-                        className="app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs cursor-pointer transition-all space-y-1.5"
+                        className="app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs transition-all space-y-1.5"
                       >
-                        <div className="flex items-center justify-between gap-2">
-                          <button type="button" role="checkbox" aria-checked={task.status === 'finished' || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded border border-border text-transparent hover:border-primary">{(task.status === 'finished' || completion.isCompleting(task.id)) && <Check className="h-3 w-3" />}</button>
-                          <span className={`completion-title flex-1 text-xs font-semibold ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                        <div className="flex items-center gap-[0.8625rem]">
+                          <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
+                          <button type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger completion-title min-w-0 text-left text-xs font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                             {task.title}
-                          </span>
+                          </button>
                         </div>
                         <div className="flex items-center gap-2 text-[10px] text-muted-foreground">
                           {cat && (

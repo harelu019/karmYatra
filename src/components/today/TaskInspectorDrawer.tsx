@@ -1,7 +1,7 @@
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { DateField } from '@/components/ui/date-field';
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
-import { CalendarClock, CheckCircle2, ChevronDown, ClipboardList, Copy, FileText, Layers3, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
+import { CalendarClock, Check, ChevronDown, ClipboardList, Copy, FileText, Layers3, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useTasks, type TaskEdits } from '@/hooks/useTasks';
@@ -434,7 +434,9 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
             {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-1.5">
               <button type="button" onClick={() => run(toggleSubtask(task.id, item.id), 'Could not update subtask')}
                 aria-pressed={item.completed} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
-                <CheckCircle2 aria-hidden="true" className={item.completed ? 'size-4 shrink-0 text-primary' : 'size-4 shrink-0 text-muted-foreground'} />
+                <span aria-hidden="true" data-checked={item.completed} className="task-completion-checkbox size-4">
+                  <Check />
+                </span>
                 <span className={item.completed ? 'min-w-0 break-words line-through' : 'min-w-0 break-words'}>{item.title}</span>
               </button>
               <button type="button" aria-label={'Delete ' + item.title} onClick={() => run(deleteSubtask(task.id, item.id), 'Could not delete subtask')}

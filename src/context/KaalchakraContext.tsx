@@ -2,7 +2,7 @@ import * as React from 'react';
 import { useAuth } from './AuthContext';
 import { useGoals } from '@/hooks/useGoals';
 import { localCache } from '@/lib/localCache';
-import { primaryKaalchakraGoal } from '@/utils/kaalchakra';
+import { getKaalchakraGoalSelection } from '@/utils/kaalchakra';
 import { useActivityDay } from '@/hooks/useActivityDay';
 
 function useKaalchakraState() {
@@ -11,13 +11,17 @@ function useKaalchakraState() {
   const { todayId, calendarId } = useActivityDay();
   const uid = user?.uid ?? '';
   const [selection, setSelection] = React.useState(() => uid ? localCache.get<string>(uid, 'kaalchakraSelection') ?? 'all' : 'all');
-  const linkedGoals = React.useMemo(() => goals.filter(goal => goal.showInKaalchakra), [goals]);
-  const selectedId = linkedGoals.some(goal => goal.id === selection) ? selection : 'all';
-  const selectedGoals = selectedId === 'all' ? linkedGoals : linkedGoals.filter(goal => goal.id === selectedId);
-  const primary = selectedId === 'all' ? primaryKaalchakraGoal(linkedGoals, calendarId) : selectedGoals[0];
+  const goalSelection = React.useMemo(() => getKaalchakraGoalSelection(goals, selection, calendarId), [goals, selection, calendarId]);
   const selectGoal = (id: string) => { setSelection(id); if (uid) localCache.set(uid, 'kaalchakraSelection', id); };
-  return { goals, linkedGoals, selectedGoals, selectedId, primary, selectGoal, updateGoal, loading, error, todayId, calendarId };
+  return { ...goalSelection, selectGoal, updateGoal, loading, error, todayId, calendarId };
 }
 const Context = React.createContext<ReturnType<typeof useKaalchakraState> | null>(null);
 export function KaalchakraProvider({ children }: { children: React.ReactNode }) { const value = useKaalchakraState(); return <Context.Provider value={value}>{children}</Context.Provider>; }
 export function useKaalchakra() { const value = React.useContext(Context); if (!value) throw new Error('KaalchakraProvider is required'); return value; }
+
+export function KaalchakraDayReview({ children }: { children: React.ReactNode }) {
+  const calendar = useKaalchakra();
+  const { goals, selectedId, calendarId } = calendar;
+  const goalSelection = React.useMemo(() => getKaalchakraGoalSelection(goals, selectedId, calendarId, { excludeArchived: true }), [goals, selectedId, calendarId]);
+  return <Context.Provider value={{ ...calendar, ...goalSelection }}>{children}</Context.Provider>;
+}

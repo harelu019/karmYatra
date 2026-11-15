@@ -1,3 +1,5 @@
+import { finalizeHabitWork } from '@/utils/focusHabitWork';
+import type { FocusHabitTarget } from '@/types/focus';
 import type { AlertPolicyOverride } from '@/lib/alerts/policy';
 import { createTimerAlertSnapshot, receiveRemoteTimerAlerts, retainedTimerAlert, completedChillForAlerts, type RemoteTimerAlerts } from '@/utils/timerAlertReplication';
 import { readActiveChill } from '@/utils/chillTime';
@@ -134,7 +136,8 @@ function useFocusTimerEngine() {
     const active = activeSessionRef.current;
     const enriched = record && active && record.focusRunId === active.sessionId && record.startedAt === new Date(active.startedAt).toISOString()
       ? { ...record, activeIntervals: activeFocusIntervals(active, Date.parse(record.endedAt)),
-          taskAttributions: record.taskAttributions ?? finalizeTaskWork(active, record.durationSeconds) } : record;
+          taskAttributions: record.taskAttributions ?? finalizeTaskWork(active, record.durationSeconds),
+          habitAttributions: record.habitAttributions ?? finalizeHabitWork(active, record.durationSeconds) } : record;
     const next = enriched ? [...pendingRatingsRef.current, enriched] : pendingRatingsRef.current.slice(1);
     pendingRatingsRef.current = next;
     setPendingRatings(next);
@@ -601,7 +604,7 @@ function useFocusTimerEngine() {
       }
     }
 
-    const nextStatus = settings.autoAdvanceTimer && (nextPhase !== 'focus' || activeSession.taskId) ? "running" : "paused";
+    const nextStatus = settings.autoAdvanceTimer && (nextPhase !== 'focus' || activeSession.taskId || activeSession.focusHabit) ? "running" : "paused";
     const nextSession: ActiveFocusSession = {
       ...activeSession,
       taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
@@ -609,6 +612,8 @@ function useFocusTimerEngine() {
       startedAt: Date.now(),
       phaseStartedAt: Date.now(),
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
       status: nextStatus,
       targetDurationSeconds: nextTargetSeconds,
@@ -657,8 +662,8 @@ function useFocusTimerEngine() {
 
   const startTimer = (mode?: FocusMode, targetMins?: number) => {
     if (focusBlockedByChill()) return;
-    if (!activeSession?.taskId) {
-      toast.warning('Choose a task before starting focus.');
+    if (!activeSession?.taskId && !activeSession?.focusHabit) {
+      toast.warning('Choose something to focus on first.');
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
       return;
     }
@@ -684,6 +689,8 @@ function useFocusTimerEngine() {
       startedAt: now,
       phaseStartedAt: now,
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
       targetDurationSeconds: durationMins * 60,
       elapsedSeconds: 0,
@@ -692,6 +699,7 @@ function useFocusTimerEngine() {
       completedFocusCycles: activeSession?.completedFocusCycles ?? 0,
       completedBreakCycles: activeSession?.completedBreakCycles ?? 0,
       focusQueue: activeSession?.focusQueue ?? [],
+      focusHabit: activeSession?.focusHabit ?? null,
       taskId: activeSession?.taskId ?? null,
       taskTitle: activeSession?.taskTitle ?? null,
       segmentId: activeSession?.segmentId ?? null,
@@ -778,8 +786,8 @@ function useFocusTimerEngine() {
     if (focusBlockedByChill()) return;
     const activeSession = activeSessionRef.current;
     if (!activeSession || activeSession.status === "running") return;
-    if (activeSession.phase === 'focus' && !activeSession.taskId) {
-      toast.warning('Choose a task before starting focus.');
+    if (activeSession.phase === 'focus' && !activeSession.taskId && !activeSession.focusHabit) {
+      toast.warning('Choose something to focus on first.');
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
       return;
     }
@@ -814,6 +822,8 @@ function useFocusTimerEngine() {
       startedAt: now,
       phaseStartedAt: now,
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
       targetDurationSeconds: targetMins * 60,
       elapsedSeconds: 0,
@@ -838,6 +848,8 @@ function useFocusTimerEngine() {
       startedAt: now,
       phaseStartedAt: now,
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
       targetDurationSeconds: targetMins * 60,
       elapsedSeconds: 0,
@@ -861,6 +873,8 @@ function useFocusTimerEngine() {
       startedAt: Date.now(),
       phaseStartedAt: Date.now(),
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
     };
     if (!persistActiveSession(updated)) return;
@@ -896,7 +910,7 @@ function useFocusTimerEngine() {
     const actualSeconds = Math.round(getElapsedSeconds(activeSession, now));
 
     // If skipping a focus phase and exceeded min duration, prompt rating & log
-    if (wasFocus && actualSeconds >= settings.minSessionDurationSeconds) {
+    if (wasFocus && (actualSeconds >= settings.minSessionDurationSeconds || (actualSeconds > 0 && finalizeHabitWork(activeSession, actualSeconds).length > 0))) {
       const record: NewFocusSessionInput = {
         recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
         focusRunId: activeSession.sessionId,
@@ -963,8 +977,10 @@ function useFocusTimerEngine() {
       startedAt: Date.now(),
       phaseStartedAt: Date.now(),
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
-      status: nextPhase === 'focus' && !activeSession.taskId ? 'paused' : activeSession.status,
+      status: nextPhase === 'focus' && !activeSession.taskId && !activeSession.focusHabit ? 'paused' : activeSession.status,
       targetDurationSeconds: nextTargetSeconds,
       durationOverride: false,
       elapsedSeconds: 0,
@@ -984,7 +1000,7 @@ function useFocusTimerEngine() {
     // Check minimum duration
     if (
       activeSession.phase === "focus" &&
-      actualSeconds >= settings.minSessionDurationSeconds
+      (actualSeconds >= settings.minSessionDurationSeconds || (actualSeconds > 0 && finalizeHabitWork(activeSession, actualSeconds).length > 0))
     ) {
       const record: NewFocusSessionInput = {
         recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
@@ -1037,6 +1053,8 @@ function useFocusTimerEngine() {
         startedAt: now,
       phaseStartedAt: now,
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
         targetDurationSeconds: targetMins * 60,
         elapsedSeconds: 0,
@@ -1074,7 +1092,7 @@ function useFocusTimerEngine() {
 
     if (
       activeSession.phase === "focus" &&
-      actualSeconds >= settings.minSessionDurationSeconds
+      (actualSeconds >= settings.minSessionDurationSeconds || (actualSeconds > 0 && finalizeHabitWork(activeSession, actualSeconds).length > 0))
     ) {
       const record: NewFocusSessionInput = {
         recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
@@ -1114,6 +1132,8 @@ function useFocusTimerEngine() {
       startedAt: now,
       phaseStartedAt: now,
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
       phase: "focus",
       status: "paused",
@@ -1151,6 +1171,8 @@ function useFocusTimerEngine() {
       startedAt: Date.now(),
       phaseStartedAt: Date.now(),
       taskWork: [],
+      habitWork: [],
+      habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
       targetDurationSeconds: lastFocusMode === 'flow' ? 0 : (lastFocusMode === 'ultradian' ? settings.ultradianFocusDuration : settings.pomodoroFocusDuration) * 60,
       elapsedSeconds: 0,
@@ -1222,6 +1244,18 @@ function useFocusTimerEngine() {
       attributedDayId: getAttributedDayId(),
       deviceId: CLIENT_DEVICE_ID,
       deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
+    });
+  };
+
+  const setFocusHabit = (target: FocusHabitTarget | null) => {
+    const session = getSessionForNotes();
+    if (target ? session.focusHabit?.habitId === target.habitId : session.focusHabit === null) return;
+    const elapsed = session.phase === 'focus' ? getElapsedSeconds(session) : 0;
+    persistActiveSession({
+      ...session,
+      focusHabit: target,
+      habitWork: finalizeHabitWork(session, elapsed),
+      habitElapsedAtLink: elapsed,
     });
   };
 
@@ -1310,6 +1344,12 @@ function useFocusTimerEngine() {
     setFocusQueue,
     setSubject,
     setCategory,
+    setFocusHabit,
+    adoptLegacyFocusHabit: (target: FocusHabitTarget) => {
+      const session = activeSessionRef.current;
+      if (!session || session.focusHabit !== undefined || session.taskId !== `habit:${target.habitId}`) return;
+      persistActiveSession({ ...session, focusHabit: target, habitElapsedAtLink: session.taskElapsedAtLink ?? 0 });
+    },
     updateNotes,
     addDistraction,
     removeDistraction,

@@ -8,6 +8,7 @@ import { LOCAL_WORKSPACE_UID } from '../src/lib/storage/localDatabase';
 import type { SegmentTask } from '../src/types/tasks';
 import {
   assertExpectedTaskFields,
+  commitBulkTaskEdits,
   commitRecurringSeriesChange,
   commitRecurringTaskEdits,
   commitTaskChanges,
@@ -44,6 +45,87 @@ const create = async (items: SegmentTask[]) => {
 };
 
 after(() => deleteApp(app));
+
+test('bulk fields overwrite mixed values and replay together as one task action', async () => {
+  const first = task('bulk-fields-first', { categoryId: 'physics', priority: 1, dueDate: nextDay, estimatedMinutes: 15 });
+  const second = task('bulk-fields-second', { categoryId: 'maths', priority: 3, scheduledTime: '09:30', reminderEnabled: false });
+  await create([first, second]);
+  const commands = context([first, second]);
+  const ids = [first.id, second.id];
+  const edits = { categoryId: null, goalId: 'revision', priority: 2 as const, reminderMinutesBefore: 15 as const, estimatedMinutes: 30 };
+  await assert.rejects(commitBulkTaskEdits(commands, [...ids, 'bulk-fields-missing'], edits), /no longer available/);
+  assert.equal((await snapshot(first.id))?.categoryId, 'physics');
+  await assert.rejects(commitBulkTaskEdits(commands, ids, { dateId: '2026-11-31' }), /valid planned date/);
+  await assert.rejects(commitBulkTaskEdits(commands, ids, { estimatedMinutes: 3.5 }), /whole number/);
+  const action = await commitBulkTaskEdits(commands, ids, edits);
+  assert.equal(action.changes.length, 2);
+  for (const id of ids) {
+    const saved = await snapshot(id);
+    assert.equal(saved?.categoryId, undefined);
+    assert.equal(saved?.goalId, 'revision');
+    assert.equal(saved?.priority, 2);
+    assert.equal(saved?.estimatedMinutes, 30);
+    assert.equal(saved?.reminderMinutesBefore, 15);
+  }
+  assert.equal((await snapshot(first.id))?.dueDate, nextDay);
+  assert.equal((await snapshot(second.id))?.scheduledTime, '09:30');
+  assert.equal((await snapshot(second.id))?.reminderEnabled, false);
+  assert.equal((await commitBulkTaskEdits(commands, ids, edits)).changes.length, 0);
+  const redo = await replayTaskChanges(commands, action);
+  assert.equal((await snapshot(first.id))?.priority, 1);
+  assert.equal((await snapshot(first.id))?.categoryId, 'physics');
+  assert.equal((await snapshot(second.id))?.estimatedMinutes, undefined);
+  assert.equal((await snapshot(second.id))?.categoryId, 'maths');
+  await replayTaskChanges(commands, redo);
+  assert.equal((await snapshot(first.id))?.categoryId, undefined);
+  assert.equal((await snapshot(second.id))?.estimatedMinutes, 30);
+});
+
+test('bulk repeat scopes retain earlier occurrences and overwrite the chosen future from the earliest selected date', async () => {
+  const root = task('bulk-future-root', { categoryId: 'original', recurrence: { type: 'daily' } });
+  const later = task(getRecurrenceOccurrenceId(root.id, followingDay), {
+    dateId: followingDay, recurrenceSeriesId: root.id, recurrenceFieldOverrides: ['categoryId'], categoryId: 'customized',
+  });
+  const oneTime = task('bulk-future-one-time', { categoryId: 'old' });
+  await create([root, later, oneTime]);
+  const commands = context([root, later, oneTime]);
+  const projected = getRecurrenceOccurrenceId(root.id, nextDay);
+  const ids = [later.id, projected, oneTime.id];
+  const edits = { categoryId: 'combined', recurrence: { type: 'weekdays' } } as const;
+  await assert.rejects(commitBulkTaskEdits(commands, ids, edits), /which repeat occurrences/);
+  assert.equal((await snapshot(oneTime.id))?.categoryId, 'old');
+  const action = await commitBulkTaskEdits(commands, ids, edits, 'future');
+  assert.equal(action.changes.length, 4);
+  const savedRoot = await snapshot(root.id);
+  assert.equal(savedRoot?.categoryId, 'original');
+  assert.equal(savedRoot?.recurrenceRules.at(-1).fromDate, nextDay);
+  assert.equal(savedRoot?.recurrenceRules.at(-1).rule.type, 'weekdays');
+  assert.equal(savedRoot?.recurrenceFieldChanges.at(-1).fields.categoryId, 'combined');
+  assert.equal((await snapshot(later.id))?.categoryId, 'combined');
+  assert.deepEqual((await snapshot(later.id))?.recurrenceFieldOverrides, []);
+  assert.equal((await snapshot(projected))?.categoryId, 'combined');
+  assert.equal((await snapshot(oneTime.id))?.recurrenceRules.at(-1).rule.type, 'weekdays');
+  const redo = await replayTaskChanges(commands, action);
+  assert.equal((await snapshot(root.id))?.recurrenceRules, undefined);
+  assert.equal((await snapshot(later.id))?.categoryId, 'customized');
+  assert.deepEqual((await snapshot(later.id))?.recurrenceFieldOverrides, ['categoryId']);
+  await replayTaskChanges(commands, redo);
+  assert.equal((await snapshot(later.id))?.categoryId, 'combined');
+});
+
+test('selected-occurrence bulk changes keep the series baseline when editing its root and a projected task', async () => {
+  const root = task('bulk-occurrence-root', { priority: 1, recurrence: { type: 'daily' } });
+  await create([root]);
+  const projected = getRecurrenceOccurrenceId(root.id, nextDay);
+  const commands = context([root]);
+  const action = await commitBulkTaskEdits(commands, [root.id, projected], { priority: 3, recurrence: null }, 'occurrence');
+  assert.equal(action.changes.length, 2);
+  const records = await Promise.all([root.id, projected].map(async (id) => ({ ...await snapshot(id), id } as SegmentTask)));
+  assert.ok(records.every((item) => item.priority === 3 && item.recurrenceException && !item.recurrence));
+  const upcoming = projectRecurringTasks(records, [followingDay], todayId);
+  assert.equal(upcoming[0]?.priority, 1);
+  assert.equal(upcoming[0]?.recurrence?.type, 'daily');
+});
 
 test('single and bulk completion share persisted checklist, history, and repeat behavior while offline', async () => {
   const subtasks = [{ id: 'check', title: 'Review', completed: false }];

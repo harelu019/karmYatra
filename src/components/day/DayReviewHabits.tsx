@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react';
 import type { HabitDefinition, HabitHistory, HabitState } from '@/types/habits';
-import { getHabitsScheduledForDate } from '@/utils/habitLibrary';
+import { getHabitsForDayReview } from '@/utils/habitLibrary';
 import { DayReviewGrid } from './DayReviewItem';
 import { DayReviewHabitCard } from './DayReviewHabitCard';
 import { DayReviewSection } from './DayReviewSection';
@@ -14,7 +14,7 @@ export function DayReviewHabits({ habits, history, dateId, todayId, loading, err
   const [busy, setBusy] = useState(false);
   const saving = useRef(false);
   const [saveError, setSaveError] = useState('');
-  const scheduled = getHabitsScheduledForDate(habits, history, dateId, todayId);
+  const scheduled = getHabitsForDayReview(habits, history, dateId, todayId);
 
   const save = async (habitId: string, state: HabitState) => {
     if (saving.current) return false;

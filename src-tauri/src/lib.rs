@@ -517,6 +517,8 @@ mod desktop {
         #[serde(default)] paused: bool,
         #[serde(default)] parent_id: Option<String>,
         #[serde(default)] remote_timer: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        timer_context: Option<crate::desktop_lifecycle::TimerAlertContext>,
     }
 
     #[derive(Default)]
@@ -598,6 +600,7 @@ mod desktop {
         for alarm in alarms {
             if alarm.id.is_empty() || alarm.id.len() > 512 || !ids.insert(&alarm.id)
                 || alarm.title.is_empty() || alarm.title.chars().count() > 256 || alarm.body.chars().count() > 2048
+                || alarm.timer_context.as_ref().and_then(|context| context.task_title.as_ref()).is_some_and(|title| title.chars().count() > 256)
                 || alarm.task_id.len() > 256 || alarm.route.len() > 512
                 || !alarm.route.starts_with('/') || alarm.route.starts_with("//")
                 || alarm.route.chars().any(char::is_control)
@@ -832,8 +835,24 @@ mod desktop {
     }
 
     pub(super) fn attention_read(app: &AppHandle) -> Result<Vec<crate::desktop_lifecycle::AttentionAlert>, String> {
-        let state = app.state::<DesktopState>(); let data = state.notification_alarms.state.lock().map_err(|_| "Alert queue unavailable")?;
-        Ok(data.fired.values().filter(|f| !f.acknowledged).filter_map(|f| f.alarm.as_ref()).map(|a| crate::desktop_lifecycle::AttentionAlert { namespace: data.namespace.clone(), id: a.id.clone(), title: a.title.clone(), body: a.body.clone(), fullscreen:a.fullscreen && a.attention, fire_at: a.fire_at }).collect())
+        let state = app.state::<DesktopState>();
+        let data = state.notification_alarms.state.lock().map_err(|_| "Alert queue unavailable")?;
+        let mut alerts: Vec<_> = data.fired.values()
+            .filter(|fired| !fired.acknowledged)
+            .filter_map(|fired| fired.alarm.as_ref())
+            .map(|alarm| crate::desktop_lifecycle::AttentionAlert {
+                namespace: data.namespace.clone(),
+                id: alarm.id.clone(),
+                title: alarm.title.clone(),
+                body: alarm.body.clone(),
+                category: alarm.category.clone(),
+                fullscreen: alarm.fullscreen && alarm.attention,
+                fire_at: alarm.fire_at,
+                timer_context: alarm.timer_context.clone(),
+            })
+            .collect();
+        alerts.sort_unstable_by(|left, right| right.fire_at.cmp(&left.fire_at).then_with(|| left.id.cmp(&right.id)));
+        Ok(alerts)
     }
     pub(super) fn attention_ack(app: &AppHandle, namespace: &str, id: &str) -> Result<(), String> {
         acknowledge_native_alert(app.clone(), app.state::<DesktopState>(), namespace.into(), get_native_alert_epoch(app.state::<DesktopState>())?, id.into())?;
@@ -1015,6 +1034,7 @@ mod desktop {
                 let epoch = state.epoch;
                 let namespace = state.namespace.clone();
                 drop(state);
+                crate::desktop_lifecycle::notify_attention_changed(&app);
                 let dispatch_app = app.clone(); let dispatch_queue = queue.clone();
                 let _ = thread::Builder::new().name("karmyatra-alert-delivery".into()).spawn(move || {
                     let eligible = dispatch_queue.state.lock().map(|s| s.epoch == epoch && s.fired.get(&alarm.id).is_some_and(|f| !f.acknowledged)).unwrap_or(false);

@@ -7,3 +7,11 @@
     animation: ky-alert-enter 160ms ease-out;
   }
 }
+
+.ky-alarm-card {
+  border: 1px solid hsl(var(--border) / .8);
+  border-radius: var(--app-radius-item);
+  padding: 1rem;
+  background: hsl(var(--card));
+}
+.ky-alarm-card > div:last-child { margin-top: .875rem; }

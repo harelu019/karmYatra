@@ -51,6 +51,19 @@ test('failed saves allow retry and reopening persists immediately', async () => 
   assert.equal(writes, 1);
 });
 
+test('reopening presentation lasts while the immediate save is pending and clears on failure', async () => {
+  let reject!: (error: Error) => void;
+  const errors: unknown[] = [];
+  const queue = new CompletionQueue(() => {}, error => errors.push(error));
+  queue.toggle('a', true, () => new Promise<void>((_resolve, fail) => { reject = fail; }));
+  assert.equal(queue.reopeningIds().has('a'), true);
+  assert.equal(queue.ids().has('a'), false);
+  reject(new Error('write failed'));
+  await flush();
+  assert.equal(queue.reopeningIds().has('a'), false);
+  assert.equal(errors.length, 1);
+});
+
 test('cleanup cancels delayed writes and old saves cannot clear newer interactions', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   try {

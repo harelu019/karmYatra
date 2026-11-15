@@ -6,7 +6,9 @@ import { useLocation } from 'wouter';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
 import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
-import { FocusStage } from './FocusStage';
+import { StandaloneBreakStage } from '@/components/chill/StandaloneBreakStage';
+import { FocusAlertControls } from './FocusTimerView';
+import { FocusStage, type ImmersionRequest } from './FocusStage';
 import { immersivePhaseKey } from '@/utils/immersivePhase';
 import { ImmersionDialog } from './ImmersionDialog';
 
@@ -22,14 +24,15 @@ export function BreakImmersiveOverlay() {
   const breakPhase = Boolean(activeSession && activeSession.phase !== 'focus');
   const phaseKey = immersivePhaseKey(activeSession);
   const [dismissedKey, setDismissedKey] = React.useState(readDismissal);
-  const [requested, setRequested] = React.useState(false);
+  const [requested, setRequested] = React.useState<ImmersionRequest | null>(null);
   const [foreground, setForeground] = React.useState(document.visibilityState === 'visible');
-  const visible = !timer.pendingRatingSession && (requested || (breakPhase && dismissedKey !== phaseKey && foreground));
+  const standalone = requested === 'standalone-break';
+  const visible = !timer.pendingRatingSession && Boolean(requested || (!timer.chill && breakPhase && dismissedKey !== phaseKey && foreground));
   React.useEffect(() => {
     const sync = (event: StorageEvent) => { if (event.key === DISMISSED_KEY) setDismissedKey(readDismissal()); };
     const visibility = () => setForeground(document.visibilityState === 'visible');
-    const open = () => setRequested(true);
-    const end = () => { setRequested(false); navigate('/focus'); };
+    const open = (event: Event) => setRequested((event as CustomEvent<ImmersionRequest>).detail ?? "focus");
+    const end = () => { setRequested(null); navigate('/focus'); };
     window.addEventListener('storage', sync);
     window.addEventListener('karmyatra:open-immersion', open);
     window.addEventListener('karmyatra:focus-session-ended', end);
@@ -37,12 +40,12 @@ export function BreakImmersiveOverlay() {
     return () => { window.removeEventListener('storage', sync); window.removeEventListener('karmyatra:open-immersion', open); window.removeEventListener('karmyatra:focus-session-ended', end); document.removeEventListener('visibilitychange', visibility); };
   }, [navigate]);
   const leave = React.useCallback(() => {
-    if (breakPhase) {
+    if (breakPhase && !standalone) {
       try { localStorage.setItem(DISMISSED_KEY, phaseKey); } catch { /* In-memory dismissal still works. */ }
       setDismissedKey(phaseKey);
     }
-    setRequested(false);
-  }, [breakPhase, phaseKey]);
+    setRequested(null);
+  }, [breakPhase, phaseKey, standalone]);
   React.useEffect(() => {
     if (!visible) return;
     const keydown = (event: KeyboardEvent) => {
@@ -51,18 +54,32 @@ export function BreakImmersiveOverlay() {
       if (shortcutMatches(event, bindings['focus:zen'] || 'Z')) { event.preventDefault(); leave(); }
       else if (shortcutMatches(event, bindings['focus:toggle'] || 'Space')) {
         event.preventDefault();
-        if (activeSession?.status === 'running') timer.pauseTimer();
+        if (standalone) {
+          if (timer.chill) timer.stopChill();
+          else timer.startChill(timer.chillPreferences);
+        } else if (activeSession?.status === 'running') timer.pauseTimer();
         else if (activeSession && activeSession.status !== 'idle') timer.resumeTimer();
         else timer.startTimer();
-      } else if (shortcutMatches(event, bindings['focus:skip'] || 'S') && activeSession?.status !== 'idle' && activeSession && activeSession.mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
-      else if (shortcutMatches(event, bindings['focus:end'] || 'E') && activeSession && activeSession.status !== 'idle') { event.preventDefault(); timer.endEarly(); }
+      } else if (!standalone && shortcutMatches(event, bindings['focus:skip'] || 'S') && activeSession?.status !== 'idle' && activeSession && activeSession.mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
+      else if (shortcutMatches(event, bindings['focus:end'] || 'E')) {
+        if (standalone && timer.chill) { event.preventDefault(); timer.stopChill(); }
+        else if (!standalone && activeSession && activeSession.status !== 'idle') { event.preventDefault(); timer.endEarly(); }
+      }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [visible, leave, activeSession, timer, settings.enableShortcuts, settings.keyboardBindings]);
-  return <ImmersionDialog open={visible} onLeave={leave} resting={breakPhase}>
-        <ImmersiveBreakLayout resting={breakPhase}><FocusStage timer={timer} immersive />
-        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 pb-1 pt-2"><AmbientSoundPill immersive /><FocusNotesPill timer={timer} immersive /></div>
-        </ImmersiveBreakLayout>
+  }, [visible, leave, activeSession, standalone, timer, settings.enableShortcuts, settings.keyboardBindings]);
+  const resting = standalone || breakPhase;
+  return <ImmersionDialog open={visible} onLeave={leave} resting={resting}>
+    <ImmersiveBreakLayout resting={resting}>
+      {standalone ? <StandaloneBreakStage /> : <>
+        <FocusStage timer={timer} immersive />
+        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
+          <AmbientSoundPill immersive />
+          {!resting && <FocusNotesPill timer={timer} immersive />}
+          <FocusAlertControls timer={timer} immersive resting={resting} />
+        </div>
+      </>}
+    </ImmersiveBreakLayout>
   </ImmersionDialog>;
 }

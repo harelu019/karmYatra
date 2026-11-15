@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { activityDateId } from '../src/utils/activityDay';
 import { projectRecurringTasks } from '../src/utils/taskRecurrence';
 import {
-  indexTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, shiftTaskDate,
+  indexTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
   taskDateWindow, taskListHref, visibleTaskSelection, type TaskListRoute,
 } from '../src/utils/taskLists';
 import type { SegmentTask } from '../src/types/tasks';
@@ -54,6 +54,22 @@ test('Upcoming groups saved and projected pending tasks by day without reading f
   assert.deepEqual(lists[0].entries.map(({ kind }) => kind).sort(), ['projected', 'saved']);
   assert.equal(lists[1].entries.length, 1);
   assert.equal(lists[0].entries.some(({ task }) => task.id === 'done'), false);
+});
+
+test('reopening the last completed row keeps it in its original section until the transition settles', () => {
+  const completed = task('done', { status: 'finished' });
+  const source = sections('', [completed])[0];
+  const pending = sections('', [{ ...completed, status: 'pending' }, task('other')]);
+  const visible = limitTaskListSections(pending, 80, new Set());
+  const overlays = new Map([[completed.id, { section: source, entry: source.entries[0], index: 0 }]]);
+  const during = placeTaskStatusOverlays(visible, overlays, new Set());
+  assert.deepEqual(during.map(({ id, entries }) => [id, entries.map(({ task }) => task.id)]), [
+    ['pending', ['other']],
+    ['finished', ['done']],
+  ]);
+  assert.deepEqual(placeTaskStatusOverlays(visible, new Map(), new Set()).map(({ id, entries }) => [
+    id, entries.map(({ task }) => task.id),
+  ]), [['pending', ['done', 'other']]]);
 });
 
 test('workspace search, goal, category, priority and status compose on the same result', () => {

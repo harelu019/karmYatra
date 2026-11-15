@@ -79,7 +79,7 @@ function TaskRow({
   const [draftDuration, setDraftDuration] = useState<number | undefined>(task.estimatedMinutes);
   const completion = useSmoothCompletion(task.id);
   const isToggling = completion.isSaving(task.id);
-  const isDone = task.status === 'finished' || completion.isCompleting(task.id);
+  const isDone = (task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
 
   function commitEdit() {
     const trimmed = draftTitle.trim();
@@ -145,14 +145,10 @@ function TaskRow({
           disabled={isToggling}
           role="checkbox" aria-checked={isDone}
           aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
-          className={`completion-checkbox flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border ui-control disabled:opacity-60 ${
-            isDone
-              ? 'border-emerald-500/40 bg-emerald-500 text-white'
-              : 'border-border bg-background/60 text-transparent hover:border-primary/50'
-          }`}
+          className="completion-checkbox task-completion-checkbox size-7 ui-control disabled:opacity-60"
         >
           {isToggling ? (
-            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-white border-t-transparent" />
+            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:animate-none" />
           ) : (
             <Check className="h-3.5 w-3.5" />
           )}

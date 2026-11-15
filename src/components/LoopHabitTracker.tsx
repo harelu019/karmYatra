@@ -76,10 +76,11 @@ function getState(
 
 function getIntensity(habit: HabitDefinition, state: HabitState): number {
   if (state.status === "skipped") return 0.25;
-  if (habit.type === "checkmark") return state.status === "finished" ? 1 : 0;
+  if (state.status === "finished") return 1;
+  if (habit.type === "checkmark") return 0;
 
   const value = state.value ?? 0;
-  if (isHabitTargetMet(habit, value)) return 1;
+  if (isHabitTargetMet(habit, value)) return state.focusSeconds ? 0.95 : 1;
   const { min, max } = getHabitTargetBounds(habit);
   if (min === undefined && max !== undefined) return value === 0 ? 0 : Math.max(0, Math.min(1, max / value));
   const target = min ?? 1;

@@ -100,6 +100,13 @@ export function KeyboardShortcutsModal({ isOpen, onClose }: KeyboardShortcutsMod
               </section>
 
               <section className="mt-5 border-t border-border pt-4">
+                <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Task editing</p>
+                <div className="divide-y divide-border/60">
+                  {REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('task:')).map(s => <ShortcutRow key={s.id} keys={[shortcutBinding(settings.keyboardBindings, s.id)]} label={s.label} />)}
+                </div>
+              </section>
+
+              <section className="mt-5 border-t border-border pt-4">
                 <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
                   Focus Ecosystem
                 </p>

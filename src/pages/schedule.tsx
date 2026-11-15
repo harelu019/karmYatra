@@ -362,40 +362,37 @@ export default function SchedulePage() {
 
   const renderCalendarTask = (task: SegmentTask, compact = false, onTimeline = false, timelineHeight?: number) => {
     const category = categories.find((item) => item.id === task.categoryId);
-    const completed = task.status === 'finished' || completion.isCompleting(task.id);
+    const completed = (task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
     const toggle = (element: Element) => completion.toggleCompletion(task.id, task.status === 'finished', element, () => toggleTaskStatus(task.id));
     const compactTimeline = onTimeline && timelineHeight !== undefined && timelineHeight < 30;
     const sizeClass = onTimeline
       ? `h-full ${compactTimeline ? 'py-0.5' : 'py-1'}`
       : 'min-h-[43px] py-1.5';
     return (
-      <button
+      <div
         key={task.id}
         data-completing={completion.isCompleting(task.id)}
-        type="button"
         draggable
         onDragStart={(event) => event.dataTransfer.setData('text/plain', task.id)}
-        onClick={(event) => { event.stopPropagation(); setInspectingTask(task); }}
-        className={`group flex w-full shrink-0 items-start gap-2 overflow-hidden rounded-lg border px-2 text-left text-xs leading-tight transition-[filter,box-shadow] duration-150 ease-out hover:brightness-110 ${sizeClass} ${completed ? 'opacity-60' : ''}`}
+        className={`group flex w-full shrink-0 items-start gap-[0.8625rem] overflow-hidden rounded-lg border px-2 text-left text-xs leading-tight transition-[filter,box-shadow] duration-150 ease-out hover:brightness-110 ${sizeClass} ${completed ? 'opacity-60' : ''}`}
         style={{
           borderColor: category?.color || 'rgba(167,123,243,.55)',
           backgroundColor: category?.color ? `${category.color}26` : 'rgba(167,123,243,.16)',
           color: 'var(--foreground)',
         }}
-        aria-label={`${task.title}${task.scheduledTime ? ` at ${task.scheduledTime}` : ''}`}
       >
         <span className="mt-0.5 inline-flex shrink-0" onClick={(event) => event.stopPropagation()}>
           <span
             role="checkbox"
-            aria-checked={completed} aria-label={`Complete ${task.title}`} aria-disabled={completion.isSaving(task.id)}
+            aria-checked={completed} aria-label={`${completed ? 'Reopen' : 'Complete'} ${task.title}`} aria-disabled={completion.isSaving(task.id)}
             tabIndex={0}
             onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); event.stopPropagation(); toggle(event.currentTarget); } }}
             onClick={(event) => { event.stopPropagation(); toggle(event.currentTarget); }}
-            className={`completion-checkbox flex ${compact ? 'h-3 w-3' : 'h-4 w-4'} items-center justify-center rounded border ${completed ? 'border-primary bg-primary text-primary-foreground' : 'border-current/50'}`}
-          >{completed && <Check className="h-3 w-3" />}</span>
+            className={`completion-checkbox task-completion-checkbox ${compact ? 'size-3' : 'size-4'}`}
+          ><Check aria-hidden="true" /></span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className={`block task-title completion-title font-medium ${task.status === 'finished' ? 'line-through' : ''}`}>{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}{task.title}</span>
+          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); setInspectingTask(task); }} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
           {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
@@ -407,7 +404,7 @@ export default function SchedulePage() {
             </span>
           )}
         </span>
-      </button>
+      </div>
     );
   };
 

@@ -7,6 +7,7 @@ export class CompletionQueue {
   private pending = new Map<string, Pending>();
   constructor(private changed: () => void, private failed: (error: unknown) => void) {}
   ids() { return new Set([...this.pending].flatMap(([id, entry]) => entry.completing ? [id] : [])); }
+  reopeningIds() { return new Set([...this.pending].flatMap(([id, entry]) => !entry.completing ? [id] : [])); }
   isSaving(id: string) { return this.pending.get(id)?.saving ?? false; }
   toggle(id: string, completed: boolean, commit: () => void | Promise<void>): boolean {
     const current = this.pending.get(id);

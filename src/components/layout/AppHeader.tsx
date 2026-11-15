@@ -2,7 +2,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { FocusLabel } from '@/components/FocusLabel';
-import { useMemo } from 'react';
+import { useMemo, useState, type MouseEvent } from 'react';
 import { useLocation } from 'wouter';
 import {
   Menu,
@@ -22,6 +22,11 @@ import {
   Settings,
 } from 'lucide-react';
 import { PWAInstallButton } from '../PWAInstallButton';
+import { AnimatePresence } from 'framer-motion';
+import { GoalSpotlight } from '@/components/goals/GoalSpotlight';
+import { GoalEditModal } from '@/components/GoalEditModal';
+import type { HeaderSpotlightAnchor } from '@/components/goals/CommitmentSpotlight';
+import { useTasks } from '@/hooks/useTasks';
 import { useGoals } from '@/hooks/useGoals';
 import { useHabits } from '@/hooks/useHabits';
 import { HabitIcon } from '@/components/habits/HabitIcon';
@@ -40,7 +45,17 @@ interface AppHeaderProps {
 export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const { todayId } = useActivityDay();
   const [location, setLocation] = useLocation();
-  const { goals } = useGoals();
+  const { goals, addGoal, updateGoal, archiveGoal } = useGoals();
+  const { allTasks } = useTasks();
+  const [spotlight, setSpotlight] = useState<{ id: string; anchor: HeaderSpotlightAnchor }>();
+  const [editing, setEditing] = useState<string>();
+  const activeGoal = goals.find(goal => goal.id === spotlight?.id);
+  const editingGoal = goals.find(goal => goal.id === editing);
+  const openGoal = (id: string, event: MouseEvent<HTMLButtonElement>) => {
+    const trigger = event.currentTarget;
+    const bounds = trigger.getBoundingClientRect();
+    setSpotlight({ id, anchor: { x: bounds.left + bounds.width / 2, top: bounds.bottom, trigger } });
+  };
   const {
     savedHabits,
     historyLogs,
@@ -144,7 +159,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
           {headerGoals.length > 0 && (
             <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
               <div className="hidden max-w-[30vw] items-center gap-1.5 overflow-x-auto [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden" aria-label="Selected goals">
-                {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={() => setLocation(`/goals?goalId=${encodeURIComponent(goal.id)}`)} title={goal.title} className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground hover:border-violet-400/55 hover:bg-violet-500/15"><Target className="h-3.5 w-3.5 shrink-0 text-violet-300" /><span className="truncate">{goal.title}</span></button>)}
+                {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={(event) => openGoal(goal.id, event)} aria-haspopup="dialog" title={goal.title} className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground hover:border-violet-400/55 hover:bg-violet-500/15"><Target className="h-3.5 w-3.5 shrink-0 text-violet-300" /><span className="truncate">{goal.title}</span></button>)}
               </div>
             </div>
           )}
@@ -159,7 +174,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
                       aria-label={`${habit.name}${active ? ', progress logged' : ', log progress'}`} aria-pressed={active}
                       className={`header-habit-shortcut group relative flex h-8 w-8 shrink-0 items-center justify-center rounded-full border transition-[color,border-color,background-color] duration-[var(--ui-motion-standard)] ease-[var(--ui-motion-ease)] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary sm:h-9 sm:w-9 ${active ? 'border-teal-400 bg-teal-400 text-teal-950 hover:bg-teal-300' : 'border-teal-400/25 bg-teal-950 text-teal-400 hover:border-teal-400/60'}`}>
                       <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0" />
-                    </button></TooltipTrigger><TooltipContent side="bottom" sideOffset={8} className="flex items-center gap-2 rounded-xl font-semibold">{habit.name}{active && <span className="text-[10px] font-medium opacity-75">Progress logged</span>}</TooltipContent></Tooltip>;
+                    </button></TooltipTrigger><TooltipContent side="bottom" sideOffset={8} className="max-w-64 rounded-xl"><span className="font-semibold">{habit.name}</span>{active && <span className="ml-2 text-[10px] opacity-75">Progress logged</span>}{habit.notes && <p className="mt-1 whitespace-pre-wrap break-words text-xs leading-relaxed">{habit.notes}</p>}</TooltipContent></Tooltip>;
                   })}
                 </div>
               )}
@@ -174,11 +189,16 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
 
         {headerGoals.length > 0 && <div className="flex justify-center border-t border-border/40 px-3 py-1.5 lg:hidden" aria-label="Selected goals">
           <div className="flex max-w-[90vw] gap-1 overflow-x-auto [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-            {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={() => setLocation(`/goals?goalId=${encodeURIComponent(goal.id)}`)} title={goal.title} className="max-w-36 shrink-0 truncate rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1 text-[10px] font-medium text-foreground">{goal.title}</button>)}
+            {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={(event) => openGoal(goal.id, event)} aria-haspopup="dialog" title={goal.title} className="max-w-36 shrink-0 truncate rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1 text-[10px] font-medium text-foreground">{goal.title}</button>)}
           </div>
         </div>}
 
       </header>
+      <AnimatePresence>{spotlight && activeGoal && <GoalSpotlight key={activeGoal.id} goal={activeGoal} goals={goals} tasks={allTasks} anchor={spotlight.anchor}
+        onClose={() => setSpotlight(undefined)} onEdit={goal => setEditing(goal.id)} onStatus={(goal, status) => updateGoal(goal.id, { status })} />}</AnimatePresence>
+      {editingGoal && <GoalEditModal key={editingGoal.id} isOpen goal={editingGoal} allGoals={goals} onSave={async goal => { await addGoal(goal); }}
+        onUpdate={updateGoal} onArchive={archiveGoal} onClose={() => setEditing(undefined)} />}
+
 
 
     </>

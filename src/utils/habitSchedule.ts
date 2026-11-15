@@ -19,6 +19,7 @@ function isComplete(habit: HabitDefinition, history: HabitHistory, date: string)
   const state = history[habit.id]?.[date];
   if (!state || state.status === 'skipped') return false;
   if (state.status === 'finished') return true;
+  if (state.focusSeconds) return false;
   if (habit.type !== 'checkmark' && typeof state.value === 'number' && Number.isFinite(state.value)) {
     return isHabitTargetMet(habit, state.value);
   }

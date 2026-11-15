@@ -3,17 +3,20 @@ import { promiseHealLimit, promiseBreakCount, promiseHealCount } from '@/utils/p
 import { motion } from 'framer-motion';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { CommitmentCarousel } from './CommitmentCarousel';
-import { useState, type ReactNode } from 'react';
+import { useState, type CSSProperties, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, Pencil, RotateCcw, Unplug, X } from 'lucide-react';
 import type { WallItem } from '@/utils/goalWall';
 
 /** The same accessible detail and action surface for both walls. */
-export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, onEdit, onStatus, onHeal, statusNeedsConnection = false, children }: {
+export type HeaderSpotlightAnchor = { x: number; top: number; trigger: HTMLButtonElement };
+
+export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, onEdit, onStatus, onHeal, statusNeedsConnection = false, anchor, children }: {
   item: T; kind: 'goal' | 'promise'; onClose: () => void; onEdit: (item: T) => void;
   onStatus: (item: T, status: 'active' | 'completed' | 'broken') => Promise<void>;
   statusNeedsConnection?: boolean;
   onHeal?: (item: T) => Promise<void>;
+  anchor?: HeaderSpotlightAnchor;
   children?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
@@ -39,12 +42,17 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
   };
   return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
     <Dialog.Portal forceMount>
-      <Dialog.Overlay forceMount asChild><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={UI_TRANSITION} className="fixed inset-0 z-50 bg-black/75 surface-tint" /></Dialog.Overlay>
+      <Dialog.Overlay forceMount asChild><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={anchor ? surfaceMotion().transition : UI_TRANSITION} className={anchor ? "fixed inset-0 z-[105] bg-black/40" : "fixed inset-0 z-50 bg-black/75 surface-tint"} /></Dialog.Overlay>
       <Dialog.Content forceMount asChild aria-describedby="commitment-notes" onCloseAutoFocus={event => {
         event.preventDefault();
+        if (anchor?.trigger.isConnected) { anchor.trigger.focus({ preventScroll: true }); return; }
         document.querySelector<HTMLElement>(`[data-goal-id="${CSS.escape(item.id)}"] button`)?.focus();
       }}>
-      <motion.div {...surfaceMotion()} className="app-glass-surface app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto max-h-[90dvh] w-[min(94vw,900px)] overflow-y-auto rounded-[var(--app-radius-panel)] border border-border bg-card p-5 shadow-2xl sm:p-8">
+      <motion.div {...surfaceMotion()} {...(anchor ? {
+        initial: { y: '-1.5rem', opacity: 0, scale: .97 }, animate: { y: 0, opacity: 1, scale: 1 }, exit: { y: '-1rem', opacity: 0 },
+        transition: surfaceMotion().transition,
+        style: { '--header-goal-x': anchor.x + 'px', '--header-goal-top': anchor.top + 'px' } as CSSProperties,
+      } : {})} className={`app-popup-surface fixed overflow-y-auto overscroll-contain border border-border bg-card p-5 shadow-xl sm:p-8 ${anchor ? 'header-goal-drawer z-[106]' : 'app-glass-surface inset-x-0 top-[5dvh] z-50 mx-auto max-h-[90dvh] w-[min(94vw,900px)] rounded-[var(--app-radius-panel)]'}`}>
         {!!item.images?.length && <CommitmentCarousel images={item.images} title={item.title} broken={broken} className="mb-5 h-[min(32dvh,300px)]" />}
         <div className="flex items-start justify-between gap-4">
           <div><p className={`mb-2 text-[10px] font-bold uppercase tracking-[.2em] ${broken ? 'text-muted-foreground' : 'text-primary'}`}>{kind} · {item.status === 'active' ? ['at-risk', 'off-track', 'medium'].includes(item.health) ? 'At risk' : 'On track' : item.status}</p>

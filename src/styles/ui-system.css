@@ -71,10 +71,21 @@
   transition: background-color var(--ui-motion-fast) var(--ui-motion-ease),
     border-color var(--ui-motion-fast) var(--ui-motion-ease), color var(--ui-motion-fast) var(--ui-motion-ease);
 }
+@media (pointer: coarse) {
+  .task-status-control::before { content: ''; position: absolute; inset: -8px; }
+}
 .completion-title { transition: color var(--ui-motion-standard) var(--ui-motion-ease), opacity var(--ui-motion-standard) var(--ui-motion-ease); }
 [data-completing="true"] .completion-title, [data-finishing="true"] .completion-title { opacity: .65; text-decoration: line-through; }
 .completion-checkbox[aria-checked="true"] svg, .completion-checkbox[aria-pressed="true"] svg,
 .ui-status-control[data-state="checked"] svg { animation: ui-fade-in var(--ui-motion-fast) var(--ui-motion-ease); }
+.task-status-control[aria-checked="true"] > svg {
+  transform-origin: center;
+  animation: task-status-check var(--ui-motion-standard) var(--ui-motion-ease);
+}
+@keyframes task-status-check {
+  from { opacity: 0; transform: scale(.72); }
+  to { opacity: 1; transform: scale(1); }
+}
 .app-row, .app-button-secondary {
   transition: background-color var(--ui-motion-fast) var(--ui-motion-ease),
     border-color var(--ui-motion-fast) var(--ui-motion-ease), color var(--ui-motion-fast) var(--ui-motion-ease);

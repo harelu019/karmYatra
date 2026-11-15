@@ -4,6 +4,7 @@ import type { Goal } from '@/types/goals';
 import type { DayRecord } from '@/types/dayCycle';
 import type { PendingDayClosure } from '@/lib/dayClosureIntent';
 import { parseLocalDateId, toLocalDateId } from './localDate';
+import { isArchivedCommitment } from './commitmentStatus';
 
 /** Closing a review and deliberately crossing a calendar day are separate choices. */
 export function hasKaalchakraCross(record?: Pick<DayRecord, 'status' | 'closureRitual'>): boolean {
@@ -48,6 +49,15 @@ export function primaryKaalchakraGoal(goals: Goal[], todayId: string): Goal | un
   const active = goals.filter(goal => goal.status === 'active' && goalDeadlineId(goal.deadline));
   const pinned = active.filter(goal => goal.kaalchakraPinnedAt).sort((a, b) => b.kaalchakraPinnedAt!.localeCompare(a.kaalchakraPinnedAt!) || a.id.localeCompare(b.id));
   return pinned[0] ?? active.filter(goal => goalDeadlineId(goal.deadline)! >= todayId).sort((a, b) => goalDeadlineId(a.deadline)!.localeCompare(goalDeadlineId(b.deadline)!))[0] ?? active[0];
+}
+
+export function getKaalchakraGoalSelection(goals: Goal[], selection: string, calendarId: string, { excludeArchived = false } = {}) {
+  const availableGoals = excludeArchived ? goals.filter(goal => !isArchivedCommitment(goal)) : goals;
+  const linkedGoals = availableGoals.filter(goal => goal.showInKaalchakra);
+  const selectedId = linkedGoals.some(goal => goal.id === selection) ? selection : 'all';
+  const selectedGoals = selectedId === 'all' ? linkedGoals : linkedGoals.filter(goal => goal.id === selectedId);
+  const primary = selectedId === 'all' ? primaryKaalchakraGoal(linkedGoals, calendarId) : selectedGoals[0];
+  return { goals: availableGoals, linkedGoals, selectedGoals, selectedId, primary };
 }
 
 export const monthId = (dateId: string) => `${dateId.slice(0, 7)}-01`;

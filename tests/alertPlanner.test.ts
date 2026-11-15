@@ -47,6 +47,20 @@ test('cycle warning expires before completion and remains a silent gentle visual
   assert.equal(timerFacts('uid', cycle, null, { ...settings, breakOneMinuteWarning: true }, end.fireAt).some(f => f.id.includes(':warning:')), false);
 });
 
+test('timer alarm context counts the fired phase and keeps locally linked titles out of remote snapshots', () => {
+  const linked = { ...session, completedFocusCycles: 2, completedBreakCycles: 1, taskTitle: 'Read examples' };
+  const focus = timerFacts('uid', linked, null, settings, 1000)[0];
+  assert.deepEqual(applyAlertPolicy(focus, settings)?.timerContext, { focusCycles: 3, breakCycles: 1, taskTitle: 'Read examples' });
+  const breaking = { ...linked, phase: 'shortBreak' as const };
+  const wire = createTimerAlertSnapshot({ ownerDeviceId: 'origin', runId: 'run', focus: breaking, chill: null,
+    flowAlertIntervalMinutes: 10, now: 2000 });
+  const remote = readTimerAlertSnapshot(wire, 'receiver')!;
+  const facts = timerFacts('uid', remote.focus, null, { ...settings, breakOneMinuteWarning: true }, 2000);
+  assert.deepEqual(facts.find(f => f.id.includes(':end:'))?.timerContext, { focusCycles: 2, breakCycles: 2 });
+  assert.deepEqual(facts.find(f => f.id.includes(':warning:'))?.timerContext, { focusCycles: 2, breakCycles: 1 });
+  assert.equal(JSON.stringify(wire).includes('Read examples'), false);
+});
+
 test('contextual timer overrides survive passive handoff and apply identically on receiving installation', () => {
   const origin = { ...session, focusAlertPolicy: { soundMode: 'alarm' as const, volume: .4, quietException: true },
     breakAlertPolicy: { enabled: false } };

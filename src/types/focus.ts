@@ -1,6 +1,17 @@
 import type { AlertPolicyOverride } from '@/lib/alerts/policy';
 import type { FocusInterval } from '../utils/focusIntervals';
 
+export interface FocusHabitTarget {
+  habitId: string;
+  name: string;
+  trackMinutes: boolean;
+  expectedSeconds?: number;
+}
+
+export interface FocusHabitWork extends FocusHabitTarget {
+  durationSeconds: number;
+}
+
 export interface FocusTaskTarget {
   taskId: string;
   taskTitle: string;
@@ -41,6 +52,9 @@ export interface FocusSession {
   focusRunId?: string;
   activeIntervals?: FocusInterval[];
   taskAttributions?: FocusTaskWork[];
+  habitAttributions?: FocusHabitWork[];
+  completedHabitIds?: string[];
+  habitDecisionAt?: string;
   // Task Snapshot
   taskId?: string | null;
   taskTitle?: string | null;
@@ -84,6 +98,9 @@ export interface ActiveFocusSession {
   taskWork?: FocusTaskWork[];
   taskRunTotals?: Record<string, number>;
   taskElapsedAtLink?: number;
+  focusHabit?: FocusHabitTarget | null;
+  habitWork?: FocusHabitWork[];
+  habitElapsedAtLink?: number;
   focusAlertPolicy?: AlertPolicyOverride;
   breakAlertPolicy?: AlertPolicyOverride;
   flowAlertIntervalMinutes?: number; // optional periodic milestone alert interval for Flow mode

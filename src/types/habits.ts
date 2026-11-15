@@ -16,6 +16,9 @@ export interface HabitSchedule {
 export interface HabitState {
   status: HabitStatus;
   value?: number;
+  updatedAt?: string;
+  /** Automatic credit in the merged view. Never written as manual history. */
+  focusSeconds?: number;
   /** True if satisfied via the smaller "minimum version" on a tough day */
   isMinimumVersion?: boolean;
 }
@@ -66,6 +69,8 @@ export interface HabitDefinition {
   // ── Plan 2 Habit v2 Additions ──────────────────────────────────────────
   /** Target focus duration in minutes for time_based habits (e.g. 120 for 2h) */
   targetFocusMinutes?: number;
+  expectedMinutes?: number;
+  notes?: string;
   /** Associated category for auto-filling focus minutes */
   categoryId?: string;
   /** Optional smaller minimum target for hard days that keeps streak alive */
@@ -87,6 +92,7 @@ export interface HabitTrackerBackup {
   history: HabitHistory;
   settings: {
     source: 'journalsAbhiTak';
+    includesFocusTime?: boolean;
   };
 }
 

@@ -7,7 +7,7 @@ import { formatDurationSeconds } from '@/utils/focusTime';
 import { planTaskReminders, localNotificationTimestamp } from '@/utils/taskReminders';
 import { taskTargetAlarm } from '@/utils/taskFocusProgress';
 import { focusAlertDeadline } from '@/utils/timerAlertReplication';
-import type { AlertInput } from './model';
+import type { AlertInput, TimerAlertContext } from './model';
 import { resolveAlertPolicy, type AlertCategory, type AlertPolicyOverride } from './policy';
 
 export interface AlertFact {
@@ -18,6 +18,7 @@ export interface AlertFact {
   body: string;
   route: string;
   taskId?: string;
+  timerContext?: TimerAlertContext;
   remoteTimer?: boolean;
   expiresAt?: number;
   override?: AlertPolicyOverride;
@@ -30,12 +31,27 @@ export function applyAlertPolicy(fact: AlertFact, settings: LuminaSettings): Ale
   const policy = resolveAlertPolicy({...settings, quietHoursEnabled: false}, fact.category, fact.fireAt, fact.override);
   if (!policy.enabled) return null;
   return {id:fact.id, category:fact.category, title:fact.title, body:fact.body, route:fact.route,
+    ...(fact.timerContext ? {timerContext:fact.timerContext} : {}),
     ...(fact.taskId ? {taskId:fact.taskId} : {}), ...(fact.remoteTimer ? {remoteTimer:true} : {}), fireAt:fact.fireAt, expiresAt: Math.min(fact.expiresAt ?? Infinity, fact.fireAt + Math.max(1_000, policy.graceMinutes * 60_000)),
     soundMode: policy.soundMode, soundVolume: policy.volume, rampSeconds: policy.rampSeconds,
     chimePreset: settings.chimePreset, systemNotification: policy.banner, paused: policy.paused,
     privateBanner: policy.privateBanner, attention: policy.attention, fullscreen: policy.fullscreen,
     ...(settings.quietHoursEnabled && !policy.quietException ? {quietHours: {start: settings.quietHoursStart, end: settings.quietHoursEnd}} : {}),
   };
+}
+
+function timerContext(session: ActiveFocusSession | null, taskTitle = session?.taskTitle, completedPhase?: 'focus' | 'break'): TimerAlertContext | undefined {
+  const context: TimerAlertContext = {};
+  // Leave room for the current phase completion even for unusually old snapshots.
+  const validCount = (count: number | undefined): count is number =>
+    typeof count === 'number' && Number.isInteger(count) && count >= 0 && count < 0xffffffff;
+  if (session && session.mode !== 'flow') {
+    if (validCount(session.completedFocusCycles)) context.focusCycles = session.completedFocusCycles + Number(completedPhase === 'focus');
+    else if (completedPhase === 'focus' && validCount(session.round)) context.focusCycles = Math.max(1, session.round);
+    if (validCount(session.completedBreakCycles)) context.breakCycles = session.completedBreakCycles + Number(completedPhase === 'break');
+  }
+  if (typeof taskTitle === 'string' && taskTitle.trim()) context.taskTitle = Array.from(taskTitle.trim()).slice(0, 256).join('');
+  if (Object.keys(context).length) return context;
 }
 
 export function timerFacts(uid: string, session: ActiveFocusSession | null, chill: ActiveChill | null, settings: LuminaSettings, now: number,
@@ -56,6 +72,7 @@ export function timerFacts(uid: string, session: ActiveFocusSession | null, chil
       }});
   }
   if (target) facts.push({id: target.id, category: 'focus', override:session?.focusAlertPolicy, fireAt: target.fireAt, route: '/focus', taskId: target.taskId,
+    timerContext: timerContext(session, target.title),
     title: 'Task focus target reached', body: `${target.title} has reached ${formatDurationSeconds(target.targetSeconds)} of focus. Your timer keeps counting.`});
   if (session?.status !== 'running') return facts;
   if (session.mode === 'flow') {
@@ -67,19 +84,20 @@ export function timerFacts(uid: string, session: ActiveFocusSession | null, chil
     for (const step of [reached, reached + 1]) {
       if (step === 0) continue;
       facts.push({id: `flow:${session.sessionId}:${interval}:${step}`, category:'flow', override: session.focusAlertPolicy, fireAt:origin + step * period,
-        route:'/focus', title:'Flow milestone', body:`You have been focused for ${step * interval} minutes.`});
+        route:'/focus', title:'Flow milestone', body:`You have been focused for ${step * interval} minutes.`, timerContext: timerContext(session)});
     }
     return facts;
   }
   const fireAt = focusAlertDeadline(session);
   const base = `focus:${session.sessionId}:${session.phase}:${session.startedAt}`;
   const isFocus = session.phase === 'focus';
+  const context = timerContext(session, session.taskTitle, isFocus ? 'focus' : 'break');
   facts.push({id:`${base}:end:${session.targetDurationSeconds}`, category:isFocus ? 'focus' : 'cycleBreak', override:isFocus ? session.focusAlertPolicy : session.breakAlertPolicy, fireAt, route:'/focus',
-    title:isFocus ? `Focus block ${(session.completedFocusCycles ?? Math.max(0, session.round - 1)) + 1} complete` : 'Break complete',
+    title:isFocus ? `Focus block ${context?.focusCycles ?? 1} complete` : 'Break complete', timerContext: context,
     body:isFocus ? 'Your break is ready. Focus time keeps counting until you move on.' : 'Your break has ended.'});
   if (!isFocus && settings.breakOneMinuteWarning && session.targetDurationSeconds > 60 && fireAt > now) {
     facts.push({id:`${base}:warning:${session.targetDurationSeconds}`, category:'cycleBreak', fireAt:fireAt - 60_000, expiresAt:fireAt - 1,
-      route:'/focus', title:'One minute left in your break', body:'Your next focus block is nearly ready.', override:{...session.breakAlertPolicy, soundMode:'silent', attention:false}});
+      route:'/focus', title:'One minute left in your break', body:'Your next focus block is nearly ready.', timerContext: timerContext(session), override:{...session.breakAlertPolicy, soundMode:'silent', attention:false}});
   }
   return facts;
 }

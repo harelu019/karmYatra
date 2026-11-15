@@ -38,6 +38,8 @@ function safeFocus(session: ActiveFocusSession | null): ActiveFocusSession | nul
     breakAlertPolicy: sanitizeAlertPolicies({ cycleBreak: session.breakAlertPolicy }).cycleBreak,
     targetDurationSeconds: session.targetDurationSeconds, elapsedSeconds: session.elapsedSeconds,
     lastTickAt: session.lastTickAt, round: session.round, completedFocusCycles: session.completedFocusCycles,
+    completedBreakCycles: typeof session.completedBreakCycles === 'number' && Number.isInteger(session.completedBreakCycles) &&
+      session.completedBreakCycles >= 0 && session.completedBreakCycles < 0xffffffff ? session.completedBreakCycles : undefined,
     breakDurationOverrideSeconds: session.breakDurationOverrideSeconds,
     deviceId: session.deviceId, deviceLabel: session.deviceLabel,
     lastHeartbeat: session.lastHeartbeat, notes: '', distractions: [],

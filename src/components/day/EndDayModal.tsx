@@ -11,6 +11,7 @@ import { getOccurrenceDate, getTaskSeriesId } from '@/utils/taskRecurrence';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
 import { ChevronDown } from 'lucide-react';
 import { KaalchakraExperience } from '@/components/kaalchakra/KaalchakraExperience';
+import { KaalchakraDayReview } from '@/context/KaalchakraContext';
 import { EveningReviewShell } from './EveningReviewShell';
 import { activityDateId } from '@/utils/activityDay';
 import React, { useState, useMemo, useRef, useEffect } from "react";
@@ -629,8 +630,10 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     ),
     calendar: (
       <section className="border-t border-border/50 pt-5" aria-label="Goal Calendar">
-            <KaalchakraExperience key={targetDateId} compact reviewDate={targetDateId} preparedDate={ritualDate === todayId ? ritualDate : null} onPrepare={date => { if (date === targetDateId) setRitualDate(date); }} onReset={() => setRitualDate(null)} />
-          </section>
+        <KaalchakraDayReview>
+          <KaalchakraExperience key={targetDateId} compact reviewDate={targetDateId} preparedDate={ritualDate === todayId ? ritualDate : null} onPrepare={date => { if (date === targetDateId) setRitualDate(date); }} onReset={() => setRitualDate(null)} />
+        </KaalchakraDayReview>
+      </section>
     ),
     tomorrow: <Collapsible open={tomorrowExpanded} onOpenChange={setTomorrowExpanded} className="border-t border-border/50 pt-3">
       <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-left text-sm font-semibold hover:bg-muted/40 focus-visible:outline-ring">

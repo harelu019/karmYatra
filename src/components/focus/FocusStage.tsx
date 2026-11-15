@@ -9,7 +9,8 @@ import { formatDigitalTimer } from '@/utils/focusTime';
 import { canChangeFocusMode } from '@/utils/focusTimerRules';
 
 export type FocusTimer = ReturnType<typeof useFocusTimer>;
-export function openImmersion() { window.dispatchEvent(new Event('karmyatra:open-immersion')); }
+export type ImmersionRequest = 'focus' | 'standalone-break';
+export function openImmersion(mode: ImmersionRequest = 'focus') { window.dispatchEvent(new CustomEvent('karmyatra:open-immersion', { detail: mode })); }
 
 function FocusClockReadout({ flow, resting, targetSeconds }: { flow: boolean; resting: boolean; targetSeconds: number }) {
   const seconds = useFocusTimerDisplay();
@@ -55,10 +56,10 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
     <div className="focus-stage-content flex min-h-0 flex-col items-center justify-center gap-[clamp(8px,2dvh,22px)] px-3 py-3 text-center sm:px-8">
       {!immersive && <div className="focus-stage-heading">
         <div className="focus-stage-emblem mx-auto mb-3 flex h-12 w-12 items-center justify-center rounded-2xl border border-current/15 bg-current/5">{resting ? <Coffee className="h-6 w-6" /> : <BrandIcon className="h-6 w-6" />}</div>
-        <p className="text-[10px] font-bold uppercase tracking-[.24em] opacity-60">{resting ? session?.phase === 'longBreak' ? 'Long break' : 'Break' : flow ? 'Open-ended flow' : 'Deep work'}</p>
+        <p className="text-[10px] font-bold uppercase tracking-[.24em] opacity-60">{resting ? session?.phase === 'longBreak' ? 'Long break' : 'Break' : flow ? 'Open-ended flow' : 'Focus'}</p>
         <h2 className="mt-2 font-serif text-[clamp(20px,3.5dvh,36px)] font-semibold">{title}</h2>
       </div>}
-      <FocusTaskPicker minimal />
+      {!resting && <FocusTaskPicker minimal />}
       <div className="w-full max-w-md">
         <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} />
         <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Break paused' : 'Focus paused'}</p>

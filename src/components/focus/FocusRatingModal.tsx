@@ -1,3 +1,5 @@
+import type { FocusHabitWork } from '@/types/focus';
+import { surfaceMotion } from '@/lib/uiMotion';
 import * as React from "react";
 import { motion } from "framer-motion";
 import { Star, X, Check, Sparkles } from "lucide-react";
@@ -7,23 +9,26 @@ import { formatDurationSeconds } from "@/utils/focusTime";
 
 interface FocusRatingModalProps {
   session: NewFocusSessionInput;
-  onSubmit: (rating?: number, note?: string) => void;
+  habits?: FocusHabitWork[];
+  onSubmit: (rating?: number, note?: string, completedHabitIds?: string[]) => void;
 }
 
 export function FocusRatingModal({
   session,
+  habits = [],
   onSubmit,
 }: FocusRatingModalProps) {
-  const [rating, setRating] = React.useState<number>(5);
+  const [rating, setRating] = React.useState<number>(session.rating ?? 5);
   const [hoverRating, setHoverRating] = React.useState<number>(0);
-  const [note, setNote] = React.useState<string>("");
+  const [note, setNote] = React.useState<string>(session.ratingNote ?? "");
+  const [completed, setCompleted] = React.useState(() => new Set(session.completedHabitIds));
   const submittedRef = React.useRef(false);
 
   const submitOnce = React.useCallback((nextRating?: number, nextNote?: string) => {
     if (submittedRef.current) return;
     submittedRef.current = true;
-    onSubmit(nextRating, nextNote);
-  }, [onSubmit]);
+    onSubmit(nextRating, nextNote, habits.filter(habit => completed.has(habit.habitId)).map(habit => habit.habitId));
+  }, [onSubmit, habits, completed]);
 
   const handleSubmit = () => submitOnce(rating, note.trim() || undefined);
   const handleSkip = () => submitOnce(undefined, undefined);
@@ -34,9 +39,7 @@ export function FocusRatingModal({
         <Dialog.Overlay className="fixed inset-0 z-[11000] bg-black/60 surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-[11001] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl app-popup-surface outline-none">
           <motion.div
-            initial={{ opacity: 0, scale: 0.95, y: 10 }}
-            animate={{ opacity: 1, scale: 1, y: 0 }}
-            transition={{ duration: 0.2 }}
+            {...surfaceMotion()}
             className="rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
           >
           {/* Header */}
@@ -120,6 +123,18 @@ export function FocusRatingModal({
             />
           </div>
 
+          {habits.length > 0 && <fieldset className="mt-5 space-y-2">
+            <legend className="mb-2 text-xs font-semibold text-foreground">Habit completion</legend>
+            {habits.map(habit => <div key={habit.habitId} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/65 bg-muted/20 p-3">
+              <div className="min-w-0"><p className="break-words text-sm font-semibold">{habit.name}</p>
+                <p className="text-xs text-muted-foreground">{formatDurationSeconds(habit.durationSeconds)} focused · {formatDurationSeconds(habit.expectedSeconds ?? 0)} expected</p></div>
+              <div role="group" aria-label={`Status for ${habit.name}`} className="flex gap-1">
+                {[{ done: false, label: 'Leave as is' }, { done: true, label: 'Complete' }].map(({ done, label }) => <button key={label} type="button" aria-pressed={completed.has(habit.habitId) === done}
+                  onClick={() => setCompleted(previous => { const next = new Set(previous); if (done) next.add(habit.habitId); else next.delete(habit.habitId); return next; })}
+                  className={`rounded-lg px-2 py-1.5 text-xs font-medium transition-colors ${completed.has(habit.habitId) === done ? 'bg-primary/15 text-primary' : 'text-muted-foreground hover:bg-muted'}`}>{label}</button>)}
+              </div>
+            </div>)}
+          </fieldset>}
           {/* Action buttons */}
           <div className="mt-6 flex items-center justify-end gap-2.5">
             <button
@@ -127,7 +142,7 @@ export function FocusRatingModal({
               onClick={handleSkip}
               className="px-3.5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground transition-colors"
             >
-              Skip
+              Skip rating
             </button>
             <button
               type="button"

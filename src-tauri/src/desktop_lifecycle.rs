@@ -108,8 +108,22 @@ pub struct AttentionAlert {
     pub id: String,
     pub title: String,
     pub body: String,
+    pub category: String,
     pub fire_at: u64,
     pub fullscreen: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub timer_context: Option<TimerAlertContext>,
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimerAlertContext {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub focus_cycles: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_cycles: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub task_title: Option<String>,
 }
 
 type ReadActive = fn(&AppHandle) -> Result<Vec<AttentionAlert>, String>;
@@ -313,9 +327,13 @@ pub fn attention_panel_ready(app: AppHandle, window: WebviewWindow, request_id: 
 
 /// Notify an already-created view without activating it again. Native service
 /// cancellation/namespace changes should call this as well as acknowledgements.
-pub fn refresh_attention(app: &AppHandle) {
+pub fn notify_attention_changed(app: &AppHandle) {
     let _ = app.emit_to("main", "desktop:attention-changed", ());
     let _ = app.emit_to(ATTENTION_WINDOW, "desktop:attention-changed", ());
+}
+
+pub fn refresh_attention(app: &AppHandle) {
+    notify_attention_changed(app);
     if let Ok(service) = backend(app) {
         if let Ok(alerts) = (service.read_active)(app) {
             let ids: Vec<_> = alerts.iter().map(|alert| format!("{}:{}", alert.namespace, alert.id)).collect();
@@ -336,17 +354,19 @@ pub fn present_attention(app: &AppHandle) -> Result<(), String> {
     let alerts = (backend(app)?.read_active)(app)?;
     if alerts.is_empty() { return Ok(()); }
     let ids: Vec<_> = alerts.iter().map(|alert| format!("{}:{}", alert.namespace, alert.id)).collect();
-    {
+    let request_id = {
         let state = app.state::<LifecycleState>();
         let mut presented = state.presented.lock().map_err(|_| "Attention state is unavailable".to_owned())?;
         if ids.iter().all(|id| presented.contains(id)) { return Ok(()); }
         *presented = ids;
-    }
-    let request_id = app.state::<LifecycleState>().next_request.fetch_add(1, Ordering::AcqRel) + 1;
-    app.state::<LifecycleState>().pending_request.store(request_id, Ordering::Release);
+        let request_id = state.next_request.fetch_add(1, Ordering::AcqRel) + 1;
+        state.pending_request.store(request_id, Ordering::Release);
+        request_id
+    };
     let fullscreen = alerts.iter().any(|alert| alert.fullscreen);
     let handle = app.clone();
     app.run_on_main_thread(move || {
+        if handle.state::<LifecycleState>().pending_request.load(Ordering::Acquire) != request_id { return; }
         // Focused main is the only generic positive evidence it is safely on the
         // current workspace. Never activate a background main on an old workspace.
         if let Some(main) = handle.get_webview_window("main") {
@@ -363,14 +383,16 @@ pub fn present_attention(app: &AppHandle) -> Result<(), String> {
                     });
                 });
                 if spawned.is_err() {
-                    handle.state::<LifecycleState>().pending_request.store(0, Ordering::Release);
-                    create_attention_window(&handle, true);
+                    if confirm_panel_request(&handle.state::<LifecycleState>().pending_request, request_id) {
+                        create_attention_window(&handle, true);
+                    }
                 }
                 return;
             }
         }
-        handle.state::<LifecycleState>().pending_request.store(0, Ordering::Release);
-        create_attention_window(&handle, true);
+        if confirm_panel_request(&handle.state::<LifecycleState>().pending_request, request_id) {
+            create_attention_window(&handle, true);
+        }
     }).map_err(|error| format!("Alarm window could not be queued: {error}"))
 }
 
@@ -393,12 +415,20 @@ fn create_attention_window(handle: &AppHandle, activate: bool) {
         let Ok(alerts) = backend(handle).and_then(|service| (service.read_active)(handle)) else { return; };
         if alerts.is_empty() { return; }
         let fullscreen = activate && alerts.iter().any(|alert| alert.fullscreen);
-        // Recreate for a new occurrence: a reused hidden window may still belong
-        // to the old desktop. Placement of a new window remains compositor policy.
-        if let Some(previous) = handle.get_webview_window(ATTENTION_WINDOW) { let _ = previous.destroy(); }
+        if let Some(previous) = handle.get_webview_window(ATTENTION_WINDOW) {
+            if previous.is_visible().unwrap_or(false) && previous.is_focused().unwrap_or(false) {
+                if previous.is_fullscreen().is_ok_and(|current| current != fullscreen) {
+                    let _ = previous.set_fullscreen(fullscreen);
+                }
+                return;
+            }
+            // A hidden or unfocused window may still belong to an old workspace.
+            // Placement of a new window remains compositor policy.
+            let _ = previous.destroy();
+        }
         let result = WebviewWindowBuilder::new(handle, ATTENTION_WINDOW, WebviewUrl::App("attention.html".into()))
             .title("Karmyatra · Active alarms")
-            .inner_size(460.0, 390.0)
+            .inner_size(540.0, 600.0)
             .min_inner_size(320.0, 260.0)
             .center()
             .resizable(true)
@@ -408,8 +438,6 @@ fn create_attention_window(handle: &AppHandle, activate: bool) {
             .build();
         match result {
             Ok(window) => {
-                if backend(handle).and_then(|b| (b.read_active)(handle)).is_ok_and(|alerts| alerts.iter().any(|a| a.fullscreen)) { let _ = window.set_fullscreen(true); }
-                let _ = window.show();
                 // One request per new group. Never poll/steal focus repeatedly.
                 let activation_requested = activate && window.set_focus().is_ok();
                 if activate && (!activation_requested || !window.is_focused().unwrap_or(false)) {

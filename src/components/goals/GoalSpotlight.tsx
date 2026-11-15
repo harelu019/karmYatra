@@ -1,7 +1,7 @@
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useEffect, useState } from 'react';
 import { collection, getDocs } from '@/lib/dataStore';
-import { CommitmentSpotlight } from './CommitmentSpotlight';
+import { CommitmentSpotlight, type HeaderSpotlightAnchor } from './CommitmentSpotlight';
 import { db } from '../../lib/firebase';
 import { useAuth } from '../../context/AuthContext';
 import { useHabits } from '../../hooks/useHabits';
@@ -9,7 +9,8 @@ import type { Goal } from '../../types/goals';
 import type { SegmentTask } from '../../types/tasks';
 import type { HabitDefinition, TimeSegment } from '../../types/habits';
 
-export function GoalSpotlight({ goal, goals, tasks, onClose, onEdit, onStatus }: {
+export function GoalSpotlight({ goal, goals, tasks, onClose, onEdit, onStatus, anchor }: {
+  anchor?: HeaderSpotlightAnchor;
   goal: Goal; goals: Goal[]; tasks: SegmentTask[]; onClose: () => void;
   onEdit: (goal: Goal) => void; onStatus: (goal: Goal, status: 'active' | 'completed' | 'broken') => Promise<void>;
 }) {
@@ -34,7 +35,7 @@ export function GoalSpotlight({ goal, goals, tasks, onClose, onEdit, onStatus }:
   const deletedHabits = new Set(traces.filter(trace => trace.kind === 'habit').map(trace => trace.id));
   const linkedTasks = tasks.filter(task => task.goalId === goal.id);
   const parent = goals.find(item => item.id === goal.parentGoalId);
-  return <CommitmentSpotlight item={goal} kind="goal" onClose={onClose} onEdit={onEdit} onStatus={onStatus}>
+  return <CommitmentSpotlight item={goal} kind="goal" anchor={anchor} onClose={onClose} onEdit={onEdit} onStatus={onStatus}>
           <dl className="my-6 grid grid-cols-2 gap-4 rounded-xl border border-border bg-background/40 p-4 text-sm">
             <div><dt className="text-xs text-muted-foreground">Deadline</dt><dd>{goal.deadline ? formatCommitmentDate(goal.deadline, false) : 'No deadline'}</dd></div>
             <div><dt className="text-xs text-muted-foreground">Commitment</dt><dd className="capitalize">{goal.type}</dd></div>

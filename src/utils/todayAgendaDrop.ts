@@ -1,4 +1,5 @@
 export const TODAY_AGENDA_DRAG = 'karmyatra:today-agenda-row-drag';
+export const TODAY_AGENDA_CLOSED = 'karmyatra:today-agenda-closed';
 
 export type TodayAgendaDrag =
   | { kind: 'preview' | 'drop'; taskId: string; y: number }

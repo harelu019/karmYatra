@@ -8,6 +8,7 @@ import type { ChillSession } from '@/types/chill';
 import { useNotificationPermission } from '@/hooks/useNotificationPermission';
 import { useWallClock } from '@/hooks/useWallClock';
 import { taskAlertNotice, taskReminderEnabled } from '@/utils/taskReminders';
+import { TODAY_AGENDA_CLOSED } from '@/utils/todayAgendaDrop';
 import * as React from 'react';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { EditSessionModal } from '@/components/focus/EditSessionModal';
@@ -72,17 +73,29 @@ export function TodayAgenda() {
       focusTimeInput.current = false;
     }
   }, [open, selected?.id]);
+  React.useLayoutEffect(() => {
+    if (!open) return;
+    const agenda = panel.current;
+    if (agenda) agenda.inert = false;
+    document.documentElement.dataset.todayAgendaOpen = 'true';
+    return () => {
+      if (agenda) agenda.inert = true;
+      delete document.documentElement.dataset.todayAgendaOpen;
+      window.dispatchEvent(new Event(TODAY_AGENDA_CLOSED));
+    };
+  }, [open]);
   React.useEffect(() => {
     if (!open) return;
     let outsideClickTimer: ReturnType<typeof setTimeout> | undefined;
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[data-alert-policy-editor]')) return;
       setOpen(false);
       setSelectedId(null);
       if (panel.current?.contains(document.activeElement)) trigger.current?.focus();
     };
     const closeOutside = (event: MouseEvent) => {
       const path = event.composedPath();
+      if (path.some(node => node instanceof Element && node.hasAttribute('data-alert-policy-editor'))) return;
       if ((panel.current && path.includes(panel.current)) || (trigger.current && path.includes(trigger.current))) return;
       // Row drag suppresses its trailing click during dispatch.
       clearTimeout(outsideClickTimer);
@@ -95,12 +108,10 @@ export function TodayAgenda() {
     window.addEventListener('keydown', closeOnEscape);
     // A click fires after a completed press. Starting an outside task drag must keep the timeline open.
     window.addEventListener('click', closeOutside, true);
-    document.documentElement.dataset.todayAgendaOpen = 'true';
     return () => {
       clearTimeout(outsideClickTimer);
       window.removeEventListener('keydown', closeOnEscape);
       window.removeEventListener('click', closeOutside, true);
-      delete document.documentElement.dataset.todayAgendaOpen;
     };
   }, [open]);
 

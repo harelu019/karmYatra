@@ -2,6 +2,12 @@ import type { AlertCategory } from './policy';
 
 export type AlertStatus = 'armed' | 'active' | 'acknowledged' | 'snoozed' | 'cancelled' | 'expired' | 'quiet-hours' | 'paused';
 export type ChannelResult = 'not-requested' | 'queued' | 'accepted' | 'running' | 'blocked' | 'failed' | 'unknown';
+export interface TimerAlertContext {
+  focusCycles?: number;
+  breakCycles?: number;
+  taskTitle?: string;
+}
+
 export interface AlertInput {
   id: string;
   category: AlertCategory;
@@ -9,6 +15,7 @@ export interface AlertInput {
   body: string;
   route: string;
   taskId?: string;
+  timerContext?: TimerAlertContext;
   remoteTimer?: boolean;
   fireAt: number;
   expiresAt: number;

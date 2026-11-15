@@ -22,6 +22,12 @@ export function ImmersionDialog({ open, onLeave, resting, children, onExitComple
 }) {
   const opener = React.useRef<HTMLElement | null>(null);
   const content = React.useRef<HTMLDivElement>(null);
+  const lastOpenScene = React.useRef({ resting, children });
+  React.useLayoutEffect(() => {
+    if (open) lastOpenScene.current = { resting, children };
+  }, [open, resting, children]);
+  // Radix keeps the dialog mounted during its exit animation.
+  const scene = open ? { resting, children } : lastOpenScene.current;
   return <Dialog.Root open={open} onOpenChange={next => { if (!next) onLeave(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="focus-immersion-backdrop fixed inset-0 z-[10000] overflow-hidden" aria-hidden="true">
@@ -29,7 +35,7 @@ export function ImmersionDialog({ open, onLeave, resting, children, onExitComple
         <span className="focus-immersion-cloud focus-immersion-cloud-middle" />
         <span className="focus-immersion-cloud focus-immersion-cloud-far" />
       </Dialog.Overlay>
-      <Dialog.Content ref={content} tabIndex={-1} data-break-immersive-overlay="true" aria-describedby="immersion-hint"
+      <Dialog.Content ref={content} tabIndex={-1} data-break-immersive-overlay="true" data-immersion-resting={scene.resting || undefined} aria-describedby="immersion-hint"
         onOpenAutoFocus={event => {
           opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
           event.preventDefault();
@@ -43,11 +49,11 @@ export function ImmersionDialog({ open, onLeave, resting, children, onExitComple
         className="focus-immersion fixed inset-0 z-[10001] h-[100dvh] min-h-0 overflow-hidden text-white outline-none">
         <ImmersionScene onExitComplete={() => { if (!open) onExitComplete?.(); }}>
           <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-white/5 px-4 py-3 sm:px-8 sm:py-5">
-            <Dialog.Title className="text-[10px] font-bold uppercase tracking-[.22em] text-white/45">{resting ? 'Rest' : 'Focus'}</Dialog.Title>
+            <Dialog.Title className="text-[10px] font-bold uppercase tracking-[.22em] text-white/45">{scene.resting ? 'Rest' : 'Focus'}</Dialog.Title>
             <span className="text-[9px] font-semibold uppercase tracking-[.25em] text-white/25">Karmyatra</span>
             <button type="button" onClick={onLeave} className="inline-flex items-center justify-self-end gap-2 rounded-xl border border-white/15 px-3 py-2 text-xs text-white/65 hover:bg-white/5"><Minimize2 className="h-3.5 w-3.5" />Leave immersion</button>
           </header>
-          {children}
+          {scene.children}
           <p id="immersion-hint" className="shrink-0 px-4 py-3 text-center text-[10px] text-white/35">Esc leaves this screen. Your timer keeps its saved time.</p>
         </ImmersionScene>
       </Dialog.Content>

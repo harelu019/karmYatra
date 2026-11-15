@@ -1,3 +1,4 @@
+import { normalizeFocusHabitTarget, normalizeFocusHabitWork } from './focusHabitWork';
 import { mergeFocusIntervals } from './focusIntervals';
 import { normalizeFocusQueue, normalizeTaskWork } from './focusQueue';
 import type { ActiveFocusSession } from '../types/focus';
@@ -34,6 +35,9 @@ export function readActiveSession(raw: string | null): ActiveFocusSession | null
       if (Array.isArray(value.activeIntervals)) value.activeIntervals = mergeFocusIntervals(value.activeIntervals);
       else delete value.activeIntervals;
     }
+    if (value.focusHabit !== undefined) value.focusHabit = normalizeFocusHabitTarget(value.focusHabit);
+    if (value.habitWork !== undefined) value.habitWork = normalizeFocusHabitWork(value.habitWork);
+    if (value.habitElapsedAtLink !== undefined && (!Number.isFinite(value.habitElapsedAtLink) || value.habitElapsedAtLink < 0)) value.habitElapsedAtLink = 0;
     if (value.focusQueue !== undefined) value.focusQueue = normalizeFocusQueue(value.focusQueue);
     if (value.phaseStartedAt !== undefined && (!Number.isFinite(value.phaseStartedAt) || value.phaseStartedAt < 0)) delete value.phaseStartedAt;
     if (value.taskWork !== undefined) value.taskWork = normalizeTaskWork(value.taskWork);

@@ -1,3 +1,13 @@
+import { TaskBulkDrawer } from '@/components/tasks/TaskBulkDrawer';
+import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { Button } from '@/components/ui/button';
+import { useGoals } from '@/hooks/useGoals';
+import { selectTaskRange, TASK_SELECTION_LIMIT, visibleTaskSelection } from '@/utils/taskLists';
+import { getTaskSeriesId } from '@/utils/taskRecurrence';
+import type { BulkTaskEdits } from '@/utils/taskCommandRules';
+import type { RecurrenceEditScope } from '@/types/tasks';
+import '@/components/tasks/task-lists.css';
 import { Coffee } from 'lucide-react';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -18,6 +28,7 @@ import { ReorderInstructions } from '@/components/tasks/ReorderInstructions';
 import { toast } from '@/lib/toast';
 import {
   MoonStar,
+  Check,
   CheckCircle2,
   Clock,
   ChevronDown,
@@ -80,7 +91,14 @@ export default function HomePage() {
   const [, setLocation] = useLocation();
   const { todayId, currentDayState } = useDayCycle();
   const completion = useSmoothCompletion();
-  const { allTasks, todayTasks, toggleTaskStatus, reorderTasks } = useTasks();
+  const taskApi = useTasks();
+  const { allTasks, todayTasks, toggleTaskStatus, reorderTasks } = taskApi;
+  const { goals } = useGoals();
+  const [selectedTasks, setSelectedTasks] = useState<Set<string>>(new Set());
+  const selectionAnchor = React.useRef<string>();
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkDialog, setBulkDialog] = useState<'move' | 'trash' | null>(null);
+  const [bulkDate, setBulkDate] = useState('');
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
@@ -212,15 +230,63 @@ export default function HomePage() {
     void taskOrder.commit(async (ids, baseline) => {
       const byId = new Map(activeTasks.map((task) => [task.id, task]));
       const next = ids.map((id) => byId.get(id)).filter((task): task is SegmentTask => Boolean(task));
-      await reorderTasks(next, baseline);
+      return reorderTasks(next, baseline);
     }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not save task order. Please try again.'));
   };
 
   const taskReorder = useTaskReorderGesture({
-    ids: filteredActiveTasks.map(task => task.id), busy: taskOrder.busy,
+    ids: filteredActiveTasks.map(task => task.id), busy: taskOrder.busy || selectedTasks.size > 0,
     scope: `${todayId}:${selectedCategoryId ?? ''}`, onReorder: handleReorder, scheduleInTodayAgenda: true,
     onCommit: handleReorderEnd, onCancel: taskOrder.cancel,
   });
+
+  const visibleSelection = filteredActiveTasks.filter(task => selectedTasks.has(task.id));
+  React.useEffect(() => {
+    const visibleIds = new Set(filteredActiveTasks.map(task => task.id));
+    setSelectedTasks(previous => {
+      const next = visibleTaskSelection(previous, visibleIds);
+      return next.size === previous.size ? previous : next;
+    });
+  }, [filteredActiveTasks]);
+  React.useEffect(() => {
+    if (!visibleSelection.length || bulkDialog) return;
+    const close = (event: KeyboardEvent) => {
+      if (event.key === 'Escape' && !event.defaultPrevented && !document.querySelector('[role="dialog"], [role="menu"]')) {
+        setSelectedTasks(new Set()); selectionAnchor.current = undefined;
+      }
+    };
+    window.addEventListener('keydown', close);
+    return () => window.removeEventListener('keydown', close);
+  }, [visibleSelection.length, bulkDialog]);
+  const selectTask = (id: string, extend = false) => {
+    if (bulkBusy) return;
+    const ids = filteredActiveTasks.map(task => task.id);
+    const anchor = selectionAnchor.current;
+    selectionAnchor.current = id;
+    setSelectedTasks(previous => {
+      if (extend && anchor && previous.has(anchor)) return selectTaskRange(ids, anchor, id, previous) ?? previous;
+      const next = new Set(previous);
+      if (!next.delete(id) && next.size < TASK_SELECTION_LIMIT) next.add(id);
+      return next;
+    });
+  };
+  const ids = visibleSelection.map(task => task.id);
+  const moveReplacesOccurrence = (date: string) => {
+    const series = new Set(visibleSelection.filter(task => task.dateId !== date && (task.recurrence || task.recurrenceSeriesId)).map(getTaskSeriesId));
+    return series.size > 0 && taskApi.getTasksForDates([date]).some(task => !ids.includes(task.id) && task.status === 'pending' && series.has(getTaskSeriesId(task)));
+  };
+  const runBulk = async (action: () => Promise<unknown>) => {
+    if (bulkBusy || !ids.length) return;
+    setBulkBusy(true);
+    try { await action(); setSelectedTasks(new Set()); selectionAnchor.current = undefined; setBulkDialog(null); setBulkDate(''); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Could not update tasks.'); }
+    finally { setBulkBusy(false); }
+  };
+  const history = {
+    canUndo: taskApi.canUndoTaskAction, canRedo: taskApi.canRedoTaskAction,
+    onUndo: () => { void taskApi.undoLastTaskAction().catch(error => toast.error(error.message)); },
+    onRedo: () => { void taskApi.redoLastTaskAction().catch(error => toast.error(error.message)); },
+  };
 
   const handleStartFocus = (task: SegmentTask) => {
     setLocation(`/focus?taskId=${task.id}`);
@@ -323,7 +389,7 @@ export default function HomePage() {
             </p>
           </motion.div>
         )}
-          <ReorderInstructions announcement={taskReorder.announcement} enabled={filteredActiveTasks.length > 1} />
+          <ReorderInstructions announcement={taskReorder.announcement} enabled={!visibleSelection.length && filteredActiveTasks.length > 1} />
           <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
             <AnimatePresence initial={false}>
             {filteredActiveTasks.map((task) => {
@@ -338,6 +404,9 @@ export default function HomePage() {
                   onStartFocus={handleStartFocus}
                   onInspect={setInspectingTask}
                   isDragging={taskReorder.activeId === task.id}
+                  selecting={visibleSelection.length > 0}
+                  selected={selectedTasks.has(task.id)}
+                  onSelect={selectTask}
                 />
               );
             })}
@@ -349,8 +418,9 @@ export default function HomePage() {
       <OverdueTasksCard />
 
       {/* ── 6. Completed Tasks Accordion ── */}
+      <AnimatePresence initial={false}>
       {completedTasks.length > 0 && (
-        <div className="pt-4 border-t border-border/50">
+        <motion.div key="completed-tasks" {...collapseMotion()} className="pt-4 border-t border-border/50 overflow-hidden">
           <button
             type="button"
             aria-expanded={showCompleted}
@@ -387,8 +457,9 @@ export default function HomePage() {
               </motion.div>
             )}
           </AnimatePresence>
-        </div>
+        </motion.div>
       )}
+      </AnimatePresence>
 
       {/* ── 7. Finish Day Anchor Button ── */}
       <div className="pt-8 pb-4 flex justify-center">
@@ -428,9 +499,9 @@ export default function HomePage() {
               </div>
               <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
                 {currentBlockTasks.map((task) => (
-                  <div key={task.id} className="flex items-center gap-2 app-row px-2.5 py-2">
-                    <button type="button" role="checkbox" aria-checked={task.status === 'finished' || completion.isCompleting(task.id)} disabled={completion.isSaving(task.id)} onClick={(event) => completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id))} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} className={`completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded border text-[10px] ${task.status === 'finished' ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/50 text-transparent hover:border-primary'}`}>✓</button>
-                    <button type="button" onClick={() => setInspectingTask(task)} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${task.status === 'finished' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button>
+                  <div key={task.id} className="flex items-center gap-[0.8625rem] app-row px-2.5 py-2">
+                    <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} disabled={completion.isSaving(task.id)} onClick={(event) => completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id))} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
+                    <span className="min-w-0 flex-1"><button type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger max-w-full truncate text-left text-xs font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${task.status === 'finished' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button></span>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Task</span>
                   </div>
                 ))}
@@ -483,6 +554,32 @@ export default function HomePage() {
           const trigger = [desktopChallengeTrigger.current, mobileChallengeTrigger.current].find(node => node?.getClientRects().length);
           trigger?.querySelector('button')?.focus({ preventScroll: true });
         }} />
+      <AnimatePresence>{visibleSelection.length > 0 && <TaskBulkDrawer key="today-bulk" tasks={visibleSelection} categories={categories} goals={goals}
+        ready={!bulkBusy} slow={false} history={history} onClose={() => { setSelectedTasks(new Set()); selectionAnchor.current = undefined; }}
+        onApply={async (edits: BulkTaskEdits, scope?: RecurrenceEditScope) => {
+          setBulkBusy(true);
+          try { return await taskApi.bulkEditTasks(ids, edits, scope); }
+          finally { setBulkBusy(false); }
+        }}
+        moveReplacesOccurrence={moveReplacesOccurrence}
+        onQuickAction={action => {
+          if (action === 'move' || action === 'trash') { setBulkDialog(action); return; }
+          void runBulk(() => taskApi.bulkSetStatus(ids, action === 'complete' ? 'finished' : action === 'drop' ? 'dropped' : 'pending'));
+        }} />}</AnimatePresence>
+      <Dialog open={Boolean(bulkDialog)} onOpenChange={open => { if (!open && !bulkBusy) { setBulkDialog(null); setBulkDate(''); } }}>
+        {bulkDialog && <DialogContent className="max-h-[90dvh] overflow-y-auto">
+          <DialogHeader><DialogTitle>{bulkDialog === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
+            <DialogDescription>{bulkDialog === 'move' ? 'Choose a planned day. Start times and deadlines are preserved.' : 'You can restore these tasks from Data & Storage.'}</DialogDescription></DialogHeader>
+          {bulkDialog === 'move' && (bulkDate ? <>
+            <p className="text-sm">A regular occurrence already exists on this day. The moved task takes its place.</p>
+            <DialogFooter><Button variant="outline" onClick={() => setBulkDate('')}>Choose another date</Button><Button disabled={bulkBusy} onClick={() => void runBulk(() => taskApi.bulkMoveDate(ids, bulkDate))}>Move occurrence</Button></DialogFooter>
+          </> : <TaskDateOptions todayId={todayId} initialDateId={todayId} disabled={bulkBusy} submitLabel="Move tasks" onSelect={date => {
+            if (moveReplacesOccurrence(date)) setBulkDate(date); else void runBulk(() => taskApi.bulkMoveDate(ids, date));
+          }} />)}
+          {bulkDialog === 'trash' && <DialogFooter><Button variant="outline" disabled={bulkBusy} onClick={() => setBulkDialog(null)}>Cancel</Button>
+            <Button variant="destructive" disabled={bulkBusy} onClick={() => void runBulk(() => taskApi.bulkDelete(ids))}>Move to Trash</Button></DialogFooter>}
+        </DialogContent>}
+      </Dialog>
       <TaskInspectorDrawer
         task={inspectingTask}
         isOpen={Boolean(inspectingTask)}

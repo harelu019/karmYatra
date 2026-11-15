@@ -6,7 +6,7 @@ import {
   AlertCircle,
   Calendar,
   Clock,
-  CheckCircle2,
+  Check,
   ArrowRight,
   Repeat,
   ChevronRight,
@@ -113,10 +113,10 @@ export function OverdueTasksCard() {
                     type="button"
                     onClick={(event) => completion.toggleCompletion(task.id, false, event.currentTarget, () => handleFinish(task.id, task.title))}
                     role="checkbox" aria-checked={completion.isCompleting(task.id)} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
-                    className="completion-checkbox w-4 h-4 rounded-md border border-muted-foreground/40 hover:border-emerald-500 hover:bg-emerald-500/15 flex items-center justify-center shrink-0 transition"
+                    className="completion-checkbox task-completion-checkbox size-4"
                     title="Mark Completed"
                   >
-                    <CheckCircle2 className="w-3.5 h-3.5 text-transparent hover:text-emerald-500" />
+                    <Check aria-hidden="true" />
                   </button>
                   <div className="min-w-0 truncate">
                     <span className="completion-title font-semibold text-foreground truncate block">

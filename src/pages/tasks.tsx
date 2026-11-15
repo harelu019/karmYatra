@@ -9,6 +9,7 @@ import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { RecurringTaskList } from '@/components/tasks/RecurringTaskList';
+import { TaskBulkDrawer } from '@/components/tasks/TaskBulkDrawer';
 import { TaskSection, type TaskRowAction } from '@/components/tasks/TaskListRows';
 import { TaskDateNavigation, TaskListToolbar } from '@/components/tasks/TaskListToolbar';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
@@ -18,28 +19,25 @@ import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
-import { playCompletionChime } from '@/lib/confetti';
+import { fireConfettiAtElement, playCompletionChime, prefersReducedMotion } from '@/lib/confetti';
 import { observePendingWrite } from '@/lib/pendingWrite';
-import { UI_DURATION, collapseMotion, surfaceMotion } from '@/lib/uiMotion';
+import { listItemMotion, UI_DURATION } from '@/lib/uiMotion';
 import { COMPLETION_SETTLE_MS } from '@/lib/smoothCompletion';
 import { toast } from '@/lib/toast';
-import type { NewSegmentTask, SegmentTask } from '@/types/tasks';
+import type { NewSegmentTask, RecurrenceEditScope, SegmentTask } from '@/types/tasks';
+import type { BulkTaskEdits } from '@/utils/taskCommandRules';
 import {
   formatTaskDate, indexTaskSearch, limitTaskListSections, makeTaskListSections, matchesTaskListFilters,
-  overdueTaskReason, parseTaskListRoute, shiftTaskDate, taskDateWindow, taskListHref,
+  overdueTaskReason, parseTaskListRoute, placeTaskStatusOverlays, selectTaskRange, shiftTaskDate, taskDateWindow, taskListHref,
   TASK_LIST_PAGE_SIZE, TASK_LIST_WINDOW, TASK_SELECTION_LIMIT, visibleTaskSelection,
-  type TaskListEntry, type TaskListRoute, type TaskListSection,
+  type TaskListRoute, type TaskStatusOverlay,
 } from '@/utils/taskLists';
 import { getTaskSeriesId } from '@/utils/taskRecurrence';
 import '@/components/tasks/task-lists.css';
 
 type TaskModal = { kind: 'move' | 'trash'; ids: string[]; fromSelection?: boolean } | { kind: 'templates' };
-type CompletionOverlay = {
-  entry: TaskListEntry;
-  section: Omit<TaskListSection, 'entries'>;
-  index: number;
-  started: number;
-};
+type StatusAction = Extract<TaskRowAction, 'complete' | 'reopen'>;
+type StatusOverlay = TaskStatusOverlay & { action: StatusAction };
 
 const closedSections = new Set(['finished', 'dropped']);
 const titles = { today: 'Today', day: 'Tasks for this day', upcoming: 'Upcoming', overdue: 'Overdue', recurring: 'Recurring', history: 'History' };
@@ -68,14 +66,16 @@ export default function TasksPage() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const modalOpenerRef = useRef<HTMLElement | null>(null);
+  const selectionAnchor = useRef<string>();
+  const bulkEditBusy = useRef(false);
   const actionsRef = useRef(new Map<string, TaskRowAction>());
   const [rowActions, setRowActions] = useState<ReadonlyMap<string, TaskRowAction>>(new Map());
-  const [completionOverlays, setCompletionOverlays] = useState<ReadonlyMap<string, CompletionOverlay>>(new Map());
-  const completionTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
-  const completionScope = useRef(0);
+  const statusOverlaysRef = useRef(new Map<string, StatusOverlay>());
+  const [statusOverlays, setStatusOverlays] = useState<ReadonlyMap<string, StatusOverlay>>(new Map());
+  const statusTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
+  const statusScope = useRef(0);
   const [slowWrites, setSlowWrites] = useState(0);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
-  const [selecting, setSelecting] = useState(false);
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(closedSections);
   const [pageOffset, setPageOffset] = useState(0);
   const [sectionOffsets, setSectionOffsets] = useState<ReadonlyMap<string, number>>(new Map());
@@ -137,45 +137,31 @@ export default function TasksPage() {
   }, [sections, collapsed, offset, sectionOffset, sectionsPageIndependently]);
   const visibleIds = useMemo(() => new Set(visible.flatMap((section) => section.entries.map(({ task }) => task.id))), [visible]);
   const visibleSelection = useMemo(() => visibleTaskSelection(selected, visibleIds), [selected, visibleIds]);
+  const selecting = visibleSelection.size > 0;
   const pendingSection = visible.find((section) => section.id === 'pending');
   const pendingRows = pendingSection?.entries ?? [];
-  const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && !selecting && !filtering;
+  const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && !filtering;
   const count = sections.reduce((total, section) => total + section.entries.length, 0);
   const inspectorTask = route.taskId ? tasks.getTaskById(route.taskId) ?? null : null;
-  const presentation = useMemo(() => {
-    if (!completionOverlays.size) return visible;
-    const output = visible.map((section) => ({
-      ...section, entries: section.entries.filter(({ task }) => !completionOverlays.has(task.id)),
-    }));
-    for (const overlay of completionOverlays.values()) {
-      if (collapsed.has(overlay.section.id)) continue;
-      let section = output.find(({ id }) => id === overlay.section.id);
-      if (!section) {
-        section = { ...overlay.section, total: 0, entries: [] };
-        output.unshift(section);
-      }
-      section.entries.splice(overlay.index, 0, overlay.entry);
-      section.total = Math.max(section.total, section.entries.length);
-    }
-    return output;
-  }, [collapsed, completionOverlays, visible]);
+  const presentation = useMemo(() => placeTaskStatusOverlays(visible, statusOverlays, collapsed), [collapsed, statusOverlays, visible]);
 
   const current = useRef({ route, tasks, visibleIds, visible, pendingRows, manualOrder, navigate, settings });
   current.current = { route, tasks, visibleIds, visible, pendingRows, manualOrder, navigate, settings };
 
   useEffect(() => {
+    selectionAnchor.current = undefined;
     setSelected(new Set());
-    setSelecting(false);
     setCollapsed(closedSections);
     setPageOffset(0);
   }, [listKey]);
   useEffect(() => {
     setPageOffset(0);
     setSectionOffsets(new Map());
-    setCompletionOverlays(new Map());
-    const timers = completionTimers.current;
+    statusOverlaysRef.current.clear();
+    setStatusOverlays(new Map());
+    const timers = statusTimers.current;
     return () => {
-      completionScope.current += 1;
+      statusScope.current += 1;
       for (const timer of timers) clearTimeout(timer);
       timers.clear();
     };
@@ -221,19 +207,42 @@ export default function TasksPage() {
     });
   }, []);
 
-  const toggleSelected = useCallback((id: string) => {
-    if (!current.current.visibleIds.has(id) || actionsRef.current.has(id)) return;
+  const toggleSelected = useCallback((id: string, extend = false) => {
+    if (bulkEditBusy.current || !current.current.visibleIds.has(id) || actionsRef.current.has(id) || statusOverlaysRef.current.has(id)) return;
+    const anchor = selectionAnchor.current;
+    const visibleOrder = [...current.current.visibleIds].filter((key) => !actionsRef.current.has(key) && !statusOverlaysRef.current.has(key));
+    const range = extend && anchor && visibleOrder.includes(anchor);
+    selectionAnchor.current = id;
     setSelected((previous) => {
       const next = visibleTaskSelection(previous, current.current.visibleIds);
-      if (!next.delete(id) && next.size < TASK_SELECTION_LIMIT) next.add(id);
+      if (range && anchor && next.has(anchor)) return selectTaskRange(visibleOrder, anchor, id, next) ?? next;
+      if (extend) { if (next.size < TASK_SELECTION_LIMIT) next.add(id); }
+      else if (!next.delete(id) && next.size < TASK_SELECTION_LIMIT) next.add(id);
       return next;
     });
   }, []);
 
+  const closeSelection = useCallback((restore = true) => {
+    if (bulkEditBusy.current) return;
+    selectionAnchor.current = undefined;
+    setSelected(new Set());
+    if (restore) titleRef.current?.focus({ preventScroll: true });
+  }, []);
+
+  useEffect(() => {
+    if (!selecting || modal || route.taskId) return;
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      closeSelection(Boolean(document.activeElement?.closest('.tasks-bulk-drawer')));
+    }
+    window.addEventListener('keydown', closeOnEscape);
+    return () => window.removeEventListener('keydown', closeOnEscape);
+  }, [closeSelection, modal, route.taskId, selecting]);
+
   const run = useCallback(async (
     ids: string[], action: TaskRowAction, write: () => Promise<unknown>, failure: (message: string) => void = toast.error,
   ): Promise<boolean> => {
-    if (ids.some((id) => actionsRef.current.has(id))) return false;
+    if (ids.some((id) => actionsRef.current.has(id) || statusOverlaysRef.current.has(id))) return false;
     for (const id of ids) actionsRef.current.set(id, action);
     setRowActions(new Map(actionsRef.current));
     let slow = false;
@@ -266,49 +275,59 @@ export default function TasksPage() {
     const byId = new Map(rows.map(({ task }) => [task.id, task]));
     const ordered = ids.map((id) => byId.get(id)).filter((task): task is SegmentTask => Boolean(task));
     if (!ordered.length) return false;
-    return run(ordered.map((task) => task.id), 'earlier', () => api.reorderTasks(ordered, baseline));
+    let changed = false;
+    const saved = await run(ordered.map((task) => task.id), 'earlier', async () => { changed = await api.reorderTasks(ordered, baseline); });
+    return saved && changed;
   }, [run]);
 
-  const animateCompletion = useCallback((id: string) => {
+  const restoreTaskActionFocus = useCallback((id: string) => {
+    if (document.activeElement !== document.body) return;
+    const title = document.querySelector<HTMLButtonElement>(`[data-task-title="${CSS.escape(id)}"]`);
+    (title ?? titleRef.current)?.focus({ preventScroll: true });
+  }, []);
+
+  const animateStatusChange = useCallback((id: string, action: StatusAction) => {
     const { visible: rows, settings: preferences } = current.current;
-    if (preferences.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (preferences.reduceMotion || prefersReducedMotion()) return;
     const section = rows.find(({ entries }) => entries.some(({ task }) => task.id === id));
     const index = section?.entries.findIndex(({ task }) => task.id === id) ?? -1;
     if (!section || index < 0) return;
-    const overlay: CompletionOverlay = {
+    const overlay: StatusOverlay = {
       entry: section.entries[index], section: { id: section.id, title: section.title, collapsible: section.collapsible },
-      index, started: performance.now(),
+      index, action,
     };
-    const scopeAtStart = completionScope.current;
-    setCompletionOverlays((previous) => new Map(previous).set(id, overlay));
+    const started = performance.now();
+    const scopeAtStart = statusScope.current;
+    statusOverlaysRef.current.set(id, overlay);
+    setStatusOverlays(new Map(statusOverlaysRef.current));
     return (saved: boolean) => {
-      if (scopeAtStart !== completionScope.current) return;
+      if (scopeAtStart !== statusScope.current) return;
       function removeOverlay() {
-        setCompletionOverlays((previous) => {
-          const currentOverlay = previous.get(id);
-          if (!currentOverlay || currentOverlay.started !== overlay.started) return previous;
-          const next = new Map(previous);
-          next.delete(id);
-          return next;
-        });
+        if (statusOverlaysRef.current.get(id) !== overlay) return;
+        statusOverlaysRef.current.delete(id);
+        setStatusOverlays(new Map(statusOverlaysRef.current));
       }
-      if (!saved) { removeOverlay(); return; }
       function after(delay: number, action: () => void) {
-        const timer = setTimeout(() => { completionTimers.current.delete(timer); action(); }, delay);
-        completionTimers.current.add(timer);
+        const timer = setTimeout(() => { statusTimers.current.delete(timer); action(); }, delay);
+        statusTimers.current.add(timer);
+      }
+      if (!saved) {
+        removeOverlay();
+        after(0, () => restoreTaskActionFocus(id));
+        return;
       }
       // The visual feedback gets a frame of its own, independent of storage latency.
-      after(Math.max(0, COMPLETION_SETTLE_MS - (performance.now() - overlay.started)), () => {
+      const settle = action === 'complete' ? COMPLETION_SETTLE_MS : UI_DURATION.standard * 1000;
+      after(Math.max(0, settle - (performance.now() - started)), () => {
         removeOverlay();
-        after(UI_DURATION.standard * 1000, () => {
-          if (document.activeElement === document.body) titleRef.current?.focus({ preventScroll: true });
-        });
+        after(UI_DURATION.standard * 1000, () => restoreTaskActionFocus(id));
       });
     };
-  }, []);
+  }, [restoreTaskActionFocus]);
 
-  const handleRowAction = useCallback((id: string, action: TaskRowAction) => {
+  const handleRowAction = useCallback((id: string, action: TaskRowAction, source?: Element) => {
     const { tasks: api, pendingRows: rows, manualOrder: reorder, navigate: go } = current.current;
+    if (actionsRef.current.has(id) || statusOverlaysRef.current.has(id)) return;
     if (action === 'reschedule' || action === 'delete') {
       openModal({ kind: action === 'reschedule' ? 'move' : 'trash', ids: [id] });
       return;
@@ -324,9 +343,17 @@ export default function TasksPage() {
       persistOrder(next, baseline);
       return;
     }
-    if (actionsRef.current.has(id)) return;
-    const finishMotion = action === 'complete' ? animateCompletion(id) : undefined;
+    const statusAction = action === 'complete' || action === 'reopen';
+    const scopeAtStart = statusScope.current;
+    let finishMotion: ReturnType<typeof animateStatusChange>;
     void run([id], action, async () => {
+      if (statusAction && scopeAtStart === statusScope.current) {
+        finishMotion = animateStatusChange(id, action);
+        if (source && action === 'complete') {
+          fireConfettiAtElement(source);
+          playCompletionChime();
+        }
+      }
       if (action === 'focus') {
         const task = await api.prepareTaskForFocus(id);
         go('/focus?taskId=' + encodeURIComponent(task.id));
@@ -341,12 +368,25 @@ export default function TasksPage() {
         setNotice('Occurrence skipped.');
       } else {
         await api.setTaskStatus(id, action === 'complete' ? 'finished' : action === 'drop' ? 'dropped' : 'pending');
-        if (action === 'complete') playCompletionChime();
+        if (action === 'complete' && !source) playCompletionChime();
         setNotice(action === 'complete' ? 'Task completed.' : action === 'drop' ? 'Task dropped.' : 'Task reopened.');
-        if (!finishMotion && document.activeElement === document.body) titleRef.current?.focus({ preventScroll: true });
+        if (action === 'drop') restoreTaskActionFocus(id);
       }
-    }).then((saved) => finishMotion?.(saved));
-  }, [animateCompletion, openModal, persistOrder, run]);
+    }).then((saved) => {
+      if (finishMotion) finishMotion(saved);
+      else if (statusAction && scopeAtStart === statusScope.current) {
+        requestAnimationFrame(() => {
+          if (scopeAtStart === statusScope.current) restoreTaskActionFocus(id);
+        });
+      }
+    });
+  }, [animateStatusChange, openModal, persistOrder, restoreTaskActionFocus, run]);
+
+  const moveReplacesOccurrence = useCallback((ids: string[], dateId: string) => {
+    const moving = ids.map(tasks.getTaskById).filter((task): task is SegmentTask => Boolean(task));
+    const series = new Set(moving.filter((task) => task.status === 'pending' && task.dateId !== dateId && (task.recurrence || task.recurrenceSeriesId)).map(getTaskSeriesId));
+    return series.size > 0 && tasks.getTasksForDates([dateId]).some((task) => !ids.includes(task.id) && task.status === 'pending' && series.has(getTaskSeriesId(task)));
+  }, [tasks]);
 
   const moveSelection = useCallback(async (dateId: string, confirmed = false) => {
     if (!modal || modal.kind !== 'move') return;
@@ -359,13 +399,9 @@ export default function TasksPage() {
       setModalError('A selected task changed or was removed. Reopen reschedule to continue.');
       return;
     }
-    if (!confirmed) {
-      const moving = ids.map(tasks.getTaskById).filter((task): task is SegmentTask => Boolean(task));
-      const series = new Set(moving.filter((task) => task.status === 'pending' && task.dateId !== dateId && (task.recurrence || task.recurrenceSeriesId)).map(getTaskSeriesId));
-      if (series.size && tasks.getTasksForDates([dateId]).some((task) => !ids.includes(task.id) && task.status === 'pending' && series.has(getTaskSeriesId(task)))) {
-        setMoveConfirmation(dateId);
-        return;
-      }
+    if (!confirmed && moveReplacesOccurrence(ids, dateId)) {
+      setMoveConfirmation(dateId);
+      return;
     }
     setModalError('');
     setModalBusy(true);
@@ -376,7 +412,7 @@ export default function TasksPage() {
       setSelected(new Set());
       setNotice('Moved to ' + formatTaskDate(dateId) + '.');
     }
-  }, [modal, openModal, run, tasks]);
+  }, [modal, moveReplacesOccurrence, openModal, run, tasks]);
 
   async function applyBulk(action: 'complete' | 'drop' | 'reopen' | 'delete') {
     const ids = action === 'delete' && modal?.kind === 'trash' ? modal.ids : [...visibleSelection];
@@ -394,7 +430,7 @@ export default function TasksPage() {
     if (!done) return;
     if (action === 'delete') openModal(null);
     setSelected(new Set());
-    setNotice(action === 'delete' ? 'Moved to Trash.' : 'Tasks updated.');
+    setNotice(action === 'delete' ? 'Moved to Trash.' : action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
   }
 
   async function capture(task: NewSegmentTask) {
@@ -421,12 +457,37 @@ export default function TasksPage() {
   const previousWindow = shiftTaskDate(windowStart, -TASK_LIST_WINDOW);
   const nextWindow = shiftTaskDate(windowStart, TASK_LIST_WINDOW);
   const selectedIds = [...visibleSelection];
-  const canBulkAct = !filtering && selectedIds.length > 0 && selectedIds.every((id) => !rowActions.has(id));
+  const canBulkAct = !filtering && selectedIds.length > 0 && selectedIds.every((id) => !rowActions.has(id) && !statusOverlays.has(id));
+  const selectedTasks = visible.flatMap((section) => section.entries.filter(({ task }) => visibleSelection.has(task.id)).map(({ task }) => task));
   const showDate = route.scope === 'all' || route.view === 'overdue' || route.view === 'history';
   const hasFilters = Boolean(route.search || route.categoryId || route.goalId || route.priority || route.status && route.view !== 'history');
+  const sectionMotion = listItemMotion(settings.reduceMotion || prefersReducedMotion());
+
+  async function editSelection(edits: BulkTaskEdits, repeatScope?: RecurrenceEditScope) {
+    if (!canBulkAct || bulkEditBusy.current) throw new Error('Wait for the current task changes to finish.');
+    let changed = 0;
+    let failure = '';
+    bulkEditBusy.current = true;
+    try {
+      const saved = await run(selectedIds, 'bulk-edit', async () => { changed = await tasks.bulkEditTasks(selectedIds, edits, repeatScope); }, (message) => { failure = message; });
+      if (!saved) throw new Error(failure || 'The changes could not be saved. Try again.');
+      if (changed) setNotice(`Updated ${changed} ${changed === 1 ? 'task record' : 'task records'}.`);
+      return changed;
+    } finally {
+      bulkEditBusy.current = false;
+    }
+  }
+
+  function travelHistory(direction: 'undo' | 'redo') {
+    const change = direction === 'undo' ? tasks.undoLastTaskAction : tasks.redoLastTaskAction;
+    void change().then(() => setNotice(direction === 'undo' ? 'Task action undone.' : 'Task action redone.'))
+      .catch((error) => toast.error(errorMessage(error)));
+  }
+
+  const history = { canUndo: tasks.canUndoTaskAction, canRedo: tasks.canRedoTaskAction, onUndo: () => travelHistory('undo'), onRedo: () => travelHistory('redo') };
 
   return (
-    <div className="tasks-workspace app-glass-canvas min-h-full">
+    <div className="tasks-workspace app-glass-canvas min-h-full" data-bulk-open={selectedIds.length > 0 || undefined}>
       <div className="workspace-page space-y-4">
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
           overdueCount={overdueCount} templateCount={tasks.taskTemplates.length} onChange={updateRoute}
@@ -435,12 +496,6 @@ export default function TasksPage() {
         {slowWrites > 0 && <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Waiting for storage to confirm your changes.</p>}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
           <p role="status" className="mr-auto text-xs text-muted-foreground empty:sr-only">{notice}</p>
-          {tasks.canUndoTaskAction && <Button variant="ghost" size="sm" onClick={() => {
-            void tasks.undoLastTaskAction().then(() => setNotice('Task action undone.')).catch((error) => toast.error(errorMessage(error)));
-          }}>Undo</Button>}
-          {tasks.canRedoTaskAction && <Button variant="ghost" size="sm" onClick={() => {
-            void tasks.redoLastTaskAction().then(() => setNotice('Task action redone.')).catch((error) => toast.error(errorMessage(error)));
-          }}>Redo</Button>}
         </div>
         <div className="tasks-list-layout">
           <div className="min-w-0 space-y-3">
@@ -451,17 +506,10 @@ export default function TasksPage() {
               </div>
               <div className="flex flex-wrap items-center gap-2">
                 <TaskDateNavigation todayId={todayId} date={displayedDate} onDate={openDate} />
-                {route.view !== 'recurring' && count > 0 && <Button variant={selecting ? 'secondary' : 'ghost'} size="sm" aria-pressed={selecting}
-                  onClick={() => { setSelecting(!selecting); setSelected(new Set()); }}>
-                  {selecting ? 'Done selecting' : 'Select tasks'}
-                </Button>}
               </div>
             </div>
-            <motion.div initial={false} animate={{ height: selecting ? 0 : 'auto', opacity: selecting ? 0 : 1 }} transition={collapseMotion().transition}
-              className="overflow-hidden" aria-hidden={selecting} ref={node => { if (node) node.inert = selecting; }}>
-              <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate} placeholder={'Add task for ' + captureLabel}
-                compact onAddTask={capture} className="tasks-capture" />
-            </motion.div>
+            <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate} placeholder={'Add task for ' + captureLabel}
+              compact onAddTask={capture} className="tasks-capture" />
             {upcoming && <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground" aria-live="polite">{formatTaskDate(windowStart)} – {formatTaskDate(windowEnd)}</span>
               <div className="flex gap-1">
@@ -484,27 +532,33 @@ export default function TasksPage() {
                     if (dateId) updateRoute({ view: 'day', date: dateId, scope: 'view', status: null, taskId: id });
                     else updateRoute({ taskId: id });
                   }} onOpenDate={openDate} />
-                  : count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => <TaskSection key={section.id} section={section} collapsed={collapsed.has(section.id)}
-                    manual={manualOrder && section.id === 'pending'} onToggle={toggleSection} onReorder={persistOrder}
-                    scope={`${JSON.stringify(filterRoute)}:${sectionOffset(section.id, section.total)}:${collapsed.has(section.id)}`}
-                    paging={sectionsPageIndependently && section.total > TASK_LIST_PAGE_SIZE ? {
-                      offset: sectionOffset(section.id, section.total), size: TASK_LIST_PAGE_SIZE,
-                      onChange: (next) => setSectionOffsets((previous) => new Map(previous).set(section.id, next)),
-                    } : undefined}
-                    rows={section.entries.map((entry, index) => ({
-                      entry, category: categoryById.get(entry.task.categoryId ?? ''), focusSeconds: focusByTask.get(entry.task.id),
-                      reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
-                      pending: completionOverlays.has(entry.task.id) ? 'complete' : rowActions.get(entry.task.id),
-                      selected: visibleSelection.has(entry.task.id), selecting,
-                      inspecting: route.taskId === entry.task.id, showDate, showCompletedAt: route.view === 'history' || section.id === 'finished',
-                      moveUp: manualOrder && section.id === 'pending' && index > 0,
-                      moveDown: manualOrder && section.id === 'pending' && index < section.entries.length - 1,
-                      onInspect: inspectRow, onAction: handleRowAction, onSelect: toggleSelected,
-                    }))} />)
-                    : <div className="app-panel flex min-h-32 items-center justify-center gap-2 p-5 text-sm text-muted-foreground">
+                  : <AnimatePresence initial={false}>
+                    {count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => (
+                      <motion.div key={section.id} exit={{ ...sectionMotion.exit, overflow: 'hidden' }} transition={sectionMotion.transition}>
+                        <TaskSection section={section} collapsed={collapsed.has(section.id)}
+                          manual={manualOrder && section.id === 'pending'} onToggle={toggleSection} onReorder={persistOrder}
+                          scope={`${JSON.stringify(filterRoute)}:${sectionOffset(section.id, section.total)}:${collapsed.has(section.id)}`}
+                          paging={sectionsPageIndependently && section.total > TASK_LIST_PAGE_SIZE ? {
+                            offset: sectionOffset(section.id, section.total), size: TASK_LIST_PAGE_SIZE,
+                            onChange: (next) => setSectionOffsets((previous) => new Map(previous).set(section.id, next)),
+                          } : undefined}
+                          rows={section.entries.map((entry, index) => ({
+                            entry, category: categoryById.get(entry.task.categoryId ?? ''), focusSeconds: focusByTask.get(entry.task.id),
+                            reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
+                            pending: statusOverlays.get(entry.task.id)?.action ?? rowActions.get(entry.task.id),
+                            selected: visibleSelection.has(entry.task.id), selecting,
+                            inspecting: route.taskId === entry.task.id, showDate, showCompletedAt: route.view === 'history' || section.id === 'finished',
+                            moveUp: manualOrder && section.id === 'pending' && index > 0,
+                            moveDown: manualOrder && section.id === 'pending' && index < section.entries.length - 1,
+                            onInspect: inspectRow, onAction: handleRowAction, onSelect: toggleSelected,
+                          }))} />
+                      </motion.div>
+                    ))
+                    : <div key="empty" className="app-panel flex min-h-32 items-center justify-center gap-2 p-5 text-sm text-muted-foreground">
                       <ListChecks aria-hidden="true" className="size-4 shrink-0" />
                       <span>{hasFilters || route.scope === 'all' ? 'No tasks match these filters.' : emptyMessages[route.view]}</span>
                     </div>}
+                  </AnimatePresence>}
               {route.view !== 'recurring' && !sectionsPageIndependently && openCount > TASK_LIST_PAGE_SIZE && <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button variant="outline" size="sm" disabled={!offset} onClick={() => setPageOffset(offset - TASK_LIST_PAGE_SIZE)}>Previous tasks</Button>
                 <span role="status" className="text-xs tabular-nums text-muted-foreground">{offset + 1}–{Math.min(offset + TASK_LIST_PAGE_SIZE, openCount)} of {openCount}</span>
@@ -518,14 +572,12 @@ export default function TasksPage() {
         {!tasks.loading && route.taskId && !inspectorTask && <p role="alert" className="rounded-lg border border-border p-3 text-sm">
           This task is unavailable. <Button variant="link" size="sm" onClick={closeInspector}>Dismiss</Button>
         </p>}
-        <AnimatePresence>{selecting && visibleSelection.size > 0 && <motion.div key="bulk-actions" {...surfaceMotion()} className="tasks-selection-bar" aria-label="Selected task actions">
-          <span className="mr-auto text-sm font-medium tabular-nums" role="status">{visibleSelection.size} selected</span>
-          <Button variant="outline" size="sm" disabled={!canBulkAct} onClick={() => openModal({ kind: 'move', ids: selectedIds, fromSelection: true })}>Reschedule</Button>
-          <Button variant="ghost" size="sm" disabled={!canBulkAct} onClick={() => void applyBulk('complete')}>Complete</Button>
-          <Button variant="ghost" size="sm" disabled={!canBulkAct} onClick={() => void applyBulk('reopen')}>Reopen</Button>
-          <Button variant="ghost" size="sm" disabled={!canBulkAct} onClick={() => void applyBulk('drop')}>Drop</Button>
-          <Button variant="ghost" size="sm" className="text-destructive" disabled={!canBulkAct} onClick={() => openModal({ kind: 'trash', ids: selectedIds, fromSelection: true })}>Trash</Button>
-        </motion.div>}</AnimatePresence>
+        <AnimatePresence>{selectedTasks.length > 0 && <TaskBulkDrawer key="bulk-actions" tasks={selectedTasks} categories={categories} goals={goals} ready={canBulkAct} slow={slowWrites > 0}
+          history={history} onClose={closeSelection} onApply={editSelection} moveReplacesOccurrence={(day) => moveReplacesOccurrence(selectedIds, day)}
+          onQuickAction={(action) => {
+            if (action === 'move' || action === 'trash') openModal({ kind: action, ids: selectedIds, fromSelection: true });
+            else void applyBulk(action);
+          }} />}</AnimatePresence>
       </div>
       <Dialog open={Boolean(modal)} onOpenChange={(open) => { if (!open && !modalBusy) openModal(null); }}>
         {modal && <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {

@@ -1,6 +1,8 @@
 import { useId, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, FileText, Play, Repeat } from 'lucide-react';
+import { Bell, Check, FileText, Play, Repeat, Target } from 'lucide-react';
+import { useGoals } from '@/hooks/useGoals';
+import { taskReminderEnabled } from '@/utils/taskReminders';
 import { useSettings } from '@/context/SettingsContext';
 import { prefersReducedMotion } from '@/lib/confetti';
 import { collapseMotion } from '@/lib/uiMotion';
@@ -33,6 +35,8 @@ function duration(minutes?: number) {
 export function TaskRowBody({ task, category, recordedMinutes, completed, disabled, selecting, title, checkbox,
   metadata, trailing, onComplete, onFocus }: TaskRowBodyProps) {
   const { settings } = useSettings();
+  const { goals } = useGoals();
+  const goal = task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
   const [notesOpen, setNotesOpen] = useState(false);
   const notesId = useId();
   const subtasks = task.subtasks ?? [];
@@ -42,12 +46,12 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
 
   return (
     <div className="flex w-full min-w-0 flex-col">
-      <div className="flex w-full min-w-0 items-center justify-between gap-3">
-        <div className="flex min-w-0 flex-1 items-center gap-3">
+      <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3">
+        <div className="flex min-w-0 flex-1 items-center gap-[1.15rem] sm:gap-[1.4375rem]">
           {checkbox ?? <button type="button" role="checkbox" aria-checked={completed}
-            aria-label={`${completed ? 'Reopen' : 'Complete'} ${task.title}`} disabled={disabled} onClick={onComplete}
-            className={`completion-checkbox flex h-4 w-4 shrink-0 items-center justify-center rounded-md border transition-[background-color,border-color,color,transform] duration-200 disabled:cursor-wait ${completed ? 'border-primary bg-primary text-primary-foreground' : 'border-border/80 hover:border-primary group-hover:scale-105'}`}>
-            {completed && <Check className="h-3 w-3 stroke-[3]" />}
+            aria-label={`${completed || task.status === 'dropped' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={disabled} onClick={onComplete}
+            className="completion-checkbox task-completion-checkbox task-status-control relative size-7 disabled:cursor-wait">
+            <Check aria-hidden="true" />
           </button>}
           <div className="flex min-w-0 flex-1 flex-col">
             {title ?? <span className={`task-title completion-title text-xs font-medium tracking-tight sm:text-sm ${task.status === 'finished' ? 'line-through text-muted-foreground' : completed ? 'text-muted-foreground' : 'text-foreground'}`}>{task.title}</span>}
@@ -57,6 +61,8 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
               {task.priority === 2 && <span className="rounded border border-amber-500/20 bg-amber-500/10 px-1.5 font-bold text-amber-500">!2 Med</span>}
               {subtasks.length > 0 && <span className="tabular-nums">[{subtasks.filter(item => item.completed).length}/{subtasks.length}]</span>}
               {metadata}
+              {task.scheduledTime && taskReminderEnabled(task) && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5" title="Start reminder"><Bell className="size-2.5" aria-hidden="true" /><span>{task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore}m before</span></span>}
+              {goal && <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-violet-500/10 px-1.5 py-0.5 text-violet-800 dark:text-violet-300" title={goal.title}><Target className="size-2.5 shrink-0" aria-hidden="true" /><span className="truncate">{goal.title}</span></span>}
             </div>
           </div>
         </div>
@@ -108,7 +114,7 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
             onPointerDown={(event) => event.stopPropagation()}
             className="overflow-hidden"
           >
-            <div className="mt-2.5 ml-7 mr-1 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words select-text">
+            <div className="mt-2.5 ml-[2.375rem] mr-1 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words select-text sm:ml-10">
               {trimmedNotes}
             </div>
           </motion.div>

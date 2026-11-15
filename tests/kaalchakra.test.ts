@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { assertTodayRitual, countdownLabel, deadlineDistance, goalDeadlineId, hasKaalchakraCross, hasPendingKaalchakraCross, monthOffset, moveMonth, normalizeEventInput, primaryKaalchakraGoal } from '../src/utils/kaalchakra';
+import { assertTodayRitual, countdownLabel, deadlineDistance, getKaalchakraGoalSelection, goalDeadlineId, hasKaalchakraCross, hasPendingKaalchakraCross, monthOffset, moveMonth, normalizeEventInput, primaryKaalchakraGoal } from '../src/utils/kaalchakra';
 import type { Goal } from '../src/types/goals';
 import type { PendingDayClosure } from '../src/lib/dayClosureIntent';
 
@@ -51,6 +51,23 @@ test('main countdown prefers an explicit active pin and falls back to the next d
   assert.equal(primaryKaalchakraGoal([past, next], '2026-11-03')?.id, 'next');
   assert.equal(primaryKaalchakraGoal([past, next, pinned], '2026-11-03')?.id, 'pin');
   assert.equal(primaryKaalchakraGoal([next, { ...pinned, status: 'completed' }], '2026-11-03')?.id, 'next');
+});
+
+test('Day Closure falls back to the available goal calendar when an archived link is selected', () => {
+  const archived = goal({ id: 'archive', status: 'archived', showInKaalchakra: true });
+  const legacy = goal({ id: 'legacy', archivedAt: '2026-11-01', showInKaalchakra: true,
+    deadline: '2026-12-01', kaalchakraPinnedAt: '2026-10-01' });
+  const overdue = goal({ id: 'overdue', deadline: '2026-11-01', showInKaalchakra: true });
+  const goals = [archived, legacy, overdue];
+  assert.equal(getKaalchakraGoalSelection(goals, 'archive', '2026-11-03').primary, archived);
+  for (const id of ['archive', 'legacy']) {
+    const review = getKaalchakraGoalSelection(goals, id, '2026-11-03', { excludeArchived: true });
+    assert.equal(review.selectedId, 'all');
+    assert.deepEqual(review.goals, [overdue]);
+    assert.deepEqual(review.linkedGoals, [overdue]);
+    assert.deepEqual(review.selectedGoals, [overdue]);
+    assert.equal(review.primary, overdue);
+  }
 });
 test('distant month navigation crosses year boundaries without fixed day estimates', () => {
   assert.equal(moveMonth('2026-12-01', 1), '2027-01-01');

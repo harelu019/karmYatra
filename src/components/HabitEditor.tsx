@@ -27,6 +27,8 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
   const [type] = useState<HabitType>(habit.type); // immutable
   const [icon, setIcon] = useState(habit.icon ?? 'Sparkles');
   const [trackStreaks, setTrackStreaks] = useState(habit.trackStreaks !== false);
+  const [expectedMinutes, setExpectedMinutes] = useState(habit.expectedMinutes?.toString() ?? '');
+  const [notes, setNotes] = useState(habit.notes ?? '');
   const [showInHeader, setShowInHeader] = useState(Boolean(habit.showInHeader));
   const [targetOperator, setTargetOperator] = useState<HabitTargetOperator | 'between'>(
     habit.targetOperator ?? (habit.type === 'numerical' && habit.targetAtLeast !== undefined && habit.targetAtMost !== undefined ? 'between' : 'at_least'),
@@ -67,6 +69,8 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
       allowSkipDays,
       trackStreaks,
       showInHeader,
+      expectedMinutes: expectedMinutes ? Number(expectedMinutes) : undefined,
+      notes: notes.trim() || undefined,
       ...(type === 'numerical'
         ? targetOperator === 'at_most'
           ? {
@@ -363,7 +367,18 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
           </div>
 
           {/* Allow skip days */}
-          <label className="app-glass-surface flex cursor-pointer items-center gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
+<div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+              <label className="grid content-start gap-1.5 text-xs font-medium">Expected minutes
+                <input type="number" min={1} max={1440} step={1} placeholder="Optional" value={expectedMinutes}
+                  onChange={event => setExpectedMinutes(event.target.value)} className="h-9 min-w-0 rounded-xl border border-border bg-background/60 px-3 text-sm" />
+                <span className="text-[11px] font-normal text-muted-foreground">Focus asks about completion at 90%.</span>
+              </label>
+              <label className="grid gap-1.5 text-xs font-medium">Habit notes
+                <textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)}
+                  placeholder="Instructions or a reminder…" className="min-w-0 resize-y rounded-xl border border-border bg-background/60 px-3 py-2 text-sm" />
+              </label>
+            </div>
+                      <label className="app-glass-surface flex cursor-pointer items-center gap-3 rounded-xl border border-border/60 bg-background/35 px-3 py-2.5">
             <div className="flex-1">
               <p className="text-sm font-semibold text-foreground">Allow skip days</p>
               <p className="text-[11px] font-semibold text-muted-foreground">Show a skip button when tracking</p>

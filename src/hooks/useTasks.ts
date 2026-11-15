@@ -40,6 +40,7 @@ import {
 
 import {
   assertExpectedTaskFields,
+  commitBulkTaskEdits,
   commitRecurringSeriesChange,
   commitRecurringTaskEdits,
   commitTaskChanges,
@@ -55,6 +56,7 @@ import {
   normalizeRecurrenceRule,
   reconcileTaskOrder,
   taskEditFields,
+  type BulkTaskEdits,
   type TaskEdits,
 } from '../utils/taskCommandRules';
 import type { TaskUndoAction } from '../utils/taskRecovery';
@@ -116,7 +118,7 @@ export interface UseTasksReturn {
   addTask: (task: NewSegmentTask) => Promise<SegmentTask | void>;
   duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
   editTask: (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => Promise<void>;
-  reorderTasks: (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]) => Promise<void>;
+  reorderTasks: (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]) => Promise<boolean>;
   setTaskQuadrant: (taskId: string, quadrant: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null) => Promise<void>;
   toggleTaskStatus: (taskId: string) => Promise<void>;
   setTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
@@ -129,6 +131,7 @@ export interface UseTasksReturn {
   // Recurrence
   skipRecurrenceOccurrence: (taskId: string) => Promise<void>;
   // Bulk actions
+  bulkEditTasks: (taskIds: string[], edits: BulkTaskEdits, scope?: RecurrenceEditScope) => Promise<number>;
   bulkSetStatus: (taskIds: string[], status: TaskStatus) => Promise<void>;
   bulkMoveDate: (taskIds: string[], targetDateId: string) => Promise<void>;
   bulkSetCategory: (taskIds: string[], categoryId: string | null) => Promise<void>;
@@ -170,6 +173,7 @@ function useTasksState(): UseTasksReturn {
   const [undoCount, setUndoCount] = useState(0);
   const [redoCount, setRedoCount] = useState(0);
   const historyBusy = useRef(false);
+  const bulkEditInProgress = useRef(false);
   const { todayId } = useActivityDay();
   const commandContext: TaskCommandContext = {
     database: db, workspaceUid: uid, todayId,
@@ -179,7 +183,7 @@ function useTasksState(): UseTasksReturn {
   useEffect(() => { undoStack.current = []; redoStack.current = []; setUndoCount(0); setRedoCount(0); }, [uid]);
 
   async function travelTaskHistory(direction: 'undo' | 'redo'): Promise<void> {
-    if (historyBusy.current) return;
+    if (historyBusy.current || bulkEditInProgress.current) return;
     const source = direction === 'undo' ? undoStack : redoStack;
     const destination = direction === 'undo' ? redoStack : undoStack;
     const action = source.current.at(-1);
@@ -467,17 +471,19 @@ function useTasksState(): UseTasksReturn {
     await changeTaskFields([taskId], { dateId }, 'Task moved');
   };
 
-  const reorderTasks = async (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]): Promise<void> => {
-    if (reorderedTasks.length < 2) return;
+  const reorderTasks = async (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]): Promise<boolean> => {
+    if (reorderedTasks.length < 2) return false;
     const date = reorderedTasks[0].dateId;
     const visible = baselineVisibleIds && new Set(baselineVisibleIds);
     const requested = reorderedTasks.filter((task) => task.dateId === date && (!visible || visible.has(task.id)))
       .map((task) => task.id);
     const current = projectRecurringTasks(latestTasks.current, [date], todayId);
     const candidates = [...new Set([...current.filter((task) => task.status === 'pending').map((task) => task.id), ...requested])];
-    rememberUndo(await commitTaskChanges(commandContext, candidates, 'Tasks reordered', (tasks) =>
+    const action = await commitTaskChanges(commandContext, candidates, 'Tasks reordered', (tasks) =>
       reconcileTaskOrder(tasks.filter((task) => task.status === 'pending' && task.dateId === date), requested),
-    { skipUnavailable: true }));
+    { skipUnavailable: true });
+    rememberUndo(action);
+    return action.changes.length > 0;
   };
 
   const setTaskQuadrant = async (taskId: string, quadrant: SegmentTask['matrixQuadrant'] | null) => {
@@ -532,6 +538,17 @@ function useTasksState(): UseTasksReturn {
   const deleteSubtask = (taskId: string, subtaskId: string) =>
     changeChecklist(taskId, (items) => items.filter((item) => item.id !== subtaskId));
 
+  const bulkEditTasks = async (taskIds: string[], edits: BulkTaskEdits, scope?: RecurrenceEditScope) => {
+    if (historyBusy.current || bulkEditInProgress.current) throw new Error('Wait for the current task edit to finish, then try again.');
+    bulkEditInProgress.current = true;
+    try {
+      const action = await commitBulkTaskEdits(commandContext, taskIds, edits, scope);
+      rememberUndo(action);
+      return action.changes.length;
+    } finally {
+      bulkEditInProgress.current = false;
+    }
+  };
   const bulkSetStatus = (taskIds: string[], status: TaskStatus) =>
     changeStatuses(taskIds, status, status === 'finished' ? 'Tasks completed' : 'Task statuses updated');
   const bulkMoveDate = (taskIds: string[], dateId: string) => changeTaskFields(taskIds, { dateId }, 'Tasks moved');
@@ -789,6 +806,7 @@ function useTasksState(): UseTasksReturn {
     addSubtask,
     deleteSubtask,
     skipRecurrenceOccurrence,
+    bulkEditTasks,
     bulkSetStatus,
     bulkMoveDate,
     bulkSetCategory,

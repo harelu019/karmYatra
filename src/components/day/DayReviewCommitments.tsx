@@ -7,6 +7,7 @@ import { usePromises } from '@/hooks/usePromises';
 import { PINModal } from '@/components/PINModal';
 import { Button } from '@/components/ui/button';
 import { usePromiseAccess } from '@/hooks/usePromiseAccess';
+import { isArchivedCommitment } from '@/utils/commitmentStatus';
 import { DayReviewGrid } from './DayReviewItem';
 import { DayReviewCommitmentCard, type ReviewCommitment } from './DayReviewCommitmentCard';
 import { DayReviewSection } from './DayReviewSection';
@@ -27,7 +28,7 @@ function Commitments({ name, kind, items, loading, error, href, onHealthChange }
 
 export function DayReviewGoals() {
   const { goals, loading, error, updateGoal } = useGoals();
-  const active = goals.filter((goal) => goal.status === 'active');
+  const active = goals.filter(goal => goal.status === 'active' && !isArchivedCommitment(goal));
   return <DayReviewSection title="Goals" count={loading || error ? undefined : active.length}>
     <Commitments name="Goals" kind="goal" items={active} loading={loading} error={error} href="/goals" onHealthChange={(id, health) => updateGoal(id, { health })} />
   </DayReviewSection>;
@@ -35,7 +36,8 @@ export function DayReviewGoals() {
 
 function PromiseItems() {
   const { promises, loading, error, updatePromise } = usePromises();
-  return <Commitments name="Promises" kind="promise" onHealthChange={(id, health) => updatePromise(id, { health })} items={promises.filter((promise) => promise.status === 'active')} loading={loading} error={error} href="/promises" />;
+  const active = promises.filter(promise => promise.status === 'active' && !isArchivedCommitment(promise));
+  return <Commitments name="Promises" kind="promise" onHealthChange={(id, health) => updatePromise(id, { health })} items={active} loading={loading} error={error} href="/promises" />;
 }
 
 function PromiseAccess({ uid }: { uid: string }) {

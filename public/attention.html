@@ -10,12 +10,26 @@
 </head>
 <body>
   <main>
-    <header><span class="eyebrow">KARMYATRA</span><h1>Active alarms</h1><p>Stop sound on this device. Your timer keeps going.</p></header>
-    <p id="status" role="status" aria-live="polite">Connecting to your alarms…</p>
-    <div id="alerts" aria-label="Active alarms"></div>
-    <button id="stop-all" class="quiet" type="button" hidden>Stop all on this device</button>
-    <button id="collapse" class="quiet" type="button" aria-expanded="true">Collapse details</button>
-    <footer>Closing this window keeps alarms active. Reopen Karmyatra or use the tray to stop them.</footer>
+    <header class="topbar">
+      <div class="brand"><img src="favicon.svg" width="20" height="20" alt="" />Karmyatra</div>
+      <div class="clock" aria-label="Local time">
+        <time id="clock"></time>
+        <span id="date"></span>
+      </div>
+    </header>
+    <section class="panel" aria-label="Active alarms">
+      <header class="alarm-header">
+        <div class="mark" aria-hidden="true"><img src="favicon.svg" width="42" height="42" alt="" /></div>
+        <h1 id="heading">Active alarms</h1>
+      </header>
+      <p id="status" role="status" aria-live="polite">Connecting to your alarms…</p>
+      <div id="alerts"></div>
+      <div class="panel-actions">
+        <button id="stop-all" class="secondary" type="button" hidden>Stop all on this device</button>
+        <button id="collapse" class="quiet" type="button" aria-expanded="true" aria-controls="alerts" hidden>Collapse details</button>
+      </div>
+    </section>
+    <footer>Closing this window keeps alarms active. Use the Karmyatra tray or reopen the app to stop them.</footer>
   </main>
 </body>
 </html>

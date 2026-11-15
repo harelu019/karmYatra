@@ -538,7 +538,7 @@ export const SegmentCard = React.memo(function SegmentCard({
             {tasks && tasks.length > 0 && (
               <div className="space-y-1 pt-1 border-t border-border/30">
                 {tasks.map((task) => {
-                  const isDone = task.status === 'finished' || completion.isCompleting(task.id);
+                  const isDone = (task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
                   return (
                     <div
                       key={task.id}
@@ -556,14 +556,10 @@ export const SegmentCard = React.memo(function SegmentCard({
                           e.stopPropagation();
                           completion.toggleCompletion(task.id, task.status === 'finished', e.currentTarget, () => onToggleTask?.(task.id));
                         }}
-                        role="checkbox" aria-checked={isDone} aria-label={`Complete ${task.title}`} disabled={completion.isSaving(task.id)}
-                        className={`completion-checkbox w-3.5 h-3.5 rounded border flex items-center justify-center transition shrink-0 ${
-                          isDone
-                            ? 'bg-emerald-500 border-emerald-500 text-white'
-                            : 'border-border bg-background'
-                        }`}
+                        role="checkbox" aria-checked={isDone} aria-label={`${isDone ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)}
+                        className="completion-checkbox task-completion-checkbox size-3.5"
                       >
-                        {isDone && <Check className="w-2.5 h-2.5" />}
+                        <Check aria-hidden="true" />
                       </button>
 
                       <span
