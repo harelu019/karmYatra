@@ -1,9 +1,9 @@
 import { surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { promiseHealLimit, promiseBreakCount, promiseHealCount } from '@/utils/promiseHealing';
-import { motion } from 'framer-motion';
+import { motion, type MotionStyle } from 'framer-motion';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { CommitmentCarousel } from './CommitmentCarousel';
-import { useState, type CSSProperties, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, Pencil, RotateCcw, Unplug, X } from 'lucide-react';
 import type { WallItem } from '@/utils/goalWall';
@@ -51,7 +51,7 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
       <motion.div {...surfaceMotion()} {...(anchor ? {
         initial: { y: '-1.5rem', opacity: 0, scale: .97 }, animate: { y: 0, opacity: 1, scale: 1 }, exit: { y: '-1rem', opacity: 0 },
         transition: surfaceMotion().transition,
-        style: { '--header-goal-x': anchor.x + 'px', '--header-goal-top': anchor.top + 'px' } as CSSProperties,
+        style: { '--header-goal-x': anchor.x + 'px', '--header-goal-top': anchor.top + 'px' } as MotionStyle,
       } : {})} className={`app-popup-surface fixed overflow-y-auto overscroll-contain border border-border bg-card p-5 shadow-xl sm:p-8 ${anchor ? 'header-goal-drawer z-[106]' : 'app-glass-surface inset-x-0 top-[5dvh] z-50 mx-auto max-h-[90dvh] w-[min(94vw,900px)] rounded-[var(--app-radius-panel)]'}`}>
         {!!item.images?.length && <CommitmentCarousel images={item.images} title={item.title} broken={broken} className="mb-5 h-[min(32dvh,300px)]" />}
         <div className="flex items-start justify-between gap-4">

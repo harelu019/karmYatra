@@ -1,3 +1,4 @@
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCategories } from '@/hooks/useCategories';
 import type { Category } from '@/types/categories';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -166,8 +167,9 @@ function initialEffectiveDate(action: SeriesAction, todayId: string): string {
   return occurrence ? getOccurrenceDate(occurrence.task) : todayId < action.series.anchor ? action.series.anchor : todayId;
 }
 
-function SeriesActionDialog({ action, storedTasks, todayId, onClose, fallbackFocus }: {
+function SeriesActionDialog({ action, open, storedTasks, todayId, onClose, fallbackFocus }: {
   action: SeriesAction;
+  open: boolean;
   storedTasks: SegmentTask[];
   todayId: string;
   onClose: () => void;
@@ -229,8 +231,8 @@ function SeriesActionDialog({ action, storedTasks, todayId, onClose, fallbackFoc
     }
   }
 
-  return <Dialog open onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
-    <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl p-5 sm:p-6" onCloseAutoFocus={(event) => {
+  return <Dialog open={open} onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
+    <DialogContent anchorElement={action.trigger} className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto rounded-2xl p-5 sm:p-6" onCloseAutoFocus={(event) => {
       event.preventDefault();
       if (action.trigger.isConnected) action.trigger.focus();
       else fallbackFocus();
@@ -328,6 +330,7 @@ export function RecurringTaskList({ storedTasks, todayId, filter, onOpenTask, on
   const [endedLimit, setEndedLimit] = useState(seriesPageSize);
   const [endedVisible, setEndedVisible] = useState(false);
   const [action, setAction] = useState<SeriesAction>();
+  const renderedAction = useExitRetainedValue(action);
   const heading = useRef<HTMLHeadingElement>(null);
   const endedHeading = useId();
   const summaries = useMemo(() => getRecurringSeriesSummaries(storedTasks, todayId), [storedTasks, todayId]);
@@ -360,7 +363,7 @@ export function RecurringTaskList({ storedTasks, todayId, filter, onOpenTask, on
         {endedLimit < ended.length && <Button type="button" variant="outline" size="sm" onClick={() => setEndedLimit((count) => count + seriesPageSize)}>Load more ended series</Button>}
       </CollapsibleContent>
     </section></Collapsible>}
-    {action && <SeriesActionDialog action={action} storedTasks={storedTasks} todayId={todayId} onClose={() => setAction(undefined)} fallbackFocus={() => heading.current?.focus()} />}
+    {renderedAction && <SeriesActionDialog action={renderedAction} open={Boolean(action)} storedTasks={storedTasks} todayId={todayId} onClose={() => setAction(undefined)} fallbackFocus={() => heading.current?.focus()} />}
   </div>;
 }
 

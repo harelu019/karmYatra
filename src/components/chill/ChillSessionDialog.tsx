@@ -1,3 +1,4 @@
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useState } from 'react';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -12,7 +13,12 @@ export function localDateTime(value: string) {
   return local.toISOString().slice(0, 19);
 }
 
-export function ChillSessionDialog({ session, onClose }: { session: ChillSession; onClose: () => void }) {
+export function ChillSessionDialog({ session, onClose, anchorElement }: { session: ChillSession | null; onClose: () => void; anchorElement?: HTMLElement | null }) {
+  const renderedSession = useExitRetainedValue(session);
+  return renderedSession ? <ChillSessionDialogContent key={renderedSession.id} session={renderedSession} open={Boolean(session)} onClose={onClose} anchorElement={anchorElement} /> : null;
+}
+
+function ChillSessionDialogContent({ session, open, onClose, anchorElement }: { session: ChillSession; open: boolean; onClose: () => void; anchorElement?: HTMLElement | null }) {
   const { save, remove } = useChillSessions();
   const [start, setStart] = useState(localDateTime(session.startedAt));
   const [end, setEnd] = useState(localDateTime(session.endedAt));
@@ -31,8 +37,8 @@ export function ChillSessionDialog({ session, onClose }: { session: ChillSession
     catch { setError('Could not save this session on this device. Please try again.'); }
   };
 
-  return <Dialog open onOpenChange={open => { if (!open && !deleting) onClose(); }}>
-    <DialogContent>
+  return <Dialog open={open} onOpenChange={open => { if (!open && !deleting) onClose(); }}>
+    <DialogContent anchorElement={anchorElement}>
       <DialogHeader><DialogTitle>Break session</DialogTitle>
         <DialogDescription>{session.id.startsWith('cycle_break_') ? 'Recorded between focus phases' : session.source === 'untracked' ? 'Assigned from untracked time' : 'Recorded with the Break timer'}</DialogDescription>
       </DialogHeader>

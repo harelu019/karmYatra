@@ -1,3 +1,4 @@
+import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
@@ -235,9 +236,7 @@ export function GoalEditModal({
           <motion.div
             key="backdrop"
             className="fixed inset-0 z-50 bg-black/75 surface-tint"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            {...fadeMotion()}
             onClick={onClose}
           />
 
@@ -251,10 +250,7 @@ export function GoalEditModal({
               w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
               rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
             "
-            initial={{ opacity: 0, y: 40, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            {...surfaceMotion()}
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">

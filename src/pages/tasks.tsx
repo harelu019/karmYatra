@@ -1,3 +1,4 @@
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
@@ -81,6 +82,7 @@ export default function TasksPage() {
   const [pageOffset, setPageOffset] = useState(0);
   const [sectionOffsets, setSectionOffsets] = useState<ReadonlyMap<string, number>>(new Map());
   const [modal, setModal] = useState<TaskModal | null>(null);
+  const renderedModal = useExitRetainedValue(modal);
   const [modalBusy, setModalBusy] = useState(false);
   const [modalError, setModalError] = useState('');
   const [moveConfirmation, setMoveConfirmation] = useState('');
@@ -594,7 +596,7 @@ export default function TasksPage() {
           }} />}</AnimatePresence>
       </div>
       <Dialog open={Boolean(modal)} onOpenChange={(open) => { if (!open && !modalBusy) openModal(null); }}>
-        {modal && <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {
+        {renderedModal && <DialogContent anchorElement={modalOpenerRef.current} className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {
           event.preventDefault();
           const target = modalOpenerRef.current;
           if (target?.isConnected) target.focus({ preventScroll: true });
@@ -602,30 +604,30 @@ export default function TasksPage() {
           modalOpenerRef.current = null;
         }}>
           <DialogHeader>
-            <DialogTitle>{modal.kind === 'templates' ? 'Task templates' : modal.kind === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
+            <DialogTitle>{renderedModal.kind === 'templates' ? 'Task templates' : renderedModal.kind === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
             <DialogDescription>
-              {modal.kind === 'templates' ? 'Use a template to add a task for ' + captureLabel + '.'
-                : modal.kind === 'move' ? 'Choose a planned day. Start times and deadlines are preserved.'
-                  : 'You can restore ' + (modal.ids.length === 1 ? 'this task' : 'these ' + modal.ids.length + ' tasks') + ' from Data & Storage.'}
+              {renderedModal.kind === 'templates' ? 'Use a template to add a task for ' + captureLabel + '.'
+                : renderedModal.kind === 'move' ? 'Choose a planned day. Start times and deadlines are preserved.'
+                  : 'You can restore ' + (renderedModal.ids.length === 1 ? 'this task' : 'these ' + renderedModal.ids.length + ' tasks') + ' from Data & Storage.'}
             </DialogDescription>
           </DialogHeader>
           {modalError && <p role="alert" className="text-sm text-destructive">{modalError}</p>}
           {modalBusy && slowWrites > 0 && <p role="status" className="text-sm text-muted-foreground">Waiting for storage to confirm this change.</p>}
-          {modal.kind === 'move' && <>
+          {renderedModal.kind === 'move' && <>
             {moveConfirmation ? <>
               <p role="status" className="text-sm">This series already has an occurrence on {formatTaskDate(moveConfirmation)}. The moved task takes its place on that day.</p>
               <DialogFooter>
                 <Button variant="outline" disabled={modalBusy} onClick={() => setMoveConfirmation('')}>Choose another date</Button>
                 <Button disabled={modalBusy} onClick={() => void moveSelection(moveConfirmation, true)}>Move occurrence</Button>
               </DialogFooter>
-            </> : <TaskDateOptions todayId={todayId} initialDateId={modal.ids.length === 1 ? tasks.getTaskById(modal.ids[0])?.dateId || captureDate : captureDate}
+            </> : <TaskDateOptions todayId={todayId} initialDateId={renderedModal.ids.length === 1 ? tasks.getTaskById(renderedModal.ids[0])?.dateId || captureDate : captureDate}
               submitLabel="Move tasks" disabled={modalBusy} onSelect={(date) => void moveSelection(date)} />}
           </>}
-          {modal.kind === 'trash' && <DialogFooter>
+          {renderedModal.kind === 'trash' && <DialogFooter>
             <Button variant="outline" disabled={modalBusy} onClick={() => openModal(null)}>Cancel</Button>
             <Button variant="destructive" disabled={modalBusy} onClick={() => void applyBulk('delete')}>Move to Trash</Button>
           </DialogFooter>}
-          {modal.kind === 'templates' && <ul className="divide-y divide-border">
+          {renderedModal.kind === 'templates' && <ul className="divide-y divide-border">
             {tasks.taskTemplates.map((template) => <li key={template.id} className="flex flex-wrap items-center gap-2 py-2">
               <span className="mr-auto min-w-0 break-words text-sm">{template.title}</span>
               <Button variant="outline" size="sm" disabled={modalBusy} onClick={async () => {

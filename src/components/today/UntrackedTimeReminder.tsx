@@ -25,6 +25,7 @@ export function UntrackedTimeReminder() {
   const running = activeSession?.status === 'running' || Boolean(chill || remoteChill);
   const enabled = settings.untrackedReminderEnabled;
   const [savedIdleSince, setSavedIdleSince] = useState(() => readUntrackedIdleSince(uid));
+  const [assignmentOpener, setAssignmentOpener] = useState<HTMLElement | null>(null);
   const [assignment, setAssignment] = useState<ReturnType<typeof untrackedWorkInterval>>(null);
   // Reconcile durable records too, including assignments saved just before reload.
   const activityBoundary = useMemo(() => untrackedActivityBoundary(activeSession, [...sessions, ...pendingFocusRecords, ...chillSessions].filter(session =>
@@ -91,15 +92,15 @@ export function UntrackedTimeReminder() {
                 <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
               </p>
               <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Break.</p>
-              <button type="button" onClick={openAssignment} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
+              <button type="button" onClick={event => { setAssignmentOpener(event.currentTarget); openAssignment(); }} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
             </div>
             <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
           </motion.section>
         )}
       </AnimatePresence>
-      {assignment && <AssignUntrackedModal isOpen onClose={() => setAssignment(null)} startedAt={assignment.startedAt} endedAt={assignment.endedAt}
-        canAssign={() => !remoteChill && !getChill() && activeSession?.status !== 'running' && readUntrackedIdleSince(uid) <= assignment.startedAt}
-        onAssigned={() => { consumeThrough(assignment.endedAt); setAssignment(null); }} />}
+      <AssignUntrackedModal anchorElement={assignmentOpener} isOpen={Boolean(assignment)} onClose={() => setAssignment(null)} startedAt={assignment?.startedAt ?? 0} endedAt={assignment?.endedAt ?? 0}
+        canAssign={() => Boolean(assignment) && !remoteChill && !getChill() && activeSession?.status !== 'running' && readUntrackedIdleSince(uid) <= (assignment?.startedAt ?? 0)}
+        onAssigned={() => { if (assignment) consumeThrough(assignment.endedAt); setAssignment(null); }} />
     </>
   );
 }

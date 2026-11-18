@@ -48,21 +48,21 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     if (sidebar) observer.observe(sidebar);
     return () => observer.disconnect();
   }, []);
-  const pageTint = location === '/' ? 'rgba(245, 158, 11, .40)'
-    : location.startsWith('/planner') ? 'rgba(99, 102, 241, .40)'
-    : location.startsWith('/schedule') || location.startsWith('/daily-blocks') ? 'rgba(56, 189, 248, .38)'
-    : location.startsWith('/boards') ? 'rgba(16, 185, 129, .40)'
-    : location.startsWith('/tasks') ? 'rgba(139, 92, 246, .40)'
-    : location.startsWith('/focus') ? 'rgba(244, 63, 94, .38)'
-    : location.startsWith('/habit-templates') || location.startsWith('/habit-tracker') ? 'rgba(20, 184, 166, .38)'
-    : location.startsWith('/analysis') ? 'rgba(139, 92, 246, .38)'
-    : location.startsWith('/kaalchakra') ? 'rgba(202, 157, 91, .35)'
-    : location.startsWith('/goals') ? 'rgba(245, 158, 11, .38)'
-    : location.startsWith('/promises') ? 'rgba(59, 130, 246, .38)'
-    : location.startsWith('/flashback') ? 'rgba(236, 72, 153, .40)'
-    : location.startsWith('/trophies') ? 'rgba(234, 179, 8, .38)'
-    : location.startsWith('/accomplishments') ? 'rgba(168, 85, 247, .38)'
-    : 'rgba(139, 92, 246, .36)';
+  const pageTint = location === '/' ? 'hsl(var(--chart-3) / .40)'
+    : location.startsWith('/planner') ? 'hsl(var(--chart-4) / .40)'
+    : location.startsWith('/schedule') || location.startsWith('/daily-blocks') ? 'hsl(var(--chart-2) / .38)'
+    : location.startsWith('/boards') ? 'hsl(var(--chart-1) / .40)'
+    : location.startsWith('/tasks') ? 'hsl(var(--primary) / .40)'
+    : location.startsWith('/focus') ? 'hsl(var(--chart-5) / .38)'
+    : location.startsWith('/habit-templates') || location.startsWith('/habit-tracker') ? 'hsl(var(--chart-1) / .38)'
+    : location.startsWith('/analysis') ? 'hsl(var(--primary) / .38)'
+    : location.startsWith('/kaalchakra') ? 'hsl(var(--chart-3) / .35)'
+    : location.startsWith('/goals') ? 'hsl(var(--chart-3) / .38)'
+    : location.startsWith('/promises') ? 'hsl(var(--chart-2) / .38)'
+    : location.startsWith('/flashback') ? 'hsl(var(--chart-5) / .40)'
+    : location.startsWith('/trophies') ? 'hsl(var(--chart-3) / .38)'
+    : location.startsWith('/accomplishments') ? 'hsl(var(--chart-4) / .38)'
+    : 'hsl(var(--primary) / .36)';
   React.useLayoutEffect(() => {
     if (!location.startsWith('/planner')) {
       const main = mainScrollRef.current;

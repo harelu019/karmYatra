@@ -1,3 +1,4 @@
+import { injectThemeRegistry } from './src/lib/themeBootstrap';
 import { defineConfig } from "vite";
 import react from "@vitejs/plugin-react";
 import tailwindcss from "@tailwindcss/vite";
@@ -14,6 +15,7 @@ export default defineConfig({
   define: { __APP_VERSION__: JSON.stringify(packageMetadata.version) },
   base: tauriBuild ? "./" : "/",
   plugins: [
+    { name: "theme-registry-bootstrap", transformIndexHtml: { order: "pre", handler: injectThemeRegistry } },
     react(),
     tailwindcss(),
     // vite-plugin-pwa intentionally omits its virtual registration module from

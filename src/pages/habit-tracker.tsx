@@ -38,6 +38,7 @@ export default function HabitTrackerPage() {
   } = useHabits();
 
   const [editingHabit, setEditingHabit] = useState<HabitDefinition | null>(null);
+  const [habitOpener, setHabitOpener] = useState<HTMLElement | null>(null);
   const [isCreatingHabit, setIsCreatingHabit] = useState(false);
   const [archivedExpanded, setArchivedExpanded] = useState(false);
 
@@ -77,7 +78,7 @@ export default function HabitTrackerPage() {
             onArchive={archiveHabit}
             onDelete={deleteHabit}
             onEdit={setEditingHabit}
-            onCreate={() => setIsCreatingHabit(true)}
+            onCreate={anchor => { setHabitOpener(anchor); setIsCreatingHabit(true); }}
             exportBackup={exportBackup}
             restoreBackup={restoreBackup}
           />
@@ -153,7 +154,7 @@ export default function HabitTrackerPage() {
           </div>
 
           <Dialog open={isCreatingHabit} onOpenChange={setIsCreatingHabit}>
-            <DialogContent aria-describedby={undefined} className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto">
+            <DialogContent anchorElement={habitOpener} aria-describedby={undefined} className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto">
               <DialogHeader><DialogTitle>New habit</DialogTitle></DialogHeader>
                 <HabitCreator
                   onAddWishlist={async (name) => {

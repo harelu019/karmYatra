@@ -17,6 +17,7 @@ const MIN_TOTAL_ENTRIES = 30;
 export default function Flashback() {
   const { reflections, getReflectionByDate, error, isLoaded } = useReflections();
   const { oldEntries, totalEntries, currentPick, pickRandom } = useRandomEntry(reflections, isLoaded);
+  const [entryOpener, setEntryOpener] = useState<HTMLElement | null>(null);
   const [jumpEntry, setJumpEntry] = useState<ReflectionEntry | null>(null);
   const [inspectDateId, setInspectDateId] = useState<string | null>(null);
 
@@ -83,7 +84,7 @@ export default function Flashback() {
           <section className="grid gap-3 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
             <motion.button
               type="button"
-              onClick={() => onThisDayEntry && setJumpEntry(onThisDayEntry)}
+              onClick={event => { setEntryOpener(event.currentTarget); if (onThisDayEntry) setJumpEntry(onThisDayEntry); }}
               disabled={!onThisDayEntry}
 
               className="rounded-2xl border border-border/60 app-panel-fill p-4 text-left transition-colors hover:border-primary/30 disabled:cursor-default"
@@ -186,7 +187,7 @@ export default function Flashback() {
 
                 <div className="flex flex-col sm:flex-row gap-2.5 justify-center">
                   <button
-                    onClick={() => setJumpEntry(currentPick)}
+                    onClick={event => { setEntryOpener(event.currentTarget); setJumpEntry(currentPick); }}
                     className="flex items-center justify-center gap-2 h-11 px-4 rounded-2xl font-semibold text-sm text-foreground border border-border/70 bg-card hover:bg-muted/50 transition-colors"
                   >
                     Jump to this date
@@ -207,6 +208,7 @@ export default function Flashback() {
       </main>
 
       <EntryDetailModal
+        anchorElement={entryOpener}
         entry={jumpEntry}
         isOpen={!!jumpEntry}
         onClose={() => setJumpEntry(null)}

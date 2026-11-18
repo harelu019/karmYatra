@@ -196,8 +196,8 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
       </header>
       <AnimatePresence>{spotlight && activeGoal && <GoalSpotlight key={activeGoal.id} goal={activeGoal} goals={goals} tasks={allTasks} anchor={spotlight.anchor}
         onClose={() => setSpotlight(undefined)} onEdit={goal => setEditing(goal.id)} onStatus={(goal, status) => updateGoal(goal.id, { status })} />}</AnimatePresence>
-      {editingGoal && <GoalEditModal key={editingGoal.id} isOpen goal={editingGoal} allGoals={goals} onSave={async goal => { await addGoal(goal); }}
-        onUpdate={updateGoal} onArchive={archiveGoal} onClose={() => setEditing(undefined)} />}
+      <GoalEditModal isOpen={Boolean(editingGoal)} goal={editingGoal} allGoals={goals} onSave={async goal => { await addGoal(goal); }}
+        onUpdate={updateGoal} onArchive={archiveGoal} onClose={() => setEditing(undefined)} />
 
 
 

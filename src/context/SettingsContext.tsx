@@ -1,3 +1,5 @@
+import { themeFamily } from '@/lib/themes';
+import { isNeumorphismEnabled } from '@/lib/appearancePolicy';
 import { restoreMotionPreference } from '@/utils/motionPreference';
 import { applyMotionPreference } from "@/lib/motionPolicy";
 import * as React from "react";
@@ -42,7 +44,7 @@ const DEVICE_SETTINGS_KEY = "karmyatra:device-settings:v1";
 const PERFORMANCE_MODE_KEY = "karmyatra:performance-mode:v1";
 const PRELOAD_COMMON_SCREENS_KEY = "karmyatra:preload-common-screens:v1";
 type DeviceSettings = Pick<LuminaSettings,
-  "reduceMotion" | "performanceMode" | "colorfulBackgroundMode" | "transparentSurfaces" | "preloadCommonScreens" | "showSystemTray" | "closeToTray" | "globalQuickCaptureShortcut" | "backupReminderEnabled"
+  "reduceMotion" | "performanceMode" | "colorfulBackgroundMode" | "transparentSurfaces" | "neumorphism" | "preloadCommonScreens" | "showSystemTray" | "closeToTray" | "globalQuickCaptureShortcut" | "backupReminderEnabled"
 >;
 
 function readDeviceSettings(uid: string): Partial<DeviceSettings> {
@@ -53,7 +55,7 @@ function readDeviceSettings(uid: string): Partial<DeviceSettings> {
     const value: unknown = raw ? JSON.parse(raw) : null;
     if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
   } catch { /* Continue reading independent per-device preferences below. */ }
-  for (const key of ["reduceMotion", "transparentSurfaces", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
+  for (const key of ["reduceMotion", "transparentSurfaces", "neumorphism", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
     if (typeof parsed[key] === "boolean") result[key] = parsed[key];
   }
   if (parsed.colorfulBackgroundMode === 'adaptive' || parsed.colorfulBackgroundMode === 'static') result.colorfulBackgroundMode = parsed.colorfulBackgroundMode;
@@ -81,6 +83,7 @@ function saveDeviceSettings(uid: string, settings: LuminaSettings): void {
     performanceMode: settings.performanceMode,
     colorfulBackgroundMode: settings.colorfulBackgroundMode,
     transparentSurfaces: settings.transparentSurfaces,
+    neumorphism: settings.neumorphism,
     preloadCommonScreens: settings.preloadCommonScreens,
     showSystemTray: settings.showSystemTray,
     closeToTray: settings.closeToTray,
@@ -102,7 +105,7 @@ function withDeviceSettings(uid: string, settings: Partial<LuminaSettings>): Lum
 export function SettingsProvider({ children }: { children: React.ReactNode }) {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
-  const { setTheme } = useTheme();
+  const { setTheme, resolvedTheme } = useTheme();
 
   // Load from cache first
   const [settings, setSettings] = React.useState<LuminaSettings>(() => {
@@ -118,6 +121,17 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
   React.useLayoutEffect(() => {
     document.documentElement.dataset.feedbackSound = settings.soundEnabled && settings.soundVolume > 0 ? 'on' : 'off';
   }, [settings.soundEnabled, settings.soundVolume]);
+
+  React.useLayoutEffect(() => {
+    document.documentElement.classList.toggle("neu-enabled", isNeumorphismEnabled(settings));
+    return () => document.documentElement.classList.remove("neu-enabled");
+  }, [settings.neumorphism, settings.performanceMode]);
+
+  // Palette identity is separate from the light/dark utility family class.
+  React.useLayoutEffect(() => {
+    document.documentElement.dataset.theme = resolvedTheme || "light";
+    document.documentElement.style.colorScheme = themeFamily(resolvedTheme);
+  }, [resolvedTheme]);
 
   // Reflect settings onto DOM / next-themes
   React.useEffect(() => {

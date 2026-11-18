@@ -1,3 +1,4 @@
+import { cyclePanelGeometry } from "@/utils/cyclePanelGeometry";
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { DurationDialModal } from "@/components/modals/DurationDialModal";
@@ -26,43 +27,14 @@ interface CycleConfigModalProps {
   anchorRef?: React.RefObject<HTMLElement | null>;
 }
 
-interface AnchorGeometry {
-  left: number;
-  top: number;
-  width: number;
-  maxHeight: number;
-  originX: number;
-}
-
-function computeAnchorGeometry(anchor: HTMLElement | null | undefined): AnchorGeometry {
-  if (typeof window === "undefined") {
-    return { left: 16, top: 72, width: 760, maxHeight: 620, originX: 380 };
-  }
-  const vw = window.innerWidth;
-  const vh = window.innerHeight;
-  const margin = 12;
-  const width = Math.min(780, Math.max(280, vw - margin * 2));
-
-  if (anchor && anchor.isConnected) {
-    const rect = anchor.getBoundingClientRect();
-    const preferredLeft = rect.left - Math.min(48, Math.max(0, (width - rect.width) * 0.12));
-    const left = Math.round(Math.min(Math.max(margin, preferredLeft), Math.max(margin, vw - width - margin)));
-    const top = Math.round(Math.min(Math.max(margin, rect.bottom + 8), Math.max(margin, vh - 260)));
-    const maxHeight = Math.max(240, vh - top - 14);
-    const triggerCenter = rect.left + rect.width / 2;
-    const originX = Math.round(Math.min(Math.max(24, triggerCenter - left), width - 24));
-    return { left, top, width, maxHeight, originX };
-  }
-
-  const left = Math.round(Math.max(margin, (vw - width) / 2));
-  const top = Math.round(Math.min(72, Math.max(margin, vh * 0.1)));
-  return {
-    left,
-    top,
-    width,
-    maxHeight: Math.max(260, vh - top - 16),
-    originX: Math.round(width / 2),
-  };
+function computeAnchorGeometry(anchor?: HTMLElement | null) {
+  const viewport = typeof window !== "undefined" ? window.visualViewport : null;
+  return cyclePanelGeometry(anchor?.isConnected ? anchor.getBoundingClientRect() : null, {
+    left: viewport?.offsetLeft ?? 0,
+    top: viewport?.offsetTop ?? 0,
+    width: viewport?.width ?? (typeof window !== "undefined" ? window.innerWidth : 800),
+    height: viewport?.height ?? (typeof window !== "undefined" ? window.innerHeight : 700),
+  });
 }
 
 export function CycleConfigModal({
@@ -74,7 +46,7 @@ export function CycleConfigModal({
 }: CycleConfigModalProps) {
   const [dialOpen, setDialOpen] = React.useState(false);
   const { settings, updateSettings, resetCategory } = useSettings();
-  const [geometry, setGeometry] = React.useState<AnchorGeometry>(() =>
+  const [geometry, setGeometry] = React.useState<ReturnType<typeof cyclePanelGeometry>>(() =>
     computeAnchorGeometry(anchorRef?.current),
   );
 
@@ -108,13 +80,28 @@ export function CycleConfigModal({
 
   React.useLayoutEffect(() => {
     if (!isOpen) return;
-    const syncPosition = () => setGeometry(computeAnchorGeometry(anchorRef?.current));
+    let frame = 0;
+    const syncPosition = () => {
+      frame = 0;
+      const next = computeAnchorGeometry(anchorRef?.current);
+      setGeometry(previous => previous.left === next.left && previous.top === next.top &&
+        previous.width === next.width && previous.maxHeight === next.maxHeight &&
+        previous.originX === next.originX && previous.anchored === next.anchored ? previous : next);
+    };
+    const schedule = () => {
+      if (!frame) frame = requestAnimationFrame(syncPosition);
+    };
     syncPosition();
-    window.addEventListener("resize", syncPosition);
-    window.addEventListener("scroll", syncPosition, { capture: true, passive: true });
+    window.visualViewport?.addEventListener("resize", schedule);
+    window.visualViewport?.addEventListener("scroll", schedule);
+    window.addEventListener("resize", schedule);
+    window.addEventListener("scroll", schedule, { capture: true, passive: true });
     return () => {
-      window.removeEventListener("resize", syncPosition);
-      window.removeEventListener("scroll", syncPosition, true);
+      cancelAnimationFrame(frame);
+      window.visualViewport?.removeEventListener("resize", schedule);
+      window.visualViewport?.removeEventListener("scroll", schedule);
+      window.removeEventListener("resize", schedule);
+      window.removeEventListener("scroll", schedule, true);
     };
   }, [isOpen, anchorRef]);
 
@@ -196,6 +183,12 @@ export function CycleConfigModal({
           <Dialog.Overlay className="cycle-spotlight-backdrop fixed inset-0 z-[9980]" />
           <Dialog.Content
             style={modalPositionStyle}
+            onCloseAutoFocus={event => {
+              if (anchorRef?.current?.isConnected) {
+                event.preventDefault();
+                anchorRef.current.focus({ preventScroll: true });
+              }
+            }}
             onPointerDownOutside={(event) => {
               if (dialOpen) event.preventDefault();
             }}
@@ -208,7 +201,7 @@ export function CycleConfigModal({
             className="cycle-hanging-modal fixed z-[9981] flex flex-col overflow-hidden rounded-b-3xl rounded-t-2xl outline-none"
           >
             {/* Hanging stem indicator aligned to trigger */}
-            <div className="cycle-hanging-notch" aria-hidden="true" />
+            {geometry.anchored && <div className="cycle-hanging-notch" aria-hidden="true" />}
 
             <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
               {/* Close button */}
@@ -376,7 +369,7 @@ export function CycleConfigModal({
                         value={shortBreakMins}
                         onChange={(e) => setShortBreakMins(Number(e.target.value))}
                         className="cycle-neu-range w-full cursor-pointer"
-                        style={{ "--range-accent": "#10b981" } as React.CSSProperties}
+                        style={{ "--range-accent": "hsl(var(--chart-2))" } as React.CSSProperties}
                       />
                       <input
                         type="number"
@@ -427,7 +420,7 @@ export function CycleConfigModal({
                       value={longBreakMins}
                       onChange={(e) => setLongBreakMins(Number(e.target.value))}
                       className="cycle-neu-range w-full cursor-pointer"
-                      style={{ "--range-accent": "#3b82f6" } as React.CSSProperties}
+                      style={{ "--range-accent": "hsl(var(--chart-5))" } as React.CSSProperties}
                     />
                     <input
                       type="number"

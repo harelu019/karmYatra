@@ -73,7 +73,7 @@ const QUADRANTS: {
     id: 'eliminate',
     title: 'Don\'t Do / Backlog',
     subtitle: 'Neither Urgent nor Important',
-    colorClass: 'text-slate-400',
+    colorClass: 'text-muted-foreground',
     badgeClass: 'bg-muted text-muted-foreground border-border/60',
     borderClass: 'border-border/60 bg-muted/10',
     defaultPriority: 3,

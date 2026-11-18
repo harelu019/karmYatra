@@ -1,0 +1,52 @@
+/* Animate transform only: Tailwind v4 owns the independent translate used for centering. */
+.ky-overlay[data-state="closed"], .ui-scrim[data-state="closed"] { pointer-events: none; }
+.ui-dialog.ky-overlay {
+  transform-origin: var(--overlay-origin, 50% 42%);
+}
+.ui-popup.ky-overlay {
+  transform-origin: var(--radix-popover-content-transform-origin, center);
+}
+.ky-overlay.ui-dialog[data-state="open"],
+.ky-overlay.ui-popup[data-state="open"] {
+  animation: ky-overlay-in 180ms cubic-bezier(.2,.8,.2,1) both;
+}
+.ky-overlay.ui-dialog[data-state="closed"],
+.ky-overlay.ui-popup[data-state="closed"] {
+  animation: ky-overlay-out 120ms cubic-bezier(.4,0,1,1) both;
+}
+.ui-dialog.ky-overlay::before {
+  content: "";
+  position: absolute;
+  pointer-events: none;
+  z-index: 1;
+  width: 24px;
+  height: 3px;
+  border-radius: 3px;
+  background: var(--overlay-marker-color, hsl(var(--primary) / .6));
+  left: var(--overlay-marker-x, 50%);
+  top: var(--overlay-marker-y, 0px);
+  transform: translate(-50%, 0);
+}
+.ui-dialog.ky-overlay[data-overlay-anchor="bottom"]::before { transform: translate(-50%, -100%); }
+.ui-dialog.ky-overlay:is([data-overlay-anchor="left"], [data-overlay-anchor="right"])::before {
+  width: 3px;
+  height: 24px;
+  transform: translate(0, -50%);
+}
+.ui-dialog.ky-overlay[data-overlay-anchor="right"]::before { transform: translate(-100%, -50%); }
+.ui-dialog.ky-overlay[data-overlay-anchor="fallback"]::before { display: none; }
+.ky-popover-marker { fill: var(--overlay-marker-color, hsl(var(--primary) / .6)); pointer-events: none; }
+ .ui-popup.ky-overlay[data-side="top"] { --overlay-travel-y: 6px; }
+.ui-popup.ky-overlay[data-side="bottom"] { --overlay-travel-y: -6px; }
+.ui-popup.ky-overlay[data-side="left"] { --overlay-travel-x: 6px; --overlay-travel-y: 0px; }
+.ui-popup.ky-overlay[data-side="right"] { --overlay-travel-x: -6px; --overlay-travel-y: 0px; }
+@keyframes ky-overlay-in {
+  from { opacity: 0; transform: translate(var(--overlay-travel-x, 0px), var(--overlay-travel-y, 6px)) scale(.975); }
+  to { opacity: 1; transform: translate(0px, 0px) scale(1); }
+}
+@keyframes ky-overlay-out {
+  from { opacity: 1; transform: translate(0px, 0px) scale(1); }
+  to { opacity: 0; transform: translate(var(--overlay-travel-x, 0px), var(--overlay-travel-y, 6px)) scale(.985); }
+}
+html:is(.reduce-motion, .performance-mode) :is(.ky-overlay, .ui-scrim) { animation: none !important; }
+@media (prefers-reduced-motion: reduce) { .ky-overlay { animation: none !important; } }

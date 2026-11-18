@@ -53,6 +53,7 @@ export function ChillTimerView() {
   const { reminderSeconds: savedReminder } = chill ?? chillPreferences;
   const [minutesDraft, setMinutesDraft] = useState<string | null>(null);
   const [notesOpen, setNotesOpen] = useState(false);
+  const [sessionOpener, setSessionOpener] = useState<HTMLElement | null>(null);
   const [editing, setEditing] = useState<ChillSession | null>(null);
   const [limit, setLimit] = useState(10);
   const conflicts = useMemo(() => {
@@ -147,7 +148,7 @@ export function ChillTimerView() {
       {error && <p role="status" className="text-sm text-destructive">{error}</p>}
       {!loading && sessions.length === 0 && <p className="text-sm text-muted-foreground">Your saved Break sessions will appear here.</p>}
       {conflicts.size > 0 && <p role="status" className="mb-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">Some recorded sessions overlap. Open a marked session to correct its times.</p>}
-      {sessions.slice(0, limit).map(session => <button type="button" key={session.id} onClick={() => { if (isCurrentCycleBreak(session, activeSession)) navigate('/focus'); else setEditing(session); }} className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted focus-visible:outline focus-visible:outline-ring">
+      {sessions.slice(0, limit).map(session => <button type="button" key={session.id} onClick={event => { setSessionOpener(event.currentTarget); if (isCurrentCycleBreak(session, activeSession)) navigate('/focus'); else setEditing(session); }} className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted focus-visible:outline focus-visible:outline-ring">
         <span className="min-w-0"><span className="mb-0.5 block text-[10px] font-medium text-muted-foreground">{session.id.startsWith('cycle_break_') ? 'Session break' : session.source === 'untracked' ? 'Logged break' : 'Standalone break'}</span><span className="block">{new Date(session.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>{session.notes && <span className="block truncate text-xs text-muted-foreground">{session.notes}</span>}{conflicts.has(session.id) && <span className="block text-xs text-amber-800 dark:text-amber-200">Overlapping time</span>}</span><span className="shrink-0 tabular-nums">{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatDurationSeconds(session.durationSeconds)}</span>
       </button>)}
       <div className="mt-2 flex gap-2">
@@ -155,6 +156,6 @@ export function ChillTimerView() {
         {pendingCount > 0 && (syncFailed ? <Button variant="ghost" size="sm" onClick={retry}>Retry sync</Button> : <p role="status" className="text-xs text-muted-foreground">Break sessions waiting to sync</p>)}
       </div>
     </section>
-    {editing && <ChillSessionDialog key={editing.id} session={editing} onClose={() => setEditing(null)} />}
+    <ChillSessionDialog anchorElement={sessionOpener} session={editing} onClose={() => setEditing(null)} />
   </div>;
 }

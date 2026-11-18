@@ -3,6 +3,7 @@ import * as DialogPrimitive from "@radix-ui/react-dialog"
 import { X } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import { useOverlayOrigin } from "./overlay-origin"
 
 const Dialog = DialogPrimitive.Root
 
@@ -29,14 +30,26 @@ DialogOverlay.displayName = DialogPrimitive.Overlay.displayName
 
 const DialogContent = React.forwardRef<
   React.ElementRef<typeof DialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content>
->(({ className, children, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
+    /** Optional opener for controlled dialogs opened by non-focusable rows. */
+    anchorElement?: HTMLElement | null
+  }
+>(({ className, children, anchorElement, onCloseAutoFocus, ...props }, ref) => {
+  const contentRef = useOverlayOrigin(ref, anchorElement)
+  return (
   <DialogPortal>
     <DialogOverlay />
     <DialogPrimitive.Content
-      ref={ref}
+      ref={contentRef}
+      onCloseAutoFocus={event => {
+        onCloseAutoFocus?.(event)
+        if (!event.defaultPrevented && anchorElement?.isConnected && anchorElement !== document.body) {
+          event.preventDefault()
+          anchorElement.focus({ preventScroll: true })
+        }
+      }}
       className={cn(
-        "app-popup-surface",
+        "app-popup-surface ky-overlay",
         "ui-dialog fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200",
         className
       )}
@@ -49,7 +62,8 @@ const DialogContent = React.forwardRef<
       </DialogPrimitive.Close>
     </DialogPrimitive.Content>
   </DialogPortal>
-))
+  )
+})
 DialogContent.displayName = DialogPrimitive.Content.displayName
 
 const DialogHeader = ({

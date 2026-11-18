@@ -16,7 +16,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useCategories } from '@/hooks/useCategories';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { DateJump } from '@/components/ui/date-jump';
-import { Dialog, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { Dialog, DialogTrigger, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Button } from '@/components/ui/button';
 import type { SegmentTask } from '@/types/tasks';
@@ -116,6 +116,7 @@ export default function PlannerPage() {
   };
 
   return (
+    <Dialog open={weekPickerOpen} onOpenChange={setWeekPickerOpen}>
     <div className="workspace-page planner-page flex min-h-full w-full flex-col gap-4">
       <header className="flex flex-col gap-3 border-b border-border/50 pb-4 sm:flex-row sm:items-end sm:justify-between">
         <div><div className="flex flex-wrap items-baseline gap-x-3 gap-y-1"><h1 className="font-serif text-xl font-semibold tracking-tight text-foreground">What’s ahead</h1><span className="text-xs font-medium text-muted-foreground" title="Days remaining after today">(<span className="font-semibold tabular-nums text-foreground">{daysLeftInYear}/{daysInYear}</span> days left in {calendarDate.getFullYear()})</span></div><p className="mt-1 text-xs text-muted-foreground">Your week at a glance. Drag tasks between days to make room.</p></div>
@@ -123,12 +124,11 @@ export default function PlannerPage() {
           {!isCurrentWeek && <button type="button" onClick={() => { setWeekDate(activeDate); setSelectedDay(today); }} className="h-10 rounded-[var(--app-radius-control)] border border-border bg-card/70 px-3 text-xs font-medium ui-control hover:bg-muted">Today</button>}
           <button type="button" onClick={() => navigateWeek(-1)} aria-label="Previous week" className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"><ChevronLeft className="h-4 w-4" /></button>
           <DateJump date={weekDate} label={weekLabel} onSelect={(day) => { setWeekDate(day); setSelectedDay(dateId(day)); }} />
-          <button type="button" onClick={() => { setYearInput(String(getISOWeekYear(weekStart))); setWeekInput(String(getISOWeek(weekStart))); setWeekPickerOpen(true); }} className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-[var(--app-radius-control)] border border-border bg-card/70 px-3 text-xs font-medium text-muted-foreground ui-control hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={`Choose a week · ISO week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)} · Week ${monthWeek} of ${format(weekDate, 'MMMM')}`} aria-label={`Choose week. Currently week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)}, week ${monthWeek} of ${format(weekDate, 'MMMM')}`}>Week <span className="font-semibold tabular-nums text-foreground">{getISOWeek(weekStart)}</span><span className="text-[10px] tabular-nums">({monthWeek})</span></button>
+          <DialogTrigger asChild><button type="button" onClick={() => { setYearInput(String(getISOWeekYear(weekStart))); setWeekInput(String(getISOWeek(weekStart))); setWeekPickerOpen(true); }} className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-[var(--app-radius-control)] border border-border bg-card/70 px-3 text-xs font-medium text-muted-foreground ui-control hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={`Choose a week · ISO week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)} · Week ${monthWeek} of ${format(weekDate, 'MMMM')}`} aria-label={`Choose week. Currently week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)}, week ${monthWeek} of ${format(weekDate, 'MMMM')}`}>Week <span className="font-semibold tabular-nums text-foreground">{getISOWeek(weekStart)}</span><span className="text-[10px] tabular-nums">({monthWeek})</span></button></DialogTrigger>
           <button type="button" onClick={() => navigateWeek(1)} aria-label="Next week" className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"><ChevronRight className="h-4 w-4" /></button>
         </div>
       </header>
 
-      <Dialog open={weekPickerOpen} onOpenChange={setWeekPickerOpen}>
         <DialogContent className="w-[min(94vw,420px)] gap-0 overflow-hidden p-0">
           <div className="border-b border-border/60 bg-primary/[.06] px-6 py-5 pr-12">
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><CalendarDays aria-hidden="true" className="h-5 w-5" /></div>
@@ -144,7 +144,6 @@ export default function PlannerPage() {
             <div className="flex justify-end gap-2"><Button type="button" variant="ghost" onClick={() => setWeekPickerOpen(false)}>Cancel</Button><Button type="submit" disabled={!pickedWeekStart}>Go to week <ChevronRight aria-hidden="true" /></Button></div>
           </form>
         </DialogContent>
-      </Dialog>
 
       {overdueTasks.length > 0 && <section aria-label="Overdue tasks" className="planner-overdue flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--app-radius-small)] border border-rose-400/20 bg-rose-400/[.05] px-3 py-2.5">
         <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-foreground"><Zap className="h-3.5 w-3.5 text-rose-400" />{overdueTasks.length} overdue ({duration(historicalInsights.overdueMinutes)})</span>
@@ -230,5 +229,6 @@ export default function PlannerPage() {
       </div>
       <TaskInspectorDrawer task={inspectingTask} isOpen={Boolean(inspectingTask)} onClose={() => setInspectingTask(null)} />
     </div>
+    </Dialog>
   );
 }

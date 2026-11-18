@@ -9,7 +9,7 @@ export function transitionTheme(changeTheme: () => void) {
 
   const root = document.documentElement;
   const prefersReducedMotion = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
-  if (root.classList.contains('reduce-motion') || prefersReducedMotion) {
+  if (root.classList.contains('reduce-motion') || root.classList.contains('performance-mode') || prefersReducedMotion) {
     changeTheme();
     return;
   }
@@ -23,5 +23,5 @@ export function transitionTheme(changeTheme: () => void) {
   transitionCleanupTimer = window.setTimeout(() => {
     root.classList.remove('theme-transitioning');
     transitionCleanupTimer = undefined;
-  }, 580);
+  }, 240);
 }

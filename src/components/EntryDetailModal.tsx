@@ -1,3 +1,4 @@
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { format, parseISO } from "date-fns";
 import {
   Dialog,
@@ -10,6 +11,7 @@ import { DayRating } from "@/components/DayRating";
 import { Clock, Star } from "lucide-react";
 
 interface EntryDetailModalProps {
+  anchorElement?: HTMLElement | null;
   entry: ReflectionEntry | null;
   isOpen: boolean;
   onClose: () => void;
@@ -54,12 +56,14 @@ const sections = [
 ];
 
 export function EntryDetailModal({
-  entry,
+  entry: requestedEntry,
+  anchorElement,
   isOpen,
   onClose,
   onUpdateEntry,
   onOpenDayTimeline,
 }: EntryDetailModalProps) {
+  const entry = useExitRetainedValue(isOpen ? requestedEntry : null);
   if (!entry) return null;
 
   const handleToggleWholeFavorite = async () => {
@@ -87,8 +91,8 @@ export function EntryDetailModal({
   };
 
   return (
-    <Dialog open={isOpen} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="app-popup-surface w-[92vw] max-w-lg rounded-3xl p-0 overflow-hidden border border-border/60 bg-background shadow-2xl gap-0 max-h-[88vh] flex flex-col">
+    <Dialog open={isOpen && Boolean(requestedEntry)} onOpenChange={(open) => !open && onClose()}>
+      <DialogContent anchorElement={anchorElement} className="app-popup-surface w-[92vw] max-w-lg rounded-3xl p-0 overflow-hidden border border-border/60 bg-background shadow-2xl gap-0 max-h-[88vh] flex flex-col">
         {/* Header */}
         <DialogHeader className="px-6 pt-6 pb-5 border-b border-border/50 bg-card shrink-0">
           <div className="flex items-center justify-between gap-2.5 mb-2 w-full">
@@ -182,7 +186,7 @@ export function EntryDetailModal({
                         e.stopPropagation();
                         handleToggleSegmentFavorite(s.key);
                       }}
-                      className="p-1.5 rounded-lg hover:bg-black/5 dark:hover:bg-white/5 text-muted-foreground transition-all shrink-0"
+                      className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground transition-all shrink-0"
                       title={isFav ? "Remove from favourites" : "Add to favourites"}
                     >
                       <Star

@@ -5,8 +5,9 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/u
 
 export function TaskRecoveryControls() {
   const { trashedTasks, restoreTask } = useTasks();
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
   useEffect(() => {
-    const show = () => setOpen(true);
+    const show = (event: Event) => { setOpener(event instanceof CustomEvent && event.detail instanceof HTMLElement ? event.detail : null); setOpen(true); };
     window.addEventListener('lumina_open_task_trash', show);
     return () => window.removeEventListener('lumina_open_task_trash', show);
   }, []);
@@ -14,7 +15,7 @@ export function TaskRecoveryControls() {
   const [busy, setBusy] = useState<string | null>(null);
   const fail = (error: unknown) => toast.error(error instanceof Error ? error.message : 'Could not restore this task');
   return <>
-    <Dialog open={open} onOpenChange={setOpen}><DialogContent className="max-h-[85vh] overflow-y-auto rounded-2xl">
+    <Dialog open={open} onOpenChange={setOpen}><DialogContent anchorElement={opener} className="max-h-[85vh] overflow-y-auto rounded-2xl">
       <DialogHeader><DialogTitle>Task trash</DialogTitle></DialogHeader>
       <p className="text-xs text-muted-foreground">Deleted tasks stay here until you restore them. Their focus history and goal links are kept.</p>
       {trashedTasks.length === 0 && <p className="py-4 text-sm text-muted-foreground">Trash is empty.</p>}

@@ -2,6 +2,7 @@ import * as React from "react"
 import * as AlertDialogPrimitive from "@radix-ui/react-alert-dialog"
 
 import { cn } from "@/lib/utils"
+import { useOverlayOrigin } from "./overlay-origin"
 import { buttonVariants } from "@/components/ui/button"
 
 const AlertDialog = AlertDialogPrimitive.Root
@@ -27,21 +28,34 @@ AlertDialogOverlay.displayName = AlertDialogPrimitive.Overlay.displayName
 
 const AlertDialogContent = React.forwardRef<
   React.ElementRef<typeof AlertDialogPrimitive.Content>,
-  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content>
->(({ className, ...props }, ref) => (
+  React.ComponentPropsWithoutRef<typeof AlertDialogPrimitive.Content> & {
+    /** Optional opener for controlled dialogs opened by non-focusable rows. */
+    anchorElement?: HTMLElement | null
+  }
+>(({ className, anchorElement, onCloseAutoFocus, ...props }, ref) => {
+  const contentRef = useOverlayOrigin(ref, anchorElement)
+  return (
   <AlertDialogPortal>
     <AlertDialogOverlay />
     <AlertDialogPrimitive.Content
-      ref={ref}
+      ref={contentRef}
+      onCloseAutoFocus={event => {
+        onCloseAutoFocus?.(event)
+        if (!event.defaultPrevented && anchorElement?.isConnected && anchorElement !== document.body) {
+          event.preventDefault()
+          anchorElement.focus({ preventScroll: true })
+        }
+      }}
       className={cn(
-        "app-popup-surface",
+        "app-popup-surface ky-overlay",
         "ui-dialog fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200",
         className
       )}
       {...props}
     />
   </AlertDialogPortal>
-))
+  )
+})
 AlertDialogContent.displayName = AlertDialogPrimitive.Content.displayName
 
 const AlertDialogHeader = ({

@@ -1,7 +1,8 @@
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useAuth } from '@/context/AuthContext';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { makeChillRecord } from '@/utils/chillTime';
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Clock3 } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { Button } from '@/components/ui/button';
@@ -12,9 +13,15 @@ import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { toast } from '@/lib/toast';
 
-interface Props { isOpen: boolean; onClose: () => void; startedAt: number; endedAt: number; onAssigned: () => void; canAssign: () => boolean }
+interface Props { anchorElement?: HTMLElement | null; isOpen: boolean; onClose: () => void; startedAt: number; endedAt: number; onAssigned: () => void; canAssign: () => boolean }
 
-export function AssignUntrackedModal({ isOpen, onClose, startedAt, endedAt, onAssigned, canAssign }: Props) {
+export function AssignUntrackedModal(props: Props) {
+  const interval = useMemo(() => props.isOpen ? { startedAt: props.startedAt, endedAt: props.endedAt } : null, [props.isOpen, props.startedAt, props.endedAt]);
+  const renderedInterval = useExitRetainedValue(interval);
+  return renderedInterval ? <AssignUntrackedForm key={renderedInterval.startedAt} {...props} {...renderedInterval} /> : null;
+}
+
+function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedAt, onAssigned, canAssign }: Props) {
   const { todayId } = useActivityDay();
   const { user } = useAuth();
   const { allTasks, addTask } = useTasks();
@@ -70,7 +77,7 @@ export function AssignUntrackedModal({ isOpen, onClose, startedAt, endedAt, onAs
   };
 
   return <Dialog open={isOpen} onOpenChange={open => { if (!open && !saving) onClose(); }}>
-    <DialogContent className="w-[95vw] max-w-lg gap-0 overflow-hidden rounded-3xl p-0">
+    <DialogContent anchorElement={anchorElement} className="w-[95vw] max-w-lg gap-0 overflow-hidden rounded-3xl p-0">
       <DialogHeader className="border-b border-amber-300/70 bg-amber-50 p-6 pr-12 dark:border-amber-500/30 dark:bg-amber-950/70">
         <DialogTitle className="flex items-center gap-2"><Clock3 aria-hidden="true" className="h-5 w-5 text-amber-800 dark:text-amber-300" /> Assign untracked time</DialogTitle>
         <DialogDescription className="text-amber-900 dark:text-amber-100">

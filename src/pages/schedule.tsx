@@ -133,6 +133,7 @@ export default function SchedulePage() {
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
+  const [chillOpener, setChillOpener] = useState<HTMLElement | null>(null);
   const [editingChill, setEditingChill] = useState<ChillSession | null>(null);
   const [editingFocusSession, setEditingFocusSession] = useState<FocusSession | null>(null);
   const dayTaskShelfRef = React.useRef<HTMLDivElement>(null);
@@ -149,7 +150,8 @@ export default function SchedulePage() {
   const { chill, stopChill, activeSession, pendingFocusRecords } = useFocusTimer();
   const chillSessions = React.useMemo(() => mergeBreakSessions(savedBreakSessions, activeSession, clock.getTime()), [savedBreakSessions, activeSession, clock.getTime()]);
   const selectedChillSeconds = totalChillSeconds(chillSessions, ...calendarDayBounds(toDateId(selectedDate)));
-  const openRecordedBlock = (block: RecordedCalendarBlock) => {
+  const openRecordedBlock = (block: RecordedCalendarBlock, anchor: HTMLElement) => {
+    setChillOpener(anchor);
     if (block.session) {
       const saved = sessions.find(session => session.id === block.session?.id);
       if (saved) setEditingFocusSession(saved);
@@ -588,7 +590,7 @@ export default function SchedulePage() {
         </div>
       </div>
 
-      {editingChill && <ChillSessionDialog key={editingChill.id} session={editingChill} onClose={() => setEditingChill(null)} />}
+      <ChillSessionDialog anchorElement={chillOpener} session={editingChill} onClose={() => setEditingChill(null)} />
       {editingFocusSession && <EditSessionModal session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />}
       <EventEditor open={Boolean(editingEvent)} event={editingEvent} initial={{ title: '', dateId: selectedDateId, startTime: '09:00', endTime: '09:30', isAllDay: false }} goals={goals} onClose={() => setEditingEvent(null)} onSave={async value => { if (editingEvent) await calendarEventState.editEvent(editingEvent.id, value); }} onDelete={editingEvent ? () => removeEvent(editingEvent.id) : undefined} />
       <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
@@ -691,7 +693,7 @@ export default function SchedulePage() {
             <div className="mb-3 flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><Timer className="h-4 w-4 text-emerald-300" />Focus</h2><span className="font-mono text-xs">{formatMinutes(totalFocusMinutes)}</span></div>
             <p className="text-xs leading-relaxed text-muted-foreground">Completed Focus sessions appear on the selected day and contribute to your Today and Analysis views.</p>
             <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="flex items-center gap-2 font-semibold"><Coffee className="h-4 w-4 text-teal-600 dark:text-teal-300" />Break</span><span className="font-mono text-xs">{selectedChillSeconds < 60 && selectedChillSeconds > 0 ? `${selectedChillSeconds}s` : formatMinutes(Math.floor(selectedChillSeconds / 60))}</span></div>
-            {chillSessions.filter(session => totalChillSeconds([session], ...calendarDayBounds(selectedDateId)) > 0).map(session => <button key={session.id} type="button" onClick={() => { if (isCurrentCycleBreak(session, activeSession)) setLocation('/focus'); else setEditingChill(session); }} className="mt-1 flex w-full justify-between gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted"><span>{format(new Date(session.startedAt), 'HH:mm')}–{format(new Date(session.endedAt), 'HH:mm')}</span><span>{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatMinutes(Math.floor(session.durationSeconds / 60))}</span></button>)}
+            {chillSessions.filter(session => totalChillSeconds([session], ...calendarDayBounds(selectedDateId)) > 0).map(session => <button key={session.id} type="button" onClick={event => { setChillOpener(event.currentTarget); if (isCurrentCycleBreak(session, activeSession)) setLocation('/focus'); else setEditingChill(session); }} className="mt-1 flex w-full justify-between gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted"><span>{format(new Date(session.startedAt), 'HH:mm')}–{format(new Date(session.endedAt), 'HH:mm')}</span><span>{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatMinutes(Math.floor(session.durationSeconds / 60))}</span></button>)}
           </section>
         </aside>
       </div>

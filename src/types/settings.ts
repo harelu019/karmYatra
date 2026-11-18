@@ -1,3 +1,4 @@
+import type { ThemePreference } from '@/lib/themes';
 import type { AlertCategoryPolicies } from '@/lib/alerts/policy';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
 // ── Karmyatra Settings Schema v1.2 ──────────────────────────────────────────
@@ -45,11 +46,12 @@ export interface SettingDefinition<T = any> {
 export interface LuminaSettings {
   schemaVersion: 1;
   // Appearance
-  theme: "light" | "dark" | "system";
+  theme: ThemePreference;
   reduceMotion: boolean;
   performanceMode: boolean;
   colorfulBackgroundMode: 'adaptive' | 'static';
   transparentSurfaces: boolean;
+  neumorphism: boolean;
   preloadCommonScreens: boolean;
   compactDensity: boolean;
   // Focus

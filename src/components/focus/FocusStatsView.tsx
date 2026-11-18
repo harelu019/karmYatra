@@ -170,7 +170,7 @@ export function FocusStatsView({
   // Subject pie chart data
   const subjectPieData = React.useMemo(() => focusCategories.length > 0
     ? focusCategories
-    : [{ name: "No focus sessions yet", value: 1, color: "#374151" }], [focusCategories]);
+    : [{ name: "No focus sessions yet", value: 1, color: "hsl(var(--muted))" }], [focusCategories]);
 
   // Filtered session history list
   const filteredHistory = React.useMemo(() => {
@@ -408,8 +408,8 @@ export function FocusStatsView({
           <div className="h-64 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <XAxis dataKey="label" stroke="#6b7280" fontSize={11} tickLine={false} />
-                <YAxis stroke="#6b7280" fontSize={11} tickLine={false} />
+                <XAxis dataKey="label" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} />
+                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} />
                 <Tooltip
                   content={({ active, payload }) => {
                     if (active && payload && payload.length) {

@@ -21,7 +21,7 @@ function EntryCard({
   index,
 }: {
   entry: ReflectionEntry;
-  onClick: () => void;
+  onClick: (anchor: HTMLElement) => void;
   index: number;
 }) {
   const fields = [
@@ -63,11 +63,11 @@ function EntryCard({
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
           e.preventDefault();
-          onClick();
+          onClick(e.currentTarget);
         }
       }}
       {...surfaceMotion()}
-      onClick={onClick}
+      onClick={event => onClick(event.currentTarget)}
       data-testid={`card-accomplishment-${entry.date}`}
       className="w-full text-left group cursor-pointer"
     >
@@ -128,6 +128,7 @@ function EntryCard({
 
 export default function accomplishments() {
   const { reflections, isLoaded, saveReflection, error } = useReflections();
+  const [entryOpener, setEntryOpener] = useState<HTMLElement | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(
     null,
   );
@@ -147,6 +148,7 @@ export default function accomplishments() {
       if (!requestedDate) return;
       const requestedEntry = reflections.find((entry) => entry.date === requestedDate);
       if (requestedEntry) {
+        setEntryOpener(null);
         setSelectedEntry(requestedEntry);
         window.history.replaceState(window.history.state, '', window.location.pathname);
       }
@@ -341,7 +343,7 @@ export default function accomplishments() {
                 <EntryCard
                   key={entry.date}
                   entry={entry}
-                  onClick={() => setSelectedEntry(entry)}
+                  onClick={anchor => { setEntryOpener(anchor); setSelectedEntry(entry); }}
                   index={i}
                 />
               ))}
@@ -351,6 +353,7 @@ export default function accomplishments() {
       </main>
 
       <EntryDetailModal
+        anchorElement={entryOpener}
         entry={selectedEntry}
         isOpen={!!selectedEntry}
         onClose={() => setSelectedEntry(null)}

@@ -1,3 +1,5 @@
+import { transitionTheme } from '@/utils/themeTransition';
+import type { ThemePreference } from '@/lib/themes';
 import { AudioAlertsSettings } from '@/components/settings/AudioAlertsSettings';
 import { DayReviewSectionsEditor } from '@/components/settings/DayReviewSectionsEditor';
 import * as React from "react";
@@ -252,6 +254,10 @@ export default function SettingsPage() {
   React.useEffect(() => () => focusAudio.stopChimePreview(), []);
 
   const changeSetting = (id: string, value: unknown) => {
+    if (id === 'theme') {
+      transitionTheme(() => { void updateSetting('theme', value as ThemePreference); });
+      return;
+    }
     if (id === 'chimePreset' && typeof value === 'string') focusAudio.previewChime(value, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0);
     if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0);
     if (id === "closeToTray" && value === true) {
@@ -448,7 +454,7 @@ export default function SettingsPage() {
                   <section className="app-panel p-5">
                     <h4 className="text-sm font-semibold">Task trash</h4>
                     <p className="my-2 text-xs text-muted-foreground">Review and restore deleted tasks, including their focus history and goal links.</p>
-                    <button type="button" onClick={() => window.dispatchEvent(new Event('lumina_open_task_trash'))} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium"><Trash2 className="h-3.5 w-3.5" />Open task trash</button>
+                    <button type="button" onClick={event => window.dispatchEvent(new CustomEvent('lumina_open_task_trash', { detail: event.currentTarget }))} className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-medium"><Trash2 className="h-3.5 w-3.5" />Open task trash</button>
                   </section>
                   <div className="app-panel p-5 flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground flex items-center gap-2">
@@ -481,7 +487,7 @@ export default function SettingsPage() {
                     <div><p className="text-xs font-semibold">Backup reminder</p><p className="mt-1 text-[11px] text-muted-foreground">Show a quiet reminder here when no full backup has been recorded in the last 30 days.</p></div>
                     <label className="relative inline-flex shrink-0 cursor-pointer items-center" aria-label="Backup reminder">
                       <input type="checkbox" checked={settings.backupReminderEnabled} onChange={(event) => changeSetting('backupReminderEnabled', event.target.checked)} className="sr-only peer" />
-                      <span className="h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
+                      <span className="h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-border after:bg-background after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
                     </label>
                   </div>
 
@@ -662,6 +668,7 @@ export default function SettingsPage() {
                   ) : (
                     filteredDefinitions.map((def: SettingDefinition) => {
                       const val = (settings as any)[def.id];
+                      const disabledByLowResource = def.id === "neumorphism" && settings.performanceMode;
                       return (
                         <div
                           key={def.id}
@@ -686,6 +693,7 @@ export default function SettingsPage() {
                             </div>
                             <p className="text-[11px] text-muted-foreground leading-relaxed">
                               {def.description}
+                              {disabledByLowResource && <span id="neumorphism-low-resource" className="mt-1 block text-primary">Currently disabled by low resource mode.</span>}
                             </p>
                           </div>
 
@@ -698,11 +706,13 @@ export default function SettingsPage() {
                                 <input
                                   type="checkbox"
                                   checked={def.id === "reduceMotion" ? !Boolean(val) : Boolean(val)}
+                                  disabled={disabledByLowResource}
+                                  aria-describedby={disabledByLowResource ? "neumorphism-low-resource" : undefined}
                                   onChange={(e) => changeSetting(def.id, def.id === "reduceMotion" ? !e.target.checked : e.target.checked)}
                                   aria-label={def.label}
                                   className="sr-only peer"
                                 />
-                                <div className="w-11 h-6 bg-muted peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary" />
+                                <div className="neu-track w-11 h-6 bg-muted peer-focus-visible:outline-2 peer-focus-visible:outline-ring peer-focus-visible:outline-offset-2 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-primary-foreground/50 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-background after:border-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary peer-disabled:opacity-50 peer-disabled:cursor-not-allowed" />
                               </label>
                             ) : def.type === "number" ? (
                               <div className="flex items-center gap-2">

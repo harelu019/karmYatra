@@ -1,3 +1,4 @@
+import { fadeMotion } from '@/lib/uiMotion';
 import { useState, useEffect } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Star, Loader2 } from 'lucide-react';
@@ -90,9 +91,7 @@ export function WeeklyCheckInModal({
           <motion.div
             key="backdrop"
             className="fixed inset-0 z-50 bg-black/70 surface-tint"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            {...fadeMotion()}
             onClick={onClose}
           />
 
@@ -109,10 +108,7 @@ export function WeeklyCheckInModal({
               rounded-t-2xl sm:rounded-2xl shadow-2xl
               flex flex-col max-h-[88vh]
             "
-            initial={{ opacity: 0, y: 60 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 40 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            {...fadeMotion()}
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">

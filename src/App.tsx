@@ -1,3 +1,4 @@
+import { THEME_IDS, THEME_CLASS_NAMES } from '@/lib/themes';
 import { Suspense, lazy, useEffect, useLayoutEffect, useRef, useSyncExternalStore } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { Toaster } from "@/components/ui/sonner";
@@ -94,9 +95,11 @@ function App() {
   return (
     <ThemeProvider
       attribute="class"
+      themes={THEME_IDS}
+      value={THEME_CLASS_NAMES}
       defaultTheme="system"
+      enableColorScheme={false}
       enableSystem
-      disableTransitionOnChange
     >
       <QueryClientProvider client={queryClient}>
         <TooltipProvider>

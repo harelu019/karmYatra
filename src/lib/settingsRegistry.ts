@@ -1,3 +1,4 @@
+import { THEME_OPTIONS } from '@/lib/themes';
 import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
 import { DEFAULT_DAY_REVIEW_SECTIONS, normalizeDayReviewSections } from '@/utils/dayReviewSections';
 import { DEFAULT_PROMISE_HEAL_LIMIT, normalizePromiseHealLimit } from '@/utils/promiseHealing';
@@ -88,6 +89,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   performanceMode: true,
   colorfulBackgroundMode: 'adaptive',
   transparentSurfaces: false,
+  neumorphism: false,
   preloadCommonScreens: false,
   compactDensity: false,
   pomodoroFocusDuration: 25,
@@ -188,11 +190,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     description: "Choose between light mode, dark mode, or match system theme.",
     type: "select",
     defaultValue: "system",
-    options: [
-      { value: "system", label: "System Default" },
-      { value: "dark", label: "Dark Mode (Deep violet)" },
-      { value: "light", label: "Light Mode" },
-    ],
+    options: THEME_OPTIONS,
   },
   {
     id: "reduceMotion",
@@ -208,6 +206,15 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     category: "appearance",
     label: "Transparent glass surfaces",
     description: "Make page cards, task lists and controls clear, with fine edges and bold text, without background blur. Header and sidebar keep their normal appearance. System reduced-transparency preferences take precedence.",
+    type: "boolean",
+    defaultValue: false,
+    isPerDevice: true,
+  },
+  {
+    id: "neumorphism",
+    category: "appearance",
+    label: "Neumorphism",
+    description: "Add soft raised and inset shadows to surfaces and controls. Turn off low resource mode to use this appearance. Your preference is remembered while low resource mode is on.",
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,

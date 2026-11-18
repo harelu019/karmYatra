@@ -52,7 +52,7 @@ interface LoopHabitTrackerProps {
   onArchive?: (habitId: string) => Promise<void>;
   onDelete?: (habitId: string) => Promise<void>;
   onEdit?: (habit: HabitDefinition) => void;
-  onCreate?: () => void;
+  onCreate?: (anchor: HTMLButtonElement) => void;
   exportBackup: () => HabitTrackerBackup;
   restoreBackup: (backup: unknown) => Promise<void>;
 }
@@ -728,7 +728,7 @@ export function LoopHabitTracker({
           >
             <Upload className="h-4 w-4" />
           </button>
-          {onCreate && <button type="button" onClick={onCreate} className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground ui-control hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+ New habit</button>}
+          {onCreate && <button type="button" onClick={event => onCreate(event.currentTarget)} className="flex h-10 shrink-0 items-center justify-center rounded-xl bg-primary px-3 text-xs font-semibold text-primary-foreground ui-control hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">+ New habit</button>}
           </div>
         </div>
       </div>

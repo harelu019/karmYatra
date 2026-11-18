@@ -1,3 +1,4 @@
+import { oppositeTheme, themeFamily } from '@/lib/themes';
 import { Coffee } from 'lucide-react';
 import React, { useEffect, useState } from "react";
 import { useLocation } from "wouter";
@@ -91,10 +92,10 @@ export function CommandPalette({
   onEndDay,
 }: CommandPaletteProps) {
   const [open, setOpen] = useState(false);
-  const { settings } = useSettings();
+  const { settings, updateSetting } = useSettings();
   const [search, setSearch] = useState("");
   const [, setLocation] = useLocation();
-  const { theme, setTheme } = useTheme();
+  const { theme, resolvedTheme, setTheme } = useTheme();
   const { activeSession, startTimer, pauseTimer, resumeTimer, chill, startQuickChill, stopChill } = useFocusTimer();
   const query = search.trim().toLocaleLowerCase();
 
@@ -253,12 +254,16 @@ export function CommandPalette({
           <CommandItem
             onSelect={() =>
               runCommand(() =>
-                transitionTheme(() => setTheme(theme === "dark" ? "light" : "dark"))
+                transitionTheme(() => {
+                  const nextTheme = oppositeTheme(resolvedTheme || theme);
+                  setTheme(nextTheme);
+                  void updateSetting("theme", nextTheme);
+                })
               )
             }
             className="flex items-center gap-2 cursor-pointer"
           >
-            {theme === "dark" ? (
+            {themeFamily(resolvedTheme || theme) === "dark" ? (
               <Sun className="w-4 h-4 text-amber-400" />
             ) : (
               <Moon className="w-4 h-4 text-indigo-400" />
@@ -333,7 +338,7 @@ export function CommandPalette({
             onSelect={() => runCommand(() => setLocation("/settings"))}
             className="flex items-center gap-2 cursor-pointer"
           >
-            <Settings className="w-4 h-4 text-slate-400" />
+            <Settings className="w-4 h-4 text-muted-foreground" />
             <span>Settings Hub</span>
             <kbd className="ml-auto text-[10px] font-mono bg-muted px-1.5 py-0.5 rounded text-muted-foreground">
               g s

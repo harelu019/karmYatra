@@ -1,3 +1,4 @@
+import { fadeMotion } from '@/lib/uiMotion';
 import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
@@ -298,9 +299,7 @@ export function SegmentModal({
           <motion.div
             key="habits-backdrop"
             className="fixed inset-0 z-50 bg-black/75 surface-tint"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+            {...fadeMotion()}
             onClick={onClose}
           />
 
@@ -310,10 +309,7 @@ export function SegmentModal({
             aria-modal="true"
             aria-label={isEditMode ? 'Edit habit segment' : 'Add habit segment'}
             className="app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-4xl lg:shadow-[0_30px_90px_-25px_rgba(15,23,42,0.55)] xl:max-w-5xl"
-            initial={{ opacity: 0, y: 40, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            {...fadeMotion()}
           >
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               {/* Sticky Header */}
