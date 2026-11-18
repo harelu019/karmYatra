@@ -22,10 +22,9 @@ import {
   Settings,
 } from 'lucide-react';
 import { PWAInstallButton } from '../PWAInstallButton';
-import { AnimatePresence } from 'framer-motion';
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { GoalSpotlight } from '@/components/goals/GoalSpotlight';
 import { GoalEditModal } from '@/components/GoalEditModal';
-import type { HeaderSpotlightAnchor } from '@/components/goals/CommitmentSpotlight';
 import { useTasks } from '@/hooks/useTasks';
 import { useGoals } from '@/hooks/useGoals';
 import { useHabits } from '@/hooks/useHabits';
@@ -47,14 +46,13 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   const [location, setLocation] = useLocation();
   const { goals, addGoal, updateGoal, archiveGoal } = useGoals();
   const { allTasks } = useTasks();
-  const [spotlight, setSpotlight] = useState<{ id: string; anchor: HeaderSpotlightAnchor }>();
+  const [spotlight, setSpotlight] = useState<{ id: string; anchor: HTMLButtonElement }>();
   const [editing, setEditing] = useState<string>();
-  const activeGoal = goals.find(goal => goal.id === spotlight?.id);
+  const renderedSpotlight = useExitRetainedValue(spotlight);
+  const activeGoal = goals.find(goal => goal.id === renderedSpotlight?.id);
   const editingGoal = goals.find(goal => goal.id === editing);
   const openGoal = (id: string, event: MouseEvent<HTMLButtonElement>) => {
-    const trigger = event.currentTarget;
-    const bounds = trigger.getBoundingClientRect();
-    setSpotlight({ id, anchor: { x: bounds.left + bounds.width / 2, top: bounds.bottom, trigger } });
+    setSpotlight({ id, anchor: event.currentTarget });
   };
   const {
     savedHabits,
@@ -194,8 +192,8 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
         </div>}
 
       </header>
-      <AnimatePresence>{spotlight && activeGoal && <GoalSpotlight key={activeGoal.id} goal={activeGoal} goals={goals} tasks={allTasks} anchor={spotlight.anchor}
-        onClose={() => setSpotlight(undefined)} onEdit={goal => setEditing(goal.id)} onStatus={(goal, status) => updateGoal(goal.id, { status })} />}</AnimatePresence>
+      {renderedSpotlight && activeGoal && <GoalSpotlight key={activeGoal.id} goal={activeGoal} goals={goals} tasks={allTasks} anchor={renderedSpotlight.anchor} open={Boolean(spotlight)}
+        onClose={() => setSpotlight(undefined)} onEdit={goal => setEditing(goal.id)} onStatus={(goal, status) => updateGoal(goal.id, { status })} />}
       <GoalEditModal isOpen={Boolean(editingGoal)} goal={editingGoal} allGoals={goals} onSave={async goal => { await addGoal(goal); }}
         onUpdate={updateGoal} onArchive={archiveGoal} onClose={() => setEditing(undefined)} />
 

@@ -36,6 +36,8 @@ interface TaskRowProps {
 const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reason, selected, selecting, inspecting,
   pending, showDate, showCompletedAt, moveUp, moveDown, onInspect, onAction, onSelect }: TaskRowProps) {
   const titleButton = useRef<HTMLButtonElement>(null);
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const openingDialog = useRef(false);
   const row = useRef<HTMLDivElement>(null);
   const { task, kind } = entry;
   const reopening = pending === 'reopen';
@@ -74,15 +76,18 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
         trailing={!selecting ? <div className="tasks-row-actions">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
+            <Button ref={menuTrigger} variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
           </DropdownMenuTrigger>
-          <DropdownMenuContent align="end">
+          <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+              if (openingDialog.current) event.preventDefault();
+              openingDialog.current = false;
+            }}>
             {task.status === 'pending' ? <>
               <DropdownMenuItem onSelect={() => onAction(task.id, 'complete', row.current?.querySelector('.completion-checkbox') ?? undefined)}>Complete</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onAction(task.id, 'drop')}>Mark dropped</DropdownMenuItem>
               {repeat && <DropdownMenuItem onSelect={() => onAction(task.id, 'skip')}>Skip this occurrence</DropdownMenuItem>}
             </> : <DropdownMenuItem onSelect={() => onAction(task.id, 'reopen')}>Reopen</DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => onAction(task.id, 'reschedule')}>Reschedule</DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => { openingDialog.current = true; onAction(task.id, 'reschedule', menuTrigger.current ?? undefined); }}>Reschedule</DropdownMenuItem>
             <DropdownMenuItem onSelect={() => onAction(task.id, 'duplicate')}>Duplicate task</DropdownMenuItem>
             {(moveUp || moveDown) && <>
               <DropdownMenuItem disabled={!moveUp} onSelect={() => onAction(task.id, 'earlier')}>Move up</DropdownMenuItem>
@@ -90,7 +95,7 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
             </>}
             <DropdownMenuItem onSelect={() => onAction(task.id, 'template')}>Save as template</DropdownMenuItem>
             <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-destructive" onSelect={() => onAction(task.id, 'delete')}>Move to Trash</DropdownMenuItem>
+            <DropdownMenuItem className="text-destructive" onSelect={() => { openingDialog.current = true; onAction(task.id, 'delete', menuTrigger.current ?? undefined); }}>Move to Trash</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </div> : null} />

@@ -1,7 +1,7 @@
 import { totalChillSeconds } from '@/utils/chillTime';
-import { useEffect, useMemo, useState } from 'react';
-import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { format, parseISO } from 'date-fns';
 import {
   AlertCircle,
@@ -25,7 +25,6 @@ import { useHabits } from '@/hooks/useHabits';
 import { useReflections, type ReflectionEntry } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
 import { toast } from '@/lib/toast';
-import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import { calendarDayBounds, calendarFocusBlocks } from '@/utils/calendarFocusBlocks';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
@@ -41,6 +40,12 @@ function formatClockRange(fromMs: number, toMs: number): string {
 }
 
 export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
+  const renderedDate = useExitRetainedValue(dateId);
+  return renderedDate && <DayDrilldownDialog dateId={renderedDate} open={Boolean(dateId)} onClose={onClose} />;
+}
+
+function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: boolean; onClose: () => void }) {
+  const opener = useRef<HTMLElement | null>(null);
   const { boundaryHour } = useActivityDay();
   const { reflections, saveReflection } = useReflections();
   const { sessions: focusSessions } = useFocusSessions();
@@ -68,15 +73,6 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
     setDraftImprove(reflection?.improve ?? '');
     setDraftRating(reflection?.rating ?? 0);
   }, [dateId, reflection]);
-
-  useEffect(() => {
-    if (!dateId) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    document.addEventListener('keydown', onKeyDown);
-    return () => document.removeEventListener('keydown', onKeyDown);
-  }, [dateId, onClose]);
 
   const timelineBlocks = useMemo(() => {
     if (!dateId) return [];
@@ -165,34 +161,28 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
   const finishedTasks = dayTasks.filter((t) => t.status === 'finished').length;
   const completedHabits = dayHabits.filter((h) => h.status === 'finished').length;
 
-  return createPortal(
-    <AnimatePresence>
-      {dateId && (
-        <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
-          <motion.div
-            key="day-drilldown-backdrop"
-            className="fixed inset-0 bg-black/75 surface-tint"
-            {...fadeMotion()}
-            onClick={onClose}
-          />
-
-          <motion.div
-            key="day-drilldown-dialog"
-            role="dialog"
-            aria-modal="true"
-            aria-label={`Day Review for ${formattedDate}`}
-            className="app-popup-surface relative z-10 flex max-h-[90vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-card sm:max-w-4xl sm:rounded-2xl"
-            {...surfaceMotion()}
-          >
+  return <Dialog open={open} onOpenChange={next => { if (!next && !savingReflection) onClose(); }}>
+    <DialogContent hideClose aria-describedby={undefined}
+      overlayClassName="bg-black/75"
+      onOpenAutoFocus={() => {
+        opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+      }}
+      onCloseAutoFocus={event => {
+        if (opener.current?.isConnected && opener.current !== document.body) {
+          event.preventDefault();
+          opener.current.focus({ preventScroll: true });
+        }
+      }}
+      className="bottom-0 top-auto flex max-h-[90dvh] max-w-none translate-y-0 flex-col gap-0 overflow-hidden rounded-t-2xl rounded-b-none bg-card p-0 sm:bottom-auto sm:top-1/2 sm:w-[calc(100%-2rem)] sm:max-w-4xl sm:-translate-y-1/2 sm:rounded-2xl">
             {/* Header */}
             <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4 shrink-0">
               <div className="min-w-0">
                 <p className="text-[11px] font-semibold uppercase tracking-wider text-primary">
                   Day Timeline & Reflection
                 </p>
-                <h2 className="mt-0.5 truncate text-base font-bold text-foreground sm:text-lg">
+                <DialogTitle className="mt-0.5 truncate text-base font-bold text-foreground sm:text-lg">
                   {formattedDate}
-                </h2>
+                </DialogTitle>
                 <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
                   <span>Focus {formatDurationSeconds(focusTotalSec)}</span>
                   <span>·</span>
@@ -503,7 +493,7 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
             </div>
 
             {/* Footer links */}
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/15 px-5 py-3 shrink-0">
+            <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 border-t border-border/60 bg-muted/15 px-5 pt-3 pb-[max(.75rem,env(safe-area-inset-bottom))]">
               <div className="flex items-center gap-3 text-xs">
                 <Link
                   href={`/tasks?date=${dateId}`}
@@ -529,10 +519,6 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
                 Close
               </button>
             </div>
-          </motion.div>
-        </div>
-      )}
-    </AnimatePresence>,
-    document.body,
-  );
+    </DialogContent>
+  </Dialog>;
 }

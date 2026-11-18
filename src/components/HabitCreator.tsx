@@ -306,32 +306,34 @@ export function HabitCreator({ onAddWishlist, onAddAllDay, segmentId, onClose }:
               <SchedulePicker schedule={schedule} onChange={setSchedule} />
             </div>
 
-            <div className="grid gap-2 pt-1 sm:grid-cols-2">
-              <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
+            <div className="flex flex-col gap-2 pt-1">
+              <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/50 px-3.5 py-3">
                 <span className="min-w-0">
                   <span className="block text-xs font-bold text-foreground">Track streaks</span>
-                  <span className="block text-[10px] text-muted-foreground">Include this habit in streaks</span>
+                  <span className="block text-[11px] text-muted-foreground">Include this habit in daily and weekly streak calculations</span>
                 </span>
                 <input type="checkbox" checked={trackStreaks} onChange={(event) => setTrackStreaks(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
               </label>
-              <div className="grid gap-3 sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
-              <label className="grid content-start gap-1.5 text-xs font-medium">Expected minutes
-                <input type="number" min={1} max={1440} step={1} placeholder="Optional" value={expectedMinutes}
-                  onChange={event => setExpectedMinutes(event.target.value)} className="h-9 min-w-0 rounded-xl border border-border bg-background/60 px-3 text-sm" />
-                <span className="text-[11px] font-normal text-muted-foreground">Focus asks about completion at 90%.</span>
-              </label>
-              <label className="grid gap-1.5 text-xs font-medium">Habit notes
-                <textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)}
-                  placeholder="Instructions or a reminder…" className="min-w-0 resize-y rounded-xl border border-border bg-background/60 px-3 py-2 text-sm" />
-              </label>
-            </div>
-            <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-lg border border-border/50 bg-background/40 px-3 py-2.5">
+
+              <label className="app-glass-surface flex cursor-pointer items-center justify-between gap-3 rounded-xl border border-border/60 bg-background/50 px-3.5 py-3">
                 <span className="min-w-0">
                   <span className="block text-xs font-bold text-foreground">Show in site header</span>
-                  <span className="block text-[10px] text-muted-foreground">Add a quick edit shortcut</span>
+                  <span className="block text-[11px] text-muted-foreground">Add a quick edit shortcut badge in the top app navigation</span>
                 </span>
                 <input type="checkbox" checked={showInHeader} onChange={(event) => setShowInHeader(event.target.checked)} className="h-4 w-4 shrink-0 accent-primary" />
               </label>
+
+              <div className="app-glass-surface grid gap-3 rounded-xl border border-border/60 bg-background/50 p-3.5 sm:grid-cols-2">
+                <label className="grid content-start gap-1.5 text-xs font-semibold">Expected minutes
+                  <input type="number" min={1} max={1440} step={1} placeholder="e.g. 30" value={expectedMinutes}
+                    onChange={event => setExpectedMinutes(event.target.value)} className="h-10 w-full rounded-xl border border-border bg-background/80 px-3 text-xs sm:text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary" />
+                  <span className="text-[11px] font-normal text-muted-foreground">Focus asks about completion at 90% duration.</span>
+                </label>
+                <label className="grid content-start gap-1.5 text-xs font-semibold">Habit notes &amp; reminders
+                  <textarea rows={2} maxLength={2000} value={notes} onChange={event => setNotes(event.target.value)}
+                    placeholder="Instructions, tips, or personal encouragement…" className="w-full resize-y rounded-xl border border-border bg-background/80 px-3 py-2 text-xs sm:text-sm text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary placeholder:text-muted-foreground" />
+                </label>
+              </div>
             </div>
           </div>
         )}

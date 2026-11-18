@@ -97,7 +97,7 @@ export function TodayAgenda() {
       if (panel.current?.contains(document.activeElement)) trigger.current?.focus();
     };
     const closeOutside = (event: MouseEvent) => {
-      if (editingChill || editingFocus) return;
+      if (editingChill || editingFocus || document.querySelector('[data-alert-policy-editor]')) return;
       const path = event.composedPath();
       if (path.some(node => node instanceof Element && node.hasAttribute('data-alert-policy-editor'))) return;
       if ((panel.current && path.includes(panel.current)) || (trigger.current && path.includes(trigger.current))) return;

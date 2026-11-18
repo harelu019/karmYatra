@@ -52,7 +52,7 @@ export function chillDisplaySeconds(session: ActiveChill, now: number): number {
 }
 
 export function makeChillRecord(
-  id: string, startedAt: number, endedAt: number, source: ChillSession['source'], notes = '', mode?: ChillSession['mode'],
+  id: string, startedAt: number, endedAt: number, source: ChillSession['source'], notes = '', mode?: ChillSession['mode'], rating?: number, ratingNote?: string,
 ): ChillSession | null {
   if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt) || endedAt - startedAt < 1000) return null;
   const start = new Date(startedAt);
@@ -62,11 +62,15 @@ export function makeChillRecord(
     id, startedAt: start.toISOString(), endedAt: end.toISOString(),
     durationSeconds: Math.floor((endedAt - startedAt) / 1000), source, notes,
     ...(mode ? { mode } : {}),
+    ...(typeof rating === 'number' && Number.isFinite(rating) && rating >= 1 && rating <= 5 ? { rating } : {}),
+    ...(typeof ratingNote === 'string' && ratingNote.trim() ? { ratingNote: ratingNote.trim() } : {}),
   };
 }
 
 export function finishChillRecord(session: ActiveChill, now: number): ChillSession | null {
-  return makeChillRecord(session.id, session.startedAt, Math.min(now, chillDeadline(session) ?? now), 'timer', session.notes, session.mode);
+  return makeChillRecord(
+    session.id, session.startedAt, Math.min(now, chillDeadline(session) ?? now), 'timer', session.notes, session.mode, session.rating, session.ratingNote,
+  );
 }
 
 export function readActiveChill(raw: string | null): ActiveChill | null {
@@ -82,6 +86,8 @@ export function readActiveChill(raw: string | null): ActiveChill | null {
       chime: data.chime === true, notification: data.notification === true,
       ...(validChillDuration(reminderSeconds) ? { reminderSeconds } : {}),
       ...(typeof reminderAt === 'number' && Number.isFinite(reminderAt) && reminderAt >= data.startedAt ? { reminderAt } : {}),
+      ...(typeof data.rating === 'number' && data.rating >= 1 && data.rating <= 5 ? { rating: data.rating } : {}),
+      ...(typeof data.ratingNote === 'string' ? { ratingNote: data.ratingNote } : {}),
     };
   } catch { return null; }
 }

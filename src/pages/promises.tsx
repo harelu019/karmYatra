@@ -1,3 +1,4 @@
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { surfaceMotion } from '@/lib/uiMotion';
 import { useSettings } from '@/context/SettingsContext';
 import { normalizePromiseHealLimit } from '@/utils/promiseHealing';
@@ -42,6 +43,7 @@ export default function PromisesPage() {
   } = usePromises();
 
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
+  const renderedSpotlightId = useExitRetainedValue(spotlightId);
   const [pinModalOpen, setPinModalOpen] = useState(false);
   const [pinModalMode, setPinModalMode] = useState<'verify' | 'setup' | 'change' | 'remove'>('verify');
 
@@ -296,12 +298,12 @@ export default function PromisesPage() {
       />
 
       <AnimatePresence>
-      {canAccess && spotlightId && promises.find(item => item.id === spotlightId) && <CommitmentSpotlight key={spotlightId}
-        item={promises.find(item => item.id === spotlightId)!} kind="promise" statusNeedsConnection={statusNeedsConnection} onClose={() => setSpotlightId(null)}
+      {canAccess && renderedSpotlightId && promises.find(item => item.id === renderedSpotlightId) && <CommitmentSpotlight key={renderedSpotlightId} open={Boolean(spotlightId)}
+        item={promises.find(item => item.id === renderedSpotlightId)!} kind="promise" statusNeedsConnection={statusNeedsConnection} onClose={() => setSpotlightId(null)}
         onEdit={item => { setSelectedPromise(item); setEditModalOpen(true); }}
         onStatus={async (item, status) => { await updatePromise(item.id, commitmentStatusUpdate(status)); toast.success(status === 'broken' ? 'Promise marked as broken.' : 'Promise updated.'); }}
         onHeal={async item => { await healPromise(item.id); toast.success('Promise healed. You have another chance to keep your word.'); }}
-      ><dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-border p-4 text-sm"><div><dt className="text-xs text-muted-foreground">Deadline</dt><dd>{promises.find(item => item.id === spotlightId)?.deadline ? formatCommitmentDate(promises.find(item => item.id === spotlightId)?.deadline, false) : 'No deadline'}</dd></div><div><dt className="text-xs text-muted-foreground">Commitment</dt><dd className="capitalize">{promises.find(item => item.id === spotlightId)?.type}</dd></div></dl></CommitmentSpotlight>}
+      ><dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-border p-4 text-sm"><div><dt className="text-xs text-muted-foreground">Deadline</dt><dd>{promises.find(item => item.id === renderedSpotlightId)?.deadline ? formatCommitmentDate(promises.find(item => item.id === renderedSpotlightId)?.deadline, false) : 'No deadline'}</dd></div><div><dt className="text-xs text-muted-foreground">Commitment</dt><dd className="capitalize">{promises.find(item => item.id === renderedSpotlightId)?.type}</dd></div></dl></CommitmentSpotlight>}
       </AnimatePresence>
 
       {/* Promise Edit/Add Modal */}

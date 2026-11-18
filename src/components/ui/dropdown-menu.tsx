@@ -5,6 +5,7 @@ import * as DropdownMenuPrimitive from "@radix-ui/react-dropdown-menu"
 import { Check, ChevronRight, Circle } from "lucide-react"
 
 import { cn } from "@/lib/utils"
+import "./overlay-motion.css"
 
 const DropdownMenu = DropdownMenuPrimitive.Root
 
@@ -60,19 +61,30 @@ DropdownMenuSubContent.displayName =
 const DropdownMenuContent = React.forwardRef<
   React.ElementRef<typeof DropdownMenuPrimitive.Content>,
   React.ComponentPropsWithoutRef<typeof DropdownMenuPrimitive.Content>
->(({ className, sideOffset = 4, ...props }, ref) => (
+>(({ className, children, sideOffset = 8, ...props }, ref) => (
   <DropdownMenuPrimitive.Portal>
     <DropdownMenuPrimitive.Content
       ref={ref}
       sideOffset={sideOffset}
+      collisionPadding={12}
+      arrowPadding={16}
+      hideWhenDetached
       className={cn(
-        "app-popup-surface",
-        "ui-popup z-50 max-h-[var(--radix-dropdown-menu-content-available-height)] min-w-[8rem] overflow-y-auto overflow-x-hidden border bg-popover p-1 text-popover-foreground shadow-md",
-        "origin-[--radix-dropdown-menu-content-transform-origin]",
+        "app-popup-surface ky-overlay",
+        "ui-popup z-50 min-w-[8rem] border bg-popover text-popover-foreground shadow-md",
         className
       )}
       {...props}
-    />
+    >
+      <div className="max-h-[var(--radix-dropdown-menu-content-available-height)] overflow-y-auto overflow-x-hidden overscroll-contain p-1">
+        {children}
+      </div>
+      <DropdownMenuPrimitive.Arrow asChild width={24} height={3}>
+        <svg className="ky-popover-marker" viewBox="0 0 24 3" aria-hidden="true">
+          <rect width="24" height="3" rx="1.5" />
+        </svg>
+      </DropdownMenuPrimitive.Arrow>
+    </DropdownMenuPrimitive.Content>
   </DropdownMenuPrimitive.Portal>
 ))
 DropdownMenuContent.displayName = DropdownMenuPrimitive.Content.displayName

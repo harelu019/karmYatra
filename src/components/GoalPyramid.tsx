@@ -1,3 +1,4 @@
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, CalendarDays, ChevronDown, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
@@ -136,6 +137,7 @@ export function GoalPyramid() {
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [focusNudgeDismissedCount, setFocusNudgeDismissedCount] = useState(0);
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
+  const renderedSpotlightId = useExitRetainedValue(spotlightId);
   const handledGoalSearch = useRef<string | null>(null);
   const activeGoals = goals.filter((goal) => goal.status === 'active');
   const brokenGoals = goals.filter(goal => goal.status === 'broken');
@@ -214,7 +216,7 @@ export function GoalPyramid() {
       </div>
     </div>
     <AnimatePresence>
-    {spotlightId && goals.find(goal => goal.id === spotlightId) && <GoalSpotlight key={spotlightId} goal={goals.find(goal => goal.id === spotlightId)!} goals={goals} tasks={allTasks} onClose={() => setSpotlightId(null)} onEdit={openEdit} onStatus={changeStatus} />}
+    {renderedSpotlightId && goals.find(goal => goal.id === renderedSpotlightId) && <GoalSpotlight key={renderedSpotlightId} open={Boolean(spotlightId)} goal={goals.find(goal => goal.id === renderedSpotlightId)!} goals={goals} tasks={allTasks} onClose={() => setSpotlightId(null)} onEdit={openEdit} onStatus={changeStatus} />}
     </AnimatePresence>
     <GoalEditModal isOpen={modalOpen} goal={editingGoal} presetTerm={addingTerm} presetStatus={addingStatus} allGoals={goals} onSave={async (goal) => { await addGoal(goal); toast.success(goal.status === 'wishlist' ? 'Idea saved to wishlist.' : 'Goal added.'); }} onUpdate={async (id, updates) => { await updateGoal(id, updates); toast.success('Goal updated.'); }} onArchive={async (id) => { await archiveGoal(id); toast.success('Goal archived.'); }} onClose={() => { setModalOpen(false); setEditingGoal(null); }} />
     <WeeklyCheckInModal isOpen={checkInOpen} goals={getCheckInGoals()} onSave={checkInSave} onClose={() => setCheckInOpen(false)} saving={checkInSaving} />

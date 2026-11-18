@@ -20,7 +20,7 @@ export function FocusRatingModal({
 }: FocusRatingModalProps) {
   const [rating, setRating] = React.useState<number>(session.rating ?? 5);
   const [hoverRating, setHoverRating] = React.useState<number>(0);
-  const [note, setNote] = React.useState<string>(session.ratingNote ?? "");
+  const [note, setNote] = React.useState<string>(session.ratingNote ?? session.notes ?? "");
   const [completed, setCompleted] = React.useState(() => new Set(session.completedHabitIds));
   const submittedRef = React.useRef(false);
 

@@ -99,7 +99,7 @@ export function AlertCenter() {
     <Button variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Alert center${count ? ', '+count+' need attention' : ''}`} title="Alert center"><Bell />
       {(count > 0 || error) && <span className="absolute right-1 top-1 min-w-3 rounded-full bg-primary px-0.5 text-center text-[9px] text-primary-foreground">{count || '!'}</span>}
     </Button></PopoverTrigger>
-    <PopoverContent align="end" collisionPadding={8} aria-label="Alert center" className="w-[min(26rem,calc(100vw-1rem))] p-4">
+    <PopoverContent align="end" collisionPadding={8} aria-label="Alert center" className="w-[min(26rem,calc(100vw-1rem))] p-0" scrollClassName="p-4">
       <div className="flex items-center justify-between"><h2 className="font-serif text-xl">Alert center</h2>
         <Button size="icon" variant="ghost" aria-label="Export redacted alert diagnostics" title="Export redacted diagnostics" onClick={() => {void exportDiagnostics(rows).catch(() => toast.error('Could not export alert diagnostics.'));}}><Download /></Button></div>
       {arming && <p role="status" className="text-xs text-muted-foreground">Arming reminders…</p>}

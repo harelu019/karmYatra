@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Copy, ImagePlus, Settings2, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
@@ -73,6 +73,7 @@ export function BreakInspirationSettings() {
   const { value, save, key } = useInspiration(activeScope);
   const { value: sharedValue } = useInspiration('shared');
   const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const latest = useRef(value);
@@ -84,31 +85,31 @@ export function BreakInspirationSettings() {
     hasInspirationContent(sharedValue);
 
   return (
-    <Dialog.Root open={open} onOpenChange={setOpen}>
-      <Dialog.Trigger asChild>
+    <Dialog open={open} onOpenChange={setOpen}>
+      <DialogTrigger asChild>
         <button
+          ref={triggerRef}
           type="button"
           className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
         >
           <Settings2 className="h-4 w-4" />
           Break inspiration
         </button>
-      </Dialog.Trigger>
-      <Dialog.Portal>
-        <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/60" />
-        <Dialog.Content className="app-popup-surface fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,620px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-6 text-foreground shadow-2xl">
+      </DialogTrigger>
+      <DialogContent contextual hideClose anchorElement={triggerRef.current} overlayClassName="z-[10030] bg-black/60"
+        className="z-[10031] block max-h-[90dvh] w-[min(94vw,620px)] max-w-none overflow-y-auto rounded-3xl [--contextual-max-width:620px]">
           <div className="flex items-start justify-between gap-4">
             <div>
-              <Dialog.Title className="font-serif text-2xl font-semibold">
+              <DialogTitle className="font-serif text-2xl font-semibold">
                 A moment to recharge
-              </Dialog.Title>
-              <Dialog.Description className="mt-2 text-sm text-muted-foreground">
+              </DialogTitle>
+              <DialogDescription className="mt-2 text-sm text-muted-foreground">
                 Add 1–3 pictures, a quote, or both. They appear beside your timer during immersive session breaks and manual breaks. Saved on this device for your account.
-              </Dialog.Description>
+              </DialogDescription>
             </div>
-            <Dialog.Close aria-label="Close break settings" className="rounded-full p-2 hover:bg-muted">
+            <DialogClose aria-label="Close break settings" className="rounded-full p-2 hover:bg-muted">
               <X className="h-4 w-4" />
-            </Dialog.Close>
+            </DialogClose>
           </div>
 
           <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3.5">
@@ -279,9 +280,8 @@ export function BreakInspirationSettings() {
               {value.quote.length}/600 · Images are compressed for offline use. Remove all pictures and clear the quote to restore the usual break view.
             </p>
           </div>
-        </Dialog.Content>
-      </Dialog.Portal>
-    </Dialog.Root>
+        </DialogContent>
+    </Dialog>
   );
 }
 

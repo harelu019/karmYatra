@@ -40,7 +40,7 @@ export function DayReviewHabits({ habits, history, dateId, todayId, loading, err
     {busy && <p role="status" className="text-xs text-muted-foreground">Saving habit…</p>}
     {error ? <p role="status" className="text-xs text-destructive">Could not load habits for this day.</p>
       : loading ? <p role="status" className="text-xs text-muted-foreground">Loading habits…</p>
-      : scheduled.length ? <DayReviewGrid>
+      : scheduled.length ? <DayReviewGrid className="day-review-bento--stacked">
         {scheduled.map((habit) => <DayReviewHabitCard key={habit.id} history={history} dateId={dateId} habit={habit} state={history[habit.id]?.[dateId] ?? { status: 'pending' }}
           busy={busy} onSave={save} />)}
       </DayReviewGrid> : <p className="text-xs text-muted-foreground">No habits scheduled for this day.</p>}

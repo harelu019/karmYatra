@@ -83,9 +83,14 @@ export function FocusSessionReview() {
   const handleRatingSubmit = (rating?: number, note?: string, completedHabitIds?: string[]) => {
     const session = timer.pendingRatingSession;
     if (!session) return;
-    const completedSession = { ...session, rating, ratingNote: note,
+    const completedSession = {
+      ...session,
+      rating,
+      ratingNote: note,
+      notes: note && note.trim() ? note.trim() : session.notes,
       completedHabitIds: completedHabitIds ?? session.completedHabitIds,
-      habitDecisionAt: completedHabitIds ? new Date().toISOString() : session.habitDecisionAt };
+      habitDecisionAt: completedHabitIds ? new Date().toISOString() : session.habitDecisionAt,
+    };
     const recordId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
 
     // Invoke the durable write before dismissing the locally persisted prompt,

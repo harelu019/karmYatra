@@ -9,12 +9,12 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { shiftTaskDate, formatTaskTime } from '@/utils/taskLists';
 import { getOccurrenceDate, getTaskSeriesId } from '@/utils/taskRecurrence';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
-import { ChevronDown } from 'lucide-react';
+import { Check, ChevronDown } from 'lucide-react';
 import { KaalchakraExperience } from '@/components/kaalchakra/KaalchakraExperience';
 import { KaalchakraDayReview } from '@/context/KaalchakraContext';
 import { EveningReviewShell } from './EveningReviewShell';
 import { activityDateId } from '@/utils/activityDay';
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from "react";
 import {
   MoonStar,
   CheckCircle2,
@@ -86,7 +86,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const targetDateId = reviewDate.current || dateId || openDay?.dateId || todayId;
   const [targetDay, setTargetDay] = useState<{ dateId: string; record?: DayRecord; loaded: boolean; error?: string }>({ dateId: targetDateId, loaded: false });
   const targetDayRecord = targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find(record => record.dateId === targetDateId);
-  const { getTasksForDate, loading: tasksLoading, error: tasksError } = useTasks();
+  const { getTasksForDate, setTaskStatus, loading: tasksLoading, error: tasksError } = useTasks();
   const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
   const { activeSession, chill, remoteChill, getChill, stopChill, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
   const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
@@ -117,7 +117,10 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const [hoverRating, setHoverRating] = useState<number | null>(null);
   const [habitSaving, setHabitSaving] = useState(false);
   const [challengeSaving, setChallengeSaving] = useState(false);
-  const reviewItemSaving = habitSaving || challengeSaving;
+  const [taskUpdate, setTaskUpdate] = useState<{ id: string; status: 'pending' | 'finished'; committedAt?: number } | null>(null);
+  const taskUpdateLock = useRef(false);
+  const taskStatusFocus = useRef<HTMLButtonElement | null>(null);
+  const reviewItemSaving = habitSaving || challengeSaving || taskUpdate !== null;
   const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
   const submittingRef = useRef(false);
@@ -146,6 +149,48 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     () => todayTasks.filter((t) => t.status === "pending"),
     [todayTasks]
   );
+  const completedTasks = useMemo(() => todayTasks.filter(task => task.status === 'finished'), [todayTasks]);
+
+  useEffect(() => {
+    if (!taskUpdate?.committedAt) return;
+    const task = todayTasks.find(task => task.id === taskUpdate.id);
+    const finish = () => {
+      taskUpdateLock.current = false;
+      setTaskUpdate(null);
+    };
+    if (!task || task.status === taskUpdate.status) {
+      finish();
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      toast.error('The task list has not refreshed yet. Check the task status before closing the day.');
+      finish();
+    }, Math.max(0, taskUpdate.committedAt + 5000 - Date.now()));
+    return () => window.clearTimeout(timer);
+  }, [taskUpdate, todayTasks]);
+
+  useLayoutEffect(() => {
+    const button = taskStatusFocus.current;
+    if (button?.isConnected && document.activeElement === document.body) button.focus({ preventScroll: true });
+    if (!taskUpdate) taskStatusFocus.current = null;
+  }, [taskUpdate, todayTasks]);
+
+  const updateTaskStatus = async (id: string, completed: boolean, button: HTMLButtonElement) => {
+    if (taskUpdateLock.current || submittingRef.current || tasksLoading || tasksError) return;
+    taskUpdateLock.current = true;
+    if (document.activeElement === button) taskStatusFocus.current = button;
+    const status = completed ? 'pending' : 'finished';
+    setTaskUpdate({ id, status });
+    try {
+      await setTaskStatus(id, status);
+      setTaskUpdate({ id, status, committedAt: Date.now() });
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update this task. Please try again.');
+      taskUpdateLock.current = false;
+      setTaskUpdate(null);
+    }
+  };
+
   const [triageActions, setTriageActions] = useState<Record<string, TaskTriageAction>>({});
   const savedKeptTaskIds = useMemo(() => new Set(targetDayRecord?.keptTaskIds ?? []), [targetDayRecord?.keptTaskIds]);
   const effectiveTriage = useMemo(() => Object.assign(
@@ -250,7 +295,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     const owner = user?.uid, date = targetDateId;
     return () => { const snapshot = draftSnapshot.current; if (isOpen && snapshot?.writable && snapshot.uid === owner && snapshot.dateId === date) localCache.set(snapshot.uid, `endDayDraft:${date}`, snapshot.data); };
   }, [isOpen, user?.uid, targetDateId]);
-  const closeReview = () => { if (!isSubmitting && !reviewItemSaving && !isClosing) { keepDraft(); onClose(); } };
+  const closeReview = () => { if (!isSubmitting && !taskUpdateLock.current && !reviewItemSaving && !isClosing) { keepDraft(); onClose(); } };
 
   if (!isOpen) return null;
 
@@ -310,7 +355,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   };
 
   const handleFinishEndDay = async () => {
-    if (submittingRef.current || reviewItemSaving || conflicts.length || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
+    if (submittingRef.current || taskUpdateLock.current || reviewItemSaving || conflicts.length || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
     const uid = user?.uid;
     if (!uid) { setSubmitError("Sign in before saving your review."); return; }
     if (isDaySaving(`${uid}:${targetDateId}`)) {
@@ -455,12 +500,13 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     ),
     unfinished: (
       <div className="space-y-3 pt-3 border-t border-border/50">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Target className="w-4 h-4 text-amber-500" />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+                <Target aria-hidden="true" className="size-4 shrink-0 text-amber-500" />
                 <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Unfinished Tasks Triage ({pendingTasks.length})
+                  Tasks for this day
                 </h3>
+                <span className="text-xs text-muted-foreground">{pendingTasks.length} unfinished · {completedTasks.length} completed</span>
               </div>
               {pendingTasks.length > 0 && (
                 <button
@@ -474,23 +520,27 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               )}
             </div>
 
-            {pendingTasks.length === 0 ? (
+            {tasksLoading ? <p role="status" className="text-xs text-muted-foreground">Loading tasks…</p>
+              : !tasksError && pendingTasks.length + completedTasks.length === 0 && (
               <div className="p-4 rounded-2xl bg-emerald-500/10 border border-emerald-500/20 flex items-center gap-3">
                 <div className="p-2 rounded-xl bg-emerald-500/20 text-emerald-500 shrink-0">
                   <CheckCircle2 className="w-5 h-5" />
                 </div>
                 <div>
                   <p className="text-xs font-bold text-foreground">
-                    All planned tasks conquered today! 🎉
+                    No tasks to review
                   </p>
                   <p className="text-[11px] text-muted-foreground">
-                    Your desk is clean. No open tasks require triaging tonight.
+                    There are no unfinished or completed tasks for this date.
                   </p>
                 </div>
               </div>
-            ) : (
+            )}
+            {taskUpdate && <p role="status" className="sr-only">Saving task status…</p>}
+            {pendingTasks.length + completedTasks.length > 0 && (
               <DayReviewGrid>
-                {pendingTasks.map((task) => {
+                {[...pendingTasks, ...completedTasks].map((task, index) => {
+                  const completed = task.status === 'finished';
                   const currentAction = effectiveTriage[task.id] ?? 'carry';
                   const category = categories.find((c) => c.id === task.categoryId);
                   const seriesId = getTaskSeriesId(task);
@@ -498,29 +548,41 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   const keepBoth = seriesKeepingBoth.has(seriesId);
 
                   return (
-                    <DayReviewItem key={task.id} title={task.title} notes={task.notes}
-                      detail={task.estimatedMinutes ? '~' + task.estimatedMinutes + 'm' : undefined}
-                      marker={category && <span aria-hidden="true" className="size-2 shrink-0 rounded-full" style={{ backgroundColor: category.color }} />}
-                      actions={<div className="min-w-0 space-y-2.5">
-                        <div role="group" aria-label={`Unfinished task decision for ${task.title}`} className="flex flex-wrap gap-1.5">
-                          <TriageButton selected={currentAction === 'keep'} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: 'keep' }))}>
-                            <Calendar aria-hidden className="size-3.5" />Keep on this date
-                          </TriageButton>
-                          <TriageButton selected={carriesTask(currentAction)} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: keepBoth ? 'carry-both' : 'carry' }))}>
-                            <Sun aria-hidden className="size-3.5" />Tomorrow
-                          </TriageButton>
-                          <TriageButton selected={currentAction === 'drop'} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: 'drop' }))}>
-                            <XCircle aria-hidden className="size-3.5" />Drop
-                          </TriageButton>
-                        </div>
-                        {collision && <div role="group" aria-label={`Tomorrow’s recurring task conflict for ${collision.title}`} className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5">
-                          <p className="break-words text-xs text-muted-foreground">“{collision.title}” already repeats tomorrow.</p>
-                          <div className="flex flex-wrap gap-1.5">
-                            <TriageButton selected={!keepBoth} onClick={() => resolveCarryCollision(seriesId, 'carry')}>Use carried task</TriageButton>
-                            <TriageButton selected={keepBoth} onClick={() => resolveCarryCollision(seriesId, 'carry-both')}>Keep both</TriageButton>
+                    <React.Fragment key={task.id}>
+                      {completed && index === pendingTasks.length && index > 0 && <li aria-hidden="true" className="day-review-bento-break" />}
+                      <DayReviewItem title={task.title} notes={task.notes} completed={completed}
+                        detail={task.estimatedMinutes ? '~' + task.estimatedMinutes + 'm' : undefined}
+                        marker={<>
+                          <button type="button" role="checkbox" aria-checked={completed}
+                            aria-label={completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
+                            aria-disabled={taskUpdate !== null || tasksLoading || Boolean(tasksError)}
+                            className="task-completion-checkbox size-6 shrink-0 self-center aria-disabled:opacity-60"
+                            onClick={event => { void updateTaskStatus(task.id, completed, event.currentTarget); }}>
+                            <Check aria-hidden="true" />
+                          </button>
+                          {category && <span aria-hidden="true" className="size-2 shrink-0 self-center rounded-full" style={{ backgroundColor: category.color }} />}
+                        </>}
+                        actions={!completed && <div className="min-w-0 space-y-2.5">
+                          <div role="group" aria-label={`Unfinished task decision for ${task.title}`} className="flex flex-wrap gap-1.5">
+                            <TriageButton selected={currentAction === 'keep'} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: 'keep' }))}>
+                              <Calendar aria-hidden className="size-3.5" />Keep on this date
+                            </TriageButton>
+                            <TriageButton selected={carriesTask(currentAction)} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: keepBoth ? 'carry-both' : 'carry' }))}>
+                              <Sun aria-hidden className="size-3.5" />Tomorrow
+                            </TriageButton>
+                            <TriageButton selected={currentAction === 'drop'} onClick={() => updateTriage(previous => ({ ...previous, [task.id]: 'drop' }))}>
+                              <XCircle aria-hidden className="size-3.5" />Drop
+                            </TriageButton>
                           </div>
-                        </div>}
-                      </div>} />
+                          {collision && <div role="group" aria-label={`Tomorrow’s recurring task conflict for ${collision.title}`} className="space-y-2 rounded-xl border border-border/70 bg-background/45 p-2.5">
+                            <p className="break-words text-xs text-muted-foreground">“{collision.title}” already repeats tomorrow.</p>
+                            <div className="flex flex-wrap gap-1.5">
+                              <TriageButton selected={!keepBoth} onClick={() => resolveCarryCollision(seriesId, 'carry')}>Use carried task</TriageButton>
+                              <TriageButton selected={keepBoth} onClick={() => resolveCarryCollision(seriesId, 'carry-both')}>Keep both</TriageButton>
+                            </div>
+                          </div>}
+                        </div>} />
+                    </React.Fragment>
                   );
                 })}
               </DayReviewGrid>
@@ -656,7 +718,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   return (
     <EveningReviewShell open={isOpen} onClose={closeReview} busy={isSubmitting || reviewItemSaving} closing={isClosing}>
-      <div className="app-popup-surface end-day-panel relative w-full max-w-5xl max-h-[92vh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
+      <div className="app-popup-surface end-day-panel relative w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
 
         {/* ── Sticky Header ── */}
         <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
@@ -685,7 +747,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         </div>
 
         {/* ── Scrollable Single Ultimate Column Body ── */}
-        <div ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="flex-1 overflow-y-auto p-5 sm:p-7 space-y-7">
+        <div ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="min-h-0 flex-1 space-y-7 overflow-y-auto p-4 sm:p-7">
           {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
             <span>Break is running <strong className="ml-1 font-mono"><ChillClock session={chill} /></strong></span>
             <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => stopChill()}>Stop &amp; log Break</button>

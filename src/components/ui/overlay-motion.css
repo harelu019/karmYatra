@@ -1,10 +1,10 @@
 /* Animate transform only: Tailwind v4 owns the independent translate used for centering. */
-.ky-overlay[data-state="closed"], .ui-scrim[data-state="closed"] { pointer-events: none; }
+.ky-overlay[data-state="closed"], .ui-sheet[data-state="closed"], .ui-scrim[data-state="closed"] { pointer-events: none; }
 .ui-dialog.ky-overlay {
   transform-origin: var(--overlay-origin, 50% 42%);
 }
 .ui-popup.ky-overlay {
-  transform-origin: var(--radix-popover-content-transform-origin, center);
+  transform-origin: var(--radix-popover-content-transform-origin, var(--radix-dropdown-menu-content-transform-origin, center));
 }
 .ky-overlay.ui-dialog[data-state="open"],
 .ky-overlay.ui-popup[data-state="open"] {
@@ -36,7 +36,7 @@
 .ui-dialog.ky-overlay[data-overlay-anchor="right"]::before { transform: translate(-100%, -50%); }
 .ui-dialog.ky-overlay[data-overlay-anchor="fallback"]::before { display: none; }
 .ky-popover-marker { fill: var(--overlay-marker-color, hsl(var(--primary) / .6)); pointer-events: none; }
- .ui-popup.ky-overlay[data-side="top"] { --overlay-travel-y: 6px; }
+.ui-popup.ky-overlay[data-side="top"] { --overlay-travel-y: 6px; }
 .ui-popup.ky-overlay[data-side="bottom"] { --overlay-travel-y: -6px; }
 .ui-popup.ky-overlay[data-side="left"] { --overlay-travel-x: 6px; --overlay-travel-y: 0px; }
 .ui-popup.ky-overlay[data-side="right"] { --overlay-travel-x: -6px; --overlay-travel-y: 0px; }
@@ -48,5 +48,41 @@
   from { opacity: 1; transform: translate(0px, 0px) scale(1); }
   to { opacity: 0; transform: translate(var(--overlay-travel-x, 0px), var(--overlay-travel-y, 6px)) scale(.985); }
 }
-html:is(.reduce-motion, .performance-mode) :is(.ky-overlay, .ui-scrim) { animation: none !important; }
+html:is(.reduce-motion, .performance-mode) :is(.ky-overlay, .ui-scrim, .ui-sheet) { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .ky-overlay { animation: none !important; } }
+
+.ui-dialog.ky-overlay[data-contextual-side] {
+  left: var(--contextual-left);
+  top: var(--contextual-top);
+  translate: none;
+  max-width: min(var(--contextual-width), var(--contextual-max-width, 32rem));
+  max-height: var(--contextual-height);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.ui-dialog.ky-overlay[data-contextual-side="bottom"] {
+  --overlay-origin: var(--overlay-marker-x) top;
+  --overlay-travel-y: -6px;
+}
+.ui-dialog.ky-overlay[data-contextual-side="top"] {
+  --overlay-origin: var(--overlay-marker-x) bottom;
+  --overlay-travel-y: 6px;
+}
+.ui-dialog.ky-overlay:is([data-contextual-side="top"], [data-contextual-side="bottom"]) {
+  background-image: linear-gradient(90deg, transparent, var(--overlay-marker-color, hsl(var(--primary) / .7)), transparent) !important;
+  background-size: 36px 3px;
+  background-repeat: no-repeat;
+  background-position: calc(var(--overlay-marker-x) - 18px) top;
+}
+.ui-dialog.ky-overlay[data-contextual-side="top"] {
+  background-position: calc(var(--overlay-marker-x) - 18px) bottom;
+}
+.ui-dialog.ky-overlay[data-contextual-side]::before { display: none; }
+
+.ky-popover-marker { width: 24px; height: 3px; }
+@media (forced-colors: active) {
+  .ky-popover-marker { fill: Highlight; }
+  .ui-dialog.ky-overlay::before { background: Highlight; forced-color-adjust: none; }
+  .ui-dialog.ky-overlay:is([data-contextual-side="top"], [data-contextual-side="bottom"])::before { display: block; }
+  .ui-dialog.ky-overlay[data-contextual-side="top"]::before { top: auto; bottom: 0; }
+}

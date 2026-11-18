@@ -17,6 +17,12 @@ import {
   Sparkles,
   Sun,
   Timer,
+  Smile,
+  Sprout,
+  Trophy,
+  Activity,
+  SmilePlus,
+  Compass,
   type LucideIcon,
 } from 'lucide-react';
 
@@ -52,6 +58,12 @@ const HABIT_ICONS: { name: string; label: string; Icon: LucideIcon }[] = [
   { name: 'Sunrise', label: 'Morning routine', Icon: Sunrise },
   { name: 'Flower2', label: 'Meditation', Icon: Flower2 },
   { name: 'Target', label: 'Daily goal', Icon: Target },
+  { name: 'Activity', label: 'Yoga & stretching', Icon: Activity },
+  { name: 'SmilePlus', label: 'Meditation & calm', Icon: SmilePlus },
+  { name: 'Trophy', label: 'Win', Icon: Trophy },
+  { name: 'Sprout', label: 'Growth', Icon: Sprout },
+  { name: 'Smile', label: 'Happy', Icon: Smile },
+  { name: 'Compass', label: 'Mindset', Icon: Compass },
 ];
 
 export function HabitIcon({ name, className = 'h-4 w-4' }: { name?: string; className?: string }) {
@@ -64,31 +76,31 @@ export function HabitIconPicker({ value, onChange }: { value: string; onChange: 
   const scroll = (direction: number) => strip.current?.scrollBy({ left: direction * strip.current.clientWidth * .7, behavior: document.documentElement.classList.contains('reduce-motion') || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
   return (
     <div className="flex min-w-0 items-center gap-1.5">
-    <button type="button" aria-label="Previous habit icons" onClick={() => scroll(-1)} className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-muted"><ChevronLeft className="h-4 w-4" /></button>
-    <div ref={strip} className="flex min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-2" role="group" aria-label="Choose a habit icon · scroll for more">
-      {HABIT_ICONS.map(({ name, label, Icon }) => {
-        const selected = value === name;
-        return (
-          <button
-            key={name}
-            type="button"
-            aria-label={label}
-            aria-pressed={selected}
-            title={label}
-            onClick={() => onChange(name)}
-            onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
-            className={`flex h-9 w-9 shrink-0 snap-start items-center justify-center rounded-xl border transition-[transform,color,background-color,border-color,box-shadow] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
-              selected
-                ? 'border-primary/60 bg-primary/15 text-primary shadow-sm shadow-primary/10'
-                : 'border-border/60 bg-background/45 text-muted-foreground hover:border-primary/35 hover:bg-primary/5 hover:text-foreground'
-            }`}
-          >
-            <Icon aria-hidden="true" className="h-4 w-4" />
-          </button>
-        );
-      })}
-    </div>
-    <button type="button" aria-label="More habit icons" onClick={() => scroll(1)} className="shrink-0 rounded-lg border border-border p-1.5 text-muted-foreground hover:bg-muted"><ChevronRight className="h-4 w-4" /></button>
+      <button type="button" aria-label="Previous habit icons" onClick={() => scroll(-1)} className="shrink-0 rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted"><ChevronLeft className="h-4 w-4" /></button>
+      <div ref={strip} className="grid grid-flow-col grid-rows-2 min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1 scrollbar-none" role="group" aria-label="Choose a habit icon · scroll for more">
+        {HABIT_ICONS.map(({ name, label, Icon }) => {
+          const selected = value === name;
+          return (
+            <button
+              key={name}
+              type="button"
+              aria-label={label}
+              aria-pressed={selected}
+              title={label}
+              onClick={() => onChange(name)}
+              onFocus={event => event.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' })}
+              className={`flex h-9 w-9 shrink-0 snap-start items-center justify-center rounded-xl border transition-[transform,color,background-color,border-color,box-shadow] duration-150 hover:-translate-y-0.5 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${
+                selected
+                  ? 'border-primary/60 bg-primary/15 text-primary shadow-sm shadow-primary/10'
+                  : 'border-border/60 bg-background/45 text-muted-foreground hover:border-primary/35 hover:bg-primary/5 hover:text-foreground'
+              }`}
+            >
+              <Icon aria-hidden="true" className="h-4 w-4" />
+            </button>
+          );
+        })}
+      </div>
+      <button type="button" aria-label="More habit icons" onClick={() => scroll(1)} className="shrink-0 rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted"><ChevronRight className="h-4 w-4" /></button>
     </div>
   );
 }

@@ -53,7 +53,7 @@ export function EditSessionModal({
       setSubject((session.subject as FocusSubject) || "other");
       setTaskId(session.taskId || "");
       setRating(session.rating || 4);
-      setNotes(session.notes || "");
+      setNotes(session.notes || session.ratingNote || "");
       setConfirmDelete(false);
     }
   }, [session]);
@@ -91,6 +91,7 @@ export function EditSessionModal({
         taskTitle: linked ? linked.title : null,
         rating,
         notes: notes.trim(),
+        ratingNote: notes.trim() || undefined,
       });
       toast.success("Session updated");
       onClose();

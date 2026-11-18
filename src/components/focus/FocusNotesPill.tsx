@@ -1,23 +1,41 @@
-import * as React from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
-import { FileText, X } from 'lucide-react';
+import { useRef, useState } from 'react';
+import { FileText } from 'lucide-react';
+import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { DistractionParkingLot } from './DistractionParkingLot';
 import type { FocusTimer } from './FocusStage';
-import './focus-notes.css';
+import { ImmersivePopover } from './ImmersivePopover';
 
 export function FocusNotesPill({ timer, immersive = false }: { timer: FocusTimer; immersive?: boolean }) {
-  const [open, setOpen] = React.useState(false);
+  const [open, setOpen] = useState(false);
+  const triggerRef = useRef<HTMLButtonElement>(null);
   const session = timer.activeSession;
-  const descriptionId = React.useId();
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger className="focus-utility-pill" data-immersive={immersive || undefined}><FileText className="size-3.5" aria-hidden="true" />Notes &amp; distractions</Dialog.Trigger>
-    <Dialog.Portal>
-      <Dialog.Overlay className="focus-notes-overlay fixed inset-0 z-[10030] bg-black/70 surface-tint" />
-      <Dialog.Content aria-describedby={descriptionId} className="app-popup-surface focus-notes-dialog outline-none fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-foreground/10 bg-card p-5 text-foreground sm:p-6">
-        <div className="flex items-center justify-between"><Dialog.Title className="font-serif text-2xl font-semibold">Notes & distractions</Dialog.Title><Dialog.Close aria-label="Close notes" className="rounded-lg p-2 hover:bg-muted"><X className="h-4 w-4" /></Dialog.Close></div>
-        <Dialog.Description id={descriptionId} className="mb-5 mt-1 text-xs text-muted-foreground">Keep a note or park a thought for later.</Dialog.Description>
-        <div className="space-y-5"><label className="block"><span className="mb-3 block text-xs font-semibold">Session notes</span><textarea rows={4} value={session?.notes || ''} onChange={event => timer.updateNotes(event.target.value)} placeholder="Insights, references, or what to pick up next…" className="app-control w-full resize-y rounded-xl border border-border/50 bg-background/60 p-3 text-sm outline-none focus:ring-1 focus:ring-primary" /></label><DistractionParkingLot distractions={session?.distractions || []} onAdd={timer.addDistraction} onRemove={timer.removeDistraction} /></div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  const trigger = <><FileText className="size-3.5" aria-hidden="true" />Notes &amp; distractions</>;
+  const fields = <div className="space-y-5">
+    <label className="block">
+      <span className="mb-2 block text-xs font-semibold">Session notes</span>
+      <textarea rows={4} value={session?.notes || ''} onChange={event => timer.updateNotes(event.target.value)}
+        placeholder="Insights, references, or what to pick up next…"
+        className="app-control w-full resize-y rounded-xl border border-border bg-background p-3 text-sm text-foreground outline-none focus:ring-1 focus:ring-primary" />
+    </label>
+    <DistractionParkingLot distractions={session?.distractions || []} onAdd={timer.addDistraction} onRemove={timer.removeDistraction} />
+  </div>;
+
+  if (immersive) return <ImmersivePopover label="Notes and distractions" width="480px" trigger={trigger}>
+    <div className="space-y-4 p-4">
+      <h2 className="text-sm font-semibold">Notes &amp; distractions</h2>
+      {fields}
+    </div>
+  </ImmersivePopover>;
+
+  return <Dialog open={open} onOpenChange={setOpen}>
+    <DialogTrigger ref={triggerRef} className="focus-utility-pill">{trigger}</DialogTrigger>
+    <DialogContent contextual anchorElement={triggerRef.current} overlayClassName="z-[10030] bg-black/70"
+      className="z-[10031] max-h-[90dvh] w-[min(94vw,680px)] max-w-none overflow-y-auto rounded-3xl [--contextual-max-width:680px]">
+      <div className="pr-8">
+        <DialogTitle className="font-serif text-2xl">Notes &amp; distractions</DialogTitle>
+        <DialogDescription className="mt-1 text-xs">Keep a note or park a thought for later.</DialogDescription>
+      </div>
+      {fields}
+    </DialogContent>
+  </Dialog>;
 }

@@ -277,8 +277,8 @@ export default function TasksPage() {
     }
   }, []);
 
-  const openModal = useCallback((next: TaskModal | null) => {
-    if (next) modalOpenerRef.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const openModal = useCallback((next: TaskModal | null, trigger?: HTMLElement | null) => {
+    if (next) modalOpenerRef.current = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setModal(next);
     setModalError('');
     setMoveConfirmation('');
@@ -344,7 +344,7 @@ export default function TasksPage() {
     const { tasks: api, pendingRows: rows, manualOrder: reorder, navigate: go } = current.current;
     if (actionsRef.current.has(id) || statusOverlaysRef.current.has(id)) return;
     if (action === 'reschedule' || action === 'delete') {
-      openModal({ kind: action === 'reschedule' ? 'move' : 'trash', ids: [id] });
+      openModal({ kind: action === 'reschedule' ? 'move' : 'trash', ids: [id] }, source instanceof HTMLElement ? source : undefined);
       return;
     }
     if (action === 'earlier' || action === 'later') {
@@ -510,7 +510,7 @@ export default function TasksPage() {
           overdueCount={overdueCount} templateCount={tasks.taskTemplates.length}
           canBulkEdit={!isRecurringView} bulkMode={selecting} bulkDisabled={!tasks.loading && visibleIds.size === 0}
           selectedCount={visibleSelection.size} onToggleBulkMode={toggleBulkMode}
-          onChange={updateRoute} onDate={openDate} onTemplates={() => openModal({ kind: 'templates' })} />
+          onChange={updateRoute} onDate={openDate} onTemplates={trigger => openModal({ kind: 'templates' }, trigger)} />
         {tasks.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{tasks.error} Saved tasks may still be available.</p>}
         {slowWrites > 0 && <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Waiting for storage to confirm your changes.</p>}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -583,21 +583,22 @@ export default function TasksPage() {
             </div>
           </div>
           <TaskInspectorDrawer task={inspectorTask} isOpen={Boolean(inspectorTask)} onClose={closeInspector} onRestoreFocus={restoreFocus}
-            onReschedule={() => { if (inspectorTask) openModal({ kind: 'move', ids: [inspectorTask.id] }); }} />
+            onReschedule={trigger => { if (inspectorTask) openModal({ kind: 'move', ids: [inspectorTask.id] }, trigger); }} />
         </div>
         {!tasks.loading && route.taskId && !inspectorTask && <p role="alert" className="rounded-lg border border-border p-3 text-sm">
           This task is unavailable. <Button variant="link" size="sm" onClick={closeInspector}>Dismiss</Button>
         </p>}
         <AnimatePresence>{selectedTasks.length > 0 && <TaskBulkDrawer key="bulk-actions" tasks={selectedTasks} categories={categories} goals={goals} ready={canBulkAct} slow={slowWrites > 0}
           history={history} onClose={closeSelection} onApply={editSelection} moveReplacesOccurrence={(day) => moveReplacesOccurrence(selectedIds, day)}
-          onQuickAction={(action) => {
-            if (action === 'move' || action === 'trash') openModal({ kind: action, ids: selectedIds, fromSelection: true });
+          onQuickAction={(action, trigger) => {
+            if (action === 'move' || action === 'trash') openModal({ kind: action, ids: selectedIds, fromSelection: true }, trigger);
             else void applyBulk(action);
           }} />}</AnimatePresence>
       </div>
       <Dialog open={Boolean(modal)} onOpenChange={(open) => { if (!open && !modalBusy) openModal(null); }}>
-        {renderedModal && <DialogContent anchorElement={modalOpenerRef.current} className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {
+        {renderedModal && <DialogContent contextual={renderedModal.kind !== 'trash'} anchorElement={modalOpenerRef.current} className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {
           event.preventDefault();
+          if (modal) return;
           const target = modalOpenerRef.current;
           if (target?.isConnected) target.focus({ preventScroll: true });
           else titleRef.current?.focus({ preventScroll: true });
