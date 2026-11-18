@@ -6,7 +6,7 @@ import { surfaceMotion } from '@/lib/uiMotion';
 import { useLocation } from 'wouter';
 import { useWallClock } from '@/hooks/useWallClock';
 import { useEffect, useMemo, useState } from 'react';
-import { Coffee, NotebookPen, Play, Square } from 'lucide-react';
+import { Coffee, NotebookPen, Play, Square, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
@@ -133,12 +133,12 @@ export function ChillTimerView() {
       <div className="flex flex-wrap justify-center gap-2">
         <AmbientSoundPill kind="break" />
         <ChillAlertControl />
-        {chill && <button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Notes</button>}
+        {chill && <button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</button>}
       </div>
       {chill && <ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} />}
       <AnimatePresence initial={false}>{notesOpen && chill && <motion.div key="notes" {...surfaceMotion(Boolean(settings.reduceMotion || systemReducedMotion))} className="flex w-full justify-center">
-        <label className="grid w-full max-w-lg gap-2 text-sm">Break notes<textarea rows={4} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
-          className="rounded-xl border border-input bg-background p-3" placeholder="Anything you want to remember?" /></label>
+        <label className="grid w-full max-w-lg gap-2 text-sm font-medium">Session notes &amp; remarks<textarea rows={4} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
+          className="rounded-xl border border-input bg-background p-3 text-sm focus:ring-1 focus:ring-primary/60" placeholder="Insights, mindful reflections, or what to pick up next…" /></label>
       </motion.div>}</AnimatePresence>
     </section>
     <section className="app-panel-fill rounded-2xl border border-border p-4">
@@ -149,7 +149,21 @@ export function ChillTimerView() {
       {!loading && sessions.length === 0 && <p className="text-sm text-muted-foreground">Your saved Break sessions will appear here.</p>}
       {conflicts.size > 0 && <p role="status" className="mb-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">Some recorded sessions overlap. Open a marked session to correct its times.</p>}
       {sessions.slice(0, limit).map(session => <button type="button" key={session.id} onClick={event => { setSessionOpener(event.currentTarget); if (isCurrentCycleBreak(session, activeSession)) navigate('/focus'); else setEditing(session); }} className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted focus-visible:outline focus-visible:outline-ring">
-        <span className="min-w-0"><span className="mb-0.5 block text-[10px] font-medium text-muted-foreground">{session.id.startsWith('cycle_break_') ? 'Session break' : session.source === 'untracked' ? 'Logged break' : 'Standalone break'}</span><span className="block">{new Date(session.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>{session.notes && <span className="block truncate text-xs text-muted-foreground">{session.notes}</span>}{conflicts.has(session.id) && <span className="block text-xs text-amber-800 dark:text-amber-200">Overlapping time</span>}</span><span className="shrink-0 tabular-nums">{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatDurationSeconds(session.durationSeconds)}</span>
+        <span className="min-w-0">
+          <span className="mb-0.5 block text-[10px] font-medium text-muted-foreground">{session.id.startsWith('cycle_break_') ? 'Session break' : session.source === 'untracked' ? 'Logged break' : 'Standalone break'}</span>
+          <span className="flex items-center gap-1.5">
+            <span>{new Date(session.startedAt).toLocaleString(undefined, { dateStyle: 'medium', timeStyle: 'short' })}</span>
+            {typeof session.rating === 'number' && (
+              <span className="inline-flex items-center gap-0.5 text-xs font-semibold text-amber-600 dark:text-amber-400">
+                <Star className="h-3 w-3 fill-amber-400 text-amber-500 dark:fill-amber-400 dark:text-amber-400" aria-hidden="true" />
+                <span>{session.rating}</span>
+              </span>
+            )}
+          </span>
+          {session.notes && <span className="block truncate text-xs text-muted-foreground">{session.notes}</span>}
+          {conflicts.has(session.id) && <span className="block text-xs text-amber-800 dark:text-amber-200">Overlapping time</span>}
+        </span>
+        <span className="shrink-0 tabular-nums">{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatDurationSeconds(session.durationSeconds)}</span>
       </button>)}
       <div className="mt-2 flex gap-2">
         {limit < sessions.length && <Button variant="outline" size="sm" onClick={() => setLimit(value => value + 10)}>Load more</Button>}

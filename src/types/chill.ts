@@ -18,6 +18,8 @@ export interface ActiveChill extends ChillOptions {
   id: string;
   startedAt: number;
   notes: string;
+  rating?: number;
+  ratingNote?: string;
 }
 
 export interface ChillSession {
@@ -28,4 +30,6 @@ export interface ChillSession {
   source: 'timer' | 'untracked';
   mode?: ChillMode;
   notes: string;
+  rating?: number;
+  ratingNote?: string;
 }

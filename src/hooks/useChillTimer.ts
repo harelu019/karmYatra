@@ -58,6 +58,41 @@ export function useChillTimer(uid: string) {
     catch { return null; }
   }, [getChill, completedKey]);
 
+  const pendingRatingKey = `karmyatra:chill-pending-rating:${uid}`;
+  const [pendingRatingChill, setPendingRatingChill] = useState<ChillSession | null>(() => {
+    try {
+      const raw = localStorage.getItem(pendingRatingKey);
+      return raw ? (JSON.parse(raw) as ChillSession) : null;
+    } catch { return null; }
+  });
+
+  const setPendingRatingChillWithStorage = useCallback((session: ChillSession | null) => {
+    setPendingRatingChill(session);
+    try {
+      if (session) localStorage.setItem(pendingRatingKey, JSON.stringify(session));
+      else localStorage.removeItem(pendingRatingKey);
+    } catch {}
+  }, [pendingRatingKey]);
+
+  const submitChillRating = useCallback((rating?: number, note?: string) => {
+    const session = pendingRatingChill;
+    if (!session) return;
+    const finalNote = note !== undefined && note.trim() !== '' ? note.trim() : session.notes;
+    const updated: ChillSession = {
+      ...session,
+      rating,
+      ratingNote: note ? note.trim() : session.ratingNote,
+      notes: finalNote,
+    };
+    save(updated);
+    setPendingRatingChillWithStorage(null);
+    toast.success('Break session saved');
+  }, [pendingRatingChill, save, setPendingRatingChillWithStorage]);
+
+  const skipChillRating = useCallback(() => {
+    setPendingRatingChillWithStorage(null);
+  }, [setPendingRatingChillWithStorage]);
+
   const setCurrent = useCallback((value: ActiveChill | null) => {
     current.current = value;
     setChill(value);
@@ -69,7 +104,10 @@ export function useChillTimer(uid: string) {
     try {
       const deadline = chillDeadline(session);
       const record = finishChillRecord(session, now);
-      if (record) save(record);
+      if (record) {
+        save(record);
+        setPendingRatingChillWithStorage(record);
+      }
       if (deadline !== null && deadline <= now) {
         localStorage.setItem(completedKey, JSON.stringify(session));
         setCompletedChill(session);
@@ -80,13 +118,12 @@ export function useChillTimer(uid: string) {
       setChillSoundPlaying(false);
       setChillOwnedHere(false);
       setBreakStartError(null);
-      if (record && (deadline === null || now < deadline)) toast.success('Break time saved');
       return true;
     } catch {
       toast.error('Could not save Break time. Your timer is still available. Please try again.', { id: 'chill-save-error' });
       return false;
     }
-  }, [uid, key, completedKey, save, getChill, setCurrent]);
+  }, [uid, key, completedKey, save, getChill, setCurrent, setPendingRatingChillWithStorage]);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
@@ -198,6 +235,27 @@ export function useChillTimer(uid: string) {
     setChillSoundPlaying(playing);
   };
 
-  return { chill, completedChill, breakStartError, setBreakStartError, chillPreferences, updateChillPreferences, getChill, getChillForAlarm, startChill, stopChill, updateChillAlerts, updateChillNotes,
-    chillSound, chillSoundPlaying, chillOwnedHere, selectChillSound, toggleChillSound };
+  return {
+    chill,
+    completedChill,
+    breakStartError,
+    setBreakStartError,
+    chillPreferences,
+    updateChillPreferences,
+    getChill,
+    getChillForAlarm,
+    startChill,
+    stopChill,
+    updateChillAlerts,
+    updateChillNotes,
+    pendingRatingChill,
+    setPendingRatingChill: setPendingRatingChillWithStorage,
+    submitChillRating,
+    skipChillRating,
+    chillSound,
+    chillSoundPlaying,
+    chillOwnedHere,
+    selectChillSound,
+    toggleChillSound,
+  };
 }

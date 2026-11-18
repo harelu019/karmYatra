@@ -1,4 +1,5 @@
 import { FocusSessionReview } from '@/components/focus/FocusSessionReview';
+import { ChillSessionReview } from '@/components/chill/ChillSessionReview';
 import { FEATURES } from "@/lib/features";
 import { TaskRecoveryControls } from '@/components/TaskRecoveryControls';
 import { DayClosureRecovery } from '@/components/day/DayClosureRecovery';
@@ -247,6 +248,7 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
           <TaskRecoveryControls />
           <BreakImmersiveOverlay />
           <FocusSessionReview />
+          <ChillSessionReview />
           <NotificationScheduler />
           <AlarmPanel />
           <UntrackedTimeReminder />
