@@ -36,7 +36,7 @@ interface TaskInspectorDrawerProps {
   onClose: () => void;
   inline?: boolean;
   onRestoreFocus?: () => void;
-  onReschedule?: () => void;
+  onReschedule?: (trigger: HTMLButtonElement) => void;
 }
 
 type Draft = {
@@ -330,8 +330,8 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
             <fieldset disabled={saving} className="min-w-0 space-y-3">
               <div className="flex flex-wrap items-center justify-between gap-2 text-sm">
                 <div><p className="text-xs text-muted-foreground">Planned date</p><p className="font-medium">{plannedDate}</p></div>
-                <Button ref={rescheduleButton} type="button" size="sm" variant="outline" disabled={movingDate} onClick={() => {
-                  if (onReschedule) onReschedule();
+                <Button ref={rescheduleButton} type="button" size="sm" variant="outline" disabled={movingDate} onClick={event => {
+                  if (onReschedule) onReschedule(event.currentTarget);
                   else { setDateError(''); setDateOpen((open) => !open); }
                 }}
                   aria-expanded={onReschedule ? undefined : dateOpen} aria-controls={!onReschedule && dateOpen ? controlsId + '-move' : undefined}>Reschedule</Button>

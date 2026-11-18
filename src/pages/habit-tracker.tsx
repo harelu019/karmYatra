@@ -154,7 +154,7 @@ export default function HabitTrackerPage() {
           </div>
 
           <Dialog open={isCreatingHabit} onOpenChange={setIsCreatingHabit}>
-            <DialogContent anchorElement={habitOpener} aria-describedby={undefined} className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto">
+            <DialogContent contextual anchorElement={habitOpener} aria-describedby={undefined} className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-md overflow-y-auto">
               <DialogHeader><DialogTitle>New habit</DialogTitle></DialogHeader>
                 <HabitCreator
                   onAddWishlist={async (name) => {

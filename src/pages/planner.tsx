@@ -41,6 +41,7 @@ export default function PlannerPage() {
   const [draggedTask, setDraggedTask] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [weekPickerOpen, setWeekPickerOpen] = useState(false);
+  const weekPickerTrigger = useRef<HTMLButtonElement>(null);
   const [weekInput, setWeekInput] = useState('');
   const [yearInput, setYearInput] = useState('');
   const boardRef = useRef<HTMLDivElement | null>(null);
@@ -124,12 +125,12 @@ export default function PlannerPage() {
           {!isCurrentWeek && <button type="button" onClick={() => { setWeekDate(activeDate); setSelectedDay(today); }} className="h-10 rounded-[var(--app-radius-control)] border border-border bg-card/70 px-3 text-xs font-medium ui-control hover:bg-muted">Today</button>}
           <button type="button" onClick={() => navigateWeek(-1)} aria-label="Previous week" className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"><ChevronLeft className="h-4 w-4" /></button>
           <DateJump date={weekDate} label={weekLabel} onSelect={(day) => { setWeekDate(day); setSelectedDay(dateId(day)); }} />
-          <DialogTrigger asChild><button type="button" onClick={() => { setYearInput(String(getISOWeekYear(weekStart))); setWeekInput(String(getISOWeek(weekStart))); setWeekPickerOpen(true); }} className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-[var(--app-radius-control)] border border-border bg-card/70 px-3 text-xs font-medium text-muted-foreground ui-control hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={`Choose a week · ISO week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)} · Week ${monthWeek} of ${format(weekDate, 'MMMM')}`} aria-label={`Choose week. Currently week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)}, week ${monthWeek} of ${format(weekDate, 'MMMM')}`}>Week <span className="font-semibold tabular-nums text-foreground">{getISOWeek(weekStart)}</span><span className="text-[10px] tabular-nums">({monthWeek})</span></button></DialogTrigger>
+          <DialogTrigger asChild><button ref={weekPickerTrigger} type="button" onClick={() => { setYearInput(String(getISOWeekYear(weekStart))); setWeekInput(String(getISOWeek(weekStart))); setWeekPickerOpen(true); }} className="inline-flex h-10 items-center gap-1 whitespace-nowrap rounded-[var(--app-radius-control)] border border-border bg-card/70 px-3 text-xs font-medium text-muted-foreground ui-control hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring" title={`Choose a week · ISO week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)} · Week ${monthWeek} of ${format(weekDate, 'MMMM')}`} aria-label={`Choose week. Currently week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)}, week ${monthWeek} of ${format(weekDate, 'MMMM')}`}>Week <span className="font-semibold tabular-nums text-foreground">{getISOWeek(weekStart)}</span><span className="text-[10px] tabular-nums">({monthWeek})</span></button></DialogTrigger>
           <button type="button" onClick={() => navigateWeek(1)} aria-label="Next week" className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"><ChevronRight className="h-4 w-4" /></button>
         </div>
       </header>
 
-        <DialogContent className="w-[min(94vw,420px)] gap-0 overflow-hidden p-0">
+        <DialogContent contextual anchorElement={weekPickerTrigger.current} className="w-[min(94vw,420px)] gap-0 overflow-hidden p-0">
           <div className="border-b border-border/60 bg-primary/[.06] px-6 py-5 pr-12">
             <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary"><CalendarDays aria-hidden="true" className="h-5 w-5" /></div>
             <DialogTitle className="font-serif text-xl">Jump to a week</DialogTitle>

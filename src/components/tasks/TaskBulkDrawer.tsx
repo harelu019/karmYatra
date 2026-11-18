@@ -1,4 +1,4 @@
-import { useId, useState, type FormEvent } from 'react';
+import { useRef, useId, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 import { CalendarDays, Check, ChevronDown, ListChecks, MoreHorizontal, Redo2, Repeat, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { RecurrencePickerModal } from '@/components/modals/RecurrencePickerModal';
@@ -82,12 +82,14 @@ interface Props {
   slow: boolean;
   history: HistoryProps;
   onClose: () => void;
-  onQuickAction: (action: QuickAction) => void;
+  onQuickAction: (action: QuickAction, trigger?: HTMLButtonElement | null) => void;
   onApply: (edits: BulkTaskEdits, scope?: RecurrenceEditScope) => Promise<number>;
   moveReplacesOccurrence: (dateId: string) => boolean;
 }
 
 export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history, onClose, onQuickAction, onApply, moveReplacesOccurrence }: Props) {
+  const menuTrigger = useRef<HTMLButtonElement>(null);
+  const openingDialog = useRef(false);
   const { settings } = useSettings();
   const present = useIsPresent();
   const reduced = settings.reduceMotion || prefersReducedMotion();
@@ -234,15 +236,18 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
           </Button>
           <DropdownMenu modal={false}>
             <DropdownMenuTrigger asChild>
-              <Button type="button" variant="ghost" className="tasks-dock-icon" disabled={busy} aria-label="More bulk actions" title="More bulk actions"><MoreHorizontal aria-hidden="true" /></Button>
+              <Button ref={menuTrigger} type="button" variant="ghost" className="tasks-dock-icon" disabled={busy} aria-label="More bulk actions" title="More bulk actions"><MoreHorizontal aria-hidden="true" /></Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" side="top" className="z-[160]">
-              <DropdownMenuItem onSelect={() => onQuickAction('move')}><CalendarDays aria-hidden="true" />Reschedule</DropdownMenuItem>
+            <DropdownMenuContent align="end" side="top" className="z-[160]" onCloseAutoFocus={event => {
+              if (openingDialog.current) event.preventDefault();
+              openingDialog.current = false;
+            }}>
+              <DropdownMenuItem onSelect={() => { openingDialog.current = true; onQuickAction('move', menuTrigger.current); }}><CalendarDays aria-hidden="true" />Reschedule</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onQuickAction('complete')}>Complete</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onQuickAction('reopen')}>Reopen</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => onQuickAction('drop')}>Mark dropped</DropdownMenuItem>
               <DropdownMenuSeparator />
-              <DropdownMenuItem className="text-destructive" onSelect={() => onQuickAction('trash')}>Move to Trash</DropdownMenuItem>
+              <DropdownMenuItem className="text-destructive" onSelect={() => { openingDialog.current = true; onQuickAction('trash', menuTrigger.current); }}>Move to Trash</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
           <TaskHistoryButtons {...history} disabled={busy} />

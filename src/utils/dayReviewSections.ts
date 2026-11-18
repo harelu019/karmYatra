@@ -1,6 +1,6 @@
 export const DAY_REVIEW_SECTIONS = {
   summary: 'Focus & productivity',
-  unfinished: 'Unfinished tasks',
+  unfinished: 'Tasks for the day',
   rating: 'Day rating',
   reflection: 'Reflection',
   tomorrow: 'Tomorrow’s tasks',

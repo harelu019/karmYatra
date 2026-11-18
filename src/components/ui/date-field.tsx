@@ -52,7 +52,7 @@ export function DateField({ value = '', onChange, onDraftChange, min, max, disab
           <CalendarDays aria-hidden="true" className="size-4" />
         </button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Choose date" className="workspace-calendar-popover z-[220] w-auto overflow-y-auto rounded-2xl p-1.5 motion-reduce:animate-none"
+      <PopoverContent align="end" aria-label="Choose date" className="z-[220] w-auto rounded-2xl p-0" scrollClassName="p-1.5"
         onOpenAutoFocus={(event) => event.preventDefault()}>
         <Calendar mode="single" required autoFocus selected={selected} defaultMonth={month}
           disabled={(day) => Boolean(error(toLocalDateId(day)))}

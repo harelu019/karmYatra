@@ -77,7 +77,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
   };
 
   return <Dialog open={isOpen} onOpenChange={open => { if (!open && !saving) onClose(); }}>
-    <DialogContent anchorElement={anchorElement} className="w-[95vw] max-w-lg gap-0 overflow-hidden rounded-3xl p-0">
+    <DialogContent contextual anchorElement={anchorElement} className="w-[95vw] max-w-lg gap-0 overflow-hidden rounded-3xl p-0">
       <DialogHeader className="border-b border-amber-300/70 bg-amber-50 p-6 pr-12 dark:border-amber-500/30 dark:bg-amber-950/70">
         <DialogTitle className="flex items-center gap-2"><Clock3 aria-hidden="true" className="h-5 w-5 text-amber-800 dark:text-amber-300" /> Assign untracked time</DialogTitle>
         <DialogDescription className="text-amber-900 dark:text-amber-100">

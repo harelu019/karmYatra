@@ -24,7 +24,7 @@ export function DateJump({ date, onSelect, label = 'Choose date' }: {
       </Button>
     </PopoverTrigger>
     <PopoverContent align="end" sideOffset={8} aria-label="Choose date"
-      className="workspace-calendar-popover w-auto overflow-y-auto rounded-xl p-2 motion-reduce:animate-none"
+      className="w-auto rounded-xl p-0" scrollClassName="p-2"
       onOpenAutoFocus={(event) => event.preventDefault()}>
       <Calendar mode="single" required autoFocus weekStartsOn={1} selected={date} defaultMonth={date}
         captionLayout="dropdown" startMonth={new Date(Math.min(year, 1900), 0)}

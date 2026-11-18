@@ -1,22 +1,18 @@
-import { surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { promiseHealLimit, promiseBreakCount, promiseHealCount } from '@/utils/promiseHealing';
-import { motion, type MotionStyle } from 'framer-motion';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { CommitmentCarousel } from './CommitmentCarousel';
 import { useState, type ReactNode } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { Dialog, DialogClose, DialogContent, DialogTitle } from '@/components/ui/dialog';
 import { Check, Pencil, RotateCcw, Unplug, X } from 'lucide-react';
 import type { WallItem } from '@/utils/goalWall';
 
-/** The same accessible detail and action surface for both walls. */
-export type HeaderSpotlightAnchor = { x: number; top: number; trigger: HTMLButtonElement };
-
-export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, onEdit, onStatus, onHeal, statusNeedsConnection = false, anchor, children }: {
+export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, onEdit, onStatus, onHeal, statusNeedsConnection = false, anchor, open = true, children }: {
   item: T; kind: 'goal' | 'promise'; onClose: () => void; onEdit: (item: T) => void;
   onStatus: (item: T, status: 'active' | 'completed' | 'broken') => Promise<void>;
   statusNeedsConnection?: boolean;
   onHeal?: (item: T) => Promise<void>;
-  anchor?: HeaderSpotlightAnchor;
+  anchor?: HTMLElement | null;
+  open?: boolean;
   children?: ReactNode;
 }) {
   const [busy, setBusy] = useState(false);
@@ -40,24 +36,23 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
     }
     finally { setBusy(false); }
   };
-  return <Dialog.Root open onOpenChange={open => { if (!open && !busy) onClose(); }}>
-    <Dialog.Portal forceMount>
-      <Dialog.Overlay forceMount asChild><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={anchor ? surfaceMotion().transition : UI_TRANSITION} className={anchor ? "fixed inset-0 z-[105] bg-black/40" : "fixed inset-0 z-50 bg-black/75 surface-tint"} /></Dialog.Overlay>
-      <Dialog.Content forceMount asChild aria-describedby="commitment-notes" onCloseAutoFocus={event => {
-        event.preventDefault();
-        if (anchor?.trigger.isConnected) { anchor.trigger.focus({ preventScroll: true }); return; }
-        document.querySelector<HTMLElement>(`[data-goal-id="${CSS.escape(item.id)}"] button`)?.focus();
+  return <Dialog open={open} onOpenChange={next => { if (!next && !busy) onClose(); }}>
+    <DialogContent contextual={Boolean(anchor)} anchorElement={anchor} hideClose aria-describedby="commitment-notes"
+      overlayClassName={anchor ? 'z-[105] bg-black/40' : 'bg-black/75'}
+      className={`block max-h-[90dvh] w-[min(94vw,900px)] max-w-none overflow-y-auto overscroll-contain p-5 sm:p-8 ${anchor ? 'z-[106] [--contextual-max-width:900px]' : ''}`}
+      onCloseAutoFocus={event => {
+        if (document.activeElement?.closest('[role="dialog"][data-state="open"]')) {
+          event.preventDefault();
+        } else if (!anchor?.isConnected) {
+          const opener = document.querySelector<HTMLElement>(`[data-goal-id="${CSS.escape(item.id)}"] button`);
+          if (opener) { event.preventDefault(); opener.focus({ preventScroll: true }); }
+        }
       }}>
-      <motion.div {...surfaceMotion()} {...(anchor ? {
-        initial: { y: '-1.5rem', opacity: 0, scale: .97 }, animate: { y: 0, opacity: 1, scale: 1 }, exit: { y: '-1rem', opacity: 0 },
-        transition: surfaceMotion().transition,
-        style: { '--header-goal-x': anchor.x + 'px', '--header-goal-top': anchor.top + 'px' } as MotionStyle,
-      } : {})} className={`app-popup-surface fixed overflow-y-auto overscroll-contain border border-border bg-card p-5 shadow-xl sm:p-8 ${anchor ? 'header-goal-drawer z-[106]' : 'app-glass-surface inset-x-0 top-[5dvh] z-50 mx-auto max-h-[90dvh] w-[min(94vw,900px)] rounded-[var(--app-radius-panel)]'}`}>
         {!!item.images?.length && <CommitmentCarousel images={item.images} title={item.title} broken={broken} className="mb-5 h-[min(32dvh,300px)]" />}
         <div className="flex items-start justify-between gap-4">
           <div><p className={`mb-2 text-[10px] font-bold uppercase tracking-[.2em] ${broken ? 'text-muted-foreground' : 'text-primary'}`}>{kind} · {item.status === 'active' ? ['at-risk', 'off-track', 'medium'].includes(item.health) ? 'At risk' : 'On track' : item.status}</p>
-            <Dialog.Title className="break-words font-serif text-3xl font-bold leading-tight">{item.title}</Dialog.Title></div>
-          <Dialog.Close disabled={busy} aria-label={`Close expanded ${kind}`} className="shrink-0 rounded-xl p-2 hover:bg-muted"><X className="h-5 w-5" /></Dialog.Close>
+            <DialogTitle className="break-words font-serif text-3xl font-bold leading-tight">{item.title}</DialogTitle></div>
+          <DialogClose disabled={busy} aria-label={`Close expanded ${kind}`} className="shrink-0 rounded-xl p-2 hover:bg-muted"><X className="h-5 w-5" /></DialogClose>
         </div>
         <p id="commitment-notes" className="mt-4 whitespace-pre-wrap break-words text-sm leading-relaxed text-muted-foreground">{item.description || 'No notes added yet.'}</p>
         {kind === 'promise' && <p className="mt-3 text-xs font-medium text-muted-foreground">Breaks: {promiseBreakCount(item)} · Lifetime heals used: {heals}/{healLimit}{item.healedAt?.length ? ` · Last healed ${formatCommitmentDate(item.healedAt[item.healedAt.length - 1])}` : ''}</p>}
@@ -74,8 +69,6 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
           {broken && kind === 'promise' ? <button disabled={busy || heals >= healLimit || !onHeal} type="button" onClick={() => void heal()} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50"><RotateCcw className="h-4 w-4" />{busy ? 'Healing…' : heals >= healLimit ? 'No heals remaining' : `Heal promise · ${healLimit - heals} left`}</button> : <button disabled={busy} type="button" onClick={() => void changeStatus(item.status === 'completed' || broken ? 'active' : 'completed')} className="inline-flex items-center gap-2 rounded-xl bg-primary px-4 py-2.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">{item.status === 'completed' || broken ? <RotateCcw className="h-4 w-4" /> : <Check className="h-4 w-4" />}{busy ? 'Saving…' : broken ? `Restore ${kind}` : item.status === 'completed' ? `Reopen ${kind}` : `Complete ${kind}`}</button>}
           {item.status === 'active' && <button disabled={busy} type="button" onClick={() => void changeStatus('broken')} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-xs font-semibold text-muted-foreground hover:bg-muted disabled:opacity-50"><Unplug className="h-4 w-4" />Mark as broken</button>}
         </div>
-      </motion.div>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+    </DialogContent>
+  </Dialog>;
 }

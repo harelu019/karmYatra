@@ -1,17 +1,14 @@
-import { useState } from 'react';
 import { Coffee, NotebookPen, Play, Square } from 'lucide-react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { formatChillClock, validChillDuration } from '@/utils/chillTime';
 import { ChillClock } from './ChillClock';
 import { ChillAlertControl } from './ChillAlertControl';
 import { AmbientSoundPill } from '@/components/focus/AmbientSoundPill';
-import { surfaceMotion } from '@/lib/uiMotion';
+import { ImmersivePopover } from '@/components/focus/ImmersivePopover';
 
 export function StandaloneBreakStage() {
   const timer = useFocusTimer();
   const { chill, chillPreferences } = timer;
-  const [notesOpen, setNotesOpen] = useState(false);
   const seconds = chillPreferences.durationSeconds ?? 600;
   const countdown = (chill?.mode ?? chillPreferences.mode) === 'countdown';
   const blocked = Boolean(timer.remoteChill || timer.remoteConflict) || (countdown && !validChillDuration(seconds));
@@ -32,38 +29,14 @@ export function StandaloneBreakStage() {
     <div className="flex flex-wrap items-center justify-center gap-2">
       <AmbientSoundPill immersive kind="break" />
       <ChillAlertControl immersive />
-      {chill && (
-        <button
-          type="button"
-          className="focus-utility-pill flex items-center gap-1.5"
-          aria-expanded={notesOpen}
-          onClick={() => setNotesOpen(!notesOpen)}
-        >
-          <NotebookPen aria-hidden="true" className="size-3.5" />
-          <span>Session notes &amp; remarks</span>
-        </button>
-      )}
+      {chill && <ImmersivePopover label="Session notes and remarks" width="448px" trigger={<><NotebookPen aria-hidden="true" className="size-3.5" />Session notes &amp; remarks</>}>
+        <label className="block p-4 text-xs font-medium text-[var(--immersion-ink)]">
+          Session notes &amp; remarks
+          <textarea rows={3} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
+            className="mt-2 w-full resize-y rounded-xl border border-[var(--immersion-border)] bg-black/20 p-3 text-sm text-[var(--immersion-ink)] placeholder:text-[var(--immersion-ink-muted)] focus:outline-none focus:ring-1 focus:ring-[var(--immersion-ink)]"
+            placeholder="Insights, mindful reflections, or what to pick up next…" />
+        </label>
+      </ImmersivePopover>}
     </div>
-    <AnimatePresence initial={false}>
-      {notesOpen && chill && (
-        <motion.div
-          key="immersion-break-notes"
-          {...surfaceMotion()}
-          className="w-full max-w-md rounded-2xl border border-white/20 bg-black/40 p-3 text-left backdrop-blur-md shadow-xl dark:border-white/10 dark:bg-black/60"
-        >
-          <label className="block text-xs font-medium text-white/90">
-            Session notes &amp; remarks
-            <textarea
-              rows={3}
-              maxLength={5000}
-              value={chill.notes}
-              onChange={event => timer.updateChillNotes(event.target.value)}
-              className="mt-1.5 w-full resize-y rounded-xl border border-white/20 bg-white/10 p-2.5 text-xs text-white placeholder:text-white/50 focus:outline-none focus:ring-1 focus:ring-white/60"
-              placeholder="Insights, mindful reflections, or what to pick up next…"
-            />
-          </label>
-        </motion.div>
-      )}
-    </AnimatePresence>
   </section>;
 }

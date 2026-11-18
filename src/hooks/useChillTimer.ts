@@ -3,7 +3,7 @@ import { useChillSessions } from './useChillSessions';
 import { toast } from '@/lib/toast';
 import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
 import { chillDeadline, configureChillAlert, finishChillRecord, readActiveChill, readChillPreferences, validChillDuration } from '@/utils/chillTime';
-import type { ActiveChill, ChillAlertOptions, ChillOptions } from '@/types/chill';
+import type { ActiveChill, ChillAlertOptions, ChillOptions, ChillSession } from '@/types/chill';
 import { decideChillStart } from '@/utils/chillStart';
 
 const newId = () => globalThis.crypto?.randomUUID?.() ?? `${Date.now().toString(36)}-${Math.random().toString(36).slice(2)}`;

@@ -34,7 +34,7 @@ interface TaskListToolbarProps {
   onToggleBulkMode: () => void;
   onChange: (patch: Partial<TaskListRoute>, replace?: boolean) => void;
   onDate: (dateId: string) => void;
-  onTemplates: () => void;
+  onTemplates: (trigger: HTMLButtonElement) => void;
 }
 
 export function TaskDateNavigation({ todayId, date, onDate }: { todayId: string; date: string; onDate: (dateId: string) => void }) {
@@ -47,7 +47,7 @@ export function TaskDateNavigation({ todayId, date, onDate }: { todayId: string;
       <PopoverTrigger asChild>
         <Button variant="ghost" size="sm" className="tasks-date-label" aria-label={date ? `Choose date, currently ${formatTaskDate(date, true)}` : 'Choose a date'}><CalendarDays aria-hidden="true" /><span key={date || 'choose'} className="tasks-view-enter inline-block">{date ? formatTaskDate(date, true) : 'Choose date'}</span></Button>
       </PopoverTrigger>
-      <PopoverContent align="end" aria-label="Jump to date" className="max-h-[var(--radix-popover-content-available-height)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto">
+      <PopoverContent align="end" aria-label="Jump to date" className="w-[min(22rem,calc(100vw-2rem))] p-0" scrollClassName="p-4">
         {pickerOpen && <TaskDateOptions todayId={todayId} initialDateId={date || todayId} calendarOnly submitLabel="Open date"
           onSelect={(value) => { onDate(value); setPickerOpen(false); }} />}
       </PopoverContent>
@@ -106,7 +106,7 @@ export function TaskListToolbar({
               <SlidersHorizontal aria-hidden="true" className="size-4" />Filters{activeFilters > 0 && ` (${activeFilters})`}
             </Button>
           </PopoverTrigger>
-          <PopoverContent align="end" className="w-[min(19rem,calc(100vw-2rem))] space-y-3" aria-label="Task filters">
+          <PopoverContent align="end" className="w-[min(19rem,calc(100vw-2rem))] p-0" scrollClassName="space-y-3 p-4" aria-label="Task filters">
             <label className="block space-y-1 text-sm"><span>Category</span>
               <select className={filterClass} value={route.categoryId} onChange={(event) => onChange({ categoryId: event.target.value })}>
                 <option value="">All categories</option>
@@ -158,7 +158,7 @@ export function TaskListToolbar({
             <span>{bulkMode ? (selectedCount > 0 ? `Done (${selectedCount})` : 'Done') : 'Bulk edit'}</span>
           </Button>
         )}
-        {templateCount > 0 && <Button variant="ghost" size="sm" onClick={onTemplates}>Templates</Button>}
+        {templateCount > 0 && <Button variant="ghost" size="sm" onClick={event => onTemplates(event.currentTarget)}>Templates</Button>}
       </div>
       </div>
       <AnimatePresence initial={false}>{activeFilters > 0 && <motion.div key="applied-filters" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: .18 }} className="overflow-hidden" >

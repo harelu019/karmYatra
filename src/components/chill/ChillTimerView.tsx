@@ -2,7 +2,7 @@ import { ChillAlertControl } from './ChillAlertControl';
 import { AmbientSoundPill } from '@/components/focus/AmbientSoundPill';
 import { isCurrentCycleBreak, mergeBreakSessions } from '@/utils/cycleBreaks';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { surfaceMotion } from '@/lib/uiMotion';
+import { collapseMotion, surfaceMotion } from '@/lib/uiMotion';
 import { useLocation } from 'wouter';
 import { useWallClock } from '@/hooks/useWallClock';
 import { useEffect, useMemo, useState } from 'react';
@@ -44,6 +44,7 @@ export function ChillTimerView() {
   const { todayId, boundaryHour } = useActivityDay();
   const { chill, activeSession, chillPreferences, updateChillPreferences, updateChillAlerts } = timer;
   const { mode } = chillPreferences;
+  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const cycleBreak = Boolean(activeSession && activeSession.phase !== 'focus');
   const now = useWallClock(1000, Boolean(chill) || (cycleBreak && activeSession?.status === 'running'));
   const totalRecords = useMemo(() => {
@@ -102,13 +103,13 @@ export function ChillTimerView() {
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
     <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">
       <div className="flex items-center gap-2 text-sm font-semibold text-teal-700 dark:text-teal-300"><Coffee aria-hidden="true" size={17} /> Break Time</div>
-      {!chill && <div role="group" aria-label="Timer mode" className="inline-flex gap-1 rounded-xl bg-muted p-1">
+      <AnimatePresence initial={false}>{!chill && <motion.div key="mode" {...collapseMotion(reducedMotion)}><div role="group" aria-label="Timer mode" className="inline-flex gap-1 rounded-xl bg-muted p-1">
         {(['count-up', 'countdown'] as const).map(item => <Button key={item} size="sm" variant={mode === item ? 'secondary' : 'ghost'} aria-pressed={mode === item} onClick={() => updateChillPreferences({ mode: item })}>{item === 'count-up' ? 'Count up' : 'Countdown'}</Button>)}
-      </div>}
+      </div></motion.div>}</AnimatePresence>
       <div className="font-mono text-5xl font-semibold tracking-tight text-foreground tabular-nums sm:text-7xl">
         {chill ? <ChillClock session={chill} /> : mode === 'countdown' && validChillDuration(durationSeconds) ? <span>{formatChillClock(durationSeconds)}</span> : '00:00'}
       </div>
-      {!chill && mode === 'countdown' && <div className="flex flex-wrap items-center justify-center gap-2">
+      <AnimatePresence initial={false}>{!chill && mode === 'countdown' && <motion.div key="duration" {...collapseMotion(reducedMotion)}><div className="flex flex-wrap items-center justify-center gap-2">
         {[5, 10, 15].map(value => <Button key={value} size="sm" variant={Number(minutes) === value ? 'secondary' : 'outline'} aria-pressed={Number(minutes) === value} onClick={() => { updateChillPreferences({ durationSeconds: value * 60 }); setMinutesDraft(null); }}>{value} min</Button>)}
         <label className="flex items-center gap-2 text-xs text-muted-foreground">Custom min<Input className="w-20" type="number" min="1" max="1440" value={minutes} onBlur={() => setMinutesDraft(null)} onChange={event => {
           const value = event.target.value;
@@ -116,7 +117,7 @@ export function ChillTimerView() {
           const seconds = Number(value) * 60;
           if (validChillDuration(seconds)) updateChillPreferences({ durationSeconds: seconds });
         }} /></label>
-      </div>}
+      </div></motion.div>}</AnimatePresence>
       <div className="flex flex-wrap items-center justify-center gap-2">
         {chill ? <Button onClick={() => timer.stopChill()}><Square size={16} /> Stop &amp; save</Button> : <Button disabled={!valid || Boolean(timer.remoteChill || timer.remoteConflict)} onClick={start}><Play size={16} /> Start Break</Button>}
         {sessionPaused && <Button variant="outline" onClick={() => {
@@ -133,10 +134,10 @@ export function ChillTimerView() {
       <div className="flex flex-wrap justify-center gap-2">
         <AmbientSoundPill kind="break" />
         <ChillAlertControl />
-        {chill && <button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</button>}
+        <AnimatePresence initial={false}>{chill && <motion.div key="notes-control" {...surfaceMotion(reducedMotion)}><button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</button></motion.div>}</AnimatePresence>
       </div>
-      {chill && <ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} />}
-      <AnimatePresence initial={false}>{notesOpen && chill && <motion.div key="notes" {...surfaceMotion(Boolean(settings.reduceMotion || systemReducedMotion))} className="flex w-full justify-center">
+      <AnimatePresence initial={false}>{chill && <motion.div key="alert-status" {...collapseMotion(reducedMotion)}><ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} /></motion.div>}</AnimatePresence>
+      <AnimatePresence initial={false}>{notesOpen && chill && <motion.div key="notes" {...surfaceMotion(reducedMotion)} className="flex w-full justify-center">
         <label className="grid w-full max-w-lg gap-2 text-sm font-medium">Session notes &amp; remarks<textarea rows={4} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
           className="rounded-xl border border-input bg-background p-3 text-sm focus:ring-1 focus:ring-primary/60" placeholder="Insights, mindful reflections, or what to pick up next…" /></label>
       </motion.div>}</AnimatePresence>

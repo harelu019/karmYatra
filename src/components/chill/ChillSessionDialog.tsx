@@ -41,7 +41,7 @@ function ChillSessionDialogContent({ session, open, onClose, anchorElement }: { 
   };
 
   return <Dialog open={open} onOpenChange={open => { if (!open && !deleting) onClose(); }}>
-    <DialogContent anchorElement={anchorElement}>
+    <DialogContent contextual anchorElement={anchorElement} className="max-h-[calc(100dvh-1.5rem)] w-[calc(100%-1.5rem)] overflow-y-auto">
       <DialogHeader>
         <DialogTitle>Break session</DialogTitle>
         <DialogDescription>{session.id.startsWith('cycle_break_') ? 'Recorded between focus phases' : session.source === 'untracked' ? 'Assigned from untracked time' : 'Recorded with the Break timer'}</DialogDescription>
