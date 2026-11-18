@@ -44,11 +44,25 @@ export function FocusTimerView({ timer }: {
   const systemReducedMotion = useReducedMotion();
   const reduceMotion = settings.reduceMotion || systemReducedMotion;
   const [cycleOpen, setCycleOpen] = React.useState(false);
+  const cyclesButtonRef = React.useRef<HTMLButtonElement>(null);
   const mode = timer.activeSession?.mode ?? timer.lastFocusMode;
   const session = timer.activeSession;
   const idle = !session || session.status === 'idle';
   const running = session?.status === 'running';
   const modeChangeAllowed = canChangeFocusMode(session);
+
+  const activeFocusMins = Math.round(
+    (session?.focusDurationOverrideSeconds ??
+      (session?.phase === 'focus' ? session.targetDurationSeconds : undefined) ??
+      ((mode === 'ultradian' ? settings.ultradianFocusDuration : settings.pomodoroFocusDuration) * 60)) /
+      60,
+  );
+  const activeRestMins = Math.round(
+    (session?.breakDurationOverrideSeconds ??
+      ((mode === 'ultradian' ? settings.ultradianBreakDuration : settings.pomodoroShortBreakDuration) * 60)) /
+      60,
+  );
+
   React.useEffect(() => {
     const selectMode = (event: Event) => {
       const next = (event as CustomEvent<string>).detail;
@@ -86,11 +100,52 @@ export function FocusTimerView({ timer }: {
       )}
     </AnimatePresence>
     <div className="flex shrink-0 flex-wrap items-center justify-between gap-2 text-xs">
-      <motion.div key={mode} initial={{ opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : .2 }} className="flex flex-wrap items-center gap-1.5">
-        {mode === 'flow' ? <><span className="mr-1 text-muted-foreground">Chime</span>{[0, 30, 45, 60, 90].map(minutes => <button key={minutes} type="button" aria-pressed={(settings.flowAlertIntervalMinutes ?? 45) === minutes} onClick={() => updateSetting('flowAlertIntervalMinutes', minutes)} className={`rounded-lg border px-2 py-1 ${settings.flowAlertIntervalMinutes === minutes ? 'border-primary/40 bg-primary/10 text-primary' : 'border-border/40 text-muted-foreground'}`}>{minutes ? `${minutes}m` : 'Off'}</button>)}</> : <>
-          {PRESETS[mode].map(([focus, rest]) => <button key={focus} type="button" disabled={running} onClick={() => timer.setTargetDuration(focus, rest)} className="rounded-lg border border-border/50 px-2.5 py-1.5 text-muted-foreground hover:bg-muted disabled:opacity-40">{focus} / {rest}</button>)}
-          <button type="button" onClick={() => setCycleOpen(true)} className="inline-flex items-center gap-1 rounded-lg px-2 py-1.5 text-muted-foreground hover:bg-muted"><Sliders className="h-3.5 w-3.5" />Cycles</button>
-        </>}
+      <motion.div key={mode} initial={{ opacity: reduceMotion ? 1 : 0, y: reduceMotion ? 0 : 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: reduceMotion ? 0 : .2 }} className="flex flex-wrap items-center gap-2">
+        {mode === 'flow' ? (
+          <>
+            <span className="mr-1 text-muted-foreground">Chime</span>
+            {[0, 30, 45, 60, 90].map((minutes) => (
+              <button
+                key={minutes}
+                type="button"
+                aria-pressed={(settings.flowAlertIntervalMinutes ?? 45) === minutes}
+                onClick={() => updateSetting('flowAlertIntervalMinutes', minutes)}
+                className="focus-preset-neu rounded-xl px-2.5 py-1.5 text-xs font-semibold tabular-nums"
+              >
+                {minutes ? `${minutes}m` : 'Off'}
+              </button>
+            ))}
+          </>
+        ) : (
+          <>
+            {PRESETS[mode].map(([focus, rest]) => {
+              const selected = activeFocusMins === focus && activeRestMins === rest;
+              return (
+                <button
+                  key={focus}
+                  type="button"
+                  disabled={running}
+                  aria-pressed={selected}
+                  onClick={() => timer.setTargetDuration(focus, rest)}
+                  className="focus-preset-neu rounded-xl px-3 py-1.5 text-xs font-semibold tabular-nums"
+                >
+                  {focus} / {rest}
+                </button>
+              );
+            })}
+            <button
+              ref={cyclesButtonRef}
+              type="button"
+              aria-expanded={cycleOpen}
+              aria-haspopup="dialog"
+              onClick={() => setCycleOpen((prev) => !prev)}
+              className="focus-preset-neu inline-flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold"
+            >
+              <Sliders className="h-3.5 w-3.5" />
+              Cycles
+            </button>
+          </>
+        )}
       </motion.div>
 
     </div>
@@ -107,6 +162,12 @@ export function FocusTimerView({ timer }: {
         <FocusAlertControls timer={timer} />
       </footer>
     </div>
-    <CycleConfigModal isOpen={cycleOpen} onClose={() => setCycleOpen(false)} mode={mode} timer={timer} />
+    <CycleConfigModal
+      isOpen={cycleOpen}
+      onClose={() => setCycleOpen(false)}
+      mode={mode}
+      timer={timer}
+      anchorRef={cyclesButtonRef}
+    />
   </div>;
 }

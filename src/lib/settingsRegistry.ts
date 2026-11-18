@@ -111,6 +111,8 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   weeklyFocusGoalMinutes: 600,
   defaultSubject: "other",
   minSessionDurationSeconds: 60,
+  breakInspirationEnabled: true,
+  breakInspirationMode: "shared",
   defaultTaskDuration: 30,
   autoCapitalizeTasks: true,
   finishedTaskHistoryLimit: 15,
@@ -521,6 +523,26 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     description: "Show the floating focus launcher and timer. Turning this off hides the floating control during active sessions too.",
     type: "boolean",
     defaultValue: true,
+  },
+  {
+    id: "breakInspirationEnabled",
+    category: "focus",
+    label: "Break inspiration",
+    description: "Show saved pictures or a quote beside your timer during immersive session breaks and manual breaks.",
+    type: "boolean",
+    defaultValue: true,
+  },
+  {
+    id: "breakInspirationMode",
+    category: "focus",
+    label: "Break inspiration scope",
+    description: "Use one shared inspiration across all breaks, or keep distinct ones for session breaks and manual breaks.",
+    type: "select",
+    defaultValue: "shared",
+    options: [
+      { value: "shared", label: "Shared across all breaks" },
+      { value: "separate", label: "Separate for session & manual breaks" },
+    ],
   },
 
   {

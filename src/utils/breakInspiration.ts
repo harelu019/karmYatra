@@ -1,0 +1,47 @@
+import { normalizeCommitmentImages, type CommitmentImage } from './commitmentImages';
+
+export type BreakInspirationMode = 'shared' | 'separate';
+export type BreakType = 'cycle-break' | 'standalone-break';
+export type BreakInspirationScope = 'shared' | BreakType;
+
+export interface BreakInspirationData {
+  images: CommitmentImage[];
+  quote: string;
+}
+
+export const BREAK_INSPIRATION_CHANGED_EVENT = 'karmyatra:break-inspiration';
+
+export function breakInspirationStorageKey(
+  uid: string | undefined | null,
+  scope: BreakInspirationScope = 'shared',
+): string {
+  const account = uid || 'signed-out';
+  if (scope === 'shared') {
+    return `karmyatra:break-inspiration:v1:${account}`;
+  }
+  return `karmyatra:break-inspiration:v1:${account}:${scope}`;
+}
+
+export function resolveActiveInspirationScope(
+  mode: BreakInspirationMode | undefined,
+  breakType: BreakType,
+): BreakInspirationScope {
+  return mode === 'separate' ? breakType : 'shared';
+}
+
+export function readBreakInspiration(raw: string | null): BreakInspirationData {
+  if (!raw) return { images: [], quote: '' };
+  try {
+    const data = JSON.parse(raw);
+    return {
+      images: normalizeCommitmentImages(data?.images),
+      quote: typeof data?.quote === 'string' ? data.quote.slice(0, 600) : '',
+    };
+  } catch {
+    return { images: [], quote: '' };
+  }
+}
+
+export function hasInspirationContent(data: BreakInspirationData): boolean {
+  return Boolean(data.images.length > 0 || data.quote.trim().length > 0);
+}

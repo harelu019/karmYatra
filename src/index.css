@@ -357,6 +357,13 @@
   --muted-border: hsl(from hsl(var(--muted)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
   --accent-border: hsl(from hsl(var(--accent)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
   --destructive-border: hsl(from hsl(var(--destructive)) h s calc(l + var(--opaque-button-border-intensity)) / alpha);
+
+  --neu-surface: #f8f5ef;
+  --neu-shadow-light: rgba(255, 255, 255, 0.94);
+  --neu-shadow-dark: rgba(162, 146, 122, 0.34);
+  --neu-inset-light: rgba(255, 255, 255, 0.96);
+  --neu-inset-dark: rgba(154, 138, 114, 0.38);
+  --neu-border: rgba(182, 168, 146, 0.28);
 }
 
 /* ═══════════════════════════════════════════════
@@ -425,6 +432,13 @@
   --shadow-lg:  0px 8px 20px 0px rgba(0,0,0,0.45), 0px 4px 6px -1px rgba(0,0,0,0.40);
   --shadow-xl:  0px 12px 32px 0px rgba(0,0,0,0.50), 0px 8px 10px -1px rgba(0,0,0,0.40);
   --shadow-2xl: 0px 20px 48px 0px rgba(0,0,0,0.55);
+
+  --neu-surface: hsl(224 24% 18%);
+  --neu-shadow-light: rgba(255, 255, 255, 0.065);
+  --neu-shadow-dark: rgba(5, 8, 18, 0.68);
+  --neu-inset-light: rgba(255, 255, 255, 0.055);
+  --neu-inset-dark: rgba(4, 6, 14, 0.76);
+  --neu-border: rgba(255, 255, 255, 0.08);
 }
 
 @layer base {
@@ -735,80 +749,99 @@ html.performance-mode.theme-transitioning *::after {
   .group:focus-within .goal-expand-control { opacity: 1; }
 }
 
-/* A finite ink curtain covers the workspace before the immersive controls arrive.
-   Only transforms move the clouds; no animated filters or canvas render loop. */
-.focus-immersion-backdrop, .focus-immersion {
-  --immersion-duration: 920ms;
-  --immersion-cloud-duration: 760ms;
-  --immersion-scene-duration: 460ms;
+/* Unified low-resource immersion curtain: single backdrop + mode tokens,
+   compositor-only opacity/transform animations. */
+.focus-immersion-backdrop,
+.focus-immersion {
+  --immersion-bg: #100c18;
+  --immersion-tint: radial-gradient(ellipse 75% 65% at 50% 0%, rgba(217, 119, 179, 0.13), transparent 72%);
+  --immersion-ink: #f0e8ff;
+  --immersion-ink-muted: rgba(240, 232, 255, 0.72);
+  --immersion-ink-subtle: rgba(240, 232, 255, 0.45);
+  --immersion-border: rgba(240, 232, 255, 0.16);
+  --immersion-primary-bg: #f0e8ff;
+  --immersion-primary-fg: #140f20;
 }
-.focus-immersion-backdrop { --immersion-ink: #090b10; background: var(--immersion-ink); }
-.focus-immersion-cloud {
-  --ink-delay: 0ms;
-  position: absolute;
-  left: 50%; top: 50%;
-  width: 160vmax; height: 160vmax;
-  margin: -80vmax;
-  border-radius: 46% 54% 48% 52% / 54% 45% 55% 46%;
-  background: var(--immersion-ink);
-  pointer-events: none;
+.focus-immersion-backdrop[data-immersion-mode="cycle-break"],
+.focus-immersion[data-immersion-mode="cycle-break"] {
+  --immersion-bg: #08121a;
+  --immersion-tint: radial-gradient(ellipse 75% 65% at 50% 0%, rgba(74, 173, 232, 0.14), transparent 72%);
+  --immersion-ink: #cbe9ff;
+  --immersion-ink-muted: rgba(203, 233, 255, 0.74);
+  --immersion-ink-subtle: rgba(203, 233, 255, 0.48);
+  --immersion-border: rgba(203, 233, 255, 0.18);
+  --immersion-primary-bg: #cbe9ff;
+  --immersion-primary-fg: #071926;
 }
-.focus-immersion-cloud-near { --ink-x: 48vw; --ink-y: 46vh; --ink-turn: -24deg; }
-.focus-immersion-cloud-middle { --ink-delay: 75ms; --ink-x: 54vw; --ink-y: -38vh; --ink-turn: 32deg; border-radius: 58% 42% 62% 38%; }
-.focus-immersion-cloud-far { --ink-delay: 130ms; --ink-x: -44vw; --ink-y: 52vh; --ink-turn: -38deg; border-radius: 42% 58% 39% 61%; }
-@keyframes immersion-ink-spread {
-  from { transform: translate(var(--ink-x), var(--ink-y)) rotate(var(--ink-turn)) scale(.001); }
-  to { transform: translate(0, 0) rotate(0deg) scale(1); }
+.focus-immersion-backdrop[data-immersion-mode="standalone-break"],
+.focus-immersion[data-immersion-mode="standalone-break"] {
+  --immersion-bg: #141108;
+  --immersion-tint: radial-gradient(ellipse 75% 65% at 50% 0%, rgba(236, 196, 86, 0.13), transparent 72%);
+  --immersion-ink: #faedb6;
+  --immersion-ink-muted: rgba(250, 237, 182, 0.74);
+  --immersion-ink-subtle: rgba(250, 237, 182, 0.48);
+  --immersion-border: rgba(250, 237, 182, 0.18);
+  --immersion-primary-bg: #faedb6;
+  --immersion-primary-fg: #261e09;
 }
-@keyframes immersion-backdrop-enter {
-  0%, 65% { background: transparent; }
-  100% { background: var(--immersion-ink); }
+.focus-immersion-backdrop {
+  background-color: var(--immersion-bg);
+  background-image: var(--immersion-tint);
 }
-/* Separate exit names let Radix keep each layer mounted until it finishes.
-   Reverse playback uses the entrance geometry and easing in the opposite order. */
-@keyframes immersion-backdrop-leave {
-  0%, 65% { background: transparent; }
-  100% { background: var(--immersion-ink); }
+html.performance-mode .focus-immersion-backdrop {
+  background-image: none;
 }
-@keyframes immersion-ink-recede {
-  from { transform: translate(var(--ink-x), var(--ink-y)) rotate(var(--ink-turn)) scale(.001); }
-  to { transform: translate(0, 0) rotate(0deg) scale(1); }
+.focus-immersion {
+  color: var(--immersion-ink);
 }
-@keyframes immersion-content-enter { from, to { opacity: 1; } }
-@keyframes immersion-content-leave { from, to { opacity: 1; } }
+@keyframes immersion-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes immersion-fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
 @keyframes immersion-scene-enter {
-  from { opacity: 0; transform: translateY(26px); }
+  from { opacity: 0; transform: translateY(10px); }
   to { opacity: 1; transform: translateY(0); }
 }
 @keyframes immersion-scene-leave {
-  from { opacity: 0; transform: translateY(26px); }
-  to { opacity: 1; transform: translateY(0); }
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(8px); }
 }
-.focus-immersion-backdrop[data-state="open"] { animation: immersion-backdrop-enter var(--immersion-duration) both; }
-.focus-immersion-backdrop[data-state="open"] .focus-immersion-cloud { animation: immersion-ink-spread var(--immersion-cloud-duration) var(--ink-delay) cubic-bezier(.32, .04, .24, 1) both; }
-.focus-immersion[data-state="open"] { animation: immersion-content-enter var(--immersion-duration) both; }
-.focus-immersion[data-state="open"] .focus-immersion-scene { animation: immersion-scene-enter var(--immersion-scene-duration) calc(var(--immersion-duration) - var(--immersion-scene-duration)) cubic-bezier(.22, 1, .36, 1) both; }
-.focus-immersion-backdrop[data-state="closed"] { animation: immersion-backdrop-leave var(--immersion-duration) reverse both; }
-.focus-immersion-backdrop[data-state="closed"] .focus-immersion-cloud { animation: immersion-ink-recede var(--immersion-cloud-duration) calc(var(--immersion-duration) - var(--immersion-cloud-duration) - var(--ink-delay)) cubic-bezier(.32, .04, .24, 1) reverse both; }
-.focus-immersion[data-state="closed"] { pointer-events: none; animation: immersion-content-leave var(--immersion-duration) both; }
-.focus-immersion[data-state="closed"] .focus-immersion-scene { animation: immersion-scene-leave var(--immersion-scene-duration) cubic-bezier(.22, 1, .36, 1) reverse both; }
-/* Smaller render cost on devices that request performance mode. */
-@keyframes immersion-simple-enter { from { opacity: 0; } to { opacity: 1; } }
-@keyframes immersion-simple-leave { from { opacity: 1; } to { opacity: 0; } }
-html.performance-mode .focus-immersion-cloud { display: none; }
-html.performance-mode .focus-immersion-backdrop[data-state="open"] { animation: immersion-simple-enter 300ms both; }
-html.performance-mode .focus-immersion-backdrop[data-state="closed"] { animation: immersion-simple-leave 300ms both; }
-html.performance-mode .focus-immersion[data-state="open"] { animation-duration: 300ms; }
-html.performance-mode .focus-immersion[data-state="closed"] { animation-duration: 300ms; }
-html.performance-mode .focus-immersion[data-state="open"] .focus-immersion-scene { animation-duration: 240ms; animation-delay: 60ms; }
-html.performance-mode .focus-immersion[data-state="closed"] .focus-immersion-scene { animation-duration: 240ms; animation-delay: 0ms; }
-/* Clear delays too: the global reduced-motion rule shortens durations only. */
+.focus-immersion-backdrop[data-state="open"] {
+  animation: immersion-fade-in 220ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.focus-immersion-backdrop[data-state="closed"] {
+  animation: immersion-fade-out 180ms ease-in both;
+}
+.focus-immersion[data-state="open"] {
+  animation: immersion-fade-in 220ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.focus-immersion[data-state="closed"] {
+  pointer-events: none;
+  animation: immersion-fade-out 180ms ease-in both;
+}
+.focus-immersion[data-state="open"] .focus-immersion-scene {
+  animation: immersion-scene-enter 240ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.focus-immersion[data-state="closed"] .focus-immersion-scene {
+  animation: immersion-scene-leave 160ms ease-in both;
+}
 html.reduce-motion .focus-immersion-backdrop,
 html.reduce-motion .focus-immersion,
-html.reduce-motion .focus-immersion-cloud,
-html.reduce-motion .focus-immersion-scene { animation-delay: 0ms !important; animation-duration: .01ms !important; }
+html.reduce-motion .focus-immersion-scene {
+  animation-delay: 0ms !important;
+  animation-duration: .01ms !important;
+}
 @media (prefers-reduced-motion: reduce) {
-  .focus-immersion-backdrop, .focus-immersion, .focus-immersion-cloud, .focus-immersion-scene { animation-delay: 0ms !important; animation-duration: .01ms !important; }
+  .focus-immersion-backdrop,
+  .focus-immersion,
+  .focus-immersion-scene {
+    animation-delay: 0ms !important;
+    animation-duration: .01ms !important;
+  }
 }
 
 /* Keep the workspace at rest for the complete dialog lifetime, including exit. */
@@ -816,11 +849,13 @@ html[data-focus-immersive="true"] .lumina-app-frame * { animation-play-state: pa
 .focus-stage { color: hsl(var(--foreground)); }
 .focus-stage[data-resting="true"] { color: hsl(165 45% 42%); }
 .dark .focus-stage[data-resting="true"] { color: hsl(165 55% 76%); }
-.focus-stage[data-immersive="true"] { color: #e7e1ff; }
-.focus-stage[data-immersive="true"][data-resting="true"] { color: #bdf2df; }
-.focus-stage[data-immersive="true"] aside { color: inherit; }
-.focus-stage[data-immersive="true"] .focus-stage-primary { background: #e7e1ff; color: #161322; }
-.focus-stage[data-immersive="true"][data-resting="true"] .focus-stage-primary { background: #bdf2df; color: #0b2018; }
+.focus-stage[data-immersive="true"],
+.standalone-break-immersion { color: var(--immersion-ink); }
+.focus-stage[data-immersive="true"] aside { color: var(--immersion-ink-muted); }
+.focus-stage[data-immersive="true"] .focus-stage-primary {
+  background: var(--immersion-primary-bg);
+  color: var(--immersion-primary-fg);
+}
 .focus-stage-secondary:hover { background: hsl(var(--foreground) / .06); }
 @media (max-height: 700px) {
   .focus-stage-emblem { display: none; }
@@ -909,8 +944,30 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   box-shadow: inset 0 1px 0 rgb(255 255 255 / .4), 0 4px 10px -5px hsl(var(--primary) / .4);
   transition: transform var(--ui-motion-standard) var(--sidebar-motion);
 }
-.sidebar-wordmark { color: hsl(var(--foreground)); }
-.dark .sidebar-wordmark { color: #ffdbb0; }
+.sidebar-wordmark {
+  color: #8f5e05;
+  background: linear-gradient(135deg, #6e4502 0%, #a8720c 48%, #855704 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+.dark .sidebar-wordmark {
+  color: #f3c86a;
+  background: linear-gradient(135deg, #fbe29b 0%, #e7b54f 52%, #c99229 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+}
+@media (forced-colors: active) {
+  .sidebar-wordmark,
+  .dark .sidebar-wordmark {
+    background: none;
+    -webkit-background-clip: border-box;
+    background-clip: border-box;
+    -webkit-text-fill-color: CanvasText;
+    color: CanvasText;
+  }
+}
 .sidebar-section-label { color: hsl(var(--muted-foreground) / .88); }
 .sidebar-link {
   color: hsl(var(--sidebar-foreground) / .76);
@@ -1447,15 +1504,258 @@ html.reduce-motion .day-review-bento-item.day-review-commitment { transition: no
   .focus-workspace-toolbar:not(:has(.focus-workspace-techniques)) { grid-template-areas: "tabs" "actions"; }
   .focus-workspace-toolbar :is(.focus-workspace-tabs, .focus-workspace-actions) { justify-self: start; }
 }
-.focus-stage[data-immersive="true"][data-resting="true"], .standalone-break-immersion { color: #faedb6; }
-.focus-stage[data-immersive="true"][data-resting="true"] .focus-stage-primary { background: #faedb6; color: #29200b; }
-
 .standalone-break-primary {
   display: inline-flex; align-items: center; gap: .45rem; min-height: 2.75rem;
   border-radius: .875rem; padding-inline: 1.1rem;
-  background: #faedb6; color: #29200b; font-size: .875rem; font-weight: 650;
-  transition: background-color var(--ui-motion-fast) var(--ui-motion-ease);
+  background: var(--immersion-primary-bg, #faedb6);
+  color: var(--immersion-primary-fg, #261e09);
+  font-size: .875rem; font-weight: 650;
+  transition: opacity var(--ui-motion-fast) var(--ui-motion-ease), transform var(--ui-motion-fast) var(--ui-motion-ease);
 }
-.standalone-break-primary:hover:not(:disabled) { background: #fff4ca; }
+.standalone-break-primary:hover:not(:disabled) { opacity: .92; }
 .standalone-break-primary:disabled { opacity: .45; cursor: not-allowed; }
-.focus-immersion[data-immersion-resting] .focus-utility-pill { color: #faedb6; }
+.focus-utility-pill[data-immersive] {
+  color: var(--immersion-ink);
+  border-color: var(--immersion-border);
+}
+
+/* ── Focus Neumorphic Presets & Chips (Constant Fill, Smooth Inward Depth) ── */
+.focus-preset-neu {
+  --neu-accent: hsl(var(--primary));
+  --neu-accent-ring: hsl(var(--primary) / 0.36);
+  background-color: var(--neu-surface);
+  color: hsl(var(--muted-foreground));
+  border: 1px solid var(--neu-border);
+  box-shadow:
+    -3px -3px 7px var(--neu-shadow-light),
+    3px 3px 7px var(--neu-shadow-dark);
+  transition:
+    box-shadow 180ms cubic-bezier(.22, 1, .36, 1),
+    transform 180ms cubic-bezier(.22, 1, .36, 1),
+    color 160ms ease,
+    border-color 160ms ease;
+}
+.focus-preset-neu--emerald {
+  --neu-accent: #10b981;
+  --neu-accent-ring: rgba(16, 185, 129, 0.42);
+}
+.focus-preset-neu--blue {
+  --neu-accent: #3b82f6;
+  --neu-accent-ring: rgba(59, 130, 246, 0.42);
+}
+@media (hover: hover) and (pointer: fine) {
+  .focus-preset-neu:not(:disabled):not([aria-pressed="true"]):not([aria-expanded="true"]):hover {
+    color: hsl(var(--foreground));
+    transform: translateY(1px);
+    box-shadow:
+      inset 2px 2px 5px var(--neu-inset-dark),
+      inset -2px -2px 5px var(--neu-inset-light);
+  }
+}
+.focus-preset-neu:not(:disabled):active,
+.focus-preset-neu[aria-pressed="true"],
+.focus-preset-neu[aria-expanded="true"] {
+  transform: translateY(1px);
+  box-shadow:
+    inset 3px 3px 6px var(--neu-inset-dark),
+    inset -2px -2px 5px var(--neu-inset-light);
+}
+.focus-preset-neu[aria-pressed="true"],
+.focus-preset-neu[aria-expanded="true"] {
+  color: var(--neu-accent);
+  border-color: var(--neu-accent-ring);
+}
+.focus-preset-neu:focus-visible {
+  outline: 2px solid hsl(var(--ring));
+  outline-offset: 2px;
+}
+.focus-preset-neu:disabled {
+  opacity: .42;
+  cursor: not-allowed;
+}
+html.performance-mode .focus-preset-neu {
+  box-shadow: 0 1px 2px rgba(0, 0, 0, .08);
+}
+html.performance-mode .focus-preset-neu:not(:disabled):hover,
+html.performance-mode .focus-preset-neu:not(:disabled):active,
+html.performance-mode .focus-preset-neu[aria-pressed="true"],
+html.performance-mode .focus-preset-neu[aria-expanded="true"] {
+  box-shadow: inset 0 2px 4px rgba(0, 0, 0, .14);
+}
+html.reduce-motion .focus-preset-neu {
+  transition: none !important;
+  transform: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .focus-preset-neu {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+@media (forced-colors: active) {
+  .focus-preset-neu[aria-pressed="true"],
+  .focus-preset-neu[aria-expanded="true"] {
+    outline: 2px solid Highlight;
+  }
+}
+
+/* ── Hanging Cycle Configurator Spotlight & Neumorphic Shell ── */
+@keyframes cycle-spotlight-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes cycle-spotlight-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes cycle-hang-in {
+  from { opacity: 0; transform: translateY(-10px) scaleY(.95); }
+  to { opacity: 1; transform: translateY(0) scaleY(1); }
+}
+@keyframes cycle-hang-out {
+  from { opacity: 1; transform: translateY(0) scaleY(1); }
+  to { opacity: 0; transform: translateY(-8px) scaleY(.96); }
+}
+.cycle-spotlight-backdrop {
+  background: rgba(16, 14, 24, 0.42);
+}
+.dark .cycle-spotlight-backdrop {
+  background: rgba(4, 6, 16, 0.66);
+}
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  html:not(.performance-mode) .cycle-spotlight-backdrop {
+    -webkit-backdrop-filter: blur(4px);
+    backdrop-filter: blur(4px);
+  }
+}
+.cycle-spotlight-backdrop[data-state="open"] {
+  animation: cycle-spotlight-in 180ms ease-out both;
+}
+.cycle-spotlight-backdrop[data-state="closed"] {
+  animation: cycle-spotlight-out 150ms ease-in both;
+}
+.cycle-hanging-modal {
+  background-color: var(--neu-surface);
+  border: 1px solid var(--neu-border);
+  transform-origin: var(--cycle-origin-x, 50%) top;
+  box-shadow:
+    -10px -8px 24px var(--neu-shadow-light),
+    12px 18px 34px var(--neu-shadow-dark),
+    0 24px 48px -12px rgba(0, 0, 0, 0.32);
+}
+.cycle-hanging-modal[data-state="open"] {
+  animation: cycle-hang-in 200ms cubic-bezier(.22, 1, .36, 1) both;
+}
+.cycle-hanging-modal[data-state="closed"] {
+  pointer-events: none;
+  animation: cycle-hang-out 150ms ease-in both;
+}
+.cycle-hanging-notch {
+  position: relative;
+  height: 5px;
+  width: 100%;
+  flex-shrink: 0;
+  background: linear-gradient(
+    90deg,
+    transparent calc(var(--cycle-origin-x, 50%) - 36px),
+    hsl(var(--primary) / .75) var(--cycle-origin-x, 50%),
+    transparent calc(var(--cycle-origin-x, 50%) + 36px)
+  );
+}
+.cycle-neu-badge,
+.cycle-neu-card {
+  background-color: var(--neu-surface);
+  border: 1px solid var(--neu-border);
+  box-shadow:
+    -4px -4px 10px var(--neu-shadow-light),
+    4px 4px 10px var(--neu-shadow-dark);
+}
+.cycle-neu-summary,
+.cycle-neu-input {
+  background-color: var(--neu-surface);
+  border: 1px solid var(--neu-border);
+  box-shadow:
+    inset 3px 3px 6px var(--neu-inset-dark),
+    inset -3px -3px 6px var(--neu-inset-light);
+}
+.cycle-neu-pill {
+  background-color: var(--neu-surface);
+  border: 1px solid var(--neu-border);
+  box-shadow:
+    -2px -2px 5px var(--neu-shadow-light),
+    2px 2px 5px var(--neu-shadow-dark);
+}
+.cycle-neu-range {
+  -webkit-appearance: none;
+  appearance: none;
+  height: 10px;
+  border-radius: 999px;
+  background-color: var(--neu-surface);
+  border: 1px solid var(--neu-border);
+  box-shadow:
+    inset 2px 2px 4px var(--neu-inset-dark),
+    inset -2px -2px 4px var(--neu-inset-light);
+}
+.cycle-neu-range::-webkit-slider-thumb {
+  -webkit-appearance: none;
+  appearance: none;
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--range-accent, hsl(var(--primary)));
+  border: 2px solid var(--neu-surface);
+  box-shadow:
+    -2px -2px 4px var(--neu-shadow-light),
+    2px 2px 5px var(--neu-shadow-dark);
+  transition: transform 150ms ease;
+}
+.cycle-neu-range::-webkit-slider-thumb:hover {
+  transform: scale(1.1);
+}
+.cycle-neu-range::-moz-range-thumb {
+  width: 18px;
+  height: 18px;
+  border-radius: 999px;
+  background: var(--range-accent, hsl(var(--primary)));
+  border: 2px solid var(--neu-surface);
+  box-shadow:
+    -2px -2px 4px var(--neu-shadow-light),
+    2px 2px 5px var(--neu-shadow-dark);
+  transition: transform 150ms ease;
+}
+.cycle-neu-range::-moz-range-track {
+  height: 8px;
+  border-radius: 999px;
+  background: transparent;
+}
+.cycle-neu-switch-track {
+  background-color: var(--neu-surface);
+  border: 1px solid var(--neu-border);
+  box-shadow:
+    inset 2px 2px 5px var(--neu-inset-dark),
+    inset -2px -2px 5px var(--neu-inset-light);
+}
+.cycle-neu-switch input:checked + .cycle-neu-switch-track {
+  background-color: hsl(var(--primary) / .22);
+  border-color: hsl(var(--primary) / .42);
+}
+.cycle-neu-switch-thumb {
+  background-color: hsl(var(--muted-foreground));
+  box-shadow:
+    -1px -1px 3px var(--neu-shadow-light),
+    2px 2px 4px var(--neu-shadow-dark);
+}
+.cycle-neu-switch input:checked ~ .cycle-neu-switch-thumb {
+  background-color: hsl(var(--primary));
+}
+html.performance-mode .cycle-hanging-modal {
+  box-shadow: 0 18px 36px -12px rgba(0, 0, 0, 0.35);
+}
+html.performance-mode :is(.cycle-neu-badge, .cycle-neu-card, .cycle-neu-summary, .cycle-neu-input, .cycle-neu-pill) {
+  box-shadow: none;
+}
+html.reduce-motion :is(.cycle-spotlight-backdrop, .cycle-hanging-modal, .cycle-neu-range::-webkit-slider-thumb, .cycle-neu-range::-moz-range-thumb) {
+  animation-duration: .01ms !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  :is(.cycle-spotlight-backdrop, .cycle-hanging-modal, .cycle-neu-range::-webkit-slider-thumb, .cycle-neu-range::-moz-range-thumb) {
+    animation-duration: .01ms !important;
+    transition: none !important;
+  }
+}
+

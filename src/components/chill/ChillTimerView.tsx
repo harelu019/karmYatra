@@ -5,13 +5,15 @@ import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { surfaceMotion } from '@/lib/uiMotion';
 import { useLocation } from 'wouter';
 import { useWallClock } from '@/hooks/useWallClock';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Coffee, NotebookPen, Play, Square } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
+import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { openImmersion } from '@/components/focus/FocusStage';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
@@ -76,6 +78,25 @@ export function ChillTimerView() {
   const valid = mode !== 'countdown' || validChillDuration(Number(minutes) * 60);
   const start = () => { timer.startChill(chillPreferences); };
   const resumeLabel = cycleBreak ? 'Resume cycle break' : 'Resume focus';
+
+  useEffect(() => {
+    const keydown = (event: KeyboardEvent) => {
+      if (
+        !settings.enableShortcuts ||
+        !canHandleFocusShortcut(event, false) ||
+        document.querySelector('[role="dialog"], [role="alertdialog"]')
+      ) {
+        return;
+      }
+      const bindings = settings.keyboardBindings || {};
+      if (shortcutMatches(event, bindings['focus:zen'] || 'Z')) {
+        event.preventDefault();
+        openImmersion('standalone-break');
+      }
+    };
+    window.addEventListener('keydown', keydown);
+    return () => window.removeEventListener('keydown', keydown);
+  }, [settings.enableShortcuts, settings.keyboardBindings]);
 
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
     <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">

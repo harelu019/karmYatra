@@ -143,3 +143,18 @@ test('manual task order stays consistent across day, upcoming, and search views'
     ['first-today', 'second-today', 'third-today', 'first-tmr', 'second-tmr'],
   );
 });
+
+test('opening and closing task details on the recurring tab preserves view=recurring', () => {
+  const opened = parseTaskListRoute('?view=recurring&taskId=series-1');
+  assert.equal(opened.view, 'recurring');
+  assert.equal(opened.taskId, 'series-1');
+  const hrefWithTask = taskListHref(opened);
+  assert.equal(parseTaskListRoute(hrefWithTask.split('?')[1]).view, 'recurring');
+
+  const closed = { ...opened, taskId: '' };
+  const hrefClosed = taskListHref(closed);
+  const parsedClosed = parseTaskListRoute(hrefClosed.split('?')[1]);
+  assert.equal(parsedClosed.view, 'recurring');
+  assert.equal(parsedClosed.taskId, '');
+});
+

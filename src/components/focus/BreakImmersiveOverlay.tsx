@@ -10,7 +10,7 @@ import { StandaloneBreakStage } from '@/components/chill/StandaloneBreakStage';
 import { FocusAlertControls } from './FocusTimerView';
 import { FocusStage, type ImmersionRequest } from './FocusStage';
 import { immersivePhaseKey } from '@/utils/immersivePhase';
-import { ImmersionDialog } from './ImmersionDialog';
+import { ImmersionDialog, type ImmersionMode } from './ImmersionDialog';
 
 const DISMISSED_KEY = 'karmyatra:break-immersion-dismissed:v1';
 const readDismissal = () => { try { return localStorage.getItem(DISMISSED_KEY) ?? ''; } catch { return ''; } };
@@ -69,17 +69,27 @@ export function BreakImmersiveOverlay() {
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [visible, leave, activeSession, standalone, timer, settings.enableShortcuts, settings.keyboardBindings]);
-  const resting = standalone || breakPhase;
-  return <ImmersionDialog open={visible} onLeave={leave} resting={resting}>
-    <ImmersiveBreakLayout resting={resting}>
-      {standalone ? <StandaloneBreakStage /> : <>
-        <FocusStage timer={timer} immersive />
-        <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
-          <AmbientSoundPill immersive />
-          {!resting && <FocusNotesPill timer={timer} immersive />}
-          <FocusAlertControls timer={timer} immersive resting={resting} />
-        </div>
-      </>}
-    </ImmersiveBreakLayout>
-  </ImmersionDialog>;
+  const immersionMode: ImmersionMode = standalone ? 'standalone-break' : breakPhase ? 'cycle-break' : 'focus';
+  const resting = immersionMode !== 'focus';
+  return (
+    <ImmersionDialog open={visible} onLeave={leave} mode={immersionMode}>
+      <ImmersiveBreakLayout
+        resting={resting}
+        mode={immersionMode === 'standalone-break' ? 'standalone-break' : 'cycle-break'}
+      >
+        {standalone ? (
+          <StandaloneBreakStage />
+        ) : (
+          <>
+            <FocusStage timer={timer} immersive />
+            <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
+              <AmbientSoundPill immersive />
+              {!resting && <FocusNotesPill timer={timer} immersive />}
+              <FocusAlertControls timer={timer} immersive resting={resting} />
+            </div>
+          </>
+        )}
+      </ImmersiveBreakLayout>
+    </ImmersionDialog>
+  );
 }

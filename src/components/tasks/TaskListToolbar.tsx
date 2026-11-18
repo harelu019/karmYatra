@@ -1,4 +1,4 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Search, SlidersHorizontal, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, Search, SlidersHorizontal, SquareCheckBig, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
@@ -27,6 +27,11 @@ interface TaskListToolbarProps {
   goals: { id: string; title: string }[];
   overdueCount: number;
   templateCount: number;
+  canBulkEdit: boolean;
+  bulkMode: boolean;
+  bulkDisabled?: boolean;
+  selectedCount: number;
+  onToggleBulkMode: () => void;
   onChange: (patch: Partial<TaskListRoute>, replace?: boolean) => void;
   onDate: (dateId: string) => void;
   onTemplates: () => void;
@@ -51,7 +56,11 @@ export function TaskDateNavigation({ todayId, date, onDate }: { todayId: string;
   </div>;
 }
 
-export function TaskListToolbar({ route, todayId, date, categories, goals, overdueCount, templateCount, onChange, onDate, onTemplates }: TaskListToolbarProps) {
+export function TaskListToolbar({
+  route, todayId, date, categories, goals, overdueCount, templateCount,
+  canBulkEdit, bulkMode, bulkDisabled, selectedCount, onToggleBulkMode,
+  onChange, onDate, onTemplates,
+}: TaskListToolbarProps) {
   const navigationId = useId();
   const tomorrow = shiftTaskDate(todayId, 1);
   const activeFilters = Number(Boolean(route.categoryId)) + Number(Boolean(route.goalId)) + Number(Boolean(route.priority))
@@ -131,6 +140,24 @@ export function TaskListToolbar({ route, todayId, date, categories, goals, overd
             </label>}
           </PopoverContent>
         </Popover>
+        {canBulkEdit && (
+          <Button
+            type="button"
+            variant={bulkMode ? 'secondary' : 'outline'}
+            size="sm"
+            disabled={bulkDisabled && !bulkMode}
+            aria-pressed={bulkMode}
+            aria-label={bulkMode ? 'Exit bulk edit mode' : 'Bulk edit tasks'}
+            title={bulkMode ? 'Exit bulk edit mode' : 'Select tasks for bulk editing'}
+            onClick={onToggleBulkMode}
+            className={`tasks-toolbar-bulk-btn h-8 shrink-0 whitespace-nowrap gap-1.5 px-2.5 text-xs font-medium ${
+              bulkMode ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15' : 'border-border/60 text-muted-foreground hover:text-foreground'
+            }`}
+          >
+            <SquareCheckBig aria-hidden="true" className="size-3.5 shrink-0" />
+            <span>{bulkMode ? (selectedCount > 0 ? `Done (${selectedCount})` : 'Done') : 'Bulk edit'}</span>
+          </Button>
+        )}
         {templateCount > 0 && <Button variant="ghost" size="sm" onClick={onTemplates}>Templates</Button>}
       </div>
       </div>

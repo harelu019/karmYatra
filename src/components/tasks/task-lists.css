@@ -69,11 +69,8 @@
 .tasks-row-title:hover { color: hsl(var(--primary)); }
 .tasks-row-actions { display: flex; flex: 0 0 auto; }
 .tasks-row-actions button { width: 2.25rem; height: 2.25rem; border-radius: var(--app-radius-control); }
-.tasks-row .tasks-row-select { color: hsl(var(--primary)); }
-@media (hover: hover) and (pointer: fine) {
-  .tasks-row:not(:hover):not(:focus-within) .tasks-row-select { opacity: 0; }
-  .tasks-row-select { transition: opacity var(--ui-motion-fast) var(--tasks-motion-ease), background-color var(--ui-motion-fast) var(--tasks-motion-ease); }
-}
+.tasks-toolbar-bulk-btn { transition: background-color var(--ui-motion-fast) var(--tasks-motion-ease), border-color var(--ui-motion-fast) var(--tasks-motion-ease), color var(--ui-motion-fast) var(--tasks-motion-ease), transform var(--ui-motion-fast) var(--tasks-motion-ease); }
+.tasks-toolbar-bulk-btn:active:not(:disabled) { transform: scale(.97); }
 .tasks-row[data-finishing] { opacity: .6; }
 .tasks-select-hit { display: grid; place-items: center; position: relative; flex: 0 0 auto; width: 1.75rem; height: 1.75rem; border: 1px solid hsl(var(--border)); border-radius: 50%; color: hsl(var(--primary)); }
 .tasks-select-hit:hover, .tasks-select-hit[aria-checked="true"] { border-color: hsl(var(--primary) / .65); background: hsl(var(--primary) / .1); }
@@ -154,11 +151,3 @@ html.reduce-motion .tasks-workspace *, html.reduce-motion .tasks-workspace *::be
 .tasks-series-details { background: transparent; padding: 1rem 1.25rem 1.25rem; }
 @media (min-width: 640px) { .tasks-series-details { padding-inline: 2rem; } }
 @media (min-width: 1024px) { .tasks-series-details { padding-left: 3.75rem; padding-right: 2rem; } }
-
-.today-task-select { display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: var(--app-radius-control); color: hsl(var(--primary)); transition: opacity var(--ui-motion-fast) var(--ui-motion-ease), background-color var(--ui-motion-fast) var(--ui-motion-ease); }
-.today-task-select:hover { background: hsl(var(--muted)); }
-.today-task-select:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
-[data-task-reorder-content][data-selected] { background: hsl(var(--primary) / .07); box-shadow: inset 2px 0 hsl(var(--primary)); }
-@media (hover: hover) and (pointer: fine) {
-  [data-task-reorder-content]:not(:hover):not(:focus-within) .today-task-select { opacity: 0; }
-}

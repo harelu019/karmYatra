@@ -12,12 +12,12 @@ export type FocusTimer = ReturnType<typeof useFocusTimer>;
 export type ImmersionRequest = 'focus' | 'standalone-break';
 export function openImmersion(mode: ImmersionRequest = 'focus') { window.dispatchEvent(new CustomEvent('karmyatra:open-immersion', { detail: mode })); }
 
-function FocusClockReadout({ flow, resting, targetSeconds }: { flow: boolean; resting: boolean; targetSeconds: number }) {
+function FocusClockReadout({ flow, resting, targetSeconds, immersive = false }: { flow: boolean; resting: boolean; targetSeconds: number; immersive?: boolean }) {
   const seconds = useFocusTimerDisplay();
   const remaining = resting ? seconds : Math.max(0, targetSeconds - seconds);
   const progress = flow ? 0 : Math.min(100, Math.max(0, 100 * (1 - remaining / targetSeconds)));
   return <><div className="focus-stage-digits font-mono text-[clamp(42px,min(12vw,13dvh),112px)] font-light leading-none tabular-nums tracking-tighter">{formatDigitalTimer(seconds)}</div>
-    {!flow && !resting && <p className="mt-2 text-xs font-medium text-muted-foreground">{remaining > 0 ? `${formatDigitalTimer(remaining)} remaining` : 'Focus target reached · time still counting'}</p>}
+    {!flow && !resting && <p className={`mt-2 text-xs font-medium ${immersive ? 'opacity-70' : 'text-muted-foreground'}`}>{remaining > 0 ? `${formatDigitalTimer(remaining)} remaining` : 'Focus target reached · time still counting'}</p>}
     {!flow && <div role="progressbar" aria-label="Phase progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} className="mx-auto mt-5 h-1 max-w-64 overflow-hidden rounded-full bg-current/10"><div className="h-full origin-left rounded-full bg-current opacity-60 transition-transform duration-500" style={{ transform: `scaleX(${progress / 100})` }} /></div>}</>;
 }
 
@@ -61,7 +61,7 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
       </div>}
       {!resting && <FocusTaskPicker minimal />}
       <div className="w-full max-w-md">
-        <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} />
+        <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} immersive={immersive} />
         <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Break paused' : 'Focus paused'}</p>
       </div>
       <div className="flex flex-wrap items-center justify-center gap-2">

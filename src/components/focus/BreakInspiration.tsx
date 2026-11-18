@@ -1,106 +1,379 @@
 import { useEffect, useRef, useState } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
-import { ChevronLeft, ChevronRight, ImagePlus, Settings2, X } from 'lucide-react';
+import { ChevronLeft, ChevronRight, Copy, ImagePlus, Settings2, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
-import { prepareCommitmentImage, normalizeCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
+import { prepareCommitmentImage, type CommitmentImage } from '@/utils/commitmentImages';
+import {
+  BREAK_INSPIRATION_CHANGED_EVENT,
+  breakInspirationStorageKey,
+  hasInspirationContent,
+  readBreakInspiration,
+  resolveActiveInspirationScope,
+  type BreakInspirationData,
+  type BreakInspirationScope,
+  type BreakType,
+} from '@/utils/breakInspiration';
 import { toast } from '@/lib/toast';
 
-type Inspiration = { images: CommitmentImage[]; quote: string };
-const CHANGED = 'karmyatra:break-inspiration';
-function read(key: string): Inspiration {
+function readFromStorage(key: string): BreakInspirationData {
   try {
-    const data = JSON.parse(localStorage.getItem(key) || '{}');
-    return { images: normalizeCommitmentImages(data.images), quote: typeof data.quote === 'string' ? data.quote.slice(0, 600) : '' };
-  } catch { return { images: [], quote: '' }; }
+    return readBreakInspiration(localStorage.getItem(key));
+  } catch {
+    return { images: [], quote: '' };
+  }
 }
-function useInspiration() {
+
+function useInspiration(scope: BreakInspirationScope) {
   const { user } = useAuth();
-  const key = `karmyatra:break-inspiration:v1:${user?.uid ?? 'signed-out'}`;
-  const [stored, setStored] = useState(() => ({ key, value: read(key) }));
-  const currentKey = useRef(key); currentKey.current = key;
-  const value = stored.key === key ? stored.value : read(key);
+  const key = breakInspirationStorageKey(user?.uid, scope);
+  const [stored, setStored] = useState(() => ({ key, value: readFromStorage(key) }));
+  const currentKey = useRef(key);
+  currentKey.current = key;
+  const value = stored.key === key ? stored.value : readFromStorage(key);
+
   useEffect(() => {
-    const refresh = () => setStored({ key, value: read(key) });
-    const storage = (event: StorageEvent) => { if (event.key === key || event.key === null) refresh(); };
-    refresh(); window.addEventListener(CHANGED, refresh); window.addEventListener('storage', storage);
-    return () => { window.removeEventListener(CHANGED, refresh); window.removeEventListener('storage', storage); };
+    const refresh = () => setStored({ key, value: readFromStorage(key) });
+    const storage = (event: StorageEvent) => {
+      if (event.key === key || event.key === null) refresh();
+    };
+    refresh();
+    window.addEventListener(BREAK_INSPIRATION_CHANGED_EVENT, refresh);
+    window.addEventListener('storage', storage);
+    return () => {
+      window.removeEventListener(BREAK_INSPIRATION_CHANGED_EVENT, refresh);
+      window.removeEventListener('storage', storage);
+    };
   }, [key]);
-  const save = (next: Inspiration) => {
+
+  const save = (next: BreakInspirationData) => {
     if (currentKey.current !== key) return false;
     try {
       localStorage.setItem(key, JSON.stringify(next));
-      setStored({ key, value: next }); window.dispatchEvent(new Event(CHANGED)); return true;
-    } catch { toast.error('Could not save break inspiration. Device storage may be full.'); return false; }
+      setStored({ key, value: next });
+      window.dispatchEvent(new Event(BREAK_INSPIRATION_CHANGED_EVENT));
+      return true;
+    } catch {
+      toast.error('Could not save break inspiration. Device storage may be full.');
+      return false;
+    }
   };
+
   return { value, save, key };
 }
 
 export function BreakInspirationSettings() {
-  const { value, save, key } = useInspiration();
+  const { settings, updateSetting } = useSettings();
+  const inspirationEnabled = settings.breakInspirationEnabled !== false;
+  const inspirationMode = settings.breakInspirationMode === 'separate' ? 'separate' : 'shared';
+  const [separateTab, setSeparateTab] = useState<BreakType>('cycle-break');
+  const activeScope: BreakInspirationScope = inspirationMode === 'separate' ? separateTab : 'shared';
+
+  const { value, save, key } = useInspiration(activeScope);
+  const { value: sharedValue } = useInspiration('shared');
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const latest = useRef(value); latest.current = value;
-  return <Dialog.Root open={open} onOpenChange={setOpen}>
-    <Dialog.Trigger asChild><button type="button" className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground"><Settings2 className="h-4 w-4" />Break inspiration</button></Dialog.Trigger>
-    <Dialog.Portal><Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/60" />
-      <Dialog.Content className="app-popup-surface fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,600px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-6 text-foreground shadow-2xl">
-        <div className="flex items-start justify-between gap-4"><div><Dialog.Title className="font-serif text-2xl font-semibold">A moment to recharge</Dialog.Title><Dialog.Description className="mt-2 text-sm text-muted-foreground">Add 1–3 pictures, a quote, or both. They appear beside your timer only during immersive breaks. Saved on this device for your account.</Dialog.Description></div><Dialog.Close aria-label="Close break settings" className="rounded-full p-2 hover:bg-muted"><X className="h-4 w-4" /></Dialog.Close></div>
-        <div className="mt-6 grid grid-cols-3 gap-3">{value.images.map(image => <div key={image.id} className="relative aspect-square overflow-hidden rounded-2xl border border-border"><img src={image.src} alt={image.alt} className="h-full w-full object-cover" /><button disabled={busy} type="button" onClick={() => save({ ...value, images: value.images.filter(item => item.id !== image.id) })} aria-label={`Remove ${image.alt || 'picture'}`} className="absolute right-1 top-1 rounded-full bg-black/70 p-1.5 text-white"><X className="h-3.5 w-3.5" /></button></div>)}
-        {value.images.length < 3 && <label className={`flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/40 bg-primary/5 text-center text-xs font-semibold text-primary ${busy ? 'pointer-events-none opacity-50' : 'hover:bg-primary/10'}`}><ImagePlus className="h-6 w-6" />{busy ? 'Preparing…' : 'Add pictures'}<input disabled={busy} type="file" multiple accept="image/jpeg,image/png,image/webp,image/avif" className="sr-only" onChange={async event => {
-          const files = Array.from(event.currentTarget.files ?? []); event.currentTarget.value = '';
-          if (!files.length) return;
-          setError('');
-          if (files.length > 3 - value.images.length) { setError(`Choose at most ${3 - value.images.length} more pictures.`); return; }
-          setBusy(true);
-          try {
-            const images: CommitmentImage[] = [];
-            for (const file of files) images.push(await prepareCommitmentImage(file));
-            save({ ...latest.current, images: [...latest.current.images, ...images].slice(0, 3) });
-          } catch (cause) { setError(cause instanceof Error ? cause.message : 'These pictures could not be prepared.'); }
-          finally { setBusy(false); }
-        }} /></label>}</div>
-        {error && <p role="alert" className="mt-3 text-xs text-destructive">{error}</p>}
-        <label className="mt-6 block text-sm font-semibold">Your break quote<textarea key={key} value={value.quote} maxLength={600} onChange={event => save({ ...value, quote: event.target.value })} placeholder="Rest is part of the work." rows={4} className="mt-2 w-full resize-y rounded-2xl border border-border bg-background/50 p-3 text-sm font-medium outline-none focus:border-primary" /></label>
-        <p className="mt-2 text-xs text-muted-foreground">{value.quote.length}/600 · Images are compressed for offline use. Remove all pictures and clear the quote to restore the usual break view.</p>
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
+  const latest = useRef(value);
+  latest.current = value;
+
+  const canCopyShared =
+    inspirationMode === 'separate' &&
+    !hasInspirationContent(value) &&
+    hasInspirationContent(sharedValue);
+
+  return (
+    <Dialog.Root open={open} onOpenChange={setOpen}>
+      <Dialog.Trigger asChild>
+        <button
+          type="button"
+          className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+        >
+          <Settings2 className="h-4 w-4" />
+          Break inspiration
+        </button>
+      </Dialog.Trigger>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/60" />
+        <Dialog.Content className="app-popup-surface fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,620px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-6 text-foreground shadow-2xl">
+          <div className="flex items-start justify-between gap-4">
+            <div>
+              <Dialog.Title className="font-serif text-2xl font-semibold">
+                A moment to recharge
+              </Dialog.Title>
+              <Dialog.Description className="mt-2 text-sm text-muted-foreground">
+                Add 1–3 pictures, a quote, or both. They appear beside your timer during immersive session breaks and manual breaks. Saved on this device for your account.
+              </Dialog.Description>
+            </div>
+            <Dialog.Close aria-label="Close break settings" className="rounded-full p-2 hover:bg-muted">
+              <X className="h-4 w-4" />
+            </Dialog.Close>
+          </div>
+
+          <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3.5">
+            <div className="flex items-center justify-between gap-4">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold text-foreground">Show during immersive breaks</p>
+                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                  Turn off anytime to keep a minimal break timer screen.
+                </p>
+              </div>
+              <label className="relative inline-flex shrink-0 cursor-pointer items-center" aria-label="Show break inspiration">
+                <input
+                  type="checkbox"
+                  checked={inspirationEnabled}
+                  onChange={(event) => void updateSetting('breakInspirationEnabled', event.target.checked)}
+                  className="sr-only peer"
+                />
+                <span className="h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-gray-300 after:bg-white after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
+              </label>
+            </div>
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+              <span className="text-xs font-semibold text-foreground">Break scope</span>
+              <div role="group" aria-label="Break inspiration mode" className="inline-flex rounded-xl border border-border/70 bg-background/60 p-0.5 text-[11px] font-semibold">
+                <button
+                  type="button"
+                  aria-pressed={inspirationMode === 'shared'}
+                  onClick={() => void updateSetting('breakInspirationMode', 'shared')}
+                  className={`rounded-lg px-2.5 py-1 transition-colors ${
+                    inspirationMode === 'shared'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Same for both
+                </button>
+                <button
+                  type="button"
+                  aria-pressed={inspirationMode === 'separate'}
+                  onClick={() => void updateSetting('breakInspirationMode', 'separate')}
+                  className={`rounded-lg px-2.5 py-1 transition-colors ${
+                    inspirationMode === 'separate'
+                      ? 'bg-primary text-primary-foreground shadow-xs'
+                      : 'text-muted-foreground hover:text-foreground'
+                  }`}
+                >
+                  Separate
+                </button>
+              </div>
+            </div>
+
+            {inspirationMode === 'separate' && (
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5">
+                <div role="tablist" aria-label="Select break type to edit" className="inline-flex gap-1.5">
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={separateTab === 'cycle-break'}
+                    onClick={() => setSeparateTab('cycle-break')}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      separateTab === 'cycle-break'
+                        ? 'border-primary/45 bg-primary/12 text-primary'
+                        : 'border-border/60 text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Session breaks
+                  </button>
+                  <button
+                    type="button"
+                    role="tab"
+                    aria-selected={separateTab === 'standalone-break'}
+                    onClick={() => setSeparateTab('standalone-break')}
+                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                      separateTab === 'standalone-break'
+                        ? 'border-primary/45 bg-primary/12 text-primary'
+                        : 'border-border/60 text-muted-foreground hover:text-foreground'
+                    }`}
+                  >
+                    Manual breaks
+                  </button>
+                </div>
+                {canCopyShared && (
+                  <button
+                    type="button"
+                    onClick={() => save(sharedValue)}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                  >
+                    <Copy className="h-3 w-3" />
+                    Copy from shared
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+
+          <div className={`mt-5 transition-opacity ${inspirationEnabled ? 'opacity-100' : 'opacity-65'}`}>
+            <div className="grid grid-cols-3 gap-3">
+              {value.images.map((image) => (
+                <div key={image.id} className="relative aspect-square overflow-hidden rounded-2xl border border-border">
+                  <img src={image.src} alt={image.alt} className="h-full w-full object-cover" />
+                  <button
+                    disabled={busy}
+                    type="button"
+                    onClick={() => save({ ...value, images: value.images.filter((item) => item.id !== image.id) })}
+                    aria-label={`Remove ${image.alt || 'picture'}`}
+                    className="absolute right-1 top-1 rounded-full bg-black/70 p-1.5 text-white"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                  </button>
+                </div>
+              ))}
+              {value.images.length < 3 && (
+                <label
+                  className={`flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/40 bg-primary/5 text-center text-xs font-semibold text-primary ${
+                    busy ? 'pointer-events-none opacity-50' : 'hover:bg-primary/10'
+                  }`}
+                >
+                  <ImagePlus className="h-6 w-6" />
+                  {busy ? 'Preparing…' : 'Add pictures'}
+                  <input
+                    disabled={busy}
+                    type="file"
+                    multiple
+                    accept="image/jpeg,image/png,image/webp,image/avif"
+                    className="sr-only"
+                    onChange={async (event) => {
+                      const files = Array.from(event.currentTarget.files ?? []);
+                      event.currentTarget.value = '';
+                      if (!files.length) return;
+                      setError('');
+                      if (files.length > 3 - value.images.length) {
+                        setError(`Choose at most ${3 - value.images.length} more pictures.`);
+                        return;
+                      }
+                      setBusy(true);
+                      try {
+                        const images: CommitmentImage[] = [];
+                        for (const file of files) images.push(await prepareCommitmentImage(file));
+                        save({ ...latest.current, images: [...latest.current.images, ...images].slice(0, 3) });
+                      } catch (cause) {
+                        setError(cause instanceof Error ? cause.message : 'These pictures could not be prepared.');
+                      } finally {
+                        setBusy(false);
+                      }
+                    }}
+                  />
+                </label>
+              )}
+            </div>
+            {error && <p role="alert" className="mt-3 text-xs text-destructive">{error}</p>}
+            <label className="mt-5 block text-sm font-semibold">
+              {inspirationMode === 'separate'
+                ? separateTab === 'cycle-break'
+                  ? 'Session break quote'
+                  : 'Manual break quote'
+                : 'Your break quote'}
+              <textarea
+                key={key}
+                value={value.quote}
+                maxLength={600}
+                onChange={(event) => save({ ...value, quote: event.target.value })}
+                placeholder="Rest is part of the work."
+                rows={4}
+                className="mt-2 w-full resize-y rounded-2xl border border-border bg-background/50 p-3 text-sm font-medium outline-none focus:border-primary"
+              />
+            </label>
+            <p className="mt-2 text-xs text-muted-foreground">
+              {value.quote.length}/600 · Images are compressed for offline use. Remove all pictures and clear the quote to restore the usual break view.
+            </p>
+          </div>
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
+  );
 }
 
-export function ImmersiveBreakLayout({ resting, children }: { resting: boolean; children: React.ReactNode }) {
-  const { value } = useInspiration();
+export function ImmersiveBreakLayout({
+  resting,
+  mode = 'cycle-break',
+  children,
+}: {
+  resting: boolean;
+  mode?: BreakType;
+  children: React.ReactNode;
+}) {
   const { settings } = useSettings();
+  const activeScope = resolveActiveInspirationScope(settings.breakInspirationMode, mode);
+  const { value } = useInspiration(activeScope);
   const reduced = useReducedMotion() || settings.reduceMotion;
-  const enabled = resting && Boolean(value.images.length || value.quote.trim());
+  const enabled = resting && settings.breakInspirationEnabled !== false && hasInspirationContent(value);
   const [expanded, setExpanded] = useState(true);
   const [index, setIndex] = useState(0);
-  useEffect(() => { if (!resting) setExpanded(true); }, [resting]);
+
+  useEffect(() => {
+    if (!resting) setExpanded(true);
+  }, [resting]);
+
   useEffect(() => {
     setIndex(0);
-    if (!enabled || reduced || value.images.length < 2) return;
-    const id = window.setInterval(() => { if (!document.hidden) setIndex(current => (current + 1) % value.images.length); }, 12000);
+    if (!enabled || !expanded || reduced || value.images.length < 2) return;
+    const id = window.setInterval(() => {
+      if (!document.hidden) setIndex((current) => (current + 1) % value.images.length);
+    }, 12000);
     return () => window.clearInterval(id);
-  }, [enabled, reduced, value.images.length]);
+  }, [enabled, expanded, reduced, value.images.length, activeScope]);
+
   const image = value.images[index % Math.max(1, value.images.length)];
-  return <div className="flex min-h-0 flex-1 flex-col">
-    {enabled && <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-8">
-      <button type="button" onClick={() => setExpanded(current => !current)} aria-expanded={expanded} aria-controls="break-inspiration-panel" className="inline-flex items-center gap-1 rounded-lg border border-white/15 px-3 py-1.5 text-xs text-white/70 hover:bg-white/5 hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-white">
-        {expanded ? 'Hide inspiration' : 'Show inspiration'} {expanded ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
-      </button>
-    </div>}
-    <div data-inspiration={enabled && expanded} className="immersive-break-layout flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden">
-    <div className="immersive-break-timer flex min-h-[260px] flex-1 flex-col">{children}</div>
-    {enabled && <aside id="break-inspiration-panel" aria-label="Break inspiration" aria-hidden={!expanded} className={`shrink-0 overflow-hidden ${reduced ? '' : 'transition-[width,max-height,opacity] duration-500 ease-in-out'} ${expanded ? 'max-h-[1000px] opacity-100 md:w-[42%]' : 'max-h-0 opacity-0 md:w-0'} md:min-w-0 md:max-h-none`}>
-      <div className="flex min-h-[220px] flex-col justify-center gap-6 px-6 pb-6 md:h-full md:py-8 md:pr-10">
-      {image && <div className="relative min-h-[180px] flex-1 overflow-hidden rounded-3xl border border-white/10 bg-white/5 md:max-h-[65dvh]">
-        <AnimatePresence initial={false}>{<motion.img key={image.id} src={image.src} alt={image.alt} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: reduced ? 0 : .8 }} className="absolute inset-0 h-full w-full object-contain" />}</AnimatePresence>
-      </div>}
-      {value.quote.trim() && <blockquote className="whitespace-pre-wrap break-words font-serif text-[clamp(18px,2.4vw,30px)] font-semibold leading-relaxed text-white/90">{value.quote}</blockquote>}
+
+  return (
+    <div className="flex min-h-0 flex-1 flex-col">
+      {enabled && (
+        <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-8">
+          <button
+            type="button"
+            onClick={() => setExpanded((current) => !current)}
+            aria-expanded={expanded}
+            aria-controls="break-inspiration-panel"
+            className="inline-flex items-center gap-1 rounded-lg border border-[var(--immersion-border)] px-3 py-1.5 text-xs text-[var(--immersion-ink-muted)] transition-colors hover:bg-white/5 hover:text-[var(--immersion-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
+          >
+            {expanded ? 'Hide inspiration' : 'Show inspiration'}{' '}
+            {expanded ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
+          </button>
+        </div>
+      )}
+      <div
+        data-inspiration={enabled && expanded}
+        className="immersive-break-layout flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden"
+      >
+        <div className="immersive-break-timer flex min-h-[260px] flex-1 flex-col">{children}</div>
+        {enabled && (
+          <aside
+            id="break-inspiration-panel"
+            aria-label="Break inspiration"
+            aria-hidden={!expanded}
+            className={`shrink-0 overflow-hidden ${
+              reduced ? '' : 'transition-[width,max-height,opacity] duration-300 ease-out'
+            } ${expanded ? 'max-h-[1000px] opacity-100 md:w-[42%]' : 'max-h-0 opacity-0 md:w-0'} md:min-w-0 md:max-h-none`}
+          >
+            <div className="flex min-h-[220px] flex-col justify-center gap-6 px-6 pb-6 md:h-full md:py-8 md:pr-10">
+              {image && (
+                <div className="relative min-h-[180px] flex-1 overflow-hidden rounded-3xl border border-[var(--immersion-border)] bg-white/5 md:max-h-[65dvh]">
+                  <AnimatePresence initial={false}>
+                    <motion.img
+                      key={image.id}
+                      src={image.src}
+                      alt={image.alt}
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ duration: reduced ? 0 : 0.6 }}
+                      className="absolute inset-0 h-full w-full object-contain"
+                    />
+                  </AnimatePresence>
+                </div>
+              )}
+              {value.quote.trim() && (
+                <blockquote className="whitespace-pre-wrap break-words font-serif text-[clamp(18px,2.4vw,30px)] font-semibold leading-relaxed text-[var(--immersion-ink)]">
+                  {value.quote}
+                </blockquote>
+              )}
+            </div>
+          </aside>
+        )}
       </div>
-    </aside>}
     </div>
-  </div>;
+  );
 }
+

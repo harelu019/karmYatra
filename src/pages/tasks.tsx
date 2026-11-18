@@ -75,6 +75,7 @@ export default function TasksPage() {
   const statusTimers = useRef(new Set<ReturnType<typeof setTimeout>>());
   const statusScope = useRef(0);
   const [slowWrites, setSlowWrites] = useState(0);
+  const [bulkMode, setBulkMode] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(closedSections);
   const [pageOffset, setPageOffset] = useState(0);
@@ -137,7 +138,8 @@ export default function TasksPage() {
   }, [sections, collapsed, offset, sectionOffset, sectionsPageIndependently]);
   const visibleIds = useMemo(() => new Set(visible.flatMap((section) => section.entries.map(({ task }) => task.id))), [visible]);
   const visibleSelection = useMemo(() => visibleTaskSelection(selected, visibleIds), [selected, visibleIds]);
-  const selecting = visibleSelection.size > 0;
+  const isRecurringView = route.view === 'recurring';
+  const selecting = !isRecurringView && (bulkMode || visibleSelection.size > 0);
   const pendingSection = visible.find((section) => section.id === 'pending');
   const pendingRows = pendingSection?.entries ?? [];
   const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && !filtering;
@@ -150,6 +152,7 @@ export default function TasksPage() {
 
   useEffect(() => {
     selectionAnchor.current = undefined;
+    setBulkMode(false);
     setSelected(new Set());
     setCollapsed(closedSections);
     setPageOffset(0);
@@ -225,9 +228,19 @@ export default function TasksPage() {
   const closeSelection = useCallback((restore = true) => {
     if (bulkEditBusy.current) return;
     selectionAnchor.current = undefined;
+    setBulkMode(false);
     setSelected(new Set());
     if (restore) titleRef.current?.focus({ preventScroll: true });
   }, []);
+
+  const toggleBulkMode = useCallback(() => {
+    if (bulkEditBusy.current || current.current.route.view === 'recurring') return;
+    if (bulkMode || visibleSelection.size > 0) {
+      closeSelection(false);
+    } else {
+      setBulkMode(true);
+    }
+  }, [bulkMode, closeSelection, visibleSelection.size]);
 
   useEffect(() => {
     if (!selecting || modal || route.taskId) return;
@@ -409,6 +422,7 @@ export default function TasksPage() {
     setModalBusy(false);
     if (done) {
       openModal(null);
+      setBulkMode(false);
       setSelected(new Set());
       setNotice('Moved to ' + formatTaskDate(dateId) + '.');
     }
@@ -429,6 +443,7 @@ export default function TasksPage() {
     if (action === 'delete') setModalBusy(false);
     if (!done) return;
     if (action === 'delete') openModal(null);
+    setBulkMode(false);
     setSelected(new Set());
     setNotice(action === 'delete' ? 'Moved to Trash.' : action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
   }
@@ -490,8 +505,10 @@ export default function TasksPage() {
     <div className="tasks-workspace app-glass-canvas min-h-full" data-bulk-open={selectedIds.length > 0 || undefined}>
       <div className="workspace-page space-y-4">
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
-          overdueCount={overdueCount} templateCount={tasks.taskTemplates.length} onChange={updateRoute}
-          onDate={openDate} onTemplates={() => openModal({ kind: 'templates' })} />
+          overdueCount={overdueCount} templateCount={tasks.taskTemplates.length}
+          canBulkEdit={!isRecurringView} bulkMode={selecting} bulkDisabled={!tasks.loading && visibleIds.size === 0}
+          selectedCount={visibleSelection.size} onToggleBulkMode={toggleBulkMode}
+          onChange={updateRoute} onDate={openDate} onTemplates={() => openModal({ kind: 'templates' })} />
         {tasks.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{tasks.error} Saved tasks may still be available.</p>}
         {slowWrites > 0 && <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Waiting for storage to confirm your changes.</p>}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
@@ -528,10 +545,7 @@ export default function TasksPage() {
             <div key={listKey} className="tasks-view-enter space-y-3" aria-busy={tasks.loading || filtering}>
               {tasks.loading ? <div className="space-y-2" aria-label="Loading tasks">{[0, 1, 2].map((id) => <Skeleton key={id} className="h-12" />)}</div>
                 : route.view === 'recurring' ? <RecurringTaskList storedTasks={tasks.storedTasks} todayId={todayId} filter={hasFilters ? recurringFilter : undefined}
-                  onOpenTask={(id, dateId) => {
-                    if (dateId) updateRoute({ view: 'day', date: dateId, scope: 'view', status: null, taskId: id });
-                    else updateRoute({ taskId: id });
-                  }} onOpenDate={openDate} />
+                  onOpenTask={(id) => updateRoute({ taskId: id })} onOpenDate={openDate} />
                   : <AnimatePresence initial={false}>
                     {count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => (
                       <motion.div key={section.id} exit={{ ...sectionMotion.exit, overflow: 'hidden' }} transition={sectionMotion.transition}>

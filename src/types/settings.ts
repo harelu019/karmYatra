@@ -74,6 +74,8 @@ export interface LuminaSettings {
   weeklyFocusGoalMinutes: number;
   defaultSubject: string;
   minSessionDurationSeconds: number;
+  breakInspirationEnabled: boolean;
+  breakInspirationMode: "shared" | "separate";
   // Planner & Tasks
   defaultTaskDuration: number;
   autoCapitalizeTasks: boolean;

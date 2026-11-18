@@ -1,6 +1,6 @@
 import { memo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Check, ChevronDown, MoreHorizontal, SquareCheckBig } from 'lucide-react';
+import { Check, ChevronDown, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -57,9 +57,6 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
         checkbox={selecting ? <button type="button" role="checkbox" aria-checked={selected} disabled={Boolean(pending)} data-selection-toggle
           className="tasks-select-hit task-status-control" aria-label={`Select ${task.title}`} onClick={(event) => {
             onSelect(task.id, event.shiftKey);
-            if (!event.detail) requestAnimationFrame(() => {
-              if (!row.current?.querySelector('[data-selection-toggle]')) row.current?.querySelector<HTMLButtonElement>('[data-start-selection]')?.focus({ preventScroll: true });
-            });
           }}>{selected && <Check aria-hidden="true" className="size-[17px] stroke-[2.75]" />}</button> : undefined}
         title={<button ref={titleButton} type="button" data-task-title={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
           aria-keyshortcuts={moveUp || moveDown ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
@@ -75,11 +72,6 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
           {showCompletedAt && complete && finishedAt > 0 && <span>Completed {new Date(finishedAt).toLocaleDateString()}</span>}
         </>}
         trailing={!selecting ? <div className="tasks-row-actions">
-        <Button variant="ghost" size="icon" className="tasks-row-select" data-start-selection disabled={Boolean(pending)}
-          aria-label={`Select ${task.title} for bulk editing`} title="Select task for bulk editing" onClick={(event) => {
-            onSelect(task.id);
-            if (!event.detail) requestAnimationFrame(() => row.current?.querySelector<HTMLButtonElement>('[data-selection-toggle]')?.focus({ preventScroll: true }));
-          }}><SquareCheckBig aria-hidden="true" /></Button>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
             <Button variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
