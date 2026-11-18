@@ -134,10 +134,17 @@ export function ChillTimerView() {
       <div className="flex flex-wrap justify-center gap-2">
         <AmbientSoundPill kind="break" />
         <ChillAlertControl />
+<<<<<<< HEAD
         <AnimatePresence initial={false}>{chill && <motion.div key="notes-control" {...surfaceMotion(reducedMotion)}><button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</button></motion.div>}</AnimatePresence>
       </div>
       <AnimatePresence initial={false}>{chill && <motion.div key="alert-status" {...collapseMotion(reducedMotion)}><ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} /></motion.div>}</AnimatePresence>
       <AnimatePresence initial={false}>{notesOpen && chill && <motion.div key="notes" {...surfaceMotion(reducedMotion)} className="flex w-full justify-center">
+=======
+        {chill && <button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</button>}
+      </div>
+      {chill && <ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} />}
+      <AnimatePresence initial={false}>{notesOpen && chill && <motion.div key="notes" {...surfaceMotion(Boolean(settings.reduceMotion || systemReducedMotion))} className="flex w-full justify-center">
+>>>>>>> 6676605a8fe84e83d7405039d27e6cdb11a47e99
         <label className="grid w-full max-w-lg gap-2 text-sm font-medium">Session notes &amp; remarks<textarea rows={4} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
           className="rounded-xl border border-input bg-background p-3 text-sm focus:ring-1 focus:ring-primary/60" placeholder="Insights, mindful reflections, or what to pick up next…" /></label>
       </motion.div>}</AnimatePresence>
