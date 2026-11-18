@@ -242,66 +242,141 @@ export default function HomePage() {
       <div ref={mobileChallengeTrigger} className="xl:hidden">{challengesEntry}</div>
       <PinnedChallenges challenges={todayChallenges.challenges} />
 
-      {/* ── 2. Time & Day Metrics Bar (Super Productivity Style) ── */}
-      <div className="flex flex-wrap items-center justify-between gap-4 px-4 py-3 app-panel">
-        <div className="flex items-center gap-2">
-          <span className="text-sm font-semibold text-foreground">
-            {format(new Date(`${todayId}T12:00:00`), 'EEEE, MMMM d')}
-          </span>
-          <span className="text-xs text-muted-foreground">•</span>
-          <span className="text-xs font-semibold text-muted-foreground">
-            {activeTasks.length} active {activeTasks.length === 1 ? 'task' : 'tasks'}
-          </span>
-        </div>
-
-        <div className="flex items-center gap-4 sm:gap-6 text-xs text-muted-foreground flex-wrap">
-          <div
-            className="flex items-center gap-1.5 font-medium"
-            title={
-              historicalInsights.projectedMultiplier > 1
-                ? `30-day average runs ${historicalInsights.overrunPercent}% over estimate (${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely)`
-                : undefined
-            }
-          >
-            <Clock className={`w-3.5 h-3.5 ${historicalInsights.lateEveningCaution ? 'text-amber-500' : 'text-primary'}`} />
-            <span>Estimate remaining:</span>
-            <span className="font-mono font-medium text-foreground">
-              {formatMinutesToHours(totalEstimateRemaining)}
-            </span>
-            {historicalInsights.projectedMultiplier > 1 && totalEstimateRemaining > 0 && (
-              <span className="font-mono text-[11px] text-amber-600 dark:text-amber-400">
-                (likely {formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)})
+      {/* ── 2. Time & Day Metrics Bar (Compact Modular Card Deck) ── */}
+      <div className="app-panel rounded-2xl border border-border/70 p-2.5 sm:p-3 shadow-xs">
+        <div className="flex flex-col gap-2.5 xl:flex-row xl:items-center xl:justify-between">
+          {/* Date & Active Task Status */}
+          <div className="flex items-center justify-between gap-3 shrink-0 px-1 py-0.5 xl:justify-start">
+            <div className="min-w-0">
+              <span className="font-serif text-sm sm:text-base font-bold tracking-tight text-foreground whitespace-nowrap">
+                {format(new Date(`${todayId}T12:00:00`), 'EEEE, MMMM d')}
               </span>
-            )}
+              <div className="flex items-center gap-1.5 text-xs text-muted-foreground">
+                <span className="font-medium text-foreground/80">
+                  {activeTasks.length} active {activeTasks.length === 1 ? 'task' : 'tasks'}
+                </span>
+                <span className="text-muted-foreground/40">·</span>
+                <span className="font-mono text-[11px]">
+                  {completedTasks.length}/{todayTasks.length} done
+                </span>
+              </div>
+            </div>
           </div>
 
-          <div className="flex items-center gap-1.5 font-medium" title="Percentage of scheduled waking hours remaining">
-            <MoonStar className="h-3.5 w-3.5 text-sky-400" />
-            <span>Time left in day:</span>
-            <span className="font-mono font-semibold tabular-nums text-foreground">{dayMinutesLeft === null ? 'Set sleep time' : dayMinutesLeft === 0 ? '0m · Bedtime reached' : `${Math.floor(dayMinutesLeft / 60) ? `${Math.floor(dayMinutesLeft / 60)}h ` : ''}${dayMinutesLeft % 60}m`} ({workHoursPercent(dayMinutesLeft === null || availableMinutes === null ? null : Math.min(dayMinutesLeft, availableMinutes), availableMinutes)})</span>
-          </div>
+          {/* Single-Row Compact Modular Metrics Cards */}
+          <div className="grid grid-cols-2 gap-1.5 sm:grid-cols-3 md:grid-cols-5 sm:gap-2 flex-1 xl:max-w-[760px]">
+            {/* 1. Estimate Remaining */}
+            <div
+              className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-primary/30 hover:bg-card"
+              title={
+                historicalInsights.projectedMultiplier > 1
+                  ? `30-day average runs ${historicalInsights.overrunPercent}% over estimate (${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely)`
+                  : 'Planned task minutes remaining today'
+              }
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="truncate">Estimate</span>
+                <Clock className={`h-3 w-3 shrink-0 ${historicalInsights.lateEveningCaution ? 'text-amber-500' : 'text-primary'}`} />
+              </div>
+              <div className="mt-1 flex items-baseline gap-1">
+                <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                  {formatMinutesToHours(totalEstimateRemaining)}
+                </span>
+              </div>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {historicalInsights.projectedMultiplier > 1 && totalEstimateRemaining > 0
+                  ? `~${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely`
+                  : 'remaining'}
+              </span>
+            </div>
 
-          <div className="flex items-center gap-1.5 font-medium" title="Percentage of scheduled waking hours recorded as focus">
-            <Timer className="w-3.5 h-3.5 text-emerald-500" />
-            <span>Focus today:</span>
-            <span className="font-mono font-medium text-foreground">
-              {formatMinutesToHours(totalWorkingTodayMinutes)} ({workHoursPercent(totalWorkingTodayMinutes, availableMinutes)})
-            </span>
-          </div>
+            {/* 2. Time Left in Day */}
+            <div
+              className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-sky-500/30 hover:bg-card"
+              title="Percentage of scheduled waking hours remaining"
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="truncate">Time Left</span>
+                <MoonStar className="h-3 w-3 shrink-0 text-sky-400" />
+              </div>
+              <div className="mt-1 flex items-baseline gap-1">
+                <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                  {dayMinutesLeft === null ? 'Sleep off' : dayMinutesLeft === 0 ? '0m' : `${Math.floor(dayMinutesLeft / 60) ? `${Math.floor(dayMinutesLeft / 60)}h ` : ''}${dayMinutesLeft % 60}m`}
+                </span>
+              </div>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {workHoursPercent(dayMinutesLeft === null || availableMinutes === null ? null : Math.min(dayMinutesLeft, availableMinutes), availableMinutes)} of day
+              </span>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-1.5 font-medium" title="Percentage of scheduled waking hours recorded as breaks">
-            <Coffee className="h-3.5 w-3.5 text-teal-600 dark:text-teal-300" />
-            <span>Break today:</span>
-            <span className="font-mono font-medium text-foreground">{formatMinutesToHours(breakMinutesToday)} ({workHoursPercent(breakMinutesToday, availableMinutes)})</span>
-            {chill && <button type="button" onClick={() => setLocation('/focus?tab=break')} className="rounded-md px-1.5 py-0.5 font-mono text-teal-700 hover:bg-teal-600/10 dark:text-teal-300" aria-label="View running Break timer"><ChillClock session={chill} /></button>}
-          </div>
+            {/* 3. Focus Today */}
+            <button
+              type="button"
+              onClick={() => setLocation('/focus')}
+              className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-all hover:border-emerald-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+              title="Percentage of scheduled waking hours recorded as focus · Click to open Focus"
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="truncate">Focus</span>
+                <Timer className="h-3 w-3 shrink-0 text-emerald-500" />
+              </div>
+              <div className="mt-1 flex items-baseline gap-1">
+                <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                  {formatMinutesToHours(totalWorkingTodayMinutes)}
+                </span>
+              </div>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {workHoursPercent(totalWorkingTodayMinutes, availableMinutes)} {todaySessions.length ? `· ${todaySessions.length} sess` : ''}
+              </span>
+            </button>
 
-          <div className="flex items-center gap-1.5 font-medium">
-            <CheckCircle2 className="w-3.5 h-3.5 text-indigo-500" />
-            <span>Completed:</span>
-            <span className="font-mono font-medium text-foreground">
-              {completedTasks.length}/{todayTasks.length}
-            </span>
+            {/* 4. Break Today */}
+            <button
+              type="button"
+              onClick={() => setLocation('/focus?tab=break')}
+              className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-all hover:border-teal-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+              title="Percentage of scheduled waking hours recorded as breaks · Click to open Break timer"
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="truncate">Break</span>
+                <Coffee className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-300" />
+              </div>
+              <div className="mt-1 flex items-baseline gap-1">
+                {chill ? (
+                  <span className="font-mono text-xs sm:text-sm font-bold text-teal-600 dark:text-teal-300 truncate">
+                    <ChillClock session={chill} />
+                  </span>
+                ) : (
+                  <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                    {formatMinutesToHours(breakMinutesToday)}
+                  </span>
+                )}
+              </div>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {chill ? 'running now' : `${workHoursPercent(breakMinutesToday, availableMinutes)} recorded`}
+              </span>
+            </button>
+
+            {/* 5. Completed Tasks */}
+            <button
+              type="button"
+              onClick={() => setShowCompleted((prev) => !prev)}
+              className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-all hover:border-indigo-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+              title="Completed tasks today · Click to toggle completed list"
+            >
+              <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                <span className="truncate">Done</span>
+                <CheckCircle2 className="h-3 w-3 shrink-0 text-indigo-500" />
+              </div>
+              <div className="mt-1 flex items-baseline gap-1">
+                <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
+                  {completedTasks.length}/{todayTasks.length}
+                </span>
+              </div>
+              <span className="text-[10px] text-muted-foreground truncate">
+                {todayTasks.length > 0 ? `${Math.round((completedTasks.length / todayTasks.length) * 100)}% complete` : 'all clear'}
+              </span>
+            </button>
           </div>
         </div>
       </div>
@@ -409,13 +484,7 @@ export default function HomePage() {
 
       <aside className="flex flex-col gap-4 xl:sticky xl:top-4 xl:self-start">
         <div ref={desktopChallengeTrigger} className="hidden xl:block">{challengesEntry}</div>
-        <section className="app-panel p-5">
-          <div className="mb-4 flex items-center justify-between"><p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Focus</p><span className="text-[10px] font-semibold text-primary">Today</span></div>
-          <div className="flex items-center gap-4">
-            <div className="flex h-[76px] w-[76px] shrink-0 flex-col items-center justify-center rounded-full border-[6px] border-primary/70 bg-primary/5 font-mono tabular-nums text-foreground"><span className="text-lg font-bold leading-none">{totalWorkingTodayMinutes}</span><span className="mt-1 text-[9px] font-bold uppercase tracking-wider text-muted-foreground">min</span></div>
-            <div className="min-w-0"><p className="text-sm font-semibold text-foreground">Focused today</p><p className="mt-1 text-xs text-muted-foreground">{todaySessions.length === 0 ? 'No focus sessions yet' : `${todaySessions.length} focus ${todaySessions.length === 1 ? 'session' : 'sessions'} logged`}</p></div>
-          </div>
-        </section>
+
         <section aria-live="polite" className="app-panel p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Current block</p>
