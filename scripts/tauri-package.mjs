@@ -25,7 +25,7 @@ const result = spawnSync(
   {
     stdio: "inherit",
     env: environment,
-    shell: process.platform === "win32",
+    shell: false,
   },
 );
 
