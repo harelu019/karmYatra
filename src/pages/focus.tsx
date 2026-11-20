@@ -25,7 +25,7 @@ export default function FocusPage() {
   const requestedTaskId = searchParams.get('taskId');
   const handledTaskRequest = React.useRef<string | null>(null);
   const tabParam = searchParams.get('tab');
-  const requestedTab = tabParam === 'chill' ? 'break' : tabParam;
+  const requestedTab = tabParam === 'chill' ? 'break' : tabParam === 'focus' ? 'timer' : tabParam;
   const initialTab = requestedTab === 'stats' || requestedTab === 'notes' || requestedTab === 'break' ? requestedTab : 'timer';
   const [activeTab, setActiveTab] = React.useState<'timer' | 'stats' | 'notes' | 'break'>(initialTab);
   React.useEffect(() => { setActiveTab(initialTab); }, [initialTab]);

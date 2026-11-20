@@ -1,14 +1,14 @@
 import { Coffee } from 'lucide-react';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
-import { totalChillSeconds } from '@/utils/chillTime';
-import { getReviewDayBounds } from '@/utils/dayReviewSummary';
-import { ChillClock } from '@/components/chill/ChillClock';
+import { computeTodayBreakSummary, computeTodayFocusSummary, msUntilNextTodayDurationMinute } from '@/utils/todayDurationTotals';
+import { prefersReducedMotion } from '@/lib/confetti';
+import { cn } from '@/lib/utils';
 import { useSettings } from '@/context/SettingsContext';
 import { availableWorkMinutes, timeLeftInDayMinutes, workHoursPercent } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
-import { useState, useMemo } from 'react';
+import { useEffect, useState, useMemo } from 'react';
 import { format, subDays } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { collapseMotion, surfaceMotion } from '@/lib/uiMotion';
@@ -78,7 +78,7 @@ function formatMinutesToHours(mins: number): string {
 }
 
 export default function HomePage() {
-  const [, setLocation] = useLocation();
+  const [location, setLocation] = useLocation();
   const { todayId, currentDayState } = useDayCycle();
   const completion = useSmoothCompletion();
   const taskApi = useTasks();
@@ -86,7 +86,7 @@ export default function HomePage() {
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { chill } = useFocusTimer();
+  const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill } = useFocusTimer();
   const { segments, previousDaySegments, historyLogs, updateHistoryState } = useHabits(todayId);
   const { user } = useAuth();
   const { reflections, saveReflection } = useReflections();
@@ -149,11 +149,6 @@ export default function HomePage() {
     [allTasks, todayTasks, sessions, todayId, settings, now],
   );
 
-  const todaySessions = useMemo(() => {
-    return sessions.filter(
-      (s) => s.phase === 'focus' && (s.attributedDayId === todayId || (!s.attributedDayId && s.startedAt.startsWith(todayId)))
-    );
-  }, [sessions, todayId]);
   const currentBlock = useMemo(() => {
     const minute = now.getHours() * 60 + now.getMinutes();
     const activeToday = segments
@@ -197,11 +192,114 @@ export default function HomePage() {
   const journalPreview = [todayReflection?.good, todayReflection?.wrong, todayReflection?.improve]
     .find((value) => value?.trim())?.trim();
 
-  const totalWorkingTodayMinutes = useMemo(() => {
-    const totalSecs = todaySessions.reduce((acc, s) => acc + s.durationSeconds, 0);
-    return Math.round(totalSecs / 60);
-  }, [todaySessions]);
-  const breakMinutesToday = Math.floor(totalChillSeconds(chillSessions, ...getReviewDayBounds(todayId, settings.dayBoundaryHour)) / 60);
+  const onTodayTab = location === '/';
+  const [liveDurationNow, setLiveDurationNow] = useState<number>(() => Date.now());
+  const effectiveDurationNow = Math.max(now.getTime(), liveDurationNow);
+
+  const focusSummary = useMemo(
+    () =>
+      computeTodayFocusSummary({
+        sessions,
+        pendingFocusRecords,
+        activeSession,
+        chill,
+        remoteConflict,
+        todayId,
+        dayBoundaryHour: settings.dayBoundaryHour,
+        now: effectiveDurationNow,
+      }),
+    [sessions, pendingFocusRecords, activeSession, chill, remoteConflict, todayId, settings.dayBoundaryHour, effectiveDurationNow],
+  );
+
+  const breakSummary = useMemo(
+    () =>
+      computeTodayBreakSummary({
+        chillSessions,
+        activeSession,
+        chill,
+        remoteChill,
+        remoteConflict,
+        todayId,
+        dayBoundaryHour: settings.dayBoundaryHour,
+        now: effectiveDurationNow,
+      }),
+    [chillSessions, activeSession, chill, remoteChill, remoteConflict, todayId, settings.dayBoundaryHour, effectiveDurationNow],
+  );
+
+  const isAnyTodayTimerRunning = focusSummary.status === 'running' || breakSummary.status === 'running';
+  const reduceMotion = Boolean(settings.reduceMotion || settings.performanceMode || prefersReducedMotion());
+
+  // Sync immediately when returning to the Today tab or when timer state changes.
+  useEffect(() => {
+    if (!onTodayTab) return;
+    setLiveDurationNow(Date.now());
+  }, [onTodayTab, activeSession?.status, activeSession?.phase, chill?.id, remoteConflict?.sessionId, remoteChill?.id]);
+
+  // Advance minute-by-minute ONLY while on the Today tab and a timer is running.
+  useEffect(() => {
+    if (!onTodayTab || !isAnyTodayTimerRunning) return;
+    let timerId: number | undefined;
+
+    const scheduleNextMinute = () => {
+      window.clearTimeout(timerId);
+      if (document.visibilityState === 'hidden') return;
+      const currentNow = Date.now();
+      const currentFocus = computeTodayFocusSummary({
+        sessions,
+        pendingFocusRecords,
+        activeSession,
+        chill,
+        remoteConflict,
+        todayId,
+        dayBoundaryHour: settings.dayBoundaryHour,
+        now: currentNow,
+      });
+      const currentBreak = computeTodayBreakSummary({
+        chillSessions,
+        activeSession,
+        chill,
+        remoteChill,
+        remoteConflict,
+        todayId,
+        dayBoundaryHour: settings.dayBoundaryHour,
+        now: currentNow,
+      });
+      const delay = msUntilNextTodayDurationMinute(currentFocus, currentBreak);
+      if (delay === null) return;
+      timerId = window.setTimeout(() => {
+        setLiveDurationNow(Date.now());
+      }, delay);
+    };
+
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        setLiveDurationNow(Date.now());
+        scheduleNextMinute();
+      } else {
+        window.clearTimeout(timerId);
+      }
+    };
+
+    scheduleNextMinute();
+    document.addEventListener('visibilitychange', handleVisibility);
+    return () => {
+      window.clearTimeout(timerId);
+      document.removeEventListener('visibilitychange', handleVisibility);
+    };
+  }, [
+    onTodayTab,
+    isAnyTodayTimerRunning,
+    effectiveDurationNow,
+    sessions,
+    pendingFocusRecords,
+    chillSessions,
+    activeSession,
+    chill,
+    remoteChill,
+    remoteConflict,
+    todayId,
+    settings.dayBoundaryHour,
+  ]);
 
   const handleReorder = (visibleOrder: string[]) => {
     // Replace only the visible slots when a category filter is active.
@@ -312,21 +410,61 @@ export default function HomePage() {
             {/* 3. Focus Today */}
             <button
               type="button"
-              onClick={() => setLocation('/focus')}
-              className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-all hover:border-emerald-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-              title="Percentage of scheduled waking hours recorded as focus · Click to open Focus"
+              onClick={() => setLocation('/focus?tab=focus')}
+              data-timer-status={focusSummary.status}
+              className={cn(
+                'flex flex-col justify-between rounded-xl border p-2 sm:px-2.5 sm:py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring',
+                focusSummary.status === 'running'
+                  ? 'border-emerald-500/55 bg-emerald-500/[0.09] ring-1 ring-emerald-500/20 dark:border-emerald-400/50 dark:bg-emerald-500/[0.12]'
+                  : focusSummary.status === 'paused'
+                    ? 'border-emerald-500/35 bg-emerald-500/[0.05] dark:bg-emerald-500/[0.07]'
+                    : 'border-border/50 bg-card/60 dark:bg-card/40 hover:border-emerald-500/40 hover:bg-card',
+              )}
+              title={
+                focusSummary.status === 'running'
+                  ? `Focus session running (${focusSummary.activeSessionMinutes}m current session) · Click to open Focus`
+                  : focusSummary.status === 'paused'
+                    ? `Focus session paused (${focusSummary.activeSessionMinutes}m current session) · Click to open Focus`
+                    : 'Percentage of scheduled waking hours recorded as focus · Click to open Focus'
+              }
             >
               <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <span className="truncate">Focus</span>
+                <span className={cn(
+                  'inline-flex items-center gap-1.5 truncate',
+                  focusSummary.status !== 'idle' && 'text-emerald-700 dark:text-emerald-300',
+                )}>
+                  {focusSummary.status === 'running' && (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500',
+                        !reduceMotion && 'animate-pulse',
+                      )}
+                    />
+                  )}
+                  <span className="truncate">Focus</span>
+                </span>
                 <Timer className="h-3 w-3 shrink-0 text-emerald-500" />
               </div>
               <div className="mt-1 flex items-baseline gap-1">
-                <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                  {formatMinutesToHours(totalWorkingTodayMinutes)}
+                <span className={cn(
+                  'font-mono text-sm sm:text-base font-bold tabular-nums',
+                  focusSummary.status !== 'idle' ? 'text-emerald-700 dark:text-emerald-300' : 'text-foreground',
+                )}>
+                  {formatMinutesToHours(focusSummary.totalMinutes)}
                 </span>
               </div>
-              <span className="text-[10px] text-muted-foreground truncate">
-                {workHoursPercent(totalWorkingTodayMinutes, availableMinutes)} {todaySessions.length ? `· ${todaySessions.length} sess` : ''}
+              <span className={cn(
+                'text-[10px] truncate tabular-nums',
+                focusSummary.status !== 'idle'
+                  ? 'font-medium text-emerald-700/90 dark:text-emerald-300/90'
+                  : 'text-muted-foreground',
+              )}>
+                {focusSummary.status === 'running'
+                  ? `Running · ${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}`
+                  : focusSummary.status === 'paused'
+                    ? `Paused · ${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}`
+                    : `${workHoursPercent(focusSummary.totalMinutes, availableMinutes)}${focusSummary.sessionCount ? ` · ${focusSummary.sessionCount} sess` : ''}`}
               </span>
             </button>
 
@@ -334,26 +472,60 @@ export default function HomePage() {
             <button
               type="button"
               onClick={() => setLocation('/focus?tab=break')}
-              className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-all hover:border-teal-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
-              title="Percentage of scheduled waking hours recorded as breaks · Click to open Break timer"
+              data-timer-status={breakSummary.status}
+              className={cn(
+                'flex flex-col justify-between rounded-xl border p-2 sm:px-2.5 sm:py-2 text-left transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring',
+                breakSummary.status === 'running'
+                  ? 'border-teal-500/55 bg-teal-500/[0.09] ring-1 ring-teal-500/20 dark:border-teal-400/50 dark:bg-teal-500/[0.12]'
+                  : breakSummary.status === 'paused'
+                    ? 'border-teal-500/35 bg-teal-500/[0.05] dark:bg-teal-500/[0.07]'
+                    : 'border-border/50 bg-card/60 dark:bg-card/40 hover:border-teal-500/40 hover:bg-card',
+              )}
+              title={
+                breakSummary.status === 'running'
+                  ? `Break session running (${breakSummary.activeSessionMinutes}m current session) · Click to open Break timer`
+                  : breakSummary.status === 'paused'
+                    ? `Break session paused (${breakSummary.activeSessionMinutes}m current session) · Click to open Break timer`
+                    : 'Percentage of scheduled waking hours recorded as breaks · Click to open Break timer'
+              }
             >
               <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
-                <span className="truncate">Break</span>
+                <span className={cn(
+                  'inline-flex items-center gap-1.5 truncate',
+                  breakSummary.status !== 'idle' && 'text-teal-700 dark:text-teal-300',
+                )}>
+                  {breakSummary.status === 'running' && (
+                    <span
+                      aria-hidden="true"
+                      className={cn(
+                        'h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500',
+                        !reduceMotion && 'animate-pulse',
+                      )}
+                    />
+                  )}
+                  <span className="truncate">Break</span>
+                </span>
                 <Coffee className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-300" />
               </div>
               <div className="mt-1 flex items-baseline gap-1">
-                {chill ? (
-                  <span className="font-mono text-xs sm:text-sm font-bold text-teal-600 dark:text-teal-300 truncate">
-                    <ChillClock session={chill} />
-                  </span>
-                ) : (
-                  <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                    {formatMinutesToHours(breakMinutesToday)}
-                  </span>
-                )}
+                <span className={cn(
+                  'font-mono text-sm sm:text-base font-bold tabular-nums',
+                  breakSummary.status !== 'idle' ? 'text-teal-700 dark:text-teal-300' : 'text-foreground',
+                )}>
+                  {formatMinutesToHours(breakSummary.totalMinutes)}
+                </span>
               </div>
-              <span className="text-[10px] text-muted-foreground truncate">
-                {chill ? 'running now' : `${workHoursPercent(breakMinutesToday, availableMinutes)} recorded`}
+              <span className={cn(
+                'text-[10px] truncate tabular-nums',
+                breakSummary.status !== 'idle'
+                  ? 'font-medium text-teal-700/90 dark:text-teal-300/90'
+                  : 'text-muted-foreground',
+              )}>
+                {breakSummary.status === 'running'
+                  ? `Running · ${workHoursPercent(breakSummary.totalMinutes, availableMinutes)}`
+                  : breakSummary.status === 'paused'
+                    ? `Paused · ${workHoursPercent(breakSummary.totalMinutes, availableMinutes)}`
+                    : `${workHoursPercent(breakSummary.totalMinutes, availableMinutes)} recorded`}
               </span>
             </button>
 

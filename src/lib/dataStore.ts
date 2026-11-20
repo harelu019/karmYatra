@@ -4,6 +4,7 @@
 import * as cloud from 'firebase/firestore';
 import { LOCAL_WORKSPACE_UID, commitLocalMutations, transactLocalDocuments, readLocalCollection, readLocalDocument, type LocalMutation } from './storage/localDatabase';
 import { mergeLocalValues, updateLocalFields, type LocalTransform } from './storage/localValues';
+import { reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy } from './firebaseNetwork';
 export { Timestamp } from 'firebase/firestore';
 export type { DocumentReference } from 'firebase/firestore';
 export { collection, doc } from 'firebase/firestore';
@@ -60,10 +61,21 @@ export function subscribeCloudReadHealth(listener: (health: CloudReadHealth) => 
   listener(getCloudReadHealth());
   return () => cloudReadListeners.delete(listener);
 }
+function trackCloudRead<T>(promise: Promise<T>): Promise<T> {
+  return promise.then((result) => {
+    reportFirestoreNetworkHealthy();
+    return result;
+  }, (error: unknown) => {
+    reportFirestoreNetworkFailure(error);
+    throw error;
+  });
+}
+
 function trackCloudWrite<T>(promise: Promise<T>): Promise<T> {
   cloudWriteHealth = { ...cloudWriteHealth, pendingWrites: cloudWriteHealth.pendingWrites + 1 };
   publishCloudWriteHealth();
   return promise.then((result) => {
+    reportFirestoreNetworkHealthy();
     cloudWriteHealth = {
       pendingWrites: Math.max(0, cloudWriteHealth.pendingWrites - 1),
       lastWriteError: null,
@@ -72,6 +84,7 @@ function trackCloudWrite<T>(promise: Promise<T>): Promise<T> {
     publishCloudWriteHealth();
     return result;
   }, (error: unknown) => {
+    reportFirestoreNetworkFailure(error);
     cloudWriteHealth = {
       ...cloudWriteHealth,
       pendingWrites: Math.max(0, cloudWriteHealth.pendingWrites - 1),
@@ -183,11 +196,11 @@ async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): P
   const docs = documents.map(item => documentSnapshot(cloud.doc(reference.firestore, item.path), item.data));
   return { docs, empty: !docs.length, size: docs.length, forEach: (fn: (value: unknown) => void) => docs.forEach(fn), metadata: { fromCache: false, hasPendingWrites: false } };
 }
-export const getDoc = ((ref: cloud.DocumentReference) => localPath(ref.path) ? readSnapshot(ref) : cloud.getDoc(ref)) as typeof cloud.getDoc;
+export const getDoc = ((ref: cloud.DocumentReference) => localPath(ref.path) ? readSnapshot(ref) : trackCloudRead(cloud.getDoc(ref))) as typeof cloud.getDoc;
 export const getDocFromCache = ((ref: cloud.DocumentReference) => localPath(ref.path) ? readSnapshot(ref) : cloud.getDocFromCache(ref)) as typeof cloud.getDocFromCache;
 export const getDocs = ((ref: cloud.Query) => {
   const path = selections.get(ref)?.path ?? (ref as cloud.CollectionReference).path;
-  return localPath(path) ? readSnapshot(ref) : cloud.getDocs(ref);
+  return localPath(path) ? readSnapshot(ref) : trackCloudRead(cloud.getDocs(ref));
 }) as typeof cloud.getDocs;
 
 type Listener = { next: (snapshot: any) => void; error?: (error: Error) => void };
@@ -222,18 +235,24 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
         ref,
         { includeMetadataChanges: true },
         (snapshot: any) => {
-          if (snapshot?.metadata?.fromCache) cloudReadStates.set(readId, 'pending');
-          else cloudReadStates.delete(readId);
+          if (snapshot?.metadata?.fromCache) {
+            cloudReadStates.set(readId, 'pending');
+          } else {
+            cloudReadStates.delete(readId);
+            reportFirestoreNetworkHealthy();
+          }
           publishCloudReadHealth();
           next(snapshot);
         },
         (failure: Error) => {
+          reportFirestoreNetworkFailure(failure);
           cloudReadStates.set(readId, 'failed');
           publishCloudReadHealth();
           error?.(failure);
         },
       );
     } catch (failure) {
+      reportFirestoreNetworkFailure(failure);
       cloudReadStates.set(readId, 'failed');
       publishCloudReadHealth();
       error?.(failure instanceof Error ? failure : new Error('Cloud data listener could not start.'));

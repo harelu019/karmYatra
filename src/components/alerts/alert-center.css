@@ -2,6 +2,7 @@
   from { opacity: 0; transform: translateY(6px); }
   to { opacity: 1; transform: translateY(0); }
 }
+
 @media (prefers-reduced-motion: no-preference) {
   :root:not(.reduce-motion):not(.performance-mode) .ky-alarm-panel {
     animation: ky-alert-enter 160ms ease-out;
@@ -15,3 +16,137 @@
   background: hsl(var(--card));
 }
 .ky-alarm-card > div:last-child { margin-top: .875rem; }
+
+/* macOS-inspired expanding snooze capsule (compositor-only transform & opacity) */
+@keyframes ky-snooze-enter-right {
+  from { opacity: 0; transform: translate3d(-12px, 0, 0) scale(0.82); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes ky-snooze-exit-right {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(-10px, 0, 0) scale(0.88); }
+}
+
+@keyframes ky-snooze-enter-left {
+  from { opacity: 0; transform: translate3d(12px, 0, 0) scale(0.82); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes ky-snooze-exit-left {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(10px, 0, 0) scale(0.88); }
+}
+
+@keyframes ky-snooze-enter-bottom {
+  from { opacity: 0; transform: translate3d(0, -10px, 0) scale(0.84); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes ky-snooze-exit-bottom {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, -8px, 0) scale(0.9); }
+}
+
+@keyframes ky-snooze-enter-top {
+  from { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.84); }
+  to { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+}
+@keyframes ky-snooze-exit-top {
+  from { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
+  to { opacity: 0; transform: translate3d(0, 8px, 0) scale(0.9); }
+}
+
+.ky-snooze-capsule {
+  border: 1px solid hsl(var(--border) / .85);
+  border-radius: 14px;
+  background-color: hsl(var(--popover));
+  color: hsl(var(--popover-foreground));
+  box-shadow: 0 12px 28px -8px rgb(0 0 0 / .18), 0 4px 10px -4px rgb(0 0 0 / .08);
+  will-change: transform, opacity;
+}
+
+.dark .ky-snooze-capsule {
+  border-color: hsl(var(--border));
+  box-shadow: 0 14px 32px -8px rgb(0 0 0 / .48), 0 4px 12px -4px rgb(0 0 0 / .28);
+}
+
+.neu-enabled .ky-snooze-capsule {
+  background-color: var(--neu-surface, hsl(var(--popover)));
+  border-color: var(--neu-border, hsl(var(--border) / .7));
+  box-shadow: var(--neu-raised);
+}
+
+html.performance-mode .ky-snooze-capsule {
+  box-shadow: 0 2px 8px rgb(0 0 0 / .14);
+  will-change: auto;
+}
+
+.ky-snooze-option {
+  border: 1px solid transparent;
+  border-radius: 10px;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.ky-snooze-option:hover:not(:disabled) {
+  background-color: hsl(var(--primary) / .12);
+  color: hsl(var(--primary));
+  border-color: hsl(var(--primary) / .24);
+}
+
+.ky-snooze-option:active:not(:disabled) {
+  transform: scale(0.96);
+}
+
+.neu-enabled .ky-snooze-option {
+  background-color: var(--neu-surface, hsl(var(--card)));
+  border-color: var(--neu-border, hsl(var(--border) / .6));
+  box-shadow: var(--neu-raised);
+}
+
+.neu-enabled .ky-snooze-option:hover:not(:disabled),
+.neu-enabled .ky-snooze-option:active:not(:disabled) {
+  background-color: var(--neu-surface, hsl(var(--card)));
+  color: hsl(var(--primary));
+  border-color: hsl(var(--primary) / .38);
+  box-shadow: var(--neu-inset);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="open"][data-direction="right"] {
+    animation: ky-snooze-enter-right 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="closing"][data-direction="right"] {
+    animation: ky-snooze-exit-right 155ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="open"][data-direction="left"] {
+    animation: ky-snooze-enter-left 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="closing"][data-direction="left"] {
+    animation: ky-snooze-exit-left 155ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="open"][data-direction="bottom"] {
+    animation: ky-snooze-enter-bottom 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="closing"][data-direction="bottom"] {
+    animation: ky-snooze-exit-bottom 155ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="open"][data-direction="top"] {
+    animation: ky-snooze-enter-top 220ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+  :root:not(.reduce-motion):not(.performance-mode) .ky-snooze-capsule[data-state="closing"][data-direction="top"] {
+    animation: ky-snooze-exit-top 155ms cubic-bezier(0.4, 0, 1, 1) forwards;
+    pointer-events: none;
+  }
+}
+
+:root.reduce-motion .ky-snooze-option,
+:root.performance-mode .ky-snooze-option {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ky-snooze-option { transition: none; }
+}

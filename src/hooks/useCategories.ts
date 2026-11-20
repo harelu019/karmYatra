@@ -10,6 +10,7 @@ import {
   orderBy,
   writeBatch,
 } from "@/lib/dataStore";
+import { isTransientNetworkError } from "@/lib/firebaseNetwork";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
@@ -111,8 +112,12 @@ function useCategoriesState() {
       },
       (err) => {
         if (!active) return;
-        console.error("Error fetching categories:", err);
-        setError(err.message);
+        if (isTransientNetworkError(err) && categoriesRef.current.length > 0) {
+          console.warn("Transient network pause while using local categories.");
+        } else {
+          console.error("Error fetching categories:", err);
+          setError(err.message);
+        }
         setLoading(false);
       }
     );

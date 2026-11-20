@@ -5,6 +5,7 @@ import {
   persistentMultipleTabManager,
 } from "firebase/firestore";
 import { getApps, initializeApp } from "firebase/app";
+import { installFirebaseNetworkResilience } from "./firebaseNetwork";
 
 // Your web app's Firebase configuration
 const firebaseConfig = {
@@ -27,11 +28,15 @@ const calendarOAuthApp = getApps().find((candidate) => candidate.name === 'karmy
 export const calendarOAuthAuth = getAuth(calendarOAuthApp);
 
 // Modern Firestore offline cache setup replacing deprecated enableIndexedDbPersistence()
+// Auto-detect long polling avoids QUIC HTTP/3 Listen stream resets and transport errors.
 export const db = initializeFirestore(app, {
+  experimentalAutoDetectLongPolling: true,
   localCache: persistentLocalCache({
     tabManager: persistentMultipleTabManager(),
   }),
 });
+
+installFirebaseNetworkResilience(db);
 
 export const googleProvider = new GoogleAuthProvider();
 googleProvider.addScope("profile");

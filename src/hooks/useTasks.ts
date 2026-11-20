@@ -18,6 +18,7 @@ import {
   writeBatch,
   runTransaction,
 } from '@/lib/dataStore';
+import { isTransientNetworkError } from '@/lib/firebaseNetwork';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -248,8 +249,12 @@ function useTasksState(): UseTasksReturn {
       },
       (err) => {
         if (activeUid.current !== uid) return;
-        console.error('[useTasks] Firestore listener error:', err);
-        setError('Failed to load tasks. Please try again.');
+        if (isTransientNetworkError(err) && latestTasks.current.length > 0) {
+          console.warn('[useTasks] Transient network pause while using cached tasks.');
+        } else {
+          console.error('[useTasks] Firestore listener error:', err);
+          setError('Failed to load tasks. Please try again.');
+        }
         setLoading(false);
       }
     );

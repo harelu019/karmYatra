@@ -8,7 +8,7 @@ import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { useLocation } from 'wouter';
-import { Bell, BellRing, ChevronDown, Download, ExternalLink, TimerReset, VolumeX } from 'lucide-react';
+import { Bell, BellRing, ChevronDown, Download, ExternalLink, VolumeX } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tabs, TabsList, TabsTrigger, TabsContent } from '@/components/ui/tabs';
@@ -18,6 +18,7 @@ import { acknowledgeAlert, snoozeAlert, retryAlertService, useAlertCenter } from
 import { saveTextFile } from '@/lib/platform/files';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import { toast } from '@/lib/toast';
+import { SnoozeControl } from './SnoozeControl';
 import './alert-center.css';
 
 const categoryName = {focus:'Focus target',cycleBreak:'Cycle break',breakCountdown:'Break countdown',breakReminder:'Break reminder',flow:'Focus milestone',task:'Task reminder',calendar:'Calendar',routine:'Routine',maintenance:'Maintenance'};
@@ -31,8 +32,7 @@ const channelSummary = (r: AlertRow) => [
 
 function AlertCard({ row, onOpen, spotlight = false }: { row: AlertRow; onOpen?: () => void; spotlight?: boolean }) {
   const [, navigate] = useLocation();
-  const [minutes,setMinutes] = useState(5);
-  const [busy,setBusy] = useState(false);
+  const [busy, setBusy] = useState(false);
   const path = alertRoute(row.route,row.taskId);
   const act = async (action: () => Promise<void> | undefined) => {
     if (busy) return;
@@ -56,8 +56,7 @@ function AlertCard({ row, onOpen, spotlight = false }: { row: AlertRow; onOpen?:
     <div className="mt-2 flex flex-wrap items-center gap-1.5">
       {row.status === 'active' && <>
         <Button size="sm" disabled={busy} onClick={() => void act(() => acknowledgeAlert(row.id))}><VolumeX />{row.soundMode === 'alarm' ? 'Stop alarm' : 'Dismiss'}</Button>
-        <Button size="sm" variant="outline" disabled={busy} onClick={() => void act(() => snoozeAlert(row.id,minutes))}><TimerReset />Snooze {minutes} min</Button>
-        <select aria-label="Snooze duration" className="min-h-8 rounded-lg border border-border bg-muted/45 px-2 text-xs" value={minutes} onChange={e => setMinutes(Number(e.target.value))}>{[5,10,15,30,60].map(n=><option key={n} value={n}>{n} min</option>)}</select>
+        <SnoozeControl size="sm" disabled={busy} onSnooze={(chosenMinutes) => act(() => snoozeAlert(row.id, chosenMinutes))} />
       </>}
       {path && <Button variant="ghost" size="sm" onClick={() => { onOpen?.(); navigate(path); }}>{row.category === 'calendar' ? 'Open event' : row.category === 'task' ? 'Open task' : row.route.startsWith('/focus') ? 'Open timer' : 'Open'}<ExternalLink /></Button>}
       {repair && <Button variant="link" size="sm" onClick={() => {onOpen?.(); navigate('/settings?category=notificationsSound');}}>Check delivery</Button>}
@@ -99,7 +98,17 @@ export function AlertCenter() {
     <Button variant="ghost" size="icon" className="relative shrink-0 rounded-full" aria-label={`Alert center${count ? ', '+count+' need attention' : ''}`} title="Alert center"><Bell />
       {(count > 0 || error) && <span className="absolute right-1 top-1 min-w-3 rounded-full bg-primary px-0.5 text-center text-[9px] text-primary-foreground">{count || '!'}</span>}
     </Button></PopoverTrigger>
-    <PopoverContent align="end" collisionPadding={8} aria-label="Alert center" className="w-[min(26rem,calc(100vw-1rem))] p-0" scrollClassName="p-4">
+    <PopoverContent
+      align="end"
+      collisionPadding={8}
+      aria-label="Alert center"
+      className="w-[min(26rem,calc(100vw-1rem))] p-0"
+      scrollClassName="p-4"
+      onInteractOutside={(event) => {
+        const target = event.target as HTMLElement | null;
+        if (target?.closest('[data-snooze-popover]')) event.preventDefault();
+      }}
+    >
       <div className="flex items-center justify-between"><h2 className="font-serif text-xl">Alert center</h2>
         <Button size="icon" variant="ghost" aria-label="Export redacted alert diagnostics" title="Export redacted diagnostics" onClick={() => {void exportDiagnostics(rows).catch(() => toast.error('Could not export alert diagnostics.'));}}><Download /></Button></div>
       {arming && <p role="status" className="text-xs text-muted-foreground">Arming reminders…</p>}
@@ -169,25 +178,30 @@ export function AlarmPanel() {
   if (centered) return <Dialog.Root open onOpenChange={open => { if (!open) minimize(); }}>
     <Dialog.Portal>
       <Dialog.Overlay className="ui-scrim fixed inset-0 z-[11400] bg-black/55" />
-      <Dialog.Content className="ui-dialog app-popup-surface ky-alarm-surface fixed left-1/2 top-1/2 z-[11401] grid max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[var(--app-radius-panel)] border border-border bg-popover shadow-xl">
-        <header className="relative flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4 sm:px-6">
-          <BrandIcon className="pointer-events-none absolute -right-3 -top-6 size-40 text-primary opacity-[.055]" />
-          <div className="relative flex min-w-0 items-center gap-2">
-            <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><BrandIcon className="size-5" /></span>
-            <div><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-primary">Karmyatra</p><Dialog.Title className="font-serif text-lg font-semibold">{heading}</Dialog.Title></div>
+      <Dialog.Content
+        data-snooze-portal-host="true"
+        className="ui-dialog app-popup-surface ky-alarm-surface fixed left-1/2 top-1/2 z-[11401] max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-visible rounded-[var(--app-radius-panel)] border border-border bg-popover shadow-xl"
+      >
+        <div className="grid max-h-[calc(100dvh-1.5rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[var(--app-radius-panel)]">
+          <header className="relative flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4 sm:px-6">
+            <BrandIcon className="pointer-events-none absolute -right-3 -top-6 size-40 text-primary opacity-[.055]" />
+            <div className="relative flex min-w-0 items-center gap-2">
+              <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><BrandIcon className="size-5" /></span>
+              <div><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-primary">Karmyatra</p><Dialog.Title className="font-serif text-lg font-semibold">{heading}</Dialog.Title></div>
+            </div>
+            <AlarmClock />
+          </header>
+          <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-4 sm:p-5">
+            <AnimatePresence initial={false}>{active.map(row => <motion.div key={row.id} {...surfaceMotion()}><AlertCard row={row} spotlight onOpen={minimize} /></motion.div>)}</AnimatePresence>
           </div>
-          <AlarmClock />
-        </header>
-        <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-4 sm:p-5">
-          <AnimatePresence initial={false}>{active.map(row => <motion.div key={row.id} {...surfaceMotion()}><AlertCard row={row} spotlight onOpen={minimize} /></motion.div>)}</AnimatePresence>
+          <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-5 py-3">
+            <Dialog.Description className="text-xs text-muted-foreground">Stopping the alarm keeps the timer running.</Dialog.Description>
+            <div className="flex flex-wrap gap-1">
+              {active.length > 1 && <Button size="sm" variant="outline" onClick={() => void stopAll()}>Stop all</Button>}
+              <Dialog.Close asChild><Button size="sm" variant="ghost">Minimize</Button></Dialog.Close>
+            </div>
+          </footer>
         </div>
-        <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-5 py-3">
-          <Dialog.Description className="text-xs text-muted-foreground">Stopping the alarm keeps the timer running.</Dialog.Description>
-          <div className="flex flex-wrap gap-1">
-            {active.length > 1 && <Button size="sm" variant="outline" onClick={() => void stopAll()}>Stop all</Button>}
-            <Dialog.Close asChild><Button size="sm" variant="ghost">Minimize</Button></Dialog.Close>
-          </div>
-        </footer>
       </Dialog.Content>
     </Dialog.Portal>
   </Dialog.Root>;
@@ -201,7 +215,7 @@ export function AlarmPanel() {
       {active.length > 1 && <Button size="sm" variant="outline" onClick={() => void stopAll()}>Stop all</Button>}
     </div>
     {!collapsed ? <div className="mt-2 max-h-[min(50dvh,23rem)] space-y-2 overflow-y-auto">{active.map(row => <AlertCard key={row.id} row={row} />)}</div>
-      : <div className="flex flex-wrap gap-2"><Button size="sm" onClick={() => { void acknowledgeAlert(active[0].id)?.catch(() => toast.error('Could not stop the alarm.')); }}>Stop {active.length > 1 ? 'first alert' : 'alert'}</Button>
-        <Button variant="outline" size="sm" onClick={() => { void snoozeAlert(active[0].id, 5)?.catch(() => toast.error('Could not snooze the alert.')); }}>Snooze 5 min</Button></div>}
+      : <div className="mt-2 flex flex-wrap gap-2"><Button size="sm" onClick={() => { void acknowledgeAlert(active[0].id)?.catch(() => toast.error('Could not stop the alarm.')); }}>Stop {active.length > 1 ? 'first alert' : 'alert'}</Button>
+        <SnoozeControl size="sm" onSnooze={(chosenMinutes) => { const pending = snoozeAlert(active[0].id, chosenMinutes); if (!pending) return; return pending.catch(() => { toast.error('Could not snooze the alert.'); }); }} /></div>}
   </aside>;
 }
