@@ -1,6 +1,8 @@
-import type { Firestore } from 'firebase/firestore';
-import { deleteField, doc, runTransaction, writeBatch, type ApplicationTransaction } from '../lib/dataStore';
+import type { Firestore, SetOptions } from 'firebase/firestore';
+import { deleteField, doc, getDocFromCache, runTransaction, writeBatch, type ApplicationTransaction } from '../lib/dataStore';
 import { LOCAL_WORKSPACE_UID } from '../lib/storage/localDatabase';
+import { localCache } from '../lib/localCache';
+import { getFirestoreNetworkPaused, isTransientNetworkError } from '../lib/firebaseNetwork';
 import type { HabitTemplates, TimeSegment } from '../types/habits';
 import type { RecurrenceEditScope, SegmentTask, TaskEditScope, TaskRecurrence, TaskStatus } from '../types/tasks';
 import { parseLocalDateId } from './localDate';
@@ -60,11 +62,98 @@ function assertWorkspace(context: TaskCommandContext) {
 }
 
 function cloudOffline(context: TaskCommandContext) {
-  return context.workspaceUid !== LOCAL_WORKSPACE_UID && typeof navigator !== 'undefined' && navigator.onLine === false;
+  return (
+    context.workspaceUid !== LOCAL_WORKSPACE_UID
+    && ((typeof navigator !== 'undefined' && navigator.onLine === false) || getFirestoreNetworkPaused())
+  );
 }
 
-function reconnectError() {
-  return new Error('This action needs a cloud connection. Reconnect and try again.');
+function makeOfflineSnapshot(ref: any, data: Record<string, unknown> | undefined) {
+  return {
+    id: ref.id,
+    ref,
+    exists: () => data !== undefined,
+    data: () => data,
+    get: (field: string) => field.split('.').reduce<any>((acc, key) => acc?.[key], data),
+    metadata: { fromCache: true, hasPendingWrites: false, isEqual: () => false },
+  };
+}
+
+async function offlineCloudTransaction<T>(
+  context: TaskCommandContext,
+  operation: (transaction: ApplicationTransaction) => Promise<T>,
+): Promise<T> {
+  assertWorkspace(context);
+  const { database, workspaceUid } = context;
+  const knownTasks = new Map(context.getStoredTasks().map((task) => [task.id, task]));
+  const batch = writeBatch(database);
+  let writing = false;
+  let hasWrites = false;
+
+  const validate = (ref: any) => {
+    if (!ref.path.startsWith(`users/${workspaceUid}/`)) {
+      throw new Error('Transaction belongs to another workspace');
+    }
+  };
+
+  const transaction: ApplicationTransaction = {
+    async get(ref) {
+      validate(ref);
+      if (writing) throw new Error('Transaction reads must precede writes');
+      const taskPrefix = `users/${workspaceUid}/segmentTasks/`;
+      if (ref.path.startsWith(taskPrefix)) {
+        const taskId = ref.path.slice(taskPrefix.length);
+        const stored = knownTasks.get(taskId);
+        if (stored) return makeOfflineSnapshot(ref, taskData(stored)) as any;
+        try {
+          return await getDocFromCache(ref);
+        } catch {
+          return makeOfflineSnapshot(ref, undefined) as any;
+        }
+      }
+      const habitsPrefix = `users/${workspaceUid}/dailyHabits/`;
+      if (ref.path.startsWith(habitsPrefix)) {
+        const dateId = ref.path.slice(habitsPrefix.length);
+        const cachedDay = localCache.get<Record<string, unknown>>(workspaceUid, `habits:${dateId}`);
+        if (cachedDay) return makeOfflineSnapshot(ref, cachedDay) as any;
+      }
+      if (ref.path === `users/${workspaceUid}/habitTemplates/main`) {
+        const cachedTemplates = localCache.get<Record<string, unknown>>(workspaceUid, 'habitTemplates');
+        if (cachedTemplates) return makeOfflineSnapshot(ref, cachedTemplates) as any;
+      }
+      try {
+        return await getDocFromCache(ref);
+      } catch {
+        return makeOfflineSnapshot(ref, undefined) as any;
+      }
+    },
+    set(ref, data, setOptions?: SetOptions) {
+      validate(ref);
+      writing = true;
+      hasWrites = true;
+      batch.set(ref, data, setOptions ?? { merge: true });
+      return transaction as any;
+    },
+    update(ref, ...args: unknown[]) {
+      validate(ref);
+      writing = true;
+      hasWrites = true;
+      (batch.update as (...values: any[]) => unknown)(ref, ...args);
+      return transaction as any;
+    },
+    delete(ref) {
+      validate(ref);
+      writing = true;
+      hasWrites = true;
+      batch.delete(ref);
+      return transaction as any;
+    },
+  };
+
+  const result = await operation(transaction);
+  assertWorkspace(context);
+  if (hasWrites) await batch.commit();
+  return result;
 }
 
 async function taskTransaction<T>(
@@ -72,16 +161,18 @@ async function taskTransaction<T>(
   operation: (transaction: ApplicationTransaction) => Promise<T>,
 ): Promise<T> {
   assertWorkspace(context);
-  if (cloudOffline(context)) throw reconnectError();
+  if (cloudOffline(context)) {
+    return offlineCloudTransaction(context, operation);
+  }
   try {
     return await runTransaction(context.database, async (transaction) => {
       assertWorkspace(context);
       return operation(transaction);
     }, { workspaceUid: context.workspaceUid });
   } catch (error) {
-    const code = (error as { code?: string } | null)?.code;
-    if (context.workspaceUid !== LOCAL_WORKSPACE_UID &&
-      (cloudOffline(context) || code === 'unavailable' || code === 'firestore/unavailable')) throw reconnectError();
+    if (context.workspaceUid !== LOCAL_WORKSPACE_UID && (cloudOffline(context) || isTransientNetworkError(error))) {
+      return offlineCloudTransaction(context, operation);
+    }
     throw error;
   }
 }
@@ -235,30 +326,6 @@ export async function commitTaskChanges(
   assertWorkspace(context);
   if (!options.skipUnavailable) assertTaskWriteLimit(taskIds.length);
   const now = new Date().toISOString();
-
-  // Blind field assignments can retain the cloud SDK's offline queue. They do
-  // not have a committed before-state, so they cannot supply a safe Undo entry.
-  if (options.queuePatch && cloudOffline(context)) {
-    const known = new Map(context.getStoredTasks().map((task) => [task.id, task]));
-    if (taskIds.some((id) => !known.has(id) || known.get(id)?.deletedAt)) throw reconnectError();
-    const batch = writeBatch(context.database);
-    let hasChanges = false;
-    for (const id of taskIds) {
-      const task = known.get(id)!;
-      const payload = changedFields(task, options.queuePatch);
-      if (!Object.keys(payload).length) continue;
-      const seriesId = getTaskSeriesId(task);
-      if (options.captureOccurrenceEdits && isRepeating(task)) {
-        Object.assign(payload, captureOccurrenceEdits(task, known.get(seriesId), payload));
-      }
-      batch.update(taskRef(context, id), updatePatch({
-        ...payload, updatedAt: now, lastTaskMutationId: crypto.randomUUID(),
-      }));
-      hasChanges = true;
-    }
-    if (hasChanges) await batch.commit();
-    return action;
-  }
 
   return taskTransaction(context, async (transaction) => {
     const reader = createTaskReader(context, transaction);

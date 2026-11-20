@@ -36,6 +36,7 @@ import { useAuth } from '@/context/AuthContext';
 import { NAV_SHORTCUTS, isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { SidebarConnectionStatus } from './SidebarConnectionStatus';
 
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 
@@ -374,6 +375,9 @@ export function AppSidebar({
 
         {/* Settings */}
         {renderNavLink({ href: '/settings', label: 'Settings', icon: Settings }, collapsed)}
+
+        {/* Sync & Offline Status */}
+        <SidebarConnectionStatus collapsed={collapsed} onNavigate={onMobileClose} />
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

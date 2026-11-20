@@ -129,7 +129,18 @@ export function usePromises() {
       }
     );
 
-    return () => unsubscribe();
+    const handleOptimistic = (event: Event) => {
+      const detail = (event as CustomEvent<{ uid?: string }>).detail;
+      if (detail?.uid && detail.uid !== uid) return;
+      const updated = localCache.get<UserPromise[]>(uid, 'promises');
+      if (updated !== null) setPromises(updated);
+    };
+    window.addEventListener('karmyatra:promises-optimistic', handleOptimistic);
+
+    return () => {
+      unsubscribe();
+      window.removeEventListener('karmyatra:promises-optimistic', handleOptimistic);
+    };
   }, [uid]);
 
   const addPromise = async (newPromise: NewPromise): Promise<void> => {

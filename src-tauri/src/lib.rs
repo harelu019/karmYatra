@@ -2,6 +2,8 @@
 mod google_oauth;
 #[cfg(desktop)]
 mod desktop_lifecycle;
+#[cfg(desktop)]
+mod desktop_snapshots;
 
 #[cfg(desktop)]
 mod desktop {
@@ -1433,7 +1435,11 @@ pub fn run() {
             desktop::quit_desktop_app,
             desktop::start_ambient_sound,
             desktop::stop_ambient_sound,
-            desktop::set_ambient_sound_volume
+            desktop::set_ambient_sound_volume,
+            desktop_snapshots::save_workspace_snapshot,
+            desktop_snapshots::load_workspace_snapshot,
+            desktop_snapshots::get_workspace_snapshot_meta,
+            desktop_snapshots::delete_workspace_snapshot
         ])
         .setup(|app| {
             if !desktop_lifecycle::ensure_single_instance(app.handle()).map_err(std::io::Error::other)? { app.handle().exit(0); return Ok(()); }

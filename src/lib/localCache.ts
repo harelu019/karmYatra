@@ -20,15 +20,26 @@ export type CacheKey =
   | 'habitLibraryHistory'
   | 'habitTemplates'
   | 'segmentTasks'
-  | 'focusSessions'
   | 'chillSessions'
+  | 'focusSessions'
   | 'focusSettings'
   | 'focusActiveSession'
   | 'categories'
   | 'dayRecords'
   | 'taskTemplates'
+  | 'weeklyReviews'
+  | 'dayChallenges'
   | `endDayDraft:${string}`
   | `habits:${string}`;
+
+export interface CachedSession {
+  uid: string;
+  email: string | null;
+  displayName: string | null;
+  photoURL: string | null;
+  isAnonymous: boolean;
+  savedAt: number;
+}
 
 interface CacheEnvelope<T> {
   uid: string;
@@ -55,6 +66,8 @@ const ALL_KEYS: CacheKey[] = [
   'categories',
   'dayRecords',
   'taskTemplates',
+  'weeklyReviews',
+  'dayChallenges',
 ];
 // Bound parsed snapshots to avoid decoding large histories on every render.
 // Comparing serialized values keeps reads aware of writes from other tabs.
@@ -66,11 +79,25 @@ function storageKey(uid: string, key: CacheKey): string {
   return `lumina:${uid}:${key}`;
 }
 
+function listLocalStorageKeys(): string[] {
+  const keys: string[] = [];
+  if (typeof localStorage === 'undefined') return keys;
+  try {
+    for (let i = 0; i < localStorage.length; i += 1) {
+      const k = localStorage.key(i);
+      if (k !== null) keys.push(k);
+    }
+  } catch {
+    // Ignore storage access errors
+  }
+  return keys;
+}
+
 function getCacheSize(uid: string): number {
   let totalSize = 0;
   try {
     const prefix = `lumina:${uid}:`;
-    Object.keys(localStorage).forEach((key) => {
+    listLocalStorageKeys().forEach((key) => {
       if (!key.startsWith(prefix)) return;
       const item = localStorage.getItem(key);
       if (item) totalSize += item.length;
@@ -85,6 +112,9 @@ function set<T>(uid: string, key: CacheKey, data: T): void {
   try {
     const envelope: CacheEnvelope<T> = { uid, data, savedAt: Date.now() };
     localStorage.setItem(storageKey(uid, key), JSON.stringify(envelope));
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'localCache', uid, key } }));
+    }
   } catch {
     if (!storageWarningShown) {
       storageWarningShown = true;
@@ -110,6 +140,41 @@ function get<T>(uid: string, key: CacheKey): T | null {
   }
 }
 
+function exportUserEntries(uid: string): Record<string, string> {
+  const entries: Record<string, string> = {};
+  if (!uid) return entries;
+  try {
+    const prefix = `lumina:${uid}:`;
+    for (const key of listLocalStorageKeys()) {
+      if (!key.startsWith(prefix)) continue;
+      const value = localStorage.getItem(key);
+      if (value !== null) entries[key.slice(prefix.length)] = value;
+    }
+  } catch {
+    // Ignore optional storage errors
+  }
+  return entries;
+}
+
+function importUserEntries(uid: string, entries: Record<string, string>, onlyIfMissing = true): number {
+  if (!uid || !entries || typeof entries !== 'object') return 0;
+  let restored = 0;
+  try {
+    const prefix = `lumina:${uid}:`;
+    for (const [suffix, value] of Object.entries(entries)) {
+      if (typeof suffix !== 'string' || !suffix || typeof value !== 'string') continue;
+      const fullKey = `${prefix}${suffix}`;
+      if (onlyIfMissing && localStorage.getItem(fullKey) !== null) continue;
+      localStorage.setItem(fullKey, value);
+      parsedValues.delete(fullKey);
+      restored += 1;
+    }
+  } catch {
+    // Ignore quota / unavailable storage errors
+  }
+  return restored;
+}
+
 // Clear all cache keys for a specific user (called on sign-out)
 function clear(uid: string): void {
   for (const key of parsedValues.keys()) if (key.startsWith(`lumina:${uid}:`)) parsedValues.delete(key);
@@ -121,10 +186,13 @@ function clear(uid: string): void {
   // journaling) are dynamic and not part of ALL_KEYS — sweep them separately
   // so they don't linger in localStorage indefinitely after sign-out.
   try {
-    const habitsPrefix = `lumina:${uid}:habits:`;
-    const draftPrefix = `lumina:${uid}:journal-draft`;
-    Object.keys(localStorage)
-      .filter((key) => key.startsWith(habitsPrefix) || key.startsWith(draftPrefix))
+    const prefix = `lumina:${uid}:`;
+    listLocalStorageKeys()
+      .filter((key) =>
+        key.startsWith(`${prefix}habits:`)
+        || key.startsWith(`${prefix}journal-draft`)
+        || key.startsWith(`${prefix}endDayDraft:`)
+      )
       .forEach((key) => {
         try { localStorage.removeItem(key); } catch { /* ignore */ }
       });
@@ -137,7 +205,7 @@ function clear(uid: string): void {
 function clearAllCache(): void {
   parsedValues.clear();
   try {
-    Object.keys(localStorage).forEach((key) => {
+    listLocalStorageKeys().forEach((key) => {
       if (key.startsWith('lumina:')) {
         localStorage.removeItem(key);
       }
@@ -147,9 +215,10 @@ function clearAllCache(): void {
   }
 }
 
-// Read the cached uid stored separately so AuthContext can bootstrap
-// instantly without waiting for Firebase's onAuthStateChanged round-trip
+// Read the cached uid & session metadata stored separately so AuthContext can
+// bootstrap cleanly offline or during slow network restoration.
 const AUTH_KEY = 'lumina:cachedUid';
+const SESSION_KEY = 'lumina:cachedSession';
 
 function getCachedUid(): string | null {
   try { return localStorage.getItem(AUTH_KEY); } catch { return null; }
@@ -159,8 +228,61 @@ function setCachedUid(uid: string): void {
   try { localStorage.setItem(AUTH_KEY, uid); } catch { /* ignore */ }
 }
 
-function clearCachedUid(): void {
-  try { localStorage.removeItem(AUTH_KEY); } catch { /* ignore */ }
+function getCachedSession(): CachedSession | null {
+  try {
+    const raw = localStorage.getItem(SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<CachedSession>;
+    if (!parsed || typeof parsed.uid !== 'string' || !parsed.uid) return null;
+    return {
+      uid: parsed.uid,
+      email: typeof parsed.email === 'string' ? parsed.email : null,
+      displayName: typeof parsed.displayName === 'string' ? parsed.displayName : null,
+      photoURL: typeof parsed.photoURL === 'string' ? parsed.photoURL : null,
+      isAnonymous: Boolean(parsed.isAnonymous),
+      savedAt: typeof parsed.savedAt === 'number' ? parsed.savedAt : Date.now(),
+    };
+  } catch {
+    return null;
+  }
 }
 
-export const localCache = { set, get, clear, clearAllCache, getCacheSize, getCachedUid, setCachedUid, clearCachedUid };
+function setCachedSession(session: Omit<CachedSession, 'savedAt'> & { savedAt?: number }): void {
+  if (!session.uid) return;
+  setCachedUid(session.uid);
+  try {
+    const payload: CachedSession = {
+      uid: session.uid,
+      email: session.email ?? null,
+      displayName: session.displayName ?? null,
+      photoURL: session.photoURL ?? null,
+      isAnonymous: Boolean(session.isAnonymous),
+      savedAt: session.savedAt ?? Date.now(),
+    };
+    localStorage.setItem(SESSION_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore
+  }
+}
+
+function clearCachedUid(): void {
+  try {
+    localStorage.removeItem(AUTH_KEY);
+    localStorage.removeItem(SESSION_KEY);
+  } catch { /* ignore */ }
+}
+
+export const localCache = {
+  set,
+  get,
+  clear,
+  clearAllCache,
+  getCacheSize,
+  exportUserEntries,
+  importUserEntries,
+  getCachedUid,
+  setCachedUid,
+  getCachedSession,
+  setCachedSession,
+  clearCachedUid,
+};

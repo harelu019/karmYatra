@@ -8,10 +8,12 @@ import { readTextDocumentFromUser } from '@/lib/platform/files';
 import { startBackgroundActivity } from '@/lib/backgroundActivities';
 import { getStartupProgress } from '@/lib/loadingCoordinator';
 import { parseIcsCalendarOffMainThread } from '@/utils/icsImportClient';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 export function PluginsSettings() {
   const { user, isLocalWorkspace } = useAuth();
   const { calendar, googleCalendar } = useCalendarIntegration();
+  const { isOnline } = useOnlineStatus();
   const [importingCalendar, setImportingCalendar] = React.useState(false);
   const [removingCalendarId, setRemovingCalendarId] = React.useState<string | null>(null);
   const [confirmingCalendarRemoval, setConfirmingCalendarRemoval] = React.useState<string | null>(null);
@@ -39,9 +41,11 @@ export function PluginsSettings() {
     : null;
   const googleSyncButtonLabel = googleCalendar.status === 'syncing'
     ? 'Syncing…'
-    : googleCalendar.connection
-      ? googleCalendar.status === 'connected' ? 'Sync now' : 'Reconnect to sync'
-      : 'Connect Google Calendar';
+    : !isOnline
+      ? googleCalendar.connection ? 'Offline · cached' : 'Offline · connect online'
+      : googleCalendar.connection
+        ? googleCalendar.status === 'connected' ? 'Sync now' : 'Reconnect to sync'
+        : 'Connect Google Calendar';
 
   const importCalendarFile = async () => {
     if (importingCalendar || calendar.loading) return;
@@ -147,7 +151,7 @@ export function PluginsSettings() {
           </div>}
           {googleCalendar.connection && <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">Automatic sync runs while Karmyatra is open and online. Google access tokens stay in memory; reconnect after a restart or when Google expires the token. Cached events remain available offline.</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
-            <button type="button" onClick={() => { void googleCalendar.syncNow(); }} disabled={googleCalendar.status === 'syncing'} className="app-button-secondary inline-flex h-9 items-center gap-2 px-3 text-xs font-semibold transition disabled:cursor-wait disabled:opacity-60">
+            <button type="button" onClick={() => { void googleCalendar.syncNow(); }} disabled={googleCalendar.status === 'syncing' || !isOnline} className="app-button-secondary inline-flex h-9 items-center gap-2 px-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60">
               <RefreshCw className={`h-3.5 w-3.5 ${googleCalendar.status === 'syncing' ? 'animate-spin' : ''}`} />{googleSyncButtonLabel}
             </button>
             {googleCalendar.connection && !confirmingGoogleDisconnect && <button type="button" onClick={() => setConfirmingGoogleDisconnect(true)} className="h-9 rounded-xl px-3 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground">Disconnect</button>}

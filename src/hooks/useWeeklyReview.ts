@@ -10,6 +10,7 @@ import {
   setDoc,
 } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
+import { localCache } from '@/lib/localCache';
 import { useAuth } from '@/context/AuthContext';
 import { useLocalDateId } from './useWallClock';
 import { getWeekId, getWeekDates } from '@/utils/weeklyReviewDates';
@@ -46,10 +47,14 @@ export function useWeeklyReview() {
   const uid = user?.uid ?? '';
   const todayId = useLocalDateId();
   const currentWeekId = useMemo(() => getWeekId(parseLocalDateId(todayId) ?? new Date()), [todayId]);
-  const [reviewState, setReviewState] = useState<{ uid: string; reviews: WeeklyReview[] }>({ uid, reviews: [] });
+  const cachedInitial = uid ? localCache.get<WeeklyReview[]>(uid, 'weeklyReviews') : null;
+  const [reviewState, setReviewState] = useState<{ uid: string; reviews: WeeklyReview[] }>(() => ({
+    uid,
+    reviews: cachedInitial ?? [],
+  }));
   const allReviews = reviewState.uid === uid ? reviewState.reviews : [];
   const currentWeek = allReviews.find(review => review.weekId === currentWeekId) ?? null;
-  const [loading, setLoading] = useState(true);
+  const [loading, setLoading] = useState(() => cachedInitial === null);
   const [error, setError] = useState<string | null>(null);
   const requestGate = useRef(createScopedRequestGate()).current;
   const scope = `${uid}:${currentWeekId}`;
@@ -65,19 +70,32 @@ export function useWeeklyReview() {
       return;
     }
 
-    setLoading(true);
+    const cached = localCache.get<WeeklyReview[]>(uid, 'weeklyReviews');
+    if (cached !== null) {
+      setReviewState({ uid, reviews: cached });
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+
     try {
       const reviewsRef = collection(db, 'users', uid, 'weeklyReviews');
       const reviewsQuery = query(reviewsRef, orderBy('weekId', 'desc'));
       const snapshot = await getDocs(reviewsQuery);
       if (!isCurrent()) return;
       const reviews = snapshot.docs.map((reviewDoc) => reviewDoc.data() as WeeklyReview);
+      localCache.set(uid, 'weeklyReviews', reviews);
       setReviewState({ uid, reviews });
       setError(null);
     } catch (err) {
       if (!isCurrent()) return;
-      console.error('[useWeeklyReview] Failed to fetch reviews:', err);
-      setError('Failed to load weekly reviews.');
+      if (cached !== null) {
+        setReviewState({ uid, reviews: cached });
+        setError(null);
+      } else {
+        console.error('[useWeeklyReview] Failed to fetch reviews:', err);
+        setError('Failed to load weekly reviews.');
+      }
     } finally {
       if (isCurrent()) setLoading(false);
     }
@@ -97,6 +115,23 @@ export function useWeeklyReview() {
       const weekDates = getWeekDates(weekId);
       const existing = allReviews.find((review) => review.weekId === weekId);
       const reviewRef = doc(db, 'users', uid, 'weeklyReviews', weekId);
+      const nowIso = new Date().toISOString();
+      const optimisticEntry: WeeklyReview = {
+        weekId,
+        weekStartDate: weekDates.start,
+        weekEndDate: weekDates.end,
+        responses,
+        createdAt: existing?.createdAt ?? nowIso,
+        updatedAt: nowIso,
+        draftSavedAt: nowIso,
+      };
+      const nextReviews = [
+        optimisticEntry,
+        ...allReviews.filter((item) => item.weekId !== weekId),
+      ].sort((a, b) => b.weekId.localeCompare(a.weekId));
+      localCache.set(uid, 'weeklyReviews', nextReviews);
+      setReviewState({ uid, reviews: nextReviews });
+
       const payload = {
         weekId,
         weekStartDate: weekDates.start,
@@ -116,10 +151,13 @@ export function useWeeklyReview() {
   const deleteReview = useCallback(
     async (weekId: string) => {
       if (!uid) throw new Error('User not authenticated');
+      const nextReviews = allReviews.filter((item) => item.weekId !== weekId);
+      localCache.set(uid, 'weeklyReviews', nextReviews);
+      setReviewState({ uid, reviews: nextReviews });
       await deleteDoc(doc(db, 'users', uid, 'weeklyReviews', weekId));
       await fetchAllReviews();
     },
-    [uid, fetchAllReviews]
+    [uid, allReviews, fetchAllReviews]
   );
 
   return {

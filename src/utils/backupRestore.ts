@@ -9,13 +9,14 @@ export interface KarmyatraFullBackup {
   schemaVersion: 2;
   exportedAt: string;
   source: 'Karmyatra Ecosystem Plan 2';
+  verification?: 'server-verified' | 'cached-offline';
   data: Partial<Record<BackupCollection, BackupItem[]>>;
 }
 
-export async function exportAllUserData(uid: string): Promise<boolean> {
+export async function exportAllUserData(uid: string): Promise<{ saved: boolean; cachedOffline: boolean }> {
   if (!uid) throw new Error('User not authenticated');
   const data: KarmyatraFullBackup['data'] = {};
-  // Do not label an incomplete cache fallback as a full backup.
+  let cachedOffline = false;
   for (const name of BACKUP_COLLECTIONS) {
     const snapshot = await getDocs(collection(db, 'users', uid, name)).catch((failure: unknown) => {
       if (name === DAY_CHALLENGES_COLLECTION && failure && typeof failure === 'object' && 'code' in failure && failure.code === 'permission-denied') {
@@ -23,17 +24,22 @@ export async function exportAllUserData(uid: string): Promise<boolean> {
       }
       throw failure;
     });
-    if (snapshot.metadata.fromCache) throw new Error('Connect to the internet to create a verified full backup.');
+    if (snapshot.metadata.fromCache) cachedOffline = true;
     data[name] = snapshot.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => name !== 'calendarEvents' || (item as BackupItem).source !== 'google');
   }
   const payload: KarmyatraFullBackup = {
-    schemaVersion: 2, exportedAt: new Date().toISOString(), source: 'Karmyatra Ecosystem Plan 2', data,
+    schemaVersion: 2,
+    exportedAt: new Date().toISOString(),
+    source: 'Karmyatra Ecosystem Plan 2',
+    verification: cachedOffline ? 'cached-offline' : 'server-verified',
+    data,
   };
-  return saveTextFile(
+  const saved = await saveTextFile(
     `karmyatra_full_backup_${Date.now()}.json`,
     JSON.stringify(payload, null, 2),
     { name: 'Karmyatra backup', extensions: ['json'] },
   );
+  return { saved, cachedOffline };
 }
 
 export interface BackupRestoreProgress {

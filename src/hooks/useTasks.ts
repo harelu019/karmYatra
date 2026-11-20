@@ -11,6 +11,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocFromCache,
   setDoc,
   query,
   orderBy,
@@ -18,7 +19,8 @@ import {
   writeBatch,
   runTransaction,
 } from '@/lib/dataStore';
-import { isTransientNetworkError } from '@/lib/firebaseNetwork';
+import { getFirestoreNetworkPaused, isTransientNetworkError, subscribeFirestoreNetwork } from '@/lib/firebaseNetwork';
+import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
@@ -731,8 +733,40 @@ function useTasksState(): UseTasksReturn {
 
     let cancelled = false;
     const resolveArrived = async () => {
+      const isCloudOffline =
+        uid !== LOCAL_WORKSPACE_UID
+        && ((typeof navigator !== 'undefined' && navigator.onLine === false) || getFirestoreNetworkPaused());
+
       for (const [dateId, ids] of byDate) {
         const dayRef = doc(db, 'users', uid, 'dailyHabits', dateId);
+        if (isCloudOffline) {
+          const cachedDay = localCache.get<Record<string, unknown>>(uid, `habits:${dateId}`)
+            ?? (await getDocFromCache(dayRef).then((snap) => snap.data()).catch(() => undefined));
+          const raw = cachedDay?.segments;
+          const segments: TimeSegment[] = Array.isArray(raw)
+            ? raw.filter((segment) => typeof segment?.id === 'string' && typeof segment?.name === 'string')
+            : [];
+          const storedById = new Map(tasks.map((item) => [item.id, item]));
+          for (let start = 0; start < ids.length; start += 450) {
+            if (cancelled || activeUid.current !== uid) return;
+            const batch = writeBatch(db);
+            let count = 0;
+            for (const taskId of ids.slice(start, start + 450)) {
+              const task = storedById.get(taskId);
+              if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId) continue;
+              const name = task.linkedTemplateName?.trim().toLowerCase();
+              const segment = name && segments.find((item) => item.name.trim().toLowerCase() === name);
+              batch.update(doc(db, 'users', uid, 'segmentTasks', taskId), {
+                resolved: true,
+                ...(segment ? { segmentId: segment.id, segmentName: segment.name } : {}),
+              });
+              count += 1;
+            }
+            if (count > 0) await batch.commit().catch(() => {});
+          }
+          continue;
+        }
+
         for (let start = 0; start < ids.length; start += 450) {
           if (cancelled || activeUid.current !== uid) return;
           const refs = ids.slice(start, start + 450).map((id) => doc(db, 'users', uid, 'segmentTasks', id));
@@ -756,16 +790,22 @@ function useTasksState(): UseTasksReturn {
               });
             }, { workspaceUid: uid });
           } catch (error) {
-            console.warn('[useTasks] Could not resolve task time blocks', error);
+            if (!isTransientNetworkError(error)) {
+              console.warn('[useTasks] Could not resolve task time blocks', error);
+            }
           }
         }
       }
     };
 
     void resolveArrived();
+    const stopFirestore = subscribeFirestoreNetwork((paused) => {
+      if (!paused) void resolveArrived();
+    });
     window.addEventListener('online', resolveArrived);
     return () => {
       cancelled = true;
+      stopFirestore();
       window.removeEventListener('online', resolveArrived);
     };
   }, [tasks, todayId, uid]);

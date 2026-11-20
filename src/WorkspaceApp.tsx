@@ -19,7 +19,9 @@ import { GlobalQuickAddModal } from "@/components/capture/GlobalQuickAddModal";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { DesktopBridge } from "@/components/desktop/DesktopBridge";
 import { BreakImmersiveOverlay } from "@/components/focus/BreakImmersiveOverlay";
+import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
+import { useWorkspaceConnectionNotice } from "@/hooks/useWorkspaceConnectionNotice";
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
 
@@ -216,6 +218,8 @@ function Router() {
 }
 
 export default function WorkspaceApp({ uid }: { uid: string }) {
+  const { isLocalWorkspace, isOfflineSession } = useAuth();
+  useWorkspaceConnectionNotice(isLocalWorkspace, { isOfflineSession });
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddInitialText, setQuickAddInitialText] = useState("");
   const [quickAddDateId, setQuickAddDateId] = useState<string | undefined>();

@@ -2,7 +2,7 @@ import { precacheAndRoute } from 'workbox-precaching';
 import { cleanupOutdatedCaches } from 'workbox-precaching';
 import { NavigationRoute, registerRoute } from 'workbox-routing';
 import { createHandlerBoundToURL } from 'workbox-precaching';
-import { CacheFirst, NetworkFirst, NetworkOnly } from 'workbox-strategies';
+import { CacheFirst, NetworkFirst, NetworkOnly, StaleWhileRevalidate } from 'workbox-strategies';
 import { ExpirationPlugin } from 'workbox-expiration';
 import { clientsClaim } from 'workbox-core';
 
@@ -34,6 +34,21 @@ self.addEventListener('message', (event) => {
   if (event.data?.type === 'SKIP_WAITING') self.skipWaiting();
 });
 
+registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/fonts/'),
+  new CacheFirst({
+    cacheName: 'karmyatra-local-fonts-v1',
+    plugins: [new ExpirationPlugin({ maxEntries: 30, maxAgeSeconds: 60 * 60 * 24 * 365 })],
+  }),
+);
+registerRoute(
+  ({ url }) => url.origin === self.location.origin
+    && (url.pathname.startsWith('/assets/') || url.pathname.startsWith('/attention.') || /^\/(?:icon-|favicon\.|apple-touch-icon|manifest\.)/i.test(url.pathname)),
+  new StaleWhileRevalidate({
+    cacheName: 'karmyatra-static-assets-v1',
+    plugins: [new ExpirationPlugin({ maxEntries: 80, maxAgeSeconds: 60 * 60 * 24 * 30 })],
+  }),
+);
 registerRoute(
   ({ url }) => /^https:\/\/fonts\.(googleapis|gstatic)\.com\/.*/i.test(url.href),
   new CacheFirst({

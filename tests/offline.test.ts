@@ -194,3 +194,121 @@ test('habit cell updates preserve other days and templates while clearing stale 
   assert.deepEqual(data.historyLogs[id]['2026-11-10'], { status: 'skipped' });
   assert.deepEqual(data.historyLogs.other['2026-11-11'], { status: 'finished' });
 });
+
+test('offlineIntentQueue replays queued cloud edits sequentially and pauses on transient network failures', async () => {
+  const {
+    enqueueOfflineIntent,
+    listOfflineIntents,
+    flushOfflineIntents,
+    dismissOfflineIntent,
+  } = await import('../src/lib/offlineIntentQueue');
+
+  await enqueueOfflineIntent({
+    id: 'test-intent-1',
+    uid: 'cloud-uid',
+    kind: 'promiseHeal',
+    label: 'Heal promise: Daily Walk',
+    payload: { promiseId: 'p1' },
+  });
+  await enqueueOfflineIntent({
+    id: 'test-intent-2',
+    uid: 'cloud-uid',
+    kind: 'categoryMerge',
+    label: 'Merge category Focus -> Deep Work',
+    payload: { sourceId: 'cat-a', targetId: 'cat-b' },
+  });
+
+  const queued = await listOfflineIntents('cloud-uid');
+  assert.deepEqual(queued.map((q) => q.id), ['test-intent-1', 'test-intent-2']);
+
+  let attempt = 0;
+  const paused = await flushOfflineIntents('cloud-uid', {
+    canFlush: () => true,
+    executor: async () => {
+      attempt += 1;
+      if (attempt === 1) throw new Error('Check your internet connection.');
+    },
+  });
+  assert.equal(paused.flushed, 0);
+  assert.equal(paused.remaining, 2);
+  assert.equal((await listOfflineIntents('cloud-uid'))[0]?.state, 'pending');
+
+  const replayed: string[] = [];
+  const flushed = await flushOfflineIntents('cloud-uid', {
+    canFlush: () => true,
+    executor: async (intent) => {
+      replayed.push(intent.id);
+    },
+  });
+  assert.deepEqual(replayed, ['test-intent-1', 'test-intent-2']);
+  assert.equal(flushed.flushed, 2);
+  assert.equal(flushed.remaining, 0);
+
+  await enqueueOfflineIntent({
+    id: 'test-intent-3',
+    uid: 'cloud-uid',
+    kind: 'checkInNotes',
+    label: 'Save reflection notes',
+    payload: { tomorrowDate: '2026-11-12', noteBlock: 'Plan' },
+  });
+  await dismissOfflineIntent('test-intent-3');
+  assert.equal((await listOfflineIntents('cloud-uid')).length, 0);
+});
+
+test('localDatabase snapshot restore preserves newer existing documents when using if-empty mode', async () => {
+  const { restoreLocalDocuments, readAllLocalDocuments } = await import('../src/lib/storage/localDatabase');
+  const existingPath = path('snapshot-existing');
+  const restoredPath = path('snapshot-restored');
+  await setDoc(doc(db, existingPath), { title: 'Keep newer' });
+  const count = await restoreLocalDocuments([
+    { path: existingPath, data: { title: 'Stale backup' } },
+    { path: restoredPath, data: { title: 'Recovered note' } },
+  ], 'if-empty');
+  assert.equal(count, 1);
+  assert.equal((await getDoc(doc(db, existingPath))).data()?.title, 'Keep newer');
+  assert.equal((await getDoc(doc(db, restoredPath))).data()?.title, 'Recovered note');
+  const listed = await readAllLocalDocuments(`users/${LOCAL_WORKSPACE_UID}/tests/snapshot-`);
+  assert.equal(listed.length, 2);
+});
+
+test('localCache persists cached sessions offline and exports/imports only missing workspace keys', async () => {
+  const store = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      get length() { return store.size; },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+      clear: () => { store.clear(); },
+    },
+  });
+  const { localCache } = await import('../src/lib/localCache');
+  localCache.clearAllCache();
+  localCache.setCachedSession({
+    uid: 'user-123',
+    email: 'user@example.com',
+    displayName: 'Tester',
+    photoURL: null,
+    isAnonymous: false,
+  });
+  const session = localCache.getCachedSession();
+  assert.equal(session?.uid, 'user-123');
+  assert.equal(session?.email, 'user@example.com');
+  localCache.set('user-123', 'goals', [{ id: 'g1', title: 'Offline goal' }]);
+  const exported = localCache.exportUserEntries('user-123');
+  assert.ok('goals' in exported);
+
+  localCache.clear('user-123');
+  assert.equal(localCache.get('user-123', 'goals'), null);
+  localCache.set('user-123', 'promises', [{ id: 'p-newer' }]);
+  const importedCount = localCache.importUserEntries('user-123', {
+    ...exported,
+    promises: JSON.stringify({ uid: 'user-123', data: [{ id: 'p-older' }], savedAt: 1 }),
+  }, true);
+  assert.equal(importedCount, 1);
+  assert.deepEqual(localCache.get('user-123', 'goals'), [{ id: 'g1', title: 'Offline goal' }]);
+  assert.deepEqual(localCache.get('user-123', 'promises'), [{ id: 'p-newer' }]);
+});
+

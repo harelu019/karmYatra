@@ -10,6 +10,7 @@ import {
   Lock,
   Save,
   Sparkles,
+  WifiOff,
   X,
 } from 'lucide-react';
 import { DateField } from '@/components/ui/date-field';
@@ -32,6 +33,7 @@ import { useWeeklyReview } from '@/hooks/useWeeklyReview';
 import { useCoreWhyNote } from '@/hooks/useCoreWhyNote';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { toast } from '@/lib/toast';
 import { collapseMotion, fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import type { AnalysisRangePreset, AnalyticalCoachingStyle, BrutalTruthStyle, CoachingStyle } from '@/types/reports';
@@ -117,6 +119,7 @@ export function CoachingStudioPanel({
   compact = false,
 }: CoachingStudioPanelProps) {
   const { user } = useAuth();
+  const { isOnline } = useOnlineStatus();
   const uid = user?.uid ?? '';
   const { settings } = useSettings();
   const { todayId, boundaryHour } = useActivityDay();
@@ -362,6 +365,11 @@ export function CoachingStudioPanel({
   }
 
   async function handleProviderLink(event: MouseEvent<HTMLAnchorElement>, url: string, name: string) {
+    if (!isOnline) {
+      event.preventDefault();
+      toast.warning(`You're offline. Your ${name} prompt can still be copied now and opened once connected.`);
+      return;
+    }
     setProviderLabel(name);
     if (!isDesktopApp()) return;
     event.preventDefault();
@@ -739,8 +747,10 @@ export function CoachingStudioPanel({
               href={service.url}
               target="_blank"
               rel="noopener noreferrer"
+              aria-disabled={!isOnline}
+              title={!isOnline ? `${service.name} requires an internet connection` : `Open ${service.name}`}
               onClick={(event) => void handleProviderLink(event, service.url, service.name)}
-              className="ui-control flex h-10 items-center justify-center gap-1 rounded-xl border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-colors hover:bg-muted"
+              className={`ui-control flex h-10 items-center justify-center gap-1 rounded-xl border border-border/70 bg-card px-2.5 text-xs font-medium text-foreground transition-colors ${!isOnline ? 'cursor-not-allowed opacity-45' : 'hover:bg-muted'}`}
             >
               <ExternalLink className="h-3 w-3 text-muted-foreground" />
               <span>{service.name}</span>
@@ -748,6 +758,12 @@ export function CoachingStudioPanel({
           ))}
         </div>
       </div>
+      {!isOnline && (
+        <p className="flex items-center gap-1.5 text-[11px] text-muted-foreground">
+          <WifiOff className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+          <span>Offline mode: prompt copying, context cards, and local response archiving still work. External AI links unlock when online.</span>
+        </p>
+      )}
 
       {/* Paste-Back & Save AI Coaching Guidance */}
       <div className="overflow-hidden rounded-xl border border-border/70 bg-card/50">

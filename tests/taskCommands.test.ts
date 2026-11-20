@@ -291,8 +291,13 @@ test('the transaction limit includes generated repeats, with no partial completi
   assert.equal(await snapshot(getRecurrenceOccurrenceId(roots[0].id, nextDay)), undefined);
 });
 
-test('cloud transactions require reconnection while device transactions run offline', async () => {
-  await assert.rejects(commitTaskStatuses(context([], 'cloud-user'), ['unknown'], 'finished', 'Complete'), /Reconnect/);
+test('cloud and device task mutations run offline with workspace and availability guards', async () => {
+  await assert.rejects(commitTaskStatuses(context([], 'cloud-user'), ['unknown'], 'finished', 'Complete'), /no longer available/);
+  const cloudItem = task('cloud-offline-item');
+  const cloudCmds = context([cloudItem], 'cloud-user');
+  const action = await commitTaskStatuses(cloudCmds, [cloudItem.id], 'finished', 'Complete');
+  assert.equal(action.changes.length, 1);
+  assert.equal(action.changes[0]?.after?.status, 'finished');
   const inactiveWorkspace = { ...context([]), isCurrentWorkspace: () => false };
   await assert.rejects(commitTaskStatuses(inactiveWorkspace, ['unknown'], 'finished', 'Complete'), /workspace changed/);
 });

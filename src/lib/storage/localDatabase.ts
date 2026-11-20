@@ -2,13 +2,23 @@
 export const LOCAL_WORKSPACE_UID = 'karmyatra-local-workspace';
 export type StoredDocument = { path: string; data: Record<string, unknown> };
 export type LocalMutation = { path: string; apply: (previous: StoredDocument['data'] | undefined) => StoredDocument['data'] | undefined };
+export const OFFLINE_INTENTS_STORE = 'offlineIntents';
 let database: Promise<IDBDatabase> | undefined;
 
 export function openLocalDatabase(): Promise<IDBDatabase> {
   if (database) return database;
   database = new Promise((resolve, reject) => {
-    const request = indexedDB.open('karmyatra-workspace', 1);
-    request.onupgradeneeded = () => request.result.createObjectStore('documents', { keyPath: 'path' });
+    const request = indexedDB.open('karmyatra-workspace', 2);
+    request.onupgradeneeded = () => {
+      const db = request.result;
+      if (!db.objectStoreNames.contains('documents')) {
+        db.createObjectStore('documents', { keyPath: 'path' });
+      }
+      if (!db.objectStoreNames.contains(OFFLINE_INTENTS_STORE)) {
+        const intents = db.createObjectStore(OFFLINE_INTENTS_STORE, { keyPath: 'id' });
+        intents.createIndex('by_uid', 'uid', { unique: false });
+      }
+    };
     request.onerror = () => reject(request.error ?? new Error('Device storage could not open'));
     request.onblocked = () => reject(new Error('Close other Karma Yatra windows to upgrade device storage'));
     request.onsuccess = () => {
@@ -126,5 +136,131 @@ export async function transactLocalDocuments<T>(
       await write(result.mutations);
       finished = true;
     }).catch(abort);
+  });
+}
+
+export async function readAllLocalDocuments(prefix?: string): Promise<StoredDocument[]> {
+  const db = await openLocalDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('documents', 'readonly');
+    const store = transaction.objectStore('documents');
+    const request = prefix
+      ? store.getAll(IDBKeyRange.bound(prefix, `${prefix}\uffff`))
+      : store.getAll();
+    transaction.oncomplete = () => resolve((request.result as StoredDocument[]) ?? []);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not read device documents'));
+  });
+}
+
+export async function countLocalDocuments(prefix?: string): Promise<number> {
+  const db = await openLocalDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('documents', 'readonly');
+    const store = transaction.objectStore('documents');
+    const request = prefix
+      ? store.count(IDBKeyRange.bound(prefix, `${prefix}\uffff`))
+      : store.count();
+    transaction.oncomplete = () => resolve(typeof request.result === 'number' ? request.result : 0);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not count device documents'));
+  });
+}
+
+export async function restoreLocalDocuments(
+  docs: StoredDocument[],
+  mode: 'if-empty' | 'replace' = 'if-empty',
+): Promise<number> {
+  if (!docs.length) return 0;
+  const db = await openLocalDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction('documents', 'readwrite');
+    const store = transaction.objectStore('documents');
+    let written = 0;
+    const apply = async () => {
+      for (const item of docs) {
+        if (!item || typeof item.path !== 'string' || !item.path || !item.data || typeof item.data !== 'object') {
+          continue;
+        }
+        if (mode === 'if-empty') {
+          const existing = await new Promise<StoredDocument | undefined>((done, fail) => {
+            const req = store.get(item.path);
+            req.onsuccess = () => done(req.result as StoredDocument | undefined);
+            req.onerror = () => fail(req.error);
+          });
+          if (existing) continue;
+        }
+        await new Promise<void>((done, fail) => {
+          const req = store.put({ path: item.path, data: item.data });
+          req.onsuccess = () => { written += 1; done(); };
+          req.onerror = () => fail(req.error);
+        });
+      }
+    };
+    void apply().catch(() => {
+      try { transaction.abort(); } catch { /* Already aborted. */ }
+    });
+    transaction.oncomplete = () => resolve(written);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not restore device documents'));
+  });
+}
+
+export async function readOfflineIntentRecords(uid?: string): Promise<Record<string, unknown>[]> {
+  const db = await openLocalDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(OFFLINE_INTENTS_STORE, 'readonly');
+    const store = transaction.objectStore(OFFLINE_INTENTS_STORE);
+    const request = uid ? store.index('by_uid').getAll(uid) : store.getAll();
+    transaction.oncomplete = () => resolve((request.result as Record<string, unknown>[]) ?? []);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not read queued actions'));
+  });
+}
+
+export async function putOfflineIntentRecord(record: Record<string, unknown>): Promise<void> {
+  const db = await openLocalDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(OFFLINE_INTENTS_STORE, 'readwrite');
+    transaction.objectStore(OFFLINE_INTENTS_STORE).put(record);
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not save queued action'));
+  });
+}
+
+export async function deleteOfflineIntentRecord(id: string): Promise<void> {
+  const db = await openLocalDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(OFFLINE_INTENTS_STORE, 'readwrite');
+    transaction.objectStore(OFFLINE_INTENTS_STORE).delete(id);
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not remove queued action'));
+  });
+}
+
+export async function restoreOfflineIntentRecords(records: Record<string, unknown>[]): Promise<number> {
+  if (!records.length) return 0;
+  const db = await openLocalDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(OFFLINE_INTENTS_STORE, 'readwrite');
+    const store = transaction.objectStore(OFFLINE_INTENTS_STORE);
+    let written = 0;
+    const apply = async () => {
+      for (const item of records) {
+        if (!item || typeof item.id !== 'string' || !item.id || typeof item.uid !== 'string') continue;
+        const existing = await new Promise<Record<string, unknown> | undefined>((done, fail) => {
+          const req = store.get(item.id as string);
+          req.onsuccess = () => done(req.result as Record<string, unknown> | undefined);
+          req.onerror = () => fail(req.error);
+        });
+        if (existing) continue;
+        await new Promise<void>((done, fail) => {
+          const req = store.put(item);
+          req.onsuccess = () => { written += 1; done(); };
+          req.onerror = () => fail(req.error);
+        });
+      }
+    };
+    void apply().catch(() => {
+      try { transaction.abort(); } catch { /* Already aborted. */ }
+    });
+    transaction.oncomplete = () => resolve(written);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not restore queued actions'));
   });
 }

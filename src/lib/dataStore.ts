@@ -4,21 +4,35 @@
 import * as cloud from 'firebase/firestore';
 import { LOCAL_WORKSPACE_UID, commitLocalMutations, transactLocalDocuments, readLocalCollection, readLocalDocument, type LocalMutation } from './storage/localDatabase';
 import { mergeLocalValues, updateLocalFields, type LocalTransform } from './storage/localValues';
-import { reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy } from './firebaseNetwork';
+import { getFirestoreNetworkPaused, isTransientNetworkError, reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy } from './firebaseNetwork';
 export { Timestamp } from 'firebase/firestore';
 export type { DocumentReference } from 'firebase/firestore';
 export { collection, doc } from 'firebase/firestore';
 
 type Constraint = { kind: 'where'; field: string; op: string; value: unknown } | { kind: 'order'; field: string; direction: string } | { kind: 'limit'; count: number };
 type Selection = { path: string; constraints: Constraint[] };
-export type CloudWriteHealth = { pendingWrites: number; lastWriteError: string | null; lastSuccessfulWriteAt: number | null };
-let cloudWriteHealth: CloudWriteHealth = { pendingWrites: 0, lastWriteError: null, lastSuccessfulWriteAt: null };
+export type CloudWriteHealth = {
+  pendingWrites: number;
+  pendingSnapshotWrites: number;
+  lastWriteError: string | null;
+  lastSuccessfulWriteAt: number | null;
+};
+let cloudWriteHealth: CloudWriteHealth = {
+  pendingWrites: 0,
+  pendingSnapshotWrites: 0,
+  lastWriteError: null,
+  lastSuccessfulWriteAt: null,
+};
+const pendingWriteSnapshotIds = new Set<number>();
 const cloudWriteListeners = new Set<(health: CloudWriteHealth) => void>();
 function publishCloudWriteHealth() {
-  const snapshot = { ...cloudWriteHealth };
+  const snapshot = { ...cloudWriteHealth, pendingSnapshotWrites: pendingWriteSnapshotIds.size };
+  cloudWriteHealth = snapshot;
   for (const listener of cloudWriteListeners) listener(snapshot);
 }
-export function getCloudWriteHealth(): CloudWriteHealth { return cloudWriteHealth; }
+export function getCloudWriteHealth(): CloudWriteHealth {
+  return { ...cloudWriteHealth, pendingSnapshotWrites: pendingWriteSnapshotIds.size };
+}
 export function subscribeCloudWriteHealth(listener: (health: CloudWriteHealth) => void): () => void {
   cloudWriteListeners.add(listener);
   listener(getCloudWriteHealth());
@@ -71,12 +85,17 @@ function trackCloudRead<T>(promise: Promise<T>): Promise<T> {
   });
 }
 
-function trackCloudWrite<T>(promise: Promise<T>): Promise<T> {
+function isCloudWriteOffline(): boolean {
+  return (typeof navigator !== 'undefined' && navigator.onLine === false) || getFirestoreNetworkPaused();
+}
+
+function trackCloudWrite<T>(promise: Promise<T>, queueable = false): Promise<T> {
   cloudWriteHealth = { ...cloudWriteHealth, pendingWrites: cloudWriteHealth.pendingWrites + 1 };
   publishCloudWriteHealth();
-  return promise.then((result) => {
+  const tracked = promise.then((result) => {
     reportFirestoreNetworkHealthy();
     cloudWriteHealth = {
+      ...cloudWriteHealth,
       pendingWrites: Math.max(0, cloudWriteHealth.pendingWrites - 1),
       lastWriteError: null,
       lastSuccessfulWriteAt: Date.now(),
@@ -88,11 +107,21 @@ function trackCloudWrite<T>(promise: Promise<T>): Promise<T> {
     cloudWriteHealth = {
       ...cloudWriteHealth,
       pendingWrites: Math.max(0, cloudWriteHealth.pendingWrites - 1),
-      lastWriteError: error instanceof Error ? error.message : 'A cloud save failed',
+      lastWriteError: isTransientNetworkError(error)
+        ? null
+        : (error instanceof Error ? error.message : 'A cloud save failed'),
     };
     publishCloudWriteHealth();
     throw error;
   });
+  if (queueable && isCloudWriteOffline()) {
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'cloud-queued' } }));
+    }
+    void tracked.catch(() => {});
+    return Promise.resolve(undefined as T);
+  }
+  return tracked;
 }
 const selections = new WeakMap<object, Selection>();
 const constraints = new WeakMap<object, Constraint>();
@@ -235,6 +264,12 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
         ref,
         { includeMetadataChanges: true },
         (snapshot: any) => {
+          const hadPending = pendingWriteSnapshotIds.has(readId);
+          const hasPending = Boolean(snapshot?.metadata?.hasPendingWrites);
+          if (hasPending) pendingWriteSnapshotIds.add(readId);
+          else pendingWriteSnapshotIds.delete(readId);
+          if (hadPending !== hasPending) publishCloudWriteHealth();
+
           if (snapshot?.metadata?.fromCache) {
             cloudReadStates.set(readId, 'pending');
           } else {
@@ -259,6 +294,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
     }
     return () => {
       unsubscribe();
+      if (pendingWriteSnapshotIds.delete(readId)) publishCloudWriteHealth();
       if (cloudReadStates.delete(readId)) publishCloudReadHealth();
     };
   }
@@ -326,8 +362,17 @@ async function commit(mutations: LocalMutation[]) {
   const paths = mutations.map(item => item.path);
   notify(paths);
   getChannel()?.postMessage(paths);
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'localDb', paths } }));
+  }
 }
-export const setDoc = ((ref: cloud.DocumentReference, data: unknown, options?: cloud.SetOptions) => localPath(ref.path) ? commit([mutation(ref, 'set', data, options)]) : trackCloudWrite(options ? cloud.setDoc(ref, data as cloud.DocumentData, options) : cloud.setDoc(ref, data as cloud.DocumentData))) as typeof cloud.setDoc;
+export const setDoc = ((ref: cloud.DocumentReference, data: unknown, options?: cloud.SetOptions) =>
+  localPath(ref.path)
+    ? commit([mutation(ref, 'set', data, options)])
+    : trackCloudWrite(
+        options ? cloud.setDoc(ref, data as cloud.DocumentData, options) : cloud.setDoc(ref, data as cloud.DocumentData),
+        true,
+      )) as typeof cloud.setDoc;
 function updateArgs(args: unknown[]): unknown {
   if (typeof args[0] !== 'string' && !(args[0] instanceof FieldPath)) return args[0];
   const result: Array<[string[], unknown]> = [];
@@ -337,10 +382,23 @@ function updateArgs(args: unknown[]): unknown {
   }
   return result;
 }
-export const updateDoc = ((ref: cloud.DocumentReference, ...args: unknown[]) => localPath(ref.path) ? commit([mutation(ref, 'update', updateArgs(args))]) : trackCloudWrite((cloud.updateDoc as (...args: any[]) => Promise<void>)(ref, ...args))) as typeof cloud.updateDoc;
-export const deleteDoc = ((ref: cloud.DocumentReference) => localPath(ref.path) ? commit([mutation(ref, 'delete')]) : trackCloudWrite(cloud.deleteDoc(ref))) as typeof cloud.deleteDoc;
+export const updateDoc = ((ref: cloud.DocumentReference, ...args: unknown[]) =>
+  localPath(ref.path)
+    ? commit([mutation(ref, 'update', updateArgs(args))])
+    : trackCloudWrite((cloud.updateDoc as (...args: any[]) => Promise<void>)(ref, ...args), true)) as typeof cloud.updateDoc;
+export const deleteDoc = ((ref: cloud.DocumentReference) =>
+  localPath(ref.path)
+    ? commit([mutation(ref, 'delete')])
+    : trackCloudWrite(cloud.deleteDoc(ref), true)) as typeof cloud.deleteDoc;
 export const addDoc = (async (ref: cloud.CollectionReference, data: cloud.DocumentData) => {
-  if (!localPath(ref.path)) return trackCloudWrite(cloud.addDoc(ref, data));
+  if (!localPath(ref.path)) {
+    if (isCloudWriteOffline()) {
+      const created = cloud.doc(ref);
+      await trackCloudWrite(cloud.setDoc(created, data), true);
+      return created;
+    }
+    return trackCloudWrite(cloud.addDoc(ref, data));
+  }
   const created = cloud.doc(ref);
   await setDoc(created, data);
   return created;
@@ -369,7 +427,11 @@ export const writeBatch = ((db: cloud.Firestore) => {
       return batch;
     },
     delete(ref: cloud.DocumentReference) { if (use(ref)) pending.push(mutation(ref, 'delete')); else remote.delete(ref); return batch; },
-    commit() { if (committed) return Promise.reject(new Error('Batch has already been committed')); committed = true; return mode === 'local' ? commit(pending) : trackCloudWrite(remote.commit()); },
+    commit() {
+      if (committed) return Promise.reject(new Error('Batch has already been committed'));
+      committed = true;
+      return mode === 'local' ? commit(pending) : trackCloudWrite(remote.commit(), true);
+    },
   };
   return batch;
 }) as typeof cloud.writeBatch;

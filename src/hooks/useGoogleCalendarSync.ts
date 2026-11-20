@@ -115,6 +115,11 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
 
   const connectAndSync = useCallback(async () => {
     if (isSyncing.current) return false;
+    if (typeof navigator !== 'undefined' && !navigator.onLine) {
+      setStatus('offline');
+      toast.warning('Google Calendar sync needs an internet connection. Cached events remain available offline.');
+      return false;
+    }
     const connectTicket = operation.current;
     const provider = new GoogleAuthProvider();
     provider.addScope(GOOGLE_CALENDAR_SCOPE);
@@ -244,6 +249,26 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
   useEffect(() => {
     if (googleCalendarConnection && status === 'idle') setStatus(navigator.onLine ? 'needs-reconnect' : 'offline');
   }, [googleCalendarConnection, status]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onOffline = () => {
+      if (status !== 'idle') setStatus('offline');
+    };
+    const onOnline = () => {
+      setStatus((prev) => {
+        if (prev !== 'offline') return prev;
+        if (!googleCalendarConnection) return 'idle';
+        return accessToken ? 'connected' : 'needs-reconnect';
+      });
+    };
+    window.addEventListener('offline', onOffline);
+    window.addEventListener('online', onOnline);
+    return () => {
+      window.removeEventListener('offline', onOffline);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [accessToken, googleCalendarConnection, status]);
 
   return {
     connection: googleCalendarConnection,

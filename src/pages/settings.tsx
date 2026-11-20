@@ -238,13 +238,17 @@ export default function SettingsPage() {
   const handleExportAll = async () => {
     if (!uid) return;
     try {
-      const saved = await exportAllUserData(uid);
-      if (saved) {
+      const result = await exportAllUserData(uid);
+      if (result.saved) {
         const savedAt = Date.now();
         setLastBackupAt(savedAt);
         try { localStorage.setItem(backupKey, String(savedAt)); } catch { /* The backup file is already safely saved. */ }
         window.dispatchEvent(new Event('karmyatra:backup-saved'));
-        toast.success("Full ecosystem backup saved");
+        toast.success(
+          result.cachedOffline
+            ? "Offline cached backup saved (from local device cache)"
+            : "Full ecosystem backup saved",
+        );
       }
     } catch (e: any) {
       toast.error(e?.message || "Failed to export data");

@@ -171,7 +171,7 @@ export default function PromisesPage() {
             <p className="text-sm text-muted-foreground mt-2 font-normal leading-relaxed">
               Promises and commitments you make to yourself. An optional access PIN can be added whenever you choose.
             </p>
-            {canAccess && statusNeedsConnection && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">Cloud promise status changes and healing require an internet connection to protect your chosen heal limit. Title, notes, images, and health check-ins can still be edited offline.</p>}
+            {canAccess && statusNeedsConnection && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">While offline, promise status changes and healing are saved locally and queued to confirm against your heal limit when you reconnect.</p>}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
           </motion.div>
 

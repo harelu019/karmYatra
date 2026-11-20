@@ -36,6 +36,10 @@
     "allow-preview-alert-sound",
     "allow-stop-alert-preview",
     "allow-quit-desktop-app",
+    "allow-save-workspace-snapshot",
+    "allow-load-workspace-snapshot",
+    "allow-get-workspace-snapshot-meta",
+    "allow-delete-workspace-snapshot",
     {
       "identifier": "opener:allow-open-url",
       "allow": [

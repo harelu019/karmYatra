@@ -4,10 +4,11 @@ import * as React from 'react';
 import { motion } from 'framer-motion';
 import {
   Activity, ArrowRight, BookOpen, CalendarDays, Check, ChevronRight,
-  Eye, EyeOff, Flame, LockKeyhole, Mail, ShieldCheck, Sparkles, Timer, X,
+  Eye, EyeOff, Flame, LockKeyhole, Mail, ShieldCheck, Sparkles, Timer, WifiOff, X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/context/AuthContext';
+import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 
 type AuthMode = 'signin' | 'signup' | 'forgot';
 
@@ -46,6 +47,7 @@ const FEATURES = [
 
 export default function Login() {
   const { signInWithGoogle, signInWithEmail, signUpWithEmail, sendPasswordReset, signInAsGuest, openDeviceWorkspace, authError } = useAuth();
+  const { isOnline } = useOnlineStatus();
   const [authModalOpen, setAuthModalOpen] = React.useState(false);
   const [mode, setMode] = React.useState<AuthMode>('signin');
   const [displayName, setDisplayName] = React.useState('');
@@ -180,6 +182,7 @@ export default function Login() {
   };
 
   const authBusy = loading !== null;
+  const networkAuthDisabled = authBusy || !isOnline;
 
   return (
     <main className="lumina-public relative min-h-screen overflow-hidden bg-background text-foreground">
@@ -217,10 +220,11 @@ export default function Login() {
               {['Zero tracking', 'Offline first', 'Promises PIN access'].map((item) => <span key={item} className="rounded-full border border-border bg-card/60 px-3 py-1.5 text-xs text-muted-foreground">{item}</span>)}
             </div>
             <div className="mt-8 flex flex-wrap gap-3">
-              <button type="button" onClick={() => openAuth('signup')} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-6 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:brightness-110">Get started <ArrowRight className="h-4 w-4" /></button>
-              <button type="button" onClick={() => void handleGuestAuth()} disabled={authBusy} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-5 font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:opacity-50"><Sparkles className="h-4 w-4" />{loading === 'guest' ? 'Opening demo…' : 'Try demo as guest'}</button>
-              <button type="button" onClick={() => void handleDeviceWorkspace()} disabled={authBusy} className="inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border border-border bg-card/60 px-5 font-semibold text-foreground transition hover:bg-muted disabled:opacity-50">{loading === 'device' ? 'Opening workspace…' : 'Use on this device · offline'}</button>
+              <button type="button" onClick={() => openAuth('signup')} disabled={!isOnline} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-6 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">Get started <ArrowRight className="h-4 w-4" /></button>
+              <button type="button" onClick={() => void handleGuestAuth()} disabled={networkAuthDisabled} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-5 font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-50"><Sparkles className="h-4 w-4" />{loading === 'guest' ? 'Opening demo…' : 'Try demo as guest'}</button>
+              <button type="button" onClick={() => void handleDeviceWorkspace()} disabled={authBusy} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border px-5 font-semibold transition disabled:opacity-50 ${!isOnline ? 'border-primary/50 bg-primary/15 text-foreground shadow-md shadow-primary/15 hover:bg-primary/20' : 'border-border bg-card/60 text-foreground hover:bg-muted'}`}>{loading === 'device' ? 'Opening workspace…' : 'Use on this device · offline'}</button>
             </div>
+            {!isOnline && <div role="status" className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100"><WifiOff className="h-4 w-4 shrink-0 text-amber-300" /><span>You’re offline. Sign-in and guest demo require an internet connection, or launch Karmyatra directly on this device above.</span></div>}
             {authError && <div role="alert" className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100">Your previous sign-in session could not be restored. Sign in again or use the on-device workspace.</div>}
             <p className="mt-4 text-sm text-muted-foreground">Already have an account? <button type="button" onClick={() => openAuth('signin')} className="text-accent underline decoration-accent/50 underline-offset-4 hover:text-primary">Sign in</button></p>
           </div>
@@ -291,8 +295,8 @@ export default function Login() {
           <h2 className="font-serif text-3xl font-medium sm:text-4xl">Ready for a calmer day?</h2>
           <p className="mx-auto mt-3 max-w-lg text-sm text-muted-foreground">Explore instantly with the guest demo, or sign in to keep your data in sync.</p>
           <div className="mt-6 flex flex-wrap justify-center gap-3">
-            <button type="button" onClick={() => openAuth('signin')} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-7 font-semibold text-primary-foreground hover:brightness-110">Sign in <ArrowRight className="h-4 w-4" /></button>
-            <button type="button" onClick={() => void handleGuestAuth()} disabled={authBusy} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-7 font-semibold text-amber-200 hover:bg-amber-300/15 disabled:opacity-50">Try the demo</button>
+            <button type="button" onClick={() => openAuth('signin')} disabled={!isOnline} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-7 font-semibold text-primary-foreground hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">Sign in <ArrowRight className="h-4 w-4" /></button>
+            <button type="button" onClick={() => void handleGuestAuth()} disabled={networkAuthDisabled} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-7 font-semibold text-amber-200 hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-50">Try the demo</button>
           </div>
         </section>
         <footer className="mx-auto flex max-w-[1200px] flex-wrap justify-between gap-3 border-t border-border px-5 py-7 text-xs text-muted-foreground sm:px-8">
@@ -322,24 +326,25 @@ export default function Login() {
               {(['signin', 'signup'] as const).map((tab) => <button key={tab} type="button" role="tab" aria-selected={mode === tab} onClick={() => { setMode(tab); setFormError(null); setResetSent(false); }} className={`min-h-10 flex-1 rounded-lg px-3 text-xs font-semibold transition ${mode === tab ? 'bg-muted text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{tab === 'signin' ? 'Sign in' : 'Create account'}</button>)}
             </div> : <button type="button" onClick={() => { setMode('signin'); setFormError(null); setResetSent(false); }} className="mb-4 text-xs font-semibold text-primary hover:underline">← Back to sign in</button>}
 
+            {!isOnline && <div role="status" className="mb-4 flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100"><WifiOff className="h-4 w-4 shrink-0 text-amber-300" /><span>Offline — connect to the internet to sign in, or close this window to use the on-device workspace.</span></div>}
             {formError && <div role="alert" className="mb-4 rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2.5 text-xs leading-relaxed text-destructive">{formError}</div>}
             {mode === 'forgot' && resetSent && <div role="status" className="mb-4 rounded-xl border border-emerald-300/20 bg-emerald-300/10 p-3 text-xs text-emerald-200">Password reset email sent. Check your inbox for the next steps.</div>}
 
             {mode !== 'forgot' && <div className="mb-4 flex flex-col gap-2.5">
-              <button type="button" onClick={() => void handleGoogleAuth()} disabled={authBusy} className="inline-flex min-h-11 w-full items-center justify-center gap-3 rounded-xl bg-white px-4 text-sm font-semibold text-[#1a1a2b] transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-55">
+              <button type="button" onClick={() => void handleGoogleAuth()} disabled={networkAuthDisabled} className="inline-flex min-h-11 w-full items-center justify-center gap-3 rounded-xl bg-white px-4 text-sm font-semibold text-[#1a1a2b] transition hover:bg-white/90 disabled:cursor-not-allowed disabled:opacity-55">
                 {loading === 'google' ? <Spinner /> : <GoogleIcon className="h-[18px] w-[18px]" />}{loading === 'google' ? 'Connecting to Google…' : 'Continue with Google'}
               </button>
-              <button type="button" onClick={() => void handleGuestAuth()} disabled={authBusy} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-4 text-sm font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-55">
+              <button type="button" onClick={() => void handleGuestAuth()} disabled={networkAuthDisabled} className="flex min-h-11 w-full items-center justify-between gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-4 text-sm font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-55">
                 <span className="inline-flex items-center gap-2">{loading === 'guest' ? <Spinner /> : <Sparkles className="h-4 w-4" />}{loading === 'guest' ? 'Opening guest demo…' : 'Try the demo as guest'}</span><span className="rounded-md bg-amber-300/15 px-2 py-1 font-mono text-[9px] uppercase tracking-wider">Instant access</span>
               </button>
               <div className="flex items-center gap-3 py-1 text-muted-foreground"><span className="h-px flex-1 bg-border" /><span className="font-mono text-[9px] uppercase tracking-[.15em]">or with email</span><span className="h-px flex-1 bg-border" /></div>
             </div>}
 
             <form onSubmit={handleEmailFormSubmit} className="space-y-3.5">
-              {mode === 'signup' && <div><label htmlFor="auth-name" className="mb-1.5 block text-xs font-medium">Name <span className="text-muted-foreground">(optional)</span></label><input id="auth-name" type="text" autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Your name" disabled={authBusy} className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none transition placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-60" /></div>}
-              <div><label htmlFor="auth-email" className="mb-1.5 block text-xs font-medium">Email address</label><span className="relative block"><Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" disabled={authBusy} className="h-11 w-full rounded-xl border border-input bg-background pl-10 pr-3.5 text-sm outline-none transition placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-60" /></span></div>
-              {mode !== 'forgot' && <div><div className="mb-1.5 flex items-center justify-between"><label htmlFor="auth-password" className="text-xs font-medium">Password</label>{mode === 'signin' && <button type="button" onClick={() => { setMode('forgot'); setFormError(null); setResetSent(false); }} className="text-xs text-accent hover:underline">Forgot password?</button>}</div><span className="relative block"><LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><input id="auth-password" type={showPassword ? 'text' : 'password'} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" disabled={authBusy} className="h-11 w-full rounded-xl border border-input bg-background pl-10 pr-12 text-sm outline-none transition placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-60" /><button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span>{mode === 'signup' && <span className="mt-1 block text-[10px] text-muted-foreground">Use at least 6 characters.</span>}</div>}
-              <button type="submit" disabled={authBusy} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-55">
+              {mode === 'signup' && <div><label htmlFor="auth-name" className="mb-1.5 block text-xs font-medium">Name <span className="text-muted-foreground">(optional)</span></label><input id="auth-name" type="text" autoComplete="name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} placeholder="Your name" disabled={networkAuthDisabled} className="h-11 w-full rounded-xl border border-input bg-background px-3.5 text-sm outline-none transition placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-60" /></div>}
+              <div><label htmlFor="auth-email" className="mb-1.5 block text-xs font-medium">Email address</label><span className="relative block"><Mail className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><input id="auth-email" type="email" autoComplete="email" required value={email} onChange={(event) => setEmail(event.target.value)} placeholder="name@example.com" disabled={networkAuthDisabled} className="h-11 w-full rounded-xl border border-input bg-background pl-10 pr-3.5 text-sm outline-none transition placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-60" /></span></div>
+              {mode !== 'forgot' && <div><div className="mb-1.5 flex items-center justify-between"><label htmlFor="auth-password" className="text-xs font-medium">Password</label>{mode === 'signin' && <button type="button" onClick={() => { setMode('forgot'); setFormError(null); setResetSent(false); }} className="text-xs text-accent hover:underline">Forgot password?</button>}</div><span className="relative block"><LockKeyhole className="pointer-events-none absolute left-3.5 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" /><input id="auth-password" type={showPassword ? 'text' : 'password'} autoComplete={mode === 'signup' ? 'new-password' : 'current-password'} required value={password} onChange={(event) => setPassword(event.target.value)} placeholder="Enter your password" disabled={networkAuthDisabled} className="h-11 w-full rounded-xl border border-input bg-background pl-10 pr-12 text-sm outline-none transition placeholder:text-muted-foreground/60 focus:border-primary focus:ring-2 focus:ring-primary/25 disabled:opacity-60" /><button type="button" onClick={() => setShowPassword((shown) => !shown)} aria-label={showPassword ? 'Hide password' : 'Show password'} className="absolute right-1 top-1 flex h-9 w-9 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground">{showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}</button></span>{mode === 'signup' && <span className="mt-1 block text-[10px] text-muted-foreground">Use at least 6 characters.</span>}</div>}
+              <button type="submit" disabled={networkAuthDisabled} className="inline-flex min-h-11 w-full items-center justify-center gap-2 rounded-xl bg-primary px-4 text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-55">
                 {loading === 'email' || loading === 'reset' ? <><Spinner />{loading === 'reset' ? 'Sending recovery link…' : 'Please wait…'}</> : <>{mode === 'forgot' ? 'Send reset link' : mode === 'signup' ? 'Create account' : 'Sign in'} <ArrowRight className="h-4 w-4" /></>}
               </button>
             </form>

@@ -2,9 +2,15 @@ import * as React from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { emitTo, listen } from '@tauri-apps/api/event';
 import { useLocation } from 'wouter';
+import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { isDesktopApp } from '@/lib/platform/runtime';
+import {
+  clearScheduledDesktopSnapshot,
+  saveDesktopWorkspaceSnapshot,
+  scheduleDesktopWorkspaceSnapshot,
+} from '@/lib/platform/desktopSnapshots';
 import { toast } from '@/lib/toast';
 import { getElapsedSeconds } from '@/utils/activeFocusSession';
 import type { ActiveFocusSession } from '@/types/focus';
@@ -17,11 +23,13 @@ function displaySeconds(session: ActiveFocusSession | null, fallback: number) {
 
 /** Connects the native tray and global shortcut to app actions. */
 export function DesktopBridge() {
+  const { user } = useAuth();
   const { settings, loading } = useSettings();
   const timer = useFocusTimer();
   const [, setLocation] = useLocation();
   const actionRef = React.useRef({ timer, setLocation });
   const lastDesktopError = React.useRef<string | null>(null);
+  const workspaceUid = user?.uid ?? '';
   React.useEffect(() => {
     if (isDesktopApp() && !settings.showFloatingFocusStarter) {
       void invoke('hide_focus_overlay').catch(() => {});
@@ -122,6 +130,29 @@ export function DesktopBridge() {
       remainingSeconds: displaySeconds(timer.activeSession, timer.getRemainingSeconds()),
     }).catch(() => { /* The compact window is optional and may be closed. */ });
   }, [timer.activeSession, timer.chill, timer.getRemainingSeconds]);
+
+  React.useEffect(() => {
+    if (!isDesktopApp() || !workspaceUid) return;
+    const onMutation = () => {
+      scheduleDesktopWorkspaceSnapshot(workspaceUid, 8_000);
+    };
+    const flushNow = () => {
+      clearScheduledDesktopSnapshot();
+      void saveDesktopWorkspaceSnapshot(workspaceUid);
+    };
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') flushNow();
+    };
+    window.addEventListener('karmyatra:workspace-mutated', onMutation);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+    window.addEventListener('pagehide', flushNow);
+    return () => {
+      clearScheduledDesktopSnapshot();
+      window.removeEventListener('karmyatra:workspace-mutated', onMutation);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+      window.removeEventListener('pagehide', flushNow);
+    };
+  }, [workspaceUid]);
 
   return null;
 }
