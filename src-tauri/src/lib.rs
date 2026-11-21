@@ -673,6 +673,9 @@ mod desktop {
                 let Some(active) = fired.alarm.as_mut() else { continue };
                 let root = active.parent_id.as_deref().unwrap_or(id.as_str());
                 if let Some(replacement) = incoming.get(root) {
+                    if active.category == "breakCountdown" {
+                        active.timer_context = replacement.timer_context.clone();
+                    }
                     if active.alarm_sound && (!replacement.alarm_sound || replacement.paused) {
                         active.alarm_sound = false;
                         active.sound_mode = Some("silent".into());
@@ -1322,7 +1325,7 @@ mod desktop {
     ) -> Result<(), String> {
         let has_session = status == "running" || status == "paused";
         let label = match status.as_str() {
-            "chill" => "Stop Break timer",
+            "chill" => "End Break",
             "running" => "Pause focus session",
             "paused" => "Resume focus session",
             _ => "Start focus session",

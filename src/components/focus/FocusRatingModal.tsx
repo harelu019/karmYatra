@@ -6,6 +6,8 @@ import { Star, X, Check, Sparkles } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
 import { formatDurationSeconds } from "@/utils/focusTime";
+import { useSettings } from '@/context/SettingsContext';
+import { prefersReducedMotion } from '@/lib/confetti';
 
 interface FocusRatingModalProps {
   session: NewFocusSessionInput;
@@ -23,6 +25,8 @@ export function FocusRatingModal({
   const [note, setNote] = React.useState<string>(session.ratingNote ?? session.notes ?? "");
   const [completed, setCompleted] = React.useState(() => new Set(session.completedHabitIds));
   const submittedRef = React.useRef(false);
+  const opener = React.useRef<HTMLElement | null>(null);
+  const { settings } = useSettings();
 
   const submitOnce = React.useCallback((nextRating?: number, nextNote?: string) => {
     if (submittedRef.current) return;
@@ -37,9 +41,21 @@ export function FocusRatingModal({
     <Dialog.Root open onOpenChange={(open) => { if (!open) handleSkip(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[11000] bg-black/60 surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[11001] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl app-popup-surface outline-none">
+        <Dialog.Content onOpenAutoFocus={() => {
+          opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+        }} onCloseAutoFocus={event => {
+          event.preventDefault();
+          if (document.querySelector('[role="dialog"][data-state="open"]')) return;
+          const previous = opener.current;
+          if (previous?.isConnected && previous !== document.body && !previous.matches(':disabled') && previous.checkVisibility?.() !== false) {
+            previous.focus({ preventScroll: true });
+          } else {
+            const fallback = document.querySelector<HTMLElement>('[data-timer-primary]:not(:disabled), #workspace-main');
+            fallback?.focus({ preventScroll: true });
+          }
+        }} className="fixed left-1/2 top-1/2 z-[11001] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl app-popup-surface outline-none">
           <motion.div
-            {...surfaceMotion()}
+            {...surfaceMotion(settings.performanceMode || settings.reduceMotion || prefersReducedMotion())}
             className="rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
           >
           {/* Header */}

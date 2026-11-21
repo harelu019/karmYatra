@@ -61,28 +61,42 @@ html:is(.reduce-motion, .performance-mode) :is(.ky-overlay, .ui-scrim, .ui-sheet
   overscroll-behavior: contain;
 }
 .ui-dialog.ky-overlay[data-contextual-side="bottom"] {
-  --overlay-origin: var(--overlay-marker-x) top;
-  --overlay-travel-y: -6px;
+  --overlay-origin: var(--contextual-marker) top;
+  --overlay-travel-y: -8px;
 }
 .ui-dialog.ky-overlay[data-contextual-side="top"] {
-  --overlay-origin: var(--overlay-marker-x) bottom;
-  --overlay-travel-y: 6px;
+  --overlay-origin: var(--contextual-marker) bottom;
+  --overlay-travel-y: 8px;
 }
-.ui-dialog.ky-overlay:is([data-contextual-side="top"], [data-contextual-side="bottom"]) {
-  background-image: linear-gradient(90deg, transparent, var(--overlay-marker-color, hsl(var(--primary) / .7)), transparent) !important;
-  background-size: 36px 3px;
-  background-repeat: no-repeat;
-  background-position: calc(var(--overlay-marker-x) - 18px) top;
+.ui-dialog.ky-overlay[data-contextual-side="left"] {
+  --overlay-origin: right var(--contextual-marker);
+  --overlay-travel-x: 8px;
+  --overlay-travel-y: 0px;
 }
-.ui-dialog.ky-overlay[data-contextual-side="top"] {
-  background-position: calc(var(--overlay-marker-x) - 18px) bottom;
+.ui-dialog.ky-overlay[data-contextual-side="right"] {
+  --overlay-origin: left var(--contextual-marker);
+  --overlay-travel-x: -8px;
+  --overlay-travel-y: 0px;
 }
+.ui-dialog.ky-overlay[data-contextual-side="center"] { --overlay-origin: center; }
 .ui-dialog.ky-overlay[data-contextual-side]::before { display: none; }
+.ui-dialog.ky-overlay:is([data-contextual-side="top"], [data-contextual-side="bottom"])::before {
+  display: block;
+  left: var(--contextual-marker);
+}
+.ui-dialog.ky-overlay[data-contextual-side="top"]::before { top: auto; bottom: 0; }
+.ui-dialog.ky-overlay:is([data-contextual-side="left"], [data-contextual-side="right"])::before {
+  display: block;
+  left: 0;
+  top: var(--contextual-marker);
+  height: 24px;
+  width: 3px;
+  transform: translateY(-50%);
+}
+.ui-dialog.ky-overlay[data-contextual-side="left"]::before { left: auto; right: 0; }
 
 .ky-popover-marker { width: 24px; height: 3px; }
 @media (forced-colors: active) {
   .ky-popover-marker { fill: Highlight; }
   .ui-dialog.ky-overlay::before { background: Highlight; forced-color-adjust: none; }
-  .ui-dialog.ky-overlay:is([data-contextual-side="top"], [data-contextual-side="bottom"])::before { display: block; }
-  .ui-dialog.ky-overlay[data-contextual-side="top"]::before { top: auto; bottom: 0; }
 }

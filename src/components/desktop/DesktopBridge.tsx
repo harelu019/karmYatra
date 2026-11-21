@@ -12,14 +12,6 @@ import {
   scheduleDesktopWorkspaceSnapshot,
 } from '@/lib/platform/desktopSnapshots';
 import { toast } from '@/lib/toast';
-import { getElapsedSeconds } from '@/utils/activeFocusSession';
-import type { ActiveFocusSession } from '@/types/focus';
-
-function displaySeconds(session: ActiveFocusSession | null, fallback: number) {
-  if (!session) return fallback;
-  const elapsed = getElapsedSeconds(session);
-  return session.mode === 'flow' || session.phase === 'focus' ? Math.round(elapsed) : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
-}
 
 /** Connects the native tray and global shortcut to app actions. */
 export function DesktopBridge() {
@@ -27,7 +19,7 @@ export function DesktopBridge() {
   const { settings, loading } = useSettings();
   const timer = useFocusTimer();
   const [, setLocation] = useLocation();
-  const actionRef = React.useRef({ timer, setLocation });
+  const actionRef = React.useRef({ timer, setLocation, uid: user?.uid });
   const lastDesktopError = React.useRef<string | null>(null);
   const workspaceUid = user?.uid ?? '';
   React.useEffect(() => {
@@ -35,7 +27,7 @@ export function DesktopBridge() {
       void invoke('hide_focus_overlay').catch(() => {});
     }
   }, [settings.showFloatingFocusStarter]);
-  actionRef.current = { timer, setLocation };
+  actionRef.current = { timer, setLocation, uid: workspaceUid };
 
   React.useEffect(() => {
     if (!isDesktopApp() || loading) return;
@@ -106,12 +98,17 @@ export function DesktopBridge() {
             current.resumeTimer();
           }
         }),
+        listen<{ uid: string; id: string }>('desktop:focus-overlay-end-break', ({ payload }) => {
+          const { uid, timer } = actionRef.current;
+          if (payload.uid === uid) timer.stopChill(Date.now(), payload.id);
+        }),
         listen('desktop:focus-overlay-request-snapshot', () => {
-          const current = actionRef.current.timer;
+          const { timer: current, uid } = actionRef.current;
           void emitTo('focus-overlay', 'desktop:focus-snapshot', {
+            uid,
+            focusBlocked: Boolean(current.remoteChill),
             activeSession: current.activeSession,
             chill: current.chill,
-            remainingSeconds: displaySeconds(current.activeSession, current.getRemainingSeconds()),
           }).catch(() => {});
         }),
       ]);
@@ -125,11 +122,12 @@ export function DesktopBridge() {
   React.useEffect(() => {
     if (!isDesktopApp()) return;
     void emitTo('focus-overlay', 'desktop:focus-snapshot', {
+      uid: workspaceUid,
+      focusBlocked: Boolean(timer.remoteChill),
       activeSession: timer.activeSession,
       chill: timer.chill,
-      remainingSeconds: displaySeconds(timer.activeSession, timer.getRemainingSeconds()),
     }).catch(() => { /* The compact window is optional and may be closed. */ });
-  }, [timer.activeSession, timer.chill, timer.getRemainingSeconds]);
+  }, [workspaceUid, timer.activeSession, timer.chill, timer.remoteChill]);
 
   React.useEffect(() => {
     if (!isDesktopApp() || !workspaceUid) return;

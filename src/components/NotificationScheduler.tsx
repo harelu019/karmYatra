@@ -16,6 +16,7 @@ import { WebAlertExecutor } from '@/lib/alerts/web/executor';
 import { webAlertAudio } from '@/lib/alerts/web/audio';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import { listenForNotificationActions } from '@/lib/platform/notifications';
+import { chillAlertId } from '@/utils/chillTime';
 import type { AlertInput, AlertRow } from '@/lib/alerts/model';
 
 const DAY = 86_400_000;
@@ -33,12 +34,12 @@ export function NotificationScheduler() {
   const {user, isLocalWorkspace} = useAuth();
   const {settings, loading} = useSettings();
   const {allTasks, loading: tasksLoading} = useTasks();
-  const {activeSession, chill, completedChill, remoteTimerAlerts} = useFocusTimer();
+  const {activeSession, chill, getChill, remoteTimerAlerts} = useFocusTimer();
   const {calendar, googleCalendar} = useCalendarIntegration();
   const [, navigate] = useLocation();
   useWorkspaceConnectionNotice(isLocalWorkspace);
   const uid = user?.uid ?? '';
-  const current = {settings, loading, allTasks, tasksLoading, activeSession, chill, completedChill, remoteTimerAlerts, calendar, googleCalendar, navigate};
+  const current = {settings, loading, allTasks, tasksLoading, activeSession, getChill, remoteTimerAlerts, calendar, googleCalendar, navigate};
   const latest = useRef(current);
   latest.current = current;
   const refresh = useRef<() => void>(() => {});
@@ -71,8 +72,12 @@ export function NotificationScheduler() {
         }
       } catch (cause) { error(cause); }
     };
-    const executor = isDesktopApp() ? new NativeAlertExecutor(uid, () => void read(), error)
-      : new WebAlertExecutor(uid, () => void read(), error);
+    // Storage changes before React and native/web scheduling. Recheck the root
+    // immediately before queuing or playing locally owned Break occurrences.
+    const accepts = (input: AlertInput) => input.remoteTimer || !input.id.startsWith(`${uid}:chill:`) ||
+      input.id === chillAlertId(uid, latest.current.getChill());
+    const executor = isDesktopApp() ? new NativeAlertExecutor(uid, () => void read(), error, accepts)
+      : new WebAlertExecutor(uid, () => void read(), error, { accepts });
     const reconcile = async () => {
       if (disposed) return;
       if (submitting) { queued = true; return; }
@@ -81,7 +86,8 @@ export function NotificationScheduler() {
       submitting = true;
       try {
         const now = Date.now();
-        const local = timerFacts(uid, c.activeSession, c.chill ?? c.completedChill, c.settings, now);
+        const localChill = c.getChill();
+        const local = timerFacts(uid, c.activeSession, localChill, c.settings, now);
         lastTimer = local;
         const remote = c.remoteTimerAlerts.snapshot;
         const facts = [...local, ...scheduledFacts(c.allTasks, c.settings, now, uid, backupTime(uid))];
@@ -120,6 +126,10 @@ export function NotificationScheduler() {
         const remoteLoading = !isLocalWorkspace && !remote && !c.remoteTimerAlerts.serverConfirmed;
         retainAcceptedAlerts(inputs, accepted, facts, c.settings, {tasksLoading:c.tasksLoading, calendarLoading, remoteLoading});
         if (disposed) return;
+        if (c.getChill()?.id !== localChill?.id) {
+          queued = true;
+          return;
+        }
         const alarms = [...inputs.values()].sort((a,b) => a.id.localeCompare(b.id));
         const nextSignature = JSON.stringify(alarms);
         publishAlertState({remoteStale: !!remote && c.remoteTimerAlerts.connection !== 'live'});
@@ -199,6 +209,6 @@ export function NotificationScheduler() {
       window.removeEventListener('karmyatra:notification-open',onOpen);
     };
   }, [uid]);
-  useEffect(() => { refresh.current(); }, [settings,loading,allTasks,tasksLoading,activeSession,chill,completedChill,remoteTimerAlerts.snapshot,remoteTimerAlerts.connection,remoteTimerAlerts.serverConfirmed,calendar.events,calendar.alertPreferences,calendar.loading,calendar.alertPreferencesLoading,calendar.alertPreferencesError,googleCalendar.status,googleCalendar.connection]);
+  useEffect(() => { refresh.current(); }, [settings,loading,allTasks,tasksLoading,activeSession,chill,remoteTimerAlerts.snapshot,remoteTimerAlerts.connection,remoteTimerAlerts.serverConfirmed,calendar.events,calendar.alertPreferences,calendar.loading,calendar.alertPreferencesLoading,calendar.alertPreferencesError,googleCalendar.status,googleCalendar.connection]);
   return null;
 }

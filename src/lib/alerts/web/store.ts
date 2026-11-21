@@ -71,11 +71,12 @@ export class AlertWebStore {
     if (allowed) store.put(record, key(record.namespace, record.id));
     await done(tx); return !!allowed;
   }
-  async reconcile(namespace: string, inputs: AlertInput[], now = Date.now(), generation?: number): Promise<boolean> {
+  async reconcile(namespace: string, inputs: AlertInput[], now = Date.now(), generation?: number, accepts = (_input: AlertInput) => true): Promise<boolean> {
     const tx = (await this.db).transaction([STORE, META], 'readwrite'); const store = tx.objectStore(STORE);
     const current = (await request<number | undefined>(tx.objectStore(META).get(`generation:${namespace}`))) ?? 0;
     if (generation !== undefined && current !== generation) { await done(tx); throw new Error('Alert namespace was revoked'); }
     const rows = await request<WebAlertRecord[]>(store.index('namespace').getAll(namespace));
+    inputs = inputs.filter(accepts);
     const wanted = new Map(inputs.map(input => [input.id, input])); let changed = false;
     const byId = new Map(rows.map(row => [row.id, row]));
     const rootOf = (row: WebAlertRecord): string => {
@@ -156,12 +157,12 @@ export class AlertWebStore {
   async acknowledge(namespace: string, id: string, now = Date.now()): Promise<boolean> {
     return this.modify(namespace, id, record => { if (record.status === 'acknowledged') return true; if (['cancelled','snoozed'].includes(record.status)) return false; record.status = 'acknowledged'; record.updatedAt = now; delete record.claimedBy; delete record.leaseUntil; return true; });
   }
-  async snooze(namespace: string, id: string, dueAt: number, now = Date.now()): Promise<WebAlertRecord | null> {
+  async snooze(namespace: string, id: string, dueAt: number, now = Date.now(), accepts = (_input: AlertInput) => true): Promise<WebAlertRecord | null> {
     if (!Number.isFinite(dueAt) || dueAt <= now) return null;
     const tx = (await this.db).transaction(STORE, 'readwrite'); const store = tx.objectStore(STORE);
     const old = await request<WebAlertRecord | undefined>(store.get(key(namespace, id)));
     let next: WebAlertRecord | null = null;
-    if (old && !['snoozed','acknowledged','cancelled','expired'].includes(old.status)) {
+    if (old && (!old.input || accepts(old.input)) && !['snoozed','acknowledged','cancelled','expired'].includes(old.status)) {
       next = { ...old, id: `${id}:snooze:${now}:${Math.random().toString(36).slice(2)}`, parentId: id, rootId: old.rootId ?? old.parentId ?? id, dueAt, status: 'armed', updatedAt: now, claimedBy: undefined, leaseUntil: undefined, audio: 'not-requested', banner: 'not-requested', nextBannerAt: undefined, bannerAttempts: 0, expiresAt: dueAt + (old.input ? old.input.expiresAt - old.input.fireAt : 300_000) };
       old.status = 'snoozed'; old.updatedAt = now; delete old.claimedBy; delete old.leaseUntil;
       store.put(old, key(namespace,id)); store.put(next, key(namespace,next.id));

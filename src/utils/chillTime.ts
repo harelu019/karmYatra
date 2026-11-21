@@ -46,9 +46,23 @@ export function configureChillAlert(session: ActiveChill, options: Partial<Chill
   return cleared;
 }
 
-export function chillDisplaySeconds(session: ActiveChill, now: number): number {
+export function chillOvertimeSeconds(deadline: number, now: number): number {
+  return Math.max(0, Math.floor((now - deadline) / 1000));
+}
+
+export function chillClockDisplay(session: ActiveChill, now: number) {
   const deadline = chillDeadline(session);
-  return Math.max(0, deadline === null ? Math.floor((now - session.startedAt) / 1000) : Math.ceil((deadline - now) / 1000));
+  if (deadline === null) return {
+    label: 'Break time elapsed',
+    text: formatChillClock(chillOvertimeSeconds(session.startedAt, now)),
+  };
+  return now < deadline
+    ? { label: 'Break time remaining', text: formatChillClock(Math.ceil((deadline - now) / 1000)) }
+    : { label: 'Break overtime', text: formatChillOvertime(deadline, now) };
+}
+
+export function formatChillOvertime(deadline: number, now: number): string {
+  return '+' + formatChillClock(chillOvertimeSeconds(deadline, now));
 }
 
 export function makeChillRecord(
@@ -69,8 +83,21 @@ export function makeChillRecord(
 
 export function finishChillRecord(session: ActiveChill, now: number): ChillSession | null {
   return makeChillRecord(
-    session.id, session.startedAt, Math.min(now, chillDeadline(session) ?? now), 'timer', session.notes, session.mode, session.rating, session.ratingNote,
+    session.id, session.startedAt, now, 'timer', session.notes, session.mode, session.rating, session.ratingNote,
   );
+}
+
+/** Commit the stable-ID history record before removing the authoritative timer. */
+export function finishStoredChill(
+  storage: Pick<Storage, 'getItem' | 'removeItem'>, key: string, now: number,
+  save: (record: ChillSession) => void, expectedId?: string,
+): ChillSession | null | undefined {
+  const session = readActiveChill(storage.getItem(key));
+  if (!session || (expectedId && session.id !== expectedId)) return undefined;
+  const record = finishChillRecord(session, now);
+  if (record) save(record);
+  storage.removeItem(key);
+  return record;
 }
 
 export function readActiveChill(raw: string | null): ActiveChill | null {

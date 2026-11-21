@@ -8,14 +8,24 @@ import { getCurrentWindow } from "@tauri-apps/api/window";
 import { Pin, PinOff, SkipForward, X } from "lucide-react";
 import { formatDigitalTimer } from "@/utils/focusTime";
 import { getElapsedSeconds, readActiveSession } from "@/utils/activeFocusSession";
+import { useWallClock } from '@/hooks/useWallClock';
 import type { ActiveFocusSession } from "@/types/focus";
 import { FocusTimerPill } from './FocusTimerPill';
 import { toast } from "@/lib/toast";
 
 interface FocusSnapshot {
+  uid: string;
+  focusBlocked: boolean;
   activeSession: ActiveFocusSession | null;
-  remainingSeconds: number;
   chill: ActiveChill | null;
+}
+
+function PinnedFocusClock({ session }: { session: ActiveFocusSession | null }) {
+  const now = useWallClock(1000, session?.status === 'running', session?.lastTickAt);
+  if (!session) return <>25:00</>;
+  const elapsed = getElapsedSeconds(session, now);
+  const seconds = session.phase === 'focus' ? Math.round(elapsed) : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
+  return <>{formatDigitalTimer(seconds)}</>;
 }
 
 export function FocusOverlayWindow({ uid }: { uid: string }) {
@@ -24,15 +34,14 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
     let chill: ActiveChill | null = null;
     try { raw = localStorage.getItem(`lumina:focusActiveSession:${uid}`); chill = readActiveChill(localStorage.getItem(`karmyatra:chill-active:${uid}`)); } catch { /* The main window will publish a fresh snapshot. */ }
     const activeSession = readActiveSession(raw);
-    const elapsed = activeSession ? getElapsedSeconds(activeSession) : 0;
-    return { activeSession, chill, remainingSeconds: activeSession && (activeSession.mode === "flow" || activeSession.phase === 'focus') ? Math.round(elapsed) : Math.max(0, Math.ceil((activeSession?.targetDurationSeconds ?? 1500) - elapsed)) };
+    return { uid, focusBlocked: false, activeSession, chill };
   });
   const [pinned, setPinned] = React.useState(false);
   React.useEffect(() => {
     let cancelled = false;
     let unlisten: (() => void) | undefined;
     void listen<FocusSnapshot>("desktop:focus-snapshot", (event) => {
-      if (!cancelled) setSnapshot(event.payload);
+      if (!cancelled && event.payload.uid === uid) setSnapshot(event.payload);
     }).then((stop) => {
       if (cancelled) stop();
       else {
@@ -44,26 +53,10 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
       .then((status) => { if (!cancelled) setPinned(status.pinned); })
       .catch(() => {});
     return () => { cancelled = true; unlisten?.(); };
-  }, []);
-  const { activeSession, remainingSeconds, chill } = snapshot;
-  React.useEffect(() => {
-    if (!activeSession || activeSession.status !== "running") return;
-    const refreshClock = () => {
-      const elapsed = getElapsedSeconds(activeSession);
-      const nextRemaining = activeSession.mode === "flow" || activeSession.phase === 'focus'
-        ? Math.round(elapsed)
-        : Math.max(0, Math.ceil(activeSession.targetDurationSeconds - elapsed));
-      setSnapshot((current) => current.activeSession?.sessionId === activeSession.sessionId && current.remainingSeconds !== nextRemaining
-        ? { ...current, remainingSeconds: nextRemaining }
-        : current);
-    };
-    refreshClock();
-    const interval = window.setInterval(refreshClock, 1000);
-    return () => window.clearInterval(interval);
-  }, [activeSession]);
+  }, [uid]);
+  const { activeSession, chill, focusBlocked } = snapshot;
   const isRunning = activeSession?.status === "running";
   const isFlow = activeSession?.mode === "flow";
-  const time = activeSession ? formatDigitalTimer(remainingSeconds) : "25:00";
   const phase = activeSession?.phase === "focus" ? "FOCUS"
     : activeSession?.phase === "shortBreak" ? "SHORT BREAK"
       : activeSession?.phase === "longBreak" ? "LONG BREAK"
@@ -98,11 +91,17 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
   };
 
   return (
-    <FocusTimerPill label={chill ? "Pinned Break timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "BREAK" : phase} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : time} stopInstead={Boolean(chill)} onToggle={() => sendAction("toggle")}>
+    <FocusTimerPill label={chill ? "Pinned Break timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "BREAK" : phase} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : <PinnedFocusClock session={activeSession} />} stopInstead={Boolean(chill)} toggleDisabled={!chill && (focusBlocked || Boolean(activeSession?.reviewHold))}
+      onToggle={() => {
+        if (!chill) { sendAction("toggle"); return; }
+        void emitTo("main", "desktop:focus-overlay-end-break", { uid, id: chill.id }).catch(() => {
+          toast.error("Karmyatra is not available to end this Break.");
+        });
+      }}>
       <button
         type="button"
         onClick={() => sendAction("skip")}
-        disabled={Boolean(chill) || !activeSession || isFlow}
+        disabled={Boolean(chill) || focusBlocked || !activeSession || isFlow}
         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border bg-muted/80 text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-40"
         title={isFlow ? "Flow sessions do not have phases to skip" : "Skip phase"}
         aria-label="Skip focus phase"

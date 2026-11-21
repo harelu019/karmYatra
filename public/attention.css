@@ -294,3 +294,5 @@ footer {
   .panel, .alert, .context > div { border-color: CanvasText; }
   .panel::before { display: none; }
 }
+
+.break-overtime { font: 600 1.1rem ui-monospace, monospace; font-variant-numeric: tabular-nums; }

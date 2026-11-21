@@ -1,8 +1,7 @@
-import { useRef, useState, type ReactNode } from 'react';
-import { ImmersivePopover } from '@/components/focus/ImmersivePopover';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import type { ReactNode } from 'react';
+import { AnchoredToolPanel } from '@/components/ui/anchored-tool-panel';
+import { DialogClose } from '@/components/ui/dialog';
 import { Bell, BellOff, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
-import { PopoverClose } from '@/components/ui/popover';
 import { useSettings } from '@/context/SettingsContext';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
@@ -42,8 +41,6 @@ function PolicySelect({ label, value, children, onChange }: {
 
 /** Keeps the trigger in its host layout and edits alert policies in a shared overlay. */
 export function AlertControl({ category, label, override, onOverrideChange, children, immersive, fallback }: AlertControlProps) {
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const { settings, updateSetting } = useSettings();
   const defaults = settings.alertCategoryPolicies?.[category];
   const current = onOverrideChange ? override ?? {} : defaults ?? {};
@@ -64,16 +61,17 @@ export function AlertControl({ category, label, override, onOverrideChange, chil
     <span className="min-w-0 truncate">{label}</span>
     <span className="shrink-0 text-[10px] opacity-65">{summary}</span></>;
   const description = (onOverrideChange ? 'Settings for this alert' : 'Defaults for this alert category') + ' · ' + summary;
-  const content = <div className="grid max-h-[min(65dvh,680px,var(--contextual-height,100dvh),var(--radix-popover-content-available-height,100dvh))] grid-rows-[auto_minmax(0,1fr)_auto]">
+  return <AnchoredToolPanel label={label} description={description} trigger={trigger} immersive={immersive} hideHeading hideClose alertEditor unpadded>
+      <div>
         <header className="flex items-start gap-3 border-b border-border/70 p-4 sm:p-5">
           <span className="grid size-10 shrink-0 place-items-center rounded-xl bg-primary/10 text-primary"><Icon aria-hidden="true" className="size-5" /></span>
           <div className="min-w-0 flex-1">
-            {immersive ? <h2 className="text-base font-semibold">{label}</h2> : <DialogTitle className="text-base">{label}</DialogTitle>}
-            {immersive ? <p className="mt-0.5 text-xs text-muted-foreground">{description}</p> : <DialogDescription className="mt-0.5 text-xs">{description}</DialogDescription>}
+            <p className="text-base font-semibold" aria-hidden="true">{label}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground" aria-hidden="true">{description}</p>
           </div>
-          {!immersive && <Button type="button" size="icon" variant="ghost" aria-label="Close alert settings" onClick={() => setOpen(false)}><X aria-hidden="true" /></Button>}
+          <DialogClose asChild><Button type="button" size="icon" variant="ghost" aria-label="Close alert settings"><X aria-hidden="true" /></Button></DialogClose>
         </header>
-        <div className="min-h-0 overflow-y-auto overscroll-contain px-4 py-2 sm:px-5">
+        <div className="px-4 py-2 sm:px-5">
           {children && <section className="border-b border-border/70 py-2">{children}</section>}
           <section className="divide-y divide-border/65">
             <PolicySwitch label="Enable alerts" checked={enabled} onChange={value => update({ enabled: value })} />
@@ -115,18 +113,8 @@ export function AlertControl({ category, label, override, onOverrideChange, chil
             if (onOverrideChange) onOverrideChange({});
             else { const next = { ...settings.alertCategoryPolicies }; delete next[category]; saveDefault(next); }
           }}>{onOverrideChange ? 'Use category default' : 'Restore defaults'}</button>
-          {immersive
-            ? <PopoverClose asChild><Button type="button" size="sm">Done</Button></PopoverClose>
-            : <Button type="button" size="sm" onClick={() => setOpen(false)}>Done</Button>}
+          <DialogClose asChild><Button type="button" size="sm">Done</Button></DialogClose>
         </footer>
-    </div>;
-  if (immersive) return <ImmersivePopover label={label} width="480px" trigger={trigger}>{content}</ImmersivePopover>;
-  return <Dialog open={open} onOpenChange={setOpen}>
-    <DialogTrigger asChild><button ref={triggerRef} type="button" className="focus-utility-pill">{trigger}</button></DialogTrigger>
-    <DialogContent contextual hideClose anchorElement={triggerRef.current} data-alert-policy-editor
-      overlayClassName="z-[10700] bg-black/45"
-      className="z-[10701] w-[min(calc(100vw-1.5rem),480px)] gap-0 overflow-hidden p-0">
-      {content}
-    </DialogContent>
-  </Dialog>;
+      </div>
+    </AnchoredToolPanel>;
 }

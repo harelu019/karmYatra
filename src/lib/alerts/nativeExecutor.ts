@@ -34,7 +34,7 @@ export class NativeAlertExecutor implements AlertExecutor {
   private disposed = false;
   private legacy: Record<string,LegacyEntry>;
   private unlisten: (() => void)[] = [];
-  constructor(private namespace: string, private onChange: () => void, onError: (error: unknown) => void) {
+  constructor(private namespace: string, private onChange: () => void, onError: (error: unknown) => void, private accepts: (input: AlertInput) => boolean = () => true) {
     this.legacy = loadLegacy(namespace);
     for (const event of ['desktop:alerts-changed','desktop:notification-fired','desktop:attention-requested']) {
       void listen(event, () => { if (!this.disposed) this.onChange(); }).then(stop => {
@@ -54,7 +54,7 @@ export class NativeAlertExecutor implements AlertExecutor {
         this.ready = true;
       }
       if (this.disposed) return;
-      const inputs = alarms.flatMap(input => {
+      const inputs = alarms.filter(this.accepts).flatMap(input => {
         const previous = this.legacy[legacyOccurrenceId(input.id)];
         const old = this.legacy[input.id] ?? (previous?.fireAt === input.fireAt ? previous : undefined);
         if (old?.alertJournal === 2) return [input];

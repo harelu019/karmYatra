@@ -28,7 +28,8 @@ export default function FocusPage() {
   const requestedTab = tabParam === 'chill' ? 'break' : tabParam === 'focus' ? 'timer' : tabParam;
   const initialTab = requestedTab === 'stats' || requestedTab === 'notes' || requestedTab === 'break' ? requestedTab : 'timer';
   const [activeTab, setActiveTab] = React.useState<'timer' | 'stats' | 'notes' | 'break'>(initialTab);
-  React.useEffect(() => { setActiveTab(initialTab); }, [initialTab]);
+  const chooseTask = searchParams.has('chooseTask');
+  React.useEffect(() => { setActiveTab(chooseTask ? 'timer' : initialTab); }, [initialTab, chooseTask]);
   React.useEffect(() => {
     const showTechnique = () => setActiveTab(current => current === 'break' ? current : 'timer');
     window.addEventListener('karmyatra:focus-session-ended', showTechnique);
@@ -146,7 +147,8 @@ export default function FocusPage() {
             <div className="focus-workspace-tabs">{viewSwitcher}</div>
             <div className="focus-workspace-actions">
               {(activeTab === 'timer' || activeTab === 'break') && <>
-                <button type="button" onClick={() => openImmersion(activeTab === 'break' ? 'standalone-break' : 'focus')} className="focus-utility-pill">
+                <button type="button" onClick={() => openImmersion(activeTab === 'break' ? 'standalone-break' : 'focus')}
+                  disabled={activeTab === 'timer' && Boolean(timer.chill || timer.remoteChill)} className="focus-utility-pill disabled:opacity-50">
                   <Maximize2 aria-hidden="true" className="size-3.5" />Immersion
                 </button>
                 <BreakInspirationSettings />
@@ -166,9 +168,9 @@ export default function FocusPage() {
                   )}
                 </AnimatePresence>
                 <AnimatePresence initial={false}>
-                  {timer.chill && (
+                  {(timer.chill || timer.remoteChill) && (
                     <motion.div key="focus-chill-running" {...bannerMotion(reducedMotion)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 p-3 text-sm">
-                      <span>Break is running. Your focus session is paused.</span>
+                      <span>{timer.chill ? 'End Break before starting Focus or opening Focus Immersion.' : 'Break is running on another device. End it there to use Focus.'}</span>
                       <button type="button" className="font-semibold text-teal-700 underline dark:text-teal-300" onClick={() => setActiveTab('break')}>View Break timer</button>
                     </motion.div>
                   )}

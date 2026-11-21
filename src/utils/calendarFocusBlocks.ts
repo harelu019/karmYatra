@@ -44,7 +44,7 @@ export function calendarFocusBlocks(
   if (activeChill && !chillSessions.some(session => session.id === activeChill.id)) {
     const deadline = chillDeadline(activeChill);
     add({ id: `chill:${activeChill.id}`, title: 'Break · Running', kind: 'chill-running',
-      from: activeChill.startedAt, to: Math.min(Math.max(now, activeChill.startedAt + 1000), deadline ?? now + 1000),
+      from: activeChill.startedAt, to: Math.max(now, activeChill.startedAt + 1000),
       ...(deadline && deadline >= start && deadline < end ? { deadline: minute(deadline) } : {}),
     });
   }

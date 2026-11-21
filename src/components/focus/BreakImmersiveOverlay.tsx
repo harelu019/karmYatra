@@ -27,18 +27,26 @@ export function BreakImmersiveOverlay() {
   const [requested, setRequested] = React.useState<ImmersionRequest | null>(null);
   const [foreground, setForeground] = React.useState(document.visibilityState === 'visible');
   const standalone = requested === 'standalone-break';
-  const visible = !timer.pendingRatingSession && Boolean(requested || (!timer.chill && breakPhase && dismissedKey !== phaseKey && foreground));
+  const focusBlocked = Boolean(timer.chill || timer.remoteChill);
+  const visible = !timer.pendingRatingSession && (standalone || (!focusBlocked && Boolean(requested || (breakPhase && dismissedKey !== phaseKey && foreground))));
+  React.useEffect(() => {
+    if (focusBlocked && requested === 'focus') setRequested(null);
+  }, [focusBlocked, requested]);
   React.useEffect(() => {
     const sync = (event: StorageEvent) => { if (event.key === DISMISSED_KEY) setDismissedKey(readDismissal()); };
     const visibility = () => setForeground(document.visibilityState === 'visible');
-    const open = (event: Event) => setRequested((event as CustomEvent<ImmersionRequest>).detail ?? "focus");
+    const open = (event: Event) => {
+      const mode = (event as CustomEvent<ImmersionRequest>).detail ?? 'focus';
+      if (mode === 'focus' && timer.focusBlockedByChill()) return;
+      setRequested(mode);
+    };
     const end = () => { setRequested(null); navigate('/focus'); };
     window.addEventListener('storage', sync);
     window.addEventListener('karmyatra:open-immersion', open);
     window.addEventListener('karmyatra:focus-session-ended', end);
     document.addEventListener('visibilitychange', visibility);
     return () => { window.removeEventListener('storage', sync); window.removeEventListener('karmyatra:open-immersion', open); window.removeEventListener('karmyatra:focus-session-ended', end); document.removeEventListener('visibilitychange', visibility); };
-  }, [navigate]);
+  }, [navigate, timer.focusBlockedByChill]);
   const leave = React.useCallback(() => {
     if (breakPhase && !standalone) {
       try { localStorage.setItem(DISMISSED_KEY, phaseKey); } catch { /* In-memory dismissal still works. */ }
@@ -55,14 +63,14 @@ export function BreakImmersiveOverlay() {
       else if (shortcutMatches(event, bindings['focus:toggle'] || 'Space')) {
         event.preventDefault();
         if (standalone) {
-          if (timer.chill) timer.stopChill();
+          if (timer.chill) timer.stopChill(Date.now(), timer.chill.id);
           else timer.startChill(timer.chillPreferences);
         } else if (activeSession?.status === 'running') timer.pauseTimer();
         else if (activeSession && activeSession.status !== 'idle') timer.resumeTimer();
         else timer.startTimer();
       } else if (!standalone && shortcutMatches(event, bindings['focus:skip'] || 'S') && activeSession?.status !== 'idle' && activeSession && activeSession.mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
       else if (shortcutMatches(event, bindings['focus:end'] || 'E')) {
-        if (standalone && timer.chill) { event.preventDefault(); timer.stopChill(); }
+        if (standalone && timer.chill) { event.preventDefault(); timer.stopChill(Date.now(), timer.chill.id); }
         else if (!standalone && activeSession && activeSession.status !== 'idle') { event.preventDefault(); timer.endEarly(); }
       }
     };

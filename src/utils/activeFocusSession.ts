@@ -31,6 +31,7 @@ export function readActiveSession(raw: string | null): ActiveFocusSession | null
         !['startedAt', 'lastTickAt', 'elapsedSeconds', 'targetDurationSeconds', 'round'].every(
           key => Number.isFinite(value[key]) && value[key] >= 0
         ) || !Array.isArray(value.distractions) || typeof value.notes !== 'string') return null;
+    if (typeof value.hasStarted !== 'boolean') delete value.hasStarted;
     if (value.activeIntervals !== undefined) {
       if (Array.isArray(value.activeIntervals)) value.activeIntervals = mergeFocusIntervals(value.activeIntervals);
       else delete value.activeIntervals;
@@ -39,6 +40,9 @@ export function readActiveSession(raw: string | null): ActiveFocusSession | null
     if (value.habitWork !== undefined) value.habitWork = normalizeFocusHabitWork(value.habitWork);
     if (value.habitElapsedAtLink !== undefined && (!Number.isFinite(value.habitElapsedAtLink) || value.habitElapsedAtLink < 0)) value.habitElapsedAtLink = 0;
     if (value.focusQueue !== undefined) value.focusQueue = normalizeFocusQueue(value.focusQueue);
+    if (typeof value.focusQueueAtEnd !== 'boolean') delete value.focusQueueAtEnd;
+    if (value.reviewHold && (value.phase === 'focus' || typeof value.reviewHold.recordId !== 'string' ||
+        typeof value.reviewHold.resume !== 'boolean')) delete value.reviewHold;
     if (value.phaseStartedAt !== undefined && (!Number.isFinite(value.phaseStartedAt) || value.phaseStartedAt < 0)) delete value.phaseStartedAt;
     if (value.taskWork !== undefined) value.taskWork = normalizeTaskWork(value.taskWork);
     if (value.taskRunTotals !== undefined) value.taskRunTotals = value.taskRunTotals && typeof value.taskRunTotals === 'object' && !Array.isArray(value.taskRunTotals) ? Object.fromEntries(Object.entries(value.taskRunTotals).filter(([, seconds]) => typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0)) : {};

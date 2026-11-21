@@ -5,22 +5,27 @@ import type { ActiveFocusSession, FocusSession } from '../src/types/focus';
 import { activeFocusIntervals } from '../src/utils/focusIntervals';
 import { focusSecondsWithin, getReviewDayBounds } from '../src/utils/dayReviewSummary';
 import { calendarFocusBlocks } from '../src/utils/calendarFocusBlocks';
-import { chillAlertId, chillAlertTime, configureChillAlert, chillDisplaySeconds, finishChillRecord, makeChillRecord, readActiveChill, readChillPreferences, totalChillSeconds } from '../src/utils/chillTime';
+import { chillAlertId, chillAlertTime, configureChillAlert, chillClockDisplay, finishStoredChill, finishChillRecord, makeChillRecord, readActiveChill, readChillPreferences, totalChillSeconds } from '../src/utils/chillTime';
 
 const minutes = (value: number) => value * 60_000;
 const at = (hour: number, minute: number) => new Date(2026, 10, 12, hour, minute).getTime();
 const start = at(14, 10);
 const timer: ActiveChill = { id: 'rest', mode: 'countdown', startedAt: start, durationSeconds: 900, chime: true, notification: false, notes: 'Tea' };
 
-test('a restored countdown logs at the deadline even after sleep and retains its notes', () => {
+test('a restored countdown continues past its original deadline and logs actual elapsed time', () => {
   const restored = readActiveChill(JSON.stringify(timer));
   assert.deepEqual(restored, timer);
   assert.equal(chillAlertTime(timer), start + minutes(15));
-  assert.equal(chillDisplaySeconds(timer, start + minutes(3)), 720);
-  assert.equal(chillDisplaySeconds(timer, start + minutes(40)), 0);
+  const deadline = start + minutes(15);
+  assert.equal(chillClockDisplay(timer, start + minutes(3)).text, '12:00');
+  assert.deepEqual(chillClockDisplay(timer, deadline - 1), { label: 'Break time remaining', text: '00:01' });
+  assert.deepEqual(chillClockDisplay(timer, deadline), { label: 'Break overtime', text: '+00:00' });
+  assert.equal(chillClockDisplay(timer, deadline + 999).text, '+00:00');
+  assert.equal(chillClockDisplay(timer, deadline + 1000).text, '+00:01');
+  assert.equal(chillClockDisplay(restored!, start + minutes(40)).text, '+25:00');
   const record = finishChillRecord(timer, start + minutes(40));
-  assert.equal(record?.endedAt, new Date(start + minutes(15)).toISOString());
-  assert.equal(record?.durationSeconds, 900);
+  assert.equal(record?.endedAt, new Date(start + minutes(40)).toISOString());
+  assert.equal(record?.durationSeconds, 2400);
   assert.equal(record?.notes, 'Tea');
   assert.equal(finishChillRecord(timer, start + minutes(2))?.durationSeconds, 120);
   assert.equal(finishChillRecord(timer, start + 100), null);
@@ -30,7 +35,7 @@ test('a restored countdown logs at the deadline even after sleep and retains its
 test('a count-up reminder leaves elapsed time open and all alerts can be muted', () => {
   const countUp: ActiveChill = { ...timer, mode: 'count-up', reminderSeconds: 60 };
   assert.equal(chillAlertTime(countUp), start + minutes(1));
-  assert.equal(chillDisplaySeconds(countUp, start + minutes(2)), 120);
+  assert.equal(chillClockDisplay(countUp, start + minutes(2)).text, '02:00');
   assert.equal(finishChillRecord(countUp, start + minutes(2))?.durationSeconds, 120);
   assert.equal(chillAlertTime({ ...countUp, chime: false }), null);
 });
@@ -78,7 +83,7 @@ test('editing countdown alert channels keeps the original deadline and delivery 
   const changed = configureChillAlert(timer, { chime: false, notification: true }, start + minutes(2));
   assert.equal(chillAlertTime(changed), start + minutes(15));
   assert.equal(chillAlertId('user', changed), chillAlertId('user', timer));
-  assert.equal(finishChillRecord(changed, start + minutes(30))?.durationSeconds, 900);
+  assert.equal(finishChillRecord(changed, start + minutes(30))?.durationSeconds, 1800);
   assert.equal(chillAlertId('user', configureChillAlert(changed, { chime: false, notification: false }, start)), null);
 });
 
@@ -95,4 +100,29 @@ test('saved Chill options restore mode, duration and alert choices, including an
   assert.deepEqual(readChillPreferences(JSON.stringify(saved)), saved);
   assert.equal(readChillPreferences(JSON.stringify({ chime: false })).chime, false);
   assert.equal(readChillPreferences(null).durationSeconds, 600);
+});
+
+
+test('an unsuccessful end leaves the timer recoverable, and a repeated end logs once', () => {
+  const active = new Map([['active', JSON.stringify(timer)]]);
+  const storage = { getItem: (key: string) => active.get(key) ?? null, removeItem: (key: string) => { active.delete(key); } };
+  const records: NonNullable<ReturnType<typeof finishChillRecord>>[] = [];
+  const now = start + minutes(17);
+  assert.throws(() => finishStoredChill(storage, 'active', now, () => { throw Error('Storage full'); }, timer.id));
+  assert.equal(readActiveChill(storage.getItem('active'))?.id, timer.id);
+  const save = (record: NonNullable<ReturnType<typeof finishChillRecord>>) => { records.push(record); };
+  assert.equal(finishStoredChill(storage, 'active', now, save, 'different'), undefined);
+  assert.equal(finishStoredChill(storage, 'active', now, save, timer.id)?.durationSeconds, 1020);
+  assert.equal(finishStoredChill(storage, 'active', now + 1000, save, timer.id), undefined);
+  assert.equal(records.length, 1);
+  assert.equal(records[0].id, timer.id);
+  assert.equal(storage.getItem('active'), null);
+});
+
+test('Schedule extends the active Break through overtime and retains its deadline marker', () => {
+  const now = start + minutes(17);
+  const block = calendarFocusBlocks([], '2026-11-12', [], timer, now)[0];
+  assert.equal(block.to, now);
+  assert.equal(block.duration, 17);
+  assert.equal(block.deadline, 14 * 60 + 25);
 });

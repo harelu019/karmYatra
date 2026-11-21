@@ -2,7 +2,7 @@ import { sanitizeAlertPolicies } from '../lib/alerts/policy';
 import type { ActiveFocusSession } from '../types/focus';
 import type { ActiveChill } from '../types/chill';
 import { readActiveSession } from './activeFocusSession';
-import { readActiveChill, chillAlertTime } from './chillTime';
+import { readActiveChill } from './chillTime';
 import { taskTargetAlarm } from './taskFocusProgress';
 
 /** Read-only alert facts. Receiving this never grants timer ownership or records time. */
@@ -106,16 +106,15 @@ export function readTimerAlertSnapshot(raw: unknown, localDeviceId: string, loca
     flowAlertIntervalMinutes: value.flowAlertIntervalMinutes };
 }
 
-export function completedChillForAlerts(chill: ActiveChill | null, now: number): ActiveChill | null {
-  const due = chill && chillAlertTime(chill);
-  return chill && due != null && due <= now && due >= now - TIMER_ALERT_RETENTION_MS ? chill : null;
-}
-
 /** Cache misses do not prove remote cancellation; a server-confirmed removal does. */
 export function receiveRemoteTimerAlerts(current: RemoteTimerAlerts, options: {
-  raw: unknown; localDeviceId: string; localRuntime?: 'web' | 'desktop'; hasDocument: boolean; fromCache: boolean; online: boolean; heartbeatFresh: boolean;
+  raw: unknown; localDeviceId: string; localRuntime?: 'web' | 'desktop'; hasDocument: boolean; documentStatus?: string; fromCache: boolean; online: boolean; heartbeatFresh: boolean;
 }): RemoteTimerAlerts {
-  const snapshot = readTimerAlertSnapshot(options.raw, options.localDeviceId, options.localRuntime);
+  const received = readTimerAlertSnapshot(options.raw, options.localDeviceId, options.localRuntime);
+  // Older releases published completed standalone countdowns in idle documents.
+  // The idle snapshot can still carry a cycle alert, but it owns no Break timer.
+  const snapshot = received && options.documentStatus === 'idle' && received.chill
+    ? { ...received, chill: null } : received;
   const waitingForServer = options.fromCache && (!options.hasDocument || current.serverConfirmed === true);
   return {
     snapshot: waitingForServer ? current.snapshot : snapshot,

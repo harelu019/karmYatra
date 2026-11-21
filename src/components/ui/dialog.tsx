@@ -5,6 +5,7 @@ import { X } from "lucide-react"
 import { cn } from "@/lib/utils"
 import { useOverlayOrigin } from "./overlay-origin"
 import { useContextualDialog } from "./contextual-dialog"
+import type { VerticalPanelSide } from "@/utils/contextualPanelGeometry"
 
 const Dialog = DialogPrimitive.Root
 
@@ -35,14 +36,16 @@ const DialogContent = React.forwardRef<
     /** Optional opener for controlled dialogs opened by non-focusable rows. */
     anchorElement?: HTMLElement | null
     contextual?: boolean
+    contextualSide?: VerticalPanelSide
+    portalContainer?: HTMLElement
     overlayClassName?: string
     hideClose?: boolean
   }
->(({ className, children, anchorElement, contextual, overlayClassName, hideClose, onCloseAutoFocus, ...props }, ref) => {
+>(({ className, children, anchorElement, contextual, contextualSide, portalContainer, overlayClassName, hideClose, onCloseAutoFocus, ...props }, ref) => {
   const centeredRef = useOverlayOrigin(ref, anchorElement)
-  const contextualRef = useContextualDialog(ref, anchorElement)
+  const contextualRef = useContextualDialog(ref, anchorElement, contextualSide)
   return (
-  <DialogPortal>
+  <DialogPortal container={portalContainer}>
     <DialogOverlay className={overlayClassName} />
     <DialogPrimitive.Content
       ref={contextual ? contextualRef : centeredRef}

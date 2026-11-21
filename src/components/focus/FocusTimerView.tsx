@@ -93,9 +93,9 @@ export function FocusTimerView({ timer }: {
       {timer.remoteConflict && (
         <motion.div key="remote-conflict-banner" {...bannerMotion(Boolean(reduceMotion))} role="status" className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">
           <AlertTriangle className="h-4 w-4 text-amber-500" />
-          <span className="flex-1">Active session on {timer.remoteConflict.deviceLabel || 'another device'}.</span>
-          <button onClick={timer.resolveConflictAdoptRemote} className="rounded-lg border border-border px-2 py-1">Resume that</button>
-          <button onClick={timer.resolveConflictOverride} className="rounded-lg bg-amber-500 px-2 py-1 text-black">Take over here</button>
+          <span className="flex-1">{timer.remoteConflict.status === 'paused' ? 'Paused session' : 'Active session'} on {timer.remoteConflict.deviceLabel || 'another device'}.</span>
+          <button disabled={Boolean(timer.chill || timer.remoteChill)} onClick={timer.resolveConflictAdoptRemote} className="rounded-lg border border-border px-2 py-1">{timer.remoteConflict.status === 'paused' ? 'Open paused session here' : 'Resume that'}</button>
+          <button disabled={!timer.activeSession || Boolean(timer.chill || timer.remoteChill)} onClick={timer.resolveConflictOverride} className="rounded-lg bg-amber-500 px-2 py-1 text-black">Take over here</button>
         </motion.div>
       )}
     </AnimatePresence>

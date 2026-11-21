@@ -1,16 +1,19 @@
 import { useCallback, useSyncExternalStore } from 'react';
 
 type Clock = { value: number; listeners: Set<() => void>; timer?: ReturnType<typeof setTimeout>; stop?: () => void };
-const clocks = new Map<number, Clock>();
+const clocks = new Map<string, Clock>();
 
 /** Share one wall clock per resolution, and do no polling while the window is hidden. */
-export function useWallClock(resolutionMs = 30_000, enabled = true): number {
-  let clock = clocks.get(resolutionMs);
+export function useWallClock(resolutionMs = 30_000, enabled = true, origin = 0): number {
+  const offset = origin % resolutionMs;
+  const key = `${resolutionMs}:${offset}`;
+  let clock = clocks.get(key);
   if (!clock) {
     clock = { value: Date.now(), listeners: new Set() };
-    clocks.set(resolutionMs, clock);
+    clocks.set(key, clock);
   }
   const current = clock;
+  if (!current.listeners.size) current.value = Date.now();
   const subscribe = useCallback((listener: () => void) => {
     if (!enabled) return () => {};
     current.listeners.add(listener);
@@ -20,7 +23,8 @@ export function useWallClock(resolutionMs = 30_000, enabled = true): number {
         if (document.visibilityState === 'hidden') return;
         current.value = Date.now();
         current.listeners.forEach(notify => notify());
-        current.timer = setTimeout(tick, resolutionMs - Date.now() % resolutionMs);
+        const intoTick = ((current.value - offset) % resolutionMs + resolutionMs) % resolutionMs;
+        current.timer = setTimeout(tick, resolutionMs - intoTick);
       };
       document.addEventListener('visibilitychange', tick);
       current.stop = () => { if (current.timer) clearTimeout(current.timer); document.removeEventListener('visibilitychange', tick); };
@@ -30,7 +34,7 @@ export function useWallClock(resolutionMs = 30_000, enabled = true): number {
       current.listeners.delete(listener);
       if (!current.listeners.size) current.stop?.();
     };
-  }, [current, resolutionMs, enabled]);
+  }, [current, resolutionMs, enabled, offset]);
   return useSyncExternalStore(subscribe, () => current.value, () => current.value);
 }
 

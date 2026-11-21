@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { useChillSessions } from './useChillSessions';
 import { toast } from '@/lib/toast';
 import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
-import { chillDeadline, configureChillAlert, finishChillRecord, readActiveChill, readChillPreferences, validChillDuration } from '@/utils/chillTime';
+import { configureChillAlert, finishStoredChill, readActiveChill, readChillPreferences, validChillDuration } from '@/utils/chillTime';
 import type { ActiveChill, ChillAlertOptions, ChillOptions, ChillSession } from '@/types/chill';
 import { decideChillStart } from '@/utils/chillStart';
 
@@ -12,8 +12,16 @@ const WINDOW_ID = newId();
 export function useChillTimer(uid: string) {
   const { save } = useChillSessions();
   const key = `karmyatra:chill-active:${uid}`;
-  const completedKey = `${key}:completed`;
   const alertKey = `${key}:alert-preferences`;
+  const liveWorkspace = useRef(true);
+  useEffect(() => {
+    liveWorkspace.current = true;
+    return () => { liveWorkspace.current = false; };
+  }, []);
+  const withTimerOwnership = useCallback(<T,>(action: () => T): T | undefined | Promise<T | undefined> => {
+    const run = () => liveWorkspace.current ? action() : undefined;
+    return navigator.locks ? navigator.locks.request(key, run) : run();
+  }, [key]);
   const soundKey = `${key}:sound`;
   const read = (storageKey: string) => {
     try { return readActiveChill(localStorage.getItem(storageKey)); }
@@ -21,7 +29,6 @@ export function useChillTimer(uid: string) {
   };
   const [chill, setChill] = useState(() => read(key));
   const [breakStartError, setBreakStartError] = useState<string | null>(null);
-  const [completedChill, setCompletedChill] = useState(() => read(completedKey));
   const [chillPreferences, setChillPreferences] = useState(() => {
     try { return readChillPreferences(localStorage.getItem(alertKey)); }
     catch { return readChillPreferences(null); }
@@ -50,13 +57,6 @@ export function useChillTimer(uid: string) {
     try { return readActiveChill(localStorage.getItem(key)); }
     catch { return current.current; }
   }, [key]);
-
-  const getChillForAlarm = useCallback(() => {
-    const active = getChill();
-    if (active) return active;
-    try { return readActiveChill(localStorage.getItem(completedKey)); }
-    catch { return null; }
-  }, [getChill, completedKey]);
 
   const pendingRatingKey = `karmyatra:chill-pending-rating:${uid}`;
   const [pendingRatingChill, setPendingRatingChill] = useState<ChillSession | null>(() => {
@@ -98,37 +98,33 @@ export function useChillTimer(uid: string) {
     setChill(value);
   }, []);
 
-  const stopChill = useCallback((now = Date.now(), expectedId?: string) => {
-    const session = getChill();
-    if (!session || (expectedId && session.id !== expectedId)) return true;
-    try {
-      const deadline = chillDeadline(session);
-      const record = finishChillRecord(session, now);
-      if (record) {
-        save(record);
-        setPendingRatingChillWithStorage(record);
-      }
-      if (deadline !== null && deadline <= now) {
-        localStorage.setItem(completedKey, JSON.stringify(session));
-        setCompletedChill(session);
-      }
-      advanceUntrackedIdleSince(uid, deadline === null ? now : Math.min(now, deadline), now);
-      localStorage.removeItem(key);
+  const stopChill = useCallback(async (now = Date.now(), expectedId = getChill()?.id) => {
+    if (!expectedId) return true;
+    const finish = () => {
+      const record = finishStoredChill(localStorage, key, now, save, expectedId);
+      if (record === undefined) return;
+      if (record) setPendingRatingChillWithStorage(record);
+      advanceUntrackedIdleSince(uid, now, Date.now());
       setCurrent(null);
       setChillSoundPlaying(false);
       setChillOwnedHere(false);
       setBreakStartError(null);
+    };
+    try {
+      // Tabs share the timer key. Only the first stop holding this lock can
+      // finalize it. The stable record ID also deduplicates older WebViews.
+      await withTimerOwnership(finish);
       return true;
     } catch {
       toast.error('Could not save Break time. Your timer is still available. Please try again.', { id: 'chill-save-error' });
       return false;
     }
-  }, [uid, key, completedKey, save, getChill, setCurrent, setPendingRatingChillWithStorage]);
+  }, [uid, key, save, getChill, setCurrent, setPendingRatingChillWithStorage, withTimerOwnership]);
 
   useEffect(() => {
     const onStorage = (event: StorageEvent) => {
       if (event.key === key) {
-        const updated = readActiveChill(event.newValue);
+        const updated = getChill();
         setCurrent(updated);
         if (!updated || !updated.id.startsWith(WINDOW_ID)) {
           setChillOwnedHere(false);
@@ -140,38 +136,13 @@ export function useChillTimer(uid: string) {
         preferencesRef.current = updated;
         setChillPreferences(updated);
       }
-      if (event.key === completedKey) setCompletedChill(readActiveChill(event.newValue));
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [key, alertKey, completedKey, setCurrent]);
-
-  useEffect(() => {
-    if (!chill) return;
-    const deadline = chillDeadline(chill);
-    if (deadline === null) return;
-    const reconcile = () => {
-      if (Date.now() >= deadline) stopChill(Date.now(), chill.id);
-    };
-    const timeout = window.setTimeout(reconcile, Math.max(0, deadline - Date.now()));
-    window.addEventListener('focus', reconcile);
-    document.addEventListener('visibilitychange', reconcile);
-    return () => {
-      window.clearTimeout(timeout);
-      window.removeEventListener('focus', reconcile);
-      document.removeEventListener('visibilitychange', reconcile);
-    };
-  }, [chill?.id, chill?.mode, chill?.startedAt, chill?.durationSeconds, stopChill]);
+  }, [key, alertKey, getChill, setCurrent]);
 
   const startChill = (options: ChillOptions, now: number) => {
-    let decision = decideChillStart(uid, getChill(), options, now);
-    if (decision.kind === 'finish-expired') {
-      if (!stopChill(now, decision.session.id)) {
-        setBreakStartError('The previous Break could not be saved. Retry before starting another Break.');
-        return false;
-      }
-      decision = decideChillStart(uid, getChill(), options, now);
-    }
+    const decision = decideChillStart(uid, getChill(), options);
     if (decision.kind === 'recover') setCurrent(decision.session);
     if (decision.kind !== 'start') {
       if ('error' in decision) {
@@ -183,14 +154,12 @@ export function useChillTimer(uid: string) {
     const session: ActiveChill = { ...options, id: `${WINDOW_ID}_${newId()}`, startedAt: now, notes: '' };
     try {
       localStorage.setItem(key, JSON.stringify(session));
-      localStorage.removeItem(completedKey);
     } catch {
       const error = 'Break could not start because the timer cannot be saved on this device.';
       setBreakStartError(error);
       toast.error(error);
       return false;
     }
-    setCompletedChill(null);
     setBreakStartError(null);
     setCurrent(session);
     setChillOwnedHere(true);
@@ -201,27 +170,35 @@ export function useChillTimer(uid: string) {
 
   const updateChillAlerts = (patch: Partial<ChillAlertOptions>) => {
     if (patch.reminderSeconds !== undefined && !validChillDuration(patch.reminderSeconds)) return null;
-    const session = getChill();
-    if (!updateChillPreferences(patch)) return null;
-    if (!session || (chillDeadline(session) ?? Infinity) <= Date.now()) return preferencesRef.current;
-    const updated = configureChillAlert(session, patch, Date.now());
-    try { localStorage.setItem(key, JSON.stringify(updated)); }
-    catch {
-      toast.error('Preferences saved. The current timer’s alert could not be updated.');
-      return null;
-    }
-    setCurrent(updated);
-    return updated;
+    const id = getChill()?.id;
+    return withTimerOwnership(() => {
+      const session = getChill();
+      if (session?.id !== id || !updateChillPreferences(patch)) return null;
+      if (!session) return preferencesRef.current;
+      const updated = configureChillAlert(session, patch, Date.now());
+      try { localStorage.setItem(key, JSON.stringify(updated)); }
+      catch {
+        toast.error('Preferences saved. The current timer’s alert could not be updated.');
+        return null;
+      }
+      setCurrent(updated);
+      return updated;
+    });
   };
 
   const updateChillNotes = (notes: string) => {
-    const session = getChill();
-    if (!session) return;
-    const updated = { ...session, notes };
+    const id = getChill()?.id;
+    if (!id) return;
+    const failed = () => toast.error('Could not save this note. Please try again.', { id: 'chill-note-error' });
     try {
-      localStorage.setItem(key, JSON.stringify(updated));
-      setCurrent(updated);
-    } catch { toast.error('Could not save this note. Please try again.', { id: 'chill-note-error' }); }
+      void Promise.resolve(withTimerOwnership(() => {
+        const session = getChill();
+        if (session?.id !== id) return;
+        const updated = { ...session, notes };
+        localStorage.setItem(key, JSON.stringify(updated));
+        setCurrent(updated);
+      })).catch(failed);
+    } catch { failed(); }
   };
 
   const selectChillSound = (sound: string) => {
@@ -237,13 +214,12 @@ export function useChillTimer(uid: string) {
 
   return {
     chill,
-    completedChill,
+    withTimerOwnership,
     breakStartError,
     setBreakStartError,
     chillPreferences,
     updateChillPreferences,
     getChill,
-    getChillForAlarm,
     startChill,
     stopChill,
     updateChillAlerts,

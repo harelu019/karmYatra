@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createPreparedFocusSession } from '../src/utils/activeFocusSession';
-import { createTimerAlertSnapshot, readTimerAlertSnapshot, retainedTimerAlert, completedChillForAlerts, receiveRemoteTimerAlerts } from '../src/utils/timerAlertReplication';
+import { createTimerAlertSnapshot, readTimerAlertSnapshot, retainedTimerAlert, receiveRemoteTimerAlerts } from '../src/utils/timerAlertReplication';
 
 const focus = { ...createPreparedFocusSession({ now: 1000, sessionId: 'run', durationSeconds: 60,
   subject: 'private subject', attributedDayId: '2026-11-14', deviceId: 'origin', deviceLabel: 'Browser' }),
@@ -35,7 +35,7 @@ test('heartbeat does not revise an occurrence; timer edits and phase changes do'
   assert.notEqual(initial.revision, create({ focus: { ...focus, phase: 'shortBreak' } }).revision);
 });
 
-test('natural Break completion survives timer removal; early cancellation and old occurrences do not', () => {
+test('cycle Break completion retention is independent of a standalone Break still running', () => {
   const cycle = { ...focus, phase: 'shortBreak' as const };
   assert.equal(retainedTimerAlert(cycle, 60_000), null);
   assert.equal(retainedTimerAlert(cycle, 61_000)?.sessionId, 'run');
@@ -43,9 +43,6 @@ test('natural Break completion survives timer removal; early cancellation and ol
   assert.equal(retainedTimerAlert(focus, 61_000), null);
   const chill = { id: 'break', mode: 'countdown' as const, startedAt: 1000, durationSeconds: 60,
     notes: 'private', chime: true, notification: true };
-  assert.equal(completedChillForAlerts(chill, 60_000), null);
-  assert.equal(completedChillForAlerts(chill, 61_000), chill);
-  assert.equal(completedChillForAlerts(chill, 362_000), null);
   const remote = readTimerAlertSnapshot(create({ focus: null, chill, completedFocus: cycle, now: 61_000 }), 'receiver')!;
   assert.equal(remote.chill?.notes, '');
   assert.equal(remote.completedFocus?.phase, 'shortBreak');
@@ -111,4 +108,18 @@ test('cached updates cannot resurrect server-confirmed cancellation after reconn
   const nextSource = receiveRemoteTimerAlerts(oldCache, { raw: snapshot, localDeviceId: 'receiver', hasDocument: true,
     fromCache: false, online: true, heartbeatFresh: true });
   assert.equal(nextSource.snapshot?.runId, snapshot.runId);
+});
+
+test('remote legacy completion drops the standalone alert source even if its deadline has already passed', () => {
+  const chill = { id: 'ended', mode: 'countdown' as const, startedAt: 1000, durationSeconds: 60,
+    notes: '', chime: true, notification: false };
+  const raw = create({ focus: null, chill, now: 61_001 });
+  const options = { raw, localDeviceId: 'receiver', hasDocument: true, fromCache: false, online: true, heartbeatFresh: true };
+  const active = receiveRemoteTimerAlerts({ snapshot: null, connection: 'stale', updatedAt: null }, {
+    ...options, documentStatus: 'running',
+  });
+  assert.equal(active.snapshot?.chill?.id, chill.id);
+  const ended = receiveRemoteTimerAlerts(active, { ...options, documentStatus: 'idle' });
+  assert.equal(ended.snapshot?.chill, null);
+  assert.equal(receiveRemoteTimerAlerts(ended, { ...options, fromCache: true }).snapshot?.chill, null);
 });

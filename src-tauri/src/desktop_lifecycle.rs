@@ -124,6 +124,8 @@ pub struct TimerAlertContext {
     pub break_cycles: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub task_title: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub break_deadline: Option<u64>,
 }
 
 type ReadActive = fn(&AppHandle) -> Result<Vec<AttentionAlert>, String>;

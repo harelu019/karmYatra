@@ -1,9 +1,42 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustedPhaseTarget, canChangeFocusMode, shouldStartAmbient, shouldStartAmbientInitially } from '../src/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, holdCycleBreakForReview, pauseFocusClock,
+  releaseCycleBreakReview, resumeFocusQueueClock, shouldStartAmbient, shouldStartAmbientInitially } from '../src/utils/focusTimerRules';
+import { getElapsedSeconds, readActiveSession } from '../src/utils/activeFocusSession';
+import { cycleBreakRecords } from '../src/utils/cycleBreaks';
 import type { ActiveFocusSession } from '../src/types/focus';
 
 const initial = { status: 'paused', elapsedSeconds: 0, phase: 'focus', completedFocusCycles: 0, completedBreakCycles: 0 } as ActiveFocusSession;
+
+const run: ActiveFocusSession = { ...initial, schemaVersion: 1, sessionId: 'id', deviceId: 'test', deviceLabel: 'test',
+  round: 1, mode: 'pomodoro', status: 'running', startedAt: 1000, phaseStartedAt: 1000, lastTickAt: 1000,
+  targetDurationSeconds: 1500, notes: '', distractions: [], activeIntervals: [], lastHeartbeat: 1000 };
+
+test('queue open freezes elapsed work and close resumes only its original phase', () => {
+  const held = pauseFocusClock(run, 11_000);
+  assert.equal(getElapsedSeconds(held, 71_000), 10);
+  assert.deepEqual(held.activeIntervals, [{ start: 1000, end: 11_000 }]);
+  const resumed = resumeFocusQueueClock({ ...held, taskId: 'next' }, focusPhaseIdentity(run), 71_000);
+  assert.ok(resumed);
+  assert.equal(getElapsedSeconds(resumed, 76_000), 15);
+  assert.equal(resumed.taskId, 'next');
+  assert.equal(resumeFocusQueueClock({ ...held, phase: 'shortBreak' }, focusPhaseIdentity(run), 71_000), null);
+});
+
+test('review time is excluded from the cycle break, including after reload', () => {
+  const breakTimer: ActiveFocusSession = { ...run, phase: 'shortBreak', targetDurationSeconds: 300 };
+  const held = readActiveSession(JSON.stringify(holdCycleBreakForReview(breakTimer, 'review')));
+  assert.ok(held);
+  assert.deepEqual(cycleBreakRecords(held, 121_000), []);
+  assert.equal(releaseCycleBreakReview(held, new Set(['review']), 121_000), null);
+  const resumed = releaseCycleBreakReview(held, new Set(), 121_000);
+  assert.ok(resumed);
+  assert.equal(resumed.status, 'running');
+  assert.equal(getElapsedSeconds(resumed, 126_000), 5);
+  assert.equal(cycleBreakRecords(resumed, 126_000)[0].durationSeconds, 5);
+  const manual = holdCycleBreakForReview({ ...breakTimer, status: 'paused' }, 'review');
+  assert.equal(releaseCycleBreakReview(manual, new Set(), 121_000)?.status, 'paused');
+});
 
 test('phase adjustment can exceed the preset and cannot cut past elapsed time', () => {
   assert.equal(adjustedPhaseTarget(1500, 100, 300), 1800);

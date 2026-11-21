@@ -1,8 +1,9 @@
 import { finalizeHabitWork } from '@/utils/focusHabitWork';
 import type { FocusHabitTarget } from '@/types/focus';
 import type { AlertPolicyOverride } from '@/lib/alerts/policy';
-import { createTimerAlertSnapshot, receiveRemoteTimerAlerts, retainedTimerAlert, completedChillForAlerts, type RemoteTimerAlerts } from '@/utils/timerAlertReplication';
+import { createTimerAlertSnapshot, receiveRemoteTimerAlerts, retainedTimerAlert, type RemoteTimerAlerts } from '@/utils/timerAlertReplication';
 import { readActiveChill } from '@/utils/chillTime';
+import { breakStartBlockedReason } from '@/utils/chillStart';
 import { useChillTimer } from './useChillTimer';
 import { useChillSessions } from './useChillSessions';
 import { cycleBreakRecords, leavesCycleBreak } from '@/utils/cycleBreaks';
@@ -10,7 +11,7 @@ import type { ActiveChill, ChillAlertOptions, ChillOptions } from '@/types/chill
 import { activeFocusIntervals } from '@/utils/focusIntervals';
 import { accumulateTaskRun } from '@/utils/taskFocusProgress';
 import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
-import { normalizeFocusQueue, rebaseTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
+import { completeFocusQueueTarget, FOCUS_QUEUE_LIMIT, focusTaskFields, mergeFocusQueueDraft, normalizeFocusQueue, rebaseTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
 import type { FocusTaskTarget } from '@/types/focus';
 import { LOCAL_WORKSPACE_UID } from "@/lib/storage/localDatabase";
 import { useState, useEffect, useRef, useCallback, useSyncExternalStore, createContext, createElement, useContext, type ReactNode } from "react";
@@ -26,16 +27,23 @@ import { toast } from "@/lib/toast";
 import { NewFocusSessionInput } from "./useFocusSessions";
 import { readActiveSession, getElapsedSeconds, createPreparedFocusSession } from "../utils/activeFocusSession";
 import { useDayCycle } from "./useDayCycle";
+import { useTasks } from './useTasks';
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { webAlertAudio } from "@/lib/alerts/web/audio";
 import { samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
-import { adjustedPhaseTarget, canChangeFocusMode, focusStartDay, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, focusStartDay, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
+function readPendingRatings(key: string, fallback: NewFocusSessionInput[] = []): NewFocusSessionInput[] {
+  try {
+    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
+  } catch { return fallback; }
+}
 const LEGACY_OWNER_UID = (() => {
   try { return localStorage.getItem("lumina:cachedUid"); } catch { return null; }
 })();
@@ -54,11 +62,15 @@ function useFocusTimerEngine() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
   const { getAttributedDayId } = useDayCycle();
+  const { getTaskById, loading: tasksLoading } = useTasks();
+  const isPendingFocusTarget = useCallback((target: FocusTaskTarget) => target.taskId.startsWith('goal:') ||
+    getTaskById(target.taskId)?.status === 'pending', [getTaskById]);
   const chillTimer = useChillTimer(uid);
   const { save: saveBreakSession } = useChillSessions();
-  const { chill, getChill } = chillTimer;
+  const { chill, getChill, withTimerOwnership, ...breakTimer } = chillTimer;
 
   const storageKey = `${STORAGE_KEY}:${uid}`;
+  const queuePauseKey = `${storageKey}:queue-pause`;
   const lastModeKey = `lumina:lastFocusMode:${uid}`;
   const [lastFocusMode, setLastFocusMode] = useState<FocusMode>(() => {
     try {
@@ -87,6 +99,13 @@ function useFocusTimerEngine() {
   });
 
   const activeSessionRef = useRef(activeSession);
+  const queuePause = useRef<{ owner: string; phase?: string }>();
+  const getActiveSession = useCallback(() => {
+    try {
+      const stored = localStorage.getItem(storageKey);
+      return readActiveSession(stored ?? (activeSessionRef.current && LEGACY_OWNER_UID === uid ? localStorage.getItem(STORAGE_KEY) : null));
+    } catch { return activeSessionRef.current; }
+  }, [storageKey, uid]);
   useEffect(() => {
     if (!activeSession) return;
     setLastFocusMode(activeSession.mode);
@@ -125,21 +144,19 @@ function useFocusTimerEngine() {
 
   // Queue completed records so auto-advance cannot overwrite unrated work.
   const ratingKey = `${PENDING_RATING_KEY}:${uid}`;
-  const [pendingRatings, setPendingRatings] = useState<NewFocusSessionInput[]>(() => {
-    try {
-      const saved = JSON.parse(localStorage.getItem(ratingKey) || "null");
-      return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
-    } catch { return []; }
-  });
+  const [pendingRatings, setPendingRatings] = useState(() => readPendingRatings(ratingKey));
   const pendingRatingsRef = useRef(pendingRatings);
   const pendingRatingSession = pendingRatings[0] ?? null;
-  const setPendingRatingSession = useCallback((record: NewFocusSessionInput | null) => {
-    const active = activeSessionRef.current;
+  const setPendingRatingSession = useCallback((record: NewFocusSessionInput | null, expectedRecordId?: string) => {
+    const active = getActiveSession();
     const enriched = record && active && record.focusRunId === active.sessionId && record.startedAt === new Date(active.startedAt).toISOString()
       ? { ...record, activeIntervals: activeFocusIntervals(active, Date.parse(record.endedAt)),
           taskAttributions: record.taskAttributions ?? finalizeTaskWork(active, record.durationSeconds),
           habitAttributions: record.habitAttributions ?? finalizeHabitWork(active, record.durationSeconds) } : record;
-    const next = enriched ? [...pendingRatingsRef.current, enriched] : pendingRatingsRef.current.slice(1);
+    const saved = readPendingRatings(ratingKey, pendingRatingsRef.current);
+    const next = enriched
+      ? [...saved.filter(item => !enriched.recordId || item.recordId !== enriched.recordId), enriched]
+      : expectedRecordId ? saved.filter(item => item.recordId !== expectedRecordId) : saved.slice(1);
     pendingRatingsRef.current = next;
     setPendingRatings(next);
     try {
@@ -148,10 +165,21 @@ function useFocusTimerEngine() {
     } catch {
       toast.error("Completed focus time could not be saved on this device. Keep this window open and export your data.");
     }
+  }, [ratingKey, getActiveSession]);
+  useEffect(() => {
+    const sync = (event: StorageEvent) => {
+      if (event.key !== ratingKey) return;
+      const next = readPendingRatings(ratingKey, pendingRatingsRef.current);
+      pendingRatingsRef.current = next;
+      setPendingRatings(next);
+    };
+    window.addEventListener('storage', sync);
+    return () => window.removeEventListener('storage', sync);
   }, [ratingKey]);
 
   // Conflict detection
   const [remoteConflict, setRemoteConflict] = useState<ActiveFocusSession | null>(null);
+  const remoteFocusRef = useRef<ActiveFocusSession | null>(null);
   const [remoteChill, setRemoteChill] = useState<ActiveChill | null>(null);
   const remoteChillRef = useRef<ActiveChill | null>(null);
   const lastCloudRun = useRef<string | null>(null);
@@ -172,7 +200,12 @@ function useFocusTimerEngine() {
 
   // Save active session to localStorage and emit cross-tab event
   const persistActiveSession = useCallback((sess: ActiveFocusSession | null, now = Date.now()) => {
-    if (sess?.status === 'running' && (getChill() || remoteChillRef.current)) return false;
+    if (sess?.status === 'running') {
+      if (getChill() || remoteChillRef.current) return false;
+      sess = { ...sess, hasStarted: true };
+    } else if (sess && sess.sessionId === activeSessionRef.current?.sessionId && hasStartedFocus(activeSessionRef.current)) {
+      sess = { ...sess, hasStarted: true };
+    }
     if (leavesCycleBreak(activeSessionRef.current, sess)) {
       try {
         // The pending ledger is written synchronously before a phase can be
@@ -213,6 +246,28 @@ function useFocusTimerEngine() {
     return true;
   }, [storageKey, uid, getChill, saveBreakSession]);
 
+  useEffect(() => {
+    if (!activeSession || activeSession.phase === 'focus' || remoteConflict || remoteChill || chill ||
+        (!activeSession.reviewHold && !(pendingRatings.length && activeSession.status === 'running'))) return;
+    runTimerAction(() => {
+      const current = getActiveSession();
+      if (!current || remoteFocusRef.current || remoteChillRef.current || getChill()) return;
+      const pending = readPendingRatings(ratingKey, pendingRatingsRef.current);
+      const now = Date.now();
+      const related = pending.find(record => record.focusRunId === current.sessionId && record.recordId);
+      // A saved timer from an earlier version can already be counting behind its review.
+      if (!current.reviewHold && current.phase !== 'focus' && current.status === 'running' && related?.recordId) {
+        const elapsed = pauseFocusClock(current, now);
+        persistActiveSession({ ...elapsed, reviewHold: { recordId: related.recordId, resume: true } }, now);
+        return;
+      }
+      const ids = new Set(pending.flatMap(record => record.recordId ? [record.recordId] : []));
+      const released = releaseCycleBreakReview(current, ids, now);
+      if (released) persistActiveSession(released, now);
+    });
+  }, [activeSession?.reviewHold?.recordId, activeSession?.phase, activeSession?.status, activeSession?.sessionId,
+    pendingRatings, getActiveSession, ratingKey, remoteConflict, remoteChill, chill?.id, persistActiveSession, getChill]);
+
   const assertPausedTimerForDayReview = (expected: ActiveFocusSession | null) => {
     let current = activeSessionRef.current;
     try {
@@ -243,6 +298,7 @@ function useFocusTimerEngine() {
     let idleCleanupTimeout: number | undefined;
     const clearConflict = () => {
       remoteChillRef.current = null;
+      remoteFocusRef.current = null;
       setRemoteChill(null);
       setRemoteConflict(null);
       markStale();
@@ -256,22 +312,36 @@ function useFocusTimerEngine() {
       // a valid deadline. Only an observed domain edit/removal cancels it.
       setRemoteTimerAlertState(current => ({ uid, ...receiveRemoteTimerAlerts(
         current.uid === uid ? current : { snapshot: null, connection: 'stale', updatedAt: null }, {
-          raw: data?.alertSnapshot, localDeviceId: CLIENT_DEVICE_ID, localRuntime: isDesktopApp() ? 'desktop' : 'web', hasDocument: !!data,
+          raw: data?.alertSnapshot, documentStatus: data?.status, localDeviceId: CLIENT_DEVICE_ID,
+          localRuntime: isDesktopApp() ? 'desktop' : 'web', hasDocument: !!data,
           fromCache: snapshot.metadata.fromCache, online: navigator.onLine,
           heartbeatFresh: data?.status !== 'running' || Date.now() - data.lastHeartbeat < 90_000,
         }) }));
-      const remote = data && data.deviceId !== CLIENT_DEVICE_ID && data.status === 'running' && Date.now() - data.lastHeartbeat < 90_000;
+      const remote = data && data.deviceId !== CLIENT_DEVICE_ID && ownsCloudTimer(data, Date.now());
       const otherChill = remote && data.timerKind === 'chill' ? readActiveChill(JSON.stringify(data.chill)) : null;
       remoteChillRef.current = otherChill;
       setRemoteChill(otherChill);
-      setRemoteConflict(remote && data.timerKind !== 'chill' ? data as ActiveFocusSession : null);
-      if (remote) expiration = window.setTimeout(clearConflict, Math.max(0, data.lastHeartbeat + 90_000 - Date.now()));
+      const otherFocus = remote && data.timerKind !== 'chill' ? data as ActiveFocusSession : null;
+      const localFocus = getActiveSession();
+      if (!snapshot.metadata.fromCache && otherFocus && localFocus?.sessionId === otherFocus.sessionId) {
+        // A takeover moved this exact run. Retiring the local copy prevents it
+        // from becoming a second owner when the other device ends the session.
+        try {
+          localStorage.removeItem(storageKey);
+          activeSessionRef.current = null;
+          setActiveSession(null);
+          setSoundPlaying(false);
+        } catch { /* Keep the local copy recoverable if this device cannot write. */ }
+      }
+      remoteFocusRef.current = otherFocus;
+      setRemoteConflict(otherFocus);
+      if (remote && data.status === 'running') expiration = window.setTimeout(clearConflict, Math.max(0, data.lastHeartbeat + 90_000 - Date.now()));
 
       // Only schedule cleanup when this device actually owns a stale/expired doc,
       // rather than polling BatchGetDocuments every 15s while completely idle.
       if (!snapshot.metadata.fromCache && data?.deviceId === CLIENT_DEVICE_ID) {
-        const hasLocalRun = Boolean(getChill() || activeSessionRef.current?.status === 'running');
-        if (!hasLocalRun && data.status === 'running') {
+        const hasLocalRun = Boolean(getChill() || hasStartedFocus(getActiveSession()));
+        if (!hasLocalRun && (data.status === 'running' || data.status === 'paused')) {
           requestLeaseCleanupRef.current?.();
         } else if (!hasLocalRun && data.status === 'idle' && typeof data.alertSnapshot?.updatedAt === 'number') {
           const expiresAt = data.alertSnapshot.updatedAt + 5 * 60_000;
@@ -295,22 +365,24 @@ function useFocusTimerEngine() {
       window.clearTimeout(idleCleanupTimeout);
       window.removeEventListener('offline', markStale);
     };
-  }, [uid]);
+  }, [uid, storageKey, getChill, getActiveSession]);
 
   const persistActiveSessionRef = useRef(persistActiveSession);
   persistActiveSessionRef.current = persistActiveSession;
   const flowAlertIntervalMinutesRef = useRef(settings.flowAlertIntervalMinutes);
   flowAlertIntervalMinutesRef.current = settings.flowAlertIntervalMinutes;
-  const getChillForAlarmRef = useRef(chillTimer.getChillForAlarm);
-  getChillForAlarmRef.current = chillTimer.getChillForAlarm;
   const stopChillRef = useRef(chillTimer.stopChill);
   stopChillRef.current = chillTimer.stopChill;
 
-  const activeCloudRun = chill?.id ?? (activeSession?.status === 'running' ? `${activeSession.sessionId}:${activeSession.startedAt}` : null);
+  const cloudFocus = hasStartedFocus(activeSession) && (activeSession?.status === 'running' || !remoteConflict && !remoteChill)
+    ? activeSession : null;
+  const activeCloudRun = chill?.id ?? (cloudFocus ? `${cloudFocus.sessionId}:${cloudFocus.startedAt}` : null);
+  const cloudRunNeedsHeartbeat = Boolean(chill || cloudFocus?.status === 'running');
   const activeSyncSignature = chill
-    ? `chill:${chill.id}:${chill.startedAt}:${chill.durationSeconds ?? ''}:${chill.mode ?? ''}`
-    : activeSession?.status === 'running'
-      ? `focus:${activeSession.sessionId}:${activeSession.startedAt}:${activeSession.phase}:${activeSession.targetDurationSeconds}:${activeSession.taskId ?? ''}`
+    ? JSON.stringify([chill.id, chill.mode, chill.startedAt, chill.durationSeconds, chill.reminderAt, chill.reminderSeconds,
+        chill.chime, chill.notification, chill.alertPolicy])
+    : cloudFocus
+      ? `focus:${cloudFocus.sessionId}:${cloudFocus.startedAt}:${cloudFocus.status}:${cloudFocus.phase}:${cloudFocus.targetDurationSeconds}:${cloudFocus.taskId ?? ''}`
       : null;
 
   useEffect(() => {
@@ -323,8 +395,11 @@ function useFocusTimerEngine() {
     lastCloudRun.current = activeCloudRun;
     const sameCurrentRun = () => {
       const currentChill = getChill();
-      const focus = activeSessionRef.current;
-      return activeCloudRun === (currentChill?.id ?? (focus?.status === 'running' ? `${focus.sessionId}:${focus.startedAt}` : null));
+      const focus = getActiveSession();
+      const owner = hasStartedFocus(focus) && (focus?.status === 'running' || !remoteFocusRef.current && !remoteChillRef.current)
+        ? focus : null;
+      return activeCloudRun === (currentChill?.id ?? (owner ? `${owner.sessionId}:${owner.startedAt}` : null)) &&
+        (!activeCloudRun || Boolean(currentChill) || owner?.status === cloudFocus?.status);
     };
     let disposed = false;
     let syncing = false;
@@ -334,7 +409,7 @@ function useFocusTimerEngine() {
 
     const scheduleNext = (delayMs: number) => {
       window.clearTimeout(nextTimer);
-      if (disposed || !activeCloudRun) return;
+      if (disposed || !activeCloudRun && !transitionPending) return;
       nextTimer = window.setTimeout(() => { void synchronize(); }, delayMs);
     };
 
@@ -351,16 +426,14 @@ function useFocusTimerEngine() {
           const existing = (await transaction.get(activeDoc)).data();
           if (disposed || !sameCurrentRun()) return null;
           if (!activeCloudRun) {
-            if (existing?.deviceId === CLIENT_DEVICE_ID && (existing.status === 'running' || previous) &&
+            if (existing?.deviceId === CLIENT_DEVICE_ID && (existing.status === 'running' || existing.status === 'paused' || previous) &&
                 (!previous || existing.timerRunId === previous || `${existing.sessionId}:${existing.startedAt}` === previous)) {
               const completedRunId = previous ?? existing.timerRunId ?? `${existing.sessionId}:${existing.startedAt}`;
-              const completedCandidate = completedChillForAlerts(getChillForAlarmRef.current(), Date.now());
-              const completedChill = completedCandidate?.id === completedRunId ? completedCandidate : null;
-              const completedFocus = retainedTimerAlert(completedFocusAlertRef.current, Date.now());
-              if (completedChill || completedFocus) {
+              const completedFocus = existing.timerKind !== 'chill' ? retainedTimerAlert(completedFocusAlertRef.current, Date.now()) : null;
+              if (completedFocus) {
                 transaction.set(activeDoc, { timerRunId: completedRunId, status: 'idle', deviceId: CLIENT_DEVICE_ID,
                   lastHeartbeat: Date.now(), alertSnapshot: createTimerAlertSnapshot({ ownerDeviceId: CLIENT_DEVICE_ID, ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
-                    runId: completedRunId, focus: null, chill: completedChill, completedFocus,
+                    runId: completedRunId, focus: null, chill: null, completedFocus,
                     flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current, now: Date.now() }) });
               } else transaction.delete(activeDoc);
             }
@@ -372,9 +445,9 @@ function useFocusTimerEngine() {
           }
           const localChill = getChill();
           const force = !localChill && forceFocusTakeover.current && existing?.timerKind !== 'chill';
-          if (!force && existing?.deviceId && existing.deviceId !== CLIENT_DEVICE_ID && existing.status === 'running' && Date.now() - existing.lastHeartbeat < 90_000) return existing;
-          const lease = { timerRunId: activeCloudRun, status: 'running', deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() };
-          const focus = activeSessionRef.current;
+          if (!force && existing?.deviceId && existing.deviceId !== CLIENT_DEVICE_ID && ownsCloudTimer(existing, Date.now())) return existing;
+          const focus = getActiveSession();
+          const lease = { timerRunId: activeCloudRun, status: localChill ? 'running' : focus?.status, deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() };
           const alertSnapshot = createTimerAlertSnapshot({ ownerDeviceId: CLIENT_DEVICE_ID, ownerRuntime: isDesktopApp() ? 'desktop' : 'web', runId: activeCloudRun,
             focus: localChill ? null : focus, chill: localChill,
             completedFocus: completedFocusAlertRef.current,
@@ -391,7 +464,7 @@ function useFocusTimerEngine() {
           const localChill = getChill();
           const otherStart = other.timerKind === 'chill' ? other.chill?.startedAt : other.lastTickAt;
           const conflictAt = Number.isFinite(otherStart) ? Math.min(Date.now(), otherStart) : Date.now();
-          if (localChill) stopChillRef.current(Math.max(localChill.startedAt, conflictAt), localChill.id);
+          if (localChill) void stopChillRef.current(Math.max(localChill.startedAt, conflictAt), localChill.id);
           else {
             const current = activeSessionRef.current;
             if (current?.status === 'running') {
@@ -407,12 +480,15 @@ function useFocusTimerEngine() {
         retryMs = Math.min(120_000, retryMs * 2);
       } finally {
         syncing = false;
-        if (!disposed && activeCloudRun) scheduleNext(retryMs);
+        if (cloudRunNeedsHeartbeat || retryMs !== 15_000) scheduleNext(retryMs);
       }
     };
 
     requestLeaseCleanupRef.current = () => {
-      if (!disposed && !activeCloudRun) void synchronize();
+      if (!disposed && !activeCloudRun) {
+        transitionPending = true;
+        void synchronize();
+      }
     };
 
     if (activeCloudRun || transitionPending) {
@@ -437,27 +513,22 @@ function useFocusTimerEngine() {
       window.removeEventListener('online', handleOnline);
       unsubscribeNetwork();
     };
-  }, [uid, activeCloudRun, activeSyncSignature, chillTimer.completedChill, getChill]);
+  }, [uid, activeCloudRun, activeSyncSignature, cloudRunNeedsHeartbeat, getChill, getActiveSession]);
 
   // Cross-tab synchronization via storage event
   useEffect(() => {
     const handleStorage = (e: StorageEvent) => {
       if (e.key === storageKey) {
         try {
-          if (e.newValue) {
-            const updated = readActiveSession(e.newValue);
-            activeSessionRef.current = updated;
-            setActiveSession(updated);
-          } else {
-            activeSessionRef.current = null;
-            setActiveSession(null);
-          }
+          const updated = getActiveSession();
+          activeSessionRef.current = updated;
+          setActiveSession(updated);
         } catch {}
       }
     };
     window.addEventListener("storage", handleStorage);
     return () => window.removeEventListener("storage", handleStorage);
-  }, [storageKey]);
+  }, [storageKey, getActiveSession]);
 
   // Main countdown timer interval loop
   // Ref to track fade-out trigger so it runs once per completion cycle
@@ -490,9 +561,14 @@ function useFocusTimerEngine() {
           : activeSession.phase === "shortBreak" ? settings.pomodoroShortBreakDuration * 60
             : settings.pomodoroLongBreakDuration * 60;
       if (phaseOverride === undefined && activeSession.targetDurationSeconds !== defaultSeconds) {
-        const updated = { ...activeSession, targetDurationSeconds: defaultSeconds };
-        activeSessionRef.current = updated;
-        setActiveSession(updated);
+        runTimerAction(() => {
+          const current = getActiveSession();
+          if (current && focusPhaseIdentity(current) === focusPhaseIdentity(activeSession) &&
+              current.status === 'paused' && current.elapsedSeconds === 0 && !current.durationOverride &&
+              current.targetDurationSeconds === activeSession.targetDurationSeconds) {
+            persistActiveSession({ ...current, targetDurationSeconds: defaultSeconds });
+          }
+        });
       }
     }
 
@@ -510,6 +586,7 @@ function useFocusTimerEngine() {
       return;
     }
 
+    let advancing = false;
     const interval = setInterval(() => {
       const now = Date.now();
       const totalElapsed = getElapsedSeconds(activeSession, now);
@@ -560,8 +637,15 @@ function useFocusTimerEngine() {
         }
 
         // Check if finished
-        if (rem <= 0 && activeSession.phase !== 'focus') {
-          if (handlePhaseComplete()) clearInterval(interval);
+        if (rem <= 0 && activeSession.phase !== 'focus' && !advancing) {
+          advancing = true;
+          const expectedPhase = focusPhaseIdentity(activeSession);
+          const advance = () => {
+            try { if (handlePhaseComplete(expectedPhase, true)) clearInterval(interval); }
+            finally { advancing = false; }
+          };
+          try { void Promise.resolve(withTimerOwnership(advance)).catch(reportOwnershipError); }
+          catch (error) { reportOwnershipError(error); advancing = false; }
         }
       }
     }, 1000);
@@ -623,26 +707,35 @@ function useFocusTimerEngine() {
     chill?.id, chillTimer.chillSound, chillTimer.chillSoundPlaying, chillTimer.chillOwnedHere]);
 
   // Phase completion logic
-  const handlePhaseComplete = useCallback(() => {
-    if (!activeSession || getChill() || activeSessionRef.current !== activeSession) return false;
+  const handlePhaseComplete = (expectedPhase: string, automatic: boolean) => {
+    const activeSession = getActiveSession();
+    if (!activeSession || focusPhaseIdentity(activeSession) !== expectedPhase || activeSession.mode === 'flow' ||
+        activeSession.reviewHold || queuePause.current || getChill() || remoteChillRef.current || remoteFocusRef.current) return false;
+    const now = Date.now();
+    const elapsed = getElapsedSeconds(activeSession, now);
+    if (automatic && (activeSession.status !== 'running' || elapsed < activeSession.targetDurationSeconds)) return false;
     fadeOutTriggeredRef.current = false;
 
     const wasFocus = activeSession.phase === "focus";
-    const actualSeconds = activeSession.targetDurationSeconds;
+    const actualSeconds = Math.round(automatic ? activeSession.targetDurationSeconds : elapsed);
+    const completed = actualSeconds >= activeSession.targetDurationSeconds;
+    let reviewId: string | undefined;
 
     // Create session record if focus phase completed
-    if (wasFocus) {
+    if (wasFocus && (automatic || actualSeconds >= settings.minSessionDurationSeconds ||
+        (actualSeconds > 0 && finalizeHabitWork(activeSession, actualSeconds).length > 0))) {
+      reviewId = `focus_${activeSession.sessionId}_${activeSession.startedAt}`;
       const sessionRecord: NewFocusSessionInput = {
-        recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
+        recordId: reviewId,
         focusRunId: activeSession.sessionId,
         mode: activeSession.mode,
         phase: "focus",
         startedAt: new Date(activeSession.startedAt).toISOString(),
-        endedAt: new Date().toISOString(),
+        endedAt: new Date(now).toISOString(),
         durationSeconds: actualSeconds,
         targetDurationSeconds: activeSession.targetDurationSeconds,
-        completed: true,
-        focusCyclesCompleted: 1,
+        completed,
+        focusCyclesCompleted: completed ? 1 : 0,
         taskId: activeSession.taskId,
         taskTitle: activeSession.taskTitle,
         segmentId: activeSession.segmentId,
@@ -695,13 +788,14 @@ function useFocusTimerEngine() {
       }
     }
 
-    const nextStatus = settings.autoAdvanceTimer && (nextPhase !== 'focus' || activeSession.taskId || activeSession.focusHabit) ? "running" : "paused";
+    const shouldRun = automatic ? settings.autoAdvanceTimer : activeSession.status === 'running';
+    const nextStatus = shouldRun && (nextPhase !== 'focus' || activeSession.taskId || activeSession.focusHabit) ? "running" : "paused";
     const nextSession: ActiveFocusSession = {
       ...activeSession,
       taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
       phase: nextPhase,
-      startedAt: Date.now(),
-      phaseStartedAt: Date.now(),
+      startedAt: now,
+      phaseStartedAt: now,
       taskWork: [],
       habitWork: [],
       habitElapsedAtLink: 0,
@@ -709,15 +803,15 @@ function useFocusTimerEngine() {
       status: nextStatus,
       targetDurationSeconds: nextTargetSeconds,
       elapsedSeconds: 0,
-      lastTickAt: Date.now(),
+      lastTickAt: now,
       round: nextRound,
       completedFocusCycles,
       completedBreakCycles,
       durationOverride: false,
     };
 
-    if (!persistActiveSession(nextSession)) return false;
-    if (typeof window !== "undefined") {
+    if (!persistActiveSession(holdCycleBreakForReview(nextSession, reviewId), now)) return false;
+    if (automatic && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("karmyatra:focus-phase-complete", {
         detail: {
           sessionId: activeSession.sessionId,
@@ -732,7 +826,7 @@ function useFocusTimerEngine() {
       }));
     }
     return true;
-  }, [activeSession, settings, persistActiveSession, getChill]);
+  };
 
   // User actions
   const activateSessionAmbientFromGesture = () => {
@@ -747,13 +841,18 @@ function useFocusTimerEngine() {
 
   const focusBlockedByChill = () => {
     if (!getChill() && !remoteChillRef.current) return false;
-    toast.warning('End Break before starting Focus.', { id: 'focus-blocked-by-chill' });
+    toast.warning(END_BREAK_BEFORE_FOCUS, { id: 'focus-blocked-by-chill' });
     return true;
   };
 
   const startTimer = (mode?: FocusMode, targetMins?: number) => {
-    if (focusBlockedByChill()) return;
-    if (!activeSession?.taskId && !activeSession?.focusHabit) {
+    if (queuePause.current || focusBlockedByChill()) return;
+    const activeSession = getActiveSession();
+    if (activeSession?.status === 'running') return;
+    if (hasStartedFocus(activeSession)) { resumeTimer(); return; }
+    const queuedTarget = !activeSession?.taskId && !activeSession?.focusHabit && !activeSession?.focusQueueAtEnd
+      ? activeSession?.focusQueue?.find(isPendingFocusTarget) : undefined;
+    if (!activeSession?.taskId && !activeSession?.focusHabit && !queuedTarget) {
       toast.warning('Choose something to focus on first.');
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
       return;
@@ -790,6 +889,7 @@ function useFocusTimerEngine() {
       completedFocusCycles: activeSession?.completedFocusCycles ?? 0,
       completedBreakCycles: activeSession?.completedBreakCycles ?? 0,
       focusQueue: activeSession?.focusQueue ?? [],
+      focusQueueAtEnd: activeSession?.focusQueueAtEnd,
       focusHabit: activeSession?.focusHabit ?? null,
       taskId: activeSession?.taskId ?? null,
       taskTitle: activeSession?.taskTitle ?? null,
@@ -797,12 +897,16 @@ function useFocusTimerEngine() {
       segmentName: activeSession?.segmentName ?? null,
       subject: activeSession?.subject || (settings.defaultSubject as FocusSubject),
       categoryId: activeSession?.categoryId ?? null,
+      ...(queuedTarget ? focusTaskFields(queuedTarget) : {}),
       attributedDayId: focusStartDay(activeSession, getAttributedDayId()),
       notes: activeSession?.notes || "",
       distractions: activeSession?.distractions || [],
       durationOverride: activeSession?.durationOverride ?? false,
       focusDurationOverrideSeconds: activeSession?.focusDurationOverrideSeconds,
       breakDurationOverrideSeconds: activeSession?.breakDurationOverrideSeconds,
+      focusAlertPolicy: activeSession?.focusAlertPolicy,
+      breakAlertPolicy: activeSession?.breakAlertPolicy,
+      flowAlertIntervalMinutes: activeSession?.flowAlertIntervalMinutes,
       deviceId: CLIENT_DEVICE_ID,
       deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",
       lastHeartbeat: now,
@@ -817,20 +921,62 @@ function useFocusTimerEngine() {
   };
 
   const pauseTimerAt = (now: number) => {
-    const activeSession = activeSessionRef.current;
+    const activeSession = getActiveSession();
     if (!activeSession || activeSession.status !== "running") return true;
-    now = Math.max(now, activeSession.lastTickAt);
-    const updated: ActiveFocusSession = {
-      ...activeSession,
-      status: "paused",
-      activeIntervals: activeFocusIntervals(activeSession, now),
-      elapsedSeconds: getElapsedSeconds(activeSession, now),
-      lastTickAt: now,
-    };
-    return persistActiveSession(updated, now);
+    const updated = pauseFocusClock(activeSession, now);
+    return persistActiveSession(updated, updated.lastTickAt);
   };
 
   const pauseTimer = () => pauseTimerAt(Date.now());
+
+  const openFocusQueue = async (owner: string) => {
+    if (queuePause.current) return false;
+    const hold: { owner: string; phase?: string } = { owner };
+    queuePause.current = hold;
+    try {
+      const opened = await withTimerOwnership(() => {
+        if (queuePause.current !== hold) return false;
+        const session = getActiveSession();
+        if (session?.phase !== 'focus' || session.status !== 'running' || remoteFocusRef.current) return true;
+        if (!pauseTimerAt(Date.now())) return false;
+        hold.phase = focusPhaseIdentity(session);
+        try { sessionStorage.setItem(queuePauseKey, hold.phase); }
+        catch { /* The current tab still owns the pause until the queue closes. */ }
+        return true;
+      });
+      if (opened && queuePause.current === hold) return true;
+    } catch (error) { reportOwnershipError(error); }
+    if (queuePause.current === hold) queuePause.current = undefined;
+    return false;
+  };
+
+  const closeFocusQueue = (owner: string) => {
+    const hold = queuePause.current;
+    if (!hold || hold.owner !== owner) return;
+    queuePause.current = undefined;
+    if (hold.phase) releaseQueuePause(hold.phase);
+  };
+
+  const releaseQueuePause = (phase: string) => {
+    runTimerAction(() => {
+      const session = getActiveSession();
+      if (queuePause.current) return;
+      const resumed = session && !remoteFocusRef.current && !remoteChillRef.current && !getChill()
+        ? resumeFocusQueueClock(session, phase, Date.now()) : null;
+      if (resumed && !persistActiveSession(resumed, resumed.lastTickAt)) return;
+      try { if (sessionStorage.getItem(queuePauseKey) === phase) sessionStorage.removeItem(queuePauseKey); }
+      catch { /* A restricted WebView may not provide tab storage. */ }
+    });
+  };
+
+  useEffect(() => {
+    const navigation = performance.getEntriesByType('navigation')[0] as PerformanceNavigationTiming | undefined;
+    if (navigation?.type !== 'reload') return;
+    try {
+      const phase = sessionStorage.getItem(queuePauseKey);
+      if (phase) releaseQueuePause(phase);
+    } catch { /* Reload recovery is best effort when tab storage is unavailable. */ }
+  }, [queuePauseKey]);
 
   useEffect(() => {
     if (chill) {
@@ -854,19 +1000,13 @@ function useFocusTimerEngine() {
   };
 
   const startChill = (options: ChillOptions) => {
-    const now = Date.now();
-    if (remoteConflict || remoteChillRef.current) {
-      const error = 'Stop the timer on your other device before starting Break.';
-      chillTimer.setBreakStartError(error);
-      toast.warning(error);
+    const error = breakStartBlockedReason(getActiveSession(), remoteFocusRef.current, remoteChillRef.current);
+    chillTimer.setBreakStartError(error);
+    if (error) {
+      toast.warning(error, { id: 'break-start-blocked' });
       return false;
     }
-    if (!chillTimer.startChill(options, now)) return false;
-    if (!pauseTimerAt(now)) {
-      chillTimer.stopChill(now);
-      chillTimer.setBreakStartError('Your current cycle Break could not be saved. Retry before starting another Break.');
-      return false;
-    }
+    if (!chillTimer.startChill(options, Date.now())) return false;
     setSoundPlaying(false);
     if (chillTimer.chillSound !== 'none' && !options.chime) void focusAudio.resumeFromUserGesture();
     prepareChillAlerts(options);
@@ -874,9 +1014,10 @@ function useFocusTimerEngine() {
   };
 
   const resumeTimer = () => {
-    if (focusBlockedByChill()) return;
-    const activeSession = activeSessionRef.current;
-    if (!activeSession || activeSession.status === "running") return;
+    if (queuePause.current || focusBlockedByChill()) return;
+    const activeSession = getActiveSession();
+    if (!activeSession || activeSession.status === "running" || activeSession.reviewHold) return;
+    if (!hasStartedFocus(activeSession)) { startTimer(); return; }
     if (activeSession.phase === 'focus' && !activeSession.taskId && !activeSession.focusHabit) {
       toast.warning('Choose something to focus on first.');
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
@@ -888,11 +1029,12 @@ function useFocusTimerEngine() {
       activateSessionAmbientFromGesture();
     }
     const now = Date.now();
+    const prepared = !hasStartedFocus(activeSession);
     const updated: ActiveFocusSession = {
       ...activeSession,
       status: "running",
-      startedAt: activeSession.elapsedSeconds === 0 ? now : activeSession.startedAt,
-      phaseStartedAt: activeSession.elapsedSeconds === 0 ? now : (activeSession.phaseStartedAt ?? activeSession.startedAt),
+      startedAt: prepared ? now : activeSession.startedAt,
+      phaseStartedAt: prepared ? now : (activeSession.phaseStartedAt ?? activeSession.startedAt),
       attributedDayId: focusStartDay(activeSession, getAttributedDayId()),
       lastTickAt: now,
     };
@@ -995,96 +1137,13 @@ function useFocusTimerEngine() {
   };
 
   const skipPhase = () => {
-    if (!activeSession || activeSession.mode === "flow" || focusBlockedByChill()) return;
-    const wasFocus = activeSession.phase === "focus";
-    const now = Date.now();
-    const actualSeconds = Math.round(getElapsedSeconds(activeSession, now));
-
-    // If skipping a focus phase and exceeded min duration, prompt rating & log
-    if (wasFocus && (actualSeconds >= settings.minSessionDurationSeconds || (actualSeconds > 0 && finalizeHabitWork(activeSession, actualSeconds).length > 0))) {
-      const record: NewFocusSessionInput = {
-        recordId: `focus_${activeSession.sessionId}_${activeSession.startedAt}`,
-        focusRunId: activeSession.sessionId,
-        mode: activeSession.mode,
-        phase: "focus",
-        startedAt: new Date(activeSession.startedAt).toISOString(),
-        endedAt: new Date().toISOString(),
-        durationSeconds: actualSeconds,
-        targetDurationSeconds: activeSession.targetDurationSeconds,
-        completed: actualSeconds >= activeSession.targetDurationSeconds,
-        taskId: activeSession.taskId,
-        taskTitle: activeSession.taskTitle,
-        segmentId: activeSession.segmentId,
-        segmentName: activeSession.segmentName,
-        subject: activeSession.subject,
-        categoryId: activeSession.categoryId ?? null,
-        attributedDayId: activeSession.attributedDayId || getAttributedDayId(),
-        notes: activeSession.notes,
-        distractions: activeSession.distractions,
-      };
-      setPendingRatingSession(record);
-    }
-
-    // Switch to the next phase and keep cycle counts aligned with natural completion.
-    let nextPhase: FocusPhase = "focus";
-    let nextTargetSeconds = settings.pomodoroFocusDuration * 60;
-    let nextRound = activeSession.round;
-    let completedFocusCycles = (activeSession.completedFocusCycles ?? 0) + (wasFocus ? 1 : 0);
-    let completedBreakCycles = (activeSession.completedBreakCycles ?? 0) + (wasFocus ? 0 : 1);
-    if (activeSession.mode === "pomodoro") {
-      if (wasFocus) {
-        if (activeSession.round >= settings.pomodoroRoundsBeforeLongBreak) {
-          nextPhase = "longBreak";
-          nextTargetSeconds = settings.pomodoroLongBreakDuration * 60;
-          nextRound = 1;
-        } else {
-          nextPhase = "shortBreak";
-          nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.pomodoroShortBreakDuration * 60;
-          nextRound = activeSession.round + 1;
-        }
-      } else {
-        nextPhase = "focus";
-        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.pomodoroFocusDuration * 60;
-        if (activeSession.phase === "longBreak") {
-          nextRound = 1;
-          completedFocusCycles = 0;
-          completedBreakCycles = 0;
-        }
-      }
-    } else {
-      if (wasFocus) {
-        nextPhase = "recovery";
-        nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.ultradianBreakDuration * 60;
-      } else {
-        nextPhase = "focus";
-        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.ultradianFocusDuration * 60;
-      }
-    }
-
-    const updated: ActiveFocusSession = {
-      ...activeSession,
-      taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
-      phase: nextPhase,
-      startedAt: Date.now(),
-      phaseStartedAt: Date.now(),
-      taskWork: [],
-      habitWork: [],
-      habitElapsedAtLink: 0,
-      taskElapsedAtLink: 0,
-      status: nextPhase === 'focus' && !activeSession.taskId && !activeSession.focusHabit ? 'paused' : activeSession.status,
-      targetDurationSeconds: nextTargetSeconds,
-      durationOverride: false,
-      elapsedSeconds: 0,
-      lastTickAt: now,
-      round: nextRound,
-      completedFocusCycles,
-      completedBreakCycles,
-    };
-    persistActiveSession(updated);
+    const current = getActiveSession();
+    if (current) handlePhaseComplete(focusPhaseIdentity(current), false);
   };
 
   const endEarly = () => {
-    if (!activeSession) return;
+    const activeSession = getActiveSession();
+    if (!activeSession || activeSession.reviewHold) return;
     const now = Date.now();
     const actualSeconds = Math.round(getElapsedSeconds(activeSession, now));
 
@@ -1120,8 +1179,15 @@ function useFocusTimerEngine() {
       );
     }
 
-    // Clear active session
-    if (persistActiveSession(null)) window.dispatchEvent(new Event('karmyatra:focus-session-ended'));
+    const focusQueue = normalizeFocusQueue(activeSession.focusQueue);
+    const target = focusQueue.find(item => item.taskId === activeSession.taskId && isPendingFocusTarget(item));
+    const draft = focusQueue.length ? {
+      ...getSessionForNotes(true), ...focusTaskFields(target), focusQueue, focusQueueAtEnd: activeSession.focusQueueAtEnd,
+    } : null;
+    if (persistActiveSession(draft, now)) {
+      setSoundPlaying(false);
+      window.dispatchEvent(new Event('karmyatra:focus-session-ended'));
+    }
   };
 
   const switchMode = (newMode: FocusMode) => {
@@ -1249,6 +1315,7 @@ function useFocusTimerEngine() {
     categoryId: string | null = null,
     focusQueue?: FocusTaskTarget[]
   ) => {
+    const activeSession = getActiveSession();
     if (!taskId && activeSession?.phase === 'focus' && activeSession.status === 'running') {
       toast.warning('Choose another task before continuing focus.');
       return;
@@ -1287,23 +1354,75 @@ function useFocusTimerEngine() {
     const now = Date.now();
     const updated: ActiveFocusSession = {
       ...base,
-      ...(base.taskId !== taskId ? { ...rebaseTaskSwitch(base, getElapsedSeconds(base, now), now), activeIntervals: activeFocusIntervals(base, now) } : {}),
+      ...(base.taskId !== taskId && base.phase === 'focus' ? { ...rebaseTaskSwitch(base, getElapsedSeconds(base, now), now), activeIntervals: activeFocusIntervals(base, now) } : {}),
       ...(focusQueue ? { focusQueue: normalizeFocusQueue(focusQueue) } : {}),
       taskId,
+      focusQueueAtEnd: false,
       taskTitle,
       segmentId,
       segmentName,
       ...(categoryId !== undefined ? { categoryId } : {}),
     };
-    persistActiveSession(updated);
+    if (!persistActiveSession(updated)) return false;
     toast.success(taskId ? `Linked to "${taskTitle}"` : "Task unlinked");
+    return true;
   };
 
   const setFocusQueue = (queue: FocusTaskTarget[], currentId?: string | null) => {
     const clean = normalizeFocusQueue(queue);
-    const target = clean.find(task => task.taskId === currentId) ?? clean[0];
-    setLinkedTask(target?.taskId ?? null, target?.taskTitle ?? null, target?.segmentId, target?.segmentName, target?.categoryId ?? null, clean);
+    const target = clean.find(task => task.taskId === currentId) ?? clean.find(isPendingFocusTarget);
+    return setLinkedTask(target?.taskId ?? null, target?.taskTitle ?? null, target?.segmentId, target?.segmentName, target?.categoryId ?? null, clean);
   };
+
+  const saveFocusQueueDraft = (owner: string, base: FocusTaskTarget[], draft: FocusTaskTarget[], chooseId?: string) => withTimerOwnership(() => {
+    if (queuePause.current?.owner !== owner) return false;
+    const session = getActiveSession() ?? getSessionForNotes();
+    const focusQueue = mergeFocusQueueDraft(base, draft, normalizeFocusQueue(session.focusQueue));
+    if (chooseId && !focusQueue.some(target => target.taskId === chooseId && isPendingFocusTarget(target))) {
+      toast.error('That task is no longer in the queue.');
+      return false;
+    }
+    if (focusQueue.length >= FOCUS_QUEUE_LIMIT && draft.some(target =>
+        !base.some(previous => previous.taskId === target.taskId) && !focusQueue.some(item => item.taskId === target.taskId))) {
+      toast.warning('The Focus queue is full. Remove an item before saving.');
+      return false;
+    }
+    if (chooseId || (!hasStartedFocus(session) && !session.taskId && !session.focusHabit && focusQueue.some(isPendingFocusTarget))) {
+      return setFocusQueue(focusQueue, chooseId) === true;
+    }
+    return persistActiveSession({ ...session, focusQueue });
+  });
+
+  const appendFocusQueueTask = (target: FocusTaskTarget) => withTimerOwnership(() => {
+    const session = getActiveSession() ?? getSessionForNotes();
+    const queue = normalizeFocusQueue(session.focusQueue);
+    if (queue.some(item => item.taskId === target.taskId) || session.taskId === target.taskId) return 'queued';
+    if (queue.length >= FOCUS_QUEUE_LIMIT) return 'full';
+    return persistActiveSession({ ...session, focusQueue: normalizeFocusQueue([...queue, target]), focusQueueAtEnd: false }) ? 'queued' : 'error';
+  });
+
+  const selectFocusQueueTarget = (taskId: string) => runTimerAction(() => {
+    const target = getActiveSession()?.focusQueue?.find(item => item.taskId === taskId && isPendingFocusTarget(item));
+    if (target) setLinkedTask(target.taskId, target.taskTitle, target.segmentId, target.segmentName, target.categoryId);
+  });
+
+  const taskId = activeSession?.taskId;
+  const taskFinished = !tasksLoading && Boolean(taskId && getTaskById(taskId)?.status === 'finished');
+  useEffect(() => {
+    if (!taskId || !taskFinished) return;
+    runTimerAction(() => {
+      const session = getActiveSession();
+      if (session?.taskId !== taskId || remoteFocusRef.current || getTaskById(taskId)?.status !== 'finished') return;
+      const { queue, next } = completeFocusQueueTarget(normalizeFocusQueue(session.focusQueue), taskId, isPendingFocusTarget);
+      const now = Date.now();
+      const clock = session.phase === 'focus'
+        ? { ...rebaseTaskSwitch(session, getElapsedSeconds(session, now), now), activeIntervals: activeFocusIntervals(session, now) }
+        : {};
+      if (persistActiveSession({ ...session, ...clock, ...focusTaskFields(next), focusQueue: queue, focusQueueAtEnd: !next }, now)) {
+        toast.info(next ? `Up next: ${next.taskTitle}` : 'No later tasks in the Focus queue.');
+      }
+    });
+  }, [taskId, taskFinished, getActiveSession, getTaskById, isPendingFocusTarget, persistActiveSession, remoteConflict]);
 
   const setCategory = (categoryId: string | null) => {
     if (!activeSession) return;
@@ -1323,8 +1442,9 @@ function useFocusTimerEngine() {
     persistActiveSession(updated);
   };
 
-  const getSessionForNotes = () => {
-    if (activeSessionRef.current) return activeSessionRef.current;
+  const getSessionForNotes = (fresh = false) => {
+    const stored = fresh ? null : getActiveSession();
+    if (stored) return stored;
     const now = Date.now();
     return createPreparedFocusSession({
       now,
@@ -1372,6 +1492,7 @@ function useFocusTimerEngine() {
   const resolveConflictOverride = () => {
     if (focusBlockedByChill()) return;
     forceFocusTakeover.current = true;
+    remoteFocusRef.current = null;
     setRemoteConflict(null);
     if (activeSession) {
       persistActiveSession({
@@ -1386,23 +1507,42 @@ function useFocusTimerEngine() {
     if (focusBlockedByChill()) return;
     if (remoteConflict) {
       forceFocusTakeover.current = true;
-      persistActiveSession({ ...remoteConflict, deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() });
-      setRemoteConflict(null);
+      if (persistActiveSession({ ...remoteConflict, deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() })) {
+        remoteFocusRef.current = null;
+        setRemoteConflict(null);
+      }
     }
   };
 
+  const runTimerAction = (action: () => void) => {
+    try {
+      void Promise.resolve(withTimerOwnership(action)).catch(reportOwnershipError);
+    } catch (error) {
+      reportOwnershipError(error);
+    }
+  };
+  function reportOwnershipError(error: unknown) {
+    console.error('Could not acquire timer ownership', error);
+    toast.error('Could not change the timer. Please try again.', { id: 'timer-ownership-error' });
+  }
+
   return {
-    ...chillTimer,
-    startChill,
-    startQuickChill: () => startChill({ ...chillTimer.chillPreferences, mode: 'count-up' }),
+    ...breakTimer,
+    chill,
+    getChill,
+    startChill: (options: ChillOptions) => runTimerAction(() => { startChill(options); }),
+    breakStartBlockedReason: breakStartBlockedReason(activeSession, remoteConflict, remoteChill),
+    focusBlockedByChill,
+    startQuickChill: () => runTimerAction(() => { startChill({ ...chillTimer.chillPreferences, mode: 'count-up' }); }),
     updateChillAlerts: (options: Partial<ChillAlertOptions>) => {
-      const updated = chillTimer.updateChillAlerts(options);
-      if (!updated) return;
-      if (options.chime === true || options.notification === true || 'reminderSeconds' in options) {
-        prepareChillAlerts({ chime: updated.chime, notification: options.notification === true && updated.notification });
-      }
+      void Promise.resolve(chillTimer.updateChillAlerts(options)).then(updated => {
+        if (updated && (options.chime === true || options.notification === true || 'reminderSeconds' in options)) {
+          prepareChillAlerts({ chime: updated.chime, notification: options.notification === true && updated.notification });
+        }
+      }).catch(reportOwnershipError);
     },
     activeSession,
+    getActiveSession,
     lastFocusMode,
     assertPausedTimerForDayReview,
     releasePausedTimerForDayReview,
@@ -1417,9 +1557,9 @@ function useFocusTimerEngine() {
     remoteTimerAlerts,
     setCurrentSound: setCurrentSoundFromUser,
     setSoundPlaying: setSoundPlayingFromUser,
-    startTimer,
-    pauseTimer,
-    resumeTimer,
+    startTimer: (mode?: FocusMode, targetMins?: number) => runTimerAction(() => startTimer(mode, targetMins)),
+    pauseTimer: () => runTimerAction(pauseTimer),
+    resumeTimer: () => runTimerAction(resumeTimer),
     setTargetDuration,
     updateSessionAlertPolicy: (kind: 'focus' | 'break', policy: AlertPolicyOverride) => {
       const session = activeSessionRef.current;
@@ -1428,11 +1568,15 @@ function useFocusTimerEngine() {
     restartPhase,
     addFiveMinutes,
     removeFiveMinutes,
-    skipPhase,
-    endEarly,
+    skipPhase: () => runTimerAction(skipPhase),
+    endEarly: () => runTimerAction(endEarly),
     switchMode,
     setLinkedTask,
-    setFocusQueue,
+    saveFocusQueueDraft,
+    appendFocusQueueTask,
+    selectFocusQueueTarget,
+    openFocusQueue,
+    closeFocusQueue,
     setSubject,
     setCategory,
     setFocusHabit,
@@ -1445,8 +1589,8 @@ function useFocusTimerEngine() {
     addDistraction,
     removeDistraction,
     setPendingRatingSession,
-    resolveConflictOverride,
-    resolveConflictAdoptRemote,
+    resolveConflictOverride: () => runTimerAction(resolveConflictOverride),
+    resolveConflictAdoptRemote: () => runTimerAction(resolveConflictAdoptRemote),
   };
 }
 
@@ -1460,12 +1604,14 @@ export function FocusTimerProvider({ children }: { children: ReactNode }) {
   const engineRef = useRef(engine);
   engineRef.current = engine;
   const [getAction] = useState(() => createLatestActionMap(() => engineRef.current));
-  const value = Object.fromEntries(Object.entries(engine).filter(([key]) => key !== 'clockStore').map(([key, item]) => {
+  const next = Object.fromEntries(Object.entries(engine).filter(([key]) => key !== 'clockStore').map(([key, item]) => {
     if (typeof item !== 'function') return [key, item];
     return [key, getAction(key)];
   })) as FocusTimerValue;
+  const value = useRef(next);
+  if ((Object.keys(next) as Array<keyof FocusTimerValue>).some(key => !Object.is(value.current[key], next[key]))) value.current = next;
   return createElement(FocusClockContext.Provider, { value: engine.clockStore },
-    createElement(FocusTimerContext.Provider, { value }, children));
+    createElement(FocusTimerContext.Provider, { value: value.current }, children));
 }
 
 /** Session state and actions update only when the session or its settings change. */

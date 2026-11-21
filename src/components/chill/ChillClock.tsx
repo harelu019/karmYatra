@@ -1,9 +1,14 @@
 import { useWallClock } from '@/hooks/useWallClock';
 import type { ActiveChill } from '@/types/chill';
-import { chillDisplaySeconds, formatChillClock } from '@/utils/chillTime';
+import { chillClockDisplay, formatChillOvertime } from '@/utils/chillTime';
 
 export function ChillClock({ session }: { session: ActiveChill }) {
-  const now = Math.max(session.startedAt, useWallClock(1000));
-  return <time role="timer" aria-label={session.mode === 'countdown' ? 'Break time remaining' : 'Break time elapsed'}
-    className="tabular-nums">{formatChillClock(chillDisplaySeconds(session, now))}</time>;
+  const now = useWallClock(1000, true, session.startedAt);
+  const { label, text } = chillClockDisplay(session, now);
+  return <time role="timer" aria-label={label} className="tabular-nums">{text}</time>;
+}
+
+export function ChillOvertimeClock({ deadline }: { deadline: number }) {
+  const now = useWallClock(1000, true, deadline);
+  return <time role="timer" aria-label="Break overtime" className="tabular-nums">{formatChillOvertime(deadline, now)}</time>;
 }

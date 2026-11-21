@@ -567,7 +567,7 @@ export default function SchedulePage() {
         <div className="flex flex-wrap items-center gap-2">
           {chill && <div className="flex items-center gap-2 rounded-xl border border-teal-600/30 px-2 py-1 text-xs text-teal-800 dark:text-teal-200">
             <Coffee className="h-4 w-4" /><span>Break</span><strong className="font-mono"><ChillClock session={chill} /></strong>
-            <button type="button" onClick={() => stopChill()} className="rounded-lg px-2 py-1 font-semibold hover:bg-teal-600/10">Stop</button>
+            <button type="button" onClick={() => stopChill(Date.now(), chill.id)} className="rounded-lg px-2 py-1 font-semibold hover:bg-teal-600/10">End Break</button>
           </div>}
           <div className="app-glass-surface flex rounded-xl border border-border bg-card/70 p-1" role="group" aria-label="Schedule view">
             {(['day', 'week', 'month'] as ScheduleViewMode[]).map((mode) => (

@@ -5,6 +5,10 @@ import { AlertWebStore } from '../src/lib/alerts/web/store';
 import { WebAlertExecutor, revokeWebWorkspace } from '../src/lib/alerts/web/executor';
 import type { AlertInput } from '../src/lib/alerts/model';
 import { webAlertAudio } from '../src/lib/alerts/web/audio';
+import { applyAlertPolicy, timerFacts } from '../src/lib/alerts/planner';
+import { DEFAULT_SETTINGS } from '../src/lib/settingsRegistry';
+import { chillAlertId, chillClockDisplay, finishStoredChill, formatChillOvertime, readActiveChill } from '../src/utils/chillTime';
+import type { ActiveChill, ChillSession } from '../src/types/chill';
 
 const alarm = (overrides: Partial<AlertInput> = {}): AlertInput => ({ id:'focus:1', category:'focus', title:'Focus', body:'Done', route:'/focus', fireAt:1000, expiresAt:100000, soundMode:'alarm', soundVolume:.5, chimePreset:'school_bell', rampSeconds:0, systemNotification:true, attention:false, fullscreen:false, privateBanner:false, ...overrides });
 const wait = () => new Promise<void>(resolve => setTimeout(resolve, 2));
@@ -142,5 +146,115 @@ test('a new tab recovers a continuous alarm after the previous owner crashed bet
     assert.equal(recovered?.banner,'unknown');
     await executor.acknowledge(input.id);
     assert.equal((await store.get('ns',input.id))?.status,'acknowledged');
+  } finally { executor.dispose(); }
+});
+
+test('standalone countdown keeps one original overtime origin through late dismissal, repeated snoozes and restart', async () => {
+  const { doc } = setup();
+  const factory = new IDBFactory();
+  const session: ActiveChill = { id: 'restored', mode: 'countdown', startedAt: 1123, durationSeconds: 5,
+    chime: true, notification: false, notes: '' };
+  const deadline = 6123;
+  const stored = new Map([['active', JSON.stringify(session)]]);
+  const storage = { getItem: (key: string) => stored.get(key) ?? null, removeItem: (key: string) => { stored.delete(key); } };
+  const getChill = () => readActiveChill(storage.getItem('active'));
+  const rootId = chillAlertId('ns', session)!;
+  const plan = (now: number) => timerFacts('ns', null, getChill(), DEFAULT_SETTINGS, now)
+    .map(fact => ({ ...applyAlertPolicy(fact, DEFAULT_SETTINGS)!, soundMode: 'alarm' as const, systemNotification: false }));
+  const log: ChillSession[] = [];
+  const accepted = fakeAudio();
+  let now = session.startedAt;
+  const create = () => new WebAlertExecutor('ns', () => {}, cause => { throw cause; }, {
+    store: new AlertWebStore('standalone-overtime', factory), audio: accepted.audio, now: () => now,
+    accepts: input => input.id === chillAlertId('ns', getChill()),
+  });
+  let executor = create();
+  const active = async () => (await executor.read()).find(row => row.status === 'active');
+  const pendingSnooze = async () => (await executor.read()).find(row => row.status === 'armed' && row.parentId);
+  try {
+    const originalPlan = plan(now);
+    await executor.reconcile(originalPlan);
+    await settle(executor);
+    now = deadline;
+    await tick(executor);
+    assert.equal((await active())?.timerContext?.breakDeadline, deadline);
+    assert.equal(chillClockDisplay(getChill()!, now).text, '+00:00');
+
+    now += 37_000;
+    assert.equal(formatChillOvertime((await active())!.timerContext!.breakDeadline!, now), '+00:37');
+    await executor.snooze(rootId, 1);
+    let next = (await pendingSnooze())!;
+    assert.equal(next.fireAt, now + 60_000);
+    assert.equal(next.timerContext?.breakDeadline, deadline);
+
+    // A new executor and a visible tab recover from stored timer and alarm state.
+    doc.visibilityState = 'hidden';
+    executor.dispose();
+    executor = create();
+    now = next.fireAt + 500;
+    doc.visibilityState = 'visible';
+    await executor.reconcile(plan(now));
+    await tick(executor);
+    assert.equal((await active())?.id, next.id);
+    assert.equal(chillClockDisplay(getChill()!, now).text, '+01:37');
+    now += 12_000;
+    await executor.snooze(next.id, 5);
+    next = (await pendingSnooze())!;
+    assert.equal(next.fireAt, now + 300_000);
+    assert.equal(next.timerContext?.breakDeadline, deadline);
+    now = next.fireAt;
+    await tick(executor);
+    assert.equal((await active())?.id, next.id);
+    now += 27_000;
+    await executor.acknowledge(next.id);
+    await tick(executor);
+    assert.equal(await active(), undefined);
+    assert.equal(chillClockDisplay(getChill()!, now).text, '+07:16');
+    assert.equal(log.length, 0);
+    assert.ok(accepted.events.includes('stop'));
+
+    const saved = finishStoredChill(storage, 'active', now, record => { log.push(record); }, session.id);
+    assert.equal(saved?.durationSeconds, 441);
+    assert.equal(finishStoredChill(storage, 'active', now, record => { log.push(record); }, session.id), undefined);
+    assert.deepEqual(log.map(record => record.id), [session.id]);
+    await executor.reconcile(originalPlan);
+    assert.equal((await executor.read()).some(row => row.status === 'armed' || row.status === 'active'), false);
+  } finally { executor.dispose(); }
+});
+
+test('ending before a pending snooze or first ring cancels it even if a tab submits an old plan', async () => {
+  setup();
+  const store = new AlertWebStore('standalone-end', new IDBFactory());
+  const sound = fakeAudio();
+  let now = 0;
+  let current = 'ns:chill:countdown';
+  const first = alarm({ id: current, category: 'breakCountdown', timerContext: { breakDeadline: 1000 }, systemNotification: false });
+  const executor = new WebAlertExecutor('ns', () => {}, cause => { throw cause; }, {
+    store, audio: sound.audio, now: () => now, accepts: input => input.id === current,
+  });
+  try {
+    await executor.reconcile([first]);
+    await settle(executor);
+    now = first.fireAt;
+    await tick(executor);
+    await executor.snooze(first.id, 1);
+    const child = (await executor.read()).find(row => row.parentId === first.id)!;
+    now += 5000;
+    current = '';
+    await executor.snooze(child.id, 1);
+    assert.equal((await executor.read()).some(row => row.parentId === child.id), false);
+    await executor.reconcile([first]);
+    assert.equal((await store.get('ns', child.id))?.status, 'cancelled');
+    now = child.fireAt + 1000;
+    await tick(executor);
+    assert.equal(sound.events.filter(event => event === 'start').length, 1);
+    const beforeDeadline = { ...first, id: 'ns:chill:new', fireAt: now + 5000, expiresAt: now + 20_000 };
+    current = beforeDeadline.id;
+    await executor.reconcile([beforeDeadline]);
+    current = '';
+    await executor.reconcile([beforeDeadline]);
+    assert.equal((await store.get('ns', beforeDeadline.id))?.status, 'cancelled');
+    await executor.reconcile([beforeDeadline]);
+    assert.equal((await store.get('ns', beforeDeadline.id))?.status, 'cancelled');
   } finally { executor.dispose(); }
 });

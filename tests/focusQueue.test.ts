@@ -1,6 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { normalizeFocusQueue, nextFocusTarget, recordTaskSwitch, finalizeTaskWork } from '../src/utils/focusQueue';
+import { completeFocusQueueTarget, finalizeTaskWork, focusTaskFields, mergeFocusQueueDraft, nextFocusTarget,
+  normalizeFocusQueue, orderFocusQueue, previousFocusTarget, rebaseTaskSwitch, recordTaskSwitch } from '../src/utils/focusQueue';
+import { getElapsedSeconds, readActiveSession } from '../src/utils/activeFocusSession';
 import type { ActiveFocusSession } from '../src/types/focus';
 
 const session = { schemaVersion: 1, sessionId: 'focus', mode: 'pomodoro', phase: 'focus', status: 'running', startedAt: 0, elapsedSeconds: 0, lastTickAt: 0, targetDurationSeconds: 1500, round: 1, deviceId: 'device', deviceLabel: 'Device', lastHeartbeat: 0, taskId: 'a', taskTitle: 'Algebra', notes: '', distractions: [] } as ActiveFocusSession;
@@ -46,4 +48,30 @@ test('habit and goal focus remains separately attributed through queue normaliza
   const habit = { ...first, ...recordTaskSwitch(first, 30), taskId: queue[1].taskId, taskTitle: queue[1].taskTitle };
   const goal = { ...habit, ...recordTaskSwitch(habit, 70), taskId: queue[2].taskId, taskTitle: queue[2].taskTitle };
   assert.deepEqual(finalizeTaskWork(goal, 120)!.map(item => [item.taskId, item.durationSeconds]), [['same', 30], ['habit:same', 40], ['goal:same', 50]]);
+});
+
+test('saving the reordered queue preserves concurrent adds and explicit time limits', () => {
+  const base = normalizeFocusQueue([{ taskId: 'a', taskTitle: 'A' }, { taskId: 'b', taskTitle: 'B', targetSeconds: 120 }]);
+  const draft = orderFocusQueue(base, ['b', 'a']).map(item => item.taskId === 'b' ? { ...item, targetSeconds: 180 } : item);
+  const latest = normalizeFocusQueue([...base, { taskId: 'c', taskTitle: 'C' }]);
+  const saved = mergeFocusQueueDraft(base, draft, latest);
+  assert.deepEqual(saved.map(item => [item.taskId, item.targetSeconds]), [['b', 180], ['a', undefined], ['c', undefined]]);
+  assert.deepEqual(mergeFocusQueueDraft(base, base, orderFocusQueue(latest, ['c', 'b', 'a'])).map(item => item.taskId), ['c', 'b', 'a']);
+});
+
+test('completion advances to the next unfinished item and leaves skipped work reachable after reload', () => {
+  const queue = normalizeFocusQueue(['skipped', 'a', 'done', 'b'].map(taskId => ({ taskId, taskTitle: taskId })));
+  const finished = new Set(['a', 'done']);
+  const eligible = (target: { taskId: string }) => !finished.has(target.taskId);
+  const advanced = completeFocusQueueTarget(queue, 'a', eligible);
+  assert.equal(advanced.next?.taskId, 'b');
+  const switched = { ...session, ...rebaseTaskSwitch(session, 120, 120_000), ...focusTaskFields(advanced.next), focusQueue: advanced.queue };
+  assert.equal(getElapsedSeconds(switched, 180_000), 180);
+  assert.deepEqual(finalizeTaskWork(switched, 180)?.map(item => [item.taskId, item.durationSeconds]), [['a', 120], ['b', 60]]);
+  finished.add('b');
+  const exhausted = completeFocusQueueTarget(advanced.queue, 'b', eligible);
+  assert.equal(exhausted.next, undefined);
+  const restored = readActiveSession(JSON.stringify({ ...switched, ...focusTaskFields(), focusQueue: exhausted.queue, focusQueueAtEnd: true }));
+  assert.ok(restored?.focusQueue);
+  assert.equal(previousFocusTarget(restored.focusQueue, restored.taskId, restored.focusQueueAtEnd, eligible)?.taskId, 'skipped');
 });

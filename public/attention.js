@@ -25,6 +25,7 @@
     maintenance: "Workspace reminder",
   };
   let clockTimer;
+  let breakTimer;
   let unlisten;
   let pending = false;
   let disposed = false;
@@ -37,6 +38,27 @@
     clock.textContent = clockFormat.format(now);
     date.textContent = dateFormat.format(now);
     if (!document.hidden) clockTimer = setTimeout(updateClock, 60_000 - (now.getTime() % 60_000));
+  }
+
+  function updateBreakClocks() {
+    clearTimeout(breakTimer);
+    if (document.hidden) return;
+    const now = Date.now();
+    let delay = Infinity;
+    for (const { element } of cards.values()) {
+      const clock = element.querySelector("[data-break-deadline]");
+      if (!clock) continue;
+      const deadline = Number(clock.dataset.breakDeadline);
+      const elapsed = Math.max(0, now - deadline);
+      const seconds = Math.floor(elapsed / 1000);
+      const hours = Math.floor(seconds / 3600);
+      const minutes = Math.floor(seconds / 60) % 60;
+      const pad = value => String(value).padStart(2, "0");
+      const display = `+${hours ? `${hours}:` : ""}${pad(minutes)}:${pad(seconds % 60)}`;
+      if (clock.textContent !== display) clock.textContent = display;
+      delay = Math.min(delay, 1000 - elapsed % 1000);
+    }
+    if (Number.isFinite(delay)) breakTimer = setTimeout(updateBreakClocks, delay);
   }
 
   function report(message = "", tone = "") {
@@ -160,7 +182,16 @@
       snooze.addEventListener("click", () => void act("snooze_attention", alert, Number(duration.value)));
       actions.append(snooze, duration);
     }
-    article.append(label, title, detail, actions);
+    article.append(label, title);
+    if (Number.isSafeInteger(alert.timerContext?.breakDeadline)) {
+      const overtime = document.createElement("time");
+      overtime.dataset.breakDeadline = String(alert.timerContext.breakDeadline);
+      overtime.className = "break-overtime";
+      overtime.setAttribute("role", "timer");
+      overtime.setAttribute("aria-label", "Break overtime");
+      article.append(overtime);
+    }
+    article.append(detail, actions);
     return article;
   }
 
@@ -188,6 +219,7 @@
       if (item.element !== expected) list.insertBefore(item.element, expected);
       previous = item.element;
     }
+    updateBreakClocks();
     stopAll.hidden = alerts.length < 2;
     collapse.hidden = alerts.length === 0;
   }
@@ -228,10 +260,13 @@
   }
 
   document.addEventListener("visibilitychange", updateClock);
+  document.addEventListener("visibilitychange", updateBreakClocks);
   window.addEventListener("pagehide", () => {
     disposed = true;
     version += 1;
     clearTimeout(clockTimer);
+    clearTimeout(breakTimer);
+    document.removeEventListener("visibilitychange", updateBreakClocks);
     document.removeEventListener("visibilitychange", updateClock);
     unlisten?.();
   });

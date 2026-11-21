@@ -87,11 +87,11 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     }
   };
 
-  const handleSearch = () => {
+  const handleSearch = (event?: React.MouseEvent<HTMLElement>) => {
     if (onOpenSearch) {
       onOpenSearch();
     } else {
-      window.dispatchEvent(new Event('lumina_open_command_palette'));
+      window.dispatchEvent(new CustomEvent('lumina_open_command_palette', { detail: event?.currentTarget }));
     }
   };
 

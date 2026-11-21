@@ -64,7 +64,8 @@ export function timerFacts(uid: string, session: ActiveFocusSession | null, chil
     const category = countdown ? 'breakCountdown' : 'breakReminder';
     facts.push({id: chillId, category, fireAt: chillAt, route: '/focus?tab=break',
       title: countdown ? 'Break time is up' : 'Break reminder',
-      body: countdown ? 'Your countdown is complete.' : 'Your Break timer is still running.',
+      body: countdown ? 'Your Break timer is counting overtime.' : 'Your Break timer is still running.',
+      ...(countdown ? { timerContext: { breakDeadline: chillAt } } : {}),
       override: {
         soundMode: chill.chime ? settings.alertCategoryPolicies?.[category]?.soundMode ?? 'chime' : 'silent',
         banner: settings.alertCategoryPolicies?.[category]?.banner ?? chill.notification,

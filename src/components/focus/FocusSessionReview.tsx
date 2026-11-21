@@ -97,7 +97,7 @@ export function FocusSessionReview() {
     // but never hold the modal hostage to a server acknowledgement. Firestore's
     // persistent cache (and the device workspace) can queue this while offline.
     const save = persistSessionInBackground(completedSession);
-    timer.setPendingRatingSession(null);
+    timer.setPendingRatingSession(null, session.recordId);
     toast.success(navigator.onLine ? "Focus session saved" : "Focus session saved offline and queued to sync");
     void save.catch(() => {
       // Restore the complete record, including the chosen rating/reflection, so

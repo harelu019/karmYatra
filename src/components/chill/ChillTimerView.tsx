@@ -1,12 +1,12 @@
 import { ChillAlertControl } from './ChillAlertControl';
 import { AmbientSoundPill } from '@/components/focus/AmbientSoundPill';
-import { isCurrentCycleBreak, mergeBreakSessions } from '@/utils/cycleBreaks';
+import { isCurrentCycleBreak } from '@/utils/cycleBreaks';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { collapseMotion, surfaceMotion } from '@/lib/uiMotion';
 import { useLocation } from 'wouter';
 import { useWallClock } from '@/hooks/useWallClock';
 import { useEffect, useMemo, useState } from 'react';
-import { Coffee, NotebookPen, Play, Square, Star } from 'lucide-react';
+import { Coffee, Play, Square, Star } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
@@ -16,22 +16,47 @@ import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShor
 import { openImmersion } from '@/components/focus/FocusStage';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useActivityDay } from '@/hooks/useActivityDay';
-import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { formatDurationSeconds } from '@/utils/focusTime';
-import { chillAlertTime, chillSecondsWithin, finishChillRecord, formatChillClock, totalChillSeconds, validChillDuration } from '@/utils/chillTime';
+import { chillAlertTime, chillSecondsWithin, formatChillClock, validChillDuration } from '@/utils/chillTime';
+import { computeTodayBreakSummary, msUntilNextTodayDurationMinute } from '@/utils/todayDurationTotals';
 import type { ActiveChill, ChillSession } from '@/types/chill';
+import type { ActiveFocusSession } from '@/types/focus';
 import { ChillClock } from './ChillClock';
+import { ChillNotesPill } from './ChillNotesPill';
 import { ChillSessionDialog } from './ChillSessionDialog';
 
 function ChillAlertStatus({ session, onRepeat }: { session: ActiveChill; onRepeat: () => void }) {
   const due = chillAlertTime(session);
-  const now = useWallClock(1000, due !== null);
+  const now = useWallClock(1000, due !== null, due ?? 0);
   if (due === null) return <p className="text-xs text-muted-foreground">Alerts off</p>;
   const passed = now >= due;
   return <div className="flex items-center gap-2 text-xs text-muted-foreground">
-    <p role="status">{passed ? 'Break reminder time reached' : `Alert set for ${new Date(due).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}</p>
+    <p role="status">{passed
+      ? (session.mode === 'countdown' ? 'Countdown finished. Break is still running.' : 'Break reminder time reached')
+      : `Alert set for ${new Date(due).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`}</p>
     {passed && session.mode === 'count-up' && <button type="button" className="font-medium underline" onClick={onRepeat}>Set again</button>}
   </div>;
+}
+
+function TodayBreakTotal({ sessions, chill, activeSession, todayId, boundaryHour }: {
+  sessions: ChillSession[]; chill: ActiveChill | null; activeSession: ActiveFocusSession | null; todayId: string; boundaryHour: number;
+}) {
+  const [seconds, setSeconds] = useState(0);
+  useEffect(() => {
+    let timeout: number | undefined;
+    const update = () => {
+      window.clearTimeout(timeout);
+      if (document.hidden) return;
+      const summary = computeTodayBreakSummary({ chillSessions: sessions, activeSession, chill, todayId, dayBoundaryHour: boundaryHour, now: Date.now() });
+      setSeconds(summary.totalMinutes * 60);
+      const next = msUntilNextTodayDurationMinute({ status: 'idle', totalSeconds: 0 }, summary);
+      if (next !== null) timeout = window.setTimeout(update, next);
+    };
+    update();
+    document.addEventListener('visibilitychange', update);
+    return () => { window.clearTimeout(timeout); document.removeEventListener('visibilitychange', update); };
+  }, [sessions, activeSession, chill, todayId, boundaryHour]);
+  return <span className="text-sm text-muted-foreground">{formatDurationSeconds(seconds)} today</span>;
 }
 
 export function ChillTimerView() {
@@ -46,14 +71,8 @@ export function ChillTimerView() {
   const { mode } = chillPreferences;
   const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const cycleBreak = Boolean(activeSession && activeSession.phase !== 'focus');
-  const now = useWallClock(1000, Boolean(chill) || (cycleBreak && activeSession?.status === 'running'));
-  const totalRecords = useMemo(() => {
-    const live = chill ? finishChillRecord(chill, now) : null;
-    return mergeBreakSessions(live ? [...sessions.filter(record => record.id !== live.id), live] : sessions, activeSession, now);
-  }, [sessions, chill, activeSession, now]);
   const { reminderSeconds: savedReminder } = chill ?? chillPreferences;
   const [minutesDraft, setMinutesDraft] = useState<string | null>(null);
-  const [notesOpen, setNotesOpen] = useState(false);
   const [sessionOpener, setSessionOpener] = useState<HTMLElement | null>(null);
   const [editing, setEditing] = useState<ChillSession | null>(null);
   const [limit, setLimit] = useState(10);
@@ -74,12 +93,10 @@ export function ChillTimerView() {
     }
     return overlapping;
   }, [sessions, focusSessions]);
-  const sessionPaused = activeSession?.status === 'paused' && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.taskId));
   const durationSeconds = chillPreferences.durationSeconds ?? 600;
   const minutes = minutesDraft ?? String(durationSeconds / 60);
   const valid = mode !== 'countdown' || validChillDuration(Number(minutes) * 60);
   const start = () => { timer.startChill(chillPreferences); };
-  const resumeLabel = cycleBreak ? 'Resume cycle break' : 'Resume focus';
 
   useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
@@ -119,31 +136,26 @@ export function ChillTimerView() {
         }} /></label>
       </div></motion.div>}</AnimatePresence>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        {chill ? <Button onClick={() => timer.stopChill()}><Square size={16} /> Stop &amp; save</Button> : <Button disabled={!valid || Boolean(timer.remoteChill || timer.remoteConflict)} onClick={start}><Play size={16} /> Start Break</Button>}
-        {sessionPaused && <Button variant="outline" onClick={() => {
-          if (!chill || timer.stopChill()) timer.resumeTimer();
-        }}>{chill ? `End break · ${resumeLabel.toLowerCase()}` : resumeLabel}</Button>}
+        {chill ? <Button onClick={() => timer.stopChill(Date.now(), chill.id)}><Square size={16} /> End Break</Button> :
+          <Button disabled={!valid || Boolean(timer.breakStartBlockedReason)} onClick={start}><Play size={16} /> Start Break</Button>}
       </div>
-      {timer.breakStartError && <p role="alert" className="text-center text-xs text-destructive">{timer.breakStartError}</p>}
-      {timer.remoteChill && <p role="status" className="text-xs text-muted-foreground">Break is running on another device.</p>}
-      {chill && sessionPaused && <p className="text-xs text-muted-foreground">Your {cycleBreak ? 'cycle break' : 'focus session'} is paused.</p>}
-      {cycleBreak && !chill && <p role="status" className="text-center text-xs text-muted-foreground">Your session break is {activeSession?.status === 'running' ? 'running' : 'paused'}. <button type="button" onClick={() => navigate('/focus')} className="font-semibold underline">View session break</button></p>}
+      {timer.breakStartError && !chill && !timer.breakStartBlockedReason && <p role="alert" className="text-center text-xs text-destructive">{timer.breakStartError}</p>}
+      {!chill && timer.breakStartBlockedReason && <p role="status" className="text-center text-xs text-muted-foreground">{timer.breakStartBlockedReason}</p>}
+      {!chill && activeSession && timer.breakStartBlockedReason && <button type="button" onClick={() => navigate('/focus')} className="text-xs font-semibold underline">{cycleBreak ? 'View session break' : 'View Focus'}</button>}
       {!chill && !valid && <p role="alert" className="text-xs text-destructive">Use a valid duration or reminder from 1 second to 24 hours.</p>}
-      {!chill && timer.remoteConflict && <p role="status" className="text-xs text-muted-foreground">A focus session is running on another device. Stop it there before starting a break.</p>}
-      {!chill && timer.completedChill && <p role="status" className="text-sm text-teal-700 dark:text-teal-300">Countdown complete. Break time saved.</p>}
       <div className="flex flex-wrap justify-center gap-2">
         <AmbientSoundPill kind="break" />
         <ChillAlertControl />
-        <AnimatePresence initial={false}>{chill && <motion.div key="notes-control" {...surfaceMotion(reducedMotion)}><button type="button" className="focus-utility-pill" aria-expanded={notesOpen} onClick={() => setNotesOpen(!notesOpen)}><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</button></motion.div>}</AnimatePresence>
+        <AnimatePresence initial={false}>{chill && <motion.div key={chill.id} {...surfaceMotion(reducedMotion)}>
+          <ChillNotesPill notes={chill.notes} onChange={timer.updateChillNotes} />
+        </motion.div>}</AnimatePresence>
       </div>
       <AnimatePresence initial={false}>{chill && <motion.div key="alert-status" {...collapseMotion(reducedMotion)}><ChillAlertStatus session={chill} onRepeat={() => updateChillAlerts({ reminderSeconds: savedReminder })} /></motion.div>}</AnimatePresence>
-      <AnimatePresence initial={false}>{notesOpen && chill && <motion.div key="notes" {...surfaceMotion(reducedMotion)} className="flex w-full justify-center">
-        <label className="grid w-full max-w-lg gap-2 text-sm font-medium">Session notes &amp; remarks<textarea rows={4} maxLength={5000} value={chill.notes} onChange={event => timer.updateChillNotes(event.target.value)}
-          className="rounded-xl border border-input bg-background p-3 text-sm focus:ring-1 focus:ring-primary/60" placeholder="Insights, mindful reflections, or what to pick up next…" /></label>
-      </motion.div>}</AnimatePresence>
     </section>
     <section className="app-panel-fill rounded-2xl border border-border p-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Break history</h2><span className="text-sm text-muted-foreground">{formatDurationSeconds(totalChillSeconds(totalRecords, ...getReviewDayBounds(todayId, boundaryHour)))} today</span></div>
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2"><h2 className="font-semibold">Break history</h2>
+        <TodayBreakTotal sessions={sessions} chill={chill} activeSession={activeSession} todayId={todayId} boundaryHour={boundaryHour} />
+      </div>
       <p className="mb-3 text-xs text-muted-foreground">Includes breaks between focus phases and breaks you start here.</p>
       {loading && <p role="status" className="text-sm text-muted-foreground">Loading Break sessions…</p>}
       {error && <p role="status" className="text-sm text-destructive">{error}</p>}

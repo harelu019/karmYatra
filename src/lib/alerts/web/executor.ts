@@ -14,6 +14,7 @@ interface WebExecutorDependencies {
   audio?: typeof webAlertAudio;
   sendBanner?: (options: AppNotificationOptions) => Promise<BannerResult>;
   now?: () => number;
+  accepts?: (input: AlertInput) => boolean;
 }
 async function submitBanner(options: AppNotificationOptions): Promise<BannerResult> {
   if (await getAppNotificationPermission() !== 'granted') return 'blocked';
@@ -30,6 +31,7 @@ export class WebAlertExecutor implements AlertExecutor {
   private audio: typeof webAlertAudio;
   private sendBanner: (options: AppNotificationOptions) => Promise<BannerResult>;
   private now: () => number;
+  private accepts: (input: AlertInput) => boolean;
   private epoch = 0;
   private generation = 0;
   private revoked = false;
@@ -48,6 +50,7 @@ export class WebAlertExecutor implements AlertExecutor {
   constructor(private namespace: string, private onChange: () => void, private onError: (error: unknown) => void, dependencies: WebExecutorDependencies = {}) {
     this.store = dependencies.store ?? new AlertWebStore(); this.audio = dependencies.audio ?? webAlertAudio;
     this.sendBanner = dependencies.sendBanner ?? submitBanner; this.now = dependencies.now ?? Date.now;
+    this.accepts = dependencies.accepts ?? (() => true);
     this.channel?.addEventListener('message', this.changed);
     if (typeof window !== 'undefined') { window.addEventListener('pagehide', this.pageHide); window.addEventListener('pageshow', this.pageShow); document.addEventListener('freeze', this.pageHide); document.addEventListener('resume', this.pageShow); window.addEventListener('karmyatra:alarms-due', this.wake); document.addEventListener('visibilitychange', this.visibility); }
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') this.yieldUntil = this.now() + 200;
@@ -67,7 +70,7 @@ export class WebAlertExecutor implements AlertExecutor {
   async reconcile(alarms: AlertInput[]): Promise<void> {
     await this.initialized;
     if (this.disposed || this.revoked) return;
-    const changed = await this.store.reconcile(this.namespace, alarms, this.now(), this.generation);
+    const changed = await this.store.reconcile(this.namespace, alarms, this.now(), this.generation, this.accepts);
     this.reconciled = true; if (changed) { await this.syncPlayback(); this.notify(); } void this.tick();
   }
   async read(): Promise<AlertRow[]> {
@@ -77,19 +80,20 @@ export class WebAlertExecutor implements AlertExecutor {
   async acknowledge(id: string): Promise<void> { await this.store.acknowledge(this.namespace, id, this.now()); const wasPlaying = this.playing.delete(id); if (this.chimeId === id) { this.chimeId = null; this.audio.stop(); } else if (wasPlaying && !this.playing.size) this.audio.stop(); await this.syncPlayback(); this.notify(); }
   async snooze(id: string, minutes: number): Promise<void> {
     if (!Number.isFinite(minutes) || minutes <= 0) return;
-    await this.store.snooze(this.namespace, id, this.now() + minutes * 60_000, this.now());
+    const now = this.now();
+    await this.store.snooze(this.namespace, id, now + minutes * 60_000, now, this.accepts);
     const wasPlaying = this.playing.delete(id); if (this.chimeId === id) { this.chimeId = null; this.audio.stop(); } else if (wasPlaying && !this.playing.size) this.audio.stop(); await this.syncPlayback(); this.notify(); void this.tick();
   }
   private async syncPlayback() {
     if (!this.playing.size && !this.chimeId) return;
     const records = await this.store.list(this.namespace);
     if (this.chimeId) {
-      const active = records.some(r => r.id === this.chimeId && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'chime' && r.input.soundVolume > 0 && !r.input.paused);
+      const active = records.some(r => r.id === this.chimeId && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'chime' && this.accepts(r.input) && r.input.soundVolume > 0 && !r.input.paused);
       if (!active) { this.chimeId = null; this.audio.stop(); }
       else if (this.chimeUntil <= this.now()) this.chimeId = null;
     }
     const wasPlaying = this.playing.size > 0;
-    for (const id of this.playing) if (!records.some(r => r.id === id && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'alarm' && r.input.soundVolume > 0 && !r.input.paused)) this.playing.delete(id);
+    for (const id of this.playing) if (!records.some(r => r.id === id && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'alarm' && this.accepts(r.input) && r.input.soundVolume > 0 && !r.input.paused)) this.playing.delete(id);
     if (wasPlaying && !this.playing.size) this.audio.stop();
   }
   private pageHide = () => { this.yieldUntil = Infinity; void this.yieldOwner(); };
@@ -112,6 +116,11 @@ export class WebAlertExecutor implements AlertExecutor {
       if (due && await this.store.owner(this.namespace, this.owner, LEASE, now, this.generation)) {
         for (const record of records) {
           if (this.disposed) break;
+          if (record.input && !this.accepts(record.input) && ['armed','planned','active'].includes(record.status)) {
+            await this.store.cancel(this.namespace, record.id, 'cancelled', now);
+            this.notify();
+            continue;
+          }
           if (record.status === 'active' && record.claimedBy === this.owner && this.playing.has(record.id)) { if (await this.store.renew(this.namespace, record.id, this.owner, LEASE, now)) { if (!record.nextBannerAt || record.nextBannerAt > now) continue; } else { this.playing.delete(record.id); this.audio.stop(); } }
           if (!['armed','planned','active'].includes(record.status) || record.dueAt > now || !record.input) continue;
           const retryBanner = record.status === 'active' && !!record.nextBannerAt && record.nextBannerAt <= now;
@@ -125,6 +134,11 @@ export class WebAlertExecutor implements AlertExecutor {
           const latest = await this.store.get(this.namespace, record.id);
           if (!latest || latest.status !== 'active' || latest.claimedBy !== this.owner || this.disposed || this.revoked || epoch !== this.epoch) continue;
           input = latest.input!; if (!input) continue;
+          if (!this.accepts(input)) {
+            await this.store.cancel(this.namespace, record.id, 'cancelled', this.now());
+            this.notify();
+            continue;
+          }
           if (input.paused || (input.quietHours && quietHoursEnd(this.now(), input.quietHours.start, input.quietHours.end) !== null)) {
             await this.store.cancel(this.namespace, record.id, input.paused ? 'paused' : 'quiet-hours', this.now()); this.notify(); continue;
           }
@@ -172,7 +186,8 @@ export class WebAlertExecutor implements AlertExecutor {
       if (!this.disposed && this.reconciled) {
         try {
           const rows = await this.store.list(this.namespace); const now = this.now();
-          const pending = rows.filter(r => (r.status === 'armed' || r.status === 'planned') && r.input);
+          if (this.disposed || this.revoked) return;
+          const pending = rows.filter(r => (r.status === 'armed' || r.status === 'planned') && r.input && this.accepts(r.input));
           replaceWebNotificationAlarms(pending.filter(r => r.dueAt > now).map(r => ({ id: r.id, fireAt: r.dueAt })));
           const next = Math.min(...pending.map(r => r.dueAt > now ? r.dueAt : now + 8000), ...rows.filter(r => r.status === 'active' && r.nextBannerAt).map(r => r.nextBannerAt! > now ? r.nextBannerAt! : now + 1000));
           const recoverable = rows.some(row => row.status === 'active' && (row.audio === 'blocked' || row.input?.soundMode === 'alarm' || row.nextBannerAt));

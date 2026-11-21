@@ -1,6 +1,6 @@
-import { cyclePanelGeometry } from "@/utils/cyclePanelGeometry";
 import * as React from "react";
 import * as Dialog from "@radix-ui/react-dialog";
+import { DialogContent } from "@/components/ui/dialog";
 import { DurationDialModal } from "@/components/modals/DurationDialModal";
 import { useSettings } from "@/context/SettingsContext";
 import { FocusMode } from "@/types/focus";
@@ -27,16 +27,6 @@ interface CycleConfigModalProps {
   anchorRef?: React.RefObject<HTMLElement | null>;
 }
 
-function computeAnchorGeometry(anchor?: HTMLElement | null) {
-  const viewport = typeof window !== "undefined" ? window.visualViewport : null;
-  return cyclePanelGeometry(anchor?.isConnected ? anchor.getBoundingClientRect() : null, {
-    left: viewport?.offsetLeft ?? 0,
-    top: viewport?.offsetTop ?? 0,
-    width: viewport?.width ?? (typeof window !== "undefined" ? window.innerWidth : 800),
-    height: viewport?.height ?? (typeof window !== "undefined" ? window.innerHeight : 700),
-  });
-}
-
 export function CycleConfigModal({
   isOpen,
   onClose,
@@ -46,9 +36,6 @@ export function CycleConfigModal({
 }: CycleConfigModalProps) {
   const [dialOpen, setDialOpen] = React.useState(false);
   const { settings, updateSettings, resetCategory } = useSettings();
-  const [geometry, setGeometry] = React.useState<ReturnType<typeof cyclePanelGeometry>>(() =>
-    computeAnchorGeometry(anchorRef?.current),
-  );
 
   const [focusMins, setFocusMins] = React.useState<number>(
     mode === "ultradian" ? settings.ultradianFocusDuration : settings.pomodoroFocusDuration,
@@ -77,33 +64,6 @@ export function CycleConfigModal({
     setRoundsCount(settings.pomodoroRoundsBeforeLongBreak);
     setAutoAdvance(settings.autoAdvanceTimer);
   }, [settings, mode, isOpen]);
-
-  React.useLayoutEffect(() => {
-    if (!isOpen) return;
-    let frame = 0;
-    const syncPosition = () => {
-      frame = 0;
-      const next = computeAnchorGeometry(anchorRef?.current);
-      setGeometry(previous => previous.left === next.left && previous.top === next.top &&
-        previous.width === next.width && previous.maxHeight === next.maxHeight &&
-        previous.originX === next.originX && previous.anchored === next.anchored ? previous : next);
-    };
-    const schedule = () => {
-      if (!frame) frame = requestAnimationFrame(syncPosition);
-    };
-    syncPosition();
-    window.visualViewport?.addEventListener("resize", schedule);
-    window.visualViewport?.addEventListener("scroll", schedule);
-    window.addEventListener("resize", schedule);
-    window.addEventListener("scroll", schedule, { capture: true, passive: true });
-    return () => {
-      cancelAnimationFrame(frame);
-      window.visualViewport?.removeEventListener("resize", schedule);
-      window.visualViewport?.removeEventListener("scroll", schedule);
-      window.removeEventListener("resize", schedule);
-      window.removeEventListener("scroll", schedule, true);
-    };
-  }, [isOpen, anchorRef]);
 
   const handleSave = async () => {
     try {
@@ -163,14 +123,6 @@ export function CycleConfigModal({
   );
   const formattedSingleBreakPct = singleBreakPercentage.toFixed(1).replace(/\.0$/, "");
 
-  const modalPositionStyle = {
-    left: `${geometry.left}px`,
-    top: `${geometry.top}px`,
-    width: `${geometry.width}px`,
-    maxHeight: `${geometry.maxHeight}px`,
-    "--cycle-origin-x": `${geometry.originX}px`,
-  } as React.CSSProperties;
-
   return (
     <>
       <Dialog.Root
@@ -179,16 +131,8 @@ export function CycleConfigModal({
           if (!next && !dialOpen) onClose();
         }}
       >
-        <Dialog.Portal>
-          <Dialog.Overlay className="cycle-spotlight-backdrop fixed inset-0 z-[9980]" />
-          <Dialog.Content
-            style={modalPositionStyle}
-            onCloseAutoFocus={event => {
-              if (anchorRef?.current?.isConnected) {
-                event.preventDefault();
-                anchorRef.current.focus({ preventScroll: true });
-              }
-            }}
+          <DialogContent contextual hideClose anchorElement={anchorRef?.current}
+            overlayClassName="cycle-spotlight-backdrop z-[9980]"
             onPointerDownOutside={(event) => {
               if (dialOpen) event.preventDefault();
             }}
@@ -198,12 +142,9 @@ export function CycleConfigModal({
             onEscapeKeyDown={(event) => {
               if (dialOpen) event.preventDefault();
             }}
-            className="cycle-hanging-modal fixed z-[9981] flex flex-col overflow-hidden rounded-b-3xl rounded-t-2xl outline-none"
+            className="cycle-hanging-modal z-[9981] block rounded-b-3xl rounded-t-2xl p-0 outline-none [--contextual-max-width:780px]"
           >
-            {/* Hanging stem indicator aligned to trigger */}
-            {geometry.anchored && <div className="cycle-hanging-notch" aria-hidden="true" />}
-
-            <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-5">
+            <div className="flex flex-col gap-4 p-4 sm:p-5">
               {/* Close button */}
               <Dialog.Close
                 type="button"
@@ -533,8 +474,7 @@ export function CycleConfigModal({
                 </div>
               </div>
             </div>
-          </Dialog.Content>
-        </Dialog.Portal>
+          </DialogContent>
       </Dialog.Root>
 
       <DurationDialModal

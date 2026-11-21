@@ -57,13 +57,13 @@ test('a second checkpoint and completed save replace live cycle Break time witho
   assert.equal(totalChillSeconds([...again, ...again], start, sec(2000)), 300);
 });
 
-test('completed countdown after restart records only its original interval and independent silent alert survives legacy channels off', () => {
+test('overtime countdown after restart records its full interval and independent silent alert survives legacy channels off', () => {
   const source = { id: 'break', mode: 'countdown' as const, startedAt: start, durationSeconds: 300,
     notes: 'Recover', chime: false, notification: false, alertPolicy: { soundMode: 'silent' as const } };
   const restored = readActiveChill(JSON.stringify(source))!;
   assert.equal(chillAlertTime(restored), sec(300));
   const record = finishChillRecord(restored, sec(9000))!;
-  assert.equal(record.durationSeconds, 300); assert.equal(Date.parse(record.endedAt), sec(300));
+  assert.equal(record.durationSeconds, 9000); assert.equal(Date.parse(record.endedAt), sec(9000));
   const facts = timerFacts('uid', null, restored, DEFAULT_SETTINGS, sec(301));
   assert.equal(facts.length, 1);
   assert.equal(applyAlertPolicy(facts[0], DEFAULT_SETTINGS)?.soundMode, 'silent');

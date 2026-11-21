@@ -1,9 +1,11 @@
 type Rect = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom' | 'width' | 'height'>;
+export type VerticalPanelSide = 'top' | 'bottom';
 
 export function contextualPanelGeometry(
   anchor: Rect | null,
   viewport: Pick<Rect, 'left' | 'top' | 'width' | 'height'>,
   panel: { width: number; height: number },
+  preferredSide: VerticalPanelSide = 'bottom',
 ) {
   const inset = 12;
   const gap = 8;
@@ -26,20 +28,40 @@ export function contextualPanelGeometry(
       anchor.right <= leftEdge || anchor.left >= rightEdge ||
       anchor.bottom <= topEdge || anchor.top >= bottomEdge) return fallback;
 
-  const below = bottomEdge - anchor.bottom - gap;
-  const above = anchor.top - gap - topEdge;
-  const side = below >= panel.height ? 'bottom' : above >= panel.height ? 'top' : below >= above ? 'bottom' : 'top';
-  const maxHeight = side === 'bottom' ? below : above;
+  const space = { bottom: bottomEdge - anchor.bottom - gap, top: anchor.top - gap - topEdge };
+  const otherSide = preferredSide === 'bottom' ? 'top' : 'bottom';
+  const fitsVertically = space[preferredSide] >= panel.height || space[otherSide] >= panel.height;
+  const right = rightEdge - anchor.right - gap;
+  const left = anchor.left - gap - leftEdge;
+  if (!fitsVertically && Math.max(space.top, space.bottom) < Math.min(420, panel.height) &&
+      availableHeight >= Math.min(220, panel.height) && Math.max(right, left) >= width) {
+    const side = right >= left ? 'right' : 'left';
+    const height = Math.min(panel.height, availableHeight);
+    const center = (anchor.top + anchor.bottom) / 2;
+    const top = clamp(center - height / 2, topEdge, bottomEdge - height);
+    const cornerInset = Math.min(24, height / 2);
+    return {
+      side,
+      left: side === 'right' ? anchor.right + gap : anchor.left - gap - width,
+      top,
+      maxHeight: availableHeight,
+      marker: clamp(center - top, cornerInset, height - cornerInset),
+    } as const;
+  }
+  const side = space[preferredSide] >= panel.height ? preferredSide
+    : space[otherSide] >= panel.height ? otherSide
+    : space[preferredSide] >= space[otherSide] ? preferredSide : otherSide;
+  const maxHeight = space[side];
   if (maxHeight < Math.min(220, panel.height)) return fallback;
 
   const center = (anchor.left + anchor.right) / 2;
-  const left = clamp(center - width / 2, leftEdge, rightEdge - width);
+  const panelLeft = clamp(center - width / 2, leftEdge, rightEdge - width);
   const cornerInset = Math.min(24, width / 2);
   return {
     side,
-    left,
+    left: panelLeft,
     top: side === 'bottom' ? anchor.bottom + gap : anchor.top - gap - Math.min(panel.height, maxHeight),
     maxHeight,
-    marker: clamp(center - left, cornerInset, width - cornerInset),
+    marker: clamp(center - panelLeft, cornerInset, width - cornerInset),
   };
 }

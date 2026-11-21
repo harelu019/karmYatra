@@ -6,6 +6,7 @@ export interface TimerAlertContext {
   focusCycles?: number;
   breakCycles?: number;
   taskTitle?: string;
+  breakDeadline?: number;
 }
 
 export interface AlertInput {

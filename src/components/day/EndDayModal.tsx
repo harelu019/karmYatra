@@ -750,7 +750,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         <div ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="min-h-0 flex-1 space-y-7 overflow-y-auto p-4 sm:p-7">
           {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
             <span>Break is running <strong className="ml-1 font-mono"><ChillClock session={chill} /></strong></span>
-            <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => stopChill()}>Stop &amp; log Break</button>
+            <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => { if (chill) stopChill(Date.now(), chill.id); }}>End Break</button>
           </div>}
           {runningChillInReview && !chill && remoteChill && <p role="status" className="rounded-xl border border-teal-600/25 px-4 py-3 text-sm">Break is running on another device. Stop it there to include it in this review.</p>}
           {pausedFocusToSave && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">

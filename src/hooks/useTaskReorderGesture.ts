@@ -20,6 +20,8 @@ interface ReorderOptions {
   busy: boolean;
   scope?: string;
   scheduleInTodayAgenda?: boolean;
+  scrollContainer?: string;
+  onStart?: () => void;
   onReorder: (ids: string[]) => void;
   onCommit: () => void;
   onCancel: () => void;
@@ -147,7 +149,7 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     if (!active.ghost) {
       const ghost = document.createElement('div');
       ghost.className = 'task-reorder-agenda-ghost';
-      ghost.textContent = active.row.querySelector(OPEN)?.textContent ?? 'Task';
+      ghost.textContent = active.row.dataset.reorderLabel ?? active.row.querySelector(OPEN)?.textContent ?? 'Task';
       ghost.setAttribute('aria-hidden', 'true');
       document.body.appendChild(ghost);
       active.ghost = ghost;
@@ -210,7 +212,7 @@ export function useTaskReorderGesture(options: ReorderOptions) {
   }
 
   function announce(row: HTMLElement, index: number, length: number) {
-    setAnnouncement(`${row.querySelector(OPEN)?.textContent ?? 'Task'}, position ${index + 1} of ${length}`);
+    setAnnouncement(`${row.dataset.reorderLabel ?? row.querySelector(OPEN)?.textContent ?? 'Task'}, position ${index + 1} of ${length}`);
   }
 
   useLayoutEffect(() => {
@@ -321,14 +323,15 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       if (!drag.current) {
         const content = row.querySelector<HTMLElement>(CONTENT);
         if (!content || latest.current.busy || !latest.current.ids.includes(id)) return;
-        const scroll = list.closest<HTMLElement>('#workspace-main');
+        const scroll = list.closest<HTMLElement>(latest.current.scrollContainer ?? '#workspace-main');
         const active: Drag = {
           id, startX: pressInfo.x, x: next.clientX, agenda: null, ghost: null,
           list, row, content, rows: [], index: -1, initialIndex: latest.current.ids.indexOf(id), scroll,
-          bottomNav: document.querySelector<HTMLElement>('[data-workspace-bottom-nav]'),
+          bottomNav: latest.current.scrollContainer ? null : document.querySelector<HTMLElement>('[data-workspace-bottom-nav]'),
           offset: pressInfo.y - row.getBoundingClientRect().top,
           y: next.clientY, frame: 0, time: next.timeStamp,
         };
+        latest.current.onStart?.();
         drag.current = active;
         row.dataset.taskReorderActive = '';
         if (scroll) scroll.dataset.taskReorderScrolling = '';
@@ -357,8 +360,10 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     window.addEventListener('blur', cancel, { signal });
     document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); }, { signal });
     window.addEventListener('keydown', (key) => {
-      if (key.key === 'Escape') cancel();
-    }, { signal });
+      if (key.key !== 'Escape' || !drag.current) return;
+      if (latest.current.onStart) { key.preventDefault(); key.stopImmediatePropagation(); }
+      cancel();
+    }, { signal, capture: true });
   }
 
   function onClickCapture(event: MouseEvent<HTMLElement>) {

@@ -1,13 +1,11 @@
 import { useMemo } from 'react';
 import { useFocusTimer } from './useFocusTimer';
 import { useFocusSessions } from './useFocusSessions';
-import { useWallClock } from './useWallClock';
 import { taskRunSeconds } from '@/utils/taskFocusProgress';
 
 export function useTaskFocusProgress() {
   const timer = useFocusTimer();
   const { sessions } = useFocusSessions();
-  const now = useWallClock(1000, timer.activeSession?.status === 'running');
   const { savedTotals, savedRunTotals } = useMemo(() => {
     const runTotals = new Map<string, number>();
     const totals = new Map<string, number>();
@@ -23,9 +21,7 @@ export function useTaskFocusProgress() {
     }
     return { savedTotals: totals, savedRunTotals: runTotals };
   }, [sessions, timer.pendingFocusRecords, timer.activeSession?.sessionId]);
-  // A paused timer needs an immediate snapshot after switching tasks, even though its clock is stopped.
-  const clock = timer.activeSession?.status === 'running' ? Math.max(now, timer.activeSession.lastTickAt) : Date.now();
-  return (taskId: string) => {
+  return (taskId: string, clock = Date.now()) => {
     const runSeconds = taskRunSeconds(timer.activeSession, taskId, clock);
     return { runSeconds, totalSeconds: (savedTotals.get(taskId) ?? 0) + Math.max(0, runSeconds - (savedRunTotals.get(taskId) ?? 0)) };
   };

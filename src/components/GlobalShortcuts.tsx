@@ -47,7 +47,7 @@ export function GlobalShortcuts() {
 
   React.useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
-      if (!settings.enableShortcuts) return;
+      if (!settings.enableShortcuts || e.defaultPrevented || e.isComposing) return;
       // Never hijack typing targets
       if (isTypingTarget(e.target)) {
         return;
@@ -56,6 +56,7 @@ export function GlobalShortcuts() {
       // Check Shift+F toggle for Focus (Decision 2)
       const bindings = settings.keyboardBindings;
       const matches = (id: string) => shortcutMatches(e, shortcutBinding(bindings, id));
+      if (matches('commandPalette')) { disarm(); return; }
       if (matches('focus')) {
         // Any open dialog owns the keyboard
         const otherDialogOpen =

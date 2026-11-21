@@ -17,7 +17,7 @@ export function ChillAlertControl({ immersive = false }: { immersive?: boolean }
   const [draft, setDraft] = useState<string>();
   const reminder = draft ?? (breakOptions.reminderSeconds ? String(breakOptions.reminderSeconds / 60) : '');
   const banner = breakOptions.alertPolicy?.banner ?? defaults?.banner ?? breakOptions.notification;
-  return <AlertControl category={category} label={category === 'breakCountdown' ? 'Break ends' : 'Break reminder'} immersive={immersive}
+  return <AlertControl category={category} label={category === 'breakCountdown' ? 'Countdown alert' : 'Break reminder'} immersive={immersive}
     override={breakOptions.alertPolicy} onOverrideChange={alertPolicy => timer.updateChillAlerts({ alertPolicy })}
     fallback={{
       soundMode: breakOptions.chime ? defaults?.soundMode ?? 'chime' : 'silent',

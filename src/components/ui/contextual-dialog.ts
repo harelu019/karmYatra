@@ -1,7 +1,7 @@
 import { useCallback, useRef, type ForwardedRef } from 'react';
-import { contextualPanelGeometry } from '@/utils/contextualPanelGeometry';
+import { contextualPanelGeometry, type VerticalPanelSide } from '@/utils/contextualPanelGeometry';
 
-export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: HTMLElement | null | undefined) {
+export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: HTMLElement | null | undefined, preferredSide?: VerticalPanelSide) {
   const cleanup = useRef<() => void>();
   return useCallback((node: HTMLDivElement | null) => {
     cleanup.current?.();
@@ -22,23 +22,28 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
       if (node.dataset.state !== 'open') return;
       const rect = trigger?.isConnected && !clipped && trigger.checkVisibility?.() !== false
         ? trigger.getBoundingClientRect() : null;
+      const width = viewport?.width ?? window.innerWidth;
+      node.dataset.contextualSide ??= 'center';
+      node.style.setProperty('--contextual-width', `${Math.max(1, width - 24)}px`);
       const geometry = contextualPanelGeometry(rect, {
         left: viewport?.offsetLeft ?? 0,
         top: viewport?.offsetTop ?? 0,
-        width: viewport?.width ?? window.innerWidth,
+        width,
         height: viewport?.height ?? window.innerHeight,
       }, {
         width: node.offsetWidth,
         height: Math.max(node.offsetHeight, node.scrollHeight + node.offsetHeight - node.clientHeight),
-      });
+      }, preferredSide);
       node.dataset.contextualSide = geometry.side ?? 'center';
       node.style.setProperty('--contextual-left', `${geometry.left}px`);
       node.style.setProperty('--contextual-top', `${geometry.top}px`);
       node.style.setProperty('--contextual-height', `${geometry.maxHeight}px`);
-      node.style.setProperty('--contextual-width', `max(1px, ${(viewport?.width ?? window.innerWidth) - 24}px)`);
-      node.style.setProperty('--overlay-marker-x', `${geometry.marker}px`);
+      node.style.setProperty('--contextual-marker', `${geometry.marker}px`);
     };
     const schedule = () => { if (!frame) frame = requestAnimationFrame(position); };
+    const onScroll = (event: Event) => {
+      if (!(event.target instanceof Node) || !node.contains(event.target)) schedule();
+    };
 
     const sync = () => {
       if (node.dataset.state !== 'open') {
@@ -62,7 +67,7 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
         });
         if (trigger && intersection) intersection.observe(trigger);
         window.addEventListener('resize', schedule);
-        window.addEventListener('scroll', schedule, { capture: true, passive: true });
+        window.addEventListener('scroll', onScroll, { capture: true, passive: true });
         viewport?.addEventListener('resize', schedule);
         viewport?.addEventListener('scroll', schedule);
         stopPositioning = () => {
@@ -70,7 +75,7 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
           children.disconnect();
           intersection?.disconnect();
           window.removeEventListener('resize', schedule);
-          window.removeEventListener('scroll', schedule, true);
+          window.removeEventListener('scroll', onScroll, true);
           viewport?.removeEventListener('resize', schedule);
           viewport?.removeEventListener('scroll', schedule);
           cancelAnimationFrame(frame);
@@ -86,5 +91,5 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
       state.disconnect();
       stopPositioning?.();
     };
-  }, [anchor, ref]);
+  }, [anchor, preferredSide, ref]);
 }

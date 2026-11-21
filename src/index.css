@@ -1449,14 +1449,6 @@ html.reduce-motion .day-review-bento-item.day-review-commitment { transition: no
 
 @keyframes cycle-spotlight-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes cycle-spotlight-out { from { opacity: 1; } to { opacity: 0; } }
-@keyframes cycle-hang-in {
-  from { opacity: 0; transform: translateY(-10px) scaleY(.95); }
-  to { opacity: 1; transform: translateY(0) scaleY(1); }
-}
-@keyframes cycle-hang-out {
-  from { opacity: 1; transform: translateY(0) scaleY(1); }
-  to { opacity: 0; transform: translateY(-8px) scaleY(.96); }
-}
 .cycle-spotlight-backdrop { background: var(--app-overlay-shade, rgb(0 0 0 / .42)); }
 @supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   html:not(.performance-mode) .cycle-spotlight-backdrop { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
@@ -1464,12 +1456,6 @@ html.reduce-motion .day-review-bento-item.day-review-commitment { transition: no
 .cycle-spotlight-backdrop[data-state="open"] { animation: cycle-spotlight-in 180ms ease-out both; }
 .cycle-spotlight-backdrop[data-state="closed"] { pointer-events: none; animation: cycle-spotlight-out 150ms ease-in both; }
 .neu-enabled .cycle-hanging-modal { background-color: var(--neu-surface); border: 1px solid var(--neu-border); box-shadow: var(--neu-raised); }
-.cycle-hanging-modal[data-state="open"] { animation: cycle-hang-in 200ms cubic-bezier(.22,1,.36,1) both; }
-.cycle-hanging-modal[data-state="closed"] { pointer-events: none; animation: cycle-hang-out 150ms ease-in both; }
-.cycle-hanging-notch {
-  position: relative; height: 5px; width: 100%; flex-shrink: 0;
-  background: linear-gradient(90deg, transparent calc(var(--cycle-origin-x,50%) - 36px), var(--overlay-marker-color, hsl(var(--primary) / .75)) var(--cycle-origin-x,50%), transparent calc(var(--cycle-origin-x,50%) + 36px));
-}
 .neu-enabled :is(.cycle-neu-badge, .cycle-neu-card, .cycle-neu-summary, .cycle-neu-input, .cycle-neu-pill) { background-color: var(--neu-surface); border: 1px solid var(--neu-border); }
 .neu-enabled .cycle-neu-range {
   -webkit-appearance: none; appearance: none; height: 10px; border-radius: 999px;
@@ -1488,9 +1474,9 @@ html.reduce-motion .day-review-bento-item.day-review-commitment { transition: no
 .neu-enabled .cycle-neu-switch input:checked + .cycle-neu-switch-track { background-color: hsl(var(--primary) / .22); border-color: hsl(var(--primary) / .42); }
 .neu-enabled .cycle-neu-switch-thumb { background-color: hsl(var(--muted-foreground)); box-shadow: var(--neu-raised); }
 .neu-enabled .cycle-neu-switch input:checked ~ .cycle-neu-switch-thumb { background-color: hsl(var(--primary)); }
-html:is(.reduce-motion, .performance-mode) :is(.cycle-spotlight-backdrop, .cycle-hanging-modal) { animation-duration: .01ms !important; transition: none !important; }
+html:is(.reduce-motion, .performance-mode) .cycle-spotlight-backdrop { animation-duration: .01ms !important; }
 @media (prefers-reduced-motion: reduce) {
-  :is(.cycle-spotlight-backdrop, .cycle-hanging-modal) { animation-duration: .01ms !important; transition: none !important; }
+  .cycle-spotlight-backdrop { animation-duration: .01ms !important; }
 }
 
 /* Shared optional depth. Semantic palette tokens keep every installed theme intact. */
@@ -1575,8 +1561,6 @@ html.reduce-motion.neu-enabled :is(.ui-control, .ui-status-control, .app-button-
 :root:not(.neu-enabled) .cycle-neu-switch-thumb { background-color: hsl(var(--muted-foreground)); }
 :root:not(.neu-enabled) .cycle-neu-switch input:checked + .cycle-neu-switch-track { background-color: hsl(var(--primary) / .22); border-color: hsl(var(--primary)); }
 :root:not(.neu-enabled) .cycle-neu-switch input:checked ~ .cycle-neu-switch-thumb { background-color: hsl(var(--primary)); }
-
-.cycle-hanging-modal { transform-origin: var(--cycle-origin-x, 50%) top; }
 
 /* Links and bare toolbar icons keep their quiet appearance inside dense lists. */
 .neu-enabled .ui-control[data-depth="flat"] { box-shadow: none; }

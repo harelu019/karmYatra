@@ -84,7 +84,7 @@ function AppShell() {
         reportStartupStep('route', 'fallback', 'The workspace could not open.', run.runId);
         reportStartupStep('interactive', 'fallback', 'A recovery screen is available.', run.runId);
       }}><Suspense fallback={null}>
-        {IS_FOCUS_OVERLAY_WINDOW ? <FocusOverlayWindow uid={user.uid} /> : <WorkspaceApp uid={user.uid} />}
+        {IS_FOCUS_OVERLAY_WINDOW ? <FocusOverlayWindow key={user.uid} uid={user.uid} /> : <WorkspaceApp uid={user.uid} />}
       </Suspense></ErrorBoundary>}
       {IS_FOCUS_OVERLAY_WINDOW && !user ? <div className="focus-overlay-window flex h-screen items-center gap-3 rounded-2xl border border-border bg-card px-4 text-xs text-muted-foreground">{loading ? "Connecting to your workspace…" : <>Open Karmyatra and sign in to use the focus pill.<button type="button" className="ml-auto rounded p-1 hover:bg-muted" onClick={() => { void invoke("hide_focus_overlay").catch(() => {}); }}>Close</button></>}</div> : !loading && !user ? <Login /> : null}
     </MotionConfig>

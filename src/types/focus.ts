@@ -83,6 +83,8 @@ export interface ActiveFocusSession {
   mode: FocusMode;
   phase: FocusPhase;
   status: "idle" | "running" | "paused";
+  /** Set on first start and kept through pauses, restarts, and cycle phases. */
+  hasStarted?: boolean;
   startedAt: number; // timestamp ms
   /** Stable phase identity, including while a fresh paused phase is resumed. */
   phaseStartedAt?: number;
@@ -95,6 +97,10 @@ export interface ActiveFocusSession {
   completedFocusCycles?: number;
   completedBreakCycles?: number;
   focusQueue?: FocusTaskTarget[];
+  /** The current task finished with only earlier items left in the queue. */
+  focusQueueAtEnd?: boolean;
+  /** A cycle break waits for this review before counting down. */
+  reviewHold?: { recordId: string; resume: boolean };
   taskWork?: FocusTaskWork[];
   taskRunTotals?: Record<string, number>;
   taskElapsedAtLink?: number;

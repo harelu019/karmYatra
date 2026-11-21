@@ -66,3 +66,14 @@ test('an open keyboard in landscape leaves a centered scrollable panel within th
   assert.equal(result.top, 80);
   assert.equal(result.maxHeight, 156);
 });
+
+test('wide, short windows place the panel on an available side and track the opener vertically', () => {
+  const viewport = { left: 0, top: 50, width: 940, height: 330 };
+  const right = contextualPanelGeometry(rect(70, 190), viewport, panel);
+  const left = contextualPanelGeometry(rect(800, 190), viewport, panel);
+  assert.equal(right.side, 'right');
+  assert.equal(right.left, 158);
+  assert.equal(left.side, 'left');
+  assert.equal(left.left + panel.width, 792);
+  assert.equal(left.top + left.marker, 206);
+});
