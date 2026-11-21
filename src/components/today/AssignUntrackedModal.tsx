@@ -286,6 +286,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
     <Dialog open={isOpen} onOpenChange={(open) => { if (!open && !saving) onClose(); }}>
       <DialogContent
         contextual
+        contextualSide="top"
         anchorElement={anchorElement}
         className="w-[95vw] max-w-xl gap-0 overflow-hidden rounded-3xl p-0"
       >
