@@ -288,7 +288,9 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
         contextual
         contextualSide="top"
         anchorElement={anchorElement}
-        className="w-[95vw] max-w-xl gap-0 overflow-hidden rounded-3xl p-0"
+        overlayClassName="z-50 bg-black/40 backdrop-blur-xs"
+        className="z-[52] w-[95vw] max-w-xl gap-0 overflow-hidden rounded-3xl p-0"
+        style={{ '--contextual-max-width': '580px' } as React.CSSProperties}
       >
         <DialogHeader className="border-b border-amber-300/70 bg-amber-50 p-5 pr-12 sm:p-6 dark:border-amber-500/30 dark:bg-amber-950/70">
           <DialogTitle className="flex items-center gap-2">

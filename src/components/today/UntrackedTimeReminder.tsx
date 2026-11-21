@@ -11,6 +11,7 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useWallClock } from '@/hooks/useWallClock';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { untrackedWorkInterval } from '@/utils/untrackedWorkInterval';
+import { cn } from '@/lib/utils';
 import { AssignUntrackedModal } from './AssignUntrackedModal';
 
 export function UntrackedTimeReminder() {
@@ -63,7 +64,7 @@ export function UntrackedTimeReminder() {
     : null;
   const seconds = currentInterval ? Math.floor((currentInterval.endedAt - currentInterval.startedAt) / 1000) : 0;
   const threshold = settings.untrackedReminderMinutes * 60;
-  const showReminder = Boolean(enabled && !running && currentInterval && seconds >= threshold && !assignment);
+  const showReminder = Boolean((enabled && !running && currentInterval && seconds >= threshold) || assignment);
 
   function openAssignment() {
     // A late click can occur between the last visible clock tick and bedtime.
@@ -79,7 +80,10 @@ export function UntrackedTimeReminder() {
             key="untracked-time-reminder"
             {...notificationMotion(reducedMotion)}
             aria-label="Untracked time reminder"
-            className="fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 z-40 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50"
+            className={cn(
+              "fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50",
+              assignment ? "z-[51]" : "z-40"
+            )}
           >
             <span className="rounded-xl bg-amber-200/70 p-2 text-amber-900 dark:bg-amber-400/15 dark:text-amber-200"><Clock3 aria-hidden="true" className="h-5 w-5" /></span>
             <div className="min-w-0 flex-1">
@@ -92,7 +96,14 @@ export function UntrackedTimeReminder() {
                 <span className="text-sm font-medium text-amber-900 dark:text-amber-200">untracked</span>
               </p>
               <p className="mt-1.5 text-xs text-amber-900 dark:text-amber-100">Assign time to a task or log it as Break.</p>
-              <button type="button" onClick={event => { setAssignmentOpener(event.currentTarget); openAssignment(); }} className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">Assign time</button>
+              <button
+                type="button"
+                aria-expanded={Boolean(assignment)}
+                onClick={event => { setAssignmentOpener(event.currentTarget); openAssignment(); }}
+                className="mt-3 rounded-lg bg-amber-300 px-3 py-1.5 text-sm font-semibold text-amber-950 hover:bg-amber-400 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 transition-colors"
+              >
+                Assign time
+              </button>
             </div>
             <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
           </motion.section>

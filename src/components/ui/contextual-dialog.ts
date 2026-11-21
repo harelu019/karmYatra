@@ -23,7 +23,6 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
       const rect = trigger?.isConnected && !clipped && trigger.checkVisibility?.() !== false
         ? trigger.getBoundingClientRect() : null;
       const width = viewport?.width ?? window.innerWidth;
-      node.dataset.contextualSide ??= 'center';
       node.style.setProperty('--contextual-width', `${Math.max(1, width - 24)}px`);
       const geometry = contextualPanelGeometry(rect, {
         left: viewport?.offsetLeft ?? 0,
@@ -34,7 +33,7 @@ export function useContextualDialog(ref: ForwardedRef<HTMLDivElement>, anchor: H
         width: node.offsetWidth,
         height: Math.max(node.offsetHeight, node.scrollHeight + node.offsetHeight - node.clientHeight),
       }, preferredSide);
-      node.dataset.contextualSide = geometry.side ?? 'center';
+      node.dataset.contextualSide = geometry.side ?? preferredSide ?? 'center';
       node.style.setProperty('--contextual-left', `${geometry.left}px`);
       node.style.setProperty('--contextual-top', `${geometry.top}px`);
       node.style.setProperty('--contextual-height', `${geometry.maxHeight}px`);

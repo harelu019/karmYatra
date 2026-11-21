@@ -347,18 +347,41 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5 px-1">Active Queue ({draft.length}/{FOCUS_QUEUE_LIMIT})</h3>
               <ul {...gesture.handlers} aria-label="Focus order and targets" className="task-reorder-list space-y-2" style={{ touchAction: 'pan-y pinch-zoom' }}>
                 {draft.map((target, index) => {
+                  const isDragging = gesture.activeId === target.taskId;
                   return (
-                    <motion.li key={target.taskId} data-task-reorder-row={target.taskId} data-reorder-label={target.taskTitle}
-                      layout={!reduced && gesture.activeId !== target.taskId ? 'position' : false} transition={UI_LAYOUT_TRANSITION}>
-                      <div data-task-reorder-content className={`group app-panel-fill rounded-xl border border-border/70 p-3 transition-all hover:border-primary/40 shadow-xs relative overflow-hidden ${keyboardDrag?.id === target.taskId ? 'ring-2 ring-primary bg-primary/5' : ''}`}>
+                    <motion.li
+                      key={target.taskId}
+                      id={target.taskId}
+                      data-task-reorder-row={target.taskId}
+                      data-reorder-label={target.taskTitle}
+                      layout={!reduced && !isDragging ? 'position' : false}
+                      transition={{ layout: UI_LAYOUT_TRANSITION }}
+                      style={{ overflow: 'visible' }}
+                    >
+                      <div
+                        data-task-reorder-content
+                        className={`group app-panel-fill rounded-xl border p-3 transition-[background-color,border-color,box-shadow] duration-150 relative select-none ${
+                          isDragging
+                            ? 'border-primary/60 bg-card shadow-lg ring-1 ring-primary/40 z-10 cursor-grabbing'
+                            : keyboardDrag?.id === target.taskId
+                            ? 'ring-2 ring-primary bg-primary/5 border-primary/50'
+                            : 'border-border/70 hover:border-primary/40 shadow-xs'
+                        }`}
+                      >
                         <div className="flex items-center gap-2">
-                          <span className="cursor-grab text-muted-foreground/50 hover:text-foreground transition active:cursor-grabbing">
+                          <span
+                            data-task-open
+                            className="cursor-grab text-muted-foreground/60 hover:text-primary transition-colors active:cursor-grabbing p-0.5 touch-none"
+                            aria-hidden="true"
+                          >
                             <GripVertical className="h-3.5 w-3.5" />
                           </span>
                           <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 font-mono text-[10px] font-bold text-primary">
                             {index + 1}
                           </span>
-                          <span tabIndex={draft.length > 1 ? 0 : undefined} role={draft.length > 1 ? 'button' : undefined}
+                          <span
+                            tabIndex={draft.length > 1 ? 0 : undefined}
+                            role={draft.length > 1 ? 'button' : undefined}
                             aria-label={draft.length > 1 ? `Reorder ${target.taskTitle}, position ${index + 1} of ${draft.length}` : undefined}
                             aria-describedby={draft.length > 1 ? reorderHelpId : undefined}
                             aria-pressed={draft.length > 1 ? keyboardDrag?.id === target.taskId : undefined}
@@ -368,13 +391,26 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                               setKeyboardDrag(current => current?.id === target.taskId ? undefined : { id: target.taskId, order: ids });
                               setAnnouncement(`${target.taskTitle}, position ${index + 1} of ${ids.length}.`);
                             }}
-                            className="min-w-0 flex-1 cursor-grab break-words rounded text-xs font-semibold text-foreground tracking-tight focus-visible:outline focus-visible:outline-primary">{target.taskTitle}</span>
+                            className="min-w-0 flex-1 cursor-grab break-words rounded text-xs font-semibold text-foreground tracking-tight focus-visible:outline focus-visible:outline-primary active:cursor-grabbing"
+                          >
+                            {target.taskTitle}
+                          </span>
                           
                           <div className="flex items-center gap-1.5 shrink-0">
-                            <button type="button" disabled={savingQueue || !eligible(target)} onClick={() => void saveDraft(target.taskId)} className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40">
+                            <button
+                              type="button"
+                              disabled={savingQueue || !eligible(target)}
+                              onClick={() => void saveDraft(target.taskId)}
+                              className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40"
+                            >
                               Focus now
                             </button>
-                            <button type="button" onClick={() => setDraft(items => items.filter(item => item.taskId !== target.taskId))} aria-label={`Remove ${target.taskTitle} from queue`} className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition">
+                            <button
+                              type="button"
+                              onClick={() => setDraft(items => items.filter(item => item.taskId !== target.taskId))}
+                              aria-label={`Remove ${target.taskTitle} from queue`}
+                              className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition"
+                            >
                               <X className="h-3.5 w-3.5" />
                             </button>
                           </div>
@@ -385,7 +421,21 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                           <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ml-auto bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50">
                             <Clock className="h-3 w-3 text-primary" />
                             <span>Limit</span>
-                            <input type="number" min="1" step="1" inputMode="numeric" placeholder="None" aria-label={`Focus time limit in minutes for ${target.taskTitle}`} value={target.targetSeconds ? target.targetSeconds / 60 : ''} onChange={event => { const minutes = event.target.valueAsNumber; if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return; setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item)); }} className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground text-center focus:outline-none focus:ring-1 focus:ring-primary" />
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              inputMode="numeric"
+                              placeholder="None"
+                              aria-label={`Focus time limit in minutes for ${target.taskTitle}`}
+                              value={target.targetSeconds ? target.targetSeconds / 60 : ''}
+                              onChange={event => {
+                                const minutes = event.target.valueAsNumber;
+                                if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return;
+                                setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item));
+                              }}
+                              className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground text-center focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
                             <span>min</span>
                           </label>
                         </div>
