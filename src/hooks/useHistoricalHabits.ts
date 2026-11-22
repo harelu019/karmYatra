@@ -29,7 +29,7 @@ export function useHistoricalHabits(uid: string): Snapshot {
       const notify = () => store.listeners.forEach(update => update());
       store.stop = onSnapshot(collection(db, 'users', uid, 'dailyHabits'), snapshot => {
         const incoming = collectHistoricalHabits(snapshot.docs.map(day => ({ ...day.data(), date: day.id })));
-        const habits = snapshot.metadata.fromCache
+        const habits = snapshot.metadata?.fromCache
           ? resolveHabitLibrary(store.snapshot.habits, incoming, {}) : incoming;
         store.snapshot = { habits, loading: false, error: null };
         localCache.set(uid, 'habitLibraryHistory', habits);

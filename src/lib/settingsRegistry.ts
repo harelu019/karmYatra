@@ -1,3 +1,4 @@
+import { ALARM_PRESET_OPTIONS, CHIME_PRESET_OPTIONS, DEFAULT_ALARM_PRESET } from '@/lib/alerts/presets';
 import { THEME_OPTIONS } from '@/lib/themes';
 import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
 import { DEFAULT_DAY_REVIEW_SECTIONS, normalizeDayReviewSections } from '@/utils/dayReviewSections';
@@ -85,6 +86,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   dayReviewSections: DEFAULT_DAY_REVIEW_SECTIONS,
   schemaVersion: 1,
   theme: "system",
+  immersionThemeMode: "follow",
   reduceMotion: false,
   performanceMode: true,
   colorfulBackgroundMode: 'adaptive',
@@ -106,6 +108,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   playAmbientOnlyInSession: false,
   alertChime: true,
   chimePreset: "school_bell",
+  alarmPreset: DEFAULT_ALARM_PRESET,
   flowAlertIntervalMinutes: 45,
   alertTabCountdown: true,
   alertSystemNotification: true,
@@ -134,7 +137,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   shiftFToggleFocus: true,
   soundEnabled: true,
   alertSoundPaused: false,
-  alertVolume: 50,
+  alertVolume: 100,
   notificationsEnabled: true,
   notificationsPaused: false,
   breakOneMinuteWarning: false,
@@ -191,6 +194,19 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     type: "select",
     defaultValue: "system",
     options: THEME_OPTIONS,
+  },
+  {
+    id: "immersionThemeMode",
+    category: "appearance",
+    label: "Immersion Theme",
+    description: "Follow your current app light or dark theme in Focus and Break immersion, or keep immersion dark-only to save battery.",
+    type: "select",
+    defaultValue: "follow",
+    isPerDevice: true,
+    options: [
+      { value: "follow", label: "Follow app theme" },
+      { value: "dark", label: "Dark only (save battery)" },
+    ],
   },
   {
     id: "reduceMotion",
@@ -484,15 +500,19 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "chimePreset",
     category: "notificationsSound",
     label: "Bell Chime Sound Preset",
-    description: "Choose the sound style for phase completions and break alerts.",
+    description: "Choose the short bell tone used for Chime alerts and phase completions.",
     type: "select",
     defaultValue: "school_bell",
-    options: [
-      { value: "school_bell", label: "School Bell Chime (3-4 Strikes)" },
-      { value: "singing_bowl", label: "Tibetan Singing Bowl Chord" },
-      { value: "zen_gong", label: "Zen Deep Gong" },
-      { value: "digital_chime", label: "Modern Digital Chime" },
-    ],
+    options: CHIME_PRESET_OPTIONS,
+  },
+  {
+    id: "alarmPreset",
+    category: "notificationsSound",
+    label: "Alarm Ringtone",
+    description: "Choose a distinct alarm ringtone used when an alert category is set to Continuous alarm.",
+    type: "select",
+    defaultValue: DEFAULT_ALARM_PRESET,
+    options: ALARM_PRESET_OPTIONS,
   },
   {
     id: "flowAlertIntervalMinutes",
@@ -734,10 +754,6 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     defaultValue: true,
   },
   {
-    id: "alertVolume", category: "notificationsSound", label: "Alert volume",
-    description: "Volume for alert chimes and alarms.", type: "number", defaultValue: 50, min: 0, max: 100, step: 5, unit: "%",
-  },
-  {
     id: "alertSoundPaused", category: "notificationsSound", label: "Pause all alert sound",
     description: "Silence alert audio while keeping visual alerts. Changes also stop currently playing alert sound.", type: "boolean", defaultValue: false,
   },
@@ -925,7 +941,7 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
       (result as any)[key] = validateSettingValue(def, (raw as any)[key]);
     }
   }
-  if (raw.alertVolume === undefined) result.alertVolume = result.soundVolume;
+  result.alertVolume = 100;
   result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);
   if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
     result.keyboardBindings = { ...DEFAULT_SETTINGS.keyboardBindings };

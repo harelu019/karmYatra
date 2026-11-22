@@ -42,8 +42,9 @@
   .planner-board::-webkit-scrollbar-thumb:hover, .planner-task-stack::-webkit-scrollbar-thumb:hover { background-color: hsl(var(--primary) / .55); }
   .planner-board::-webkit-scrollbar-thumb:active, .planner-task-stack::-webkit-scrollbar-thumb:active { background-color: hsl(var(--primary) / .7); }
 }
-.planner-task { display: flex; flex-shrink: 0; align-items: flex-start; gap: 13.8px; padding: 10px 8px 8px; border: 1px solid hsl(var(--border) / .65); border-radius: var(--app-radius-small); transition: border-color var(--ui-motion-fast) var(--ui-motion-ease), background-color var(--ui-motion-fast) var(--ui-motion-ease); }
+.planner-task { display: flex; flex-shrink: 0; align-items: flex-start; gap: 13.8px; padding: 10px 8px 8px; border: 1px solid hsl(var(--border) / .65); border-radius: var(--app-radius-small); content-visibility: auto; contain-intrinsic-size: auto 92px; transition: border-color var(--ui-motion-fast) var(--ui-motion-ease), background-color var(--ui-motion-fast) var(--ui-motion-ease), opacity var(--ui-motion-fast) var(--ui-motion-ease); }
 .planner-task:hover { border-color: hsl(var(--primary) / .4); }
+.planner-task[data-completing="true"] { opacity: .65; }
 .planner-task:focus-visible, .planner-open-day:focus-visible, .planner-day-jump:focus-visible, .planner-add-task:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 .planner-task-completed { border-color: hsl(150 50% 45% / .18); background-color: hsl(150 50% 45% / .035); }
 .planner-task-title { display: -webkit-box; overflow: hidden; -webkit-line-clamp: 3; -webkit-box-orient: vertical; line-height: 1.5; overflow-wrap: anywhere; }

@@ -1,11 +1,8 @@
-import { surfaceMotion } from '@/lib/uiMotion';
 import { prefersReducedMotion } from '@/lib/confetti';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { completionMotion } from '@/components/ui/completion-motion';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addDays, differenceInCalendarDays, endOfWeek, endOfYear, format, getISOWeek, getISOWeeksInYear, getISOWeekYear, startOfISOWeek, startOfWeek, startOfYear, addWeeks } from 'date-fns';
 import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Clock, GripVertical, Timer, Zap, Check, Plus } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -68,6 +65,19 @@ export default function PlannerPage() {
   const isCurrentWeek = dateId(weekStart) === dateId(startOfWeek(activeDate, { weekStartsOn: 1 }));
   const weekLabel = `${format(weekStart, 'MMM d')} – ${format(endOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d')}`;
   const plannedTasks = useMemo(() => getTasksForDates(days.map(dateId)).filter((task) => task.status !== 'dropped'), [getTasksForDates, days]);
+  const tasksByDay = useMemo(() => {
+    const grouped = new Map<string, SegmentTask[]>();
+    for (const day of days) grouped.set(dateId(day), []);
+    for (const task of plannedTasks) {
+      const bucket = grouped.get(task.dateId);
+      if (bucket) bucket.push(task);
+    }
+    for (const list of grouped.values()) {
+      list.sort((a, b) => Number(a.status === 'finished') - Number(b.status === 'finished') || compareTaskManualOrder(a, b));
+    }
+    return grouped;
+  }, [days, plannedTasks]);
+  const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const weekScope = weekLabelScope(weekDate);
   // Keep the month indicator within four groups, including months with 29–31 days.
   const monthWeek = Math.min(4, Math.ceil(weekDate.getDate() / 7));
@@ -78,22 +88,23 @@ export default function PlannerPage() {
   const weeksInYear = weekYearDate ? getISOWeeksInYear(weekYearDate) : 53;
   const validWeek = /^\d{1,2}$/.test(weekInput) && pickerWeek >= 1 && pickerWeek <= weeksInYear;
   const pickedWeekStart = weekYearDate && validWeek ? addWeeks(startOfISOWeek(weekYearDate), pickerWeek - 1) : null;
+  const centeredWeekScope = useRef<string | null>(null);
 
-  const revealSelectedDay = useCallback(() => {
-    // Presence can retain an exiting week after navigation. Only scroll the
-    // matching board, and look up its own column rather than a stale ref.
+  const revealSelectedDay = useCallback((instant = false) => {
     const board = boardRef.current;
     if (!board || board.dataset.weekScope !== weekScope || board.scrollWidth <= board.clientWidth) return;
     const column = board.querySelector<HTMLElement>(`[data-planner-date="${selectedDay}"]`);
     if (!column) return;
-    board.scrollTo({ left: column.offsetLeft - (board.clientWidth - column.clientWidth) / 2, behavior: prefersReducedMotion() ? 'instant' : 'smooth' });
-  }, [selectedDay, weekScope]);
+    const targetLeft = Math.max(0, column.offsetLeft - (board.clientWidth - column.clientWidth) / 2);
+    const behavior = instant || settings.reduceMotion || prefersReducedMotion() ? 'instant' : 'smooth';
+    board.scrollTo({ left: targetLeft, behavior });
+  }, [selectedDay, settings.reduceMotion, weekScope]);
 
-  useEffect(() => {
-    // Handle day jumps within an already mounted week after layout settles.
-    const frame = window.requestAnimationFrame(revealSelectedDay);
-    return () => window.cancelAnimationFrame(frame);
-  }, [revealSelectedDay]);
+  useLayoutEffect(() => {
+    const initialForScope = centeredWeekScope.current !== weekScope;
+    centeredWeekScope.current = weekScope;
+    revealSelectedDay(initialForScope);
+  }, [revealSelectedDay, weekScope]);
 
   function navigateWeek(offset: number) {
     setWeekDate((current) => addWeeks(current, offset));
@@ -183,50 +194,46 @@ export default function PlannerPage() {
             return <button key={id} type="button" onClick={() => setSelectedDay(id)} aria-pressed={selectedDay === id} aria-label={`Show ${format(day, 'EEEE, MMMM d')}`} data-today={id === today || undefined} className="planner-day-jump ui-control"><span>{format(day, 'EEEEE')}</span><strong>{format(day, 'd')}</strong></button>;
           })}
         </nav>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.div key={weekScope} ref={boardRef} {...surfaceMotion()} onAnimationComplete={revealSelectedDay} data-week-scope={weekScope} data-current-week={isCurrentWeek || undefined} className="planner-board" aria-label={`Week of ${format(weekStart, 'MMMM d, yyyy')}`}>
-            {days.map((day) => {
-              const id = dateId(day);
-              const tasks = plannedTasks.filter((task) => task.dateId === id).sort((a, b) => Number(a.status === 'finished') - Number(b.status === 'finished') || compareTaskManualOrder(a, b));
-              // Completed work still counts toward the day's scheduled time.
-              const planned = tasks.reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
-              const capacity = settings.dailyFocusGoalMinutes;
-              const progress = capacity > 0 ? Math.min(100, planned / capacity * 100) : planned > 0 ? 100 : 0;
-              const isToday = id === today;
-              const finished = tasks.filter((task) => task.status === 'finished').length;
-              return <section key={id} data-planner-date={id} aria-label={format(day, 'EEEE, MMMM d')} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }} onDrop={(event) => handleDrop(event, day)} data-today={isToday || undefined} data-past={id < today || undefined} data-dragging={Boolean(draggedTask) || undefined} className="planner-day app-panel-fill">
-                <header className="planner-day-header">
-                  <div className="flex items-start justify-between gap-1">
-                    <div className="flex items-center gap-2"><span className="planner-date-number">{format(day, 'd')}</span><div><h2 title={format(day, 'EEEE')} className={`text-xs font-semibold ${isToday ? 'text-primary' : 'text-foreground'}`}>{isToday ? 'Today' : format(day, 'EEE')}</h2><p title={tasks.length > 0 ? `${finished} of ${tasks.length} tasks completed` : undefined} className="mt-0.5 text-[10px] text-muted-foreground">{format(day, 'MMM')}{tasks.length > 0 && ` · ${finished}/${tasks.length}`}</p></div></div>
-                    <Link href={`/tasks?date=${id}`} aria-label={`Open tasks for ${format(day, 'MMMM d, yyyy')}`} title="Open day in Tasks" className="planner-open-day ui-control"><ArrowUpRight className="h-3.5 w-3.5" /></Link>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-1 text-[10px] text-muted-foreground"><span><strong className="font-medium text-foreground">{duration(planned)}</strong> planned</span><span>{duration(capacity)} goal</span></div>
-                  <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Scheduled time compared with daily goal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${duration(planned)} planned, ${duration(capacity)} goal`}><div className={`h-full rounded-full ${planned > capacity ? 'bg-rose-400' : 'bg-primary/70'}`} style={{ width: `${progress}%` }} /></div>
-                </header>
-                <div className="planner-task-stack">
-                  <AnimatePresence initial={false}>
-                    {tasks.map((task) => {
-                      const category = categories.find((item) => item.id === task.categoryId);
-                      const completed = (task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
-                      return <motion.article {...completionMotion()} data-completing={completion.isCompleting(task.id)} key={task.id} draggable onDragStartCapture={(event) => { event.dataTransfer.setData('text/plain', task.id); event.dataTransfer.effectAllowed = 'move'; setDraggedTask(task.id); }} onDragEndCapture={() => setDraggedTask(null)} className={`planner-task group app-task-fill ${completed ? 'planner-task-completed' : ''}`}>
-                        <button type="button" role="checkbox" aria-checked={completed} disabled={completion.isSaving(task.id)} aria-label={completed ? `Reopen ${task.title}` : `Complete ${task.title}`} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox mt-0.5 size-4"><Check aria-hidden="true" /></button>
-                        <div className="min-w-0 flex-1"><button type="button" title={task.title} onClick={() => setInspectingTask(task)} className={`task-detail-trigger planner-task-title completion-title max-w-full text-left text-xs font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button>
-                          {category && <p className="mt-1.5 truncate text-[10px] text-muted-foreground">{category.name}</p>}
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">{task.estimatedMinutes ? <span className="inline-flex items-center gap-1"><Clock className="h-2.5 w-2.5" />{duration(task.estimatedMinutes)}</span> : null}{task.scheduledTime && <span className="inline-flex items-center gap-1"><Timer className="h-2.5 w-2.5" />{task.scheduledTime}</span>}{task.recurrence && <span title="Repeating task" aria-label="Repeating task" className="text-primary/80">↻</span>}{completed && <span>Done</span>}<GripVertical aria-hidden="true" className="planner-task-grip ml-auto h-3 w-3 shrink-0 cursor-grab" /></div>
-                        </div>
-                      </motion.article>;
-                    })}
-                  </AnimatePresence>
-                  {tasks.length === 0 && <div className="planner-empty"><CalendarDays aria-hidden="true" className="h-4 w-4 text-muted-foreground/50" /><span>A little room<br />in your week</span>{draggedTask && <span className="text-primary">Drop a task here</span>}</div>}
+        <div ref={boardRef} data-week-scope={weekScope} data-current-week={isCurrentWeek || undefined} className="planner-board" aria-label={`Week of ${format(weekStart, 'MMMM d, yyyy')}`}>
+          {days.map((day) => {
+            const id = dateId(day);
+            const tasks = tasksByDay.get(id) ?? [];
+            // Completed work still counts toward the day's scheduled time.
+            const planned = tasks.reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
+            const capacity = settings.dailyFocusGoalMinutes;
+            const progress = capacity > 0 ? Math.min(100, planned / capacity * 100) : planned > 0 ? 100 : 0;
+            const isToday = id === today;
+            const finished = tasks.filter((task) => task.status === 'finished').length;
+            return <section key={id} data-planner-date={id} aria-label={format(day, 'EEEE, MMMM d')} onDragOver={(event) => { event.preventDefault(); event.dataTransfer.dropEffect = 'move'; }} onDrop={(event) => handleDrop(event, day)} data-today={isToday || undefined} data-past={id < today || undefined} data-dragging={Boolean(draggedTask) || undefined} className="planner-day app-panel-fill">
+              <header className="planner-day-header">
+                <div className="flex items-start justify-between gap-1">
+                  <div className="flex items-center gap-2"><span className="planner-date-number">{format(day, 'd')}</span><div><h2 title={format(day, 'EEEE')} className={`text-xs font-semibold ${isToday ? 'text-primary' : 'text-foreground'}`}>{isToday ? 'Today' : format(day, 'EEE')}</h2><p title={tasks.length > 0 ? `${finished} of ${tasks.length} tasks completed` : undefined} className="mt-0.5 text-[10px] text-muted-foreground">{format(day, 'MMM')}{tasks.length > 0 && ` · ${finished}/${tasks.length}`}</p></div></div>
+                  <Link href={`/tasks?date=${id}`} aria-label={`Open tasks for ${format(day, 'MMMM d, yyyy')}`} title="Open day in Tasks" className="planner-open-day ui-control"><ArrowUpRight className="h-3.5 w-3.5" /></Link>
                 </div>
-                <footer className="planner-day-footer">
-                  {isToday && tasks.length > 0 && <div className="planner-day-feedback"><PlanningFeedback tasks={tasks} dateId={id} compact /></div>}
-                  <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('lumina_open_quick_add', { detail: { defaultDateId: id } }))} aria-label={`Add task for ${format(day, 'EEEE, MMMM d')}`} className="planner-add-task ui-control"><Plus className="h-3.5 w-3.5" />Add task</button>
-                </footer>
-              </section>;
-            })}
-          </motion.div>
-        </AnimatePresence>
+                <div className="mt-3 flex items-center justify-between gap-1 text-[10px] text-muted-foreground"><span><strong className="font-medium text-foreground">{duration(planned)}</strong> planned</span><span>{duration(capacity)} goal</span></div>
+                <div className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted" role="meter" aria-label="Scheduled time compared with daily goal" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-valuetext={`${duration(planned)} planned, ${duration(capacity)} goal`}><div className={`h-full rounded-full ${planned > capacity ? 'bg-rose-400' : 'bg-primary/70'}`} style={{ width: `${progress}%` }} /></div>
+              </header>
+              <div className="planner-task-stack">
+                {tasks.map((task) => {
+                  const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
+                  const completed = (task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
+                  return <article data-completing={completion.isCompleting(task.id)} key={task.id} draggable onDragStartCapture={(event) => { event.dataTransfer.setData('text/plain', task.id); event.dataTransfer.effectAllowed = 'move'; setDraggedTask(task.id); }} onDragEndCapture={() => setDraggedTask(null)} className={`planner-task group app-task-fill ${completed ? 'planner-task-completed' : ''}`}>
+                    <button type="button" role="checkbox" aria-checked={completed} disabled={completion.isSaving(task.id)} aria-label={completed ? `Reopen ${task.title}` : `Complete ${task.title}`} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox mt-0.5 size-4"><Check aria-hidden="true" /></button>
+                    <div className="min-w-0 flex-1"><button type="button" title={task.title} onClick={() => setInspectingTask(task)} className={`task-detail-trigger planner-task-title completion-title max-w-full text-left text-xs font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button>
+                      {category && <p className="mt-1.5 truncate text-[10px] text-muted-foreground">{category.name}</p>}
+                      <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">{task.estimatedMinutes ? <span className="inline-flex items-center gap-1"><Clock className="h-2.5 w-2.5" />{duration(task.estimatedMinutes)}</span> : null}{task.scheduledTime && <span className="inline-flex items-center gap-1"><Timer className="h-2.5 w-2.5" />{task.scheduledTime}</span>}{task.recurrence && <span title="Repeating task" aria-label="Repeating task" className="text-primary/80">↻</span>}{completed && <span>Done</span>}<GripVertical aria-hidden="true" className="planner-task-grip ml-auto h-3 w-3 shrink-0 cursor-grab" /></div>
+                    </div>
+                  </article>;
+                })}
+                {tasks.length === 0 && <div className="planner-empty"><CalendarDays aria-hidden="true" className="h-4 w-4 text-muted-foreground/50" /><span>A little room<br />in your week</span>{draggedTask && <span className="text-primary">Drop a task here</span>}</div>}
+              </div>
+              <footer className="planner-day-footer">
+                {isToday && tasks.length > 0 && <div className="planner-day-feedback"><PlanningFeedback tasks={tasks} dateId={id} compact /></div>}
+                <button type="button" onClick={() => window.dispatchEvent(new CustomEvent('lumina_open_quick_add', { detail: { defaultDateId: id } }))} aria-label={`Add task for ${format(day, 'EEEE, MMMM d')}`} className="planner-add-task ui-control"><Plus className="h-3.5 w-3.5" />Add task</button>
+              </footer>
+            </section>;
+          })}
+        </div>
       </div>
       <TaskInspectorDrawer task={inspectingTask} isOpen={Boolean(inspectingTask)} onClose={() => setInspectingTask(null)} />
     </div>

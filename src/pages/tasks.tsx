@@ -20,6 +20,7 @@ import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
+import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { fireConfettiAtElement, playCompletionChime, prefersReducedMotion } from '@/lib/confetti';
 import { observePendingWrite } from '@/lib/pendingWrite';
 import { listItemMotion, UI_DURATION } from '@/lib/uiMotion';
@@ -67,6 +68,7 @@ export default function TasksPage() {
   const titleRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const modalOpenerRef = useRef<HTMLElement | null>(null);
+  const searchInputRef = useRef<HTMLInputElement>(null);
   const selectionAnchor = useRef<string>();
   const bulkEditBusy = useRef(false);
   const actionsRef = useRef(new Map<string, TaskRowAction>());
@@ -77,6 +79,7 @@ export default function TasksPage() {
   const statusScope = useRef(0);
   const [slowWrites, setSlowWrites] = useState(0);
   const [bulkMode, setBulkMode] = useState(false);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(closedSections);
   const [pageOffset, setPageOffset] = useState(0);
@@ -248,11 +251,39 @@ export default function TasksPage() {
     if (!selecting || modal || route.taskId) return;
     function closeOnEscape(event: KeyboardEvent) {
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      event.preventDefault();
       closeSelection(Boolean(document.activeElement?.closest('.tasks-bulk-drawer')));
     }
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [closeSelection, modal, route.taskId, selecting]);
+
+  useEffect(() => {
+    if (!settings.enableShortcuts) return;
+    const searchKey = shortcutBinding(settings.keyboardBindings, 'tasks:search') || '/';
+    const filterKey = shortcutBinding(settings.keyboardBindings, 'tasks:filter') || 'F';
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented) return;
+      if (event.key === 'Escape' && document.activeElement === searchInputRef.current) {
+        searchInputRef.current?.blur();
+        return;
+      }
+      if (isTypingTarget(event.target)) return;
+      if (modal || route.taskId || document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
+      const openDialog = document.querySelector('[role="dialog"]');
+      if (openDialog && !filtersOpen) return;
+      if (!openDialog && shortcutMatches(event, searchKey)) {
+        event.preventDefault();
+        searchInputRef.current?.focus();
+        searchInputRef.current?.select();
+      } else if (shortcutMatches(event, filterKey)) {
+        event.preventDefault();
+        setFiltersOpen((previous) => !previous);
+      }
+    }
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.keyboardBindings]);
 
   const run = useCallback(async (
     ids: string[], action: TaskRowAction, write: () => Promise<unknown>, failure: (message: string) => void = toast.error,
@@ -509,7 +540,13 @@ export default function TasksPage() {
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
           overdueCount={overdueCount} templateCount={tasks.taskTemplates.length}
           canBulkEdit={!isRecurringView} bulkMode={selecting} bulkDisabled={!tasks.loading && visibleIds.size === 0}
-          selectedCount={visibleSelection.size} onToggleBulkMode={toggleBulkMode}
+          selectedCount={visibleSelection.size}
+          searchInputRef={searchInputRef}
+          filtersOpen={filtersOpen}
+          onFiltersOpenChange={setFiltersOpen}
+          searchShortcutHint={settings.enableShortcuts ? shortcutBinding(settings.keyboardBindings, 'tasks:search') : ''}
+          filterShortcutHint={settings.enableShortcuts ? shortcutBinding(settings.keyboardBindings, 'tasks:filter') : ''}
+          onToggleBulkMode={toggleBulkMode}
           onChange={updateRoute} onDate={openDate} onTemplates={trigger => openModal({ kind: 'templates' }, trigger)} />
         {tasks.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{tasks.error} Saved tasks may still be available.</p>}
         {slowWrites > 0 && <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Waiting for storage to confirm your changes.</p>}

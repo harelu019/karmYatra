@@ -8,6 +8,7 @@ import { planTaskReminders, localNotificationTimestamp } from '@/utils/taskRemin
 import { taskTargetAlarm } from '@/utils/taskFocusProgress';
 import { focusAlertDeadline } from '@/utils/timerAlertReplication';
 import type { AlertInput, TimerAlertContext } from './model';
+import { DEFAULT_ALARM_PRESET } from './presets';
 import { resolveAlertPolicy, type AlertCategory, type AlertPolicyOverride } from './policy';
 
 export interface AlertFact {
@@ -34,7 +35,8 @@ export function applyAlertPolicy(fact: AlertFact, settings: LuminaSettings): Ale
     ...(fact.timerContext ? {timerContext:fact.timerContext} : {}),
     ...(fact.taskId ? {taskId:fact.taskId} : {}), ...(fact.remoteTimer ? {remoteTimer:true} : {}), fireAt:fact.fireAt, expiresAt: Math.min(fact.expiresAt ?? Infinity, fact.fireAt + Math.max(1_000, policy.graceMinutes * 60_000)),
     soundMode: policy.soundMode, soundVolume: policy.volume, rampSeconds: policy.rampSeconds,
-    chimePreset: settings.chimePreset, systemNotification: policy.banner, paused: policy.paused,
+    chimePreset: policy.soundMode === 'alarm' ? (settings.alarmPreset || DEFAULT_ALARM_PRESET) : settings.chimePreset,
+    systemNotification: policy.banner, paused: policy.paused,
     privateBanner: policy.privateBanner, attention: policy.attention, fullscreen: policy.fullscreen,
     ...(settings.quietHoursEnabled && !policy.quietException ? {quietHours: {start: settings.quietHoursStart, end: settings.quietHoursEnd}} : {}),
   };
@@ -95,7 +97,7 @@ export function timerFacts(uid: string, session: ActiveFocusSession | null, chil
   const context = timerContext(session, session.taskTitle, isFocus ? 'focus' : 'break');
   facts.push({id:`${base}:end:${session.targetDurationSeconds}`, category:isFocus ? 'focus' : 'cycleBreak', override:isFocus ? session.focusAlertPolicy : session.breakAlertPolicy, fireAt, route:'/focus',
     title:isFocus ? `Focus block ${context?.focusCycles ?? 1} complete` : 'Break complete', timerContext: context,
-    body:isFocus ? 'Your break is ready. Focus time keeps counting until you move on.' : 'Your break has ended.'});
+    body:isFocus ? 'Your break is ready. Focus time keeps counting until you move on.' : settings.autoAdvanceTimer ? 'Your break has ended.' : 'Your break target is reached. Break time keeps counting until you start focus.'});
   if (!isFocus && settings.breakOneMinuteWarning && session.targetDurationSeconds > 60 && fireAt > now) {
     facts.push({id:`${base}:warning:${session.targetDurationSeconds}`, category:'cycleBreak', fireAt:fireAt - 60_000, expiresAt:fireAt - 1,
       route:'/focus', title:'One minute left in your break', body:'Your next focus block is nearly ready.', timerContext: timerContext(session), override:{...session.breakAlertPolicy, soundMode:'silent', attention:false}});

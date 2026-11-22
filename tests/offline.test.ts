@@ -312,3 +312,54 @@ test('localCache persists cached sessions offline and exports/imports only missi
   assert.deepEqual(localCache.get('user-123', 'promises'), [{ id: 'p-newer' }]);
 });
 
+test('local collection getDocs and onSnapshot include Firestore metadata even when empty', async () => {
+  const dailyHabits = collection(db, 'users', LOCAL_WORKSPACE_UID, 'dailyHabits');
+  const emptySnap = await getDocs(dailyHabits);
+  assert.equal(emptySnap.empty, true);
+  assert.equal(emptySnap.metadata.fromCache, false);
+  assert.equal(emptySnap.metadata.hasPendingWrites, false);
+  assert.deepEqual(emptySnap.docChanges(), []);
+
+  await setDoc(doc(dailyHabits, '2026-11-20'), { date: '2026-11-20', allDayHabits: [{ id: 'h1', name: 'Read' }] });
+  const received: Array<{ size: number; fromCache: boolean; hasPendingWrites: boolean }> = [];
+  await new Promise<void>((resolve, reject) => {
+    const unsubscribe = onSnapshot(
+      dailyHabits,
+      (snapshot) => {
+        received.push({
+          size: snapshot.size,
+          fromCache: snapshot.metadata.fromCache,
+          hasPendingWrites: snapshot.metadata.hasPendingWrites,
+        });
+        unsubscribe();
+        resolve();
+      },
+      (err) => {
+        unsubscribe();
+        reject(err);
+      },
+    );
+  });
+  assert.deepEqual(received, [{ size: 1, fromCache: false, hasPendingWrites: false }]);
+});
+
+test('local queries handle relational bounds, null fields, and Timestamp comparisons accurately', async () => {
+  const col = collection(db, 'users', LOCAL_WORKSPACE_UID, 'constraint-edge-tests');
+  await setDoc(doc(col, 'null-score'), { score: null, tag: 'skip' });
+  await setDoc(doc(col, 'zero-score'), { score: 0, tag: 'keep', ts: Timestamp.fromMillis(1000) });
+  await setDoc(doc(col, 'five-score'), { score: 5, tag: 'keep', ts: Timestamp.fromMillis(3000) });
+  await setDoc(doc(col, 'ten-score'), { score: 10, tag: 'other', ts: Timestamp.fromMillis(2000) });
+
+  const bounded = await getDocs(query(col, where('score', '>=', 0), where('score', '<=', 5), orderBy('ts', 'desc')));
+  assert.deepEqual(bounded.docs.map((d) => d.id), ['five-score', 'zero-score']);
+
+  const afterTs = await getDocs(query(col, where('ts', '>', Timestamp.fromMillis(1500)), orderBy('ts', 'asc')));
+  assert.deepEqual(afterTs.docs.map((d) => d.id), ['ten-score', 'five-score']);
+
+  const notSkip = await getDocs(query(col, where('tag', '!=', 'skip')));
+  assert.deepEqual(notSkip.docs.map((d) => d.id).sort(), ['five-score', 'ten-score', 'zero-score']);
+
+  const notOther = await getDocs(query(col, where('tag', 'not-in', ['skip', 'other'])));
+  assert.deepEqual(notOther.docs.map((d) => d.id).sort(), ['five-score', 'zero-score']);
+});
+

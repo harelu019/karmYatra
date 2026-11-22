@@ -1,11 +1,13 @@
 import type { ReactNode } from 'react';
 import { AnchoredToolPanel } from '@/components/ui/anchored-tool-panel';
 import { DialogClose } from '@/components/ui/dialog';
-import { Bell, BellOff, ChevronDown, SlidersHorizontal, X } from 'lucide-react';
+import { Bell, BellOff, ChevronDown, SlidersHorizontal, Volume2, X } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import { Button } from '@/components/ui/button';
 import { Switch } from '@/components/ui/switch';
 import { resolveAlertPolicy, type AlertCategory, type AlertPolicyOverride } from '@/lib/alerts/policy';
+import { ALARM_PRESET_OPTIONS, DEFAULT_ALARM_PRESET } from '@/lib/alerts/presets';
+import { focusAudio } from '@/utils/focusSound';
 import { toast } from '@/lib/toast';
 
 interface AlertControlProps {
@@ -80,9 +82,41 @@ export function AlertControl({ category, label, override, onOverrideChange, chil
               if (value === 'default') delete next.soundMode; else next.soundMode = value as 'silent' | 'chime' | 'alarm';
               save(next);
             }}><option value="default">{onOverrideChange ? 'Use category setting' : 'Use default'}</option><option value="chime">Chime</option><option value="alarm">Continuous alarm</option><option value="silent">Silent</option></PolicySelect>
-            {(current.soundMode ?? effective.soundMode) === 'alarm' && <PolicySelect label="Rise to volume" value={String(current.rampSeconds ?? defaults?.rampSeconds ?? 0)} onChange={value => update({ rampSeconds: Number(value) as 0 | 10 | 20 | 30 | 60 })}>
-              <option value="0">Off</option>{[10, 20, 30, 60].map(n => <option key={n} value={n}>{n} seconds</option>)}
-            </PolicySelect>}
+            {(current.soundMode ?? effective.soundMode) === 'alarm' && <>
+              <div className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-2 text-sm font-medium">
+                <span>Alarm ringtone</span>
+                <div className="flex items-center gap-1.5">
+                  <span className="relative max-w-full">
+                    <select
+                      aria-label="Alarm ringtone"
+                      value={settings.alarmPreset || DEFAULT_ALARM_PRESET}
+                      onChange={e => {
+                        const preset = e.target.value;
+                        void Promise.resolve(updateSetting('alarmPreset', preset)).catch(() => toast.error('Could not save alarm ringtone.'));
+                        const vol = settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0;
+                        if (vol > 0) focusAudio.previewChime(preset, vol);
+                      }}
+                      className="min-h-9 max-w-full appearance-none rounded-xl border border-border bg-muted/45 py-1 pl-3 pr-8 text-xs outline-offset-2 focus-visible:outline-ring"
+                    >
+                      {ALARM_PRESET_OPTIONS.map(opt => <option key={opt.value} value={opt.value}>{opt.label}</option>)}
+                    </select>
+                    <ChevronDown className="pointer-events-none absolute right-2.5 top-1/2 size-3.5 -translate-y-1/2 text-muted-foreground" aria-hidden="true" />
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => focusAudio.previewChime(settings.alarmPreset || DEFAULT_ALARM_PRESET, settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0)}
+                    aria-label="Preview alarm ringtone"
+                    title="Preview alarm ringtone"
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl border border-border text-primary transition hover:bg-primary/10"
+                  >
+                    <Volume2 className="size-4" aria-hidden="true" />
+                  </button>
+                </div>
+              </div>
+              <PolicySelect label="Rise to volume" value={String(current.rampSeconds ?? defaults?.rampSeconds ?? 0)} onChange={value => update({ rampSeconds: Number(value) as 0 | 10 | 20 | 30 | 60 })}>
+                <option value="0">Off</option>{[10, 20, 30, 60].map(n => <option key={n} value={n}>{n} seconds</option>)}
+              </PolicySelect>
+            </>}
             <PolicySwitch label="Bring alert forward" detail="When supported by your desktop" checked={current.attention ?? effective.attention} onChange={value => update({ attention: value })} />
             <PolicySwitch label="System banner" checked={current.banner ?? effective.bannerEnabled} onChange={value => update({ banner: value })} />
           </section>
@@ -93,11 +127,6 @@ export function AlertControl({ category, label, override, onOverrideChange, chil
             </summary>
             <div className="divide-y divide-border/65">
               <PolicySwitch label="Allow during quiet hours" checked={current.quietException ?? defaults?.quietException ?? false} onChange={value => update({ quietException: value })} />
-              <PolicySelect label="Alert volume" value={current.volume === undefined ? 'default' : String(current.volume)} onChange={value => {
-                const next = { ...current };
-                if (value === 'default') delete next.volume; else next.volume = Number(value);
-                save(next);
-              }}><option value="default">Use default volume</option>{[0, .25, .5, .75, 1].map(n => <option key={n} value={n}>{n * 100}%</option>)}</PolicySelect>
               <PolicySwitch label="Hide details in system banners" checked={current.privateBanner ?? effective.privateBanner} onChange={value => update({ privateBanner: value })} />
               <PolicySwitch label="Request fullscreen alert" checked={current.fullscreen ?? effective.fullscreen} onChange={value => update({ fullscreen: value })} />
               <label className="flex min-h-12 flex-wrap items-center justify-between gap-2 py-2 text-sm font-medium">Overdue grace

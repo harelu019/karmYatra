@@ -14,11 +14,36 @@ export function openImmersion(mode: ImmersionRequest = 'focus') { window.dispatc
 
 function FocusClockReadout({ flow, resting, targetSeconds, immersive = false }: { flow: boolean; resting: boolean; targetSeconds: number; immersive?: boolean }) {
   const seconds = useFocusTimerDisplay();
-  const remaining = resting ? seconds : Math.max(0, targetSeconds - seconds);
-  const progress = flow ? 0 : Math.min(100, Math.max(0, 100 * (1 - remaining / targetSeconds)));
-  return <><div className="focus-stage-digits font-mono text-[clamp(42px,min(12vw,13dvh),112px)] font-light leading-none tabular-nums tracking-tighter">{formatDigitalTimer(seconds)}</div>
+  const breakOvertime = resting && seconds < 0 ? Math.abs(seconds) : 0;
+  const remaining = resting ? Math.max(0, seconds) : Math.max(0, targetSeconds - seconds);
+  const progress = flow ? 0 : resting && breakOvertime > 0 ? 100 : Math.min(100, Math.max(0, 100 * (1 - remaining / targetSeconds)));
+  return <><div className={`focus-stage-digits font-mono text-[clamp(42px,min(12vw,13dvh),112px)] font-light leading-none tabular-nums tracking-tighter ${breakOvertime > 0 ? (immersive ? 'text-[var(--immersion-overtime,#fcd34d)]' : 'text-amber-600 dark:text-amber-400') : ''}`}>{breakOvertime > 0 ? `+${formatDigitalTimer(breakOvertime)}` : formatDigitalTimer(seconds)}</div>
     {!flow && !resting && <p className={`mt-2 text-xs font-medium ${immersive ? 'opacity-70' : 'text-muted-foreground'}`}>{remaining > 0 ? `${formatDigitalTimer(remaining)} remaining` : 'Focus target reached · time still counting'}</p>}
+    {!flow && resting && breakOvertime > 0 && <p className={`mt-2 text-xs font-medium ${immersive ? 'text-[var(--immersion-overtime,#fcd34d)] opacity-90' : 'text-amber-600 dark:text-amber-400'}`}>Break target reached · counting overtime</p>}
     {!flow && <div role="progressbar" aria-label="Phase progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} className="mx-auto mt-5 h-1 max-w-64 overflow-hidden rounded-full bg-current/10"><div className="h-full origin-left rounded-full bg-current opacity-60 transition-transform duration-500" style={{ transform: `scaleX(${progress / 100})` }} /></div>}</>;
+}
+
+function FocusStageControls({ timer, idle, running, resting, flow, chillRunning, reviewHold }: {
+  timer: FocusTimer; idle: boolean; running: boolean; resting: boolean; flow: boolean; chillRunning: boolean; reviewHold: boolean;
+}) {
+  const displaySeconds = useFocusTimerDisplay();
+  const breakTargetReached = resting && !idle && displaySeconds <= 0;
+  if (breakTargetReached && !flow) {
+    return (
+      <div className="flex flex-wrap items-center justify-center gap-2">
+        <button type="button" onClick={timer.restartPhase} disabled={idle || chillRunning} aria-label="Restart phase" title="Restart phase" className="focus-stage-secondary rounded-xl border border-current/15 p-3 disabled:opacity-30"><RotateCcw className="h-4 w-4" /></button>
+        <button type="button" onClick={() => running ? timer.pauseTimer() : timer.resumeTimer()} disabled={chillRunning || reviewHold} className="focus-stage-secondary inline-flex items-center gap-2 rounded-xl border border-current/15 px-4 py-3 text-xs font-semibold disabled:opacity-30">{running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}{running ? 'Pause break' : 'Resume break'}</button>
+        <button type="button" data-timer-primary onClick={timer.skipPhase} disabled={idle || chillRunning || reviewHold} className="focus-stage-primary inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50"><Play className="h-4 w-4 fill-current" />Start focus</button>
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-wrap items-center justify-center gap-2">
+      <button type="button" onClick={timer.restartPhase} disabled={idle || chillRunning} aria-label="Restart phase" title="Restart phase" className="focus-stage-secondary rounded-xl border border-current/15 p-3 disabled:opacity-30"><RotateCcw className="h-4 w-4" /></button>
+      <button type="button" data-timer-primary onClick={() => running ? timer.pauseTimer() : idle ? timer.startTimer() : timer.resumeTimer()} disabled={chillRunning || reviewHold} className="focus-stage-primary inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}{chillRunning ? 'Break running' : reviewHold ? 'Break waits for review' : running ? resting ? 'Pause break' : 'Pause focus' : idle ? 'Start focus' : resting ? 'Start break' : 'Resume focus'}</button>
+      {!flow && <button type="button" onClick={timer.skipPhase} disabled={idle || chillRunning} aria-label={resting ? 'Skip break' : 'Next phase'} title={resting ? 'Skip break' : 'Next phase'} className="focus-stage-secondary inline-flex items-center gap-2 rounded-xl border border-current/15 p-3 text-xs font-semibold disabled:opacity-30"><SkipForward className="h-4 w-4" /><span className="hidden sm:inline">{resting ? 'Skip break' : 'Next phase'}</span></button>}
+    </div>
+  );
 }
 
 /** One responsive stage for the focus page and immersive focus / rest. */
@@ -64,11 +89,7 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
         <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} immersive={immersive} />
         <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Break paused' : 'Focus paused'}</p>
       </div>
-      <div className="flex flex-wrap items-center justify-center gap-2">
-        <button type="button" onClick={timer.restartPhase} disabled={idle || chillRunning} aria-label="Restart phase" title="Restart phase" className="focus-stage-secondary rounded-xl border border-current/15 p-3 disabled:opacity-30"><RotateCcw className="h-4 w-4" /></button>
-        <button type="button" data-timer-primary onClick={() => running ? timer.pauseTimer() : idle ? timer.startTimer() : timer.resumeTimer()} disabled={chillRunning || Boolean(session?.reviewHold)} className="focus-stage-primary inline-flex items-center gap-2 rounded-xl bg-primary px-5 py-3 text-sm font-semibold text-primary-foreground disabled:opacity-50">{running ? <Pause className="h-4 w-4" /> : <Play className="h-4 w-4 fill-current" />}{chillRunning ? 'Break running' : session?.reviewHold ? 'Break waits for review' : running ? resting ? 'Pause break' : 'Pause focus' : idle ? 'Start focus' : resting ? 'Start break' : 'Resume focus'}</button>
-        {!flow && <button type="button" onClick={timer.skipPhase} disabled={idle || chillRunning} aria-label={resting ? 'Skip break' : 'Next phase'} title={resting ? 'Skip break' : 'Next phase'} className="focus-stage-secondary inline-flex items-center gap-2 rounded-xl border border-current/15 p-3 text-xs font-semibold disabled:opacity-30"><SkipForward className="h-4 w-4" /><span className="hidden sm:inline">{resting ? 'Skip break' : 'Next phase'}</span></button>}
-      </div>
+      <FocusStageControls timer={timer} idle={idle} running={running} resting={resting} flow={flow} chillRunning={chillRunning} reviewHold={Boolean(session?.reviewHold)} />
       {!idle && <div className="focus-stage-extra flex items-center justify-center gap-4 text-[11px] opacity-65">
         {!flow && <button type="button" onClick={timer.removeFiveMinutes} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><Minus className="h-3 w-3" />5 minutes</button>}
         {!flow && <button type="button" onClick={timer.addFiveMinutes} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><Plus className="h-3 w-3" />5 minutes</button>}

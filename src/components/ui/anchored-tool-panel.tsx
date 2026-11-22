@@ -3,7 +3,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } 
 import { cn } from '@/lib/utils';
 
 export function AnchoredToolPanel({ label, trigger, children, description, width = 480, immersive = false,
-  previewOnHover = false, hideHeading = false, hideClose = false, alertEditor = false, unpadded = false }: {
+  previewOnHover = true, hideHeading = false, hideClose = false, alertEditor = false, unpadded = false }: {
   label: string;
   trigger: ReactNode;
   children: ReactNode;
@@ -22,7 +22,7 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
   const hoverPreview = useRef(false);
   const interactedOutside = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
-  const allowHover = immersive || previewOnHover;
+  const allowHover = previewOnHover;
   const cancelClose = () => clearTimeout(closeTimer.current);
   const closePreview = () => {
     cancelClose();

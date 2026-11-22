@@ -317,7 +317,7 @@ function useDayCycleState() {
       localCache.set(uid, "dayRecords", nextList);
       try {
         const docRef = doc(db, "users", uid, "dayRecords", targetDateId);
-        await setDoc(docRef, updatedRecord, { merge: true });
+        await setDoc(docRef, sanitizeFirestorePayload(updatedRecord), { merge: true });
       } catch (e) {
         console.error("[useDayCycle] Failed to set top priorities:", e);
       }

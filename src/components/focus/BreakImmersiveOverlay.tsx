@@ -93,7 +93,7 @@ export function BreakImmersiveOverlay() {
             <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
               <AmbientSoundPill immersive />
               {!resting && <FocusNotesPill timer={timer} immersive />}
-              <FocusAlertControls timer={timer} immersive resting={resting} />
+              {resting && <FocusAlertControls timer={timer} immersive resting />}
             </div>
           </>
         )}

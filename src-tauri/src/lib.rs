@@ -205,8 +205,9 @@ mod desktop {
                 if preview { return Err("An alert is already playing".into()); }
                 if self.looping || !continuous { return Ok(()); }
             }
-            let mut samples = generate_chime_samples(preset, repeat_count.clamp(1, 5));
-            if continuous { samples.resize(samples.len() + AMBIENT_SAMPLE_RATE as usize / 2, 0.0); }
+            let is_alarm_ringtone = alarm_ringtone_pattern(preset).is_some();
+            let mut samples = generate_chime_samples(preset, if is_alarm_ringtone { 1 } else { repeat_count.clamp(1, 5) });
+            if continuous && !is_alarm_ringtone { samples.resize(samples.len() + AMBIENT_SAMPLE_RATE as usize / 2, 0.0); }
             self.preview = preview;
             self.looping = continuous;
             if let Some(sink) = self.alarm_sink.take() {
@@ -395,7 +396,115 @@ mod desktop {
         }
     }
 
+    struct AlarmNote {
+        offset: f32,
+        duration: f32,
+        freq: f32,
+        overtone_ratio: Option<f32>,
+        triangle: bool,
+        gain: f32,
+    }
+
+    const SUNRISE_ARPEGGIO_NOTES: &[AlarmNote] = &[
+        AlarmNote { offset: 0.0, duration: 0.55, freq: 523.25, overtone_ratio: Some(2.0), triangle: false, gain: 0.25 },
+        AlarmNote { offset: 0.22, duration: 0.55, freq: 659.25, overtone_ratio: Some(2.0), triangle: false, gain: 0.25 },
+        AlarmNote { offset: 0.44, duration: 0.60, freq: 783.99, overtone_ratio: Some(2.0), triangle: false, gain: 0.27 },
+        AlarmNote { offset: 0.66, duration: 0.80, freq: 987.77, overtone_ratio: Some(2.0), triangle: false, gain: 0.28 },
+        AlarmNote { offset: 0.90, duration: 0.95, freq: 1046.50, overtone_ratio: None, triangle: false, gain: 0.24 },
+    ];
+    const CLASSIC_RADAR_NOTES: &[AlarmNote] = &[
+        AlarmNote { offset: 0.0, duration: 0.16, freq: 1046.50, overtone_ratio: Some(1.5), triangle: true, gain: 0.30 },
+        AlarmNote { offset: 0.20, duration: 0.16, freq: 1046.50, overtone_ratio: Some(1.5), triangle: true, gain: 0.30 },
+        AlarmNote { offset: 0.40, duration: 0.22, freq: 1046.50, overtone_ratio: Some(1.5), triangle: true, gain: 0.32 },
+        AlarmNote { offset: 0.88, duration: 0.16, freq: 1046.50, overtone_ratio: Some(1.5), triangle: true, gain: 0.28 },
+        AlarmNote { offset: 1.08, duration: 0.24, freq: 1046.50, overtone_ratio: Some(1.5), triangle: true, gain: 0.30 },
+    ];
+    const BEACON_CHIME_NOTES: &[AlarmNote] = &[
+        AlarmNote { offset: 0.0, duration: 0.34, freq: 880.00, overtone_ratio: Some(2.0), triangle: false, gain: 0.27 },
+        AlarmNote { offset: 0.38, duration: 0.34, freq: 659.25, overtone_ratio: Some(2.0), triangle: false, gain: 0.25 },
+        AlarmNote { offset: 0.78, duration: 0.34, freq: 880.00, overtone_ratio: Some(2.0), triangle: false, gain: 0.27 },
+        AlarmNote { offset: 1.16, duration: 0.44, freq: 659.25, overtone_ratio: Some(2.0), triangle: false, gain: 0.25 },
+    ];
+    const DIGITAL_ALARM_NOTES: &[AlarmNote] = &[
+        AlarmNote { offset: 0.0, duration: 0.10, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.15, duration: 0.10, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.30, duration: 0.10, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.45, duration: 0.12, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.30 },
+        AlarmNote { offset: 0.92, duration: 0.10, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.26 },
+        AlarmNote { offset: 1.07, duration: 0.10, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.26 },
+        AlarmNote { offset: 1.22, duration: 0.10, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.26 },
+        AlarmNote { offset: 1.37, duration: 0.14, freq: 1318.51, overtone_ratio: None, triangle: true, gain: 0.28 },
+    ];
+    const MARIMBA_WAKE_NOTES: &[AlarmNote] = &[
+        AlarmNote { offset: 0.0, duration: 0.38, freq: 587.33, overtone_ratio: Some(3.98), triangle: false, gain: 0.27 },
+        AlarmNote { offset: 0.18, duration: 0.38, freq: 739.99, overtone_ratio: Some(3.98), triangle: false, gain: 0.27 },
+        AlarmNote { offset: 0.36, duration: 0.42, freq: 880.00, overtone_ratio: Some(3.98), triangle: false, gain: 0.29 },
+        AlarmNote { offset: 0.56, duration: 0.52, freq: 1174.66, overtone_ratio: Some(2.0), triangle: false, gain: 0.30 },
+        AlarmNote { offset: 0.84, duration: 0.62, freq: 880.00, overtone_ratio: Some(2.0), triangle: false, gain: 0.26 },
+    ];
+    const URGENT_SIREN_NOTES: &[AlarmNote] = &[
+        AlarmNote { offset: 0.0, duration: 0.17, freq: 987.77, overtone_ratio: Some(2.4), triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.13, duration: 0.17, freq: 830.61, overtone_ratio: Some(2.4), triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.26, duration: 0.17, freq: 987.77, overtone_ratio: Some(2.4), triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.39, duration: 0.17, freq: 830.61, overtone_ratio: Some(2.4), triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.52, duration: 0.17, freq: 987.77, overtone_ratio: Some(2.4), triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.65, duration: 0.17, freq: 830.61, overtone_ratio: Some(2.4), triangle: true, gain: 0.28 },
+        AlarmNote { offset: 0.82, duration: 0.52, freq: 987.77, overtone_ratio: Some(2.0), triangle: false, gain: 0.26 },
+    ];
+
+    fn alarm_ringtone_pattern(preset: &str) -> Option<(f32, &'static [AlarmNote])> {
+        match preset {
+            "sunrise_arpeggio" => Some((2.40, SUNRISE_ARPEGGIO_NOTES)),
+            "classic_radar" => Some((2.00, CLASSIC_RADAR_NOTES)),
+            "beacon_chime" => Some((2.20, BEACON_CHIME_NOTES)),
+            "digital_alarm" => Some((1.90, DIGITAL_ALARM_NOTES)),
+            "marimba_wake" => Some((2.30, MARIMBA_WAKE_NOTES)),
+            "urgent_siren" => Some((2.10, URGENT_SIREN_NOTES)),
+            _ => None,
+        }
+    }
+
+    fn triangle_wave(phase_turns: f32) -> f32 {
+        let t = phase_turns.fract();
+        4.0 * (t - 0.5).abs() - 1.0
+    }
+
     fn generate_chime_samples(preset: &str, repeat_count: u8) -> Vec<f32> {
+        if let Some((loop_seconds, notes)) = alarm_ringtone_pattern(preset) {
+            let sample_count = (loop_seconds * AMBIENT_SAMPLE_RATE as f32).ceil() as usize;
+            let mut samples = Vec::with_capacity(sample_count);
+            for frame in 0..sample_count {
+                let time = frame as f32 / AMBIENT_SAMPLE_RATE as f32;
+                let mut value = 0.0_f32;
+                for note in notes {
+                    let local_time = time - note.offset;
+                    if local_time < 0.0 || local_time > note.duration {
+                        continue;
+                    }
+                    let attack = 0.012_f32.min(note.duration * 0.25);
+                    let env = if local_time < attack {
+                        local_time / attack.max(1e-4)
+                    } else {
+                        (-5.2 * (local_time - attack) / (note.duration - attack).max(1e-4)).exp()
+                    };
+                    let fundamental = if note.triangle {
+                        triangle_wave(note.freq * local_time)
+                    } else {
+                        (std::f32::consts::TAU * note.freq * local_time).sin()
+                    };
+                    value += fundamental * env * note.gain * 0.85;
+                    if let Some(ratio) = note.overtone_ratio {
+                        let overtone_dur = note.duration * 0.8;
+                        if local_time <= overtone_dur {
+                            let overtone = (std::f32::consts::TAU * (note.freq * ratio) * local_time).sin();
+                            value += overtone * env * note.gain * 0.28;
+                        }
+                    }
+                }
+                samples.push(value.clamp(-1.0, 1.0));
+            }
+            return samples;
+        }
         let (frequencies, decay_seconds): (&[f32], f32) = match preset {
             "school_bell" => (&[1046.5, 1318.5, 1567.9, 2093.0], 1.2),
             "zen_gong" => (&[144.0, 288.0, 432.0, 576.0], 3.5),
@@ -612,7 +721,7 @@ mod desktop {
                 || !matches!(alarm.ramp_seconds, 0 | 10 | 20 | 30 | 60)
                 || alarm.quiet_hours.as_ref().is_some_and(|q| parse_clock(&q.start).is_none() || parse_clock(&q.end).is_none())
                 || !matches!(alarm.category.as_str(), "focus" | "cycleBreak" | "breakCountdown" | "breakReminder" | "flow" | "task" | "calendar" | "routine" | "maintenance")
-                || !matches!(alarm.chime_preset.as_str(), "school_bell" | "zen_gong" | "digital_chime" | "default" | "classic" | "soft_bell" | "singing_bowl") {
+                || !matches!(alarm.chime_preset.as_str(), "school_bell" | "zen_gong" | "digital_chime" | "default" | "classic" | "soft_bell" | "singing_bowl" | "sunrise_arpeggio" | "classic_radar" | "beacon_chime" | "digital_alarm" | "marimba_wake" | "urgent_siren") {
                 return Err(format!("Invalid alert: {}", alarm.id.chars().take(64).collect::<String>()));
             }
         }
@@ -1391,6 +1500,25 @@ mod desktop {
         #[test]
         fn unknown_ambient_sound_is_rejected() {
             assert!(generate_ambient_samples("not-a-sound").is_err());
+        }
+
+        #[test]
+        fn every_supported_alarm_ringtone_generates_valid_pcm_audio() {
+            let ringtones = [
+                "sunrise_arpeggio",
+                "classic_radar",
+                "beacon_chime",
+                "digital_alarm",
+                "marimba_wake",
+                "urgent_siren",
+            ];
+            for preset in ringtones {
+                let samples = generate_chime_samples(preset, 1);
+                assert!(!samples.is_empty(), "{preset}");
+                assert!(samples.iter().all(|sample| sample.is_finite()), "{preset}");
+                assert!(samples.iter().any(|sample| sample.abs() > f32::EPSILON), "{preset}");
+                assert!(samples.iter().all(|sample| (-1.0..=1.0).contains(sample)), "{preset}");
+            }
         }
     }
 }

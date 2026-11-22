@@ -56,7 +56,7 @@ function useChillSessionStore() {
         const data = item.data() as ChillSession;
         if (data.source !== 'timer' && data.source !== 'untracked') return [];
         const record = makeChillRecord(item.id, Date.parse(data.startedAt), Date.parse(data.endedAt), data.source,
-          typeof data.notes === 'string' ? data.notes : '', data.mode, data.rating, data.ratingNote);
+          typeof data.notes === 'string' ? data.notes : '', data.mode, data.rating, data.ratingNote, data.plannedDurationSeconds);
         return record ? [record] : [];
       });
       setSaved(records);

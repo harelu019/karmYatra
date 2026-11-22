@@ -20,10 +20,10 @@ import * as React from 'react';
 import { useEffect, useMemo, useState } from 'react';
 import { motion } from 'framer-motion';
 import {
-  eachDayOfInterval, endOfMonth, endOfWeek, format, getISOWeek, isSameMonth, parseISO, startOfMonth, startOfWeek,
+  addDays, eachDayOfInterval, endOfMonth, endOfWeek, format, getISOWeek, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, Timer,
+  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useLocation, useSearch } from 'wouter';
@@ -585,7 +585,25 @@ export default function SchedulePage() {
               aria-current={selectedDateId === todayId ? 'date' : undefined} onClick={() => setSelectedDate(new Date())}>
               Today
             </Button>
+            <button
+              type="button"
+              onClick={() => setSelectedDate((current) => addDays(current, -1))}
+              aria-label="Previous day"
+              title="Previous day"
+              className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
+            >
+              <ChevronLeft className="h-4 w-4" />
+            </button>
             <DateJump date={selectedDate} onSelect={setSelectedDate} />
+            <button
+              type="button"
+              onClick={() => setSelectedDate((current) => addDays(current, 1))}
+              aria-label="Next day"
+              title="Next day"
+              className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
+            >
+              <ChevronRight className="h-4 w-4" />
+            </button>
           </div>
         </div>
       </div>

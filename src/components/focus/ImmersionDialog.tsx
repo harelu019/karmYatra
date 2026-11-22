@@ -1,6 +1,8 @@
 import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Minimize2 } from 'lucide-react';
+import { useTheme } from 'next-themes';
+import { useSettings } from '@/context/SettingsContext';
 
 export type ImmersionMode = 'focus' | 'cycle-break' | 'standalone-break';
 
@@ -40,6 +42,9 @@ export function ImmersionDialog({
 }) {
   const opener = React.useRef<HTMLElement | null>(null);
   const content = React.useRef<HTMLDivElement>(null);
+  const { settings } = useSettings();
+  const { resolvedTheme } = useTheme();
+  const immersionTheme = settings.immersionThemeMode === 'dark' ? 'dark' : resolvedTheme === 'light' ? 'light' : 'dark';
   const lastOpenScene = React.useRef({ mode, children });
   React.useLayoutEffect(() => {
     if (open) lastOpenScene.current = { mode, children };
@@ -53,6 +58,7 @@ export function ImmersionDialog({
       <Dialog.Portal>
         <Dialog.Overlay
           data-immersion-mode={scene.mode}
+          data-immersion-theme={immersionTheme}
           className="focus-immersion-backdrop fixed inset-0 z-[10000] overflow-hidden"
           aria-hidden="true"
         >
@@ -65,6 +71,7 @@ export function ImmersionDialog({
           tabIndex={-1}
           data-break-immersive-overlay="true"
           data-immersion-mode={scene.mode}
+          data-immersion-theme={immersionTheme}
           data-immersion-resting={resting || undefined}
           aria-describedby="immersion-hint"
           onOpenAutoFocus={(event) => {
@@ -90,7 +97,7 @@ export function ImmersionDialog({
               <button
                 type="button"
                 onClick={onLeave}
-                className="inline-flex items-center justify-self-end gap-2 rounded-xl border border-[var(--immersion-border)] px-3 py-2 text-xs text-[var(--immersion-ink-muted)] hover:bg-white/5 hover:text-[var(--immersion-ink)]"
+                className="inline-flex items-center justify-self-end gap-2 rounded-xl border border-[var(--immersion-border)] px-3 py-2 text-xs text-[var(--immersion-ink-muted)] transition-colors hover:bg-current/5 hover:text-[var(--immersion-ink)]"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
                 Leave immersion

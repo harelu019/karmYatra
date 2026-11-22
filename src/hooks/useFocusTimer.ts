@@ -20,7 +20,7 @@ import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { focusAudio } from "../utils/focusSound";
 import { formatDigitalTimer } from "../utils/focusTime";
-import { doc, onSnapshot, runTransaction } from "@/lib/dataStore";
+import { deleteDoc, doc, getDoc, onSnapshot, setDoc } from "@/lib/dataStore";
 import { getFirestoreNetworkPaused, isTransientNetworkError, subscribeFirestoreNetwork } from "@/lib/firebaseNetwork";
 import { db } from "../lib/firebase";
 import { toast } from "@/lib/toast";
@@ -35,6 +35,18 @@ import { samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
 import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, focusStartDay, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
+import { acknowledgeAlert } from '@/lib/alerts/service';
+
+function cycleBreakEndAlertId(session: Pick<ActiveFocusSession, 'sessionId' | 'phase' | 'startedAt' | 'targetDurationSeconds'>): string {
+  return `focus:${session.sessionId}:${session.phase}:${session.startedAt}:end:${session.targetDurationSeconds}`;
+}
+
+function breakDisplayValue(targetSeconds: number, elapsedSeconds: number, allowOvertime: boolean): number {
+  const diff = targetSeconds - elapsedSeconds;
+  if (diff > 0) return Math.ceil(diff);
+  if (!allowOvertime) return 0;
+  return -Math.floor(-diff);
+}
 
 const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
@@ -118,9 +130,13 @@ function useFocusTimerEngine() {
     if (activeSession.status === "running") {
       const elapsedSinceTick = (Date.now() - activeSession.lastTickAt) / 1000;
       const totalElapsed = activeSession.elapsedSeconds + elapsedSinceTick;
-      return activeSession.phase === 'focus' ? Math.round(totalElapsed) : Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
+      return activeSession.phase === 'focus'
+        ? Math.round(totalElapsed)
+        : breakDisplayValue(activeSession.targetDurationSeconds, totalElapsed, !settings.autoAdvanceTimer);
     }
-    return activeSession.phase === 'focus' ? Math.round(activeSession.elapsedSeconds) : Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
+    return activeSession.phase === 'focus'
+      ? Math.round(activeSession.elapsedSeconds)
+      : breakDisplayValue(activeSession.targetDurationSeconds, activeSession.elapsedSeconds, !settings.autoAdvanceTimer);
   })()));
   const setRemainingSeconds = clockStore.set;
 
@@ -422,40 +438,67 @@ function useFocusTimerEngine() {
       }
       syncing = true;
       try {
-        const other = await runTransaction(db, async transaction => {
-          const existing = (await transaction.get(activeDoc)).data();
-          if (disposed || !sameCurrentRun()) return null;
-          if (!activeCloudRun) {
-            if (existing?.deviceId === CLIENT_DEVICE_ID && (existing.status === 'running' || existing.status === 'paused' || previous) &&
-                (!previous || existing.timerRunId === previous || `${existing.sessionId}:${existing.startedAt}` === previous)) {
-              const completedRunId = previous ?? existing.timerRunId ?? `${existing.sessionId}:${existing.startedAt}`;
-              const completedFocus = existing.timerKind !== 'chill' ? retainedTimerAlert(completedFocusAlertRef.current, Date.now()) : null;
-              if (completedFocus) {
-                transaction.set(activeDoc, { timerRunId: completedRunId, status: 'idle', deviceId: CLIENT_DEVICE_ID,
-                  lastHeartbeat: Date.now(), alertSnapshot: createTimerAlertSnapshot({ ownerDeviceId: CLIENT_DEVICE_ID, ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
-                    runId: completedRunId, focus: null, chill: null, completedFocus,
-                    flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current, now: Date.now() }) });
-              } else transaction.delete(activeDoc);
+        const existingSnap = await getDoc(activeDoc);
+        const existing = existingSnap.data();
+        if (disposed || !sameCurrentRun()) return;
+        let other: Record<string, any> | null = null;
+        if (!activeCloudRun) {
+          if (existing?.deviceId === CLIENT_DEVICE_ID && (existing.status === 'running' || existing.status === 'paused' || previous) &&
+              (!previous || existing.timerRunId === previous || `${existing.sessionId}:${existing.startedAt}` === previous)) {
+            const completedRunId = previous ?? existing.timerRunId ?? `${existing.sessionId}:${existing.startedAt}`;
+            const completedFocus = existing.timerKind !== 'chill' ? retainedTimerAlert(completedFocusAlertRef.current, Date.now()) : null;
+            if (completedFocus) {
+              await setDoc(activeDoc, {
+                timerRunId: completedRunId,
+                status: 'idle',
+                deviceId: CLIENT_DEVICE_ID,
+                lastHeartbeat: Date.now(),
+                alertSnapshot: createTimerAlertSnapshot({
+                  ownerDeviceId: CLIENT_DEVICE_ID,
+                  ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
+                  runId: completedRunId,
+                  focus: null,
+                  chill: null,
+                  completedFocus,
+                  flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current,
+                  now: Date.now(),
+                }),
+              });
+            } else {
+              await deleteDoc(activeDoc);
             }
-            // A completed occurrence remains available briefly to installations
-            // reconnecting around the deadline, then the owner removes it.
-            if (existing?.deviceId === CLIENT_DEVICE_ID && existing.status === 'idle' &&
-                existing.alertSnapshot?.updatedAt < Date.now() - 5 * 60_000) transaction.delete(activeDoc);
-            return null;
           }
+          // A completed occurrence remains available briefly to installations
+          // reconnecting around the deadline, then the owner removes it.
+          if (existing?.deviceId === CLIENT_DEVICE_ID && existing.status === 'idle' &&
+              existing.alertSnapshot?.updatedAt < Date.now() - 5 * 60_000) {
+            await deleteDoc(activeDoc);
+          }
+        } else {
           const localChill = getChill();
           const force = !localChill && forceFocusTakeover.current && existing?.timerKind !== 'chill';
-          if (!force && existing?.deviceId && existing.deviceId !== CLIENT_DEVICE_ID && ownsCloudTimer(existing, Date.now())) return existing;
-          const focus = getActiveSession();
-          const lease = { timerRunId: activeCloudRun, status: localChill ? 'running' : focus?.status, deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() };
-          const alertSnapshot = createTimerAlertSnapshot({ ownerDeviceId: CLIENT_DEVICE_ID, ownerRuntime: isDesktopApp() ? 'desktop' : 'web', runId: activeCloudRun,
-            focus: localChill ? null : focus, chill: localChill,
-            completedFocus: completedFocusAlertRef.current,
-            flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current, now: Date.now() });
-          if (localChill) transaction.set(activeDoc, { ...lease, timerKind: 'chill', chill: JSON.parse(JSON.stringify({ ...localChill, notes: '' })), alertSnapshot });
-          else if (focus) transaction.set(activeDoc, { ...JSON.parse(JSON.stringify(focus)), ...lease, timerKind: 'focus', alertSnapshot });
-          return null;
-        });
+          if (!force && existing?.deviceId && existing.deviceId !== CLIENT_DEVICE_ID && ownsCloudTimer(existing, Date.now())) {
+            other = existing;
+          } else {
+            const focus = getActiveSession();
+            const lease = { timerRunId: activeCloudRun, status: localChill ? 'running' : focus?.status, deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() };
+            const alertSnapshot = createTimerAlertSnapshot({
+              ownerDeviceId: CLIENT_DEVICE_ID,
+              ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
+              runId: activeCloudRun,
+              focus: localChill ? null : focus,
+              chill: localChill,
+              completedFocus: completedFocusAlertRef.current,
+              flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current,
+              now: Date.now(),
+            });
+            if (localChill) {
+              await setDoc(activeDoc, { ...lease, timerKind: 'chill', chill: JSON.parse(JSON.stringify({ ...localChill, notes: '' })), alertSnapshot });
+            } else if (focus) {
+              await setDoc(activeDoc, { ...JSON.parse(JSON.stringify(focus)), ...lease, timerKind: 'focus', alertSnapshot });
+            }
+          }
+        }
         if (disposed || !sameCurrentRun()) return;
         retryMs = 15_000;
         transitionPending = false;
@@ -576,12 +619,15 @@ function useFocusTimerEngine() {
       fadeOutTriggeredRef.current = false;
       const displaySeconds = isFlowMode || activeSession.phase === 'focus'
         ? Math.round(activeSession.elapsedSeconds)
-        : Math.max(0, Math.round(activeSession.targetDurationSeconds - activeSession.elapsedSeconds));
+        : breakDisplayValue(activeSession.targetDurationSeconds, activeSession.elapsedSeconds, !settings.autoAdvanceTimer);
       setRemainingSeconds(displaySeconds);
       if (typeof document !== "undefined") {
+        const formatted = displaySeconds < 0 ? `+${formatDigitalTimer(Math.abs(displaySeconds))}` : formatDigitalTimer(displaySeconds);
         document.title = isFlowMode
-          ? `(${formatDigitalTimer(displaySeconds)}) Flow State | Karmyatra`
-          : `(${formatDigitalTimer(displaySeconds)}) Karmyatra Focus`;
+          ? `(${formatted}) Flow State | Karmyatra`
+          : displaySeconds < 0
+            ? `(${formatted}) Break Overtime | Karmyatra`
+            : `(${formatted}) Karmyatra Focus`;
       }
       return;
     }
@@ -617,7 +663,10 @@ function useFocusTimerEngine() {
         }
       } else {
         const rem = Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
-        setRemainingSeconds(activeSession.phase === 'focus' ? Math.round(totalElapsed) : rem);
+        const displaySeconds = activeSession.phase === 'focus'
+          ? Math.round(totalElapsed)
+          : breakDisplayValue(activeSession.targetDurationSeconds, totalElapsed, !settings.autoAdvanceTimer);
+        setRemainingSeconds(displaySeconds);
 
         // Smooth ambient audio fade-out when 4 seconds remain
         if (activeSession.phase !== 'focus' && rem <= 4 && rem > 0 && !fadeOutTriggeredRef.current && soundPlaying) {
@@ -633,11 +682,17 @@ function useFocusTimerEngine() {
               : activeSession.phase === "shortBreak"
               ? "Short Break"
               : "Break";
-          document.title = `${formatDigitalTimer(activeSession.phase === 'focus' ? Math.round(totalElapsed) : rem)} ⏳ ${phaseName} | Karmyatra`;
+          const formatted = displaySeconds < 0
+            ? `+${formatDigitalTimer(Math.abs(displaySeconds))}`
+            : formatDigitalTimer(displaySeconds);
+          document.title = displaySeconds < 0
+            ? `${formatted} ⏳ ${phaseName} Overtime | Karmyatra`
+            : `${formatted} ⏳ ${phaseName} | Karmyatra`;
         }
 
-        // Check if finished
-        if (rem <= 0 && activeSession.phase !== 'focus' && !advancing) {
+        // Only auto-advance cycle breaks when autoAdvanceTimer is enabled;
+        // otherwise keep counting overtime until the user starts focus.
+        if (rem <= 0 && activeSession.phase !== 'focus' && settings.autoAdvanceTimer && !advancing) {
           advancing = true;
           const expectedPhase = focusPhaseIdentity(activeSession);
           const advance = () => {
@@ -810,6 +865,7 @@ function useFocusTimerEngine() {
       durationOverride: false,
     };
 
+    if (!wasFocus) void acknowledgeAlert(cycleBreakEndAlertId(activeSession));
     if (!persistActiveSession(holdCycleBreakForReview(nextSession, reviewId), now)) return false;
     if (automatic && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("karmyatra:focus-phase-complete", {
@@ -1098,6 +1154,7 @@ function useFocusTimerEngine() {
 
   const restartPhase = () => {
     if (!activeSession || focusBlockedByChill()) return;
+    if (activeSession.phase !== 'focus') void acknowledgeAlert(cycleBreakEndAlertId(activeSession));
     const updated: ActiveFocusSession = {
       ...activeSession,
       taskRunTotals: accumulateTaskRun(activeSession, getElapsedSeconds(activeSession)),
@@ -1116,13 +1173,16 @@ function useFocusTimerEngine() {
 
   const addFiveMinutes = () => {
     if (!activeSession) return;
+    const elapsed = getElapsedSeconds(activeSession);
     const updated: ActiveFocusSession = {
       ...activeSession,
-      targetDurationSeconds: adjustedPhaseTarget(activeSession.targetDurationSeconds, getElapsedSeconds(activeSession), 300),
+      targetDurationSeconds: adjustedPhaseTarget(activeSession.targetDurationSeconds, elapsed, 300),
       durationOverride: true,
     };
     persistActiveSession(updated);
-    if (activeSession.phase !== 'focus') setRemainingSeconds((prev) => prev + 300);
+    if (activeSession.phase !== 'focus') {
+      setRemainingSeconds(breakDisplayValue(updated.targetDurationSeconds, elapsed, !settings.autoAdvanceTimer));
+    }
     toast.success("+5 minutes added to timer");
   };
 
@@ -1184,6 +1244,7 @@ function useFocusTimerEngine() {
     const draft = focusQueue.length ? {
       ...getSessionForNotes(true), ...focusTaskFields(target), focusQueue, focusQueueAtEnd: activeSession.focusQueueAtEnd,
     } : null;
+    if (activeSession.phase !== 'focus') void acknowledgeAlert(cycleBreakEndAlertId(activeSession));
     if (persistActiveSession(draft, now)) {
       setSoundPlaying(false);
       window.dispatchEvent(new Event('karmyatra:focus-session-ended'));

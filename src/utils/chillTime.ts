@@ -66,7 +66,7 @@ export function formatChillOvertime(deadline: number, now: number): string {
 }
 
 export function makeChillRecord(
-  id: string, startedAt: number, endedAt: number, source: ChillSession['source'], notes = '', mode?: ChillSession['mode'], rating?: number, ratingNote?: string,
+  id: string, startedAt: number, endedAt: number, source: ChillSession['source'], notes = '', mode?: ChillSession['mode'], rating?: number, ratingNote?: string, plannedDurationSeconds?: number,
 ): ChillSession | null {
   if (!Number.isFinite(startedAt) || !Number.isFinite(endedAt) || endedAt - startedAt < 1000) return null;
   const start = new Date(startedAt);
@@ -75,6 +75,7 @@ export function makeChillRecord(
   return {
     id, startedAt: start.toISOString(), endedAt: end.toISOString(),
     durationSeconds: Math.floor((endedAt - startedAt) / 1000), source, notes,
+    ...(typeof plannedDurationSeconds === 'number' && Number.isFinite(plannedDurationSeconds) && plannedDurationSeconds >= 0 ? { plannedDurationSeconds: Math.round(plannedDurationSeconds) } : {}),
     ...(mode ? { mode } : {}),
     ...(typeof rating === 'number' && Number.isFinite(rating) && rating >= 1 && rating <= 5 ? { rating } : {}),
     ...(typeof ratingNote === 'string' && ratingNote.trim() ? { ratingNote: ratingNote.trim() } : {}),
@@ -84,6 +85,7 @@ export function makeChillRecord(
 export function finishChillRecord(session: ActiveChill, now: number): ChillSession | null {
   return makeChillRecord(
     session.id, session.startedAt, now, 'timer', session.notes, session.mode, session.rating, session.ratingNote,
+    session.mode === 'countdown' && validChillDuration(session.durationSeconds) ? session.durationSeconds : undefined,
   );
 }
 

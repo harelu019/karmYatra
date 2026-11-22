@@ -191,6 +191,8 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
   };
   const page = <T,>(group: string, items: T[]) => items.slice(0, limits[group] ?? RESULT_PAGE_SIZE);
 
+  const modHint = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘K' : 'Ctrl+K';
+
   return <CommandDialog open={open} onOpenChange={setPaletteOpen} title="Workspace search and commands" shouldFilter={false}
     onOpenAutoFocus={event => { event.preventDefault(); input.current?.focus(); }}
     onCloseAutoFocus={event => {
@@ -202,8 +204,8 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
     }}>
     <CommandInput ref={input} aria-label="Search workspace" placeholder="Search tasks, goals, journal, or commands…"
       value={search} onValueChange={value => { setSearch(value); setLimits({}); setNotice(''); }} />
-    <p role="status" className={notice ? 'border-b px-4 py-2 text-xs text-muted-foreground' : 'sr-only'}>{notice}</p>
-    <CommandList className="max-h-[min(60dvh,32rem)]">
+    <p role="status" className={notice ? 'border-b border-border/50 bg-primary/8 px-4 py-2 text-xs font-medium text-foreground' : 'sr-only'}>{notice}</p>
+    <CommandList className="max-h-[min(60dvh,30rem)]">
       {loading && <p role="status" className="px-4 py-2 text-xs text-muted-foreground">Searching workspace…</p>}
       {!searching && !tasks.loading && !taskResults.length && <p className="px-4 py-3 text-xs text-muted-foreground">No unfinished tasks for this activity day.</p>}
       {tasks.error && <p className="px-4 py-2 text-xs text-muted-foreground">{tasks.error}</p>}
@@ -215,12 +217,14 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
             <CommandItem value={`task:open:${task.id}`} aria-label={`Open task: ${task.title}`}
               onSelect={() => openResult(`/tasks?taskId=${encodeURIComponent(task.id)}`)} className="min-w-0 flex-1">
               <CheckSquare className="text-primary" /><span className="min-w-0 flex-1 truncate">{task.title}</span>
-              <span className="hidden shrink-0 text-[10px] text-muted-foreground sm:inline">{task.status === 'finished' ? 'Completed' : task.dateId}</span>
+              <span className="hidden shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground sm:inline">
+                {[task.status === 'finished' ? 'Done' : task.dateId === 'inbox' ? 'Inbox' : task.dateId, task.estimatedMinutes ? `${task.estimatedMinutes}m` : ''].filter(Boolean).join(' · ')}
+              </span>
             </CommandItem>
             {task.status === 'pending' && <CommandItem value={`task:queue:${task.id}`} disabled={queued || pending || full || tasks.loading}
               aria-label={`${queued ? 'Queued' : 'Add to Focus queue'}: ${task.title}`}
-              className="shrink-0 whitespace-nowrap text-xs" onSelect={() => void enqueue(task)}>
-              {queued ? <><Check /> Queued</> : pending ? 'Adding…' : full ? 'Queue full' : <><Plus /> <span>Queue<span className="sr-only"> task for Focus</span></span></>}
+              className="shrink-0 whitespace-nowrap text-xs font-medium text-muted-foreground" onSelect={() => void enqueue(task)}>
+              {queued ? <><Check className="text-primary" /> Queued</> : pending ? 'Adding…' : full ? 'Queue full' : <><Plus /> <span>Queue<span className="sr-only"> task for Focus</span></span></>}
             </CommandItem>}
           </div>;
         })}
@@ -229,35 +233,43 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
       {goalResults.length > 0 && <CommandGroup heading="Goals">
         {page('Goals', goalResults).map(goal => <CommandItem key={goal.id} value={`goal:${goal.id}`}
           onSelect={() => openResult(`/goals?goalId=${encodeURIComponent(goal.id)}`)}><Target className="text-primary" />
-          <span className="min-w-0 flex-1 truncate">{goal.title}</span><span className="text-xs text-muted-foreground">{goal.status}</span>
+          <span className="min-w-0 flex-1 truncate">{goal.title}</span><span className="text-[11px] capitalize text-muted-foreground">{goal.status}</span>
         </CommandItem>)}
         {more('Goals', goalResults.length)}
       </CommandGroup>}
       {journalResults.length > 0 && <CommandGroup heading="Journal">
         {page('Journal entries', journalResults).map(entry => <CommandItem key={entry.date} value={`journal:${entry.date}`}
           onSelect={() => openResult(`/accomplishments?date=${encodeURIComponent(entry.date)}`)}>
+          <Calendar className="text-muted-foreground" />
           <span className="min-w-0 flex-1 truncate">{entry.good || entry.improve || entry.wrong || 'Journal entry'}</span>
-          <span className="text-xs text-muted-foreground">{entry.date}</span>
+          <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{entry.date}</span>
         </CommandItem>)}
         {more('Journal entries', journalResults.length)}
       </CommandGroup>}
       {commands.length > 0 && <CommandGroup heading="Commands">
         {commands.map(({ label, icon: Icon, action, ...item }) => <CommandItem key={label} value={`command:${label}`}
-          disabled={'disabled' in item && item.disabled} onSelect={() => run(action)}><Icon />{label}
-          {'hint' in item && item.hint && <span className="ml-auto text-xs text-muted-foreground">{item.hint}</span>}
+          disabled={'disabled' in item && item.disabled} onSelect={() => run(action)}><Icon className="text-muted-foreground" /><span>{label}</span>
+          {'hint' in item && item.hint && <span className="ml-auto text-[11px] text-muted-foreground">{item.hint}</span>}
         </CommandItem>)}
       </CommandGroup>}
       {navigation.length > 0 && <CommandGroup heading="Navigation">
         {page('Navigation results', navigation).map(({ label, path, icon: Icon }) =>
-          <CommandItem key={path} value={`navigate:${path}`} onSelect={() => openResult(path)}><Icon />{label}</CommandItem>)}
+          <CommandItem key={path} value={`navigate:${path}`} onSelect={() => openResult(path)}><Icon className="text-muted-foreground" /><span>{label}</span></CommandItem>)}
         {more('Navigation results', navigation.length)}
       </CommandGroup>}
       {searching && !loading && !taskResults.length && !goalResults.length && !journalResults.length && !commands.length && !navigation.length &&
-        <p className="px-4 py-2 text-xs text-muted-foreground">No workspace matches.</p>}
+        <p className="px-4 py-6 text-center text-xs text-muted-foreground">No matching tasks, goals, or commands.</p>}
       {searching && <CommandGroup heading="Capture">
-        <CommandItem value="capture-query" onSelect={() => run(() => onOpenQuickAdd(search.trim()))}><Plus />
+        <CommandItem value="capture-query" onSelect={() => run(() => onOpenQuickAdd(search.trim()))}><Plus className="text-primary" />
           <span className="truncate">Create task “{search.trim()}”</span></CommandItem>
       </CommandGroup>}
     </CommandList>
+    <footer className="hidden items-center justify-between gap-3 border-t border-border/50 bg-muted/20 px-4 py-2 text-[11px] text-muted-foreground sm:flex">
+      <div className="flex items-center gap-3">
+        <span><kbd className="rounded border border-border/70 bg-background/80 px-1 py-0.5 font-mono text-[10px]">↑↓</kbd> Navigate</span>
+        <span><kbd className="rounded border border-border/70 bg-background/80 px-1 py-0.5 font-mono text-[10px]">↵</kbd> Open</span>
+      </div>
+      <span><kbd className="rounded border border-border/70 bg-background/80 px-1 py-0.5 font-mono text-[10px]">{modHint}</kbd> Search anywhere</span>
+    </footer>
   </CommandDialog>;
 }

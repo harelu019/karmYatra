@@ -39,11 +39,16 @@ test('a paused cycle break records no paused time and resumes with stable histor
   assert.equal(records.some(record => Date.parse(record.startedAt) === seconds(60)), false);
 });
 
-test('background reconciliation caps cycle breaks at their active duration target', () => {
+test('cycle breaks track full overtime duration while preserving planned budget across intervals', () => {
   const resumed: ActiveFocusSession = { ...timer, elapsedSeconds: 120, lastTickAt: seconds(900), activeIntervals: [{ start, end: seconds(120) }] };
   const records = cycleBreakRecords(resumed, seconds(2000));
-  assert.equal(totalChillSeconds(records, start, seconds(3000)), 300);
-  assert.equal(records.at(-1)?.endedAt, new Date(seconds(1080)).toISOString());
+  assert.equal(records.length, 2);
+  assert.equal(totalChillSeconds(records, start, seconds(3000)), 1220);
+  assert.equal(records[0].durationSeconds, 120);
+  assert.equal(records[0].plannedDurationSeconds, 120);
+  assert.equal(records[1].durationSeconds, 1100);
+  assert.equal(records[1].plannedDurationSeconds, 180);
+  assert.equal(records.at(-1)?.endedAt, new Date(seconds(2000)).toISOString());
   assert.deepEqual(cycleBreakRecords({ ...timer, phase: 'focus' }, seconds(2000)), []);
   assert.deepEqual(cycleBreakRecords(timer, NaN), []);
 });
@@ -65,7 +70,7 @@ test('pause, end, skip and restart checkpoint breaks but metadata edits and resu
   assert.equal(leavesCycleBreak({ ...timer, phase: 'focus' }, timer), false);
 });
 
-test('calendar separates recorded breaks from untracked gaps between focus blocks', () => {
+test('calendar separates recorded breaks from untracked gaps and splits overtime breaks', () => {
   const focus = (id: string, from: number, to: number) => ({
     schemaVersion: 1 as const, id, uid: 'user', mode: 'pomodoro' as const, phase: 'focus' as const,
     focusRunId: 'run', startedAt: new Date(seconds(from)).toISOString(), endedAt: new Date(seconds(to)).toISOString(),
@@ -79,4 +84,17 @@ test('calendar separates recorded breaks from untracked gaps between focus block
   assert.equal(gap?.title, 'Session gap');
   assert.equal(gap?.duration, 3);
   assert.equal(totalChillSeconds([rest], start, seconds(600)), 60);
+
+  const overtimeSaved = makeChillRecord('overtime', seconds(400), seconds(880), 'timer', '', 'countdown', undefined, undefined, 300)!;
+  const splitBlocks = calendarFocusBlocks([], '2026-11-12', [overtimeSaved]);
+  assert.equal(splitBlocks[0].overtimeSeconds, 180);
+  assert.ok(splitBlocks[0].plannedFraction !== undefined && Math.abs(splitBlocks[0].plannedFraction - 300 / 480) < 0.001);
+
+  const runningCountdown = {
+    id: 'active_countdown', mode: 'countdown' as const, durationSeconds: 300, startedAt: seconds(900), notes: '', chime: true, notification: false,
+  };
+  const liveSplit = calendarFocusBlocks([], '2026-11-12', [], runningCountdown, seconds(1350));
+  assert.equal(liveSplit[0].kind, 'chill-running');
+  assert.equal(liveSplit[0].overtimeSeconds, 150);
+  assert.ok(liveSplit[0].plannedFraction !== undefined && Math.abs(liveSplit[0].plannedFraction - 300 / 450) < 0.001);
 });

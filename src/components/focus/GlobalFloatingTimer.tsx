@@ -14,7 +14,8 @@ import { toast } from "@/lib/toast";
 import { useSettings } from "@/context/SettingsContext";
 
 function FloatingTimeText() {
-  return <>{formatDigitalTimer(useFocusTimerDisplay())}</>;
+  const seconds = useFocusTimerDisplay();
+  return <>{seconds < 0 ? `+${formatDigitalTimer(Math.abs(seconds))}` : formatDigitalTimer(seconds)}</>;
 }
 
 const MINIMIZED_STORAGE_KEY = "focus-floating-timer-minimized";

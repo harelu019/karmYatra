@@ -47,6 +47,7 @@ export interface LuminaSettings {
   schemaVersion: 1;
   // Appearance
   theme: ThemePreference;
+  immersionThemeMode: 'follow' | 'dark';
   reduceMotion: boolean;
   performanceMode: boolean;
   colorfulBackgroundMode: 'adaptive' | 'static';
@@ -69,6 +70,7 @@ export interface LuminaSettings {
   playAmbientOnlyInSession: boolean;
   alertChime: boolean;
   chimePreset: string;
+  alarmPreset: string;
   flowAlertIntervalMinutes: number;
   alertTabCountdown: boolean;
   alertSystemNotification: boolean;

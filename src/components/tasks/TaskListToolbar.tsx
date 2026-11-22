@@ -1,12 +1,14 @@
 import { CalendarDays, ChevronLeft, ChevronRight, Search, SlidersHorizontal, SquareCheckBig, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import type { Category } from '@/types/categories';
 import type { TaskPriority, TaskStatus } from '@/types/tasks';
 import { formatTaskDate, shiftTaskDate, type TaskListRoute } from '@/utils/taskLists';
 import { TaskDateOptions } from './TaskDateOptions';
-import { useId, useState } from 'react';
+import { useId, useState, type RefObject } from 'react';
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 
 const views = [
@@ -31,6 +33,11 @@ interface TaskListToolbarProps {
   bulkMode: boolean;
   bulkDisabled?: boolean;
   selectedCount: number;
+  searchInputRef?: RefObject<HTMLInputElement>;
+  filtersOpen?: boolean;
+  onFiltersOpenChange?: (open: boolean) => void;
+  searchShortcutHint?: string;
+  filterShortcutHint?: string;
   onToggleBulkMode: () => void;
   onChange: (patch: Partial<TaskListRoute>, replace?: boolean) => void;
   onDate: (dateId: string) => void;
@@ -58,10 +65,16 @@ export function TaskDateNavigation({ todayId, date, onDate }: { todayId: string;
 
 export function TaskListToolbar({
   route, todayId, date, categories, goals, overdueCount, templateCount,
-  canBulkEdit, bulkMode, bulkDisabled, selectedCount, onToggleBulkMode,
+  canBulkEdit, bulkMode, bulkDisabled, selectedCount,
+  searchInputRef, filtersOpen: controlledFiltersOpen, onFiltersOpenChange,
+  searchShortcutHint = '/', filterShortcutHint = 'F',
+  onToggleBulkMode,
   onChange, onDate, onTemplates,
 }: TaskListToolbarProps) {
   const navigationId = useId();
+  const [uncontrolledFiltersOpen, setUncontrolledFiltersOpen] = useState(false);
+  const filtersOpen = controlledFiltersOpen ?? uncontrolledFiltersOpen;
+  const setFiltersOpen = onFiltersOpenChange ?? setUncontrolledFiltersOpen;
   const tomorrow = shiftTaskDate(todayId, 1);
   const activeFilters = Number(Boolean(route.categoryId)) + Number(Boolean(route.goalId)) + Number(Boolean(route.priority))
     + Number(Boolean(route.status && route.view !== 'history' && route.view !== 'recurring'))
@@ -90,9 +103,14 @@ export function TaskListToolbar({
       <div className="tasks-toolbar-tools">
         <div className="tasks-search" data-filled={Boolean(route.search) || undefined}>
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input aria-label={isRecurring ? 'Search recurring tasks' : 'Search tasks'} type="search" maxLength={200}
+          <Input ref={searchInputRef} aria-label={isRecurring ? 'Search recurring tasks' : 'Search tasks'} type="search" maxLength={200}
             placeholder={isRecurring ? 'Search recurring tasks' : 'Search tasks'} value={route.search}
-            className="h-8 pl-9" onChange={(event) => onChange({ search: event.target.value }, true)} />
+            className="h-8 pl-9 pr-7" onChange={(event) => onChange({ search: event.target.value }, true)} />
+          {searchShortcutHint && (
+            <Kbd aria-hidden="true" className="tasks-search-hint pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 text-[10px] sm:inline-flex">
+              {searchShortcutHint}
+            </Kbd>
+          )}
         </div>
         {!isRecurring && hasScopeControl && <label className="shrink-0">
           <span className="sr-only">Search scope</span>
@@ -100,12 +118,20 @@ export function TaskListToolbar({
             <option value="view">This view</option><option value="all">All tasks</option>
           </select>
         </label>}
-        <Popover>
-          <PopoverTrigger asChild>
-            <Button variant={activeFilters ? 'secondary' : 'ghost'} size="sm">
-              <SlidersHorizontal aria-hidden="true" className="size-4" />Filters{activeFilters > 0 && ` (${activeFilters})`}
-            </Button>
-          </PopoverTrigger>
+        <Popover open={filtersOpen} onOpenChange={setFiltersOpen}>
+          <Tooltip delayDuration={250}>
+            <TooltipTrigger asChild>
+              <PopoverTrigger asChild>
+                <Button variant={activeFilters ? 'secondary' : 'ghost'} size="sm" aria-expanded={filtersOpen}>
+                  <SlidersHorizontal aria-hidden="true" className="size-4" />Filters{activeFilters > 0 && ` (${activeFilters})`}
+                </Button>
+              </PopoverTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="flex items-center gap-1.5 text-xs">
+              <span>Filters</span>
+              {filterShortcutHint && <Kbd className="bg-primary-foreground/20 text-primary-foreground">{filterShortcutHint}</Kbd>}
+            </TooltipContent>
+          </Tooltip>
           <PopoverContent align="end" className="w-[min(19rem,calc(100vw-2rem))] p-0" scrollClassName="space-y-3 p-4" aria-label="Task filters">
             <label className="block space-y-1 text-sm"><span>Category</span>
               <select className={filterClass} value={route.categoryId} onChange={(event) => onChange({ categoryId: event.target.value })}>

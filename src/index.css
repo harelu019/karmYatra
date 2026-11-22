@@ -564,15 +564,16 @@ html.performance-mode [class*="box-shadow"] {
   .group:focus-within .goal-expand-control { opacity: 1; }
 }
 
-/* Immersion atmospheric view: 160vmax clouds with entrance bloom,
-   ambient drift, and exit choreography driven by mode tokens. */
+/* Immersion atmospheric view: atmospheric clouds with entrance bloom,
+   ambient drift, and ~30% tighter color spread for calm contrast. */
 .focus-immersion-backdrop,
 .focus-immersion {
-  --immersion-bg: #0d0a14;
+  --immersion-bg: #0c0913;
   --immersion-control-accent: 266 85% 84%;
-  --cloud-1-color: rgba(217, 70, 239, 0.22);
-  --cloud-2-color: rgba(124, 58, 237, 0.26);
-  --cloud-3-color: rgba(236, 72, 153, 0.16);
+  --immersion-overtime: #fcd34d;
+  --cloud-1-color: rgba(217, 70, 239, 0.15);
+  --cloud-2-color: rgba(124, 58, 237, 0.18);
+  --cloud-3-color: rgba(236, 72, 153, 0.11);
   --immersion-ink: #f0e8ff;
   --immersion-ink-muted: rgba(240, 232, 255, 0.74);
   --immersion-ink-subtle: rgba(240, 232, 255, 0.45);
@@ -582,11 +583,12 @@ html.performance-mode [class*="box-shadow"] {
 }
 .focus-immersion-backdrop[data-immersion-mode="cycle-break"],
 .focus-immersion[data-immersion-mode="cycle-break"] {
-  --immersion-bg: #061017;
+  --immersion-bg: #050f16;
   --immersion-control-accent: 204 90% 80%;
-  --cloud-1-color: rgba(56, 189, 248, 0.24);
-  --cloud-2-color: rgba(13, 148, 136, 0.26);
-  --cloud-3-color: rgba(79, 70, 229, 0.18);
+  --immersion-overtime: #fcd34d;
+  --cloud-1-color: rgba(56, 189, 248, 0.17);
+  --cloud-2-color: rgba(13, 148, 136, 0.18);
+  --cloud-3-color: rgba(79, 70, 229, 0.12);
   --immersion-ink: #cbe9ff;
   --immersion-ink-muted: rgba(203, 233, 255, 0.76);
   --immersion-ink-subtle: rgba(203, 233, 255, 0.48);
@@ -596,11 +598,12 @@ html.performance-mode [class*="box-shadow"] {
 }
 .focus-immersion-backdrop[data-immersion-mode="standalone-break"],
 .focus-immersion[data-immersion-mode="standalone-break"] {
-  --immersion-bg: #120e06;
+  --immersion-bg: #110d05;
   --immersion-control-accent: 46 88% 78%;
-  --cloud-1-color: rgba(245, 158, 11, 0.22);
-  --cloud-2-color: rgba(217, 119, 6, 0.24);
-  --cloud-3-color: rgba(234, 179, 8, 0.16);
+  --immersion-overtime: #fcd34d;
+  --cloud-1-color: rgba(245, 158, 11, 0.15);
+  --cloud-2-color: rgba(217, 119, 6, 0.17);
+  --cloud-3-color: rgba(234, 179, 8, 0.11);
   --immersion-ink: #faedb6;
   --immersion-ink-muted: rgba(250, 237, 182, 0.76);
   --immersion-ink-subtle: rgba(250, 237, 182, 0.48);
@@ -608,6 +611,53 @@ html.performance-mode [class*="box-shadow"] {
   --immersion-primary-bg: #faedb6;
   --immersion-primary-fg: #261e09;
 }
+
+.focus-immersion-backdrop[data-immersion-theme="light"],
+.focus-immersion[data-immersion-theme="light"] {
+  --immersion-bg: #f8f6fb;
+  --immersion-control-accent: 263 58% 48%;
+  --immersion-overtime: #b45309;
+  --cloud-1-color: rgba(192, 132, 252, 0.18);
+  --cloud-2-color: rgba(167, 139, 250, 0.16);
+  --cloud-3-color: rgba(244, 114, 182, 0.11);
+  --immersion-ink: #1f1733;
+  --immersion-ink-muted: rgba(31, 23, 51, 0.72);
+  --immersion-ink-subtle: rgba(31, 23, 51, 0.50);
+  --immersion-border: rgba(31, 23, 51, 0.13);
+  --immersion-primary-bg: #2e1a52;
+  --immersion-primary-fg: #ffffff;
+}
+.focus-immersion-backdrop[data-immersion-theme="light"][data-immersion-mode="cycle-break"],
+.focus-immersion[data-immersion-theme="light"][data-immersion-mode="cycle-break"] {
+  --immersion-bg: #f3f8fa;
+  --immersion-control-accent: 192 75% 32%;
+  --immersion-overtime: #b45309;
+  --cloud-1-color: rgba(56, 189, 248, 0.17);
+  --cloud-2-color: rgba(20, 184, 166, 0.16);
+  --cloud-3-color: rgba(99, 102, 241, 0.10);
+  --immersion-ink: #0f2938;
+  --immersion-ink-muted: rgba(15, 41, 56, 0.72);
+  --immersion-ink-subtle: rgba(15, 41, 56, 0.50);
+  --immersion-border: rgba(15, 41, 56, 0.13);
+  --immersion-primary-bg: #0f4c63;
+  --immersion-primary-fg: #ffffff;
+}
+.focus-immersion-backdrop[data-immersion-theme="light"][data-immersion-mode="standalone-break"],
+.focus-immersion[data-immersion-theme="light"][data-immersion-mode="standalone-break"] {
+  --immersion-bg: #fbf8f1;
+  --immersion-control-accent: 35 76% 36%;
+  --immersion-overtime: #b45309;
+  --cloud-1-color: rgba(245, 158, 11, 0.17);
+  --cloud-2-color: rgba(217, 119, 6, 0.14);
+  --cloud-3-color: rgba(234, 179, 8, 0.11);
+  --immersion-ink: #2c210b;
+  --immersion-ink-muted: rgba(44, 33, 11, 0.72);
+  --immersion-ink-subtle: rgba(44, 33, 11, 0.50);
+  --immersion-border: rgba(44, 33, 11, 0.13);
+  --immersion-primary-bg: #6b450a;
+  --immersion-primary-fg: #ffffff;
+}
+
 .focus-immersion-backdrop {
   background-color: var(--immersion-bg);
 }
@@ -615,36 +665,36 @@ html.performance-mode [class*="box-shadow"] {
   color: var(--immersion-ink);
 }
 
-/* 160vmax Cloud Atmosphere */
+/* Soft Atmospheric Clouds (~30% reduced radial spread) */
 .focus-immersion-cloud {
   position: absolute;
-  width: 160vmax;
-  height: 160vmax;
+  width: 118vmax;
+  height: 118vmax;
   border-radius: 50%;
   pointer-events: none;
-  filter: blur(80px);
+  filter: blur(72px);
   will-change: transform, opacity;
   transform-origin: center center;
 }
 .focus-immersion-cloud-1 {
-  top: -45vmax;
-  left: -35vmax;
-  background: radial-gradient(circle at center, var(--cloud-1-color) 0%, transparent 68%);
-  opacity: 0.85;
+  top: -34vmax;
+  left: -26vmax;
+  background: radial-gradient(circle at center, var(--cloud-1-color) 0%, transparent 56%);
+  opacity: 0.62;
 }
 .focus-immersion-cloud-2 {
-  bottom: -55vmax;
-  right: -35vmax;
-  background: radial-gradient(circle at center, var(--cloud-2-color) 0%, transparent 70%);
-  opacity: 0.75;
+  bottom: -40vmax;
+  right: -26vmax;
+  background: radial-gradient(circle at center, var(--cloud-2-color) 0%, transparent 58%);
+  opacity: 0.54;
 }
 .focus-immersion-cloud-3 {
-  top: 15vmax;
-  left: 20vmax;
-  width: 140vmax;
-  height: 140vmax;
-  background: radial-gradient(circle at center, var(--cloud-3-color) 0%, transparent 65%);
-  opacity: 0.6;
+  top: 18vmax;
+  left: 24vmax;
+  width: 102vmax;
+  height: 102vmax;
+  background: radial-gradient(circle at center, var(--cloud-3-color) 0%, transparent 52%);
+  opacity: 0.44;
 }
 
 /* Entrance, Drift & Exit Keyframes */
@@ -658,15 +708,15 @@ html.performance-mode [class*="box-shadow"] {
 }
 @keyframes immersion-cloud-1-in {
   0% { opacity: 0; transform: scale(0.78) translate(-6%, -6%) rotate(-8deg); }
-  100% { opacity: 0.85; transform: scale(1) translate(0, 0) rotate(0deg); }
+  100% { opacity: 0.62; transform: scale(1) translate(0, 0) rotate(0deg); }
 }
 @keyframes immersion-cloud-2-in {
   0% { opacity: 0; transform: scale(0.82) translate(8%, 8%) rotate(6deg); }
-  100% { opacity: 0.75; transform: scale(1) translate(0, 0) rotate(0deg); }
+  100% { opacity: 0.54; transform: scale(1) translate(0, 0) rotate(0deg); }
 }
 @keyframes immersion-cloud-3-in {
   0% { opacity: 0; transform: scale(0.80) translate(4%, -6%) rotate(-4deg); }
-  100% { opacity: 0.6; transform: scale(1) translate(0, 0) rotate(0deg); }
+  100% { opacity: 0.44; transform: scale(1) translate(0, 0) rotate(0deg); }
 }
 @keyframes immersion-cloud-drift-1 {
   0% { transform: translate(0, 0) rotate(0deg); }
@@ -1591,6 +1641,29 @@ html.reduce-motion.neu-enabled :is(.ui-control, .ui-status-control, .app-button-
   --primary-foreground: 255 25% 10%;
   --ring: var(--immersion-control-accent);
   --overlay-marker-color: hsl(var(--immersion-control-accent));
+}
+[data-immersion-theme="light"] .immersive-popover.app-popup-surface {
+  color-scheme: light;
+  --popover: 260 25% 99%;
+  --popover-foreground: 256 38% 15%;
+  --card: 260 25% 99%;
+  --foreground: 256 38% 15%;
+  --muted: 255 18% 92%;
+  --muted-foreground: 256 16% 42%;
+  --border: 256 18% 82%;
+  --input: 256 18% 82%;
+  --background: 260 25% 99%;
+  --primary: var(--immersion-control-accent);
+  --primary-foreground: 0 0% 100%;
+  --ring: var(--immersion-control-accent);
+  --overlay-marker-color: hsl(var(--immersion-control-accent));
+}
+[data-immersion-theme="light"] .focus-stage[data-immersive="true"] .focus-stage-secondary:hover {
+  background: rgba(15, 23, 42, 0.05);
+}
+[data-immersion-theme="light"] .focus-utility-pill[data-immersive]:hover,
+[data-immersion-theme="light"] .focus-utility-pill[data-immersive][data-state="open"] {
+  background-color: rgba(15, 23, 42, 0.06);
 }
 .immersive-popover .app-glass-surface {
   background: transparent !important;

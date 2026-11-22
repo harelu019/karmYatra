@@ -20,6 +20,7 @@ function ShortcutRemapper({ bindings, onChange }: { bindings: Record<string, str
     { title: 'Navigation', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('nav:')) },
     { title: 'General', items: REMAPPABLE_SHORTCUTS.filter(s => ['focus', 'quickAdd', 'pomodoro', 'flow', 'help', 'commandPalette', 'task:undo', 'task:redo'].includes(s.id)) },
     { title: 'Focus timer', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('focus:')) },
+    { title: 'Tasks list', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('tasks:')) },
     { title: 'Schedule', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('schedule:')) },
     { title: 'Daily blocks', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('day:')) },
     { title: 'Sidebar', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('sidebar:')) },
@@ -34,7 +35,7 @@ function ShortcutRemapper({ bindings, onChange }: { bindings: Record<string, str
       const combo = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.metaKey && 'Meta', e.shiftKey && 'Shift', key].filter(Boolean).join('+');
       if (recording.startsWith('nav:') && !firstKey) { setFirstKey(combo); return; }
       const value = firstKey ? `${firstKey} then ${combo}` : combo;
-      const scope = (id: string) => id.startsWith('focus:') ? 'focus' : id.startsWith('schedule:') ? 'schedule' : id.startsWith('day:') ? 'day' : 'global';
+      const scope = (id: string) => id.startsWith('focus:') ? 'focus' : id.startsWith('tasks:') ? 'tasks' : id.startsWith('schedule:') ? 'schedule' : id.startsWith('day:') ? 'day' : id.startsWith('sidebar:') ? 'sidebar' : 'global';
       const conflict = REMAPPABLE_SHORTCUTS.find(s => s.id !== recording && (scope(s.id) === scope(recording) || scope(s.id) === 'global' || scope(recording) === 'global') && shortcutBinding(bindings, s.id).toLowerCase() === value.toLowerCase());
       if (conflict) { toast.error(`${value} is already assigned to ${conflict.label}`); return; }
       const prefixConflict = REMAPPABLE_SHORTCUTS.find(s => s.id !== recording && (s.id.startsWith('nav:') || recording.startsWith('nav:')) && (s.id.startsWith('nav:') ? shortcutBinding(bindings, s.id).split(/\s+then\s+/i)[0].toLowerCase() === value.toLowerCase() : value.split(/\s+then\s+/i)[0].toLowerCase() === shortcutBinding(bindings, s.id).toLowerCase()));
@@ -262,8 +263,8 @@ export default function SettingsPage() {
       transitionTheme(() => { void updateSetting('theme', value as ThemePreference); });
       return;
     }
-    if (id === 'chimePreset' && typeof value === 'string') focusAudio.previewChime(value, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0);
-    if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0);
+    if ((id === 'chimePreset' || id === 'alarmPreset') && typeof value === 'string') focusAudio.previewChime(value, settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0);
+    if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0);
     if (id === "closeToTray" && value === true) {
       void updateSettings({ showSystemTray: true, closeToTray: true });
       return;
@@ -769,7 +770,7 @@ export default function SettingsPage() {
                                     {opt.label}
                                   </option>
                                 ))}
-                              </select>{def.id === 'chimePreset' && <button type="button" onClick={() => focusAudio.previewChime(settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0)} aria-label="Preview selected alert sound" title="Preview alert sound" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10"><Volume2 className="h-4 w-4" /></button>}</div>
+                              </select>{(def.id === 'chimePreset' || def.id === 'alarmPreset') && <button type="button" onClick={() => focusAudio.previewChime(def.id === 'alarmPreset' ? settings.alarmPreset : settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0)} aria-label="Preview selected alert sound" title="Preview alert sound" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10"><Volume2 className="h-4 w-4" /></button>}</div>
                             ) : (
                               <input
                                 type="text"

@@ -5,21 +5,27 @@ import * as cloud from 'firebase/firestore';
 import { LOCAL_WORKSPACE_UID, commitLocalMutations, transactLocalDocuments, readLocalCollection, readLocalDocument, type LocalMutation } from './storage/localDatabase';
 import { mergeLocalValues, updateLocalFields, type LocalTransform } from './storage/localValues';
 import { getFirestoreNetworkPaused, isTransientNetworkError, reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy } from './firebaseNetwork';
+import { createCloudWriteBuffer, CLOUD_SYNC_DEBOUNCE_MS, type BufferedCloudOp } from './cloudWriteBuffer';
 export { Timestamp } from 'firebase/firestore';
 export type { DocumentReference } from 'firebase/firestore';
 export { collection, doc } from 'firebase/firestore';
+export { CLOUD_SYNC_DEBOUNCE_MS };
 
 type Constraint = { kind: 'where'; field: string; op: string; value: unknown } | { kind: 'order'; field: string; direction: string } | { kind: 'limit'; count: number };
 type Selection = { path: string; constraints: Constraint[] };
 export type CloudWriteHealth = {
   pendingWrites: number;
   pendingSnapshotWrites: number;
+  bufferedWrites: number;
+  nextSyncAt: number | null;
   lastWriteError: string | null;
   lastSuccessfulWriteAt: number | null;
 };
 let cloudWriteHealth: CloudWriteHealth = {
   pendingWrites: 0,
   pendingSnapshotWrites: 0,
+  bufferedWrites: 0,
+  nextSyncAt: null,
   lastWriteError: null,
   lastSuccessfulWriteAt: null,
 };
@@ -191,45 +197,274 @@ function documentSnapshot(ref: cloud.DocumentReference, data: Record<string, unk
     get: (field: string) => data ? fieldValue(revive(data), field) : undefined,
     metadata: { fromCache: false, hasPendingWrites: false, isEqual: () => false } };
 }
-async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<any> {
-  if (reference.type === 'document') return documentSnapshot(reference, (await readLocalDocument(reference.path))?.data);
-  const selection = selections.get(reference) ?? { path: (reference as cloud.CollectionReference).path, constraints: [] };
-  let documents = await readLocalCollection(selection.path);
-  for (const spec of selection.constraints.filter(item => item.kind === 'where')) {
+function normalizeCloudRecord(value: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
+  if (!value) return undefined;
+  return mergeLocalValues({}, value, decode, true);
+}
+
+function comparableValue(value: unknown): any {
+  if (value instanceof cloud.Timestamp) return value.toMillis();
+  if (value && typeof value === 'object' && typeof (value as { toMillis?: unknown }).toMillis === 'function') {
+    return (value as { toMillis: () => number }).toMillis();
+  }
+  return value;
+}
+
+function valuesEqual(a: unknown, b: unknown): boolean {
+  const ca = comparableValue(a);
+  const cb = comparableValue(b);
+  if (ca === cb) return true;
+  if (ca && cb && typeof ca === 'object' && typeof cb === 'object') {
+    return JSON.stringify(ca) === JSON.stringify(cb);
+  }
+  return false;
+}
+
+function matchesConstraints(data: Record<string, unknown>, list: Constraint[]): boolean {
+  const revived = revive(data);
+  for (const spec of list) {
     if (spec.kind !== 'where') continue;
-    documents = documents.filter(item => {
-      const value = fieldValue(revive(item.data), spec.field);
-      switch (spec.op) {
-        case '==': return value === spec.value;
-        case 'array-contains': return Array.isArray(value) && value.some(item => JSON.stringify(item) === JSON.stringify(spec.value));
-        case '<': return value !== undefined && value < (spec.value as any);
-        case 'in': return Array.isArray(spec.value) && spec.value.includes(value);
-        case '>=': return value >= (spec.value as any);
-        case '<=': return value <= (spec.value as any);
-        default: throw new Error(`Unsupported application filter: ${spec.op}`);
+    const raw = fieldValue(revived, spec.field);
+    const value = comparableValue(raw);
+    const target = comparableValue(spec.value);
+    switch (spec.op) {
+      case '==':
+        if (!valuesEqual(raw, spec.value)) return false;
+        break;
+      case '!=':
+        if (raw === undefined || valuesEqual(raw, spec.value)) return false;
+        break;
+      case 'array-contains':
+        if (!Array.isArray(raw) || !raw.some(item => valuesEqual(item, spec.value))) return false;
+        break;
+      case 'array-contains-any':
+        if (!Array.isArray(raw) || !Array.isArray(spec.value) || !raw.some(item => (spec.value as unknown[]).some(candidate => valuesEqual(item, candidate)))) return false;
+        break;
+      case '<':
+        if (value === undefined || value === null || target === undefined || target === null || !(value < target)) return false;
+        break;
+      case '<=':
+        if (value === undefined || value === null || target === undefined || target === null || !(value <= target)) return false;
+        break;
+      case '>':
+        if (value === undefined || value === null || target === undefined || target === null || !(value > target)) return false;
+        break;
+      case '>=':
+        if (value === undefined || value === null || target === undefined || target === null || !(value >= target)) return false;
+        break;
+      case 'in':
+        if (!Array.isArray(spec.value) || !spec.value.some(candidate => valuesEqual(raw, candidate))) return false;
+        break;
+      case 'not-in':
+        if (raw === undefined || !Array.isArray(spec.value) || spec.value.some(candidate => valuesEqual(raw, candidate))) return false;
+        break;
+      default:
+        throw new Error(`Unsupported query operator: ${spec.op}`);
+    }
+  }
+  return true;
+}
+
+function sortAndLimitSnapshots(docs: any[], constraintsList: Constraint[]): any[] {
+  let result = docs;
+  const orders = constraintsList.filter((item): item is Extract<Constraint, { kind: 'order' }> => item.kind === 'order');
+  if (orders.length > 0) {
+    result = result.filter(docSnap => orders.every(spec => docSnap.get(spec.field) !== undefined));
+    result.sort((a, b) => {
+      for (const spec of orders) {
+        const av = comparableValue(a.get(spec.field));
+        const bv = comparableValue(b.get(spec.field));
+        const cmp = av < bv ? -1 : av > bv ? 1 : 0;
+        if (cmp) return spec.direction === 'desc' ? -cmp : cmp;
       }
+      return a.ref.path.localeCompare(b.ref.path);
     });
   }
-  const orders = selection.constraints.filter(item => item.kind === 'order');
-  documents = documents.filter(item => orders.every(spec => spec.kind !== 'order' || fieldValue(item.data, spec.field) !== undefined));
-  documents.sort((a, b) => {
-    for (const spec of orders) {
-      if (spec.kind !== 'order') continue;
-      const av = fieldValue(revive(a.data), spec.field); const bv = fieldValue(revive(b.data), spec.field);
-      const comparison = av < bv ? -1 : av > bv ? 1 : 0;
-      if (comparison) return spec.direction === 'desc' ? -comparison : comparison;
-    }
-    return a.path.localeCompare(b.path);
-  });
-  for (const spec of selection.constraints) if (spec.kind === 'limit') documents = documents.slice(0, spec.count);
-  const docs = documents.map(item => documentSnapshot(cloud.doc(reference.firestore, item.path), item.data));
-  return { docs, empty: !docs.length, size: docs.length, forEach: (fn: (value: unknown) => void) => docs.forEach(fn), metadata: { fromCache: false, hasPendingWrites: false } };
+  for (const spec of constraintsList) {
+    if (spec.kind === 'limit') result = result.slice(0, spec.count);
+  }
+  return result;
 }
-export const getDoc = ((ref: cloud.DocumentReference) => localPath(ref.path) ? readSnapshot(ref) : trackCloudRead(cloud.getDoc(ref))) as typeof cloud.getDoc;
-export const getDocFromCache = ((ref: cloud.DocumentReference) => localPath(ref.path) ? readSnapshot(ref) : cloud.getDocFromCache(ref)) as typeof cloud.getDocFromCache;
-export const getDocs = ((ref: cloud.Query) => {
-  const path = selections.get(ref)?.path ?? (ref as cloud.CollectionReference).path;
-  return localPath(path) ? readSnapshot(ref) : trackCloudRead(cloud.getDocs(ref));
+
+async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<any> {
+  if (reference.type === 'document') {
+    const docRef = reference as cloud.DocumentReference;
+    const stored = await readLocalDocument(docRef.path);
+    return documentSnapshot(docRef, stored?.data);
+  }
+  const selection = selections.get(reference);
+  const collectionPath = selection?.path ?? (reference as cloud.CollectionReference).path;
+  const firestore = (reference as cloud.CollectionReference).firestore;
+  const constraintsList = selection?.constraints ?? [];
+  const rows = await readLocalCollection(collectionPath);
+  const matching = rows
+    .filter((row) => matchesConstraints(row.data, constraintsList))
+    .map((row) => documentSnapshot(cloud.doc(firestore, row.path), row.data));
+  const docs = sortAndLimitSnapshots(matching, constraintsList);
+  return {
+    docs,
+    empty: docs.length === 0,
+    size: docs.length,
+    forEach: (fn: (value: unknown) => void) => docs.forEach(fn),
+    metadata: { fromCache: false, hasPendingWrites: false, isEqual: () => false },
+    docChanges: () => [],
+    query: reference,
+  };
+}
+
+type CloudSubscriptionEntry = {
+  path: string;
+  isDoc: boolean;
+  reemit: () => void;
+};
+const cloudSubscriptions = new Set<CloudSubscriptionEntry>();
+
+function notifyCloudSubscriptions(paths: string[]) {
+  for (const sub of cloudSubscriptions) {
+    if (paths.some((p) => (sub.isDoc ? p === sub.path : p === sub.path || p.slice(0, p.lastIndexOf('/')) === sub.path))) {
+      sub.reemit();
+    }
+  }
+}
+
+const cloudWriteBuffer = createCloudWriteBuffer({
+  debounceMs: CLOUD_SYNC_DEBOUNCE_MS,
+  decodeTransform: decode,
+  commitOps: async (ops) => {
+    const byDb = new Map<cloud.Firestore, BufferedCloudOp[]>();
+    for (const op of ops) {
+      const firestore = op.ref.firestore;
+      const list = byDb.get(firestore);
+      if (list) list.push(op);
+      else byDb.set(firestore, [op]);
+    }
+    for (const [firestore, group] of byDb) {
+      for (let offset = 0; offset < group.length; offset += 450) {
+        const chunk = group.slice(offset, offset + 450);
+        const batch = cloud.writeBatch(firestore);
+        for (const op of chunk) {
+          if (op.kind === 'delete') {
+            batch.delete(op.ref);
+          } else if (op.kind === 'set') {
+            if (op.options) batch.set(op.ref, op.data as cloud.DocumentData, op.options);
+            else batch.set(op.ref, op.data as cloud.DocumentData);
+          } else if (op.fields.length > 0) {
+            const args: unknown[] = [];
+            for (const [segs, val] of op.fields) {
+              args.push(segs.length === 1 ? segs[0] : new cloud.FieldPath(...segs), val);
+            }
+            (batch.update as (...params: unknown[]) => unknown)(op.ref, ...args);
+          }
+        }
+        await trackCloudWrite(batch.commit(), true);
+      }
+    }
+  },
+  onHealthChange: ({ bufferedWrites, nextSyncAt }) => {
+    cloudWriteHealth = { ...cloudWriteHealth, bufferedWrites, nextSyncAt };
+    publishCloudWriteHealth();
+  },
+  onOverlayChange: (paths) => {
+    notifyCloudSubscriptions(paths);
+  },
+});
+
+export function flushBufferedCloudWrites(): Promise<{ flushed: number; failed: number }> {
+  return cloudWriteBuffer.flush();
+}
+
+export function clearBufferedCloudWrites(): void {
+  cloudWriteBuffer.clear();
+}
+
+if (typeof window !== 'undefined' && typeof document !== 'undefined') {
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'hidden') {
+      void cloudWriteBuffer.flush().catch(() => {});
+    }
+  });
+  window.addEventListener('pagehide', () => {
+    void cloudWriteBuffer.flush().catch(() => {});
+  });
+}
+
+function seedRawSnapshot(snapshot: any, isDoc: boolean) {
+  if (!snapshot) return;
+  if (isDoc) {
+    cloudWriteBuffer.seedKnownDoc(snapshot.ref.path, snapshot.exists() ? normalizeCloudRecord(snapshot.data()) : undefined);
+    return;
+  }
+  for (const docSnap of snapshot.docs ?? []) {
+    cloudWriteBuffer.seedKnownDoc(docSnap.ref.path, normalizeCloudRecord(docSnap.data()));
+  }
+}
+
+function overlayCloudSnapshot(ref: cloud.Query | cloud.DocumentReference, selection: Selection | undefined, rawSnapshot: any): any {
+  if (!rawSnapshot) return rawSnapshot;
+  if (ref.type === 'document') {
+    const entry = cloudWriteBuffer.getOverlay(ref.path);
+    if (!entry) return rawSnapshot;
+    const snap = documentSnapshot(ref, entry.exists ? entry.data : undefined);
+    return {
+      ...snap,
+      metadata: rawSnapshot.metadata ?? snap.metadata,
+    };
+  }
+  const collectionPath = selection?.path ?? (ref as cloud.CollectionReference).path;
+  const entries = cloudWriteBuffer.entriesForCollection(collectionPath);
+  if (entries.length === 0) return rawSnapshot;
+
+  const docsByPath = new Map<string, any>();
+  for (const docSnap of rawSnapshot.docs ?? []) {
+    docsByPath.set(docSnap.ref.path, docSnap);
+  }
+  const firestore = (ref as cloud.CollectionReference).firestore;
+  const constraintsList = selection?.constraints ?? [];
+  for (const [path, entry] of entries) {
+    if (!entry.exists || !entry.data || !matchesConstraints(entry.data, constraintsList)) {
+      docsByPath.delete(path);
+    } else {
+      const synthetic = documentSnapshot(cloud.doc(firestore, path), entry.data);
+      docsByPath.set(path, synthetic);
+    }
+  }
+
+  const docs = sortAndLimitSnapshots([...docsByPath.values()], constraintsList);
+
+  return {
+    ...rawSnapshot,
+    docs,
+    empty: docs.length === 0,
+    size: docs.length,
+    forEach: (fn: (value: unknown) => void) => docs.forEach(fn),
+  };
+}
+
+export const getDoc = (async (ref: cloud.DocumentReference) => {
+  if (localPath(ref.path)) return readSnapshot(ref);
+  const buffered = cloudWriteBuffer.getOverlay(ref.path);
+  if (buffered) return documentSnapshot(ref, buffered.exists ? buffered.data : undefined);
+  const snap = await trackCloudRead(cloud.getDoc(ref));
+  seedRawSnapshot(snap, true);
+  return snap;
+}) as typeof cloud.getDoc;
+
+export const getDocFromCache = (async (ref: cloud.DocumentReference) => {
+  if (localPath(ref.path)) return readSnapshot(ref);
+  const buffered = cloudWriteBuffer.getOverlay(ref.path);
+  if (buffered) return documentSnapshot(ref, buffered.exists ? buffered.data : undefined);
+  const snap = await cloud.getDocFromCache(ref);
+  seedRawSnapshot(snap, true);
+  return snap;
+}) as typeof cloud.getDocFromCache;
+
+export const getDocs = (async (ref: cloud.Query) => {
+  const selection = selections.get(ref);
+  const path = selection?.path ?? (ref as cloud.CollectionReference).path;
+  if (localPath(path)) return readSnapshot(ref);
+  const raw = await trackCloudRead(cloud.getDocs(ref));
+  seedRawSnapshot(raw, false);
+  return overlayCloudSnapshot(ref, selection, raw);
 }) as typeof cloud.getDocs;
 
 type Listener = { next: (snapshot: any) => void; error?: (error: Error) => void };
@@ -258,12 +493,25 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
     const readId = ++nextCloudReadId;
     cloudReadStates.set(readId, 'pending');
     publishCloudReadHealth();
+    let latestRawSnapshot: any;
+    const isDoc = ref.type === 'document';
+    const subEntry: CloudSubscriptionEntry = {
+      path,
+      isDoc,
+      reemit: () => {
+        if (!latestRawSnapshot) return;
+        next(overlayCloudSnapshot(ref, selection, latestRawSnapshot));
+      },
+    };
+    cloudSubscriptions.add(subEntry);
     let unsubscribe = () => {};
     try {
       unsubscribe = (cloud.onSnapshot as (...args: any[]) => () => void)(
         ref,
         { includeMetadataChanges: true },
         (snapshot: any) => {
+          latestRawSnapshot = snapshot;
+          seedRawSnapshot(snapshot, isDoc);
           const hadPending = pendingWriteSnapshotIds.has(readId);
           const hasPending = Boolean(snapshot?.metadata?.hasPendingWrites);
           if (hasPending) pendingWriteSnapshotIds.add(readId);
@@ -277,7 +525,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
             reportFirestoreNetworkHealthy();
           }
           publishCloudReadHealth();
-          next(snapshot);
+          next(overlayCloudSnapshot(ref, selection, snapshot));
         },
         (failure: Error) => {
           reportFirestoreNetworkFailure(failure);
@@ -293,6 +541,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
       error?.(failure instanceof Error ? failure : new Error('Cloud data listener could not start.'));
     }
     return () => {
+      cloudSubscriptions.delete(subEntry);
       unsubscribe();
       if (pendingWriteSnapshotIds.delete(readId)) publishCloudWriteHealth();
       if (cloudReadStates.delete(readId)) publishCloudReadHealth();
@@ -312,12 +561,21 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
       reading = true;
       const read = async () => {
         dirty = false;
+        let snapshot: any;
         try {
-          const snapshot = await readSnapshot(ref);
+          snapshot = await readSnapshot(ref);
+        } catch (failure) {
+          for (const listener of created.listeners) listener.error?.(failure as Error);
+          reading = false;
+          if (dirty && created.listeners.size) created.refresh();
+          return;
+        }
+        try {
           created.snapshot = snapshot;
           for (const listener of created.listeners) listener.next(snapshot);
-        } catch (failure) { for (const listener of created.listeners) listener.error?.(failure as Error); }
-        finally { reading = false; if (dirty && created.listeners.size) created.refresh(); }
+        } catch (failure) {
+          console.error('[dataStore] Snapshot subscriber threw unexpectedly:', failure);
+        } finally { reading = false; if (dirty && created.listeners.size) created.refresh(); }
       };
       void read();
     } };
@@ -366,15 +624,14 @@ async function commit(mutations: LocalMutation[]) {
     window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'localDb', paths } }));
   }
 }
-export const setDoc = ((ref: cloud.DocumentReference, data: unknown, options?: cloud.SetOptions) =>
-  localPath(ref.path)
-    ? commit([mutation(ref, 'set', data, options)])
-    : trackCloudWrite(
-        options ? cloud.setDoc(ref, data as cloud.DocumentData, options) : cloud.setDoc(ref, data as cloud.DocumentData),
-        true,
-      )) as typeof cloud.setDoc;
-function updateArgs(args: unknown[]): unknown {
-  if (typeof args[0] !== 'string' && !(args[0] instanceof FieldPath)) return args[0];
+export const setDoc = (async (ref: cloud.DocumentReference, data: unknown, options?: cloud.SetOptions) => {
+  if (localPath(ref.path)) return commit([mutation(ref, 'set', data, options)]);
+  cloudWriteBuffer.enqueue([{ kind: 'set', ref, data: data as Record<string, unknown>, options }]);
+}) as typeof cloud.setDoc;
+function updateArgs(args: unknown[]): Array<[string[], unknown]> {
+  if (typeof args[0] !== 'string' && !(args[0] instanceof FieldPath)) {
+    return Object.entries(args[0] as Record<string, unknown>).map(([key, item]): [string[], unknown] => [key.split('.'), item]);
+  }
   const result: Array<[string[], unknown]> = [];
   for (let i = 0; i < args.length; i += 2) {
     const field = args[i];
@@ -382,30 +639,22 @@ function updateArgs(args: unknown[]): unknown {
   }
   return result;
 }
-export const updateDoc = ((ref: cloud.DocumentReference, ...args: unknown[]) =>
-  localPath(ref.path)
-    ? commit([mutation(ref, 'update', updateArgs(args))])
-    : trackCloudWrite((cloud.updateDoc as (...args: any[]) => Promise<void>)(ref, ...args), true)) as typeof cloud.updateDoc;
-export const deleteDoc = ((ref: cloud.DocumentReference) =>
-  localPath(ref.path)
-    ? commit([mutation(ref, 'delete')])
-    : trackCloudWrite(cloud.deleteDoc(ref), true)) as typeof cloud.deleteDoc;
+export const updateDoc = (async (ref: cloud.DocumentReference, ...args: unknown[]) => {
+  if (localPath(ref.path)) return commit([mutation(ref, 'update', updateArgs(args))]);
+  cloudWriteBuffer.enqueue([{ kind: 'update', ref, fields: updateArgs(args) }]);
+}) as typeof cloud.updateDoc;
+export const deleteDoc = (async (ref: cloud.DocumentReference) => {
+  if (localPath(ref.path)) return commit([mutation(ref, 'delete')]);
+  cloudWriteBuffer.enqueue([{ kind: 'delete', ref }]);
+}) as typeof cloud.deleteDoc;
 export const addDoc = (async (ref: cloud.CollectionReference, data: cloud.DocumentData) => {
-  if (!localPath(ref.path)) {
-    if (isCloudWriteOffline()) {
-      const created = cloud.doc(ref);
-      await trackCloudWrite(cloud.setDoc(created, data), true);
-      return created;
-    }
-    return trackCloudWrite(cloud.addDoc(ref, data));
-  }
   const created = cloud.doc(ref);
   await setDoc(created, data);
   return created;
 }) as typeof cloud.addDoc;
 export const writeBatch = ((db: cloud.Firestore) => {
-  const remote = cloud.writeBatch(db);
-  const pending: LocalMutation[] = [];
+  const pendingLocal: LocalMutation[] = [];
+  const pendingCloud: BufferedCloudOp[] = [];
   let mode: 'local' | 'cloud' | undefined;
   let committed = false;
   const use = (ref: cloud.DocumentReference) => {
@@ -417,20 +666,26 @@ export const writeBatch = ((db: cloud.Firestore) => {
   };
   const batch = {
     set(ref: cloud.DocumentReference, data: cloud.DocumentData, options?: cloud.SetOptions) {
-      if (use(ref)) pending.push(mutation(ref, 'set', data, options));
-      else if (options) remote.set(ref, data, options); else remote.set(ref, data);
+      if (use(ref)) pendingLocal.push(mutation(ref, 'set', data, options));
+      else pendingCloud.push({ kind: 'set', ref, data: data as Record<string, unknown>, options });
       return batch;
     },
     update(ref: cloud.DocumentReference, ...args: unknown[]) {
-      if (use(ref)) pending.push(mutation(ref, 'update', updateArgs(args)));
-      else (remote.update as (...args: any[]) => unknown)(ref, ...args);
+      if (use(ref)) pendingLocal.push(mutation(ref, 'update', updateArgs(args)));
+      else pendingCloud.push({ kind: 'update', ref, fields: updateArgs(args) });
       return batch;
     },
-    delete(ref: cloud.DocumentReference) { if (use(ref)) pending.push(mutation(ref, 'delete')); else remote.delete(ref); return batch; },
+    delete(ref: cloud.DocumentReference) {
+      if (use(ref)) pendingLocal.push(mutation(ref, 'delete'));
+      else pendingCloud.push({ kind: 'delete', ref });
+      return batch;
+    },
     commit() {
       if (committed) return Promise.reject(new Error('Batch has already been committed'));
       committed = true;
-      return mode === 'local' ? commit(pending) : trackCloudWrite(remote.commit(), true);
+      if (mode === 'local') return commit(pendingLocal);
+      cloudWriteBuffer.enqueue(pendingCloud);
+      return Promise.resolve();
     },
   };
   return batch;
@@ -451,6 +706,7 @@ export async function runTransaction<T>(
     if (workspaceUid && !ref.path.startsWith(`users/${workspaceUid}/`)) throw new Error('Transaction belongs to another workspace');
   };
   if (workspaceUid !== LOCAL_WORKSPACE_UID) {
+    await cloudWriteBuffer.flush();
     return trackCloudWrite(cloud.runTransaction(db, async (native) => {
       let writing = false;
       const transaction = {
@@ -496,5 +752,8 @@ export async function runTransaction<T>(
   const paths = pending.map((item) => item.path);
   notify(paths);
   getChannel()?.postMessage(paths);
+  if (paths.length > 0 && typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'localDb', paths } }));
+  }
   return result;
 }

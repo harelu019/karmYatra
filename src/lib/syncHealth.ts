@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { getCloudWriteHealth, subscribeCloudWriteHealth, type CloudWriteHealth } from './dataStore';
+import { flushBufferedCloudWrites, getCloudWriteHealth, subscribeCloudWriteHealth, type CloudWriteHealth } from './dataStore';
 import { getFirestoreNetworkPaused, resumeFirestoreNetwork, subscribeFirestoreNetwork } from './firebaseNetwork';
 import {
   flushOfflineIntents,
@@ -21,7 +21,7 @@ import {
 } from './platform/desktopSnapshots';
 import { auth } from './firebase';
 
-export type SyncStatusMode = 'device' | 'offline' | 'syncing' | 'attention' | 'synced';
+export type SyncStatusMode = 'device' | 'offline' | 'scheduled' | 'syncing' | 'attention' | 'synced';
 
 export interface WorkspaceSyncHealth {
   mode: SyncStatusMode;
@@ -45,6 +45,15 @@ export async function retryWorkspaceSync(uid: string, includeFailed = true): Pro
 }> {
   if (!uid || uid === LOCAL_WORKSPACE_UID) return { flushed: 0, failed: 0, remaining: 0 };
   resumeFirestoreNetwork(0);
+  let bufferedFlushed = 0;
+  let bufferedFailed = 0;
+  try {
+    const bufferedResult = await flushBufferedCloudWrites();
+    bufferedFlushed = bufferedResult.flushed;
+    bufferedFailed = bufferedResult.failed;
+  } catch {
+    bufferedFailed += 1;
+  }
   const intentResult = await flushOfflineIntents(uid, { includeFailed });
   const pendingClosures = await getPendingDayClosures(uid);
   for (const closure of pendingClosures) {
@@ -55,7 +64,11 @@ export async function retryWorkspaceSync(uid: string, includeFailed = true): Pro
       // Closure error state is persisted in dayClosureQueue for UI visibility.
     }
   }
-  return intentResult;
+  return {
+    flushed: intentResult.flushed + bufferedFlushed,
+    failed: intentResult.failed + bufferedFailed,
+    remaining: intentResult.remaining,
+  };
 }
 
 export function useWorkspaceSyncHealth(uid: string, isLocalWorkspace: boolean): WorkspaceSyncHealth {
@@ -146,9 +159,11 @@ export function useWorkspaceSyncHealth(uid: string, isLocalWorkspace: boolean): 
     const pendingClosures = pendingDayClosures.filter((item) => item.state === 'pending');
 
     const failedCount = failedIntents.length + failedClosures.length + (writeHealth.lastWriteError ? 1 : 0);
+    const inFlightWrites = writeHealth.pendingWrites + writeHealth.pendingSnapshotWrites;
+    const bufferedWrites = writeHealth.bufferedWrites;
     const pendingCount =
-      writeHealth.pendingWrites
-      + writeHealth.pendingSnapshotWrites
+      bufferedWrites
+      + inFlightWrites
       + pendingIntents.length
       + pendingClosures.length;
 
@@ -166,6 +181,14 @@ export function useWorkspaceSyncHealth(uid: string, isLocalWorkspace: boolean): 
       detail = pendingCount > 0
         ? `${pendingCount} change${pendingCount === 1 ? '' : 's'} queued on this device and ready to sync when online.`
         : 'Working offline from local storage. Edits remain safe on this device.';
+    } else if (inFlightWrites > 0 || pendingIntents.some((item) => item.state === 'replaying')) {
+      mode = 'syncing';
+      label = `Syncing · ${pendingCount}`;
+      detail = `${pendingCount} change${pendingCount === 1 ? '' : 's'} syncing to your cloud workspace.`;
+    } else if (bufferedWrites > 0) {
+      mode = 'scheduled';
+      label = `Sync scheduled · ${bufferedWrites}`;
+      detail = `Batching ${bufferedWrites} pending cloud ${bufferedWrites === 1 ? 'change' : 'changes'} in a 10s quiet window.`;
     } else if (pendingCount > 0) {
       mode = 'syncing';
       label = `Syncing · ${pendingCount}`;

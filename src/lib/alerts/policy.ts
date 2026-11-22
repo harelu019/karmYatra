@@ -48,8 +48,8 @@ export function resolveAlertPolicy(settings: LuminaSettings, category: AlertCate
   const paused = settings.notificationsPaused && (category === 'task' || category === 'routine' || category === 'maintenance' || category === 'calendar');
   const suppressed = !enabled || paused || quietUntil !== null;
   const defaultChime = ['focus', 'cycleBreak', 'flow'].includes(category) && settings.alertChime;
-  const volume = Math.max(0, Math.min(1, policy.volume ?? settings.alertVolume / 100));
-  const soundMode = !suppressed && !settings.alertSoundPaused && settings.soundEnabled && volume > 0 ? (policy.soundMode ?? (defaultChime ? 'chime' : 'silent')) : 'silent';
+  const volume = 1;
+  const soundMode = !suppressed && !settings.alertSoundPaused && settings.soundEnabled ? (policy.soundMode ?? (defaultChime ? 'chime' : 'silent')) : 'silent';
   const sound = soundMode !== 'silent';
   const focusCategory = ['focus','cycleBreak','flow'].includes(category);
   const bannerEnabled = policy.banner ?? (focusCategory ? settings.alertSystemNotification : true);

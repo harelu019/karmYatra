@@ -130,6 +130,21 @@ export function OfflineDataHealthPanel({
     }
   };
 
+  const nextSyncAt = health.writeHealth.nextSyncAt;
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+
+  React.useEffect(() => {
+    if (health.mode !== 'scheduled' || nextSyncAt === null) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [health.mode, nextSyncAt]);
+
+  const secondsUntilSync =
+    health.mode === 'scheduled' && nextSyncAt !== null
+      ? Math.max(1, Math.ceil((nextSyncAt - nowMs) / 1000))
+      : null;
+
   const backupDue = !lastBackupAt || Date.now() - lastBackupAt > 30 * 24 * 60 * 60 * 1000;
   const saveStatus = (() => {
     switch (health.mode) {
@@ -153,6 +168,13 @@ export function OfflineDataHealthPanel({
           detail: health.detail,
           icon: WifiOff,
           color: 'text-amber-400',
+        };
+      case 'scheduled':
+        return {
+          label: secondsUntilSync !== null ? `Sync scheduled in ${secondsUntilSync}s` : 'Sync scheduled',
+          detail: health.detail,
+          icon: Clock3,
+          color: 'text-indigo-400',
         };
       case 'syncing':
         return {
@@ -194,7 +216,7 @@ export function OfflineDataHealthPanel({
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border/70 px-2.5 py-1 text-[10px] font-semibold text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RefreshCw className={`h-3 w-3 ${retryingSync ? 'animate-spin' : ''}`} />
-                <span>{retryingSync ? 'Syncing…' : 'Retry sync'}</span>
+                <span>{retryingSync ? 'Syncing…' : health.failedCount > 0 ? 'Retry sync' : 'Sync now'}</span>
               </button>
             )}
           </div>
@@ -206,7 +228,7 @@ export function OfflineDataHealthPanel({
           )}
           {!isLocalWorkspace && (
             <div className="mt-3 flex flex-wrap gap-3 text-[10px] tabular-nums text-muted-foreground">
-              <span>Firestore writes: {health.writeHealth.pendingWrites + health.writeHealth.pendingSnapshotWrites}</span>
+              <span>Firestore writes: {health.writeHealth.bufferedWrites + health.writeHealth.pendingWrites + health.writeHealth.pendingSnapshotWrites}</span>
               <span>Queued actions: {health.queuedIntents.length}</span>
               <span>Pending reviews: {health.pendingDayClosures.length}</span>
             </div>

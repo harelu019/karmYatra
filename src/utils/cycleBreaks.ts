@@ -16,16 +16,19 @@ export function cycleBreakRecords(session: ActiveFocusSession | null, now = Date
   if (session.status === 'running' && now > session.lastTickAt) ranges.push({ start: session.lastTickAt, end: now });
   ranges.sort((a, b) => a.start - b.start);
 
-  let remaining = Math.max(0, session.targetDurationSeconds) * 1000;
+  const targetMs = Math.max(0, session.targetDurationSeconds) * 1000;
+  let remaining = targetMs;
   let through = -Infinity;
   return ranges.flatMap(interval => {
     const start = Math.max(through, interval.start);
-    const end = Math.min(interval.end, start + remaining);
+    const end = interval.end;
     through = Math.max(through, interval.end);
-    if (end <= start) return [];
-    remaining -= end - start;
+    if (end - start < 1000) return [];
+    const plannedMs = Math.min(end - start, Math.max(0, remaining));
+    remaining -= plannedMs;
+    const plannedDurationSeconds = targetMs > 0 ? Math.min(Math.floor((end - start) / 1000), Math.round(plannedMs / 1000)) : undefined;
     const id = `cycle_break_${session.sessionId}_${session.phaseStartedAt ?? session.startedAt}_${start}`;
-    const record = makeChillRecord(id, start, end, 'timer', '', 'countdown');
+    const record = makeChillRecord(id, start, end, 'timer', '', 'countdown', undefined, undefined, plannedDurationSeconds);
     return record ? [record] : [];
   });
 }

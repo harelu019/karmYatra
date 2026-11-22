@@ -48,7 +48,7 @@ export function DistractionParkingLot({
           value={thought}
           onChange={(e) => setThought(e.target.value)}
           placeholder="e.g. Reply to a message, note an idea..."
-          className="app-control min-w-0 flex-1 px-3 py-1.5 rounded-xl border border-border/50 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+          className="app-control min-w-0 flex-1 px-3 py-1.5 rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
         />
         <button
           type="submit"

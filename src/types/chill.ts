@@ -27,6 +27,7 @@ export interface ChillSession {
   startedAt: string;
   endedAt: string;
   durationSeconds: number;
+  plannedDurationSeconds?: number;
   source: 'timer' | 'untracked';
   mode?: ChillMode;
   notes: string;

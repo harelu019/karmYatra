@@ -13,6 +13,8 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useSettings } from '@/context/SettingsContext';
+import { canHandleFocusShortcut, shortcutBinding, shortcutMatches, useHasKeyboard } from '@/hooks/useKeyboardShortcuts';
+import { Kbd } from '@/components/ui/kbd';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import { UI_LAYOUT_TRANSITION } from '@/lib/uiMotion';
 import { fireConfettiBurst } from '@/lib/confetti';
@@ -125,21 +127,72 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     openPickerRef.current();
   }, [immersive, routeSearch]);
 
-  const markDone = async (element: HTMLButtonElement) => {
+  const markDoneButton = React.useRef<HTMLButtonElement>(null);
+  const hasKeyboard = useHasKeyboard();
+
+  const markDone = async (element?: HTMLButtonElement | null) => {
     if (!task || task.status !== 'pending' || completedInFlight.current) return;
     completedInFlight.current = true;
     setSavingDone(true);
-    const rect = element.getBoundingClientRect();
-    const scene = immersive ? element.closest('[data-break-immersive-overlay]') : null;
+    const rect = element?.getBoundingClientRect();
+    const scene = immersive && element ? element.closest('[data-break-immersive-overlay]') : null;
     try {
       await setTaskStatus(task.id, 'finished');
       toast.success('Task marked finished.');
-      if (scene?.isConnected && scene.getAttribute('data-state') === 'open' && motionAllowed.current) {
+      if (rect && scene?.isConnected && scene.getAttribute('data-state') === 'open' && motionAllowed.current) {
         fireConfettiBurst({ x: rect.left + rect.width / 2, y: rect.top + rect.height / 2 }, 18);
       }
     } catch { toast.error('Could not finish the task. Please try again.'); }
     finally { completedInFlight.current = false; setSavingDone(false); }
   };
+  const shortcutState = React.useRef({
+    previous,
+    next,
+    task,
+    savingDone,
+    openPicker,
+    markDone,
+    selectTarget: timer.selectFocusQueueTarget,
+  });
+  shortcutState.current = {
+    previous,
+    next,
+    task,
+    savingDone,
+    openPicker,
+    markDone,
+    selectTarget: timer.selectFocusQueueTarget,
+  };
+  React.useEffect(() => {
+    if (!settings.enableShortcuts) return;
+    const bindings = settings.keyboardBindings || {};
+    const queueKey = shortcutBinding(bindings, 'focus:queue') || 'T';
+    const prevKey = shortcutBinding(bindings, 'focus:prevTask') || '[';
+    const nextKey = shortcutBinding(bindings, 'focus:nextTask') || ']';
+    const doneKey = shortcutBinding(bindings, 'focus:markDone') || 'D';
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (open || creating) return;
+      if (!canHandleFocusShortcut(event, immersive)) return;
+      if (document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
+      if (immersive ? document.querySelector('[role="dialog"]:not([data-break-immersive-overlay])') : document.querySelector('[role="dialog"]')) return;
+      const current = shortcutState.current;
+      if (shortcutMatches(event, queueKey)) {
+        event.preventDefault();
+        void current.openPicker();
+      } else if (shortcutMatches(event, prevKey) && current.previous) {
+        event.preventDefault();
+        current.selectTarget(current.previous.taskId);
+      } else if (shortcutMatches(event, nextKey) && current.next) {
+        event.preventDefault();
+        current.selectTarget(current.next.taskId);
+      } else if (shortcutMatches(event, doneKey) && current.task && current.task.status === 'pending' && !current.savingDone) {
+        event.preventDefault();
+        void current.markDone(markDoneButton.current);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [creating, immersive, open, settings.enableShortcuts, settings.keyboardBindings]);
   const persistedQueue = JSON.stringify(normalizeFocusQueue(queue));
   React.useEffect(() => {
     if (!open) return;
@@ -207,16 +260,25 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const live = session?.status === 'running' && session.phase === 'focus';
   const currentTarget = queue.find(target => target.taskId === session?.taskId)?.targetSeconds;
   const plain = 'rounded-md px-1.5 py-1 text-[10px] font-medium opacity-50 transition-opacity hover:opacity-100 focus-visible:opacity-100 disabled:opacity-20';
+  const showHints = !immersive && hasKeyboard && settings.enableShortcuts;
+  const queueHint = shortcutBinding(settings.keyboardBindings, 'focus:queue');
+  const prevHint = shortcutBinding(settings.keyboardBindings, 'focus:prevTask');
+  const nextHint = shortcutBinding(settings.keyboardBindings, 'focus:nextTask');
+  const doneHint = shortcutBinding(settings.keyboardBindings, 'focus:markDone');
+  const hintKbdClass = 'ml-1 hidden h-4 min-w-4 px-1 text-[9px] leading-none sm:inline-flex';
   return <>
-    <div className={`focus-task-reveal group relative z-20 mx-auto w-full max-w-lg ${minimal ? 'min-h-[44px]' : ''}`}>
+    <div data-focus-task-picker="true" className={`focus-task-reveal group relative z-20 mx-auto w-full max-w-lg ${minimal ? 'min-h-[44px]' : ''}`}>
       {minimal ? <p title={task?.title ?? session?.taskTitle ?? session?.focusHabit?.name ?? 'No focus item linked'} className="min-h-5 truncate text-sm font-bold opacity-45">{task?.title ?? session?.taskTitle ?? session?.focusHabit?.name ?? 'No focus item linked'}</p> : null}
       {session?.focusHabit && session.taskId && session.taskId !== `habit:${session.focusHabit.habitId}` && <p className="truncate text-[11px] font-medium opacity-80" title={session.focusHabit.name}>Tracking {session.focusHabit.name}</p>}
       {session?.taskId && <TaskProgressText taskId={session.taskId} progress={progress} live={live} target={currentTarget} compact />}
       <div className={`${minimal ? 'focus-task-options flex flex-wrap items-center justify-center transition-opacity' : 'flex flex-wrap items-center gap-2'}`}>
-        <button ref={optionsTrigger} type="button" onClick={openPicker} className={plain}>{minimal ? session?.taskId ? 'Change focus item' : 'Choose an item to focus' : 'Choose focus items & order'}</button>
-        {previous && <button type="button" title={`Previous: ${previous.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(previous.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipBack className="h-3 w-3" />Previous item</button>}
-        {next && <button type="button" title={`Next: ${next.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(next.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipForward className="h-3 w-3" />Next item</button>}
-        {task && <button type="button" disabled={savingDone || task.status !== 'pending'} onClick={event => void markDone(event.currentTarget)} className={`${plain} inline-flex items-center gap-1`}><CheckCircle2 className="h-3 w-3" />{savingDone ? 'Saving…' : task.status === 'finished' ? 'Done' : 'Mark done'}</button>}
+        <button ref={optionsTrigger} type="button" onClick={openPicker} className={`${plain} inline-flex items-center`}>
+          {minimal ? session?.taskId ? 'Change focus item' : 'Choose an item to focus' : 'Choose focus items & order'}
+          {showHints && queueHint && <Kbd aria-hidden="true" className={hintKbdClass}>{queueHint}</Kbd>}
+        </button>
+        {previous && <button type="button" title={`Previous: ${previous.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(previous.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipBack className="h-3 w-3" />Previous item{showHints && prevHint && <Kbd aria-hidden="true" className={hintKbdClass}>{prevHint}</Kbd>}</button>}
+        {next && <button type="button" title={`Next: ${next.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(next.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipForward className="h-3 w-3" />Next item{showHints && nextHint && <Kbd aria-hidden="true" className={hintKbdClass}>{nextHint}</Kbd>}</button>}
+        {task && <button ref={markDoneButton} type="button" disabled={savingDone || task.status !== 'pending'} onClick={event => void markDone(event.currentTarget)} className={`${plain} inline-flex items-center gap-1`}><CheckCircle2 className="h-3 w-3" />{savingDone ? 'Saving…' : task.status === 'finished' ? 'Done' : 'Mark done'}{showHints && task.status === 'pending' && doneHint && <Kbd aria-hidden="true" className={hintKbdClass}>{doneHint}</Kbd>}</button>}
         <button type="button" onClick={() => setCreating(true)} className={plain}>New task</button>
       </div>
     </div>

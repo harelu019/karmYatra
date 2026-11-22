@@ -3,6 +3,7 @@ import { Link } from 'wouter';
 import {
   AlertTriangle,
   CheckCircle2,
+  Clock3,
   HardDrive,
   RefreshCw,
   ShieldCheck,
@@ -35,9 +36,23 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
   const [retrying, setRetrying] = React.useState(false);
   const [savingSnapshot, setSavingSnapshot] = React.useState(false);
 
+  const nextSyncAt = health.writeHealth.nextSyncAt;
+  const [nowMs, setNowMs] = React.useState(() => Date.now());
+
+  React.useEffect(() => {
+    if (health.mode !== 'scheduled' || nextSyncAt === null) return;
+    setNowMs(Date.now());
+    const id = window.setInterval(() => setNowMs(Date.now()), 500);
+    return () => window.clearInterval(id);
+  }, [health.mode, nextSyncAt]);
+
   if (!uid) return null;
 
   const badgeCount = health.failedCount > 0 ? health.failedCount : health.pendingCount;
+  const secondsUntilSync =
+    health.mode === 'scheduled' && nextSyncAt !== null
+      ? Math.max(1, Math.ceil((nextSyncAt - nowMs) / 1000))
+      : null;
 
   const visual = (() => {
     switch (health.mode) {
@@ -61,6 +76,13 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
           toneClass: 'text-amber-600 dark:text-amber-300',
           pillClass: 'bg-amber-500/12 text-amber-700 dark:text-amber-300 border-amber-500/25',
           title: 'Working offline',
+        };
+      case 'scheduled':
+        return {
+          icon: Clock3,
+          toneClass: 'text-indigo-600 dark:text-indigo-300',
+          pillClass: 'bg-indigo-500/12 text-indigo-700 dark:text-indigo-300 border-indigo-500/25',
+          title: secondsUntilSync !== null ? `Sync in ${secondsUntilSync}s` : 'Sync scheduled',
         };
       case 'syncing':
         return {
@@ -196,7 +218,7 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
             <div>
               <p className="text-[10px] text-muted-foreground">Writes</p>
               <p className="text-xs font-semibold tabular-nums text-foreground">
-                {health.writeHealth.pendingWrites + health.writeHealth.pendingSnapshotWrites}
+                {health.writeHealth.bufferedWrites + health.writeHealth.pendingWrites + health.writeHealth.pendingSnapshotWrites}
               </p>
             </div>
             <div>
@@ -284,7 +306,13 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
               className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RefreshCw className={`h-3 w-3 ${retrying && !reducedMotion ? 'animate-spin' : ''}`} />
-              <span>{retrying ? 'Syncing…' : 'Retry sync'}</span>
+              <span>
+                {retrying
+                  ? 'Syncing…'
+                  : health.failedCount > 0
+                    ? 'Retry sync'
+                    : 'Sync now'}
+              </span>
             </button>
           ) : (
             <span className="text-[10px] text-muted-foreground">Stored offline on device</span>

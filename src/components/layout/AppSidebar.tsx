@@ -108,7 +108,7 @@ export function AppSidebar({
   // Hotkeys '[' to collapse and ']' to expand
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!settings.enableShortcuts || e.defaultPrevented || isTypingTarget(e.target) || document.querySelector('[role="dialog"]')) return;
+      if (!settings.enableShortcuts || e.defaultPrevented || isTypingTarget(e.target) || document.querySelector('[role="dialog"], [data-focus-task-picker]')) return;
       if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'sidebar:collapse'))) {
         e.preventDefault();
         setIsCollapsed(true);

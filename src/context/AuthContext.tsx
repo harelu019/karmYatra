@@ -18,6 +18,7 @@ import { isDesktopApp } from "@/lib/platform/runtime";
 import { adoptStartupWorkspace, beginStartupRun, completeStartupRun, getStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 import { isTransientNetworkError, subscribeFirestoreNetwork, getFirestoreNetworkPaused } from "@/lib/firebaseNetwork";
 import { flushOfflineIntents } from "@/lib/offlineIntentQueue";
+import { clearBufferedCloudWrites, flushBufferedCloudWrites } from "@/lib/dataStore";
 import { restoreDesktopWorkspaceSnapshotIfNeeded } from "@/lib/platform/desktopSnapshots";
 import { toast } from "@/lib/toast";
 
@@ -344,6 +345,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.setItem(LOCAL_MODE_KEY, 'device');
       localStorage.removeItem(LEGACY_LOCAL_MODE_KEY);
     } catch { /* The current session can still use the durable IndexedDB workspace. */ }
+    if (!isLocalWorkspace && user?.uid) {
+      await flushBufferedCloudWrites().catch(() => {});
+      clearBufferedCloudWrites();
+    }
     if (user?.uid !== LOCAL_WORKSPACE_UID) await releaseAlerts(user?.uid);
     localCache.setCachedUid(LOCAL_WORKSPACE_UID);
     setLocalWorkspace(true);
@@ -395,6 +400,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   const signOut = async () => {
     const uid = user?.uid;
     explicitSignOutRef.current = true;
+    if (!isLocalWorkspace) {
+      await flushBufferedCloudWrites().catch(() => {});
+      clearBufferedCloudWrites();
+    }
     await releaseAlerts(uid);
     if (isLocalWorkspace) {
       try {

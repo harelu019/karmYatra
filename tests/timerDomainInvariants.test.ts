@@ -44,17 +44,19 @@ test('duplicate or overlapping checkpoint intervals cannot distort focus attribu
   assert.equal(focusIntervalOverlap([{ start: NaN, end: 50 }, { start: 50, end: 0 }], 0, 100), 0);
 });
 
-test('a second checkpoint and completed save replace live cycle Break time without counting pauses or overtime', () => {
+test('a second checkpoint and completed save replace live cycle Break time including overtime without counting pauses', () => {
   const running = { ...timer, phase: 'shortBreak' as const, phaseStartedAt: start };
   const initial = cycleBreakRecords(running, sec(60));
   const restored = readActiveSession(JSON.stringify({ ...running, elapsedSeconds: 60, lastTickAt: sec(180),
     activeIntervals: [{ start, end: sec(60) }, { start, end: sec(60) }] }))!;
   const records = mergeBreakSessions(initial, restored, sec(1000));
-  assert.equal(totalChillSeconds(records, start, sec(2000)), 300);
-  assert.equal(records[0].endedAt, new Date(sec(420)).toISOString());
-  const again = mergeBreakSessions(records, restored, sec(2000));
+  assert.equal(totalChillSeconds(records, start, sec(2000)), 880);
+  assert.equal(records[0].endedAt, new Date(sec(1000)).toISOString());
+  assert.equal(records[0].plannedDurationSeconds, 240);
+  assert.equal(records[1].plannedDurationSeconds, 60);
+  const again = mergeBreakSessions(records, restored, sec(1000));
   assert.deepEqual(again, records);
-  assert.equal(totalChillSeconds([...again, ...again], start, sec(2000)), 300);
+  assert.equal(totalChillSeconds([...again, ...again], start, sec(2000)), 880);
 });
 
 test('overtime countdown after restart records its full interval and independent silent alert survives legacy channels off', () => {

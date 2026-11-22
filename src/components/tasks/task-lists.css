@@ -22,6 +22,8 @@
 .tasks-search:focus-within, .tasks-search[data-filled] { width: 17rem; }
 .tasks-search input { border: 0; border-bottom: 1px solid transparent; border-radius: 0; background: transparent; box-shadow: none; }
 .tasks-search input:focus-visible { outline: none; border-color: hsl(var(--primary) / .6); box-shadow: none; }
+.tasks-search-hint { opacity: .8; transition: opacity var(--ui-motion-fast) var(--tasks-motion-ease); }
+.tasks-search:is(:focus-within, [data-filled]) .tasks-search-hint { opacity: 0; }
 .tasks-date-label { color: hsl(var(--muted-foreground)); font-size: .75rem; }
 
 /* The composer has one input surface; its surrounding canvas stays open. */

@@ -13,6 +13,8 @@ export interface RecordedCalendarBlock {
   session?: FocusSession;
   chill?: ChillSession;
   deadline?: number;
+  plannedFraction?: number;
+  overtimeSeconds?: number;
 }
 
 export function calendarDayBounds(dateId: string): [number, number] {
@@ -20,6 +22,15 @@ export function calendarDayBounds(dateId: string): [number, number] {
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
   return [start.getTime(), end.getTime()];
+}
+
+function splitBreakTiming(rawFrom: number, rawTo: number, dayFrom: number, dayTo: number, plannedEndMs: number | null) {
+  if (plannedEndMs === null || rawTo - plannedEndMs < 1000 || dayTo <= dayFrom) return {};
+  const overtimeSeconds = Math.floor((rawTo - plannedEndMs) / 1000);
+  if (overtimeSeconds < 1) return {};
+  const clampedPlannedEnd = Math.min(dayTo, Math.max(dayFrom, plannedEndMs));
+  const plannedFraction = Math.max(0, Math.min(1, (clampedPlannedEnd - dayFrom) / (dayTo - dayFrom)));
+  return plannedFraction < 1 ? { plannedFraction, overtimeSeconds } : {};
 }
 
 /** Calendar placement clips to local midnight; reporting can use a different study-day boundary. */
@@ -33,20 +44,33 @@ export function calendarFocusBlocks(
     return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
   };
   const blocks: RecordedCalendarBlock[] = [];
-  const add = (block: Omit<RecordedCalendarBlock, 'start' | 'duration'>) => {
+  const add = (block: Omit<RecordedCalendarBlock, 'start' | 'duration'>, plannedEndMs: number | null = null) => {
     const from = Math.max(start, block.from), to = Math.min(end, block.to);
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return;
-    blocks.push({ ...block, from, to, start: minute(from), duration: Math.max(0.1, minute(to) - minute(from)) });
+    blocks.push({
+      ...block,
+      ...splitBreakTiming(block.from, block.to, from, to, plannedEndMs),
+      from,
+      to,
+      start: minute(from),
+      duration: Math.max(0.1, minute(to) - minute(from)),
+    });
   };
   for (const session of chillSessions) {
-    add({ id: `chill:${session.id}`, title: 'Break', kind: 'chill', from: Date.parse(session.startedAt), to: Date.parse(session.endedAt), chill: session });
+    const rawFrom = Date.parse(session.startedAt);
+    const rawTo = Date.parse(session.endedAt);
+    const plannedEndMs = typeof session.plannedDurationSeconds === 'number' && Number.isFinite(session.plannedDurationSeconds)
+      ? rawFrom + session.plannedDurationSeconds * 1000
+      : null;
+    add({ id: `chill:${session.id}`, title: 'Break', kind: 'chill', from: rawFrom, to: rawTo, chill: session }, plannedEndMs);
   }
   if (activeChill && !chillSessions.some(session => session.id === activeChill.id)) {
     const deadline = chillDeadline(activeChill);
+    const rawTo = Math.max(now, activeChill.startedAt + 1000);
     add({ id: `chill:${activeChill.id}`, title: 'Break · Running', kind: 'chill-running',
-      from: activeChill.startedAt, to: Math.max(now, activeChill.startedAt + 1000),
+      from: activeChill.startedAt, to: rawTo,
       ...(deadline && deadline >= start && deadline < end ? { deadline: minute(deadline) } : {}),
-    });
+    }, deadline);
   }
   const chillBlocks = [...blocks].sort((a, b) => a.from - b.from);
   const runs = new Map<string, FocusSession[]>();
