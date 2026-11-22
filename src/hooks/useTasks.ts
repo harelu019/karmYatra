@@ -1,3 +1,5 @@
+import { subMonths, subWeeks } from 'date-fns';
+import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
 import { taskDuplicateInput } from '@/utils/taskDuplicate';
 import { normalizeTaskTitle } from "@/utils/taskTitle";
@@ -98,6 +100,7 @@ export interface UseTasksReturn {
   canRedoTaskAction: boolean;
   redoLastTaskAction: () => Promise<void>;
   undoLastTaskAction: () => Promise<void>;
+  permanentlyDeleteTask: (taskId: string) => Promise<void>;
   restoreTask: (taskId: string) => Promise<void>;
   editTaskRecurrence: (taskId: string, recurrence: TaskRecurrence | null, scope: RecurrenceEditScope) => Promise<void>;
   editRecurringSeries: (seriesId: string, rule: TaskRecurrence | null, effectiveDate: string | 'series') => Promise<void>;
@@ -147,7 +150,7 @@ export interface UseTasksReturn {
 }
 
 function useTasksState(): UseTasksReturn {
-  const { settings } = useSettings();
+  const { settings, refreshing } = useSettings();
   const { user } = useAuth();
   const uid = user?.uid ?? '';
 
@@ -170,7 +173,7 @@ function useTasksState(): UseTasksReturn {
   const latestTasks = useRef(storedTasks);
   latestTasks.current = storedTasks;
   const tasks = useMemo(() => storedTasks.filter((task) => !task.deletedAt), [storedTasks]);
-  const trashedTasks = useMemo(() => storedTasks.filter((task) => task.deletedAt), [storedTasks]);
+  const trashedTasks = useMemo(() => storedTasks.filter(task => task.deletedAt && !task.purged), [storedTasks]);
   const undoStack = useRef<TaskUndoAction[]>([]);
   const redoStack = useRef<TaskUndoAction[]>([]);
   const [undoCount, setUndoCount] = useState(0);
@@ -519,10 +522,56 @@ function useTasksState(): UseTasksReturn {
   const deleteTask = (taskId: string) => trashTasks([taskId], 'Task moved to Trash');
   const restoreTask = async (taskId: string) => {
     rememberUndo(await commitTaskChanges(commandContext, [taskId], 'Task restored', (tasks) =>
-      new Map(tasks.map((task) => [task.id, task.deletedAt ? {
+      new Map(tasks.map((task) => [task.id, task.deletedAt && !task.purged ? {
         deletedAt: undefined, ...(task.recurrenceSeriesId ? { recurrenceException: true } : {}),
       } : {}])), { allowTrashed: true }));
   };
+
+  const purging = useRef(new Set<string>());
+  const permanentlyDeleteTask = useCallback(async (taskId: string) => {
+    const task = latestTasks.current.find(item => item.id === taskId);
+    if (!uid || !task?.deletedAt || task.purged || purging.current.has(taskId)) return;
+    purging.current.add(taskId);
+    try {
+      await purgeTrashedTask(uid, taskId, task.deletedAt);
+      if (activeUid.current !== uid) return;
+      for (const stack of [undoStack, redoStack]) {
+        stack.current = stack.current.flatMap(action => {
+          const changes = action.changes.filter(change => change.id !== taskId);
+          return changes.length ? [{ ...action, changes }] : [];
+        });
+      }
+      setUndoCount(undoStack.current.length);
+      setRedoCount(redoStack.current.length);
+    } finally {
+      purging.current.delete(taskId);
+    }
+  }, [uid]);
+
+  useEffect(() => {
+    const policy = settings.trashRetention;
+    if (policy === 'off' || refreshing || loading) return;
+    let stopped = false;
+    let running = false;
+    const clean = async () => {
+      if (running || activeUid.current !== uid || (uid !== LOCAL_WORKSPACE_UID && (!navigator.onLine || getFirestoreNetworkPaused()))) return;
+      running = true;
+      try {
+        const now = new Date();
+        const cutoff = (policy === 'week' ? subWeeks(now, 1) : subMonths(now, policy === 'month' ? 1 : 3)).getTime();
+        for (const task of latestTasks.current) {
+          if (stopped) break;
+          if (!task.deletedAt || task.purged || !(Date.parse(task.deletedAt) <= cutoff)) continue;
+          try { await permanentlyDeleteTask(task.id); } catch { /* Retry on the next cleanup interval. */ }
+        }
+      } finally {
+        running = false;
+      }
+    };
+    void clean();
+    const interval = window.setInterval(() => void clean(), 60 * 60 * 1000);
+    return () => { stopped = true; window.clearInterval(interval); };
+  }, [loading, refreshing, settings.trashRetention, permanentlyDeleteTask, uid]);
 
   const assignTaskToTodaySegment = (taskId: string, segmentId: string, segmentName: string) =>
     changeTaskFields([taskId], { dateId: todayId, segmentId, segmentName }, 'Task linked to a time block', undefined, true);
@@ -819,6 +868,7 @@ function useTasksState(): UseTasksReturn {
     editRecurringSeries,
     moveTaskDate,
     restoreTask,
+    permanentlyDeleteTask,
     canUndoTaskAction: undoCount > 0,
     canRedoTaskAction: redoCount > 0,
     redoLastTaskAction,

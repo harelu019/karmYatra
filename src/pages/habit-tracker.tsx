@@ -1,5 +1,6 @@
+import { useSearch } from 'wouter';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { collapseMotion, surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { Archive, ChevronDown, Pencil, RotateCcw, Trash2 } from 'lucide-react';
@@ -41,6 +42,18 @@ export default function HabitTrackerPage() {
   const [habitOpener, setHabitOpener] = useState<HTMLElement | null>(null);
   const [isCreatingHabit, setIsCreatingHabit] = useState(false);
   const [archivedExpanded, setArchivedExpanded] = useState(false);
+
+  const search = useSearch();
+  const request = new URLSearchParams(search).get('habitId');
+  const handledRequest = useRef<string | null>(null);
+  useEffect(() => {
+    if (!request) { handledRequest.current = null; return; }
+    if (request === handledRequest.current) return;
+    const habit = savedHabits.find(item => item.id === request);
+    if (!habit) return;
+    handledRequest.current = request;
+    setEditingHabit(habit);
+  }, [request, savedHabits]);
 
   const archivedHabits = useMemo(() => savedHabits.filter(habit => habit.archivedAt).sort((a, b) => a.name.localeCompare(b.name)), [savedHabits]);
   const masterHabits = useMemo(() => savedHabits.filter(habit => !habit.archivedAt), [savedHabits]);

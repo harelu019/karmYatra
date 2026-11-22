@@ -88,3 +88,36 @@ export function layoutTimeline<T>(intervals: TimelineInterval<T>[]): TimelinePla
   flush();
   return result;
 }
+
+/** Use non-overlapping widths, with room to expand when neighboring columns are empty. */
+export function layoutCalendarColumns<T>(intervals: TimelineInterval<T>[]): TimelinePlacement<T>[] {
+  const sorted = [...intervals].sort((a, b) => a.top - b.top || b.height - a.height || a.key.localeCompare(b.key));
+  const result: TimelinePlacement<T>[] = [];
+  let group: TimelinePlacement<T>[][] = [];
+  let groupEnd = -Infinity;
+  const overlaps = (a: TimelineInterval<T>, b: TimelineInterval<T>) =>
+    a.top < b.top + b.height && b.top < a.top + a.height;
+  const flush = () => {
+    for (const column of group) {
+      for (const placement of column) {
+        let end = placement.layer + 1;
+        while (end < group.length && !group[end].some(item => overlaps(item, placement))) end++;
+        placement.maxLayer = group.length - 1;
+        placement.leftPct = placement.layer / group.length * 100;
+        placement.widthPct = (end - placement.layer) / group.length * 100;
+        result.push(placement);
+      }
+    }
+    group = [];
+    groupEnd = -Infinity;
+  };
+  for (const item of sorted) {
+    if (item.top >= groupEnd) flush();
+    const available = group.findIndex(column => !overlaps(column[column.length - 1], item));
+    const layer = available === -1 ? group.length : available;
+    (group[layer] ??= []).push({ ...item, layer, maxLayer: 0, zIndex: layer, leftPct: 0, widthPct: 100 });
+    groupEnd = Math.max(groupEnd, item.top + item.height);
+  }
+  flush();
+  return result;
+}

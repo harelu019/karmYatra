@@ -1,3 +1,4 @@
+import { journalFields } from '@/utils/journalMethods';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useSettings } from '@/context/SettingsContext';
 import { totalChillSeconds } from '@/utils/chillTime';
@@ -111,7 +112,8 @@ export function AccomplishmentsPanel({
         <div className="flex flex-col gap-2">
           {entries.map((entry) => {
             const isExpanded = expandedDate === entry.date;
-            const preview = entry.good || entry.improve || entry.wrong || 'Nothing logged';
+            const fields = journalFields(entry);
+            const preview = fields.find(field => field.text.trim())?.text || 'Nothing logged';
             return (
               <button
                 key={entry.date}
@@ -130,9 +132,7 @@ export function AccomplishmentsPanel({
                 </p>
                 {isExpanded && (
                   <div className="mt-2 space-y-1.5 border-t border-border/40 pt-2 text-xs text-muted-foreground">
-                    <p><span className="font-bold text-foreground">Proud:</span> {entry.good || 'Nothing logged'}</p>
-                    <p><span className="font-bold text-foreground">Improve:</span> {entry.improve || 'Nothing logged'}</p>
-                    <p><span className="font-bold text-foreground">Wrong:</span> {entry.wrong || 'Nothing logged'}</p>
+                    {fields.map((field, index) => <p key={index}><span className="font-bold text-foreground">{field.heading}</span> {field.text || 'No response'}</p>)}
                   </div>
                 )}
               </button>

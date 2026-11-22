@@ -106,6 +106,7 @@ export interface SegmentTask {
   recurrenceRules?: RecurrenceRuleChange[];
   recurrenceFieldChanges?: RecurrenceFieldChange[];
   deletedAt?: string;
+  purged?: boolean;
   lastTaskMutationId?: string;
   /** If created from a template, reference template id */
   templateId?: string;

@@ -1,3 +1,10 @@
+import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
+import { useScheduleGesture, type ScheduleGestureItem, type ScheduleGesturePreview } from '@/hooks/useScheduleGesture';
+import { clockLabel, scheduleGestureSlot } from '@/utils/schedulePlacement';
+import { eventAccent, validScheduleColor } from '@/components/schedule/calendarColors';
+import type { NewCalendarEvent } from '@/hooks/useCalendarEvents';
+import './schedule.css';
 import { Coffee } from 'lucide-react';
 import { isCurrentCycleBreak, mergeBreakSessions } from '@/utils/cycleBreaks';
 import { useChillSessions } from '@/hooks/useChillSessions';
@@ -10,7 +17,6 @@ import { totalChillSeconds } from '@/utils/chillTime';
 import { focusSecondsWithin } from '@/utils/dayReviewSummary';
 import { recordedFocusForCalendar } from '@/utils/recordedFocusForCalendar';
 import type { ChillSession } from '@/types/chill';
-import { surfaceMotion } from '@/lib/uiMotion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { EventEditor } from '@/components/schedule/EventEditor';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
@@ -18,23 +24,21 @@ import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
 import { useEffect, useMemo, useState } from 'react';
-import { motion } from 'framer-motion';
 import {
-  addDays, eachDayOfInterval, endOfMonth, endOfWeek, format, getISOWeek, isSameMonth, parseISO, startOfMonth, startOfWeek,
+  addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Timer,
+  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, Plus, SlidersHorizontal, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useLocation, useSearch } from 'wouter';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { getTodayId, useHabits, useScheduleSegments } from '@/hooks/useHabits';
+import { useHabits, useScheduleSegments } from '@/hooks/useHabits';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { SegmentTask } from '@/types/tasks';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
-import { getSessionFocusDayId } from '@/utils/focusTime';
 import { useSettings } from '@/context/SettingsContext';
 import type { CalendarEvent } from '@/hooks/useCalendarEvents';
 import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
@@ -48,28 +52,16 @@ import { HabitTemplatesPanel } from '@/pages/habit-templates';
 import type { TimeSegment } from '@/types/habits';
 import { Button } from '@/components/ui/button';
 import { DateJump } from '@/components/ui/date-jump';
-import { layoutTimeline, type TimelinePlacement } from '@/utils/timelineLayout';
+import { layoutCalendarColumns, type TimelinePlacement } from '@/utils/timelineLayout';
 
 type ScheduleViewMode = 'day' | 'week' | 'month';
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
-const HOUR_HEIGHT = 92;
-const WEEK_ALL_DAY_HEIGHT = 112;
 const DAY_START_MINUTES = 0;
 const DAY_END_MINUTES = 24 * 60;
-const DAILY_CAPACITY_MINUTES = 8 * 60;
-const EVENT_COLORS = [
-  { border: 'rgba(56,189,248,.55)', background: 'rgba(56,189,248,.20)', text: '#bae6fd' },
-  { border: 'rgba(167,139,250,.55)', background: 'rgba(167,139,250,.20)', text: '#ddd6fe' },
-  { border: 'rgba(244,114,182,.55)', background: 'rgba(244,114,182,.20)', text: '#fbcfe8' },
-  { border: 'rgba(52,211,153,.55)', background: 'rgba(52,211,153,.20)', text: '#a7f3d0' },
-  { border: 'rgba(251,191,36,.55)', background: 'rgba(251,191,36,.20)', text: '#fde68a' },
-  { border: 'rgba(251,146,60,.55)', background: 'rgba(251,146,60,.20)', text: '#fed7aa' },
-];
+const allDayOrUntimed = (event: CalendarEvent) => event.isAllDay || timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES;
 
-function eventColor(id: string) {
-  let hash = 0;
-  for (let index = 0; index < id.length; index += 1) hash = (hash * 31 + id.charCodeAt(index)) | 0;
-  return EVENT_COLORS[Math.abs(hash) % EVENT_COLORS.length];
+function calendarAccent(color: string): React.CSSProperties {
+  return { '--calendar-accent': color } as React.CSSProperties;
 }
 
 function timelineStyle(placement: TimelinePlacement<unknown>): React.CSSProperties {
@@ -78,7 +70,7 @@ function timelineStyle(placement: TimelinePlacement<unknown>): React.CSSProperti
     height: placement.height,
     left: `calc(${placement.leftPct}% + 2px)`,
     width: `calc(${placement.widthPct}% - 4px)`,
-    zIndex: 10 + Math.min(placement.zIndex, 14),
+    zIndex: 5,
   };
 }
 
@@ -102,11 +94,6 @@ function timeToMinutes(value?: string): number | null {
   return hours * 60 + minutes;
 }
 
-function timeFromMinutes(value: number): string {
-  const rounded = Math.max(0, Math.min(23 * 60 + 45, Math.round(value / 15) * 15));
-  return `${String(Math.floor(rounded / 60)).padStart(2, '0')}:${String(rounded % 60).padStart(2, '0')}`;
-}
-
 function findSegmentForTime(segments: { id: string; name: string; startTime: string; endTime: string; endsNextDay?: boolean }[], minute: number) {
   return segments.find((segment) => {
     const start = timeToMinutes(segment.startTime);
@@ -127,8 +114,16 @@ export default function SchedulePage() {
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('day');
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [dayTasksExpanded, setDayTasksExpanded] = useState(false);
-  const [measuredShelfHeight, setMeasuredShelfHeight] = useState(96);
-  const [weekShelfHeight, setWeekShelfHeight] = useState(WEEK_ALL_DAY_HEIGHT);
+  const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
+  const [showRecorded, setShowRecorded] = useState(true);
+  const [showCompleted, setShowCompleted] = useState(true);
+  const [showPlannerSummary, setShowPlannerSummary] = useState(false);
+  const [showTemplates, setShowTemplates] = useState(false);
+  const [taskSeed, setTaskSeed] = useState<{ date: string; time?: string } | null>(null);
+  const [eventSeed, setEventSeed] = useState<NewCalendarEvent | null>(null);
+  const scrollRef = React.useRef<HTMLDivElement>(null);
+  const HOUR_HEIGHT = density === 'compact' ? 48 : 66;
+  const shelfHeight = dayTasksExpanded ? 156 : 48;
   const [segmentModalOpen, setSegmentModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
@@ -136,9 +131,6 @@ export default function SchedulePage() {
   const [chillOpener, setChillOpener] = useState<HTMLElement | null>(null);
   const [editingChill, setEditingChill] = useState<ChillSession | null>(null);
   const [editingFocusSession, setEditingFocusSession] = useState<FocusSession | null>(null);
-  const dayTaskShelfRef = React.useRef<HTMLDivElement>(null);
-  const weekShelfContents = React.useRef(new Map<string, HTMLDivElement>());
-  const templatesRef = React.useRef<HTMLDivElement>(null);
   const nowMarker = React.useRef<HTMLDivElement>(null);
   const clock = new Date(useWallClock());
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
@@ -169,39 +161,60 @@ export default function SchedulePage() {
   const { calendar: calendarEventState } = useCalendarIntegration();
   const { events, removeEvent } = calendarEventState;
   const { goals } = useGoals();
-  const todayId = getTodayId();
+  const todayId = toDateId(clock);
+  const capacity = Math.max(1, settings.dailyFocusGoalMinutes);
+  const weekStart = settings.weekStartsOn === 'sunday' ? 0 : 1;
 
+  const stepRange = (direction: number) => setSelectedDate(current =>
+    viewMode === 'month' ? addMonths(current, direction) : addDays(current, viewMode === 'week' ? 7 * direction : direction));
 
+  const jumpNow = () => {
+    const target = nowMarker.current;
+    const scroller = scrollRef.current;
+    if (!target || !scroller) return;
+    const delta = target.getBoundingClientRect().top - scroller.getBoundingClientRect().top - scroller.clientHeight / 2;
+    scroller.scrollTo({ top: scroller.scrollTop + delta, behavior: settings.reduceMotion ? 'instant' : 'smooth' });
+  };
+
+  const openNewEvent = (dateId = toDateId(selectedDate), minute?: number) => {
+    const currentTime = dateId === todayId ? nowMinutes : 9 * 60;
+    const rounded = Math.max(0, Math.min(1410, Math.round((minute ?? currentTime) / 5) * 5));
+    setEditingEvent(null);
+    setEventSeed({ title: '', dateId, startTime: clockLabel(rounded), endTime: clockLabel(rounded + 30), isAllDay: false });
+  };
 
   useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented || !settings.enableShortcuts || isTypingTarget(event.target)) return;
-      if (document.querySelector('[role="dialog"]')) return;
-
-      const nextView: Array<[string, ScheduleViewMode]> = [['schedule:day', 'day'], ['schedule:week', 'week'], ['schedule:month', 'month']];
-      const mode = nextView.find(([id]) => shortcutMatches(event, shortcutBinding(settings.keyboardBindings, id)))?.[1];
-      if (!mode) return;
-
+      if (event.defaultPrevented || event.isComposing || !settings.enableShortcuts || isTypingTarget(event.target)) return;
+      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
+      const bindings = settings.keyboardBindings;
+      const actions: Array<[string, () => void]> = [
+        ['schedule:day', () => setViewMode('day')], ['schedule:week', () => setViewMode('week')],
+        ['schedule:month', () => setViewMode('month')], ['schedule:today', () => setSelectedDate(new Date())],
+        ['schedule:previous', () => stepRange(-1)], ['schedule:next', () => stepRange(1)],
+        ['schedule:now', jumpNow], ['schedule:newEvent', () => openNewEvent()],
+      ];
+      const action = actions.find(([id]) => shortcutMatches(event, shortcutBinding(bindings, id)));
+      if (!action) return;
       event.preventDefault();
-      setViewMode(mode);
+      if (!event.repeat) action[1]();
     }
-
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settings.enableShortcuts, settings.keyboardBindings]);
+  }, [settings.enableShortcuts, settings.keyboardBindings, settings.reduceMotion, viewMode, selectedDate, todayId, nowMinutes]);
 
   const weekDays = useMemo(() => {
-    const start = startOfWeek(selectedDate, { weekStartsOn: 1 });
-    return eachDayOfInterval({ start, end: endOfWeek(selectedDate, { weekStartsOn: 1 }) });
-  }, [selectedDate]);
+    const start = startOfWeek(selectedDate, { weekStartsOn: weekStart });
+    return eachDayOfInterval({ start, end: endOfWeek(selectedDate, { weekStartsOn: weekStart }) });
+  }, [selectedDate, weekStart]);
   const weekDateIds = useMemo(() => weekDays.map(toDateId), [weekDays]);
   const monthDays = useMemo(() => {
-    const start = startOfWeek(startOfMonth(selectedDate), { weekStartsOn: 1 });
-    const end = endOfWeek(endOfMonth(selectedDate), { weekStartsOn: 1 });
+    const start = startOfWeek(startOfMonth(selectedDate), { weekStartsOn: weekStart });
+    const end = endOfWeek(endOfMonth(selectedDate), { weekStartsOn: weekStart });
     return eachDayOfInterval({ start, end });
-  }, [selectedDate]);
-  const visibleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : weekDateIds, [viewMode, monthDays, weekDateIds]);
-  const segmentsByDate = useScheduleSegments(visibleDateIds);
+  }, [selectedDate, weekStart]);
+  const scheduleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : viewMode === 'week' ? weekDateIds : [toDateId(selectedDate)], [viewMode, monthDays, weekDateIds, selectedDate]);
+  const segmentsByDate = useScheduleSegments(scheduleDateIds);
   const selectedDateId = toDateId(selectedDate);
   const { savedHabits: habitLibrary, segments: selectedDaySegments, allDayHabits, segmentTemplates, dayTemplates, historyLogs, createSegment, updateSegment, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
   const trackingSegment = selectedDaySegments.find((segment) => segment.id === trackingSegmentId) ?? null;
@@ -209,61 +222,33 @@ export default function SchedulePage() {
 
   const tasksByDate = useMemo(() => {
     const result: Record<string, SegmentTask[]> = {};
-    for (const task of getTasksForDates(visibleDateIds)) {
+    for (const task of getTasksForDates(scheduleDateIds)) {
       if (!task.dateId || task.dateId === 'inbox') continue;
       (result[task.dateId] ??= []).push(task);
     }
     return result;
-  }, [getTasksForDates, visibleDateIds]);
+  }, [getTasksForDates, scheduleDateIds]);
   const eventsByDate = useMemo(() => {
     const result: Record<string, CalendarEvent[]> = {};
     for (const event of events) (result[event.dateId] ??= []).push(event);
     return result;
   }, [events]);
   const selectedDayTasks = (tasksByDate[selectedDateId] ?? []).filter((task) => task.status !== 'dropped');
-  const selectedDayEvents = eventsByDate[selectedDateId] ?? [];
-  const allDayHeight = !dayTasksExpanded ? 48 : viewMode === 'day' ? measuredShelfHeight : weekShelfHeight;
-  useEffect(() => {
-    if (viewMode !== 'week' || !window.ResizeObserver) return;
-    const measure = () => setWeekShelfHeight(Math.max(WEEK_ALL_DAY_HEIGHT,
-      ...Array.from(weekShelfContents.current.values(), (node) => Math.ceil(node.getBoundingClientRect().height) + 44)));
-    const observer = new ResizeObserver(measure);
-    weekShelfContents.current.forEach((node) => observer.observe(node));
-    measure();
-    return () => observer.disconnect();
-  }, [viewMode, weekDateIds, tasksByDate, eventsByDate]);
-  useEffect(() => {
-    if (viewMode !== 'day' || !window.ResizeObserver) return;
-    const shelf = dayTaskShelfRef.current;
-    if (!shelf || !dayTasksExpanded) return;
-    const measure = () => setMeasuredShelfHeight(shelf.getBoundingClientRect().height);
-    const observer = new ResizeObserver(measure);
-    observer.observe(shelf);
-    measure();
-    return () => observer.disconnect();
-  }, [viewMode, selectedDateId, dayTasksExpanded]);
-
-  const sessionsByDate = useMemo(() => {
-    const result: Record<string, typeof sessions> = {};
-    for (const session of sessions) {
-      if (session.phase !== 'focus') continue;
-      const dateId = getSessionFocusDayId(session, settings.dayBoundaryHour);
-      if (dateId) (result[dateId] ??= []).push(session);
-    }
-    return result;
-  }, [sessions, settings.dayBoundaryHour]);
-
-  const focusedMinutes = (dateId: string) => Math.round((sessionsByDate[dateId] ?? []).reduce((sum, session) => sum + session.durationSeconds, 0) / 60);
-  const totalFocusMinutes = Math.round(sessions.reduce((total, session) => total + focusSecondsWithin(session, ...calendarDayBounds(selectedDateId)), 0) / 60);
+  const focusMinutesByDate = useMemo(() => {
+    const ids = new Set([...scheduleDateIds, ...weekDateIds]);
+    return Object.fromEntries([...ids].map(dateId => {
+      const bounds = calendarDayBounds(dateId);
+      return [dateId, Math.round(sessions.reduce((total, session) => total + focusSecondsWithin(session, ...bounds), 0) / 60)];
+    }));
+  }, [scheduleDateIds, weekDateIds, sessions]);
+  const totalFocusMinutes = focusMinutesByDate[selectedDateId] ?? 0;
   const plannedMinutes = (dateId: string) => (tasksByDate[dateId] ?? [])
     .filter((task) => task.status !== 'dropped')
     .reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
 
   const openEventEditor = (event: CalendarEvent) => {
-    setSelectedDate(parseISO(event.dateId));
-    setViewMode('day');
+    setEventSeed(null);
     setEditingEvent(event);
-
   };
   useEffect(() => {
     const query = new URLSearchParams(search);
@@ -282,88 +267,110 @@ export default function SchedulePage() {
     }
     openedCalendarLink.current = key;
   }, [search, events]);
-  const renderEvent = (event: CalendarEvent, placement?: TimelinePlacement<unknown>) => {
-    const onTimeline = Boolean(placement);
-    if (onTimeline && event.isAllDay) return null;
-    const color = eventColor(event.id);
-    const invalidStart = !event.isAllDay && (timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES);
-    const timeLabel = event.isAllDay ? 'All day' : invalidStart ? 'Invalid time' : event.startTime;
-    const content = <><CalendarClock className="mt-0.5 h-3 w-3 shrink-0" /><span className="min-w-0 flex-1 truncate">{timeLabel ? `${timeLabel} · ` : ''}{event.title}</span></>;
-    const verticalPad = onTimeline && placement && placement.height < 28 ? 'py-0.5' : 'py-1';
-    const className = `pointer-events-auto flex min-w-0 shrink-0 items-start gap-1.5 overflow-hidden rounded-lg border px-2 ${verticalPad} text-left text-[10px] font-medium leading-tight shadow-sm transition-[filter,box-shadow] duration-150 ease-out ${onTimeline ? 'absolute ring-1 ring-background/85' : 'z-20 w-full'} ${event.source && event.source !== 'manual' ? 'cursor-default' : 'hover:brightness-110'}`;
-    const style: React.CSSProperties = {
-      borderColor: color.border,
-      background: onTimeline
-        ? `linear-gradient(${color.background}, ${color.background}), hsl(var(--card))`
-        : color.background,
-      color: color.text,
-      ...(placement ? timelineStyle(placement) : {}),
-    };
-    if (event.source && event.source !== 'manual') return <div key={event.id} className={className} style={style} title={event.notes || event.title}>{content}</div>;
-    return <button key={event.id} type="button" onClick={(click) => { click.stopPropagation(); openEventEditor(event); }} className={`${className} hover:brightness-110`} style={style}>{content}</button>;
+  const eventTarget = (event: CalendarEvent): ScheduleGestureItem => {
+    const start = timeToMinutes(event.startTime) ?? 0;
+    const end = timeToMinutes(event.endTime) ?? start + 30;
+    return { id: `event:${event.id}`, title: event.title, allDay: event.isAllDay,
+      untimed: allDayOrUntimed(event), slot: { dateId: event.dateId, start, end: Math.max(start + 1, end) } };
   };
 
-  const handleDropOnDay = async (event: React.DragEvent<HTMLElement>, dateId: string, top: number, height: number) => {
-    event.preventDefault();
-    const taskId = event.dataTransfer.getData('text/plain');
-    const task = [...allTasks, ...Object.values(tasksByDate).flat()].find((item) => item.id === taskId);
-    if (!taskId || !task) return;
-    const localY = Math.max(0, Math.min(height, event.clientY - top));
-    const minuteOffset = (localY / height) * (DAY_END_MINUTES - DAY_START_MINUTES);
-    const scheduledTime = timeFromMinutes(DAY_START_MINUTES + minuteOffset);
-    const targetSegment = findSegmentForTime(segmentsByDate[dateId] ?? [], timeToMinutes(scheduledTime) ?? DAY_START_MINUTES);
+  const taskTarget = (task: SegmentTask): ScheduleGestureItem => {
+    const minute = timeToMinutes(task.scheduledTime);
+    const start = minute === null || minute >= 1440 ? 0 : minute;
+    return { id: `task:${task.id}`, title: task.title, untimed: minute === null || minute >= 1440,
+      slot: { dateId: task.dateId, start, end: Math.min(1440, start + Math.max(1, task.estimatedMinutes ?? 45)) } };
+  };
+
+  const changesInFlight = React.useRef(new Set<string>());
+  const findTask = (id: string) => allTasks.find(task => task.id === id)
+    ?? Object.values(tasksByDate).flat().find(task => task.id === id);
+
+  const commitPlacement = async ({ item, slot, shelf, dayOnly, kind }: ScheduleGesturePreview) => {
+    if (changesInFlight.current.has(item.id)) return;
+    const id = item.id.slice(item.id.indexOf(':') + 1);
+    changesInFlight.current.add(item.id);
     try {
-      await editTask(taskId, {
-        dateId,
-        isInbox: false,
-        scheduledTime,
-        segmentId: targetSegment?.id ?? '',
-        segmentName: targetSegment?.name ?? '',
-      });
-      toast.success(`Scheduled at ${scheduledTime}`);
-    } catch {
-      toast.error('Could not schedule this task');
+      if (item.id.startsWith('event:')) {
+        const event = events.find(current => current.id === id);
+        if (!event) throw new Error('This event is unavailable.');
+        const current = eventTarget(event);
+        if (current.slot.dateId !== item.slot.dateId || current.slot.start !== item.slot.start || current.slot.end !== item.slot.end) {
+          throw new Error('This event moved while you were editing.');
+        }
+        const isAllDay = Boolean(event.isAllDay || (shelf && !dayOnly));
+        const startTime = isAllDay || dayOnly ? event.startTime : clockLabel(slot.start);
+        const endTime = isAllDay || dayOnly ? event.endTime : clockLabel(slot.end);
+        if (slot.dateId === event.dateId && startTime === event.startTime && endTime === event.endTime && isAllDay === Boolean(event.isAllDay)) return;
+        await calendarEventState.placeEvent(id, event, { dateId: slot.dateId, startTime, endTime, isAllDay });
+      } else {
+        const task = findTask(id);
+        if (!task || task.status !== 'pending') throw new Error('Only pending tasks can be rescheduled.');
+        const current = taskTarget(task);
+        if (current.slot.dateId !== item.slot.dateId || current.slot.start !== item.slot.start || current.slot.end !== item.slot.end) {
+          throw new Error('This task moved while you were editing.');
+        }
+        const scheduledTime = dayOnly ? task.scheduledTime : shelf ? '' : clockLabel(slot.start);
+        const estimatedMinutes = !shelf && kind && kind !== 'move' ? slot.end - slot.start : task.estimatedMinutes;
+        if (slot.dateId === task.dateId && (scheduledTime ?? '') === (task.scheduledTime ?? '') && estimatedMinutes === task.estimatedMinutes) return;
+        const targetSegment = scheduledTime ? findSegmentForTime(
+          slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[slot.dateId] ?? [], timeToMinutes(scheduledTime) ?? 0,
+        ) : undefined;
+        await editTask(id, {
+          dateId: slot.dateId, isInbox: false, scheduledTime: scheduledTime ?? '', estimatedMinutes,
+          segmentId: targetSegment?.id ?? '', segmentName: targetSegment?.name ?? '',
+        }, { dateId: task.dateId, status: task.status, scheduledTime: task.scheduledTime, estimatedMinutes: task.estimatedMinutes });
+      }
+      toast.success(shelf && !dayOnly ? 'Moved to the all-day shelf' : dayOnly ? 'Date updated' : `Scheduled for ${clockLabel(slot.start)}`);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not update the calendar.');
+    } finally {
+      changesInFlight.current.delete(item.id);
     }
   };
-
-  const handleDropOnHour = async (event: React.DragEvent<HTMLElement>, dateId: string, hour: number) => {
-    event.preventDefault();
-    event.stopPropagation();
-    const taskId = event.dataTransfer.getData('text/plain');
-    if (!taskId || ![...allTasks, ...Object.values(tasksByDate).flat()].some((task) => task.id === taskId)) return;
-    const scheduledTime = `${String(hour).padStart(2, '0')}:00`;
-    const targetSegment = findSegmentForTime(segmentsByDate[dateId] ?? [], hour * 60);
-    try {
-      await editTask(taskId, {
-        dateId,
-        isInbox: false,
-        scheduledTime,
-        segmentId: targetSegment?.id ?? '',
-        segmentName: targetSegment?.name ?? '',
-      });
-      toast.success('Task scheduled');
-    } catch {
-      toast.error('Could not schedule this task');
-    }
-  };
-
-  const handleDropOnDate = async (event: React.DragEvent<HTMLElement>, dateId: string) => {
+  const gesture = useScheduleGesture(scrollRef, preview => { void commitPlacement(preview); });
+  const handleTaskDrop = (event: React.DragEvent<HTMLElement>, dateId: string, minute?: number, dayOnly = false) => {
     event.preventDefault();
     event.stopPropagation();
-    const taskId = event.dataTransfer.getData('text/plain');
-    if (!taskId || ![...allTasks, ...Object.values(tasksByDate).flat()].some((task) => task.id === taskId)) return;
-    try {
-      await editTask(taskId, { dateId, isInbox: false, scheduledTime: '', segmentId: '', segmentName: '' });
-      toast.success('Task moved to this day without a time');
-    } catch {
-      toast.error('Could not move this task');
-    }
+    const task = findTask(event.dataTransfer.getData('text/plain'));
+    if (!task) return;
+    const item = taskTarget(task);
+    const slot = minute === undefined ? { ...item.slot, dateId } : scheduleGestureSlot(item.slot, 'move', dateId, minute);
+    void commitPlacement({ item, slot, shelf: minute === undefined, dayOnly, kind: 'move' });
+  };
+
+  const resizeHandles = (item: ScheduleGestureItem) => <>
+    {(['start', 'end'] as const).map(edge => <span key={edge} aria-hidden="true"
+      className={`schedule-resize-edge schedule-resize-${edge}`}
+      onPointerDown={event => { event.stopPropagation(); gesture.start(event, item, edge); }} />)}
+  </>;
+
+  const renderEvent = (event: CalendarEvent, placement?: TimelinePlacement<unknown>, month = false) => {
+    const readOnly = Boolean(event.source && event.source !== 'manual');
+    const time = event.isAllDay ? 'All day' : event.startTime || 'Time unavailable';
+    const item = eventTarget(event);
+    return <button key={event.id} type="button"
+      className={`schedule-entry schedule-event ${placement ? 'schedule-positioned' : ''} ${month ? 'schedule-month-entry' : ''} ${readOnly ? '' : 'schedule-movable'}`}
+      style={{ ...calendarAccent(eventAccent(event)), ...(placement ? timelineStyle(placement) : {}) }}
+      onPointerDown={readOnly ? undefined : pointer => gesture.start(pointer, item)}
+      onKeyDown={readOnly || !settings.enableShortcuts ? undefined : key => gesture.onCardKey(key, item)}
+      onClick={() => { if (!gesture.consumeClick()) openEventEditor(event); }}
+      aria-label={`${event.title}, ${time}${readOnly ? `, imported from ${event.source === 'google' ? 'Google Calendar' : 'ICS'}` : ''}`}
+      title={`${event.title} · ${time}${event.isAllDay ? '' : `–${event.endTime}`}`}>
+      {readOnly ? <LockKeyhole aria-hidden="true" className="schedule-entry-icon" /> :
+        <span data-schedule-drag-grip className="schedule-entry-grip" aria-hidden="true"><GripVertical className="schedule-entry-icon" /></span>}
+      <span className="min-w-0 flex-1">
+        <span className="block truncate font-semibold">{event.title}</span>
+        {(!placement || placement.height >= 32) && !month && <span className="block truncate text-[10px] text-muted-foreground">{time}{event.isAllDay ? '' : `–${event.endTime}`}</span>}
+      </span>
+      {!readOnly && placement && resizeHandles(item)}
+    </button>;
   };
 
   const completion = useSmoothCompletion(selectedDateId);
 
   const renderCalendarTask = (task: SegmentTask, compact = false, onTimeline = false, timelineHeight?: number) => {
     const category = categories.find((item) => item.id === task.categoryId);
+    const item = taskTarget(task);
     const completed = (task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
     const toggle = (element: Element) => completion.toggleCompletion(task.id, task.status === 'finished', element, () => toggleTaskStatus(task.id));
     const compactTimeline = onTimeline && timelineHeight !== undefined && timelineHeight < 30;
@@ -374,15 +381,14 @@ export default function SchedulePage() {
       <div
         key={task.id}
         data-completing={completion.isCompleting(task.id)}
-        draggable
-        onDragStart={(event) => event.dataTransfer.setData('text/plain', task.id)}
-        className={`group flex w-full shrink-0 items-start gap-[0.8625rem] overflow-hidden rounded-lg border px-2 text-left text-xs leading-tight transition-[filter,box-shadow] duration-150 ease-out hover:brightness-110 ${sizeClass} ${completed ? 'opacity-60' : ''}`}
-        style={{
-          borderColor: category?.color || 'rgba(167,123,243,.55)',
-          backgroundColor: category?.color ? `${category.color}26` : 'rgba(167,123,243,.16)',
-          color: 'var(--foreground)',
-        }}
+        onPointerDown={task.status === 'pending' ? event => {
+          if (!(event.target as HTMLElement).closest('[role="checkbox"]')) gesture.start(event, item);
+        } : undefined}
+        onKeyDown={task.status === 'pending' && settings.enableShortcuts ? event => gesture.onCardKey(event, item) : undefined}
+        className={`schedule-entry schedule-task group gap-2 ${sizeClass} ${completed ? 'opacity-70' : ''} ${task.status === 'pending' ? 'schedule-movable' : ''}`}
+        style={calendarAccent(validScheduleColor(category?.color) ?? '#8457d5')}
       >
+        {task.status === 'pending' && <span data-schedule-drag-grip aria-hidden="true" className="schedule-entry-grip"><GripVertical className="schedule-entry-icon" /></span>}
         <span className="mt-0.5 inline-flex shrink-0" onClick={(event) => event.stopPropagation()}>
           <span
             role="checkbox"
@@ -394,7 +400,7 @@ export default function SchedulePage() {
           ><Check aria-hidden="true" /></span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); setInspectingTask(task); }} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
+          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
           {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
@@ -410,17 +416,12 @@ export default function SchedulePage() {
     );
   };
 
-  const scheduledBlock = (task: SegmentTask, placement: TimelinePlacement<unknown>) => {
-    return (
-      <div
-        key={task.id}
-        className="pointer-events-auto absolute overflow-hidden rounded-lg bg-card shadow-sm ring-1 ring-background/85"
-        style={timelineStyle(placement)}
-      >
-        {renderCalendarTask(task, false, true, placement.height)}
-      </div>
-    );
-  };
+  const scheduledBlock = (task: SegmentTask, placement: TimelinePlacement<unknown>) => (
+    <div key={task.id} className="schedule-positioned schedule-task-wrapper" style={timelineStyle(placement)}>
+      {renderCalendarTask(task, placement.widthPct < 44 || viewMode === 'week', true, placement.height)}
+      {task.status === 'pending' && resizeHandles(taskTarget(task))}
+    </div>
+  );
 
   const openSegmentModal = (segment?: TimeSegment) => {
     setEditingEvent(null);
@@ -447,105 +448,122 @@ export default function SchedulePage() {
     }
   };
 
-  const recordedFocus = recordedFocusForCalendar(sessions, pendingFocusRecords, activeSession, clock.getTime());
+  const now = clock.getTime();
+  const recordedFocus = useMemo(() => recordedFocusForCalendar(sessions, pendingFocusRecords, activeSession, now),
+    [sessions, pendingFocusRecords, activeSession, now]);
+  const startMinute = React.useRef(nowMinutes);
+  startMinute.current = nowMinutes;
+  useEffect(() => {
+    const scroller = scrollRef.current;
+    if (!scroller || viewMode === 'month') return;
+    const hasToday = viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId);
+    scroller.scrollTop = Math.max(0, (hasToday ? startMinute.current - 90 : 7 * 60) / 60 * HOUR_HEIGHT);
+    if (hasToday && viewMode === 'week') {
+      const todayColumn = scroller.querySelector<HTMLElement>(`[data-schedule-date="${todayId}"]`);
+      if (todayColumn) scroller.scrollLeft = Math.max(0, todayColumn.offsetLeft - scroller.clientWidth / 3);
+    }
+  }, [viewMode, selectedDateId, todayId, weekDateIds, HOUR_HEIGHT]);
 
+  type TimelineItem = { type: 'task'; value: SegmentTask } | { type: 'event'; value: CalendarEvent }
+    | { type: 'recorded'; value: RecordedCalendarBlock } | { type: 'segment'; value: TimeSegment };
   const renderTimelineColumn = (date: Date, compact: boolean) => {
     const dateId = toDateId(date);
-    const tasks = (tasksByDate[dateId] ?? []).filter((task) => task.status !== 'dropped');
-    const floatingTasks = tasks.filter((task) => timeToMinutes(task.scheduledTime) === null || timeToMinutes(task.scheduledTime) === DAY_END_MINUTES);
-    const timedTasks = tasks.filter((task) => timeToMinutes(task.scheduledTime) !== null && timeToMinutes(task.scheduledTime) !== DAY_END_MINUTES);
+    const tasks = (tasksByDate[dateId] ?? []).filter(task => task.status === 'pending' || showCompleted && task.status === 'finished');
+    const floatingTasks = tasks.filter(task => taskTarget(task).untimed);
+    const timedTasks = tasks.filter(task => !taskTarget(task).untimed);
     const daySegments = compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments;
     const dayEvents = eventsByDate[dateId] ?? [];
-    const timeline = calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, clock.getTime());
-    const timelineItems = layoutTimeline<{ type: 'task'; value: SegmentTask } | { type: 'event'; value: CalendarEvent } | { type: 'recorded'; value: RecordedCalendarBlock } | { type: 'segment'; value: TimeSegment }>([
+    const allDayEvents = dayEvents.filter(allDayOrUntimed);
+    const timeline = showRecorded ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now) : [];
+    const geometry = (start: number, end: number, minimum = 16) => ({
+      top: start / 60 * HOUR_HEIGHT,
+      height: Math.min(Math.max(minimum, (end - start) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT),
+    });
+    const plan = [
       ...timedTasks.map(task => {
-        const start = timeToMinutes(task.scheduledTime)!;
-        return { item: { type: 'task' as const, value: task }, key: `task:${task.id}`, top: start / 60 * HOUR_HEIGHT,
-          height: Math.min(Math.max(16, Math.max(1, task.estimatedMinutes ?? 45) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
+        const { start, end } = taskTarget(task).slot;
+        return { item: { type: 'task' as const, value: task }, key: `task:${task.id}`, ...geometry(start, end) };
       }),
-      ...dayEvents.filter(event => !event.isAllDay && timeToMinutes(event.startTime) !== null && timeToMinutes(event.startTime) !== DAY_END_MINUTES).map(event => {
-        const start = timeToMinutes(event.startTime)!;
-        const parsedEnd = timeToMinutes(event.endTime);
-        const end = parsedEnd !== null && parsedEnd > start ? parsedEnd : start + 30;
-        return { item: { type: 'event' as const, value: event }, key: `event:${event.id}`, top: start / 60 * HOUR_HEIGHT,
-          height: Math.min(Math.max(16, (end - start) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT) };
+      ...dayEvents.filter(event => !allDayOrUntimed(event)).map(event => {
+        const { start, end } = eventTarget(event).slot;
+        return { item: { type: 'event' as const, value: event }, key: `event:${event.id}`, ...geometry(start, end) };
       }),
-      ...timeline.map(block => ({ item: { type: 'recorded' as const, value: block }, key: `recorded:${block.id}`,
-        top: block.start / 60 * HOUR_HEIGHT, height: Math.min(Math.max(2, block.duration / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - block.start) / 60 * HOUR_HEIGHT) })),
       ...daySegments.filter(segment => timeToMinutes(segment.startTime) !== null && timeToMinutes(segment.startTime) !== DAY_END_MINUTES && timeToMinutes(segment.endTime) !== null)
         .map(segment => ({ item: { type: 'segment' as const, value: segment }, key: `segment:${segment.id}`, ...segmentTimelineBounds(segment, HOUR_HEIGHT) })),
-    ]);
+    ];
+    const logged = timeline.filter(block => block.start < 1440 && block.duration > 0).map(block => ({
+      item: { type: 'recorded' as const, value: block }, key: `recorded:${block.id}`, ...geometry(block.start, block.start + block.duration, 4),
+    }));
+    const split = !compact && logged.length > 0;
+    const timelineItems = layoutCalendarColumns<TimelineItem>(split ? plan : [...plan, ...logged]);
     const [dayStart, dayEnd] = calendarDayBounds(dateId);
     const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
     const isToday = dateId === todayId;
     const minutes = plannedMinutes(dateId);
     const sleepStart = timeToMinutes(settings.sleepBlockStart);
     const sleepEnd = timeToMinutes(settings.sleepBlockEnd);
-    // The default is a live calendar overlay for today and future dates. Keep
-    // earlier days tied to their saved schedule instead of repainting history
-    // whenever the user changes the default sleep hours.
     const sleepRanges = dateId >= todayId && settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null
-      ? sleepEnd <= sleepStart
-        ? [[sleepStart, DAY_END_MINUTES], [0, sleepEnd]]
-        : [[sleepStart, sleepEnd]]
+      ? sleepEnd <= sleepStart ? [[sleepStart, DAY_END_MINUTES], [0, sleepEnd]] : [[sleepStart, sleepEnd]]
       : [];
+    const slotMinute = (event: { clientY: number; currentTarget: HTMLDivElement }) =>
+      (event.clientY - event.currentTarget.getBoundingClientRect().top) / HOUR_HEIGHT * 60;
+
+    const renderPlacement = (placement: TimelinePlacement<TimelineItem>) => {
+      const entry = placement.item;
+      if (entry.type === 'task') return scheduledBlock(entry.value, placement);
+      if (entry.type === 'event') return renderEvent(entry.value, placement);
+      if (entry.type === 'recorded') return <RecordedTimeTile key={placement.key} placement={{ ...placement, item: entry.value }}
+        style={timelineStyle(placement)} hourHeight={HOUR_HEIGHT} compact={compact || placement.widthPct < 50} onOpen={openRecordedBlock} />;
+      const segment = entry.value;
+      const horizontal = timelineStyle(placement);
+      return <ScheduleSegmentCard key={placement.key} segment={segment} hourHeight={HOUR_HEIGHT}
+        horizontalStyle={{ left: horizontal.left, width: horizontal.width, right: 'auto', pointerEvents: 'auto' }}
+        interactive={!compact} goalTitles={goals.filter(goal => segment.goalIds?.includes(goal.id)).map(goal => goal.title)}
+        onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }}
+        onChange={updates => changeSegmentTime(segment, updates)} onAction={action => void handleSegmentAction(segment, action)}>
+        {!compact && floatingTasks.filter(task => task.segmentId === segment.id).map(task => renderCalendarTask(task, true))}
+      </ScheduleSegmentCard>;
+    };
 
     return (
-      <div key={dateId} className="relative min-w-0 border-l border-border/55">
-        <button
-          type="button"
-          onClick={() => { setSelectedDate(date); setViewMode('day'); }}
-          className={`sticky top-0 z-30 flex h-20 w-full flex-col items-start justify-center border-b border-border/55 px-3 text-left surface-tint transition-colors hover:bg-primary/10 ${isToday ? 'bg-primary/15' : 'bg-card/95'}`}
-        >
-          <span className={`text-[10px] font-bold uppercase tracking-[.15em] ${isToday ? 'text-primary' : 'text-muted-foreground'}`}>{format(date, 'EEEE')}</span>
-          <span className="mt-0.5 flex w-full items-baseline justify-between gap-2">
-            <span className="font-serif text-lg font-semibold text-foreground">{format(date, 'MMM d')}</span>
-            <span className={`truncate text-[10px] font-medium ${minutes > DAILY_CAPACITY_MINUTES ? 'text-rose-400' : 'text-muted-foreground'}`}>{formatMinutes(minutes)} planned</span>
+      <div key={dateId} data-schedule-date={dateId} className="schedule-day-column relative min-w-0 border-l border-border/55">
+        <button type="button" onClick={() => { if (compact) { setSelectedDate(date); setViewMode('day'); } }}
+          disabled={!compact} aria-current={isToday ? 'date' : undefined}
+          className="schedule-day-header text-left">
+          <span className="flex items-center gap-2">
+            <span className={`schedule-date-number ${isToday ? 'is-today' : ''}`}>{format(date, 'd')}</span>
+            <span className="flex min-w-0 flex-col"><strong className="truncate text-xs">{format(date, compact ? 'EEE' : 'EEEE')}</strong>
+              <span className="truncate text-[10px] text-muted-foreground">{compact ? `${formatMinutes(minutes)} planned` : `${formatMinutes(focusMinutesByDate[dateId] ?? 0)} focus · ${formatMinutes(Math.floor(chillTotal / 60))} break · ${formatMinutes(minutes)} planned`}</span>
+            </span>
           </span>
-          {!compact && <span className="mt-0.5 text-[10px] text-muted-foreground">{formatMinutes(Math.round(sessions.reduce((sum, session) => sum + focusSecondsWithin(session, dayStart, dayEnd), 0) / 60))} focused · {formatMinutes(Math.floor(chillTotal / 60))} break · {tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
+          {split && <span className="schedule-lane-label flex justify-end gap-2 text-[10px] text-muted-foreground"><span>Plan</span><span>Recorded</span></span>}
         </button>
 
-        <div
-          ref={compact ? undefined : dayTaskShelfRef}
-          className={`app-glass-surface flex flex-col gap-1.5 border-b border-border/55 bg-background/35 p-2.5 ${compact && dayTasksExpanded ? 'overflow-y-auto' : 'overflow-hidden'} transition-[height] duration-300 ease-out motion-reduce:transition-none`}
-          style={{ height: !dayTasksExpanded ? 48 : compact ? weekShelfHeight : 'auto', minHeight: !compact && dayTasksExpanded ? 96 : undefined }}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => { void handleDropOnDate(event, dateId); }}
-        >
-          <div className="flex items-center justify-between gap-2">
-            <span className="px-1 py-1 text-[10px] font-bold uppercase tracking-[.13em] text-muted-foreground">{`Unscheduled · ${floatingTasks.length}`}</span>
-          </div>
-          <div id={`schedule-shelf-${dateId}`} aria-hidden={!dayTasksExpanded} ref={(node) => {
-            if (node) node.inert = !dayTasksExpanded;
-            if (compact) {
-              if (node) weekShelfContents.current.set(dateId, node);
-              else weekShelfContents.current.delete(dateId);
-            }
-          }} className={`flex shrink-0 flex-col gap-1.5 transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${dayTasksExpanded ? 'translate-y-0 opacity-100' : '-translate-y-1 opacity-0 pointer-events-none'}`}>
-            {floatingTasks.map((task) => renderCalendarTask(task, compact))}
-            {dayEvents.filter(event => event.isAllDay || timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES).map((event) => renderEvent(event))}
-            {floatingTasks.length === 0 && !dayEvents.some(event => event.isAllDay || timeToMinutes(event.startTime) === null || timeToMinutes(event.startTime) === DAY_END_MINUTES) && <span className="text-[10px] text-muted-foreground">Drop a task here to assign this day</span>}
-          </div>
+        <div data-schedule-shelf={dateId} className="schedule-shelf"
+          style={{ height: shelfHeight }} onDragOver={event => event.preventDefault()}
+          onDrop={event => handleTaskDrop(event, dateId)}>
+          {dayTasksExpanded ? <div id={`schedule-shelf-${dateId}`} className="schedule-shelf-items">
+            {allDayEvents.map(event => renderEvent(event))}
+            {floatingTasks.map(task => renderCalendarTask(task, true))}
+            {!allDayEvents.length && !floatingTasks.length && <span className="text-xs text-muted-foreground">No all-day items</span>}
+          </div> : <div id={`schedule-shelf-${dateId}`} className="schedule-shelf-preview">
+            {allDayEvents[0] && renderEvent(allDayEvents[0], undefined, true)}
+            {(floatingTasks.length > 0 || allDayEvents.length > 1) && <button type="button" onClick={() => setDayTasksExpanded(true)}
+              className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-medium text-primary hover:bg-primary/10">
+              {floatingTasks.length ? `${floatingTasks.length} unscheduled` : ''}{floatingTasks.length && allDayEvents.length > 1 ? ' · ' : ''}{allDayEvents.length > 1 ? `+${allDayEvents.length - 1} all-day` : ''}
+            </button>}
+          </div>}
         </div>
 
-        <div
-          className="app-glass-canvas relative bg-background/35"
-          style={{ height: HOURS.length * HOUR_HEIGHT }}
-          onDragOver={(event) => event.preventDefault()}
-          onDrop={(event) => { const bounds = event.currentTarget.getBoundingClientRect(); void handleDropOnDay(event, dateId, bounds.top, bounds.height); }}
-          title="Drop a task here to schedule it"
-        >
-          {HOURS.map((hour) => <div key={hour} className="pointer-events-none absolute inset-x-0 border-t border-border/45" style={{ top: hour * HOUR_HEIGHT, height: HOUR_HEIGHT }} />)}
-          {isToday && <div className="pointer-events-none absolute inset-x-0 top-0 bg-muted-foreground/[0.035]" style={{ height: nowMinutes / 60 * HOUR_HEIGHT }} />}
-          {sleepRanges.map(([start, end], index) => <div key={index} className="pointer-events-none absolute inset-x-0 z-[1] border-y border-indigo-400/20" style={{ top: start / 60 * HOUR_HEIGHT, height: (end - start) / 60 * HOUR_HEIGHT, backgroundImage: 'repeating-linear-gradient(135deg, rgba(129,140,248,0.16) 0px, rgba(129,140,248,0.16) 1px, transparent 1px, transparent 7px)' }}><button type="button" onClick={(event) => { event.stopPropagation(); setLocation('/settings?category=plannerTasks#sleep-block-settings'); }} className="pointer-events-auto absolute right-2 top-1 rounded-full bg-background/80 px-2 py-0.5 text-[9px] font-bold uppercase text-indigo-300/80 transition hover:bg-indigo-400/20 hover:text-indigo-200" aria-label="Open sleep block settings">Sleep settings →</button></div>)}
-          <div className="pointer-events-none absolute inset-0 [&_button]:pointer-events-auto [&_a]:pointer-events-auto">
-            {timelineItems.map(placement => placement.item.type === 'task'
-              ? scheduledBlock(placement.item.value, placement)
-              : placement.item.type === 'event' ? renderEvent(placement.item.value, placement)
-              : placement.item.type === 'recorded' ? <RecordedTimeTile key={placement.key} placement={{ ...placement, item: placement.item.value }} style={timelineStyle(placement)} hourHeight={HOUR_HEIGHT} compact={compact} onOpen={openRecordedBlock} />
-              : <ScheduleSegmentCard key={placement.key} segment={placement.item.value} hourHeight={HOUR_HEIGHT} horizontalStyle={{ left: timelineStyle(placement).left, width: timelineStyle(placement).width, right: 'auto', pointerEvents: 'auto' }} interactive={!compact} goalTitles={goals.filter((goal) => placement.item.type === 'segment' && placement.item.value.goalIds?.includes(goal.id)).map((goal) => goal.title)} onEdit={() => { setSelectedDate(date); setViewMode('day'); if (placement.item.type === 'segment') openSegmentModal(placement.item.value); }} onChange={(updates) => placement.item.type === 'segment' ? changeSegmentTime(placement.item.value, updates) : Promise.resolve()} onAction={(action) => { if (placement.item.type === 'segment') void handleSegmentAction(placement.item.value, action); }}>{floatingTasks.filter(task => placement.item.type === 'segment' && task.segmentId === placement.item.value.id).map(task => renderCalendarTask(task, true))}</ScheduleSegmentCard>)}
-          </div>
-          {isToday && <div ref={nowMarker} className="pointer-events-none absolute inset-x-0 z-[25] flex items-center" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span className="h-2.5 w-2.5 rounded-full bg-rose-500 shadow-[0_0_0_3px_rgba(244,63,94,0.25)]" /><span className="h-0.5 flex-1 bg-gradient-to-r from-rose-500 to-rose-500/40" /></div>}
+        <div data-schedule-timeline={dateId} className="schedule-time-grid"
+          style={{ height: HOURS.length * HOUR_HEIGHT, '--schedule-hour': `${HOUR_HEIGHT}px` } as React.CSSProperties}
+          onDragOver={event => event.preventDefault()} onDrop={event => handleTaskDrop(event, dateId, slotMinute(event))}
+          onDoubleClick={event => { if (event.target === event.currentTarget && !gesture.consumeClick()) openNewEvent(dateId, slotMinute(event)); }}>
+          {sleepRanges.filter(([start, end]) => end > start).map(([start, end]) => <div key={start} className="schedule-sleep-range"
+            style={geometry(start, end, 0)}><button type="button" onClick={() => setLocation('/settings?category=plannerTasks#sleep-block-settings')} title="Sleep settings">Sleep</button></div>)}
+          <div className={`schedule-plan-lane ${split ? 'schedule-plan-lane-split' : ''}`}>{timelineItems.map(renderPlacement)}</div>
+          {split && <div className="schedule-recorded-lane">{layoutCalendarColumns<TimelineItem>(logged).map(renderPlacement)}</div>}
+          {isToday && <div ref={nowMarker} className="schedule-now" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span>{clockLabel(nowMinutes)}</span></div>}
         </div>
       </div>
     );
@@ -558,164 +576,178 @@ export default function SchedulePage() {
       : format(selectedDate, 'MMMM yyyy');
   return (
     <div className="workspace-page w-full">
-      <div className="mb-6 flex flex-col gap-4 xl:flex-row xl:items-end xl:justify-between">
-        <div>
-          <div className="mb-2 font-mono text-[10px] uppercase tracking-[.18em] text-primary">Schedule · {getISOWeek(selectedDate)}</div>
-          <motion.h1 key={headerLabel} {...surfaceMotion()} className="font-serif text-3xl font-bold italic leading-tight tracking-tight sm:text-4xl">{headerLabel}</motion.h1>
-          <p className="mt-2 max-w-2xl text-sm text-muted-foreground">Plan your days, place tasks on the timeline, and see how focused work adds up.</p>
+      <header className="schedule-toolbar">
+        <div className="flex min-w-0 flex-wrap items-center gap-2">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button size="sm"><Plus className="mr-1 size-4" /> Create <ChevronDown className="ml-1 size-3" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => openNewEvent()}>Event</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setTaskSeed({ date: selectedDateId })}>Task</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { setViewMode('day'); openSegmentModal(); }}>Daily block</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+          <div className="flex items-center gap-1">
+            <Button variant="outline" size="sm" type="button" title={shortcutBinding(settings.keyboardBindings, 'schedule:today')}
+              aria-current={selectedDateId === todayId ? 'date' : undefined} onClick={() => setSelectedDate(new Date())}>Today</Button>
+            <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(-1)} aria-label={`Previous ${viewMode}`}><ChevronLeft className="size-4" /></Button>
+            <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(1)} aria-label={`Next ${viewMode}`}><ChevronRight className="size-4" /></Button>
+            <DateJump date={selectedDate} onSelect={setSelectedDate} />
+          </div>
+          <h1 className="min-w-0 font-serif text-lg font-semibold tracking-tight sm:text-xl">{headerLabel}</h1>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          {chill && <div className="flex items-center gap-2 rounded-xl border border-teal-600/30 px-2 py-1 text-xs text-teal-800 dark:text-teal-200">
-            <Coffee className="h-4 w-4" /><span>Break</span><strong className="font-mono"><ChillClock session={chill} /></strong>
-            <button type="button" onClick={() => stopChill(Date.now(), chill.id)} className="rounded-lg px-2 py-1 font-semibold hover:bg-teal-600/10">End Break</button>
-          </div>}
-          <div className="app-glass-surface flex rounded-xl border border-border bg-card/70 p-1" role="group" aria-label="Schedule view">
-            {(['day', 'week', 'month'] as ScheduleViewMode[]).map((mode) => (
-              <button key={mode} type="button" onClick={() => setViewMode(mode)} aria-pressed={viewMode === mode}
-                className={`flex items-center gap-1.5 rounded-lg px-3 py-2 text-xs font-semibold capitalize transition-all duration-200 ${viewMode === mode ? 'bg-primary text-primary-foreground' : 'text-muted-foreground hover:text-foreground'}`}>
-                {mode}
-                <kbd className={`hidden rounded px-1 py-0.5 font-mono text-[9px] leading-none sm:inline ${viewMode === mode ? 'bg-primary-foreground/15 text-primary-foreground/80' : 'bg-muted text-muted-foreground'}`}>
-                  {mode[0].toUpperCase()}
-                </kbd>
-              </button>
-            ))}
+          <div className="schedule-view-control" role="group" aria-label="Schedule view">
+            {(['day', 'week', 'month'] as ScheduleViewMode[]).map(mode =>
+              <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
+                title={shortcutBinding(settings.keyboardBindings, `schedule:${mode}`)}>{mode}</button>)}
           </div>
-          <div className="flex items-center gap-2">
-            <Button type="button" variant="outline" size="sm" className="h-10 bg-card/70"
-              aria-current={selectedDateId === todayId ? 'date' : undefined} onClick={() => setSelectedDate(new Date())}>
-              Today
-            </Button>
-            <button
-              type="button"
-              onClick={() => setSelectedDate((current) => addDays(current, -1))}
-              aria-label="Previous day"
-              title="Previous day"
-              className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
-            >
-              <ChevronLeft className="h-4 w-4" />
-            </button>
-            <DateJump date={selectedDate} onSelect={setSelectedDate} />
-            <button
-              type="button"
-              onClick={() => setSelectedDate((current) => addDays(current, 1))}
-              aria-label="Next day"
-              title="Next day"
-              className="flex h-10 w-10 items-center justify-center rounded-[var(--app-radius-control)] border border-border bg-card/70 text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
-            >
-              <ChevronRight className="h-4 w-4" />
-            </button>
-          </div>
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Schedule display options"><SlidersHorizontal className="size-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem onSelect={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}>{density === 'compact' ? 'Use comfortable spacing' : 'Use compact spacing'}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowRecorded(value => !value)}>{showRecorded ? 'Hide recorded time' : 'Show recorded time'}</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setShowCompleted(value => !value)}>{showCompleted ? 'Hide completed tasks' : 'Show completed tasks'}</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
         </div>
-      </div>
+      </header>
 
       <ChillSessionDialog anchorElement={chillOpener} session={editingChill} onClose={() => setEditingChill(null)} />
       {editingFocusSession && <EditSessionModal session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />}
-      <EventEditor open={Boolean(editingEvent)} event={editingEvent} initial={{ title: '', dateId: selectedDateId, startTime: '09:00', endTime: '09:30', isAllDay: false }} goals={goals} onClose={() => setEditingEvent(null)} onSave={async value => { if (editingEvent) await calendarEventState.editEvent(editingEvent.id, value); }} onDelete={editingEvent ? () => removeEvent(editingEvent.id) : undefined} />
+      <EventEditor open={Boolean(editingEvent || eventSeed)} event={editingEvent}
+        initial={eventSeed ?? { title: '', dateId: selectedDateId, startTime: '09:00', endTime: '09:30', isAllDay: false }}
+        goals={goals} onClose={() => { setEditingEvent(null); setEventSeed(null); }}
+        onSave={async value => { if (editingEvent) await calendarEventState.editEvent(editingEvent.id, value); else await calendarEventState.addEvent(value); }}
+        onDelete={editingEvent ? () => removeEvent(editingEvent.id) : undefined} />
+      <Dialog open={Boolean(taskSeed)} onOpenChange={open => { if (!open) setTaskSeed(null); }}>
+        <DialogContent>
+          <DialogHeader><DialogTitle>New task</DialogTitle><DialogDescription>{taskSeed?.date}</DialogDescription></DialogHeader>
+          {taskSeed && <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={taskSeed.date}
+            defaultScheduledTime={taskSeed.time} onAddTask={async values => {
+              await addTask(values);
+              setTaskSeed(null);
+            }} />}
+        </DialogContent>
+      </Dialog>
       <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
       <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} tasks={trackingSegment ? selectedDayTasks.filter((task) => task.segmentId === trackingSegment.id) : undefined} onAddTask={trackingSegment ? async (values) => { await addTask({ dateId: selectedDateId, segmentId: trackingSegment.id, segmentName: trackingSegment.name, ...values }); } : undefined} onEditTask={(taskId, edits) => editTask(taskId, edits)} onToggleTask={toggleTaskStatus} onDeleteTask={deleteTask} trackingSegmentRange={trackingSegment ? { id: trackingSegment.id, name: trackingSegment.name, startTime: trackingSegment.startTime, endTime: trackingSegment.endTime } : undefined} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
 
-      <div className="grid min-w-0 gap-5">
-        <section className="min-w-0 overflow-hidden rounded-2xl border border-border app-panel-fill shadow-xl shadow-black/10">
-          {(viewMode === 'day' || viewMode === 'week') && (
-            <div key={`${viewMode}-${selectedDateId}`} className="animate-in fade-in slide-in-from-bottom-1 duration-200 motion-reduce:animate-none">
-              <div className="app-glass-surface flex flex-wrap items-center justify-between gap-3 border-b border-border/50 bg-background/65 px-4 py-3 surface-tint">
-                <div>
-                  <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">{viewMode === 'day' ? 'Daily Timeline' : 'Weekly Timeline'}</p>
-                  <p className="text-xs text-muted-foreground">Drag tasks to a time. Use Add task to create a task.</p>
-                </div>
-                <div className="flex flex-wrap items-center gap-2">
-                  {(viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
-                    <Button type="button" variant="outline" size="sm" onClick={() => nowMarker.current?.scrollIntoView({
-                      block: 'center', inline: 'nearest', behavior: settings.reduceMotion || window.matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth',
-                    })}>Now</Button>}
-                  {viewMode === 'day' && <>
-                    <button type="button" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)} className="inline-flex h-10 items-center rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10">Open day in Tasks</button>
-                    <button type="button" onClick={() => templatesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' })} className="inline-flex h-10 items-center rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10">Templates</button>
-                    <button type="button" onClick={() => openSegmentModal()} className="inline-flex h-10 items-center gap-2 rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10"><CalendarClock className="h-4 w-4" /> Add segment</button>
-                    <button type="button" onClick={() => setLocation('/daily-blocks')} className="inline-flex h-10 items-center rounded-xl border border-border bg-card/70 px-3 text-xs font-bold text-foreground transition hover:border-primary/40 hover:bg-primary/10">Manage blocks</button>
-                  </>}
-                </div>
+      <div className="schedule-workspace">
+        <div className="schedule-action-bar">
+          <div className="flex flex-wrap items-center gap-2">
+            {viewMode !== 'month' && (viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
+              <Button size="sm" variant="ghost" onClick={jumpNow} title={shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
+            <Button size="sm" variant="ghost" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)}>Tasks</Button>
+            <Button size="sm" variant="ghost" onClick={() => setLocation('/daily-blocks')}>Daily blocks</Button>
+            <Button size="sm" variant="ghost" aria-expanded={showTemplates} onClick={() => setShowTemplates(value => !value)}>Templates</Button>
+            <Button size="sm" variant="ghost" aria-expanded={showPlannerSummary} onClick={() => setShowPlannerSummary(value => !value)}>Summary</Button>
+          </div>
+          {chill ? <div className="flex items-center gap-2 text-xs text-muted-foreground">
+            <Coffee className="size-4 text-teal-600" /><ChillClock session={chill} />
+            <Button size="sm" variant="outline" onClick={() => void stopChill(Date.now(), chill.id)}>End Break</Button>
+          </div> : <div className="hidden flex-wrap items-center gap-2 text-[10px] text-muted-foreground lg:flex">
+            <span><i className="schedule-legend-dot bg-[#1684bd]" /> Event</span>
+            <span><i className="schedule-legend-dot bg-[#8457d5]" /> Task</span>
+            <span><i className="schedule-legend-dot bg-[#b7790e]" /> Focus</span>
+            <span><i className="schedule-legend-dot bg-[#078b75]" /> Break</span>
+          </div>}
+        </div>
+        {calendarEventState.eventError && <p role="status" className="px-4 py-2 text-xs text-destructive">{calendarEventState.eventError}</p>}
+        {showTemplates && <section className="border-b border-border bg-card p-3 sm:p-5"><HabitTemplatesPanel dateId={selectedDateId} /></section>}
+        <section className="schedule-scroll" ref={scrollRef} tabIndex={0} aria-label={`${viewMode} calendar`}
+          key={viewMode === 'month' ? 'month' : 'timeline'}>
+          {viewMode !== 'month' ? <div key={`${viewMode}-${selectedDateId}`} className={`schedule-time-columns ${viewMode === 'week' ? 'schedule-time-columns-week' : ''}`}>
+            <div className="schedule-time-gutter">
+              <div className="schedule-day-header justify-center"><span className="text-[10px] text-muted-foreground">Time</span></div>
+              <div className="schedule-shelf flex items-start justify-center" style={{ height: shelfHeight }}>
+                <button type="button" aria-expanded={dayTasksExpanded} onClick={() => setDayTasksExpanded(value => !value)}
+                  aria-controls={(viewMode === 'week' ? weekDateIds : [selectedDateId]).map(id => `schedule-shelf-${id}`).join(' ')}
+                  className="flex flex-col items-center gap-0.5 rounded text-[9px] text-muted-foreground hover:text-primary">
+                  <ChevronDown className={`size-3 transition-transform motion-reduce:transition-none ${dayTasksExpanded ? '' : '-rotate-90'}`} />All day
+                </button>
               </div>
-              <div className={`app-glass-canvas bg-background/45 surface-tint ${viewMode === 'week' ? 'overflow-x-auto' : ''}`}>
-                <div
-                  className="grid"
-                  style={{
-                    minWidth: viewMode === 'week' ? 1340 : 0,
-                    gridTemplateColumns: viewMode === 'week' ? '80px repeat(7, minmax(180px, 1fr))' : '80px minmax(0, 1fr)',
-                  }}
-                >
-                  <div className="app-glass-surface sticky left-0 z-40 border-r border-border/55 bg-background/90 surface-tint transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: 80 + allDayHeight + HOURS.length * HOUR_HEIGHT }}>
-                    <div className="app-glass-surface sticky top-0 z-10 flex h-20 items-center justify-center border-b border-border/55 bg-background/95 px-2 text-center text-[10px] font-bold uppercase tracking-[.12em] text-muted-foreground">Time</div>
-                    <div className="flex items-start justify-center border-b border-border/55 px-1 py-2 transition-[height] duration-300 ease-out motion-reduce:transition-none" style={{ height: allDayHeight }}><button type="button" aria-expanded={dayTasksExpanded} aria-controls={(viewMode === 'week' ? weekDateIds : [selectedDateId]).map(id => `schedule-shelf-${id}`).join(' ')} onClick={() => setDayTasksExpanded(value => !value)} className="flex items-center gap-1 rounded px-1 py-1 text-[10px] font-bold uppercase tracking-wide text-muted-foreground hover:bg-primary/10 hover:text-foreground"><ChevronDown className={`h-3 w-3 shrink-0 transition-transform ${dayTasksExpanded ? '' : '-rotate-90'}`} />All Day</button></div>
-                    <div className="pointer-events-none absolute inset-x-0 transition-[top] duration-300 ease-out motion-reduce:transition-none" style={{ top: 80 + allDayHeight, height: HOURS.length * HOUR_HEIGHT }}>
-                      {HOURS.map((hour) => (
-                        <div key={hour} className="pointer-events-auto absolute inset-x-0 flex h-7 items-start justify-center text-[10px] font-semibold text-muted-foreground" style={{ top: hour * HOUR_HEIGHT }} onDragOver={viewMode === 'day' ? (event) => event.preventDefault() : undefined} onDrop={viewMode === 'day' ? (event) => { void handleDropOnHour(event, selectedDateId, hour); } : undefined} title={viewMode === 'day' ? `Drop to schedule at ${String(hour).padStart(2, '0')}:00` : undefined}>
-                          <span className="-translate-y-1/2 rounded bg-background/80 px-1">{String(hour).padStart(2, '0')}:00</span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                  {(viewMode === 'week' ? weekDays : [selectedDate]).map((date) => renderTimelineColumn(date, viewMode === 'week'))}
-                </div>
+              <div className="relative" style={{ height: HOURS.length * HOUR_HEIGHT }}>
+                {HOURS.map(hour => <div key={hour} className="schedule-hour-label" style={{ top: hour * HOUR_HEIGHT }}>
+                  {clockLabel(hour * 60)}
+                </div>)}
               </div>
             </div>
-          )}
-
-          {viewMode === 'day' && <div className="px-3 pt-3"><PlanningFeedback tasks={selectedDayTasks} dateId={selectedDateId} /></div>}
-
-          {viewMode === 'month' && (
-            <div key={`${viewMode}-${selectedDateId}`} className="p-3 sm:p-5 animate-in fade-in slide-in-from-bottom-1 duration-200">
-              <div className="grid grid-cols-7 border-b border-border pb-2 text-center font-mono text-[10px] uppercase tracking-wider text-muted-foreground">{['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => <span key={day}>{day}</span>)}</div>
-              <div className="grid grid-cols-7 gap-1 pt-2">
-                {monthDays.map((day) => {
-                  const dateId = toDateId(day);
-                  const tasks = (tasksByDate[dateId] ?? []).filter((task) => task.status !== 'dropped');
-                  const sessionsToday = sessionsByDate[dateId] ?? [];
-                  const focused = Math.round(sessionsToday.reduce((sum, session) => sum + session.durationSeconds, 0) / 60);
-                  const chillSeconds = totalChillSeconds(chillSessions, ...calendarDayBounds(dateId));
-                  const selectedMonth = isSameMonth(day, selectedDate);
-                  return (
-                    <button type="button" key={dateId} onClick={() => { setSelectedDate(day); setViewMode('day'); }} className={`flex min-h-24 flex-col items-start gap-1 rounded-xl border p-2 text-left transition sm:min-h-32 ${dateId === todayId ? 'border-primary/60 bg-primary/10' : 'border-transparent hover:border-border hover:bg-muted/25'} ${selectedMonth ? '' : 'opacity-40'}`}>
-                      <span className={`font-mono text-[11px] ${dateId === todayId ? 'font-bold text-primary' : ''}`}>{format(day, 'd')}</span>
-                      {tasks.slice(0, 3).map((task) => <span key={task.id} className={`task-title w-full rounded-md px-1.5 py-0.5 text-[9px] ${task.status === 'finished' ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-300 line-through' : 'bg-primary/10 text-primary'}`}>{task.status === 'finished' ? '✓ ' : task.recurrence ? '↻ ' : ''}{task.title}</span>)}
-                      {tasks.length > 3 && <span className="text-[9px] text-muted-foreground">+{tasks.length - 3} more</span>}
-                      {tasks.length > 0 && <span className="text-[9px] text-muted-foreground">{tasks.filter((task) => task.status === 'finished').length}/{tasks.length} done</span>}
-                      {(eventsByDate[dateId] ?? []).slice(0, 2).map((event) => <span key={event.id} className="w-full truncate rounded-md bg-sky-400/15 px-1.5 py-0.5 text-[9px] text-sky-300">{event.isAllDay ? 'All day' : event.startTime} · {event.title}</span>)}
-                      {(segmentsByDate[dateId] ?? []).slice(0, 2).map((segment) => <span key={segment.id} className="w-full truncate rounded-md bg-amber-300/15 px-1.5 py-0.5 text-[9px] text-amber-200">{segment.startTime} · {segment.name}</span>)}
-                      {chillSeconds > 0 && <span className="font-mono text-[9px] text-teal-700 dark:text-teal-300">{chillSeconds < 60 ? `${chillSeconds}s` : formatMinutes(Math.floor(chillSeconds / 60))} break</span>}
-                      {focused > 0 && <span className="mt-auto font-mono text-[9px] text-emerald-300">{formatMinutes(focused)} focus</span>}
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
-        </section>
-
-        <aside aria-label="Recorded time summary" className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
-          <section className="min-w-0 rounded-2xl border border-border app-panel-fill p-4">
-            <div className="mb-3 flex items-start justify-between gap-2"><div><h2 className="font-semibold">This week</h2><p className="mt-0.5 text-[10px] text-muted-foreground">Focus time / 8h daily goal</p></div><span className="font-mono text-[10px] text-muted-foreground">{format(weekDays[0], 'MMM d')}–{format(weekDays[6], 'MMM d')}</span></div>
-            <div className="space-y-3">
-              {weekDays.slice(0, 7).map((day) => {
-                const dateId = toDateId(day);
-                const minutes = focusedMinutes(dateId);
-                const percent = Math.min(100, (minutes / DAILY_CAPACITY_MINUTES) * 100);
-                return <button type="button" key={dateId} onClick={() => { setSelectedDate(day); setViewMode('day'); }} className="w-full text-left" aria-label={`${format(day, 'EEEE, MMMM d')}: ${formatMinutes(minutes)} focused of 8h target`}>
-                  <span className="mb-1 flex justify-between text-[11px]"><span className={dateId === todayId ? 'font-semibold text-primary' : 'text-muted-foreground'}>{format(day, 'EEE, MMM d')}</span><span className="font-mono text-[10px]">{formatMinutes(minutes)} / 8h</span></span>
-                  <span className="block h-1.5 overflow-hidden rounded-full bg-muted"><span className={`block h-full rounded-full transition-[width] duration-500 ease-out ${minutes >= DAILY_CAPACITY_MINUTES ? 'bg-emerald-400' : 'bg-primary'}`} style={{ width: `${percent}%` }} /></span>
-                </button>;
+            {(viewMode === 'week' ? weekDays : [selectedDate]).map(date => renderTimelineColumn(date, viewMode === 'week'))}
+          </div> :
+          <div className="schedule-month">
+            <div className="schedule-month-head">{monthDays.slice(0, 7).map(day => <span key={toDateId(day)}>{format(day, 'EEE')}</span>)}</div>
+            <div className="schedule-month-grid">
+              {monthDays.map(day => {
+                const date = toDateId(day);
+                const items = [
+                  ...(eventsByDate[date] ?? []).map(event => ({ type: 'event' as const, event, time: event.isAllDay ? '' : event.startTime })),
+                  ...(tasksByDate[date] ?? []).filter(task => task.status === 'pending' || showCompleted && task.status === 'finished')
+                    .map(task => ({ type: 'task' as const, task, time: task.scheduledTime ?? '99:99' })),
+                  ...(segmentsByDate[date] ?? []).map(segment => ({ type: 'segment' as const, segment, time: segment.startTime })),
+                ].sort((a, b) => a.time.localeCompare(b.time));
+                const openDay = () => { setSelectedDate(day); setViewMode('day'); };
+                return <div key={date} className="schedule-month-cell" data-outside-month={!isSameMonth(day, selectedDate) || undefined}
+                  data-schedule-shelf={date} data-schedule-month
+                  onDragOver={event => event.preventDefault()} onDrop={event => handleTaskDrop(event, date, undefined, true)}>
+                  <button className={`schedule-date-number ${date === todayId ? 'is-today' : ''}`} type="button"
+                    aria-label={format(day, 'EEEE, MMMM d, yyyy')} aria-current={date === todayId ? 'date' : undefined} onClick={openDay}>{format(day, 'd')}</button>
+                  {items.slice(0, 3).map(item => {
+                    if (item.type === 'event') return renderEvent(item.event, undefined, true);
+                    if (item.type === 'segment') return <button key={`segment:${item.segment.id}`} type="button" className="schedule-entry schedule-month-entry"
+                      style={calendarAccent('#64748b')} onClick={() => { openDay(); openSegmentModal(item.segment); }} title={item.segment.name}>
+                      <span className="truncate">{item.segment.name}</span>
+                    </button>;
+                    const task = item.task;
+                    const target = taskTarget(task);
+                    const color = categories.find(category => category.id === task.categoryId)?.color;
+                    return <button key={`task:${task.id}`} type="button"
+                      className={`schedule-entry schedule-month-entry ${task.status === 'finished' ? 'line-through opacity-65' : 'schedule-movable'}`}
+                      style={calendarAccent(validScheduleColor(color) ?? '#8457d5')} title={task.title}
+                      onPointerDown={task.status === 'pending' ? event => gesture.start(event, target) : undefined}
+                      onClick={() => { if (!gesture.consumeClick()) setInspectingTask(task); }}>
+                      {task.status === 'pending' && <span data-schedule-drag-grip aria-hidden="true" className="schedule-entry-grip"><GripVertical className="schedule-entry-icon" /></span>}
+                      <span className="truncate">{task.title}</span>
+                    </button>;
+                  })}
+                  {items.length > 3 && <button type="button" onClick={openDay} className="self-start text-[10px] font-medium text-primary hover:underline">+{items.length - 3} more</button>}
+                  {showRecorded && (focusMinutesByDate[date] ?? 0) > 0 && <span className="mt-auto truncate text-[9px] tabular-nums text-muted-foreground">{formatMinutes(focusMinutesByDate[date])} focus</span>}
+                </div>;
               })}
             </div>
-          </section>
-          <section className="min-w-0 rounded-2xl border border-border app-panel-fill p-4">
-            <div className="mb-3 flex items-center justify-between"><h2 className="flex items-center gap-2 font-semibold"><Timer className="h-4 w-4 text-emerald-300" />Focus</h2><span className="font-mono text-xs">{formatMinutes(totalFocusMinutes)}</span></div>
-            <p className="text-xs leading-relaxed text-muted-foreground">Completed Focus sessions appear on the selected day and contribute to your Today and Analysis views.</p>
-            <div className="mt-3 flex items-center justify-between gap-2 border-t border-border pt-3 text-sm"><span className="flex items-center gap-2 font-semibold"><Coffee className="h-4 w-4 text-teal-600 dark:text-teal-300" />Break</span><span className="font-mono text-xs">{selectedChillSeconds < 60 && selectedChillSeconds > 0 ? `${selectedChillSeconds}s` : formatMinutes(Math.floor(selectedChillSeconds / 60))}</span></div>
-            {chillSessions.filter(session => totalChillSeconds([session], ...calendarDayBounds(selectedDateId)) > 0).map(session => <button key={session.id} type="button" onClick={event => { setChillOpener(event.currentTarget); if (isCurrentCycleBreak(session, activeSession)) setLocation('/focus'); else setEditingChill(session); }} className="mt-1 flex w-full justify-between gap-2 rounded-md px-1 py-1 text-left text-xs text-muted-foreground hover:bg-muted"><span>{format(new Date(session.startedAt), 'HH:mm')}–{format(new Date(session.endedAt), 'HH:mm')}</span><span>{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatMinutes(Math.floor(session.durationSeconds / 60))}</span></button>)}
-          </section>
-        </aside>
+          </div>}
+        </section>
+        {showPlannerSummary && <div className="space-y-3 border-t border-border p-3 sm:p-4">
+          {viewMode === 'day' && <PlanningFeedback tasks={selectedDayTasks} dateId={selectedDateId} />}
+          <aside aria-label="Recorded time summary" className="grid min-w-0 items-start gap-4 sm:grid-cols-2">
+            <section className="rounded-xl border border-border p-4">
+              <h2 className="mb-3 text-sm font-semibold">Weekly focus · {formatMinutes(capacity)} daily goal</h2>
+              <div className="space-y-2">{weekDays.map(day => {
+                const date = toDateId(day);
+                const minutes = focusMinutesByDate[date] ?? 0;
+                return <button type="button" key={date} className="w-full rounded text-left hover:bg-muted/30"
+                  onClick={() => { setSelectedDate(day); setViewMode('day'); }}>
+                  <span className="mb-1 flex justify-between text-xs"><span>{format(day, 'EEE, MMM d')}</span><span>{formatMinutes(minutes)}</span></span>
+                  <span className="block h-1 rounded-full bg-muted"><span className="block h-full rounded-full bg-primary" style={{ width: `${Math.min(100, minutes / capacity * 100)}%` }} /></span>
+                </button>;
+              })}</div>
+            </section>
+            <section className="rounded-xl border border-border p-4">
+              <h2 className="mb-3 text-sm font-semibold">{format(selectedDate, 'MMM d')}</h2>
+              <p className="flex items-center gap-2 text-xs"><Timer className="size-4 text-amber-600" />{formatMinutes(totalFocusMinutes)} focused</p>
+              <p className="mt-2 flex items-center gap-2 text-xs"><Coffee className="size-4 text-teal-600" />{selectedChillSeconds > 0 && selectedChillSeconds < 60 ? `${selectedChillSeconds}s` : formatMinutes(Math.floor(selectedChillSeconds / 60))} on break</p>
+              <div className="mt-2 max-h-36 overflow-y-auto">
+                {chillSessions.filter(session => totalChillSeconds([session], ...calendarDayBounds(selectedDateId)) > 0).map(session =>
+                  <button key={session.id} type="button" onClick={event => { setChillOpener(event.currentTarget);
+                    if (isCurrentCycleBreak(session, activeSession)) setLocation('/focus'); else setEditingChill(session); }}
+                    className="flex w-full justify-between rounded px-2 py-1 text-xs text-muted-foreground hover:bg-muted">
+                    <span>{format(new Date(session.startedAt), 'HH:mm')}–{format(new Date(session.endedAt), 'HH:mm')}</span>
+                    <span>{session.durationSeconds < 60 ? `${session.durationSeconds}s` : formatMinutes(Math.floor(session.durationSeconds / 60))}</span>
+                  </button>)}
+              </div>
+            </section>
+          </aside>
+        </div>}
       </div>
-      {viewMode === 'day' && <div ref={templatesRef} className="mt-6 scroll-mt-6 rounded-2xl border border-border/60 app-panel-fill p-4 sm:p-6"><HabitTemplatesPanel dateId={selectedDateId} /></div>}
       <TaskInspectorDrawer task={inspectingTask} isOpen={Boolean(inspectingTask)} onClose={() => setInspectingTask(null)} />
     </div>
   );

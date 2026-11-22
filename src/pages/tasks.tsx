@@ -1,3 +1,4 @@
+import { TaskTrash } from '@/components/tasks/TaskTrash';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -62,6 +63,7 @@ export default function TasksPage() {
   const { settings } = useSettings();
   const [, navigate] = useLocation();
   const search = useSearch();
+  const [trashOpen, setTrashOpen] = useState(false);
   const route = useMemo(() => parseTaskListRoute(search), [search]);
   const deferredSearch = useDeferredValue(route.search);
   const filtering = route.search !== deferredSearch;
@@ -537,6 +539,8 @@ export default function TasksPage() {
   return (
     <div className="tasks-workspace app-glass-canvas min-h-full" data-bulk-open={selectedIds.length > 0 || undefined}>
       <div className="workspace-page space-y-4">
+        <div className="flex justify-end"><Button size="sm" variant="outline" onClick={() => setTrashOpen(true)}>Trash ({tasks.trashedTasks.length})</Button></div>
+        <TaskTrash open={trashOpen} onOpenChange={setTrashOpen} />
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
           overdueCount={overdueCount} templateCount={tasks.taskTemplates.length}
           canBulkEdit={!isRecurringView} bulkMode={selecting} bulkDisabled={!tasks.loading && visibleIds.size === 0}

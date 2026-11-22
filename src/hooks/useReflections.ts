@@ -19,6 +19,7 @@ export interface ReflectionEntry {
   favoriteImprove?: boolean;
   /** Day rating, 0-5 stars. 0 (or missing) means unrated. */
   rating?: number;
+  journal?: string;
 }
 
 function useReflectionsState() {

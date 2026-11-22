@@ -75,7 +75,7 @@ import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
 import { PINModal } from "@/components/PINModal";
-import { Link } from "wouter";
+import { Link, useSearch } from "wouter";
 import { CategoryManager } from "@/components/settings/CategoryManager";
 import { exportAllUserData, importUserData } from "@/utils/backupRestore";
 import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
@@ -122,6 +122,7 @@ export default function SettingsPage() {
     const requested = new URLSearchParams(window.location.search).get('category');
     return requested && requested in CATEGORY_METADATA ? requested as SettingsCategory : 'appearance';
   });
+  const locationSearch = useSearch();
   const [searchQuery, setSearchQuery] = React.useState("");
   const [pinModalOpen, setPinModalOpen] = React.useState(false);
   const [pinModalMode, setPinModalMode] = React.useState<"setup" | "change">("setup");
@@ -154,7 +155,16 @@ export default function SettingsPage() {
     ) {
       setActiveCategory(catParam as SettingsCategory);
     }
-  }, []);
+    setSearchQuery("");
+    const target = searchParams.get("setting");
+    if (!target) return;
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => {
+      const row = document.getElementById(target === 'sleepBlockEnabled' ? 'sleep-block-settings' : `setting-${target}`);
+      row?.scrollIntoView({ block: 'center' });
+      row?.focus({ preventScroll: true });
+    }));
+    return () => cancelAnimationFrame(frame);
+  }, [locationSearch]);
 
   React.useEffect(() => {
     if (typeof window === "undefined" || window.location.hash !== "#sleep-block-settings") return;
@@ -677,7 +687,8 @@ export default function SettingsPage() {
                       return (
                         <div
                           key={def.id}
-                          id={def.id === "sleepBlockEnabled" ? "sleep-block-settings" : undefined}
+                          id={def.id === "sleepBlockEnabled" ? "sleep-block-settings" : `setting-${def.id}`}
+                          tabIndex={-1}
                           className="app-row flex flex-col sm:flex-row sm:items-center justify-between gap-4"
                         >
                           <div className="space-y-0.5 max-w-md">

@@ -1,3 +1,4 @@
+import { journalFields, journalRatingOutOfFive } from '@/utils/journalMethods';
 import { useEffect, useState } from 'react';
 import { differenceInCalendarDays } from 'date-fns';
 import {
@@ -215,19 +216,12 @@ export function useAnalysisReports() {
       return age >= 0 && age < daysLimit;
     });
 
-    const wrongPoints: string[] = [];
-    const goodPoints: string[] = [];
-    const improvePoints: string[] = [];
-
-    filtered.forEach((r) => {
-      if (r.wrong?.trim()) wrongPoints.push(r.wrong.trim());
-      if (r.good?.trim()) goodPoints.push(r.good.trim());
-      if (r.improve?.trim()) improvePoints.push(r.improve.trim());
-    });
+    const responses = filtered.flatMap(entry => journalFields(entry)
+      .filter(field => field.text.trim()).map(field => `- (${entry.date}) **${field.heading}** ${field.text}`));
 
     const loggedDays = new Set(filtered.map((entry) => entry.date)).size;
     const ratings = filtered
-      .map((entry) => entry.rating)
+      .map(journalRatingOutOfFive)
       .filter((rating): rating is number => typeof rating === 'number' && rating > 0);
     const averageRating = ratings.length
       ? (ratings.reduce((sum, rating) => sum + rating, 0) / ratings.length).toFixed(1)
@@ -236,14 +230,8 @@ export function useAnalysisReports() {
     const content = `## Reflection Summary
 Compiled locally from ${filtered.length} journal ${filtered.length === 1 ? 'entry' : 'entries'} across ${loggedDays} ${loggedDays === 1 ? 'day' : 'days'} in the past ${daysLimit} days. This is a factual digest of your notes, not an AI-generated interpretation.
 
-### What felt difficult
-${wrongPoints.length > 0 ? wrongPoints.map((p) => `- ${p}`).join('\n') : '- No notes in this section.'}
-
-### What went well
-${goodPoints.length > 0 ? goodPoints.map((p) => `- ${p}`).join('\n') : '- No notes in this section.'}
-
-### Intentions for next time
-${improvePoints.length > 0 ? improvePoints.map((p) => `- ${p}`).join('\n') : '- No notes in this section.'}
+### Journal responses
+${responses.length ? responses.join('\n') : '- No responses recorded.'}
 
 ### Check-in
 - Days with an entry: ${loggedDays} of ${daysLimit}

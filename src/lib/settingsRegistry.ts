@@ -1,3 +1,4 @@
+import { defaultJournalMethod, normalizeJournalMethod } from "@/utils/journalMethods";
 import { ALARM_PRESET_OPTIONS, CHIME_PRESET_OPTIONS, DEFAULT_ALARM_PRESET } from '@/lib/alerts/presets';
 import { THEME_OPTIONS } from '@/lib/themes';
 import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
@@ -86,6 +87,9 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   dayReviewSections: DEFAULT_DAY_REVIEW_SECTIONS,
   schemaVersion: 1,
   theme: "system",
+  immersionAppearance: "site",
+  trashRetention: "off",
+  journalMethod: defaultJournalMethod,
   reduceMotion: false,
   performanceMode: true,
   colorfulBackgroundMode: 'adaptive',
@@ -174,6 +178,20 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
 
 export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
+    id: 'trashRetention',
+    category: 'plannerTasks',
+    label: 'Automatically empty Task Trash',
+    description: 'Permanently removes expired tasks and their linked task history while Karmyatra is open.',
+    type: 'select',
+    defaultValue: 'off',
+    options: [
+      { value: 'off', label: 'Off' },
+      { value: 'week', label: 'After 1 week' },
+      { value: 'month', label: 'After 1 month' },
+      { value: 'quarter', label: 'After 3 months' },
+    ],
+  },
+  {
     id: 'promiseHealLimit',
     category: 'promises',
     label: 'Heals allowed per promise',
@@ -185,6 +203,15 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     unit: 'heals',
   },
   // ── Appearance ────────────────────────────────────────────────────────
+  {
+    id: "immersionAppearance",
+    category: "appearance",
+    label: "Immersion theme",
+    description: "Choose the appearance of Focus and Break Immersion.",
+    type: "select",
+    defaultValue: "site",
+    options: [{ value: "site", label: "Follow site theme" }, { value: "dark", label: "Always dark" }],
+  },
   {
     id: "theme",
     category: "appearance",
@@ -928,6 +955,7 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
     }
   }
   result.alertVolume = 100;
+  result.journalMethod = normalizeJournalMethod(raw.journalMethod);
   result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);
   if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
     result.keyboardBindings = { ...DEFAULT_SETTINGS.keyboardBindings };

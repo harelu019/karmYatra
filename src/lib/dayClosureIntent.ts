@@ -100,7 +100,7 @@ export interface DayReviewInput {
   dateId: string;
   tasks: SegmentTask[];
   triage: Record<string, TaskTriageAction>;
-  reflection: { good: string; wrong: string; improve: string; rating: number; createdAt?: string };
+  reflection: { good: string; wrong: string; improve: string; rating: number; journal?: string; createdAt?: string };
   snapshot: DaySummarySnapshot;
   pausedFocus?: FocusSession;
   /** Optional gesture, checked against the local date before durable queuing. */

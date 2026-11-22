@@ -88,7 +88,7 @@ export default function Analysis() {
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
   const { categories } = useCategories();
-  const { coreWhyNote } = useCoreWhyNote();
+  const { coreWhyNote, updateCoreWhyNote } = useCoreWhyNote();
 
   const [preset, setPreset] = useState<AnalysisRangePreset>('7d');
   const [customStart, setCustomStart] = useState('');
@@ -236,12 +236,12 @@ export default function Analysis() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => setContextModalOpen(true)}
+                  onClick={() => { setEditableWhy(coreWhyNote); setContextModalOpen(true); }}
                   title="View and edit your Personal Context Card snapshot"
                   className="ui-control flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
                 >
                   <FileText className="h-3.5 w-3.5 text-primary" />
-                  <span>View Context Card</span>
+                  <span>Context Card</span>
                 </button>
 
                 <WeeklyAnalysisButton
@@ -534,8 +534,9 @@ export default function Analysis() {
           </DialogHeader>
           <div className="space-y-4 py-3">
             <div>
-              <label className="text-xs font-semibold text-foreground">Core Why & Identity Anchor</label>
+              <label htmlFor="context-card-anchor" className="text-xs font-semibold text-foreground">Core Why & Identity Anchor</label>
               <textarea
+                id="context-card-anchor"
                 value={editableWhy}
                 onChange={e => setEditableWhy(e.target.value)}
                 placeholder="What are you truly fighting for?"
@@ -546,7 +547,7 @@ export default function Analysis() {
                 <button
                   type="button"
                   onClick={() => {
-                    updateCoreWhyNote(editableWhy);
+                    updateCoreWhyNote(editableWhy, { immediate: true });
                     toast.success('Core Why updated');
                   }}
                   className="rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary/90"

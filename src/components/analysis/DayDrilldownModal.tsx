@@ -1,3 +1,7 @@
+import { JournalPrompts } from '@/components/JournalPrompts';
+import { DayRating } from '@/components/DayRating';
+import { useSettings } from '@/context/SettingsContext';
+import { journalForEntry, journalPatch, journalRatingScale, legacyJournalMethod, type JournalContent } from '@/utils/journalMethods';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -46,18 +50,17 @@ export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
 
 function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: boolean; onClose: () => void }) {
   const opener = useRef<HTMLElement | null>(null);
-  const { boundaryHour } = useActivityDay();
+  const { boundaryHour, todayId } = useActivityDay();
   const { reflections, saveReflection } = useReflections();
   const { sessions: focusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks } = useTasks();
+  const { allTasks, trashedTasks } = useTasks();
   const { savedHabits, historyLogs } = useHabits();
   const { categories } = useCategories();
 
+  const { settings } = useSettings();
   const [editing, setEditing] = useState(false);
-  const [draftGood, setDraftGood] = useState('');
-  const [draftWrong, setDraftWrong] = useState('');
-  const [draftImprove, setDraftImprove] = useState('');
+  const [draftContent, setDraftContent] = useState<JournalContent>(() => journalForEntry());
   const [draftRating, setDraftRating] = useState(0);
   const [savingReflection, setSavingReflection] = useState(false);
 
@@ -68,11 +71,9 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
   useEffect(() => {
     setEditing(false);
-    setDraftGood(reflection?.good ?? '');
-    setDraftWrong(reflection?.wrong ?? '');
-    setDraftImprove(reflection?.improve ?? '');
+    setDraftContent(journalForEntry(reflection, dateId < todayId ? legacyJournalMethod : settings.journalMethod));
     setDraftRating(reflection?.rating ?? 0);
-  }, [dateId, reflection]);
+  }, [dateId, reflection, todayId, settings.journalMethod]);
 
   const timelineBlocks = useMemo(() => {
     if (!dateId) return [];
@@ -94,8 +95,8 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
   const dayTasks = useMemo(() => {
     if (!dateId) return [];
-    return allTasks.filter((t) => !t.deletedAt && t.status !== 'dropped' && t.dateId === dateId);
-  }, [allTasks, dateId]);
+    return [...allTasks, ...trashedTasks].filter(t => t.dateId === dateId);
+  }, [allTasks, trashedTasks, dateId]);
 
   const dayHabits = useMemo(() => {
     if (!dateId) return [];
@@ -129,10 +130,8 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
     try {
       const next: ReflectionEntry = {
         date: dateId,
-        good: draftGood.trim(),
-        wrong: draftWrong.trim(),
-        improve: draftImprove.trim(),
-        rating: draftRating > 0 ? draftRating : reflection?.rating,
+        ...reflection,
+        ...journalPatch(draftContent, draftRating),
         createdAt: reflection?.createdAt ?? new Date().toISOString(),
         ...(reflection?.favorite !== undefined ? { favorite: reflection.favorite } : {}),
       };
@@ -158,7 +157,7 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
       })()
     : '';
 
-  const finishedTasks = dayTasks.filter((t) => t.status === 'finished').length;
+  const finishedTasks = dayTasks.filter(t => !t.deletedAt && t.status === 'finished').length;
   const completedHabits = dayHabits.filter((h) => h.status === 'finished').length;
 
   return <Dialog open={open} onOpenChange={next => { if (!next && !savingReflection) onClose(); }}>
@@ -196,7 +195,7 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                       <span>·</span>
                       <span className="inline-flex items-center gap-0.5 font-semibold text-amber-500">
                         <Star className="h-3 w-3 fill-amber-500" />
-                        {reflection.rating}/5
+                        {reflection.rating}/{journalRatingScale(reflection)}
                       </span>
                     </>
                   ) : null}
@@ -236,94 +235,17 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
                     {editing ? (
                       <div className="space-y-3">
-                        <div className="flex items-center justify-between">
-                          <span className="text-xs font-medium text-muted-foreground">Day Rating</span>
-                          <div className="flex items-center gap-1">
-                            {[1, 2, 3, 4, 5].map((n) => (
-                              <button
-                                key={n}
-                                type="button"
-                                onClick={() => setDraftRating(n)}
-                                aria-label={`Rate day ${n} of 5`}
-                                className="rounded-md p-1 transition-colors hover:bg-muted"
-                              >
-                                <Star
-                                  className={`h-4 w-4 ${
-                                    n <= draftRating
-                                      ? 'fill-amber-400 text-amber-500'
-                                      : 'text-muted-foreground/40'
-                                  }`}
-                                />
-                              </button>
-                            ))}
-                          </div>
-                        </div>
-
-                        <label className="block space-y-1 text-xs">
-                          <span className="font-semibold text-emerald-600 dark:text-emerald-400">What I&apos;m Proud Of</span>
-                          <textarea
-                            rows={2}
-                            value={draftGood}
-                            onChange={(e) => setDraftGood(e.target.value)}
-                            className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                          />
-                        </label>
-                        <label className="block space-y-1 text-xs">
-                          <span className="font-semibold text-rose-500">Where I Fell Short</span>
-                          <textarea
-                            rows={2}
-                            value={draftWrong}
-                            onChange={(e) => setDraftWrong(e.target.value)}
-                            className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                          />
-                        </label>
-                        <label className="block space-y-1 text-xs">
-                          <span className="font-semibold text-primary">Next Intentions</span>
-                          <textarea
-                            rows={2}
-                            value={draftImprove}
-                            onChange={(e) => setDraftImprove(e.target.value)}
-                            className="w-full rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                          />
-                        </label>
+                        {draftContent.method.stars !== 0 && <DayRating size="sm" value={draftRating} max={draftContent.method.stars} onChange={setDraftRating} />}
+                        <JournalPrompts content={draftContent} onChange={setDraftContent} />
                         <div className="flex justify-end">
-                          <button
-                            type="button"
-                            disabled={savingReflection}
-                            onClick={() => void handleSaveJournal()}
-                            className="ui-control inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground hover:bg-primary/90 disabled:opacity-50"
-                          >
-                            <Save className="h-3.5 w-3.5" />
-                            <span>{savingReflection ? 'Saving…' : 'Save Reflection'}</span>
+                          <button type="button" disabled={savingReflection} onClick={() => void handleSaveJournal()}
+                            className="ui-control inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-1.5 text-xs font-semibold text-primary-foreground disabled:opacity-50">
+                            <Save className="h-3.5 w-3.5" />{savingReflection ? 'Saving…' : 'Save reflection'}
                           </button>
                         </div>
                       </div>
-                    ) : reflection && (reflection.good || reflection.wrong || reflection.improve) ? (
-                      <div className="space-y-3 text-xs">
-                        {reflection.good?.trim() && (
-                          <div>
-                            <p className="font-semibold text-emerald-600 dark:text-emerald-400">Proud / Wins</p>
-                            <p className="mt-0.5 whitespace-pre-wrap leading-relaxed text-foreground">{reflection.good}</p>
-                          </div>
-                        )}
-                        {reflection.wrong?.trim() && (
-                          <div>
-                            <p className="font-semibold text-rose-500">Where I Fell Short</p>
-                            <p className="mt-0.5 whitespace-pre-wrap leading-relaxed text-foreground">{reflection.wrong}</p>
-                          </div>
-                        )}
-                        {reflection.improve?.trim() && (
-                          <div>
-                            <p className="font-semibold text-primary">Intentions</p>
-                            <p className="mt-0.5 whitespace-pre-wrap leading-relaxed text-foreground">{reflection.improve}</p>
-                          </div>
-                        )}
-                      </div>
-                    ) : (
-                      <p className="text-xs text-muted-foreground">
-                        No journal reflection recorded for {dateId}.
-                      </p>
-                    )}
+                    ) : reflection ? <JournalPrompts content={journalForEntry(reflection)} /> :
+                      <p className="text-xs text-muted-foreground">No journal reflection recorded for {dateId}.</p>}
                   </section>
 
                   {/* Habits + Tasks summary */}
@@ -370,7 +292,7 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                       </h4>
                       {dayTasks.length > 0 ? (
                         <ul className="space-y-1 text-xs">
-                          {dayTasks.slice(0, 8).map((t) => (
+                          {dayTasks.map((t) => (
                             <li key={t.id} className="flex items-center gap-1.5">
                               <CheckCircle2
                                 className={`h-3 w-3 shrink-0 ${
@@ -384,11 +306,11 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                               >
                                 {t.title}
                               </span>
+                              <span className="ml-auto shrink-0 text-[10px] capitalize text-muted-foreground">
+                                {t.deletedAt ? 'In Trash' : t.status === 'finished' ? 'Done' : t.status}
+                              </span>
                             </li>
                           ))}
-                          {dayTasks.length > 8 && (
-                            <li className="text-[11px] text-muted-foreground">+{dayTasks.length - 8} more</li>
-                          )}
                         </ul>
                       ) : (
                         <p className="text-[11px] text-muted-foreground">No tasks scheduled.</p>

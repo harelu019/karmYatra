@@ -732,9 +732,34 @@ mod desktop {
     #[serde(rename_all = "camelCase")]
     pub struct NativeAlertStatus { revision: u64, pending: Vec<String>, active: Vec<String> }
 
+    fn apply_active_alert_policy(active: &mut ScheduledNotification, replacement: &ScheduledNotification, local_minute: u32) -> bool {
+        if active.category == "breakCountdown" {
+            active.timer_context = replacement.timer_context.clone();
+        }
+        active.paused = replacement.paused;
+        active.quiet_hours = replacement.quiet_hours.clone();
+        active.system_notification &= replacement.system_notification;
+        active.private_banner |= replacement.private_banner;
+        let quiet = active.quiet_hours.as_ref().is_some_and(|hours| quiet_now(hours, local_minute));
+        let should_stop = active.alarm_sound && (
+            !replacement.alarm_sound || replacement.paused || quiet || replacement.sound_volume <= 0.0 ||
+            (active.sound_mode.as_deref() == Some("alarm") && replacement.sound_mode.as_deref() != Some("alarm"))
+        );
+        if should_stop {
+            active.alarm_sound = false;
+            active.sound_mode = Some("silent".into());
+        }
+        should_stop
+    }
+
     fn has_audible_loop(data: &NotificationQueueState) -> bool {
         data.fired.values().any(|f| !f.acknowledged && f.alarm.as_ref().is_some_and(|a| a.alarm_sound && a.sound_mode.as_deref() == Some("alarm")))
     }
+    fn crosses_quiet_boundary(alarm: &ScheduledNotification, minute: u32) -> bool {
+        alarm.alarm_sound && alarm.sound_mode.as_deref() == Some("alarm") &&
+            alarm.quiet_hours.as_ref().is_some_and(|hours| quiet_now(hours, minute))
+    }
+
     fn verify_owner(data: &NotificationQueueState, namespace: &str, epoch: u64) -> Result<(), String> {
         if data.namespace != namespace || data.epoch != epoch || namespace.is_empty() {
             return Err("The active alert workspace changed".into());
@@ -778,27 +803,18 @@ mod desktop {
             data.fired.retain(|_, fired| !fired.acknowledged || fired.fired_at >= retention_cutoff);
             let incoming: HashMap<_, _> = alarms.iter().map(|a| (a.id.clone(), a)).collect();
             let mut silence = false;
+            let local = chrono::Local::now();
+            let local_minute = local.hour() * 60 + local.minute();
             for (id, fired) in data.fired.iter_mut().filter(|(_, f)| !f.acknowledged) {
                 let Some(active) = fired.alarm.as_mut() else { continue };
                 let root = active.parent_id.as_deref().unwrap_or(id.as_str());
                 if let Some(replacement) = incoming.get(root) {
-                    if active.category == "breakCountdown" {
-                        active.timer_context = replacement.timer_context.clone();
-                    }
-                    if active.alarm_sound && (!replacement.alarm_sound || replacement.paused) {
-                        active.alarm_sound = false;
-                        active.sound_mode = Some("silent".into());
-                        silence = true;
-                    }
+                    silence |= apply_active_alert_policy(active, replacement, local_minute);
                 } else {
                     fired.acknowledged = true;
                     fired.terminal_reason = Some("cancelled".into());
                     silence |= active.alarm_sound;
                 }
-            }
-            if silence && !has_audible_loop(&data) {
-                state.native_audio.invalidate();
-                state.native_audio.stop_alarm()?;
             }
             let snoozes: Vec<_> = data.alarms.values().filter_map(|a| {
                 let replacement = incoming.get(a.parent_id.as_ref()?)?;
@@ -814,6 +830,10 @@ mod desktop {
                 !data.fired.contains_key(&alarm.id) && (!historical || data.alarms.contains_key(&alarm.id))
             }).map(|alarm| (alarm.id.clone(), alarm)).collect();
             if let Err(error) = queue.persist(&data) { *data = previous; return Err(error); }
+            if silence && !has_audible_loop(&data) {
+                state.native_audio.invalidate();
+                state.native_audio.stop_alarm()?;
+            }
         }
         let status = NativeAlertStatus { revision: data.revision, pending: data.alarms.keys().cloned().collect(), active: data.fired.iter().filter(|(_,f)| !f.acknowledged).map(|(id,_)| id.clone()).collect() };
         queue.changed.notify_all();
@@ -919,6 +939,31 @@ mod desktop {
             assert_eq!(row.banner, "accepted"); assert_eq!(row.audio, "failed");
             let row = alert_row(&alarm, "active", Some((None, Some(true))), 1000);
             assert_eq!(row.banner, "unknown"); assert_eq!(row.audio, "accepted");
+        }
+        #[test] fn switching_a_running_alarm_to_chime_or_quiet_stops_the_loop() {
+            let ringing: ScheduledNotification = serde_json::from_value(serde_json::json!({
+                "id":"one", "title":"Alert", "body":"Body", "fireAt":1000, "route":"/focus", "taskId":"",
+                "highPriority":true, "systemNotification":true, "alarmSound":true,
+                "chimePreset":"school_bell", "soundVolume":0.5, "soundMode":"alarm", "category":"focus"
+            })).unwrap();
+            let mut chime = ringing.clone();
+            chime.sound_mode = Some("chime".into());
+            let mut active = ringing.clone();
+            assert!(apply_active_alert_policy(&mut active, &chime, 12 * 60));
+            assert!(!active.alarm_sound);
+            assert_eq!(active.sound_mode.as_deref(), Some("silent"));
+
+            let mut quieter = ringing.clone();
+            quieter.quiet_hours = Some(QuietHours { start: "22:00".into(), end: "07:00".into() });
+            assert!(!crosses_quiet_boundary(&quieter, 12 * 60));
+            assert!(crosses_quiet_boundary(&quieter, 22 * 60));
+            quieter.private_banner = true;
+            quieter.system_notification = false;
+            let mut active = ringing.clone();
+            assert!(!apply_active_alert_policy(&mut active, &quieter, 12 * 60));
+            assert!(active.private_banner);
+            assert!(!active.system_notification);
+            assert!(apply_active_alert_policy(&mut active, &quieter, 23 * 60));
         }
         #[test] fn namespace_epoch_rejects_old_owner() {
             let mut state = NotificationQueueState::default();
@@ -1096,17 +1141,43 @@ mod desktop {
                         return;
                     }
                 };
+                let local = chrono::Local::now();
+                let minute = local.hour() * 60 + local.minute();
+                if state.fired.values().any(|fired| !fired.acknowledged &&
+                    fired.alarm.as_ref().is_some_and(|alarm| crosses_quiet_boundary(alarm, minute))) {
+                    let mut updated = state.clone();
+                    for fired in updated.fired.values_mut().filter(|fired| !fired.acknowledged) {
+                        if let Some(alarm) = fired.alarm.as_mut().filter(|alarm| crosses_quiet_boundary(alarm, minute)) {
+                            alarm.alarm_sound = false;
+                            alarm.sound_mode = Some("silent".into());
+                        }
+                    }
+                    if let Err(error) = queue.persist(&updated) {
+                        eprintln!("[alerts] Could not save active quiet hours: {error}");
+                    }
+                    *state = updated;
+                    if !has_audible_loop(&state) {
+                        let desktop = app.state::<DesktopState>();
+                        let audio = &desktop.native_audio;
+                        audio.invalidate();
+                        let _ = audio.stop_alarm();
+                    }
+                    drop(state);
+                    let _ = app.emit("desktop:alerts-changed", ());
+                    continue;
+                }
                 let next = state
                     .alarms
                     .values()
                     .min_by_key(|alarm| (alarm.fire_at, !alarm.high_priority))
                     .cloned();
                 let Some(alarm) = next else {
-                    state = match queue.changed.wait(state) {
-                        Ok(state) => state,
-                        Err(_) => return,
-                    };
-                    drop(state);
+                    let watch_quiet_boundary = state.fired.values().any(|fired| !fired.acknowledged &&
+                        fired.alarm.as_ref().is_some_and(|alarm| alarm.alarm_sound &&
+                            alarm.sound_mode.as_deref() == Some("alarm") && alarm.quiet_hours.is_some()));
+                    if watch_quiet_boundary {
+                        if queue.changed.wait_timeout(state, Duration::from_secs(15)).is_err() { return; }
+                    } else if queue.changed.wait(state).is_err() { return; }
                     continue;
                 };
 
@@ -1194,14 +1265,18 @@ mod desktop {
         let banner_app = app.clone(); let banner_alarm = alarm.clone();
         let (banner_reply, banner_result) = mpsc::sync_channel(1);
         let _ = thread::Builder::new().name("karmyatra-alert-banner".into()).spawn(move || {
-            let delivered = if !banner_alarm.system_notification || !eligible_channel(&banner_app, epoch, &banner_alarm.id, false) {
+            let private_banner = banner_app.state::<DesktopState>().notification_alarms.state.lock().ok()
+                .and_then(|queue| queue.fired.get(&banner_alarm.id).and_then(|fired| fired.alarm.as_ref()).map(|alert| alert.private_banner))
+                .unwrap_or(true);
+            let delivered = if !banner_alarm.system_notification || !eligible_channel(&banner_app, epoch, &banner_alarm.id, false) ||
+                banner_alarm.expires_at.is_some_and(|expiry| expiry <= now_unix_ms()) {
             false
         } else {
             banner_app.notification()
                 .builder()
                 .id(native_notification_id(&banner_alarm.id))
-                .title(if banner_alarm.private_banner { "Karmyatra reminder".to_string() } else { banner_alarm.title })
-                .body(if banner_alarm.private_banner { "Open Karmyatra to view this reminder.".to_string() } else { banner_alarm.body })
+                .title(if private_banner { "Karmyatra reminder".to_string() } else { banner_alarm.title })
+                .body(if private_banner { "Open Karmyatra to view this reminder.".to_string() } else { banner_alarm.body })
                 .action_type_id("karmyatra-alert")
                 .extra("epoch", epoch)
                 .extra("namespace", namespace)

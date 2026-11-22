@@ -1,3 +1,4 @@
+import { journalFields, journalRatingOutOfFive } from '@/utils/journalMethods';
 import {
   addDays,
   differenceInCalendarDays,
@@ -617,12 +618,12 @@ function summarizeReflectionsInRange(
   for (const dateId of dayIds) {
     const entry = entryByDate.get(dateId);
     const words = entry
-      ? `${entry.good ?? ''} ${entry.wrong ?? ''} ${entry.improve ?? ''}`.trim().split(/\s+/).filter(Boolean).length
+      ? journalFields(entry).map(field => field.text).join(' ').trim().split(/\s+/).filter(Boolean).length
       : 0;
     wordsPerDay.set(dateId, words);
     totalWords += words;
 
-    const rRating = entry?.rating && entry.rating > 0 ? entry.rating : null;
+    const rRating = journalRatingOutOfFive(entry);
     const dRating = dayRecordByDate.get(dateId)?.summarySnapshot?.rating;
     const resolvedRating = rRating ?? (typeof dRating === 'number' && dRating > 0 ? dRating : null);
     ratingPerDay.set(dateId, resolvedRating);

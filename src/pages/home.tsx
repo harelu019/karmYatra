@@ -1,3 +1,4 @@
+import { journalFields } from '@/utils/journalMethods';
 import { Coffee } from 'lucide-react';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -89,7 +90,7 @@ export default function HomePage() {
   const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill } = useFocusTimer();
   const { segments, previousDaySegments, historyLogs, updateHistoryState } = useHabits(todayId);
   const { user } = useAuth();
-  const { reflections, saveReflection } = useReflections();
+  const { reflections, saveReflection, isLoaded: journalLoaded } = useReflections();
   const journalDraft = useDraftJournal(user?.uid ?? '', todayId);
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
@@ -189,7 +190,7 @@ export default function HomePage() {
   const currentBlockDone = currentBlockTasks.filter((task) => task.status === 'finished').length
     + currentBlockHabits.filter((habit) => historyLogs[habit.id]?.[currentBlock?.dateId ?? todayId]?.status === 'finished').length;
   const todayReflection = useMemo(() => reflections.find((entry) => entry.date === todayId), [reflections, todayId]);
-  const journalPreview = [todayReflection?.good, todayReflection?.wrong, todayReflection?.improve]
+  const journalPreview = (todayReflection ? journalFields(todayReflection).map(field => field.text) : [])
     .find((value) => value?.trim())?.trim();
 
   const onTodayTab = location === '/';
@@ -749,6 +750,7 @@ export default function HomePage() {
         onClose={() => setJournalModalOpen(false)}
         dateId={todayId}
         existingReflection={todayReflection}
+        journalLoaded={journalLoaded}
         draft={journalDraft}
         onSave={saveReflection}
       />

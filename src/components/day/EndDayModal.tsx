@@ -1,3 +1,6 @@
+import { JournalPrompts } from '@/components/JournalPrompts';
+import { DayRating } from '@/components/DayRating';
+import { journalForEntry, journalPatch, journalRatingOutOfFive, legacyJournalMethod } from '@/utils/journalMethods';
 import { mergeBreakSessions } from '@/utils/cycleBreaks';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { ChillClock } from '@/components/chill/ChillClock';
@@ -40,7 +43,6 @@ import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useHabits } from "../../hooks/useHabits";
 import { formatDurationSeconds } from "../../utils/focusTime";
 import { toast } from "@/lib/toast";
-import { AutoResizeTextarea } from "../ui/auto-resize-textarea";
 import { format, parseISO } from "date-fns";
 import { useAuth } from "../../context/AuthContext";
 import { localCache } from "../../lib/localCache";
@@ -60,15 +62,6 @@ interface EndDayModalProps {
   onClose: () => void;
   dateId?: string;
 }
-
-const RATING_DESCRIPTIONS = [
-  "Tap to rate your day",
-  "Rough day – faced friction, but showed up",
-  "Okay day – made steady progress",
-  "Good day – focused and productive",
-  "Great day – executed on major priorities",
-  "Amazing day – peak flow & conquered goals!",
-];
 
 function TriageButton({ selected, onClick, children }: { selected: boolean; onClick: () => void; children: React.ReactNode }) {
   return <button type="button" aria-pressed={selected} onClick={onClick}
@@ -113,8 +106,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     ? [...sessions.filter(session => session.id !== pausedFocusToSave.id), pausedFocusToSave]
     : sessions, [sessions, pausedFocusToSave]);
 
-  const [dayRating, setDayRating] = useState<number>(4);
-  const [hoverRating, setHoverRating] = useState<number | null>(null);
+  const [dayRating, setDayRating] = useState<number>(0);
+  const [journalText, setJournalText] = useState<string>();
   const [habitSaving, setHabitSaving] = useState(false);
   const [challengeSaving, setChallengeSaving] = useState(false);
   const [taskUpdate, setTaskUpdate] = useState<{ id: string; status: 'pending' | 'finished'; committedAt?: number } | null>(null);
@@ -216,7 +209,8 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     good: typeof queuedReflection?.good === 'string' ? queuedReflection.good : existingReflection?.good ?? '',
     wrong: typeof queuedReflection?.wrong === 'string' ? queuedReflection.wrong : existingReflection?.wrong ?? '',
     improve: typeof queuedReflection?.improve === 'string' ? queuedReflection.improve : existingReflection?.improve ?? '',
-    rating: typeof queuedReflection?.rating === 'number' ? queuedReflection.rating : existingReflection?.rating ?? 4,
+    rating: typeof queuedReflection?.rating === 'number' ? queuedReflection.rating : existingReflection?.rating ?? 0,
+    journal: typeof queuedReflection?.journal === 'string' ? queuedReflection.journal : existingReflection?.journal,
   };
   const initializedKey = useRef<string | null>(null);
   useEffect(() => {
@@ -229,7 +223,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     dirtyRef.current = restored.dirty;
     baseRef.current = restored.base;
     setGoodText(restored.values.good); setWrongText(restored.values.wrong);
-    setImproveText(restored.values.improve); setDayRating(restored.values.rating);
+    setImproveText(restored.values.improve); setDayRating(restored.values.rating); setJournalText(restored.values.journal);
     triageEdited.current = Boolean(draft?.triage && Object.keys(draft.triage).length);
     setTriageActions(triageEdited.current ? draft!.triage : restoreTaskTriage(queuedReview));
     setRitualDate(null);
@@ -252,17 +246,22 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     if (!dirty.wrong) setWrongText(source.wrong);
     if (!dirty.improve) setImproveText(source.improve);
     if (!dirty.rating) setDayRating(source.rating);
-    for (const field of ['good', 'wrong', 'improve', 'rating'] as const) {
+    if (!dirty.journal) setJournalText(source.journal);
+    for (const field of ['good', 'wrong', 'improve', 'rating', 'journal'] as const) {
       if (!dirty[field]) Object.assign(baseRef.current, { [field]: source[field] });
     }
-  }, [isOpen, user?.uid, targetDateId, draftReadyKey, source.good, source.wrong, source.improve, source.rating, goodText, wrongText, improveText, dayRating]);
+  }, [isOpen, user?.uid, targetDateId, draftReadyKey, source.good, source.wrong, source.improve, source.rating, source.journal, journalText, goodText, wrongText, improveText, dayRating]);
 
   const values: ReviewReflection = {
     good: dirtyRef.current.good ? goodText : source.good,
     wrong: dirtyRef.current.wrong ? wrongText : source.wrong,
     improve: dirtyRef.current.improve ? improveText : source.improve,
     rating: dirtyRef.current.rating ? dayRating : source.rating,
+    journal: dirtyRef.current.journal ? journalText : source.journal,
   };
+  const hasStoredJournal = Boolean(existingReflection || queuedReflection || values.journal || values.good || values.wrong || values.improve);
+  const journal = journalForEntry(hasStoredJournal ? values : undefined, targetDateId < todayId ? legacyJournalMethod : settings.journalMethod);
+  const reviewedJournal = journalPatch(journal, values.rating);
   const conflicts = draftReadyKey === `${user?.uid ?? ''}:${targetDateId}`
     ? reviewConflicts(values, dirtyRef.current, baseRef.current, source) : [];
   const resolveConflicts = (choice: 'saved' | 'review') => {
@@ -286,7 +285,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     if (!isOpen || isSubmitting || isClosing || draftReadyKey !== `${user?.uid ?? ''}:${targetDateId}`) return;
     const timer = window.setTimeout(keepDraft, 400);
     return () => window.clearTimeout(timer);
-  }, [isOpen, user?.uid, targetDateId, goodText, wrongText, improveText, dayRating, triageActions, ritualDate, draftReadyKey, isSubmitting, isClosing, source.good, source.wrong, source.improve, source.rating, resolutionVersion]);
+  }, [isOpen, user?.uid, targetDateId, goodText, wrongText, improveText, dayRating, triageActions, ritualDate, draftReadyKey, isSubmitting, isClosing, source.good, source.wrong, source.improve, source.rating, source.journal, journalText, resolutionVersion]);
   const draftSnapshot = useRef<{ uid: string; dateId: string; data: Record<string, unknown>; writable: boolean } | null>(null);
   if (isOpen && user?.uid && draftReadyKey === `${user.uid}:${targetDateId}`) {
     draftSnapshot.current = { uid: user.uid, dateId: targetDateId, data: draftData(), writable: !isSubmitting && !isClosing };
@@ -328,7 +327,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const snapshot = buildDayReviewSummary({
     dateId: targetDateId, todayId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions, chillSessions: mergeBreakSessions(chillSessions, activeSession),
     tasks: todayTasks, habits: scheduledHabits,
-    history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: values.rating,
+    history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: journalRatingOutOfFive(reviewedJournal) ?? 0,
   });
   const { totalFocusSeconds, totalChillSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
     topPrioritiesTotal, topPrioritiesCompleted, longestSessionSeconds, bestFocusHour, focusTimePerCategory } = snapshot;
@@ -373,7 +372,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       await queueDayReview({
         dateId: targetDateId, tasks: pendingTasks, triage: effectiveTriage, snapshot, pausedFocus: pausedFocusToSave,
         ...(ritualDate === targetDateId && ritualDate === activityDateId(new Date(), settings.dayBoundaryHour) ? { ritual: { dateId: ritualDate } } : {}),
-        reflection: { ...values,
+        reflection: { ...reviewedJournal,
           createdAt: existingReflection?.createdAt },
       }, assertTimersForReview);
       if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
@@ -387,7 +386,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     }
   };
 
-  const activeRating = hoverRating !== null ? hoverRating : values.rating;
+
 
   let formattedDate = targetDateId;
   try {
@@ -589,106 +588,23 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             )}
           </div>
     ),
-    rating: (
-      <div className="space-y-3 pt-3 border-t border-border/50 text-center sm:text-left">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Star className="w-4 h-4 text-amber-400 fill-amber-400" />
-                <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                  Rate Your Day
-                </h3>
-              </div>
-              <span className="text-xs font-semibold text-amber-500">
-                {RATING_DESCRIPTIONS[activeRating] || ""}
-              </span>
-            </div>
-
-            <div className="p-4 rounded-2xl bg-card border border-border/60 flex flex-col sm:flex-row items-center justify-between gap-4">
-              <div className="flex items-center gap-2">
-                {[1, 2, 3, 4, 5].map((star) => (
-                  <button
-                    key={star}
-                    type="button"
-                    onClick={() => { markEdited("rating"); setDayRating(star); }}
-                    onMouseEnter={() => setHoverRating(star)}
-                    onMouseLeave={() => setHoverRating(null)}
-                    className="p-1 rounded-xl hover:scale-110 active:scale-95 transition-transform"
-                  >
-                    <Star
-                      className={`w-8 h-8 transition-colors ${
-                        star <= activeRating
-                          ? "fill-amber-400 text-amber-400 drop-shadow-sm"
-                          : "text-muted-foreground/30 hover:text-amber-300"
-                      }`}
-                    />
-                  </button>
-                ))}
-              </div>
-            </div>
-          </div>
-    ),
+    rating: journal.method.stars ? (
+      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
+        <h3 className="text-sm font-semibold">Rate your day</h3>
+        <DayRating value={values.rating} max={journal.method.stars} onChange={value => {
+          markEdited('rating');
+          setDayRating(value);
+        }} size="sm" />
+      </section>
+    ) : null,
     reflection: (
-      <div className="space-y-4 pt-3 border-t border-border/50">
-            <div className="flex items-center gap-2">
-              <BookOpen className="w-4 h-4 text-primary" />
-              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                Daily Reflection & Commitments
-              </h3>
-            </div>
-
-            <div className="space-y-4">
-              {/* Card 1: Where I fell short */}
-              <div className="p-4 rounded-2xl border border-rose-500/25 bg-rose-500/5 space-y-2">
-                <div className="flex items-center gap-2 text-rose-500 dark:text-rose-400">
-                  <span className="text-sm">💭</span>
-                  <label className="text-xs font-bold uppercase tracking-wider">
-                    Where I Fell Short / What Went Wrong
-                  </label>
-                </div>
-                <AutoResizeTextarea
-                  value={values.wrong}
-                  onChange={(e) => { markEdited("wrong"); setWrongText(e.target.value); }}
-                  placeholder="What distracted you today? Did you procrastinate on certain topics? Any lessons learned?"
-                  minHeight={76}
-                  className="w-full bg-background/60 border border-rose-500/20 rounded-xl p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-rose-500/60 focus:ring-1 focus:ring-rose-500/20 transition leading-relaxed"
-                />
-              </div>
-
-              {/* Card 2: What I'm proud of */}
-              <div className="p-4 rounded-2xl border border-amber-500/25 bg-amber-500/5 space-y-2">
-                <div className="flex items-center gap-2 text-amber-600 dark:text-amber-400">
-                  <span className="text-sm">⭐</span>
-                  <label className="text-xs font-bold uppercase tracking-wider">
-                    What I'm Proud Of / Wins
-                  </label>
-                </div>
-                <AutoResizeTextarea
-                  value={values.good}
-                  onChange={(e) => { markEdited("good"); setGoodText(e.target.value); }}
-                  placeholder="What did you execute well? Concepts grasped, deep focus moments, or consistency wins?"
-                  minHeight={76}
-                  className="w-full bg-background/60 border border-amber-500/20 rounded-xl p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-amber-500/60 focus:ring-1 focus:ring-amber-500/20 transition leading-relaxed"
-                />
-              </div>
-
-              {/* Card 3: Tomorrow's intentions */}
-              <div className="p-4 rounded-2xl border border-emerald-500/25 bg-emerald-500/5 space-y-2">
-                <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400">
-                  <span className="text-sm">🌱</span>
-                  <label className="text-xs font-bold uppercase tracking-wider">
-                    Tomorrow's Intentions & Commitments
-                  </label>
-                </div>
-                <AutoResizeTextarea
-                  value={values.improve}
-                  onChange={(e) => { markEdited("improve"); setImproveText(e.target.value); }}
-                  placeholder="What is your #1 non-negotiable target tomorrow? At what time will you begin your first sprint?"
-                  minHeight={76}
-                  className="w-full bg-background/60 border border-emerald-500/20 rounded-xl p-3 text-xs sm:text-sm text-foreground placeholder:text-muted-foreground/50 focus:outline-none focus:border-emerald-500/60 focus:ring-1 focus:ring-emerald-500/20 transition leading-relaxed"
-                />
-              </div>
-            </div>
-          </div>
+      <section className="space-y-3 border-t border-border/50 pt-3">
+        <h3 className="text-sm font-semibold">{journal.method.name}</h3>
+        <JournalPrompts content={journal} onChange={content => {
+          markEdited('journal');
+          setJournalText(JSON.stringify(content));
+        }} />
+      </section>
     ),
     calendar: (
       <section className="border-t border-border/50 pt-5" aria-label="Goal Calendar">
@@ -764,7 +680,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         {conflicts.length > 0 && <div role="alert" className="space-y-2 px-6 pb-3 text-xs text-amber-600">
           <p>Your saved journal and unfinished Day Closure edits differ. Choose which version to use before closing the day:</p>
           {conflicts.map(field => <div key={field} className="rounded-lg border border-amber-500/30 p-2">
-            <strong>{field === 'good' ? 'Wins' : field === 'wrong' ? 'Difficulties' : field === 'improve' ? 'Improvements' : 'Rating'}</strong>
+            <strong>{field === 'good' ? 'Wins' : field === 'wrong' ? 'Difficulties' : field === 'improve' ? 'Improvements' : field === 'journal' ? 'Journal responses' : 'Rating'}</strong>
             <p>Saved journal: {String(source[field]) || '(empty)'}</p><p>Day Closure: {String(values[field]) || '(empty)'}</p>
           </div>)}
           <div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('saved')}>Use saved journal</button><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('review')}>Keep Day Closure edits</button></div>

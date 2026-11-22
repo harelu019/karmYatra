@@ -1,3 +1,4 @@
+import { useDayCycle } from '@/hooks/useDayCycle';
 import * as React from "react";
 import { AnimatePresence, motion } from "framer-motion";
 import { BookOpen, Check, LoaderCircle, Save, X } from "lucide-react";
@@ -6,42 +7,30 @@ import type { ReflectionEntry } from "@/hooks/useReflections";
 import type { UseDraftJournalReturn } from "@/hooks/useDraftJournal";
 import { DayRating } from "@/components/DayRating";
 
-interface JournalFields {
-  good: string;
-  wrong: string;
-  improve: string;
-}
-
-interface JournalDraft extends JournalFields {
-  rating?: number;
-}
+import { useSettings } from '@/context/SettingsContext';
+import { useAuth } from '@/context/AuthContext';
+import { localCache } from '@/lib/localCache';
+import type { ReviewDraft } from '@/lib/dayClosureDraft';
+import { JournalPrompts } from '@/components/JournalPrompts';
+import { JournalMethodEditor } from './JournalMethodEditor';
+import { journalForEntry, journalPatch, type JournalMethod } from '@/utils/journalMethods';
 
 interface TodayJournalModalProps {
   isOpen: boolean;
   onClose: () => void;
   dateId: string;
   existingReflection?: ReflectionEntry;
+  journalLoaded: boolean;
   draft: UseDraftJournalReturn;
   onSave: (entry: ReflectionEntry) => Promise<void>;
 }
 
-const EMPTY_FIELDS: JournalFields = { good: "", wrong: "", improve: "" };
-
-function readDraft(value: string): JournalDraft | null {
-  if (!value) return null;
+function restoreDraft(value: string): Partial<ReflectionEntry> {
   try {
-    const parsed = JSON.parse(value) as Partial<JournalDraft>;
-    if (typeof parsed !== "object" || parsed === null) return null;
-    return {
-      good: typeof parsed.good === "string" ? parsed.good : "",
-      wrong: typeof parsed.wrong === "string" ? parsed.wrong : "",
-      improve: typeof parsed.improve === "string" ? parsed.improve : "",
-      rating: typeof parsed.rating === "number" && parsed.rating >= 1 && parsed.rating <= 5 ? parsed.rating : 0,
-    };
-  } catch {
-    // Older drafts may be plain text; keep them in the first prompt.
-    return { ...EMPTY_FIELDS, good: value, rating: 0 };
-  }
+    const result = JSON.parse(value);
+    if (result && typeof result === 'object') return result;
+  } catch { /* Older drafts were plain text. */ }
+  return { good: value };
 }
 
 export function TodayJournalModal({
@@ -49,10 +38,16 @@ export function TodayJournalModal({
   onClose,
   dateId,
   existingReflection,
+  journalLoaded,
   draft,
   onSave,
 }: TodayJournalModalProps) {
-  const [fields, setFields] = React.useState<JournalFields>(EMPTY_FIELDS);
+  const { settings, updateSetting } = useSettings();
+  const { user } = useAuth();
+  const { pendingReviews } = useDayCycle();
+  const [content, setContent] = React.useState(() => journalForEntry(existingReflection, settings.journalMethod));
+  const [editingMethod, setEditingMethod] = React.useState(false);
+  const [pendingMethod, setPendingMethod] = React.useState<JournalMethod | null>(null);
   const [rating, setRating] = React.useState(0);
   const [isSaving, setIsSaving] = React.useState(false);
   const initializedForDate = React.useRef<string | null>(null);
@@ -60,23 +55,17 @@ export function TodayJournalModal({
   React.useEffect(() => {
     if (!isOpen) {
       initializedForDate.current = null;
+      setEditingMethod(false);
+      setPendingMethod(null);
       return;
     }
-    if (!draft.isReady || initializedForDate.current === dateId) return;
+    if (!journalLoaded || !draft.isReady || initializedForDate.current === dateId) return;
 
-    const restoredDraft = draft.hasDraft ? readDraft(draft.draft) : null;
-    setFields(restoredDraft ? {
-      good: restoredDraft.good,
-      wrong: restoredDraft.wrong,
-      improve: restoredDraft.improve,
-    } : {
-      good: existingReflection?.good ?? "",
-      wrong: existingReflection?.wrong ?? "",
-      improve: existingReflection?.improve ?? "",
-    });
-    setRating(restoredDraft?.rating ?? existingReflection?.rating ?? 0);
+    const restored = draft.hasDraft ? restoreDraft(draft.draft) : existingReflection;
+    setContent(journalForEntry(restored, settings.journalMethod));
+    setRating(restored?.rating ?? 0);
     initializedForDate.current = dateId;
-  }, [dateId, draft.draft, draft.hasDraft, draft.isReady, existingReflection, isOpen]);
+  }, [dateId, draft.draft, draft.hasDraft, draft.isReady, existingReflection, isOpen, settings.journalMethod, journalLoaded]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -87,34 +76,60 @@ export function TodayJournalModal({
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [isOpen, isSaving, onClose]);
 
-  const updateField = (key: keyof JournalFields, value: string) => {
-    const next = { ...fields, [key]: value };
-    setFields(next);
-    draft.setDraft(JSON.stringify({ ...next, rating }));
+  const hasContent = content.answers.some(value => value.trim()) || rating > 0;
+  const closureKey = `endDayDraft:${dateId}` as const;
+  const applyMethod = async (method: JournalMethod, confirmed = false) => {
+    if (pendingReviews.some(review => review.dateId === dateId && review.uid === user?.uid)) {
+      toast.error('Wait for today’s pending day review to finish saving before changing its journal method.');
+      return;
+    }
+    if (JSON.stringify(method) === JSON.stringify(content.method) && JSON.stringify(method) === JSON.stringify(settings.journalMethod)) {
+      setEditingMethod(false);
+      return;
+    }
+    const oldReview = user?.uid ? localCache.get<ReviewDraft>(user.uid, closureKey) : null;
+    const reviewHasText = oldReview && (journalForEntry(oldReview).answers.some(text => text.trim()) || oldReview.dirty?.rating);
+    const savedHasText = existingReflection && (journalForEntry(existingReflection).answers.some(text => text.trim()) || existingReflection.rating);
+    if (!confirmed && (hasContent || savedHasText || reviewHasText)) {
+      setPendingMethod(method);
+      return;
+    }
+    setIsSaving(true);
+    try {
+      const next = journalForEntry(undefined, method);
+      const patch = journalPatch(next, 0);
+      if (existingReflection) {
+        const { favoriteGood, favoriteWrong, favoriteImprove, ...entry } = existingReflection;
+        await onSave({ ...entry, ...patch });
+      }
+      if (user?.uid && oldReview) {
+        const { triage } = oldReview;
+        localCache.set(user.uid, closureKey, { ...patch, triage, dirty: {} });
+      }
+      await updateSetting('journalMethod', method);
+      draft.clearDraft();
+      setContent(next);
+      setRating(0);
+      setPendingMethod(null);
+      setEditingMethod(false);
+    } catch {
+      toast.error('Could not change your journal method. Try again.');
+    } finally {
+      setIsSaving(false);
+    }
   };
-
-  const updateRating = (value: number) => {
-    setRating(value);
-    draft.setDraft(JSON.stringify({ ...fields, rating: value }));
-  };
-
-  const hasContent = Object.values(fields).some((value) => value.trim().length > 0) || rating > 0;
 
   const handleSave = async (event: React.FormEvent) => {
     event.preventDefault();
-    if (isSaving || (!hasContent && !existingReflection)) return;
+    if (isSaving || editingMethod || (!hasContent && !existingReflection)) return;
     setIsSaving(true);
     try {
       const entry: ReflectionEntry = {
         ...existingReflection,
         date: dateId,
-        good: fields.good.trim(),
-        wrong: fields.wrong.trim(),
-        improve: fields.improve.trim(),
+        ...journalPatch(content, rating),
         createdAt: existingReflection?.createdAt ?? new Date().toISOString(),
       };
-      if (rating) entry.rating = rating;
-      else delete entry.rating;
       await onSave(entry);
       draft.clearDraft();
       toast.success("Today’s journal saved");
@@ -126,7 +141,7 @@ export function TodayJournalModal({
     }
   };
 
-  const draftStatus = !draft.isReady
+  const draftStatus = !journalLoaded || !draft.isReady
     ? "Loading your draft…"
     : draft.savingState === "saving"
       ? "Saving draft on this device…"
@@ -176,26 +191,32 @@ export function TodayJournalModal({
             </div>
 
             <form onSubmit={(event) => void handleSave(event)} className="space-y-5 p-5 sm:p-7">
-              <label className="block space-y-2 rounded-2xl border border-amber-500/25 bg-amber-500/[.07] p-4">
-                <span className="text-sm font-bold text-amber-700 dark:text-amber-300">What went well today?</span>
-                <textarea rows={3} value={fields.good} onChange={(event) => updateField("good", event.target.value)} placeholder="A win, a moment, or something you’re glad you did…" className="w-full resize-y rounded-2xl border border-border/40 bg-transparent px-4 py-3 text-sm font-medium leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
-              </label>
-              <label className="block space-y-2 rounded-2xl border border-rose-500/25 bg-rose-500/[.07] p-4">
-                <span className="text-sm font-bold text-rose-700 dark:text-rose-300">What felt difficult?</span>
-                <textarea rows={3} value={fields.wrong} onChange={(event) => updateField("wrong", event.target.value)} placeholder="Anything that got in the way or took more energy than expected…" className="w-full resize-y rounded-2xl border border-border/40 bg-transparent px-4 py-3 text-sm font-medium leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
-              </label>
-              <label className="block space-y-2 rounded-2xl border border-emerald-500/25 bg-emerald-500/[.07] p-4">
-                <span className="text-sm font-bold text-emerald-700 dark:text-emerald-300">What would you like to improve?</span>
-                <textarea rows={3} value={fields.improve} onChange={(event) => updateField("improve", event.target.value)} placeholder="One small adjustment or intention for next time…" className="w-full resize-y rounded-2xl border border-border/40 bg-transparent px-4 py-3 text-sm font-medium leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/70 focus:border-primary/50 focus:ring-2 focus:ring-primary/15" />
-              </label>
-
-              <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/50 bg-muted/20 px-4 py-3">
-                <div>
-                  <p className="text-sm font-semibold text-foreground">How did today feel?</p>
-                  <p className="mt-0.5 text-[11px] text-muted-foreground">Optional rating for your journal history.</p>
-                </div>
-                <DayRating value={rating} onChange={updateRating} size="sm" className="items-end" />
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <p className="text-sm font-semibold">{content.method.name}</p>
+                <button type="button" disabled={!journalLoaded || !draft.isReady || isSaving} className="text-xs font-medium text-primary underline"
+                  onClick={() => setEditingMethod(value => !value)}>Change method</button>
               </div>
+              {editingMethod && <JournalMethodEditor current={content.method} disabled={isSaving || Boolean(pendingMethod)}
+                onCancel={() => setEditingMethod(false)} onApply={method => void applyMethod(method)} />}
+              {pendingMethod && <div className="space-y-3 rounded-xl border border-destructive/40 p-4" role="group" aria-label="Confirm journal method change">
+                <p className="text-sm">Clear today’s journal responses, rating and drafts to switch to <strong>{pendingMethod.name}</strong>?</p>
+                <div className="flex justify-end gap-2">
+                  <button type="button" disabled={isSaving} className="rounded-lg px-3 py-2 text-sm" onClick={() => setPendingMethod(null)}>Cancel</button>
+                  <button type="button" disabled={isSaving} className="rounded-lg bg-destructive px-3 py-2 text-sm text-destructive-foreground"
+                    onClick={() => void applyMethod(pendingMethod, true)}>Clear today and switch</button>
+                </div>
+              </div>}
+              <fieldset className="space-y-4" disabled={!journalLoaded || !draft.isReady || isSaving || editingMethod}>
+                <JournalPrompts content={content} onChange={next => {
+                  setContent(next); draft.setDraft(JSON.stringify(journalPatch(next, rating)));
+                }} />
+                {content.method.stars !== 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
+                  <p className="text-sm font-medium">How did today feel?</p>
+                  <DayRating value={rating} max={content.method.stars} onChange={value => {
+                    setRating(value); draft.setDraft(JSON.stringify(journalPatch(content, value)));
+                  }} size="sm" />
+                </div>}
+              </fieldset>
 
               <div className="flex flex-col-reverse gap-3 border-t border-border/50 pt-4 sm:flex-row sm:items-center sm:justify-between">
                 <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
@@ -204,7 +225,7 @@ export function TodayJournalModal({
                 </p>
                 <div className="flex justify-end gap-2">
                   <button type="button" onClick={onClose} disabled={isSaving} className="rounded-xl px-4 py-2.5 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50">Close</button>
-                  <button type="submit" disabled={isSaving || !draft.isReady || (!hasContent && !existingReflection)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
+                  <button type="submit" disabled={isSaving || editingMethod || !journalLoaded || !draft.isReady || (!hasContent && !existingReflection)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
                     {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                     {isSaving ? "Saving…" : existingReflection ? "Save changes" : "Save journal"}
                   </button>

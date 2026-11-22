@@ -9,7 +9,7 @@ import { FocusTechniquePicker, FocusTimerView } from "@/components/focus/FocusTi
 const FocusStatsView = React.lazy(() => import("@/components/focus/FocusStatsView").then(module => ({ default: module.FocusStatsView })));
 import { useFocusSessions } from "@/hooks/useFocusSessions";
 import { useFocusTimer } from "@/hooks/useFocusTimer";
-import { useLocation, useSearch } from "wouter";
+import { Link, useLocation, useSearch } from "wouter";
 import { useTasks } from "@/hooks/useTasks";
 import { Timer, BarChart3, NotebookPen, CalendarClock } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -149,13 +149,13 @@ export default function FocusPage() {
               {(activeTab === 'timer' || activeTab === 'break') && <>
                 <button type="button" onClick={() => openImmersion(activeTab === 'break' ? 'standalone-break' : 'focus')}
                   disabled={activeTab === 'timer' && Boolean(timer.chill || timer.remoteChill)}
-                  title="Immersion theme follows app theme or dark only in Settings"
+                  title={activeTab === 'timer' && (timer.chill || timer.remoteChill) ? "End Break to enter Focus Immersion" : "Enter Immersion"}
                   className="focus-utility-pill disabled:opacity-50 relative group">
                   <Maximize2 aria-hidden="true" className="size-3.5" />Immersion
-                  <span className="pointer-events-none absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-[10px] font-medium text-popover-foreground opacity-0 shadow-md transition-opacity group-hover:opacity-100 z-50">
-                    Immersion theme follows app theme or dark only in Settings
-                  </span>
                 </button>
+                <Link href="/settings?category=appearance&setting=immersionAppearance" className="focus-utility-pill" title="Change Immersion theme">
+                  Theme
+                </Link>
                 <BreakInspirationSettings />
               </>}
             </div>
@@ -170,14 +170,6 @@ export default function FocusPage() {
                       <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
                       <button type="button" onClick={() => setLocation('/schedule')} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
                     </motion.section>
-                  )}
-                </AnimatePresence>
-                <AnimatePresence initial={false}>
-                  {(timer.chill || timer.remoteChill) && (
-                    <motion.div key="focus-chill-running" {...bannerMotion(reducedMotion)} className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 p-3 text-sm">
-                      <span>{timer.chill ? 'End Break before starting Focus or opening Focus Immersion.' : 'Break is running on another device. End it there to use Focus.'}</span>
-                      <button type="button" className="font-semibold text-teal-700 underline dark:text-teal-300" onClick={() => setActiveTab('break')}>View Break timer</button>
-                    </motion.div>
                   )}
                 </AnimatePresence>
                 <FocusTimerView timer={timer} />

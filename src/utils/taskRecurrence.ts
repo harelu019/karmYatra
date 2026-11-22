@@ -345,7 +345,7 @@ export function captureBaselineFieldChanges(
 }
 
 function projectOnDate(policy: SeriesPolicy, dateId: string): SegmentTask | undefined {
-  if (policy.occupied.has(dateId)) return undefined;
+  if (policy.root.purged || policy.occupied.has(dateId)) return undefined;
   const change = effectiveChange(policy, dateId);
   if (!change?.rule || !matchesRule(change, dateId)) return undefined;
   const template = applyRecurrenceFieldChanges(policy.root, dateId);
@@ -468,7 +468,7 @@ function lastRecurringRule(rules: RecurrenceRuleChange[]): TaskRecurrence | null
 export function getRecurringSeriesSummaries(tasks: SegmentTask[], todayId: string): RecurringSeriesSummary[] {
   const snapshot = getSnapshot(tasks);
   if (snapshot.summaries?.todayId === todayId) return snapshot.summaries.rows;
-  const rows = Array.from(snapshot.series.values(), (policy) => {
+  const rows = Array.from(snapshot.series.values()).filter(policy => !policy.root.purged).map(policy => {
     const next = nextInSeries(policy, todayId, todayId);
     const nextSlot = next && getOccurrenceDate(next);
     const nextRule = nextSlot ? effectiveChange(policy, nextSlot) : undefined;
@@ -525,7 +525,7 @@ export interface RecurringSeriesHistoryItem {
 export function getRecurringSeriesHistory(tasks: SegmentTask[], seriesId: string, todayId: string): RecurringSeriesHistoryItem[] {
   const policy = getSnapshot(tasks).series.get(seriesId);
   if (!policy) return [];
-  return policy.items.map((task): RecurringSeriesHistoryItem => {
+  return policy.items.filter(task => !task.purged).map((task): RecurringSeriesHistoryItem => {
     let state: RecurringSeriesHistoryItem['state'] = 'pending';
     if (task.deletedAt) state = 'trashed';
     else if (task.status === 'finished') state = 'completed';

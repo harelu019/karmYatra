@@ -57,8 +57,8 @@ export class WebAlertExecutor implements AlertExecutor {
     const store = this.store;
     this.initialized = (async () => { this.generation = await store.generation(this.namespace); await this.migrate(); })();
   }
-  private wake = () => { void this.tick(); };
-  private changed = () => { if (!this.disposed) { this.onChange(); void this.syncPlayback(); if (this.busy) this.wakePending = true; else void this.tick(); } };
+  private wake = () => { if (this.busy) this.wakePending = true; else void this.tick(); };
+  private changed = () => { if (!this.disposed) { this.onChange(); void this.syncPlayback().catch(this.onError); this.wake(); } };
   private notify() { if (!this.disposed) { this.onChange(); this.channel?.postMessage('changed'); } }
   private async migrate() {
     try {
@@ -71,7 +71,7 @@ export class WebAlertExecutor implements AlertExecutor {
     await this.initialized;
     if (this.disposed || this.revoked) return;
     const changed = await this.store.reconcile(this.namespace, alarms, this.now(), this.generation, this.accepts);
-    this.reconciled = true; if (changed) { await this.syncPlayback(); this.notify(); } void this.tick();
+    this.reconciled = true; if (changed) { await this.syncPlayback(); this.notify(); } this.wake();
   }
   async read(): Promise<AlertRow[]> {
     await this.initialized;
@@ -84,21 +84,25 @@ export class WebAlertExecutor implements AlertExecutor {
     await this.store.snooze(this.namespace, id, now + minutes * 60_000, now, this.accepts);
     const wasPlaying = this.playing.delete(id); if (this.chimeId === id) { this.chimeId = null; this.audio.stop(); } else if (wasPlaying && !this.playing.size) this.audio.stop(); await this.syncPlayback(); this.notify(); void this.tick();
   }
+  private blockedReason(input: AlertInput): 'paused' | 'quiet-hours' | null {
+    if (input.paused) return 'paused';
+    return input.quietHours && quietHoursEnd(this.now(), input.quietHours.start, input.quietHours.end) !== null ? 'quiet-hours' : null;
+  }
   private async syncPlayback() {
     if (!this.playing.size && !this.chimeId) return;
     const records = await this.store.list(this.namespace);
     if (this.chimeId) {
-      const active = records.some(r => r.id === this.chimeId && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'chime' && this.accepts(r.input) && r.input.soundVolume > 0 && !r.input.paused);
+      const active = records.some(r => r.id === this.chimeId && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'chime' && this.accepts(r.input) && r.input.soundVolume > 0 && !this.blockedReason(r.input));
       if (!active) { this.chimeId = null; this.audio.stop(); }
       else if (this.chimeUntil <= this.now()) this.chimeId = null;
     }
     const wasPlaying = this.playing.size > 0;
-    for (const id of this.playing) if (!records.some(r => r.id === id && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'alarm' && this.accepts(r.input) && r.input.soundVolume > 0 && !r.input.paused)) this.playing.delete(id);
+    for (const id of this.playing) if (!records.some(r => r.id === id && r.status === 'active' && r.claimedBy === this.owner && r.input?.soundMode === 'alarm' && this.accepts(r.input) && r.input.soundVolume > 0 && !this.blockedReason(r.input))) this.playing.delete(id);
     if (wasPlaying && !this.playing.size) this.audio.stop();
   }
   private pageHide = () => { this.yieldUntil = Infinity; void this.yieldOwner(); };
-  private pageShow = () => { this.yieldUntil = 0; void this.tick(); };
-  private visibility = () => { if (document.visibilityState === 'hidden') { this.yieldUntil = this.now() + 200; void this.yieldOwner().then(this.wake).catch(this.onError); } else { this.yieldUntil = 0; void this.tick(); } };
+  private pageShow = () => { this.yieldUntil = 0; this.wake(); };
+  private visibility = () => { if (document.visibilityState === 'hidden') { this.yieldUntil = this.now() + 200; void this.yieldOwner().then(this.wake).catch(this.onError); } else { this.yieldUntil = 0; this.wake(); } };
   private yieldOwner = async () => {
     this.epoch++; this.audio.stop(); this.playing.clear(); this.chimeId = null;
     const rows = await this.store.list(this.namespace);
@@ -121,6 +125,14 @@ export class WebAlertExecutor implements AlertExecutor {
             this.notify();
             continue;
           }
+          if (record.status === 'active' && (this.playing.has(record.id) || this.chimeId === record.id) && record.input) {
+            const reason = this.blockedReason(record.input);
+            if (reason) {
+              await this.store.cancel(this.namespace, record.id, reason, now);
+              this.notify();
+              continue;
+            }
+          }
           if (record.status === 'active' && record.claimedBy === this.owner && this.playing.has(record.id)) { if (await this.store.renew(this.namespace, record.id, this.owner, LEASE, now)) { if (!record.nextBannerAt || record.nextBannerAt > now) continue; } else { this.playing.delete(record.id); this.audio.stop(); } }
           if (!['armed','planned','active'].includes(record.status) || record.dueAt > now || !record.input) continue;
           const retryBanner = record.status === 'active' && !!record.nextBannerAt && record.nextBannerAt <= now;
@@ -139,8 +151,9 @@ export class WebAlertExecutor implements AlertExecutor {
             this.notify();
             continue;
           }
-          if (input.paused || (input.quietHours && quietHoursEnd(this.now(), input.quietHours.start, input.quietHours.end) !== null)) {
-            await this.store.cancel(this.namespace, record.id, input.paused ? 'paused' : 'quiet-hours', this.now()); this.notify(); continue;
+          const reason = this.blockedReason(input);
+          if (reason) {
+            await this.store.cancel(this.namespace, record.id, reason, this.now()); this.notify(); continue;
           }
           if (retryBanner && now >= (latest.expiresAt ?? latest.dueAt + GRACE)) {
             await this.store.updateChannels(this.namespace, record.id, this.owner, { nextBannerAt: undefined }, now); continue;
@@ -181,23 +194,34 @@ export class WebAlertExecutor implements AlertExecutor {
       } else if (this.playing.size) { this.playing.clear(); this.audio.stop(); }
     } catch (error) { this.onError(error); }
     finally {
-      this.busy = false;
-      if (this.wakePending && !this.disposed) { this.wakePending = false; queueMicrotask(() => void this.tick()); }
-      if (!this.disposed && this.reconciled) {
-        try {
-          const rows = await this.store.list(this.namespace); const now = this.now();
-          if (this.disposed || this.revoked) return;
-          const pending = rows.filter(r => (r.status === 'armed' || r.status === 'planned') && r.input && this.accepts(r.input));
-          replaceWebNotificationAlarms(pending.filter(r => r.dueAt > now).map(r => ({ id: r.id, fireAt: r.dueAt })));
-          const next = Math.min(...pending.map(r => r.dueAt > now ? r.dueAt : now + 8000), ...rows.filter(r => r.status === 'active' && r.nextBannerAt).map(r => r.nextBannerAt! > now ? r.nextBannerAt! : now + 1000));
-          const recoverable = rows.some(row => row.status === 'active' && (row.audio === 'blocked' || row.input?.soundMode === 'alarm' || row.nextBannerAt));
-          if (!pending.length && !recoverable && this.channel) return;
-          const health = this.playing.size ? 4000 : 20000;
-          const delay = Math.max(50, Math.min(health, this.yieldUntil > now && Number.isFinite(this.yieldUntil) ? this.yieldUntil - now : Number.isFinite(next) ? next - now : health));
-          this.timer = setTimeout(() => void this.tick(), delay);
-        } catch (error) { this.onError(error); this.timer = setTimeout(() => void this.tick(), 20000); }
+      try {
+        if (!this.disposed && !this.revoked && this.reconciled) await this.scheduleWake();
+      } catch (error) {
+        this.onError(error);
+        if (!this.disposed && !this.revoked) this.timer = setTimeout(this.wake, 20000);
+      } finally {
+        this.busy = false;
+        if (this.wakePending && !this.disposed && !this.revoked) {
+          this.wakePending = false;
+          queueMicrotask(this.wake);
+        }
       }
     }
+  }
+  private async scheduleWake() {
+    const rows = await this.store.list(this.namespace);
+    if (this.disposed || this.revoked) return;
+    const now = this.now();
+    const pending = rows.filter(row => (row.status === 'armed' || row.status === 'planned') && row.input && this.accepts(row.input));
+    replaceWebNotificationAlarms(pending.filter(row => row.dueAt > now).map(row => ({ id: row.id, fireAt: row.dueAt })));
+    const next = Math.min(...pending.map(row => row.dueAt > now ? row.dueAt : now + 8000),
+      ...rows.flatMap(row => row.status === 'active' && row.nextBannerAt ? [Math.max(row.nextBannerAt, now + 50)] : []));
+    const recoverable = rows.some(row => row.status === 'active' && (row.audio === 'blocked' || row.input?.soundMode === 'alarm' || row.nextBannerAt));
+    if (!pending.length && !recoverable && this.channel) return;
+    const health = this.playing.size ? 4000 : 20000;
+    const delay = Math.max(50, Math.min(health, this.yieldUntil > now && Number.isFinite(this.yieldUntil) ?
+      this.yieldUntil - now : Number.isFinite(next) ? next - now : health));
+    this.timer = setTimeout(this.wake, delay);
   }
   async revoke(): Promise<void> { await this.initialized; this.revoked = true; this.reconciled = false; this.epoch++; this.audio.stop(); this.playing.clear(); this.chimeId = null; await this.store.revoke(this.namespace, this.now()); this.notify(); }
   dispose(): void {

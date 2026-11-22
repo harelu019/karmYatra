@@ -1,3 +1,4 @@
+import { validScheduleColor } from '@/components/schedule/calendarColors';
 import { normalizeEventInput } from '@/utils/kaalchakra';
 import { applyDeviceGoogleCalendarSync, clearDeviceGoogleCalendar, readGoogleCalendarCache, setDeviceGoogleCalendarInterval, subscribeGoogleCalendarCache, type GoogleCalendarCache } from '@/lib/storage/googleCalendarCache';
 import { migrateLegacyGoogleCalendar } from '@/lib/storage/googleCalendarMigration';
@@ -18,6 +19,7 @@ export interface CalendarEvent extends CalendarOccurrenceMetadata {
   startTime: string;
   endTime: string;
   notes?: string;
+  color?: string;
   createdAt: string;
   source?: 'manual' | 'ics' | 'google';
   sourceCalendarId?: string;
@@ -161,7 +163,7 @@ export function useCalendarEvents() {
     const workspaceUid = getWritableUid('Open a workspace before adding an event');
     if (input.source === 'google') throw new Error('Use the device cache for Google Calendar events.');
     const { reminderOverride, ...fields } = input;
-    const value = { ...normalizeEventInput(fields), source: input.source === 'ics' ? 'ics' as const : 'manual' as const, createdAt: new Date().toISOString() };
+    const value = { ...normalizeEventInput(fields), color: validScheduleColor(fields.color) ?? '', source: input.source === 'ics' ? 'ics' as const : 'manual' as const, createdAt: new Date().toISOString() };
     const reference = doc(collection(db, 'users', workspaceUid, 'calendarEvents'));
     // Save choices against the reserved ID before publishing the event. Until
     // the event exists these choices cannot arm anything, and a failed local
@@ -174,13 +176,27 @@ export function useCalendarEvents() {
     if (changes.source === 'google' || currentEvents.current.find(event => event.id === id)?.source === 'google') throw new Error('Google Calendar events are read-only. Edit them in Google Calendar.');
     const previous = currentEvents.current.find(event => event.id === id);
     if (!previous) throw new Error('This event is no longer available. Reopen the calendar.');
+    if (previous.source === 'ics') throw new Error('Imported calendar events are read-only.');
     const value = normalizeEventInput({ ...previous, ...changes });
     await updateDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id), {
       title: value.title, dateId: value.dateId, startTime: value.startTime, endTime: value.endTime,
-      notes: value.notes, isAllDay: value.isAllDay === true, goalIds: value.goalIds,
+      notes: value.notes, color: validScheduleColor(value.color) ?? '', isAllDay: value.isAllDay === true, goalIds: value.goalIds,
     });
     if (changes.reminderOverride !== undefined) await setCalendarEventReminder(workspaceUid, previous, changes.reminderOverride);
   };
+  const placeEvent = async (id: string, expected: Pick<CalendarEvent, 'dateId' | 'startTime' | 'endTime' | 'isAllDay'>,
+    placement: Pick<CalendarEvent, 'dateId' | 'startTime' | 'endTime' | 'isAllDay'>) => {
+    const workspaceUid = getWritableUid('Open a workspace before editing an event');
+    const current = currentEvents.current.find(event => event.id === id);
+    if (!current || (current.source && current.source !== 'manual')) throw new Error('This event is unavailable for editing.');
+    if (current.dateId !== expected.dateId || current.startTime !== expected.startTime ||
+      current.endTime !== expected.endTime || Boolean(current.isAllDay) !== Boolean(expected.isAllDay)) {
+      throw new Error('This event moved while you were editing. Try again from its new time.');
+    }
+    const { dateId, startTime, endTime, isAllDay } = normalizeEventInput({ ...current, ...placement });
+    await updateDoc(doc(db, 'users', workspaceUid, 'calendarEvents', id), { dateId, startTime, endTime, isAllDay: Boolean(isAllDay) });
+  };
+
   const removeEvent = async (id: string) => {
     const workspaceUid = getWritableUid('Open a workspace before deleting an event');
     if (currentEvents.current.find(event => event.id === id)?.source === 'google') throw new Error('Google Calendar events are read-only. Remove them in Google Calendar.');
@@ -272,7 +288,7 @@ export function useCalendarEvents() {
   }, [uid]);
 
   return {
-    events, loading, eventError, addEvent, editEvent, removeEvent, replaceImportedCalendar, removeImportedCalendar,
+    events, loading, eventError, addEvent, editEvent, placeEvent, removeEvent, replaceImportedCalendar, removeImportedCalendar,
     googleCalendarConnection, googleCalendarCacheError, getGoogleCalendarCacheState, saveGoogleCalendarSyncInterval, removeGoogleCalendarConnection,
     applyGoogleCalendarSync,
     alertPreferences, alertPreferencesError, alertPreferencesLoading, setCalendarAlertSourceEnabled, setEventReminder,

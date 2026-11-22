@@ -1,3 +1,4 @@
+import { journalFields, journalRatingScale, parseJournal } from '@/utils/journalMethods';
 import { Link } from 'wouter';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useSettings } from '@/context/SettingsContext';
@@ -24,7 +25,12 @@ function EntryCard({
   onClick: (anchor: HTMLElement) => void;
   index: number;
 }) {
-  const fields = [
+  const custom = parseJournal(entry.journal);
+  const ratingScale = journalRatingScale(entry);
+  const fields = custom ? journalFields(entry).map(field => ({
+    label: field.heading, text: field.text, bg: 'bg-muted/25', border: 'border-border/50',
+    textColor: 'text-foreground', isFav: false, emoji: '',
+  })) : [
     {
       emoji: "💭",
       text: entry.wrong,
@@ -83,10 +89,10 @@ function EntryCard({
                 )}
               </p>
               <p className="text-[11px] text-muted-foreground mt-0.5 tabular-nums">
-                {format(parseISO(entry.date), "yyyy")} · {filledCount}/3 filled
+                {format(parseISO(entry.date), "yyyy")} · {filledCount}/{fields.length} filled
               </p>
-              {!!entry.rating && (
-                <DayRating value={entry.rating} readOnly size="sm" className="items-start mt-1 -ml-0.5" />
+              {!!entry.rating && ratingScale !== 0 && (
+                <DayRating max={ratingScale} value={entry.rating} readOnly size="sm" className="items-start mt-1 -ml-0.5" />
               )}
             </div>
           </div>
@@ -107,7 +113,7 @@ function EntryCard({
                     f.text ? f.textColor : "text-muted-foreground/35 italic"
                   }`}
                 >
-                  {f.text || "Nothing logged"}
+                  {custom && <strong>{f.label} · </strong>}{f.text || "Nothing logged"}
                 </p>
               </div>
               {f.isFav && (
@@ -164,9 +170,7 @@ export default function accomplishments() {
       const q = searchQuery.toLowerCase();
       const matchesSearch =
         !q ||
-        entry.wrong.toLowerCase().includes(q) ||
-        entry.good.toLowerCase().includes(q) ||
-        entry.improve.toLowerCase().includes(q);
+        journalFields(entry).some(field => `${field.heading} ${field.text}`.toLowerCase().includes(q));
 
       const matchesMonth =
         monthFilter === "all" || entry.date.startsWith(monthFilter);

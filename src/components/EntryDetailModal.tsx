@@ -1,3 +1,5 @@
+import { JournalPrompts } from '@/components/JournalPrompts';
+import { journalForEntry, journalRatingScale, parseJournal } from '@/utils/journalMethods';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { format, parseISO } from "date-fns";
 import {
@@ -65,6 +67,9 @@ export function EntryDetailModal({
 }: EntryDetailModalProps) {
   const entry = useExitRetainedValue(isOpen ? requestedEntry : null);
   if (!entry) return null;
+
+  const savedJournal = parseJournal(entry.journal);
+  const ratingScale = journalRatingScale(entry);
 
   const handleToggleWholeFavorite = async () => {
     if (!entry || !onUpdateEntry) return;
@@ -140,9 +145,9 @@ export function EntryDetailModal({
               {format(parseISO(entry.date), "yyyy")}
             </span>
           </DialogTitle>
-          {onUpdateEntry && (
+          {onUpdateEntry && ratingScale !== 0 && (
             <div className="flex items-center justify-center pt-3">
-              <DayRating value={entry.rating ?? 0} onChange={handleRatingChange} size="lg" />
+              <DayRating max={ratingScale} value={entry.rating ?? 0} onChange={handleRatingChange} size="lg" />
             </div>
           )}
           {onOpenDayTimeline && (
@@ -161,7 +166,7 @@ export function EntryDetailModal({
 
         {/* Sections */}
         <div className="overflow-y-auto flex-1 px-5 py-5 flex flex-col gap-3.5">
-          {sections.map((s) => {
+          {savedJournal ? <JournalPrompts content={journalForEntry(entry)} /> : sections.map((s) => {
             const text = entry[s.key];
             const isFav = !!entry[favKeyMap[s.key]];
 

@@ -46,6 +46,9 @@ export interface SettingDefinition<T = any> {
 export interface LuminaSettings {
   schemaVersion: 1;
   // Appearance
+  immersionAppearance: "site" | "dark";
+  trashRetention: "off" | "week" | "month" | "quarter";
+  journalMethod: import("@/utils/journalMethods").JournalMethod;
   theme: ThemePreference;
   reduceMotion: boolean;
   performanceMode: boolean;

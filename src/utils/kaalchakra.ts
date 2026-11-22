@@ -77,6 +77,6 @@ export function normalizeEventInput<T extends { title: string; dateId: string; s
   if (!input.title.trim()) throw new Error('Give this event a title.');
   if (!parseLocalDateId(input.dateId)) throw new Error('Choose a valid date.');
   const time = /^([01]\d|2[0-3]):[0-5]\d$/;
-  if (!input.isAllDay && (!time.test(input.startTime) || !time.test(input.endTime) || input.endTime <= input.startTime)) throw new Error('Choose an end time after the start time.');
+  if (!input.isAllDay && (!time.test(input.startTime) || (!time.test(input.endTime) && input.endTime !== '24:00') || input.endTime <= input.startTime)) throw new Error('Choose an end time after the start time.');
   return { ...input, title: input.title.trim(), notes: input.notes ?? '', startTime: input.isAllDay ? '00:00' : input.startTime, endTime: input.isAllDay ? '23:59' : input.endTime, goalIds: [...new Set((input.goalIds ?? []).filter(id => typeof id === 'string' && id && !id.includes('/')))] };
 }

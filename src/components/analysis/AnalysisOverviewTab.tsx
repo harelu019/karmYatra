@@ -1,3 +1,4 @@
+import { journalFields, journalRatingScale } from '@/utils/journalMethods';
 import {
   AlertCircle,
   CheckCircle2,
@@ -409,7 +410,7 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
                 .slice(-4)
                 .reverse()
                 .map((entry) => {
-                  const snippet = entry.good?.trim() || entry.improve?.trim() || entry.wrong?.trim() || 'Entry logged';
+                  const snippet = journalFields(entry).find(field => field.text.trim())?.text || 'Entry logged';
                   return (
                     <button
                       key={entry.date}
@@ -422,7 +423,7 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
                         {entry.rating && entry.rating > 0 ? (
                           <span className="inline-flex items-center gap-0.5 text-amber-500">
                             <Star className="h-3 w-3 fill-amber-500" />
-                            {entry.rating}
+                            {entry.rating}/{journalRatingScale(entry)}
                           </span>
                         ) : null}
                       </div>

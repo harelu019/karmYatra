@@ -1,3 +1,5 @@
+import { buildCalendarAlertPlan, emptyCalendarAlertPreferences } from '../src/lib/alerts/sources/calendar';
+import type { CalendarEvent } from '../src/hooks/useCalendarEvents';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { IDBFactory } from 'fake-indexeddb';
@@ -5,7 +7,7 @@ import { AlertWebStore } from '../src/lib/alerts/web/store';
 import { WebAlertExecutor, revokeWebWorkspace } from '../src/lib/alerts/web/executor';
 import type { AlertInput } from '../src/lib/alerts/model';
 import { webAlertAudio } from '../src/lib/alerts/web/audio';
-import { applyAlertPolicy, timerFacts } from '../src/lib/alerts/planner';
+import { applyAlertPolicy, scheduledFacts, timerFacts } from '../src/lib/alerts/planner';
 import { DEFAULT_SETTINGS } from '../src/lib/settingsRegistry';
 import { chillAlertId, chillClockDisplay, finishStoredChill, formatChillOvertime, readActiveChill } from '../src/utils/chillTime';
 import type { ActiveChill, ChillSession } from '../src/types/chill';
@@ -256,5 +258,112 @@ test('ending before a pending snooze or first ring cancels it even if a tab subm
     assert.equal((await store.get('ns', beforeDeadline.id))?.status, 'cancelled');
     await executor.reconcile([beforeDeadline]);
     assert.equal((await store.get('ns', beforeDeadline.id))?.status, 'cancelled');
+  } finally { executor.dispose(); }
+});
+
+test('crossing into quiet hours stops a previously started alarm before renewing its lease', async () => {
+  setup();
+  const store = new AlertWebStore('ringing-quiet', new IDBFactory());
+  const sound = fakeAudio();
+  let now = new Date(2026, 10, 23, 21, 59, 58).getTime();
+  const start = now;
+  const executor = new WebAlertExecutor('ns', () => {}, error => { throw error; }, { store, audio: sound.audio, now: () => now });
+  try {
+    await executor.reconcile([alarm({ fireAt: start + 1000, expiresAt: start + 60_000, systemNotification: false,
+      quietHours: { start: '22:00', end: '07:00' } })]);
+    now = start + 1000;
+    await tick(executor);
+    assert.deepEqual(sound.events, ['start']);
+    now = start + 2000;
+    await tick(executor);
+    assert.deepEqual(sound.events, ['start', 'stop']);
+    assert.equal((await store.get('ns', 'focus:1'))?.status, 'quiet-hours');
+  } finally { executor.dispose(); }
+});
+
+test('web and installed-PWA plans deliver the rescheduled calendar event, task, and Break exactly once', async () => {
+  setup();
+  const namespace = 'release-workspace';
+  const start = new Date(2026, 10, 23, 10, 0).getTime();
+  let now = start;
+  const banners: { route?: string; title: string; taskId?: string; namespace?: string }[] = [];
+  const settings = {
+    ...DEFAULT_SETTINGS, taskRemindersEnabled: true, routineRemindersEnabled: false,
+    backupReminderEnabled: false, weeklyReviewEnabled: false, notificationsEnabled: true, alertSystemNotification: true,
+  };
+  const event: CalendarEvent = {
+    id: 'school', title: 'School meeting', dateId: '2026-11-23', startTime: '10:12', endTime: '10:30',
+    createdAt: new Date(start).toISOString(), source: 'manual',
+  };
+  const task = {
+    id: 'physics', title: 'Physics practice', dateId: event.dateId, scheduledTime: '10:08', reminderMinutesBefore: 5 as const,
+    createdAt: event.createdAt, status: 'pending' as const, segmentId: '', segmentName: '',
+  };
+  const chill: ActiveChill = {
+    id: 'break-one', startedAt: start, durationSeconds: 120, mode: 'countdown',
+    notes: '', chime: true, notification: true,
+  };
+  const plan = (entry: CalendarEvent) => {
+    const preferences = emptyCalendarAlertPreferences();
+    preferences.sources.manual = true;
+    const facts = [
+      ...timerFacts(namespace, null, chill, settings, now),
+      ...scheduledFacts([task], settings, now, namespace, start),
+      ...buildCalendarAlertPlan([entry], preferences, namespace).map(item => ({ ...item, category: 'calendar' as const })),
+    ];
+    return facts.flatMap(fact => {
+      const input = applyAlertPolicy(fact, settings);
+      return input ? [input] : [];
+    });
+  };
+  const store = new AlertWebStore('release-integration', new IDBFactory());
+  const executor = new WebAlertExecutor(namespace, () => {}, error => { throw error; }, {
+    store, now: () => now, audio: fakeAudio().audio,
+    sendBanner: async options => { banners.push(options); return 'accepted'; },
+  });
+  try {
+    const original = plan(event);
+    await executor.reconcile(original);
+    const moved = { ...event, startTime: '10:14' };
+    await executor.reconcile(plan(moved));
+    for (const elapsed of [120_000, 180_000, 240_000, 270_000]) {
+      now = start + elapsed;
+      await tick(executor);
+    }
+    assert.equal(banners.length, 3);
+    assert.ok(banners.every(item => item.namespace === namespace));
+    assert.equal(banners.filter(item => item.route === '/focus?tab=break').length, 1);
+    assert.equal(banners.filter(item => item.route === '/tasks' && item.taskId === task.id).length, 1);
+    assert.equal(banners.filter(item => item.route === '/schedule?date=2026-11-23&event=school').length, 1);
+    const oldEvent = original.find(item => item.category === 'calendar')!;
+    assert.equal((await store.get(namespace, oldEvent.id))?.status, 'cancelled');
+  } finally { executor.dispose(); }
+});
+
+test('an alarm worker wake during banner delivery runs the next due alert immediately afterward', async () => {
+  const { win } = setup();
+  const store = new AlertWebStore('worker-wake-while-busy', new IDBFactory());
+  let now = 0;
+  let releaseFirst: ((value: 'accepted') => void) | undefined;
+  const shown: string[] = [];
+  const executor = new WebAlertExecutor('ns', () => {}, error => { throw error; }, {
+    store, now: () => now, audio: fakeAudio().audio,
+    sendBanner: options => {
+      shown.push(options.id!);
+      return options.id === 'first' ? new Promise(resolve => { releaseFirst = resolve; }) : Promise.resolve('accepted');
+    },
+  });
+  try {
+    await executor.reconcile([alarm({ id: 'first', fireAt: 1000 }), alarm({ id: 'next', fireAt: 2000 })]);
+    await settle(executor);
+    now = 1000;
+    win.dispatchEvent(new Event('karmyatra:alarms-due'));
+    for (let i = 0; i < 100 && !releaseFirst; i++) await wait();
+    assert.ok(releaseFirst);
+    now = 2000;
+    win.dispatchEvent(new Event('karmyatra:alarms-due'));
+    releaseFirst('accepted');
+    await settle(executor);
+    assert.deepEqual(shown, ['first', 'next']);
   } finally { executor.dispose(); }
 });

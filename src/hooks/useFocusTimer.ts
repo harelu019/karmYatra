@@ -1429,6 +1429,20 @@ function useFocusTimerEngine() {
     return true;
   };
 
+  const startFocusTask = (target: FocusTaskTarget) => withTimerOwnership(() => {
+    const active = getActiveSession();
+    if (queuePause.current || focusBlockedByChill() || remoteFocusRef.current ||
+      active?.status === 'running' || (active && active.phase !== 'focus')) {
+      throw new Error('Finish or pause the current timer before starting this task.');
+    }
+    if (!isPendingFocusTarget(target)) throw new Error('This task is no longer available.');
+    if (!setLinkedTask(target.taskId, target.taskTitle, target.segmentId, target.segmentName, target.categoryId)) {
+      throw new Error('Could not link this task to Focus.');
+    }
+    startTimer();
+    return getActiveSession()?.status === 'running';
+  });
+
   const setFocusQueue = (queue: FocusTaskTarget[], currentId?: string | null) => {
     const clean = normalizeFocusQueue(queue);
     const target = clean.find(task => task.taskId === currentId) ?? clean.find(isPendingFocusTarget);
@@ -1633,6 +1647,7 @@ function useFocusTimerEngine() {
     endEarly: () => runTimerAction(endEarly),
     switchMode,
     setLinkedTask,
+    startFocusTask,
     saveFocusQueueDraft,
     appendFocusQueueTask,
     selectFocusQueueTarget,

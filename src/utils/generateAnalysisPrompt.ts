@@ -1,3 +1,4 @@
+import { journalFields, journalRatingScale } from '@/utils/journalMethods';
 import { format } from 'date-fns';
 import type { ReflectionEntry } from '../hooks/useReflections';
 import type { ChillSession } from '../types/chill';
@@ -98,9 +99,8 @@ Use the numbered sections above. Be direct, constructive, and specific. Avoid ge
       const dateLabel = formatDate(entry.date || entry.createdAt);
       return [
         `### Day ${index + 1}: ${dateLabel}`,
-        `- **What I did wrong:** ${orEmpty(entry.wrong)}`,
-        `- **What I'm proud of:** ${orEmpty(entry.good)}`,
-        `- **Tomorrow's intentions:** ${orEmpty(entry.improve)}`,
+        ...journalFields(entry).map(field => `- **${field.heading}** ${orEmpty(field.text)}`),
+
       ].join('\n');
     })
     .join('\n\n');
@@ -600,12 +600,10 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
 
       sections.push('---', '', `## Daily Reflection Logs (${note})`);
       entriesToEmit.forEach((entry) => {
-        const ratingStr = entry.rating && entry.rating > 0 ? ` · Rating: ${entry.rating}/5` : '';
+        const ratingStr = entry.rating && entry.rating > 0 ? ` · Rating: ${entry.rating}/${journalRatingScale(entry)}` : '';
         sections.push(
           `### ${formatDate(entry.date)}${ratingStr}`,
-          `- **Wrong / Friction:** ${orEmpty(entry.wrong)}`,
-          `- **Proud / Wins:** ${orEmpty(entry.good)}`,
-          `- **Intentions:** ${orEmpty(entry.improve)}`,
+        ...journalFields(entry).map(field => `- **${field.heading}** ${orEmpty(field.text)}`),
           '',
         );
       });
@@ -631,15 +629,9 @@ export function compileFivePillarDigest(options: {
   const { telemetry, periodLabel } = options;
   const { window, kpis, deltas, focus, chill, tasks, habits, goals, reflections, weeklySeries } = telemetry;
 
-  const wrongPoints = reflections.entriesInWindow
-    .map((r) => ({ date: r.date, text: r.wrong?.trim() ?? '' }))
-    .filter((item) => item.text.length > 0);
-  const goodPoints = reflections.entriesInWindow
-    .map((r) => ({ date: r.date, text: r.good?.trim() ?? '' }))
-    .filter((item) => item.text.length > 0);
-  const improvePoints = reflections.entriesInWindow
-    .map((r) => ({ date: r.date, text: r.improve?.trim() ?? '' }))
-    .filter((item) => item.text.length > 0);
+  const journalResponses = reflections.entriesInWindow.slice(-10).flatMap(entry =>
+    journalFields(entry).filter(field => field.text.trim()).map(field =>
+      `- (${entry.date}) **${field.heading}** ${field.text}`));
 
   const lines: string[] = [
     `## Five-Pillar Factual Digest (${window.label})`,
@@ -689,17 +681,7 @@ export function compileFivePillarDigest(options: {
     lines.push('');
   }
 
-  lines.push('### What Went Well');
-  lines.push(...(goodPoints.length > 0 ? goodPoints.slice(-10).map((p) => `- (${p.date}) ${p.text}`) : ['- No entries recorded in this section.']));
-  lines.push('');
-
-  lines.push('### What Felt Difficult');
-  lines.push(...(wrongPoints.length > 0 ? wrongPoints.slice(-10).map((p) => `- (${p.date}) ${p.text}`) : ['- No entries recorded in this section.']));
-  lines.push('');
-
-  lines.push('### Recorded Intentions');
-  lines.push(...(improvePoints.length > 0 ? improvePoints.slice(-10).map((p) => `- (${p.date}) ${p.text}`) : ['- No entries recorded in this section.']));
-  lines.push('');
+  lines.push('### Journal responses', ...(journalResponses.length ? journalResponses : ['- No responses recorded.']), '');
 
   lines.push(
     '### Questions to Review',

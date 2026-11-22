@@ -150,3 +150,12 @@ test('midnight reconciliation retains yesterday routine for grace and missed cla
   assert.equal(now - previous.fireAt, 2 * 60_000);
   assert.ok(applyAlertPolicy(previous, config)!.expiresAt > now);
 });
+
+test('long imported task names cannot make a native alert batch fail validation', () => {
+  const fact = timerFacts('uid', session, null, settings, 2000)[0];
+  const input = applyAlertPolicy({ ...fact, title: '📚'.repeat(300), body: 'A'.repeat(2100) }, settings)!;
+  assert.equal(Array.from(input.title).length, 256);
+  assert.equal(input.body.length, 2048);
+  assert.equal(input.title.endsWith('📚'), true);
+  assert.equal(applyAlertPolicy({ ...fact, title: '   ' }, settings)?.title, 'Karmyatra reminder');
+});

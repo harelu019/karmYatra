@@ -4,6 +4,7 @@ import { cn } from "@/lib/utils";
 
 interface DayRatingProps {
   value: number;
+  max?: 3 | 5;
   onChange?: (value: number) => void;
   readOnly?: boolean;
   size?: "sm" | "lg";
@@ -16,7 +17,7 @@ const STAR_SIZE = { sm: "w-3.5 h-3.5", lg: "w-8 h-8 sm:w-9 sm:h-9" };
 const GAP = { sm: "gap-0.5", lg: "gap-1.5 sm:gap-2" };
 const HIT = { sm: "p-0.5", lg: "p-2.5 sm:p-3" };
 
-export function DayRating({ value, onChange, readOnly = false, size = "lg", className }: DayRatingProps) {
+export function DayRating({ value, max = 5, onChange, readOnly = false, size = "lg", className }: DayRatingProps) {
   const [hovered, setHovered] = React.useState<number | null>(null);
   const interactive = !readOnly && !!onChange;
   const display = hovered ?? value;
@@ -28,7 +29,7 @@ export function DayRating({ value, onChange, readOnly = false, size = "lg", clas
         role={interactive ? "radiogroup" : undefined}
         aria-label="Rate your day"
       >
-        {[1, 2, 3, 4, 5].map((star) => {
+        {Array.from({ length: max }, (_, index) => index + 1).map((star) => {
           const filled = star <= display;
           if (!interactive) {
             return (
@@ -76,7 +77,7 @@ export function DayRating({ value, onChange, readOnly = false, size = "lg", clas
       </div>
       {interactive && size === "lg" && (
         <span className="text-xs font-medium text-muted-foreground h-4">
-          {RATING_LABELS[display]}
+          {max === 3 && display ? `${display} of ${max} stars` : RATING_LABELS[display]}
         </span>
       )}
     </div>

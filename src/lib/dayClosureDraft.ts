@@ -1,7 +1,7 @@
 import type { TaskTriageAction } from './dayClosureIntent';
 
-export type ReflectionField = 'good' | 'wrong' | 'improve' | 'rating';
-export type ReviewReflection = { good: string; wrong: string; improve: string; rating: number };
+export type ReflectionField = 'good' | 'wrong' | 'improve' | 'rating' | 'journal';
+export type ReviewReflection = { good: string; wrong: string; improve: string; rating: number; journal?: string };
 export type ReviewDraft = ReviewReflection & {
   triage: Record<string, TaskTriageAction>;
   // Explicit edits survive source updates, including deliberate clearing of a field.
@@ -9,7 +9,7 @@ export type ReviewDraft = ReviewReflection & {
   base?: ReviewReflection;
 };
 
-export const reflectionFields: ReflectionField[] = ['good', 'wrong', 'improve', 'rating'];
+export const reflectionFields: ReflectionField[] = ['good', 'wrong', 'improve', 'rating', 'journal'];
 
 export function restoreReviewDraft(draft: ReviewDraft | null, source: ReviewReflection) {
   const dirty: Partial<Record<ReflectionField, boolean>> = draft?.dirty ? { ...draft.dirty } : {};
@@ -21,7 +21,7 @@ export function restoreReviewDraft(draft: ReviewDraft | null, source: ReviewRefl
   }
   const values = { ...source };
   if (draft) for (const field of reflectionFields) {
-    if (dirty[field] && typeof draft[field] === typeof source[field]) {
+    if (dirty[field] && (field === 'journal' ? typeof draft[field] === 'string' : typeof draft[field] === typeof source[field])) {
       // The key determines both types, but TypeScript cannot infer that relationship.
       Object.assign(values, { [field]: draft[field] });
     }

@@ -1,3 +1,8 @@
+import { journalFields } from '@/utils/journalMethods';
+import { useHabits } from '@/hooks/useHabits';
+import { isScheduledOnDate } from '@/utils/habitSchedule';
+import { parseLocalDateId } from '@/utils/localDate';
+import { SETTINGS_REGISTRY, CATEGORY_METADATA } from '@/lib/settingsRegistry';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, CheckSquare, Coffee, Flame, Moon, Plus, Search, Settings, Target, Timer, Trophy } from 'lucide-react';
 import { useLocation } from 'wouter';
@@ -42,7 +47,8 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
   const { todayId } = useActivityDay();
   const timer = useFocusTimer();
   const tasks = useTasks();
-  const { goals, loading: goalsLoading } = useGoals();
+  const { goals, loading: goalsLoading, updateGoal } = useGoals();
+  const { savedHabits, historyLogs, updateHistoryState } = useHabits();
   const { reflections, isLoaded: reflectionsLoaded } = useReflections();
 
   const setPaletteOpen = (next: boolean) => {
@@ -131,13 +137,30 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
     [open, searching, tasks.allTasks, todayTasks]);
   const goalTitles = useMemo(() => new Map(goals.map(goal => [goal.id, goal.title])), [goals]);
   const taskResults = open && searching ? searchableTasks.filter(task =>
-    !task.deletedAt && matchesWorkspaceSearch(terms, task.title, task.notes, ...(task.tags ?? []), task.segmentName,
+    task.status === 'pending' && !task.deletedAt && matchesWorkspaceSearch(terms, task.title, task.notes, ...(task.tags ?? []), task.segmentName,
       task.dateId, task.status, task.priority ? ['high', 'medium', 'low'][task.priority - 1] : undefined,
       task.goalId ? goalTitles.get(task.goalId) : undefined, ...(task.subtasks ?? []).map(subtask => subtask.title))) : todayTasks;
+  const dayRank = (date: string) => date === todayId ? 0 : date < todayId && date !== 'inbox' ? 1 : date === 'inbox' ? 3 : 2;
+  const sortedTasks = [...taskResults].sort((a, b) => dayRank(a.dateId) - dayRank(b.dateId)
+    || (dayRank(a.dateId) === 1 ? b.dateId.localeCompare(a.dateId) : a.dateId.localeCompare(b.dateId))
+    || (a.priority ?? 4) - (b.priority ?? 4) || a.title.localeCompare(b.title));
+  const habitResults = open && searching ? savedHabits.filter(habit => !habit.archivedAt &&
+    matchesWorkspaceSearch(terms, habit.name, 'habit')) : [];
+  const settingResults = open && searching ? SETTINGS_REGISTRY.filter(setting => matchesWorkspaceSearch(terms,
+    setting.label, setting.description, CATEGORY_METADATA[setting.category].label, 'settings')) : [];
+  const activityDate = parseLocalDateId(todayId);
+  const changeResult = async (key: string, action: () => Promise<unknown>) => {
+    if (inFlight.current.has(key)) return;
+    inFlight.current.add(key);
+    setSaving([...inFlight.current]);
+    try { await action(); setNotice('Saved.'); }
+    catch (error) { setNotice(error instanceof Error ? error.message : 'Could not save. Try again.'); }
+    finally { inFlight.current.delete(key); setSaving([...inFlight.current]); }
+  };
   const goalResults = open && searching ? goals.filter(goal => matchesWorkspaceSearch(terms, goal.title, goal.description,
     goal.term, goal.horizon, goal.type, goal.status, goal.deadline, goal.parentGoalId ? goalTitles.get(goal.parentGoalId) : undefined)) : [];
   const journalResults = open && searching ? reflections.filter(entry => matchesWorkspaceSearch(terms,
-    'journal reflection', entry.date, entry.good, entry.wrong, entry.improve, entry.favorite ? 'favorite' : null)) : [];
+    'journal reflection', entry.date, ...journalFields(entry).flatMap(field => [field.heading, field.text]), entry.favorite ? 'favorite' : null)) : [];
 
   const focus = timer.activeSession;
   const cycleBreak = Boolean(focus && focus.phase !== 'focus');
@@ -145,6 +168,11 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
   const startFromQueue = !focus?.focusQueueAtEnd && queue.some(target => target.taskId.startsWith('goal:') || tasks.getTaskById(target.taskId)?.status === 'pending');
   const needsChoice = !cycleBreak && !focus?.taskId && !focus?.focusHabit && (hasStartedFocus(focus) || !startFromQueue);
   const focusBlocked = Boolean(timer.chill || timer.remoteChill || (!running && timer.remoteConflict));
+  const startTask = (task: SegmentTask) => changeResult(task.id, async () => {
+    const prepared = await tasks.prepareTaskForFocus(task.id);
+    if (!(await timer.startFocusTask(focusTaskTarget(prepared)))) throw new Error('Focus could not be started.');
+    openResult('/focus');
+  });
   const focusLabel = running ? (cycleBreak ? 'Pause cycle break' : 'Pause Focus')
     : needsChoice ? 'Choose a task to start Focus'
     : cycleBreak ? 'Resume cycle break' : hasStartedFocus(focus) ? 'Resume Focus' : 'Start Focus';
@@ -202,7 +230,7 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
       if (target?.isConnected && target !== document.body) target.focus({ preventScroll: true });
       else document.getElementById('workspace-main')?.focus({ preventScroll: true });
     }}>
-    <CommandInput ref={input} aria-label="Search workspace" placeholder="Search tasks, goals, journal, or commands…"
+    <CommandInput ref={input} aria-label="Search workspace" placeholder="Search tasks, habits, goals, journal, or settings…"
       value={search} onValueChange={value => { setSearch(value); setLimits({}); setNotice(''); }} />
     <p role="status" className={notice ? 'border-b border-border/50 bg-primary/8 px-4 py-2 text-xs font-medium text-foreground' : 'sr-only'}>{notice}</p>
     <CommandList className="max-h-[min(60dvh,30rem)]">
@@ -210,7 +238,7 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
       {!searching && !tasks.loading && !taskResults.length && <p className="px-4 py-3 text-xs text-muted-foreground">No unfinished tasks for this activity day.</p>}
       {tasks.error && <p className="px-4 py-2 text-xs text-muted-foreground">{tasks.error}</p>}
       {taskResults.length > 0 && <CommandGroup heading={searching ? 'Tasks' : 'Today’s unfinished tasks'}>
-        {page('Tasks', taskResults).map(task => {
+        {page('Tasks', sortedTasks).map(task => {
           const queued = queuedIds.has(task.id);
           const pending = saving.includes(task.id);
           return <div key={task.id} className="flex items-center gap-1" role="presentation">
@@ -226,22 +254,56 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
               className="shrink-0 whitespace-nowrap text-xs font-medium text-muted-foreground" onSelect={() => void enqueue(task)}>
               {queued ? <><Check className="text-primary" /> Queued</> : pending ? 'Adding…' : full ? 'Queue full' : <><Plus /> <span>Queue<span className="sr-only"> task for Focus</span></span></>}
             </CommandItem>}
+            <CommandItem value={`task:start:${task.id}`} disabled={pending || focusBlocked || running || cycleBreak} aria-label={`Start Focus for ${task.title}`} onSelect={() => void startTask(task)} className="shrink-0 text-xs">
+              <Timer /><span className="hidden sm:inline">Focus</span>
+            </CommandItem>
+            <CommandItem value={`task:done:${task.id}`} disabled={pending} aria-label={`Complete ${task.title}`} onSelect={() => void changeResult(task.id, () => tasks.bulkSetStatus([task.id], 'finished'))} className="shrink-0 text-xs">
+              <Check /><span className="hidden sm:inline">Done</span>
+            </CommandItem>
           </div>;
         })}
         {more('Tasks', taskResults.length)}
       </CommandGroup>}
       {goalResults.length > 0 && <CommandGroup heading="Goals">
-        {page('Goals', goalResults).map(goal => <CommandItem key={goal.id} value={`goal:${goal.id}`}
-          onSelect={() => openResult(`/goals?goalId=${encodeURIComponent(goal.id)}`)}><Target className="text-primary" />
-          <span className="min-w-0 flex-1 truncate">{goal.title}</span><span className="text-[11px] capitalize text-muted-foreground">{goal.status}</span>
-        </CommandItem>)}
+        {page('Goals', goalResults).map(goal => <div key={goal.id} className="flex items-center gap-1">
+          <CommandItem value={`goal:${goal.id}`} className="min-w-0 flex-1" onSelect={() => openResult(`/goals?goalId=${encodeURIComponent(goal.id)}`)}>
+            <Target className="text-primary" /><span className="min-w-0 flex-1 truncate">{goal.title}</span><span className="text-xs capitalize">{goal.status}</span>
+          </CommandItem>
+          {(goal.status === 'active' || goal.status === 'completed') && <CommandItem value={`goal:status:${goal.id}`} disabled={saving.includes(`goal:${goal.id}`)} aria-label={`${goal.status === 'completed' ? 'Reopen' : 'Complete'} goal ${goal.title}`}
+            onSelect={() => void changeResult(`goal:${goal.id}`, () => updateGoal(goal.id, { status: goal.status === 'completed' ? 'active' : 'completed' }))}>
+            <Check /><span>{goal.status === 'completed' ? 'Reopen' : 'Done'}</span>
+          </CommandItem>}
+        </div>)}
         {more('Goals', goalResults.length)}
+      </CommandGroup>}
+      {habitResults.length > 0 && <CommandGroup heading="Habits">
+        {page('Habits', habitResults).map(habit => {
+          const state = historyLogs[habit.id]?.[todayId];
+          const completed = state?.status === 'finished';
+          return <div key={habit.id} className="flex items-center gap-1">
+            <CommandItem value={`habit:${habit.id}`} className="min-w-0 flex-1" onSelect={() => openResult(`/habit-tracker?habitId=${encodeURIComponent(habit.id)}`)}>
+              <Flame className="text-primary" /><span className="truncate">{habit.name}</span>
+            </CommandItem>
+            {activityDate && isScheduledOnDate(habit, activityDate) && habit.type === "checkmark" && <CommandItem value={`habit:status:${habit.id}`} disabled={saving.includes(`habit:${habit.id}`)} aria-label={`${completed ? 'Reset' : 'Complete'} habit ${habit.name}`}
+              onSelect={() => void changeResult(`habit:${habit.id}`, () => updateHistoryState(habit.id, todayId, { status: completed ? 'pending' : 'finished' }))}>
+              <Check /><span>{completed ? 'Reset' : 'Done'}</span>
+            </CommandItem>}
+          </div>;
+        })}
+        {more('Habits', habitResults.length)}
+      </CommandGroup>}
+      {settingResults.length > 0 && <CommandGroup heading="Settings">
+        {page('Settings', settingResults).map(setting => <CommandItem key={setting.id} value={`setting:${setting.id}`}
+          onSelect={() => openResult(`/settings?category=${setting.category}&setting=${setting.id}`)}>
+          <Settings /><span className="flex-1">{setting.label}</span><span className="text-xs text-muted-foreground">{CATEGORY_METADATA[setting.category].label}</span>
+        </CommandItem>)}
+        {more('Settings', settingResults.length)}
       </CommandGroup>}
       {journalResults.length > 0 && <CommandGroup heading="Journal">
         {page('Journal entries', journalResults).map(entry => <CommandItem key={entry.date} value={`journal:${entry.date}`}
           onSelect={() => openResult(`/accomplishments?date=${encodeURIComponent(entry.date)}`)}>
           <Calendar className="text-muted-foreground" />
-          <span className="min-w-0 flex-1 truncate">{entry.good || entry.improve || entry.wrong || 'Journal entry'}</span>
+          <span className="min-w-0 flex-1 truncate">{journalFields(entry).find(field => field.text.trim())?.text || 'Journal entry'}</span>
           <span className="font-mono text-[11px] tabular-nums text-muted-foreground">{entry.date}</span>
         </CommandItem>)}
         {more('Journal entries', journalResults.length)}
@@ -257,7 +319,7 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
           <CommandItem key={path} value={`navigate:${path}`} onSelect={() => openResult(path)}><Icon className="text-muted-foreground" /><span>{label}</span></CommandItem>)}
         {more('Navigation results', navigation.length)}
       </CommandGroup>}
-      {searching && !loading && !taskResults.length && !goalResults.length && !journalResults.length && !commands.length && !navigation.length &&
+      {searching && !loading && !taskResults.length && !goalResults.length && !journalResults.length && !habitResults.length && !settingResults.length && !commands.length && !navigation.length &&
         <p className="px-4 py-6 text-center text-xs text-muted-foreground">No matching tasks, goals, or commands.</p>}
       {searching && <CommandGroup heading="Capture">
         <CommandItem value="capture-query" onSelect={() => run(() => onOpenQuickAdd(search.trim()))}><Plus className="text-primary" />
