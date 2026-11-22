@@ -1,8 +1,8 @@
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { useLocation } from 'wouter';
-import { addDays, format } from 'date-fns';
+import { useLocation, useSearch } from 'wouter';
+import { addDays, differenceInCalendarDays, format } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
 import { collapseMotion, surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { toast } from '@/lib/toast';
@@ -16,7 +16,8 @@ import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
 import { isTypingTarget, useHasKeyboard, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
-import { getSegmentCapacity } from '@/utils/taskCapacity';
+import { parseLocalDateId } from '@/utils/localDate';
+import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import type {
   DayTemplate,
   HabitDefinition,
@@ -26,21 +27,10 @@ import type {
 } from '@/types/habits';
 import { CalendarDays, ChevronDown, CopyPlus, LayoutTemplate, Moon, Pencil, Plus, Save, Trash2 } from 'lucide-react';
 
-function dateIdFromOffset(offset: number): string {
-  return format(addDays(new Date(), offset), 'yyyy-MM-dd');
-}
-
-// Grace window for night owls: for the first few hours after local midnight, "Today" keeps
-// pointing at the day that just ended instead of silently jumping to a new, still-empty day.
-const NIGHT_OWL_WINDOW_END_HOUR = 4; // 12:00 AM - 3:59 AM local time
-
-function isWithinNightOwlWindow(hour: number): boolean {
-  return hour < NIGHT_OWL_WINDOW_END_HOUR;
-}
-
 function dayOffsetLabel(offset: number): string {
   if (offset === -1) return 'Yesterday';
-  return offset === 0 ? 'Today' : 'Tomorrow';
+  if (offset === 0) return 'Today';
+  return offset === 1 ? 'Tomorrow' : 'selected day';
 }
 
 function formatTemplateTime(template: SegmentTemplate): string {
@@ -61,7 +51,10 @@ function wishlistHabitDefinition(name: string): HabitDefinition {
 
 export default function Habits() {
   const { todayId } = useActivityDay();
-  const [dayOffset, setDayOffset] = useState(0);
+  const search = useSearch();
+  const requestedDate = parseLocalDateId(new URLSearchParams(search).get('date') ?? '');
+  const [dayOffset, setDayOffset] = useState(() => requestedDate
+    ? differenceInCalendarDays(requestedDate, new Date(`${todayId}T12:00:00`)) : 0);
   const dayOptions = [{ label: 'Yesterday', offset: -1 }, { label: 'Today', offset: 0 }, { label: 'Tomorrow', offset: 1 }];
   const selectedDate = useMemo(() => addDays(new Date(`${todayId}T12:00:00`), dayOffset), [todayId, dayOffset]);
   const selectedDateId = format(selectedDate, 'yyyy-MM-dd');
@@ -117,10 +110,8 @@ export default function Habits() {
 
   const {
     getTasksForSegment,
-    addTask,
-    editTask,
+    getTasksForDate,
     toggleTaskStatus,
-    deleteTask,
   } = useTasks();
 
   const [, setLocation] = useLocation();
@@ -157,9 +148,9 @@ export default function Habits() {
     return Array.from(map.values());
   }, [habitLibrary, wishlistHabits]);
 
-  async function handleCreateSegment(segment: NewTimeSegment) {
+  async function handleCreateSegment(segment: NewTimeSegment, links?: BlockTaskLinkChange[]) {
     try {
-      await createSegment(segment);
+      await createSegment(segment, links);
       toast.success('Segment added');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not add segment');
@@ -167,9 +158,9 @@ export default function Habits() {
     }
   }
 
-  async function handleUpdateSegment(id: string, updates: Partial<TimeSegment>) {
+  async function handleUpdateSegment(id: string, updates: Partial<TimeSegment>, links?: BlockTaskLinkChange[]) {
     try {
-      await updateSegment(id, updates);
+      await updateSegment(id, updates, links);
       toast.success('Segment updated');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not update segment');
@@ -226,72 +217,6 @@ export default function Habits() {
       getTasksForSegment(segmentId).filter((task) => task.dateId === selectedDateId),
     [getTasksForSegment, selectedDateId],
   );
-
-  async function handleAddTask(
-    segmentId: string,
-    segmentName: string,
-    values: { title: string; estimatedMinutes?: number }
-  ) {
-    try {
-      await addTask({
-        segmentId,
-        segmentName,
-        dateId: selectedDateId,
-        title: values.title,
-        estimatedMinutes: values.estimatedMinutes,
-      });
-      toast.success('Task added');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not add task');
-    }
-  }
-
-  async function handleEditTask(
-    taskId: string,
-    edits: { title?: string; estimatedMinutes?: number | null }
-  ) {
-    // Overbooking check — only when duration is being changed
-    if (edits.estimatedMinutes != null) {
-      // Find the task being edited across all date buckets
-      const allTasks = [
-        ...getTasksForSegment(trackingSegment?.id ?? ''),
-      ];
-      const task = allTasks.find((t) => t.id === taskId);
-      if (task?.segmentId) {
-        const others = getTasksForSegment(task.segmentId).filter(
-          (t) => t.dateId === task.dateId && t.id !== taskId
-        );
-        const seg = segments.find((s) => s.id === task.segmentId);
-        if (seg) {
-          const capacity = getSegmentCapacity(seg, [
-            ...others,
-            { ...task, estimatedMinutes: edits.estimatedMinutes as number },
-          ]);
-          if (capacity.isOverbooked) {
-            const overMinutes = Math.abs(capacity.differenceMinutes);
-            const proceed = window.confirm(
-              `This will overbook "${seg.name}" by ${overMinutes}m. Save anyway?`
-            );
-            if (!proceed) return;
-          }
-        }
-      }
-    }
-
-    try {
-      await editTask(taskId, edits);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not update task');
-    }
-  }
-
-  async function handleDeleteTask(id: string) {
-    try {
-      await deleteTask(id);
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not delete task');
-    }
-  }
 
   async function handleCreateSegmentTemplate(segment: NewTimeSegment) {
     try {
@@ -670,6 +595,7 @@ export default function Habits() {
         onSave={handleCreateSegment}
         onUpdate={handleUpdateSegment}
         onDelete={handleDeleteSegment}
+        availableTasks={getTasksForDate(selectedDateId)}
         availableHabits={savedHabits}
         availableGoals={goals}
         onClose={() => {
@@ -701,25 +627,6 @@ export default function Habits() {
           if (!trackingSegment) return;
           await updateHabitState(trackingSegment.id, habitId, state);
         }}
-        tasks={trackingSegment ? getTasksForSegment(trackingSegment.id).filter((task) => task.dateId === selectedDateId) : undefined}
-        onAddTask={
-          trackingSegment
-            ? (values) => handleAddTask(trackingSegment.id, trackingSegment.name, values)
-            : undefined
-        }
-        onEditTask={handleEditTask}
-        onToggleTask={toggleTaskStatus}
-        onDeleteTask={handleDeleteTask}
-        trackingSegmentRange={
-          trackingSegment
-            ? {
-                id: trackingSegment.id,
-                name: trackingSegment.name,
-                startTime: trackingSegment.startTime,
-                endTime: trackingSegment.endTime,
-              }
-            : undefined
-        }
         notes={
           trackingSegment
             ? segments.find((item) => item.id === trackingSegment.id)?.notes ?? ''

@@ -28,8 +28,7 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
   // and it's genuinely empty" — both render as draft === ''.
   const [loadedKey, setLoadedKey] = useState<string | null>(null);
 
-  // Scoping the key by date lets "today" and "yesterday" (late-night journaling)
-  // keep independent drafts instead of clobbering one another.
+  // Keep independent drafts for each activity date.
   const storageKey = dateKey
     ? `lumina:${uid}:journal-draft:${dateKey}`
     : `lumina:${uid}:journal-draft`;

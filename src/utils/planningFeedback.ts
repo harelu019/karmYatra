@@ -28,14 +28,14 @@ export function availablePlanningMinutes(dateId: string, settings: PlanningSetti
   if (from >= end) return 0;
   let available = end - from;
   const sleepStart = minuteOfDay(settings.sleepBlockStart), sleepEnd = minuteOfDay(settings.sleepBlockEnd);
-  if (settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null) {
+  if (settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null && sleepStart !== sleepEnd) {
     const first = new Date(start); first.setHours(0, 0, 0, 0); first.setDate(first.getDate() - 1);
     // Local calendar arithmetic keeps overnight sleep correct across DST.
     for (let offset = 0; offset < 4; offset++) {
       const date = new Date(first); date.setDate(first.getDate() + offset);
       const a = new Date(date); a.setHours(Math.floor(sleepStart / 60), sleepStart % 60, 0, 0);
       const b = new Date(date); b.setHours(Math.floor(sleepEnd / 60), sleepEnd % 60, 0, 0);
-      if (sleepEnd <= sleepStart) b.setDate(b.getDate() + 1);
+      if (sleepEnd < sleepStart) b.setDate(b.getDate() + 1);
       available -= Math.max(0, Math.min(end, b.getTime()) - Math.max(from, a.getTime()));
     }
   }
@@ -71,6 +71,7 @@ export interface HistoricalPlanningInsights {
   calibratedCount: number;
   overrunPercent: number | null;
   projectedMultiplier: number;
+  remainingMinutes: number;
   adjustedRemainingMinutes: number;
   peakWindowLabel: string | null;
   peakEndHour: number | null;
@@ -130,7 +131,8 @@ export function computeHistoricalPlanningInsights(options: {
   // Remaining pending estimate on dayTasks
   const pendingToday = dayTasks.filter((t) => !t.deletedAt && t.status === 'pending');
   const rawRemaining = pendingToday.reduce(
-    (sum, task) => sum + Math.max(0, (task.estimatedMinutes ?? 25) - (actualByTask.get(task.id) ?? 0)),
+    (sum, task) => sum + Math.max(0, (task.estimatedMinutes && task.estimatedMinutes > 0 ? task.estimatedMinutes : 25)
+      - Math.max(task.actualMinutes ?? 0, actualByTask.get(task.id) ?? 0)),
     0,
   );
   const adjustedRemainingMinutes = Math.round(rawRemaining * projectedMultiplier);
@@ -172,6 +174,7 @@ export function computeHistoricalPlanningInsights(options: {
     calibratedCount,
     overrunPercent,
     projectedMultiplier,
+    remainingMinutes: Math.round(rawRemaining),
     adjustedRemainingMinutes,
     peakWindowLabel,
     peakEndHour,

@@ -1,5 +1,6 @@
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { clockLabel, scheduleGestureSlot, SCHEDULE_SNAP_MINUTES, type ScheduleGestureKind, type ScheduleSlot } from '@/utils/schedulePlacement';
+import { placeDailyBlock } from '@/utils/dailyBlockTime';
 import { shiftTaskDate } from '@/utils/taskLists';
 
 export interface ScheduleGestureItem {
@@ -8,6 +9,7 @@ export interface ScheduleGestureItem {
   slot: ScheduleSlot;
   untimed?: boolean;
   allDay?: boolean;
+  dailyBlock?: boolean;
 }
 
 export interface ScheduleGesturePreview {
@@ -63,8 +65,9 @@ export function useScheduleGesture(
     ghost.current = element;
     element.className = 'schedule-drop-preview';
     element.style.top = `${start / 1440 * 100}%`;
-    element.style.height = `max(16px, ${(end - start) / 1440 * 100}%)`;
-    element.textContent = `${clockLabel(start)}–${clockLabel(end)} · ${next.item.title}`;
+    element.style.height = `max(16px, ${(Math.min(1440, end) - start) / 1440 * 100}%)`;
+    const endLabel = end > 1440 ? `${clockLabel(end % 1440)} tomorrow` : clockLabel(end);
+    element.textContent = `${clockLabel(start)}–${endLabel} · ${next.item.title}`;
     destination.appendChild(element);
   }
   const commitRef = useRef(commit);
@@ -75,16 +78,19 @@ export function useScheduleGesture(
     const under = document.elementFromPoint(x, y);
     const shelf = under?.closest<HTMLElement>('[data-schedule-shelf]');
     const timeline = under?.closest<HTMLElement>('[data-schedule-timeline]');
-    if (kind === 'move' && (shelf || item.allDay && timeline)) {
+    if (!item.dailyBlock && kind === 'move' && (shelf || item.allDay && timeline)) {
       const dateId = shelf?.dataset.scheduleShelf ?? timeline?.dataset.scheduleTimeline;
       return dateId ? { item, slot: { ...item.slot, dateId }, shelf: true, dayOnly: shelf?.hasAttribute("data-schedule-month"), kind } : null;
     }
     if (item.allDay) return null;
     const column = kind === 'move' ? timeline : scrollRef.current?.querySelector<HTMLElement>(`[data-schedule-timeline="${item.slot.dateId}"]`);
-    if (!column?.dataset.scheduleTimeline) return null;
+    if (!column?.dataset.scheduleTimeline || (item.dailyBlock && column.dataset.scheduleTimeline !== item.slot.dateId)) return null;
     const bounds = column.getBoundingClientRect();
     const minute = (y - bounds.top) / bounds.height * 1440;
-    return { item, slot: scheduleGestureSlot(item.slot, kind, column.dataset.scheduleTimeline, minute, grabOffset), shelf: false, kind };
+    const slot = item.dailyBlock
+      ? placeDailyBlock(item.slot, kind, minute, grabOffset)
+      : scheduleGestureSlot(item.slot, kind, column.dataset.scheduleTimeline, minute, grabOffset);
+    return { item, slot, shelf: false, kind };
   }
 
   function redraw() {
@@ -162,7 +168,7 @@ export function useScheduleGesture(
   }, [scrollRef]);
 
   function start(event: PointerEvent<HTMLElement>, item: ScheduleGestureItem, kind: ScheduleGestureKind = 'move') {
-    if (event.button !== 0 || !event.isPrimary || active.current || (event.pointerType !== 'mouse' && kind === 'move' &&
+    if (event.button !== 0 || !event.isPrimary || active.current || (event.pointerType !== 'mouse' && kind === 'move' && !item.dailyBlock &&
         !(event.target as HTMLElement).closest('[data-schedule-drag-grip]'))) return;
     const bounds = event.currentTarget.closest('[data-schedule-timeline]')?.getBoundingClientRect();
     active.current = {
@@ -179,13 +185,15 @@ export function useScheduleGesture(
       : event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : 0;
     if (!direction) return;
     const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
-    if (!horizontal && (item.allDay || item.untimed)) return;
+    if (horizontal ? item.dailyBlock : item.allDay || item.untimed) return;
     event.preventDefault();
     event.stopPropagation();
     const dateId = horizontal ? shiftTaskDate(item.slot.dateId, direction) : item.slot.dateId;
     const kind = !horizontal && event.shiftKey ? 'end' : 'move';
     const minute = (kind === 'end' ? item.slot.end : item.slot.start) + (horizontal ? 0 : direction * SCHEDULE_SNAP_MINUTES);
-    const slot = horizontal ? { ...item.slot, dateId } : scheduleGestureSlot(item.slot, kind, dateId, minute);
+    const slot = horizontal ? { ...item.slot, dateId } : item.dailyBlock
+      ? placeDailyBlock(item.slot, kind, minute)
+      : scheduleGestureSlot(item.slot, kind, dateId, minute);
     commitRef.current({ item, slot, shelf: Boolean(item.allDay || item.untimed), kind });
   }
 

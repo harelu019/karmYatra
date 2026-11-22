@@ -6,7 +6,7 @@ import { computeTodayBreakSummary, computeTodayFocusSummary, msUntilNextTodayDur
 import { prefersReducedMotion } from '@/lib/confetti';
 import { cn } from '@/lib/utils';
 import { useSettings } from '@/context/SettingsContext';
-import { availableWorkMinutes, timeLeftInDayMinutes, workHoursPercent } from '@/utils/timeLeftInDay';
+import { workHoursPercent } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
 import { useEffect, useState, useMemo } from 'react';
@@ -19,7 +19,6 @@ import { ReorderInstructions } from '@/components/tasks/ReorderInstructions';
 import { toast } from '@/lib/toast';
 import {
   MoonStar,
-  Check,
   CheckCircle2,
   Clock,
   ChevronDown,
@@ -30,7 +29,7 @@ import {
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { computeHistoricalPlanningInsights, getRecordedMinutesByTask } from '@/utils/planningFeedback';
+import { availablePlanningMinutes, computeHistoricalPlanningInsights, getRecordedMinutesByTask } from '@/utils/planningFeedback';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { SegmentTask } from '@/types/tasks';
 import { YesterdayReflectionBanner } from '@/components/today/YesterdayReflectionBanner';
@@ -42,7 +41,7 @@ import { ForgottenDayBanner } from '@/components/day/ForgottenDayBanner';
 import { StartDayModal } from '@/components/day/StartDayModal';
 import { EndDayModal } from '@/components/day/EndDayModal';
 import { useLocation } from 'wouter';
-import { useHabits } from '@/hooks/useHabits';
+import { useHabits, useScheduleSegments } from '@/hooks/useHabits';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { useReflections } from '@/hooks/useReflections';
 import { useDraftJournal } from '@/hooks/useDraftJournal';
@@ -52,22 +51,8 @@ import { TodayJournalModal } from '@/components/today/TodayJournalModal';
 import { PinnedChallenges, TodayChallengesEntry, TodayChallengesPanel } from '@/components/today/TodayChallenges';
 import { useChallengeActions, useDayChallenges } from '@/hooks/useDayChallenges';
 import { OverdueTasksCard } from '@/components/day/OverdueTasksCard';
-import type { TimeSegment } from '@/types/habits';
-
-function minuteOfDay(value: string): number | null {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
-  const [hours, minutes] = value.split(':').map(Number);
-  return hours * 60 + minutes;
-}
-
-function segmentIsActive(segment: TimeSegment, minute: number): boolean {
-  const start = minuteOfDay(segment.startTime);
-  const end = minuteOfDay(segment.endTime);
-  if (start === null || end === null || segment.isLogged) return false;
-  return segment.endsNextDay || end <= start
-    ? minute >= start
-    : minute >= start && minute < end;
-}
+import { currentDailyBlock } from '@/utils/dailyBlockTime';
+import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 
 function formatMinutesToHours(mins: number): string {
   if (mins <= 0) return '0m';
@@ -83,7 +68,7 @@ export default function HomePage() {
   const { todayId, currentDayState } = useDayCycle();
   const completion = useSmoothCompletion();
   const taskApi = useTasks();
-  const { allTasks, todayTasks, toggleTaskStatus, reorderTasks } = taskApi;
+  const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, getTasksForDate } = taskApi;
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
@@ -91,14 +76,15 @@ export default function HomePage() {
   const { segments, previousDaySegments, historyLogs, updateHistoryState } = useHabits(todayId);
   const { user } = useAuth();
   const { reflections, saveReflection, isLoaded: journalLoaded } = useReflections();
-  const journalDraft = useDraftJournal(user?.uid ?? '', todayId);
+  const [journalDate, setJournalDate] = useState<string | null>(null);
+  const journalDraft = useDraftJournal(user?.uid ?? '', journalDate ?? todayId);
+  const todayHasJournalDraft = (!journalDate || journalDate === todayId) && journalDraft.isReady && journalDraft.hasDraft;
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [showCompleted, setShowCompleted] = useState<boolean>(false);
   const [startDayModalOpen, setStartDayModalOpen] = useState(false);
   const [endDayModalOpen, setEndDayModalOpen] = useState(false);
-  const [journalModalOpen, setJournalModalOpen] = useState(false);
   const [challengesDate, setChallengesDate] = useState<string | null>(null);
   const challengesOpen = challengesDate === todayId;
   const desktopChallengeTrigger = React.useRef<HTMLDivElement>(null);
@@ -109,8 +95,13 @@ export default function HomePage() {
     count={todayChallenges.challenges.length} open={challengesOpen} onClick={() => setChallengesDate(todayId)} />;
   const now = new Date(useWallClock());
   const { settings } = useSettings();
-  const dayMinutesLeft = timeLeftInDayMinutes(todayId, settings.sleepBlockStart, settings.dayBoundaryHour, now.getTime());
-  const availableMinutes = availableWorkMinutes(settings.sleepBlockEnabled, settings.sleepBlockStart, settings.sleepBlockEnd);
+  const calendarDateId = format(now, 'yyyy-MM-dd');
+  const previousDateId = format(subDays(now, 1), 'yyyy-MM-dd');
+  const calendarBlocks = useScheduleSegments(calendarDateId === todayId ? [] : [calendarDateId]);
+  const [activityStart, activityEnd] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
+  const dayMinutesLeft = Math.ceil(Math.max(0, activityEnd - now.getTime()) / 60000);
+  const availableMinutes = availablePlanningMinutes(todayId, settings, activityStart);
+  const awakeMinutesLeft = availablePlanningMinutes(todayId, settings, now.getTime());
 
   // Split tasks into active vs completed
   const activeTasks = useMemo(() => {
@@ -131,10 +122,6 @@ export default function HomePage() {
   }, [orderedActiveTasks, selectedCategoryId]);
 
   // Stats calculation
-  const totalEstimateRemaining = useMemo(() => {
-    return activeTasks.reduce((acc, t) => acc + (t.estimatedMinutes || 25), 0);
-  }, [activeTasks]);
-
   const recordedMinutesByTask = useMemo(() => getRecordedMinutesByTask(sessions), [sessions]);
 
   const historicalInsights = useMemo(
@@ -150,45 +137,19 @@ export default function HomePage() {
     [allTasks, todayTasks, sessions, todayId, settings, now],
   );
 
-  const currentBlock = useMemo(() => {
-    const minute = now.getHours() * 60 + now.getMinutes();
-    const activeToday = segments
-      .filter((segment) => segmentIsActive(segment, minute))
-      .sort((a, b) => (minuteOfDay(b.startTime) ?? 0) - (minuteOfDay(a.startTime) ?? 0))[0];
-    if (activeToday) return { segment: activeToday, dateId: todayId, fromPreviousDay: false };
-
-    const activeOvernight = previousDaySegments
-      .filter((segment) => {
-        const end = minuteOfDay(segment.endTime);
-        return !segment.isLogged && segment.endsNextDay && end !== null && minute < end;
-      })
-      .sort((a, b) => (minuteOfDay(b.startTime) ?? 0) - (minuteOfDay(a.startTime) ?? 0))[0];
-    return activeOvernight
-      ? { segment: activeOvernight, dateId: format(subDays(now, 1), 'yyyy-MM-dd'), fromPreviousDay: true }
-      : null;
-  }, [now, segments, previousDaySegments, todayId]);
-
-  const currentBlockHabits = currentBlock?.segment.habits.filter((habit) => !habit.archivedAt) ?? [];
-  const currentBlockTasks = useMemo(() => {
-    if (!currentBlock) return [];
-    const { segment, dateId, fromPreviousDay } = currentBlock;
-    const start = minuteOfDay(segment.startTime);
-    const end = minuteOfDay(segment.endTime);
-    return allTasks.filter((task) => {
-      if (task.status === 'dropped') return false;
-      if (task.segmentId === segment.id) return true;
-      if (task.segmentId || !task.scheduledTime || start === null || end === null) return false;
-      const scheduled = minuteOfDay(task.scheduledTime);
-      if (scheduled === null) return false;
-      if (fromPreviousDay) return task.dateId === todayId && scheduled < end;
-      const withinBlock = segment.endsNextDay || end <= start
-        ? scheduled >= start
-        : scheduled >= start && scheduled < end;
-      return task.dateId === dateId && withinBlock;
-    });
-  }, [allTasks, currentBlock, todayId]);
-  const currentBlockDone = currentBlockTasks.filter((task) => task.status === 'finished').length
-    + currentBlockHabits.filter((habit) => historyLogs[habit.id]?.[currentBlock?.dateId ?? todayId]?.status === 'finished').length;
+  const totalEstimateRemaining = historicalInsights.remainingMinutes;
+  const currentBlock = currentDailyBlock(now, calendarDateId, previousDateId, {
+    [previousDateId]: calendarDateId === todayId ? previousDaySegments : segments,
+    [calendarDateId]: calendarDateId === todayId ? segments : calendarBlocks[calendarDateId] ?? [],
+  });
+  const currentBlockHabits = currentBlock?.segment.habits?.filter(habit => !habit.archivedAt) ?? [];
+  const currentBlockTasks = currentBlock ? getTasksForDate(currentBlock.dateId).filter(task =>
+    task.segmentId === currentBlock.segment.id && !task.deletedAt && task.status !== 'dropped') : [];
+  const currentBlockTaskIds = new Set(currentBlockTasks.map(task => task.id));
+  const otherDateBlockTasks = currentBlock?.dateId !== todayId ? currentBlockTasks : [];
+  const otherDateBlockTaskIds = new Set(otherDateBlockTasks.map(task => task.id));
+  const habitDateId = currentBlock?.dateId ?? todayId;
+  const currentBlockDone = currentBlockHabits.filter(habit => historyLogs[habit.id]?.[habitDateId]?.status === 'finished').length;
   const todayReflection = useMemo(() => reflections.find((entry) => entry.date === todayId), [reflections, todayId]);
   const journalPreview = (todayReflection ? journalFields(todayReflection).map(field => field.text) : [])
     .find((value) => value?.trim())?.trim();
@@ -370,7 +331,7 @@ export default function HomePage() {
               title={
                 historicalInsights.projectedMultiplier > 1
                   ? `30-day average runs ${historicalInsights.overrunPercent}% over estimate (${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely)`
-                  : 'Planned task minutes remaining today'
+                  : 'Unfinished task estimates after recorded focus. Tasks without estimates use 25 minutes.'
               }
             >
               <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -384,15 +345,15 @@ export default function HomePage() {
               </div>
               <span className="text-[10px] text-muted-foreground truncate">
                 {historicalInsights.projectedMultiplier > 1 && totalEstimateRemaining > 0
-                  ? `~${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely`
-                  : 'remaining'}
+                  ? `${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely`
+                  : totalEstimateRemaining > Math.ceil(awakeMinutesLeft) ? 'Over available time' : 'remaining'}
               </span>
             </div>
 
             {/* 2. Time Left in Day */}
             <div
               className="flex flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-sky-500/30 hover:bg-card"
-              title="Percentage of scheduled waking hours remaining"
+              title="Time until the activity day ends. The waking time below excludes your configured sleep block."
             >
               <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                 <span className="truncate">Time Left</span>
@@ -400,11 +361,13 @@ export default function HomePage() {
               </div>
               <div className="mt-1 flex items-baseline gap-1">
                 <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                  {dayMinutesLeft === null ? 'Sleep off' : dayMinutesLeft === 0 ? '0m' : `${Math.floor(dayMinutesLeft / 60) ? `${Math.floor(dayMinutesLeft / 60)}h ` : ''}${dayMinutesLeft % 60}m`}
+                  {formatMinutesToHours(dayMinutesLeft).replace(/^~/, '')}
                 </span>
               </div>
               <span className="text-[10px] text-muted-foreground truncate">
-                {workHoursPercent(dayMinutesLeft === null || availableMinutes === null ? null : Math.min(dayMinutesLeft, availableMinutes), availableMinutes)} of day
+                {settings.sleepBlockEnabled && availableMinutes < (activityEnd - activityStart) / 60000
+                  ? `${workHoursPercent(dayMinutesLeft, (activityEnd - activityStart) / 60000)} of day · ${formatMinutesToHours(Math.ceil(awakeMinutesLeft)).replace(/^~/, '')} awake`
+                  : `${workHoursPercent(dayMinutesLeft, (activityEnd - activityStart) / 60000)} of day`}
               </span>
             </div>
 
@@ -583,6 +546,7 @@ export default function HomePage() {
                   key={task.id}
                   task={task}
                   category={category}
+                  activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                   recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
                   onToggleStatus={toggleTaskStatus}
                   onStartFocus={handleStartFocus}
@@ -596,7 +560,16 @@ export default function HomePage() {
       </div>
 
       {/* ── Overdue Tasks From Previous Days ── */}
-      <OverdueTasksCard />
+      {otherDateBlockTasks.length > 0 && currentBlock && <section className="space-y-2" aria-label="Tasks in the active daily block">
+        <h2 className="px-1 text-sm font-semibold">{currentBlock.segment.name} · {format(new Date(`${currentBlock.dateId}T12:00:00`), 'MMM d')}</h2>
+        <div className="app-panel">
+          {otherDateBlockTasks.map(task => <TodayTaskItem key={task.id} task={task}
+            category={categories.find(category => category.id === task.categoryId)}
+            activeBlockName={currentBlock.segment.name} recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+            onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask} isDraggable={false} />)}
+        </div>
+      </section>}
+      <OverdueTasksCard excludeIds={otherDateBlockTaskIds} />
 
       {/* ── 6. Completed Tasks Accordion ── */}
       <AnimatePresence initial={false}>
@@ -627,6 +600,7 @@ export default function HomePage() {
                       key={task.id}
                       task={task}
                       category={category}
+                      activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                       recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
                       onToggleStatus={toggleTaskStatus}
                       onStartFocus={handleStartFocus}
@@ -670,16 +644,9 @@ export default function HomePage() {
                   <h2 className="truncate font-serif text-lg font-semibold text-foreground">{currentBlock.segment.name}</h2>
                   <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground"><Clock className="h-3 w-3" />{currentBlock.segment.startTime}–{currentBlock.segment.endTime}{currentBlock.fromPreviousDay ? ' · from last night' : ''}</p>
                 </div>
-                <span className="shrink-0 font-mono text-xs font-bold text-emerald-400">{currentBlockDone} / {currentBlockTasks.length + currentBlockHabits.length}</span>
+                {currentBlockHabits.length > 0 && <span className="shrink-0 font-mono text-xs font-bold text-emerald-400">{currentBlockDone} / {currentBlockHabits.length} habits</span>}
               </div>
               <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
-                {currentBlockTasks.map((task) => (
-                  <div key={task.id} className="flex items-center gap-[0.8625rem] app-row px-2.5 py-2">
-                    <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} disabled={completion.isSaving(task.id)} onClick={(event) => completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id))} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
-                    <span className="min-w-0 flex-1"><button type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger max-w-full truncate text-left text-xs font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${task.status === 'finished' ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</button></span>
-                    <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Task</span>
-                  </div>
-                ))}
                 {currentBlockHabits.map((habit) => {
                   const state = historyLogs[habit.id]?.[currentBlock.dateId];
                   const done = state?.status === 'finished' || completion.isCompleting(habit.id);
@@ -691,12 +658,13 @@ export default function HomePage() {
                 })}
                 {currentBlockTasks.length + currentBlockHabits.length === 0 && <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">No tasks or habits linked to this block.</p>}
               </div>
-              <button type="button" onClick={() => setLocation('/schedule')} className="mt-3 text-xs font-semibold text-primary hover:underline">View in Schedule</button>
+              {currentBlockTasks.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{currentBlockTasks.length} linked {currentBlockTasks.length === 1 ? 'task' : 'tasks'} in the task list</p>}
+              <button type="button" onClick={() => setLocation(`/schedule?date=${currentBlock.dateId}`)} className="mt-3 text-xs font-semibold text-primary hover:underline">View in Schedule</button>
             </>
           ) : (
             <>
               <p className="text-sm font-semibold text-foreground">No block is active right now</p>
-              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Tasks and habits for your current time block will appear here automatically.</p>
+              <p className="mt-1 text-xs leading-relaxed text-muted-foreground">Habits appear here. Linked tasks are highlighted in your task list while their block is active.</p>
               <button type="button" onClick={() => setLocation('/daily-blocks')} className="mt-3 text-xs font-semibold text-primary hover:underline">Manage daily blocks</button>
             </>
           )}
@@ -707,16 +675,16 @@ export default function HomePage() {
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground"><BookOpen className="h-4 w-4" /></span>
               <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Today’s journal</p>
             </div>
-            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${todayReflection ? 'bg-emerald-500/10 text-emerald-400' : journalDraft.isReady && journalDraft.hasDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
-              {todayReflection ? 'Saved' : journalDraft.isReady && journalDraft.hasDraft ? 'Draft' : 'Open'}
+            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${todayReflection ? 'bg-emerald-500/10 text-emerald-400' : todayHasJournalDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
+              {todayReflection ? 'Saved' : todayHasJournalDraft ? 'Draft' : 'Open'}
             </span>
           </div>
           <p className="min-h-10 text-sm leading-relaxed text-muted-foreground line-clamp-2">
-            {journalPreview || (journalDraft.isReady && journalDraft.hasDraft ? 'Your unfinished notes are saved on this device.' : 'Save a thought from today while it is still fresh.')}
+            {journalPreview || (todayHasJournalDraft ? 'Your unfinished notes are saved on this device.' : 'Save a thought from today while it is still fresh.')}
           </p>
-          <button type="button" onClick={() => setJournalModalOpen(true)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition hover:border-primary/35 hover:bg-primary/15">
+          <button type="button" onClick={() => setJournalDate(todayId)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition hover:border-primary/35 hover:bg-primary/15">
             <BookOpen className="h-3.5 w-3.5" />
-            {todayReflection ? 'Edit journal' : journalDraft.isReady && journalDraft.hasDraft ? 'Continue draft' : 'Write today’s journal'}
+            {todayReflection ? 'Edit journal' : todayHasJournalDraft ? 'Continue draft' : 'Write today’s journal'}
           </button>
         </section>
         <TodayFocusNotes sessions={sessions} dateId={todayId} />
@@ -746,10 +714,11 @@ export default function HomePage() {
       />
 
       <TodayJournalModal
-        isOpen={journalModalOpen}
-        onClose={() => setJournalModalOpen(false)}
-        dateId={todayId}
-        existingReflection={todayReflection}
+        isOpen={Boolean(journalDate)}
+        onClose={() => setJournalDate(null)}
+        dateId={journalDate ?? todayId}
+        existingReflection={journalDate && journalDate !== todayId
+          ? reflections.find(entry => entry.date === journalDate) : todayReflection}
         journalLoaded={journalLoaded}
         draft={journalDraft}
         onSave={saveReflection}

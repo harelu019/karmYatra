@@ -1,6 +1,8 @@
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useScheduleGesture, type ScheduleGestureItem, type ScheduleGesturePreview } from '@/hooks/useScheduleGesture';
+import { blockSlot, blockSlotTimes } from '@/utils/dailyBlockTime';
+import { timelineTileBounds } from '@/utils/timelineLayout';
 import { clockLabel, scheduleGestureSlot } from '@/utils/schedulePlacement';
 import { eventAccent, validScheduleColor } from '@/components/schedule/calendarColors';
 import type { NewCalendarEvent } from '@/hooks/useCalendarEvents';
@@ -155,7 +157,7 @@ export default function SchedulePage() {
     }
     if (block.kind === 'chill-running') setLocation('/focus?tab=break');
   };
-  const { allTasks, getTasksForDates, addTask, editTask, deleteTask, toggleTaskStatus } = useTasks();
+  const { allTasks, getTasksForDates, addTask, editTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { settings } = useSettings();
   const { calendar: calendarEventState } = useCalendarIntegration();
@@ -216,7 +218,7 @@ export default function SchedulePage() {
   const scheduleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : viewMode === 'week' ? weekDateIds : [toDateId(selectedDate)], [viewMode, monthDays, weekDateIds, selectedDate]);
   const segmentsByDate = useScheduleSegments(scheduleDateIds);
   const selectedDateId = toDateId(selectedDate);
-  const { savedHabits: habitLibrary, segments: selectedDaySegments, allDayHabits, segmentTemplates, dayTemplates, historyLogs, createSegment, updateSegment, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
+  const { savedHabits: habitLibrary, segments: selectedDaySegments, allDayHabits, segmentTemplates, dayTemplates, historyLogs, createSegment, updateSegment, updateSegmentPlacement, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
   const trackingSegment = selectedDaySegments.find((segment) => segment.id === trackingSegmentId) ?? null;
   const savedHabits = useMemo(() => habitLibrary.filter(habit => !habit.archivedAt), [habitLibrary]);
 
@@ -302,6 +304,14 @@ export default function SchedulePage() {
         const endTime = isAllDay || dayOnly ? event.endTime : clockLabel(slot.end);
         if (slot.dateId === event.dateId && startTime === event.startTime && endTime === event.endTime && isAllDay === Boolean(event.isAllDay)) return;
         await calendarEventState.placeEvent(id, event, { dateId: slot.dateId, startTime, endTime, isAllDay });
+      } else if (item.dailyBlock) {
+        if (slot.start === item.slot.start && slot.end === item.slot.end) return;
+        const source = item.slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[item.slot.dateId] ?? [];
+        const segment = source.find(current => current.id === id);
+        if (!segment) throw new Error('This block is unavailable.');
+        const current = blockSlot(segment, item.slot.dateId);
+        if (current.start !== item.slot.start || current.end !== item.slot.end) throw new Error('This block moved while you were editing.');
+        await updateSegmentPlacement(slot.dateId, segment, blockSlotTimes(slot));
       } else {
         const task = findTask(id);
         if (!task || task.status !== 'pending') throw new Error('Only pending tasks can be rescheduled.');
@@ -312,9 +322,9 @@ export default function SchedulePage() {
         const scheduledTime = dayOnly ? task.scheduledTime : shelf ? '' : clockLabel(slot.start);
         const estimatedMinutes = !shelf && kind && kind !== 'move' ? slot.end - slot.start : task.estimatedMinutes;
         if (slot.dateId === task.dateId && (scheduledTime ?? '') === (task.scheduledTime ?? '') && estimatedMinutes === task.estimatedMinutes) return;
-        const targetSegment = scheduledTime ? findSegmentForTime(
-          slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[slot.dateId] ?? [], timeToMinutes(scheduledTime) ?? 0,
-        ) : undefined;
+        const destinationBlocks = slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[slot.dateId] ?? [];
+        const existingBlock = slot.dateId === task.dateId && destinationBlocks.find(segment => segment.id === task.segmentId);
+        const targetSegment = existingBlock || (scheduledTime ? findSegmentForTime(destinationBlocks, timeToMinutes(scheduledTime) ?? 0) : undefined);
         await editTask(id, {
           dateId: slot.dateId, isInbox: false, scheduledTime: scheduledTime ?? '', estimatedMinutes,
           segmentId: targetSegment?.id ?? '', segmentName: targetSegment?.name ?? '',
@@ -429,12 +439,6 @@ export default function SchedulePage() {
     setSegmentModalOpen(true);
   };
 
-  const changeSegmentTime = async (segment: TimeSegment, updates: Partial<TimeSegment>) => {
-    try {
-      await updateSegment(segment.id, updates);
-    } catch { toast.error('Could not change this block'); }
-  };
-
   const handleSegmentAction = async (segment: TimeSegment, action: 'duplicate' | 'split' | 'tomorrow' | 'template' | 'track') => {
     if (action === 'track') { setTrackingSegmentId(segment.id); return; }
     try {
@@ -475,10 +479,7 @@ export default function SchedulePage() {
     const dayEvents = eventsByDate[dateId] ?? [];
     const allDayEvents = dayEvents.filter(allDayOrUntimed);
     const timeline = showRecorded ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now) : [];
-    const geometry = (start: number, end: number, minimum = 16) => ({
-      top: start / 60 * HOUR_HEIGHT,
-      height: Math.min(Math.max(minimum, (end - start) / 60 * HOUR_HEIGHT), (DAY_END_MINUTES - start) / 60 * HOUR_HEIGHT),
-    });
+    const geometry = (start: number, end: number, minimum = 16) => timelineTileBounds(start, end, HOUR_HEIGHT, minimum);
     const plan = [
       ...timedTasks.map(task => {
         const { start, end } = taskTarget(task).slot;
@@ -492,7 +493,7 @@ export default function SchedulePage() {
         .map(segment => ({ item: { type: 'segment' as const, value: segment }, key: `segment:${segment.id}`, ...segmentTimelineBounds(segment, HOUR_HEIGHT) })),
     ];
     const logged = timeline.filter(block => block.start < 1440 && block.duration > 0).map(block => ({
-      item: { type: 'recorded' as const, value: block }, key: `recorded:${block.id}`, ...geometry(block.start, block.start + block.duration, 4),
+      item: { type: 'recorded' as const, value: block }, key: `recorded:${block.id}`, ...geometry(block.start, block.start + block.duration, block.kind === 'break' ? 4 : 24),
     }));
     const split = !compact && logged.length > 0;
     const timelineItems = layoutCalendarColumns<TimelineItem>(split ? plan : [...plan, ...logged]);
@@ -507,7 +508,7 @@ export default function SchedulePage() {
     const minutes = plannedMinutes(dateId);
     const sleepStart = timeToMinutes(settings.sleepBlockStart);
     const sleepEnd = timeToMinutes(settings.sleepBlockEnd);
-    const sleepRanges = dateId >= todayId && settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null
+    const sleepRanges = dateId >= todayId && settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null && sleepStart !== sleepEnd
       ? sleepEnd <= sleepStart ? [[sleepStart, DAY_END_MINUTES], [0, sleepEnd]] : [[sleepStart, sleepEnd]]
       : [];
     const slotMinute = (event: { clientY: number; currentTarget: HTMLDivElement }) =>
@@ -520,14 +521,13 @@ export default function SchedulePage() {
       if (entry.type === 'recorded') return <RecordedTimeTile key={placement.key} placement={{ ...placement, item: entry.value }}
         style={timelineStyle(placement)} hourHeight={HOUR_HEIGHT} compact={compact || placement.widthPct < 50} onOpen={openRecordedBlock} />;
       const segment = entry.value;
-      const horizontal = timelineStyle(placement);
-      return <ScheduleSegmentCard key={placement.key} segment={segment} hourHeight={HOUR_HEIGHT}
-        horizontalStyle={{ left: horizontal.left, width: horizontal.width, right: 'auto', pointerEvents: 'auto' }}
-        interactive={!compact} goalTitles={goals.filter(goal => segment.goalIds?.includes(goal.id)).map(goal => goal.title)}
+      return <ScheduleSegmentCard key={placement.key} segment={segment} style={timelineStyle(placement)}
+        height={placement.height} compact={compact || placement.widthPct < 40} gesture={gesture}
+        target={{ id: placement.key, title: segment.name, slot: blockSlot(segment, dateId), dailyBlock: true }}
+        goalTitles={goals.filter(goal => segment.goalIds?.includes(goal.id)).map(goal => goal.title)}
+        taskCount={(tasksByDate[dateId] ?? []).filter(task => task.segmentId === segment.id && task.status !== 'dropped').length}
         onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }}
-        onChange={updates => changeSegmentTime(segment, updates)} onAction={action => void handleSegmentAction(segment, action)}>
-        {!compact && floatingTasks.filter(task => task.segmentId === segment.id).map(task => renderCalendarTask(task, true))}
-      </ScheduleSegmentCard>;
+        onAction={action => void handleSegmentAction(segment, action)} />;
     };
 
     return (
@@ -539,7 +539,7 @@ export default function SchedulePage() {
           <span className="flex items-center gap-2">
             <span className={`schedule-date-number ${isToday ? 'is-today' : ''}`}>{format(date, 'd')}</span>
             <span className="flex min-w-0 flex-col"><strong className="truncate text-xs">{format(date, compact ? 'EEE' : 'EEEE')}</strong>
-              <span className="truncate text-[10px] text-muted-foreground">{compact ? `${formatMinutes(minutes)} planned` : `${formatMinutes(focusMinutesByDate[dateId] ?? 0)} focus · ${formatMinutes(Math.floor(chillTotal / 60))} break · ${formatMinutes(minutes)} planned`}</span>
+              <span className="truncate text-[10px] text-muted-foreground">{compact ? `${formatMinutes(minutes)} task estimates` : `${formatMinutes(focusMinutesByDate[dateId] ?? 0)} focus · ${formatMinutes(Math.floor(chillTotal / 60))} break · ${formatMinutes(minutes)} task estimates`}</span>
             </span>
           </span>
           {split && <span className="schedule-lane-label flex justify-end gap-2 text-[10px] text-muted-foreground"><span>Plan</span><span>Recorded</span></span>}
@@ -583,25 +583,19 @@ export default function SchedulePage() {
   return (
     <div className="workspace-page schedule-page w-full">
       <header className="schedule-toolbar">
-        <div className="flex min-w-0 flex-wrap items-center gap-2">
-          <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="sm"><Plus className="mr-1 size-4" /> Create <ChevronDown className="ml-1 size-3" /></Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => openNewEvent()}>Event</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setTaskSeed({ date: selectedDateId })}>Task</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { setViewMode('day'); openSegmentModal(); }}>Daily block</DropdownMenuItem>
-            </DropdownMenuContent>
-          </DropdownMenu>
-          <div className="flex items-center gap-1">
+        <div className="schedule-toolbar-heading">
+          <h1>{headerLabel}</h1>
+          <div className="schedule-date-controls" role="group" aria-label="Choose schedule date">
             <Button variant="outline" size="sm" type="button" title={shortcutBinding(settings.keyboardBindings, 'schedule:today')}
               aria-current={selectedDateId === todayId ? 'date' : undefined} onClick={() => setSelectedDate(new Date())}>Today</Button>
-            <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(-1)} aria-label={`Previous ${viewMode}`}><ChevronLeft className="size-4" /></Button>
-            <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(1)} aria-label={`Next ${viewMode}`}><ChevronRight className="size-4" /></Button>
+            <span className="schedule-date-stepper">
+              <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(-1)} aria-label={`Previous ${viewMode}`}><ChevronLeft className="size-4" /></Button>
+              <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(1)} aria-label={`Next ${viewMode}`}><ChevronRight className="size-4" /></Button>
+            </span>
             <DateJump date={selectedDate} onSelect={setSelectedDate} />
           </div>
-          <h1 className="min-w-0 font-serif text-lg font-semibold tracking-tight sm:text-xl">{headerLabel}</h1>
         </div>
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="schedule-toolbar-views">
           <div className="schedule-view-control" role="group" aria-label="Schedule view">
             {(['day', 'week', 'month'] as ScheduleViewMode[]).map(mode =>
               <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
@@ -635,16 +629,24 @@ export default function SchedulePage() {
             }} />}
         </DialogContent>
       </Dialog>
-      <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
-      <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} tasks={trackingSegment ? selectedDayTasks.filter((task) => task.segmentId === trackingSegment.id) : undefined} onAddTask={trackingSegment ? async (values) => { await addTask({ dateId: selectedDateId, segmentId: trackingSegment.id, segmentName: trackingSegment.name, ...values }); } : undefined} onEditTask={(taskId, edits) => editTask(taskId, edits)} onToggleTask={toggleTaskStatus} onDeleteTask={deleteTask} trackingSegmentRange={trackingSegment ? { id: trackingSegment.id, name: trackingSegment.name, startTime: trackingSegment.startTime, endTime: trackingSegment.endTime } : undefined} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
+      <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} availableTasks={selectedDayTasks} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
+      <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
 
       <div className="schedule-workspace">
         <div className="schedule-action-bar">
-          <div className="flex flex-wrap items-center gap-2">
+          <div className="schedule-actions">
+          <DropdownMenu>
+            <DropdownMenuTrigger asChild><Button size="sm"><Plus className="mr-1 size-4" /> Create <ChevronDown className="ml-1 size-3" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start">
+              <DropdownMenuItem onSelect={() => openNewEvent()}>Event</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => setTaskSeed({ date: selectedDateId })}>Task</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { setViewMode('day'); openSegmentModal(); }}>Daily block</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
             {viewMode !== 'month' && (viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
               <Button size="sm" variant="ghost" onClick={jumpNow} title={shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
             <Button size="sm" variant="ghost" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)}>Tasks</Button>
-            <Button size="sm" variant="ghost" onClick={() => setLocation('/daily-blocks')}>Daily blocks</Button>
+            <Button size="sm" variant="ghost" onClick={() => setLocation(`/daily-blocks?date=${selectedDateId}`)}>Daily blocks</Button>
             <Button size="sm" variant="ghost" aria-expanded={showTemplates} onClick={() => setShowTemplates(value => !value)}>Templates</Button>
             <Button size="sm" variant="ghost" aria-expanded={showPlannerSummary} onClick={() => setShowPlannerSummary(value => !value)}>Summary</Button>
           </div>
@@ -654,6 +656,7 @@ export default function SchedulePage() {
           </div> : <div className="hidden flex-wrap items-center gap-2 text-[10px] text-muted-foreground lg:flex">
             <span><i className="schedule-legend-dot bg-[#1684bd]" /> Event</span>
             <span><i className="schedule-legend-dot bg-[#8457d5]" /> Task</span>
+            <span><i className="schedule-legend-dot bg-[#0f766e] dark:bg-[#50bba9]" /> Block</span>
             <span><i className="schedule-legend-dot bg-[#b7790e]" /> Focus</span>
             <span><i className="schedule-legend-dot bg-[#078b75]" /> Break</span>
           </div>}
@@ -700,8 +703,7 @@ export default function SchedulePage() {
                     aria-label={format(day, 'EEEE, MMMM d, yyyy')} aria-current={date === todayId ? 'date' : undefined} onClick={openDay}>{format(day, 'd')}</button>
                   {items.slice(0, 3).map(item => {
                     if (item.type === 'event') return renderEvent(item.event, undefined, true);
-                    if (item.type === 'segment') return <button key={`segment:${item.segment.id}`} type="button" className="schedule-entry schedule-month-entry"
-                      style={calendarAccent('#64748b')} onClick={() => { openDay(); openSegmentModal(item.segment); }} title={item.segment.name}>
+                    if (item.type === 'segment') return <button key={`segment:${item.segment.id}`} type="button" className="schedule-entry schedule-month-entry schedule-block" onClick={() => { openDay(); openSegmentModal(item.segment); }} title={item.segment.name}>
                       <span className="truncate">{item.segment.name}</span>
                     </button>;
                     const task = item.task;

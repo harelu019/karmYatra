@@ -131,3 +131,13 @@ export function calendarLaneMinimumWidth(
   const lanes = placements.reduce((count, item) => Math.max(count, item.maxLayer + 1), 1);
   return lanes * (itemMinimum + gutter);
 }
+
+
+/** Give short items a readable footprint, without overflowing the end of the day. */
+export function timelineTileBounds(start: number, end: number, hourHeight: number, minimum: number) {
+  const dayHeight = 24 * hourHeight;
+  const actualTop = Math.max(0, start / 60 * hourHeight);
+  const actualBottom = Math.min(dayHeight, end / 60 * hourHeight);
+  const height = Math.min(dayHeight, Math.max(minimum, actualBottom - actualTop));
+  return { top: Math.min(actualTop, dayHeight - height), height };
+}

@@ -49,6 +49,7 @@ interface TaskCommandOptions {
   spawnNext?: boolean;
   queuePatch?: TaskPatch;
   captureOccurrenceEdits?: boolean;
+  writeRelated?: (transaction: ApplicationTransaction) => void;
 }
 
 function taskRef({ database, workspaceUid }: TaskCommandContext, taskId: string) {
@@ -114,7 +115,7 @@ async function offlineCloudTransaction<T>(
       const habitsPrefix = `users/${workspaceUid}/dailyHabits/`;
       if (ref.path.startsWith(habitsPrefix)) {
         const dateId = ref.path.slice(habitsPrefix.length);
-        const cachedDay = localCache.get<Record<string, unknown>>(workspaceUid, `habits:${dateId}`);
+        const cachedDay = localCache.get<Record<string, unknown>>(workspaceUid, `habits:${dateId}:daily`);
         if (cachedDay) return makeOfflineSnapshot(ref, cachedDay) as any;
       }
       if (ref.path === `users/${workspaceUid}/habitTemplates/main`) {
@@ -322,7 +323,7 @@ export async function commitTaskChanges(
 ): Promise<TaskUndoAction> {
   const action: TaskUndoAction = { uid: context.workspaceUid, label, changes: [] };
   const taskIds = [...new Set(ids)];
-  if (!taskIds.length) return action;
+  if (!taskIds.length && !options.writeRelated) return action;
   assertWorkspace(context);
   if (!options.skipUnavailable) assertTaskWriteLimit(taskIds.length);
   const now = new Date().toISOString();
@@ -357,6 +358,7 @@ export async function commitTaskChanges(
     assertTaskWriteLimit(patches.size + next.length);
     assertWorkspace(context);
     const changes = saveTaskChanges(context, transaction, records, patches, now);
+    options.writeRelated?.(transaction);
     for (const task of next) transaction.set(taskRef(context, task.id), { ...taskData(task), createdAt: now });
     return { ...action, changes };
   });

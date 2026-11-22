@@ -92,7 +92,6 @@ export interface LuminaSettings {
   sleepBlockEnd: string;
   promiseHealLimit: number;
   // Journal
-  lateNightCutoffHour: number;
   draftAutoSaveIntervalMs: number;
   // Day & Time
   dayBoundaryHour: number;

@@ -1,7 +1,7 @@
 import { AnimatePresence, motion } from 'framer-motion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { completionMotion } from '@/components/ui/completion-motion';
-import React, { useState } from 'react';
+import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
   Calendar,
@@ -17,9 +17,10 @@ import { useActivityDay } from '../../hooks/useActivityDay';
 import { OverdueReviewModal } from '../modals/OverdueReviewModal';
 import { toast } from '@/lib/toast';
 
-export function OverdueTasksCard() {
+export function OverdueTasksCard({ excludeIds }: { excludeIds?: ReadonlySet<string> } = {}) {
   const completion = useSmoothCompletion();
-  const { overdueTasks, editTask, setTaskStatus } = useTasks();
+  const { overdueTasks: allOverdueTasks, editTask, setTaskStatus } = useTasks();
+  const overdueTasks = useMemo(() => excludeIds?.size ? allOverdueTasks.filter(task => !excludeIds.has(task.id)) : allOverdueTasks, [allOverdueTasks, excludeIds]);
   const { categories } = useCategories();
   const { todayId } = useActivityDay();
 

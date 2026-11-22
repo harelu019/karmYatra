@@ -37,10 +37,11 @@ export function RecordedTimeTile({ placement, style, hourHeight, compact, onOpen
         <Icon className="schedule-entry-icon" aria-hidden="true" />
         <span className="min-w-0 flex-1">
           <span className="block truncate font-semibold">{block.title}</span>
-          {placement.height >= 31 && <span className="block truncate text-[10px] text-muted-foreground">{compact ? duration : `${time} · ${duration}`}</span>}
+          {placement.height >= 38 && <span className="block truncate text-[10px] text-muted-foreground">{compact ? duration : `${time} · ${duration}`}</span>}
           {placement.height >= 43 && overtime > 0 && <span className="block truncate text-[10px] font-medium text-amber-700 dark:text-amber-300">+ {extra} overtime</span>}
         </span>
-        {typeof rating === 'number' && !compact && <span className="flex shrink-0 items-center gap-0.5 text-[10px]">
+        {placement.height < 38 && <span className="shrink-0 text-[10px] tabular-nums text-muted-foreground">{duration}</span>}
+        {placement.height >= 38 && typeof rating === 'number' && !compact && <span className="flex shrink-0 items-center gap-0.5 text-[10px]">
           <Star className="size-2.5 fill-amber-500 text-amber-600" aria-hidden="true" />{rating}
         </span>}
       </>}

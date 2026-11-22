@@ -13,6 +13,7 @@ interface TodayTaskItemProps {
   onToggleStatus: (id: string) => void | Promise<void>;
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
+  activeBlockName?: string;
   isDraggable?: boolean;
   isDragging?: boolean;
 }
@@ -24,6 +25,7 @@ export function TodayTaskItem({
   onToggleStatus,
   onStartFocus,
   onInspect,
+  activeBlockName,
   isDraggable = true,
   isDragging = false,
 }: TodayTaskItemProps) {
@@ -42,11 +44,11 @@ export function TodayTaskItem({
     onStartFocus(task);
   };
 
-  const itemClassName = `group relative flex items-center justify-between gap-3 app-row p-3 sm:px-4 transition-[background-color,opacity] duration-200 ${
+  const itemClassName = `group relative flex items-center justify-between gap-3 app-row p-3 sm:px-4 transition-[background-color,box-shadow,opacity] duration-200 ${
     isCompleted
       ? 'opacity-60'
       : ''
-  }`;
+  } ${activeBlockName ? 'today-task-active-block' : ''}`;
 
   const innerContent = <TaskRowBody task={task} category={category} recordedMinutes={recordedMinutes}
     completed={isCompleted} disabled={completion.isSaving(task.id)}
@@ -58,7 +60,7 @@ export function TodayTaskItem({
         window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } }));
       }}
       className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
-      onClick={(event) => { event.stopPropagation(); onInspect(task); }}>{task.title}</button>} />;
+      onClick={(event) => { event.stopPropagation(); onInspect(task); }}>{task.title}{activeBlockName && <span className="sr-only"> · Active block: {activeBlockName}</span>}</button>} />;
 
   const row = <div className={itemClassName} data-task-reorder-content>{innerContent}</div>;
 

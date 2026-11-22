@@ -1,3 +1,5 @@
+import { useTasks } from './useTasks';
+import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import { useFocusSessions } from './useFocusSessions';
 import { manualHabitState, mergeHabitFocusHistory } from '@/utils/focusHabitWork';
 import { useHistoricalHabits } from './useHistoricalHabits';
@@ -58,8 +60,9 @@ interface UseHabitsReturn {
   loading: boolean;
   templatesLoading: boolean;
   error: string | null;
-  createSegment: (segment: NewTimeSegment) => Promise<void>;
-  updateSegment: (id: string, updates: Partial<TimeSegment>) => Promise<void>;
+  createSegment: (segment: NewTimeSegment, links?: BlockTaskLinkChange[]) => Promise<void>;
+  updateSegment: (id: string, updates: Partial<TimeSegment>, links?: BlockTaskLinkChange[]) => Promise<void>;
+  updateSegmentPlacement: (dateId: string, expected: TimeSegment, updates: Pick<TimeSegment, 'startTime' | 'endTime' | 'endsNextDay'>) => Promise<void>;
   deleteSegment: (id: string) => Promise<void>;
   addHabit: (segmentId: string, habit: string) => Promise<void>;
   removeHabit: (segmentId: string, habitIndex: number) => Promise<void>;
@@ -498,6 +501,7 @@ function templateToSegment(template: SegmentTemplate, seenIds: Set<string>): Tim
 }
 
 export function useHabits(selectedDateId?: string): UseHabitsReturn {
+  const { saveBlockWithTaskLinks, getTasksForDate } = useTasks();
   const { todayId } = useActivityDay();
   const dateId = selectedDateId ?? todayId;
   const { user } = useAuth();
@@ -831,7 +835,35 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       .map((habit) => liveHabitsById.get(habit.id) ?? { ...habit, createdOnDate: habit.createdOnDate ?? dateId });
   };
 
-  const createSegment = async (segment: NewTimeSegment): Promise<void> => {
+  const persistSegmentWithLinks = async (
+    block: TimeSegment,
+    links: BlockTaskLinkChange[],
+    edits?: Partial<TimeSegment>,
+  ) => {
+    if (!uid || currentDayScope.current !== dayScope || loadedDayScope !== dayScope || loading) {
+      throw new Error('Wait for the selected day to load before saving this block.');
+    }
+    const ref = doc(db, 'users', uid, 'dailyHabits', dateId);
+    await saveBlockWithTaskLinks(dateId, block, links, async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const latest = normalizeSegments(snapshot.data()?.segments);
+      const existing = latest.find(item => item.id === block.id);
+      if (edits && !existing) throw new Error('This block no longer exists. Refresh the schedule and try again.');
+      const next = existing ? { ...existing, ...edits } : block;
+      const updated = sortSegments(existing ? latest.map(item => item.id === block.id ? next : item) : [...latest, next]);
+      const definitions = Object.fromEntries(next.habits.filter(habit => !habitDefinitions[habit.id]).map(habit => [
+        habit.id, cleanHabitDefinitionForFirestore(habit),
+      ]));
+      return () => {
+        transaction.set(ref, { date: dateId, segments: updated.map(cleanSegmentForFirestore), updatedAt: Timestamp.now() }, { merge: true });
+        if (Object.keys(definitions).length) {
+          transaction.set(doc(db, 'users', uid, 'habitTemplates', 'main'), { habitDefinitions: definitions }, { merge: true });
+        }
+      };
+    });
+  };
+
+  const createSegment = async (segment: NewTimeSegment, links?: BlockTaskLinkChange[]): Promise<void> => {
     const nextSegment: TimeSegment = {
       ...segment,
       id: createSegmentId(),
@@ -839,27 +871,64 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       goalIds: segment.goalIds ?? [],
       createdAt: Timestamp.now(),
     };
-    await persistDailyHabits([...segments, nextSegment], wishlistHabits, allDayHabits, nextSegment.habits);
+    if (links?.length) await persistSegmentWithLinks(nextSegment, links);
+    else await persistDailyHabits([...segments, nextSegment], wishlistHabits, allDayHabits, nextSegment.habits);
   };
 
-  const updateSegment = async (id: string, updates: Partial<TimeSegment>): Promise<void> => {
-    const nextSegments = segments.map((segment) =>
-      segment.id === id
-        ? {
-            ...segment,
-            ...updates,
-            habits: updates.habits
-              ? reconcileHabits(updates.habits)
-              : segment.habits,
-          }
-        : segment
-    );
-    await persistDailyHabits(nextSegments);
+  const updateSegment = async (id: string, updates: Partial<TimeSegment>, links?: BlockTaskLinkChange[]): Promise<void> => {
+    const segment = segments.find(item => item.id === id);
+    if (!segment) throw new Error('This block no longer exists. Refresh the schedule and try again.');
+    const edits = updates.habits ? { ...updates, habits: reconcileHabits(updates.habits) } : updates;
+    const nextSegment = { ...segment, ...edits };
+    if (links?.length) await persistSegmentWithLinks(nextSegment, links, edits);
+    else await persistDailyHabits(segments.map(item => item.id === id ? nextSegment : item));
   };
 
-  const deleteSegment = async (id: string): Promise<void> => {
-    await persistDailyHabits(segments.filter((segment) => segment.id !== id));
+  const updateSegmentPlacement: UseHabitsReturn['updateSegmentPlacement'] = async (targetDate, expected, updates) => {
+    if (!uid) throw new Error('Sign in to update this block.');
+    const ref = doc(db, 'users', uid, 'dailyHabits', targetDate);
+    await saveBlockWithTaskLinks(targetDate, expected, [], async (transaction) => {
+      const snapshot = await transaction.get(ref);
+      const latest = normalizeSegments(snapshot.data()?.segments);
+      const original = latest.find(item => item.id === expected.id);
+      if (!original || original.startTime !== expected.startTime || original.endTime !== expected.endTime
+        || Boolean(original.endsNextDay) !== Boolean(expected.endsNextDay)) {
+        throw new Error('This block changed while you were editing.');
+      }
+      const placed = sortSegments(latest.map(item => item.id === expected.id ? { ...item, ...updates } : item));
+      return () => { transaction.set(ref, { segments: placed.map(cleanSegmentForFirestore), updatedAt: Timestamp.now() }, { merge: true }); };
+    });
   };
+
+  const removeSegment = async (id: string, moveToDate?: string): Promise<void> => {
+    if (!uid || currentDayScope.current !== dayScope || loadedDayScope !== dayScope || loading) {
+      throw new Error('Wait for the selected day to load before changing this block.');
+    }
+    const segment = segments.find(item => item.id === id);
+    if (!segment) throw new Error('This block no longer exists.');
+    const links = getTasksForDate(dateId)
+      .filter(task => task.segmentId === id && !task.deletedAt && !task.isInbox && task.status !== 'dropped')
+      .map(task => ({ taskId: task.id, previousBlockId: id, linked: false }));
+    const ref = doc(db, 'users', uid, 'dailyHabits', dateId);
+    const destination = moveToDate ? doc(db, 'users', uid, 'dailyHabits', moveToDate) : null;
+    const movedId = destination ? createSegmentId() : null;
+    await saveBlockWithTaskLinks(dateId, segment, links, async (transaction) => {
+      const [source, target] = await Promise.all([transaction.get(ref), destination ? transaction.get(destination) : null]);
+      const latest = normalizeSegments(source.data()?.segments);
+      const original = latest.find(item => item.id === id);
+      if (!original) throw new Error('This block has already been moved or deleted.');
+      return () => {
+        transaction.set(ref, { segments: latest.filter(item => item.id !== id).map(cleanSegmentForFirestore), updatedAt: Timestamp.now() }, { merge: true });
+        if (destination && movedId) {
+          const moved = { ...original, id: movedId, createdAt: Timestamp.now() };
+          const next = sortSegments([...normalizeSegments(target?.data()?.segments), moved]);
+          transaction.set(destination, { date: moveToDate, segments: next.map(cleanSegmentForFirestore), updatedAt: Timestamp.now() }, { merge: true });
+        }
+      };
+    });
+  };
+
+  const deleteSegment = (id: string) => removeSegment(id);
 
   const addHabit = async (segmentId: string, habit: string): Promise<void> => {
     const trimmed = habit.trim();
@@ -1161,54 +1230,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     await persistTemplates(segmentTemplates, dayTemplates, historyLogs, nextDefaultSleep);
   };
 
-  /**
-   * Relocates a segment to tomorrow, keeping its start/end clock times and duration
-   * exactly as they were (e.g. 8:00-9:00 PM today -> 8:00-9:00 PM tomorrow). This is a
-   * distinct concept from `endsNextDay`, which marks a same-day block that runs past
-   * midnight (an overnight block) — that flag must never be set here, since combining it
-   * with an unchanged start time would silently balloon the segment's duration.
-   */
-  const moveSegmentToTomorrow = async (id: string): Promise<void> => {
-    if (!uid) throw new Error('User not authenticated');
-    const segment = segments.find((item) => item.id === id);
-    if (!segment) return;
-
-    const tomorrowId = shiftDateId(dateId, 1);
-    const movedSegment: TimeSegment = {
-      ...segment,
-      id: createSegmentId(),
-      endsNextDay: false,
-      createdAt: Timestamp.now(),
-    };
-
-    const tomorrowRef = doc(db, 'users', uid, 'dailyHabits', tomorrowId);
-    const tomorrowSnap = await getDoc(tomorrowRef);
-    const tomorrowData = tomorrowSnap.data() as DailyHabits | undefined;
-    const tomorrowSegments = sortSegments([
-      ...normalizeSegments(tomorrowData?.segments),
-      movedSegment,
-    ]);
-
-    // Write to tomorrow FIRST. If this throws (network blip, offline, etc.), today's
-    // segment is untouched and the move simply didn't happen — the safe failure mode.
-    // Removing from today first (the previous approach) risked losing the segment
-    // entirely if this write failed after the removal had already gone through.
-    await setDoc(
-      tomorrowRef,
-      cleanDailyHabitsPayload(
-        tomorrowId,
-        tomorrowSegments,
-        tomorrowData?.wishlistHabits ?? [],
-        normalizeHabits(tomorrowData?.allDayHabits)
-      ),
-      { merge: true }
-    );
-
-    // Only remove from today once tomorrow's write is confirmed. If this second step
-    // fails, the segment now exists on both days — a visible, easily-fixed duplicate,
-    // rather than a silent disappearance.
-    await persistDailyHabits(segments.filter((item) => item.id !== id));
-  };
+  const moveSegmentToTomorrow = (id: string) => removeSegment(id, shiftDateId(dateId, 1));
 
   const extendSegmentToNextDay = moveSegmentToTomorrow;
 
@@ -1353,6 +1375,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     error: error || templatesError,
     createSegment,
     updateSegment,
+    updateSegmentPlacement,
     deleteSegment,
     addHabit,
     removeHabit,

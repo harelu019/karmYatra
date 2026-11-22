@@ -182,7 +182,7 @@ function clear(uid: string): void {
     try { localStorage.removeItem(storageKey(uid, k)); } catch { /* ignore */ }
   });
   // Per-day `habits:${dateId}` keys and journal drafts (including the
-  // date-scoped `journal-draft:${date}` keys used for late-night / previous-day
+  // date-scoped `journal-draft:${date}` keys used for activity-day and previous-day
   // journaling) are dynamic and not part of ALL_KEYS — sweep them separately
   // so they don't linger in localStorage indefinitely after sign-out.
   try {

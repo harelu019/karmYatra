@@ -2,15 +2,11 @@ import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
-import { Check, Hash, ListChecks, Minus, NotebookPen, Pencil, SkipForward, Timer, Trash2, X } from 'lucide-react';
+import { Check, Hash, Minus, NotebookPen, SkipForward, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
-import type { SegmentTask } from '../types/tasks';
-import { getTodayId } from '../hooks/useHabits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { DurationInput } from './DurationInput';
-import { AddTaskForm } from './AddTaskForm';
-import type { SegmentOption } from './AddTaskForm';
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from '../utils/habitTargets';
 import { HabitIcon } from './habits/HabitIcon';
 
@@ -23,14 +19,6 @@ interface HabitTrackingModalProps {
   dateId?: string;
   onUpdateState: (habitId: string, state: HabitState) => Promise<void>;
   onClose: () => void;
-  /** One-time tasks tied to this segment. Omit entirely (e.g. for all-day tracking) to hide the Tasks section. */
-  tasks?: SegmentTask[];
-  onAddTask?: (values: { title: string; estimatedMinutes?: number }) => Promise<void>;
-  onEditTask?: (taskId: string, edits: { title?: string; estimatedMinutes?: number | null }) => Promise<void>;
-  onToggleTask?: (taskId: string) => Promise<void>;
-  onDeleteTask?: (taskId: string) => Promise<void>;
-  /** The segment being tracked — used for overbooking checks in the add-task form. */
-  trackingSegmentRange?: SegmentOption;
   /** Current notes for the segment being tracked. Omit entirely (e.g. for all-day tracking) to hide the Notes section. */
   notes?: string;
   onUpdateNotes?: (notes: string) => Promise<void>;
@@ -61,220 +49,6 @@ function getProgressTone(habit: HabitDefinition, state: HabitState): string {
 
 function getNumericalStatus(habit: HabitDefinition, value: number): HabitState {
   return { status: isHabitTargetMet(habit, value) ? 'finished' : 'pending', value };
-}
-
-function TaskRow({
-  task,
-  onToggle,
-  onEdit,
-  onDelete,
-}: {
-  task: SegmentTask;
-  onToggle: () => void | Promise<void>;
-  onEdit: (edits: { title: string; estimatedMinutes?: number | null }) => void;
-  onDelete: () => void;
-}) {
-  const [isEditing, setIsEditing] = useState(false);
-  const [draftTitle, setDraftTitle] = useState(task.title);
-  const [draftDuration, setDraftDuration] = useState<number | undefined>(task.estimatedMinutes);
-  const completion = useSmoothCompletion(task.id);
-  const isToggling = completion.isSaving(task.id);
-  const isDone = (task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id);
-
-  function commitEdit() {
-    const trimmed = draftTitle.trim();
-    if (trimmed) {
-      // Only include estimatedMinutes when it actually changed — omitting it entirely means
-      // "leave untouched" (see TaskEdits in useTasks.ts), which matters for two reasons:
-      // it avoids re-triggering the overbooking confirm on a pure title edit, and it avoids
-      // an unnecessary Firestore write to a field nothing actually changed.
-      const edits: { title: string; estimatedMinutes?: number | null } = { title: trimmed };
-      if (draftDuration !== task.estimatedMinutes) {
-        edits.estimatedMinutes = draftDuration !== undefined ? draftDuration : null;
-      }
-      onEdit(edits);
-    } else {
-      setDraftTitle(task.title);
-      setDraftDuration(task.estimatedMinutes);
-    }
-    setIsEditing(false);
-  }
-
-  function handleEditOpen() {
-    setDraftTitle(task.title);
-    setDraftDuration(task.estimatedMinutes);
-    setIsEditing(true);
-  }
-
-  function handleToggleClick(event: React.MouseEvent<HTMLButtonElement>) {
-    completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, onToggle);
-  }
-
-  function handleDeleteClick() {
-    if (!confirm(`Delete the task "${task.title}"?`)) return;
-    onDelete();
-  }
-
-  return (
-    <div
-      data-completing={completion.isCompleting(task.id)}
-      className={`flex flex-col gap-1.5 rounded-xl border p-2.5 ui-control ${
-        isDone
-          ? 'border-emerald-500/25 bg-emerald-500/5'
-          : 'border-border bg-background/45'
-      }`}
-      // Commit edit when focus leaves the entire editing container (title + DurationInput).
-      // Must live on the OUTER wrapper (not just Line 1) since Line 1 doesn't contain
-      // Line 2's DurationInput — otherwise focus moving into the duration field/chips
-      // reads as "left the card" and collapses the edit before the click registers.
-      onBlur={
-        isEditing
-          ? (e) => {
-              if (!e.currentTarget.contains(e.relatedTarget as Node)) {
-                commitEdit();
-              }
-            }
-          : undefined
-      }
-    >
-      {/* Line 1: checkbox / title / action buttons */}
-      <div className="flex items-center gap-2">
-        <button
-          type="button"
-          onClick={handleToggleClick}
-          disabled={isToggling}
-          role="checkbox" aria-checked={isDone}
-          aria-label={isDone ? 'Mark task pending' : 'Mark task finished'}
-          className="completion-checkbox task-completion-checkbox size-7 ui-control disabled:opacity-60"
-        >
-          {isToggling ? (
-            <span className="h-3.5 w-3.5 animate-spin rounded-full border-2 border-primary border-t-transparent motion-reduce:animate-none" />
-          ) : (
-            <Check className="h-3.5 w-3.5" />
-          )}
-        </button>
-
-        {isEditing ? (
-          <input
-            autoFocus
-            type="text"
-            value={draftTitle}
-            onChange={(event) => setDraftTitle(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key === 'Enter') {
-                event.preventDefault();
-                commitEdit();
-              }
-              if (event.key === 'Escape') {
-                setDraftTitle(task.title);
-                setDraftDuration(task.estimatedMinutes);
-                setIsEditing(false);
-              }
-            }}
-            className="h-8 min-w-0 flex-1 rounded-lg border border-primary/40 bg-background/80 px-2 text-sm font-semibold text-foreground outline-none focus:ring-1 focus:ring-primary"
-          />
-        ) : (
-          <p
-            className={`min-w-0 flex-1 task-title text-sm font-semibold ${
-              isDone ? 'text-muted-foreground line-through' : 'text-foreground'
-            }`}
-          >
-            {task.title}
-            {task.estimatedMinutes !== undefined && !isEditing && (
-              <span className="ml-1.5 text-[11px] font-semibold text-muted-foreground">
-                · {task.estimatedMinutes}m
-              </span>
-            )}
-          </p>
-        )}
-
-        {!isDone && !isEditing && (
-          <button
-            type="button"
-            onClick={handleEditOpen}
-            aria-label="Edit task"
-            className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
-          >
-            <Pencil className="h-3.5 w-3.5" />
-          </button>
-        )}
-        <button
-          type="button"
-          onClick={handleDeleteClick}
-          aria-label="Delete task"
-          className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-rose-500/10 hover:text-rose-500"
-        >
-          <Trash2 className="h-3.5 w-3.5" />
-        </button>
-      </div>
-
-      {/* Line 2: compact DurationInput — only while editing */}
-      {isEditing && (
-        <div className="pl-9">
-          <DurationInput
-            compact
-            value={draftDuration}
-            onChange={setDraftDuration}
-          />
-        </div>
-      )}
-    </div>
-  );
-}
-
-function TasksSection({
-  tasks,
-  onAddTask,
-  onEditTask,
-  onToggleTask,
-  onDeleteTask,
-  fixedSegment,
-}: {
-  tasks: SegmentTask[];
-  onAddTask: (values: { title: string; estimatedMinutes?: number }) => Promise<void>;
-  onEditTask?: (taskId: string, edits: { title?: string; estimatedMinutes?: number | null }) => Promise<void>;
-  onToggleTask?: (taskId: string) => Promise<void>;
-  onDeleteTask?: (taskId: string) => Promise<void>;
-  fixedSegment?: SegmentOption;
-}) {
-  const pendingTasks = tasks.filter((task) => task.status !== 'finished');
-  const finishedTasks = tasks.filter((task) => task.status === 'finished');
-
-  return (
-    <div className="mb-4 flex flex-col gap-2.5 rounded-2xl border border-border/60 bg-background/30 p-3">
-      <div className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-[0.12em] text-primary/80">
-        <ListChecks className="h-3.5 w-3.5" />
-        Tasks for this block
-      </div>
-
-      <AddTaskForm
-        fixedSegment={fixedSegment}
-        getExistingTasksForSegment={() => tasks}
-        submitLabel="Add task"
-        onSubmit={async ({ title, estimatedMinutes }) => {
-          await onAddTask({ title, estimatedMinutes });
-        }}
-      />
-
-      {tasks.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-border/70 px-3 py-3 text-center text-[11px] text-muted-foreground">
-          No tasks added to this block yet.
-        </p>
-      ) : (
-        <div className="flex flex-col gap-1.5">
-          {[...pendingTasks, ...finishedTasks].map((task) => (
-            <TaskRow
-              key={task.id}
-              task={task}
-              onToggle={() => onToggleTask?.(task.id)}
-              onEdit={(edits) => onEditTask?.(task.id, edits)}
-              onDelete={() => onDeleteTask?.(task.id)}
-            />
-          ))}
-        </div>
-      )}
-    </div>
-  );
 }
 
 function NotesSection({
@@ -354,12 +128,6 @@ export function HabitTrackingModal({
   dateId: requestedDateId,
   onUpdateState,
   onClose,
-  tasks,
-  onAddTask,
-  onEditTask,
-  onToggleTask,
-  onDeleteTask,
-  trackingSegmentRange,
   notes,
   onUpdateNotes,
 }: HabitTrackingModalProps) {
@@ -370,7 +138,6 @@ export function HabitTrackingModal({
   const scheduleDate = new Date(`${dateId}T00:00:00`);
   const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));
   const unscheduledHabits = activeHabits.filter((habit) => !isScheduledOnDate(habit, scheduleDate));
-  const showTasksSection = Boolean(tasks) && Boolean(onAddTask);
   const showNotesSection = notes !== undefined && Boolean(onUpdateNotes);
 
   return (
@@ -384,6 +151,7 @@ export function HabitTrackingModal({
           />
           <motion.div
             role="dialog"
+            data-state="open"
             aria-modal="true"
             aria-label={title}
             className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
@@ -405,17 +173,6 @@ export function HabitTrackingModal({
             </div>
 
             <div className="max-h-[calc(86vh-73px)] overflow-y-auto px-4 py-4">
-              {showTasksSection && (
-                <TasksSection
-                  tasks={tasks ?? []}
-                  onAddTask={onAddTask!}
-                  onEditTask={onEditTask}
-                  onToggleTask={onToggleTask}
-                  onDeleteTask={onDeleteTask}
-                  fixedSegment={trackingSegmentRange}
-                />
-              )}
-
               {showNotesSection && (
                 <NotesSection notes={notes ?? ''} onUpdateNotes={onUpdateNotes!} />
               )}

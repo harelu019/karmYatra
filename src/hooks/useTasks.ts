@@ -3,6 +3,7 @@ import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
 import { taskDuplicateInput } from '@/utils/taskDuplicate';
 import { normalizeTaskTitle } from "@/utils/taskTitle";
+import { blockTaskLinkPatch, type BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import { useActivityDay } from "./useActivityDay";
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
@@ -20,6 +21,7 @@ import {
   deleteField,
   writeBatch,
   runTransaction,
+  type ApplicationTransaction,
 } from '@/lib/dataStore';
 import { getFirestoreNetworkPaused, isTransientNetworkError, subscribeFirestoreNetwork } from '@/lib/firebaseNetwork';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
@@ -142,6 +144,12 @@ export interface UseTasksReturn {
   bulkMoveDate: (taskIds: string[], targetDateId: string) => Promise<void>;
   bulkSetCategory: (taskIds: string[], categoryId: string | null) => Promise<void>;
   bulkLinkSegment: (taskIds: string[], segmentId: string, segmentName: string) => Promise<void>;
+  saveBlockWithTaskLinks: (
+    dateId: string,
+    block: Pick<TimeSegment, 'id' | 'name'>,
+    links: BlockTaskLinkChange[],
+    prepareBlockWrite: (transaction: ApplicationTransaction) => Promise<() => void>,
+  ) => Promise<void>;
   bulkDelete: (taskIds: string[]) => Promise<void>;
   // Templates
   saveTaskAsTemplate: (taskId: string) => Promise<TaskTemplate>;
@@ -612,6 +620,16 @@ function useTasksState(): UseTasksReturn {
     changeTaskFields(taskIds, { categoryId }, 'Task categories updated');
   const bulkLinkSegment = (taskIds: string[], segmentId: string, segmentName: string) =>
     changeTaskFields(taskIds, { segmentId, segmentName }, 'Tasks linked to a time block', undefined, true);
+  const saveBlockWithTaskLinks: UseTasksReturn['saveBlockWithTaskLinks'] = async (dateId, block, links, prepareBlockWrite) => {
+    const linksByTask = new Map(links.map(link => [link.taskId, link]));
+    let writeBlock: (() => void) | undefined;
+    await commitTaskChanges(commandContext, [...linksByTask.keys()], 'Daily block saved', async (tasks, _now, transaction) => {
+      const patches = new Map(tasks.map(task => [task.id, blockTaskLinkPatch(task, linksByTask.get(task.id)!, dateId, block)]));
+      writeBlock = await prepareBlockWrite(transaction);
+      return patches;
+    }, { captureOccurrenceEdits: true, writeRelated: () => writeBlock?.() });
+  };
+
   const bulkDelete = (taskIds: string[]) => trashTasks(taskIds, 'Tasks moved to Trash');
 
   // ── Task Templates ────────────────────────────────────────────────────
@@ -906,6 +924,7 @@ function useTasksState(): UseTasksReturn {
     bulkMoveDate,
     bulkSetCategory,
     bulkLinkSegment,
+    saveBlockWithTaskLinks,
     bulkDelete,
     saveTaskAsTemplate,
     addTaskFromTemplate,

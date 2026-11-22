@@ -38,7 +38,7 @@ export const CATEGORY_METADATA: Record<
   },
   journal: {
     label: "Journal",
-    description: "Journal methods, late-night cutoff, and auto-save",
+    description: "Journal methods and auto-save",
     icon: "BookOpen",
   },
   dayTime: {
@@ -129,7 +129,6 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   sleepBlockStart: "23:00",
   sleepBlockEnd: "07:00",
   promiseHealLimit: DEFAULT_PROMISE_HEAL_LIMIT,
-  lateNightCutoffHour: 4,
   draftAutoSaveIntervalMs: 2000,
   dayBoundaryHour: 4,
   weekStartsOn: "monday",
@@ -659,18 +658,6 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     description: "Choose a preset or create a custom journal with your own prompts, colors, and rating scale. Saved entries and drafts keep their prompts.",
     type: "journal-method",
     defaultValue: defaultJournalMethod,
-  },
-  {
-    id: "lateNightCutoffHour",
-    category: "journal",
-    label: "Late-night Journal Cutoff",
-    description: "Hours past midnight (0 to 4 AM) where reflection drafts attribute to the previous day.",
-    type: "number",
-    defaultValue: 4,
-    min: 0,
-    max: 6,
-    step: 1,
-    unit: "AM",
   },
   {
     id: "draftAutoSaveIntervalMs",

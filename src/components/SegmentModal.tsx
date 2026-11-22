@@ -3,6 +3,8 @@ import { useEffect, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
+import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
+import type { SegmentTask } from '../types/tasks';
 import type { Goal } from '../types/goals';
 import { SchedulePicker } from './SchedulePicker';
 import { HabitIcon, HabitIconPicker } from './habits/HabitIcon';
@@ -10,11 +12,12 @@ import { HabitIcon, HabitIconPicker } from './habits/HabitIcon';
 interface SegmentModalProps {
   isOpen: boolean;
   segment?: TimeSegment | null;
-  onSave: (segment: NewTimeSegment) => Promise<void>;
-  onUpdate?: (id: string, updates: Partial<TimeSegment>) => Promise<void>;
+  onSave: (segment: NewTimeSegment, links?: BlockTaskLinkChange[]) => Promise<void>;
+  onUpdate?: (id: string, updates: Partial<TimeSegment>, links?: BlockTaskLinkChange[]) => Promise<void>;
   onDelete?: (id: string) => Promise<void>;
   availableHabits?: HabitDefinition[];
   availableGoals?: Goal[];
+  availableTasks?: SegmentTask[];
   onClose: () => void;
   title?: string;
   description?: string;
@@ -57,6 +60,7 @@ export function SegmentModal({
   onDelete,
   availableHabits = [],
   availableGoals = [],
+  availableTasks,
   onClose,
   title,
   description = 'Set the name, time, and optional notes or links.',
@@ -74,6 +78,13 @@ export function SegmentModal({
   const [linkGoals, setLinkGoals] = useState(false);
   const [habitQuery, setHabitQuery] = useState('');
   const [goalQuery, setGoalQuery] = useState('');
+  const [showTaskPicker, setShowTaskPicker] = useState(isEditMode);
+  const [taskQuery, setTaskQuery] = useState('');
+  const [taskChanges, setTaskChanges] = useState<Record<string, BlockTaskLinkChange>>({});
+  const eligibleTasks = availableTasks?.filter(task => !task.deletedAt && !task.isInbox && task.status !== 'dropped') ?? [];
+  const existingLink = (task: SegmentTask) => Boolean(segment && task.segmentId === segment.id);
+  const isTaskSelected = (task: SegmentTask) => taskChanges[task.id]?.linked ?? existingLink(task);
+  const hasLinkStep = linkHabits || linkGoals || showTaskPicker && Boolean(availableTasks);
   const [creatingHabit, setCreatingHabit] = useState(false);
   const [eventDescription, setEventDescription] = useState('');
   const [notes, setNotes] = useState('');
@@ -119,6 +130,9 @@ export function SegmentModal({
     setStep(1);
     setHabitQuery('');
     setGoalQuery('');
+    setTaskQuery('');
+    setTaskChanges({});
+    setShowTaskPicker(Boolean(segment));
     setCreatingHabit(false);
     setNewHabitType('checkmark');
     setNewHabitUnit('');
@@ -131,11 +145,11 @@ export function SegmentModal({
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
+      if (event.key === 'Escape' && !saving && !deleting) onClose();
     };
     if (isOpen) document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, saving, deleting]);
 
   function validate(): string | null {
     if (!name.trim()) return 'Segment name is required.';
@@ -233,7 +247,7 @@ export function SegmentModal({
       setError(validationError);
       return;
     }
-    if (step === 1 && (linkHabits || linkGoals) && !isLoggedEvent) {
+    if (step === 1 && hasLinkStep && !isLoggedEvent) {
       setError('');
       setStep(2);
       return;
@@ -244,6 +258,13 @@ export function SegmentModal({
     const cleanedHabits = habits
       .map(cleanHabit)
       .filter((habit): habit is HabitDefinition => Boolean(habit));
+
+    // Only touched links and linked names changed by this edit are written.
+    const links = [
+      ...Object.values(taskChanges).filter(change => change.linked !== Boolean(segment && change.previousBlockId === segment.id)),
+      ...eligibleTasks.filter(task => segment && name.trim() !== segment.name && existingLink(task) && taskChanges[task.id]?.linked !== false)
+        .map(task => ({ taskId: task.id, previousBlockId: task.segmentId, linked: true })),
+    ];
 
     try {
       if (isEditMode && segment) {
@@ -257,7 +278,7 @@ export function SegmentModal({
           goalIds: linkGoals ? goalIds : [],
           ...(isLoggedEvent ? { description: eventDescription.trim() } : {}),
           notes: notes.trim(),
-        });
+        }, links);
       } else {
         await onSave({
           name: name.trim(),
@@ -267,7 +288,7 @@ export function SegmentModal({
           habits: linkHabits ? cleanedHabits : [],
           goalIds: linkGoals ? goalIds : [],
           ...(notes.trim() ? { notes: notes.trim() } : {}),
-        });
+        }, links);
       }
       onClose();
     } catch (err) {
@@ -300,14 +321,15 @@ export function SegmentModal({
             key="habits-backdrop"
             className="fixed inset-0 z-50 bg-black/75 surface-tint"
             {...fadeMotion()}
-            onClick={onClose}
+            onClick={saving || deleting ? undefined : onClose}
           />
 
           <motion.div
             key="habits-modal"
             role="dialog"
+            data-state="open"
             aria-modal="true"
-            aria-label={isEditMode ? 'Edit habit segment' : 'Add habit segment'}
+            aria-label={title ?? (isEditMode ? 'Edit daily block' : 'Create daily block')}
             className="app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-4xl lg:shadow-[0_30px_90px_-25px_rgba(15,23,42,0.55)] xl:max-w-5xl"
             {...fadeMotion()}
           >
@@ -316,15 +338,16 @@ export function SegmentModal({
               <div className="shrink-0 flex items-center justify-between border-b border-border px-5 pb-4 pt-5 lg:px-10 lg:pb-6 lg:pt-7 bg-popover">
                 <div>
                   <h2 className="text-base font-semibold text-foreground lg:text-xl">
-                    {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit Segment' : 'New Segment')}
+                    {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit daily block' : 'New daily block')}
                   </h2>
                   <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
-                    {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : step === 1 ? `Step 1 · ${description}` : 'Step 2 · Choose habits and goals'}
+                    {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : step === 1 ? `Step 1 · ${description}` : 'Step 2 · Choose what to link'}
                   </p>
                 </div>
                 <button
                   type="button"
                   onClick={onClose}
+                  disabled={saving || deleting}
                   aria-label="Close modal"
                   className="flex h-8 w-8 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground lg:h-9 lg:w-9"
                 >
@@ -413,6 +436,7 @@ export function SegmentModal({
                 {!isLoggedEvent && <fieldset className="space-y-2 rounded-xl border border-border/60 p-3">
                   <legend className="px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">Link to this segment? (optional)</legend>
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linkHabits} onChange={(event) => setLinkHabits(event.target.checked)} className="accent-primary" /> Habits</label>
+                  {availableTasks && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showTaskPicker} onChange={(event) => setShowTaskPicker(event.target.checked)} className="accent-primary" /> Tasks</label>}
                   <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linkGoals} onChange={(event) => setLinkGoals(event.target.checked)} className="accent-primary" /> Goals</label>
                 </fieldset>}
                 </div>}
@@ -442,6 +466,35 @@ export function SegmentModal({
                   </div>
                 ) : (
                 <div className="flex flex-col gap-2">
+                  {availableTasks && showTaskPicker && <section className="space-y-2 rounded-xl border border-border/60 p-3">
+                    <label htmlFor="segment-task-search" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                      Tasks · {eligibleTasks.filter(isTaskSelected).length} linked
+                    </label>
+                    <p className="text-xs text-muted-foreground">Select existing tasks on this date. Linked tasks are highlighted on Today while this block is active.</p>
+                    <input id="segment-task-search" value={taskQuery} onChange={event => setTaskQuery(event.target.value)}
+                      placeholder="Search this day's tasks" className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
+                    <div className="max-h-52 space-y-1 overflow-y-auto overscroll-contain">
+                      {eligibleTasks.filter(task => task.title.toLowerCase().includes(taskQuery.trim().toLowerCase())).map(task => (
+                        <label key={task.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-border/50 px-3 py-2 text-sm hover:bg-muted/40">
+                          <input type="checkbox" checked={isTaskSelected(task)} className="shrink-0 accent-primary"
+                            onChange={event => {
+                              const linked = event.target.checked;
+                              setTaskChanges(previous => ({
+                                ...previous,
+                                [task.id]: { taskId: task.id, previousBlockId: previous[task.id]?.previousBlockId ?? task.segmentId ?? '', linked },
+                              }));
+                            }} />
+                          <span className="min-w-0 flex-1">
+                            <span className="block truncate">{task.title}</span>
+                            {task.segmentId && !existingLink(task) && <span className="block truncate text-xs text-muted-foreground">Linked to {task.segmentName || 'another block'} · selecting moves the link</span>}
+                          </span>
+                          {task.status === 'finished' && <span className="text-xs text-muted-foreground">Done</span>}
+                        </label>
+                      ))}
+                      {!eligibleTasks.some(task => task.title.toLowerCase().includes(taskQuery.trim().toLowerCase())) &&
+                        <p className="px-2 py-3 text-xs text-muted-foreground">{eligibleTasks.length ? 'No matching tasks.' : 'No tasks on this date yet.'}</p>}
+                    </div>
+                  </section>}
                   {linkGoals && <section className="space-y-2 rounded-xl border border-border/60 p-3">
                     <label htmlFor="segment-goal-search" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Goals · {goalIds.length} selected</label>
                     <input id="segment-goal-search" value={goalQuery} onChange={(event) => setGoalQuery(event.target.value)} placeholder="Search goals" className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
@@ -668,7 +721,7 @@ export function SegmentModal({
                 ) : (
                   <Save className="h-3.5 w-3.5" />
                 )}
-                {step === 1 && (linkHabits || linkGoals) ? 'Next: link items' : isEditMode ? 'Update' : createLabel}
+                {step === 1 && hasLinkStep ? 'Next: link items' : isEditMode ? 'Update' : createLabel}
               </button>
             </div>
           </form>
