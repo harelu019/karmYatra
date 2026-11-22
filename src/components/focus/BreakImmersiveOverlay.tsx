@@ -1,4 +1,5 @@
 import { ImmersiveBreakLayout } from './BreakInspiration';
+import { AmbientSoundPill } from './AmbientSoundPill';
 import { FocusNotesPill } from './FocusNotesPill';
 import * as React from 'react';
 import { useLocation } from 'wouter';
@@ -89,6 +90,7 @@ export function BreakImmersiveOverlay() {
           <>
             <FocusStage timer={timer} immersive />
             <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
+              <AmbientSoundPill immersive />
               <FocusNotesPill timer={timer} immersive />
             </div>
           </>

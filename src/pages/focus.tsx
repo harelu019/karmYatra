@@ -148,8 +148,13 @@ export default function FocusPage() {
             <div className="focus-workspace-actions">
               {(activeTab === 'timer' || activeTab === 'break') && <>
                 <button type="button" onClick={() => openImmersion(activeTab === 'break' ? 'standalone-break' : 'focus')}
-                  disabled={activeTab === 'timer' && Boolean(timer.chill || timer.remoteChill)} className="focus-utility-pill disabled:opacity-50">
+                  disabled={activeTab === 'timer' && Boolean(timer.chill || timer.remoteChill)}
+                  title="Immersion theme follows app theme or dark only in Settings"
+                  className="focus-utility-pill disabled:opacity-50 relative group">
                   <Maximize2 aria-hidden="true" className="size-3.5" />Immersion
+                  <span className="pointer-events-none absolute -bottom-8 left-1/2 -translate-x-1/2 whitespace-nowrap rounded-md bg-popover px-2 py-1 text-[10px] font-medium text-popover-foreground opacity-0 shadow-md transition-opacity group-hover:opacity-100 z-50">
+                    Immersion theme follows app theme or dark only in Settings
+                  </span>
                 </button>
                 <BreakInspirationSettings />
               </>}

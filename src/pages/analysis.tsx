@@ -16,6 +16,7 @@ import {
 import { useSearch } from 'wouter';
 import { Skeleton } from '@/components/ui/skeleton';
 import { DateField } from '@/components/ui/date-field';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { WeeklyAnalysisButton } from '@/components/WeeklyAnalysisButton';
 import { AnalysisOverviewTab } from '@/components/analysis/AnalysisOverviewTab';
 import { AnalysisTrendsTab } from '@/components/analysis/AnalysisTrendsTab';
@@ -95,6 +96,11 @@ export default function Analysis() {
   const [activeTab, setActiveTab] = useState<AnalysisTabId>(() => parseTabParam(search) ?? 'overview');
   const [generatingDigest, setGeneratingDigest] = useState(false);
   const [copiedContextCard, setCopiedContextCard] = useState(false);
+  const [contextModalOpen, setContextModalOpen] = useState(false);
+  const [editableWhy, setEditableWhy] = useState(coreWhyNote);
+  useEffect(() => {
+    setEditableWhy(coreWhyNote);
+  }, [coreWhyNote]);
   const [inspectingDateId, setInspectingDateId] = useState<string | null>(null);
 
   useEffect(() => {
@@ -192,7 +198,7 @@ export default function Analysis() {
   }
 
   async function handleCopyContextCard() {
-    const card = generateMemorySnapshot({ telemetry, goals, coreWhyNote });
+    const card = generateMemorySnapshot({ telemetry, goals, coreWhyNote: editableWhy });
     try {
       await navigator.clipboard.writeText(card);
       setCopiedContextCard(true);
@@ -230,16 +236,12 @@ export default function Analysis() {
               <div className="flex flex-wrap items-center gap-2 shrink-0">
                 <button
                   type="button"
-                  onClick={() => void handleCopyContextCard()}
-                  title="Copy compact snapshot of your Goals, Core Why, Keystone Habits & Recurring Weaknesses to seed any new AI chat"
+                  onClick={() => setContextModalOpen(true)}
+                  title="View and edit your Personal Context Card snapshot"
                   className="ui-control flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted"
                 >
-                  {copiedContextCard ? (
-                    <Check className="h-3.5 w-3.5 text-emerald-500" />
-                  ) : (
-                    <Copy className="h-3.5 w-3.5 text-primary" />
-                  )}
-                  <span>{copiedContextCard ? 'Copied Card' : 'Copy Context Card'}</span>
+                  <FileText className="h-3.5 w-3.5 text-primary" />
+                  <span>View Context Card</span>
                 </button>
 
                 <WeeklyAnalysisButton
@@ -521,6 +523,67 @@ export default function Analysis() {
         dateId={inspectingDateId}
         onClose={() => setInspectingDateId(null)}
       />
+
+      <Dialog open={contextModalOpen} onOpenChange={setContextModalOpen}>
+        <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-2xl overflow-y-auto rounded-3xl p-6">
+          <DialogHeader>
+            <DialogTitle>Personal Context Card</DialogTitle>
+            <DialogDescription>
+              View your compact snapshot and edit your Core Why & Identity Anchor below. Copy the snapshot to seed any new AI chat.
+            </DialogDescription>
+          </DialogHeader>
+          <div className="space-y-4 py-3">
+            <div>
+              <label className="text-xs font-semibold text-foreground">Core Why & Identity Anchor</label>
+              <textarea
+                value={editableWhy}
+                onChange={e => setEditableWhy(e.target.value)}
+                placeholder="What are you truly fighting for?"
+                rows={3}
+                className="mt-1.5 w-full rounded-xl border border-border bg-background p-3 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+              />
+              <div className="mt-2 flex justify-end">
+                <button
+                  type="button"
+                  onClick={() => {
+                    updateCoreWhyNote(editableWhy);
+                    toast.success('Core Why updated');
+                  }}
+                  className="rounded-xl bg-primary px-3 py-1.5 text-xs font-bold text-primary-foreground hover:bg-primary/90"
+                >
+                  Save Core Why
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <div className="flex items-center justify-between">
+                <label className="text-xs font-semibold text-foreground">Generated Snapshot Markdown</label>
+                <button
+                  type="button"
+                  onClick={() => void handleCopyContextCard()}
+                  className="inline-flex items-center gap-1 text-xs font-semibold text-primary hover:underline"
+                >
+                  {copiedContextCard ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Copy className="h-3.5 w-3.5" />}
+                  <span>{copiedContextCard ? 'Copied' : 'Copy Card'}</span>
+                </button>
+              </div>
+              <pre className="mt-1.5 max-h-64 overflow-y-auto rounded-xl border border-border bg-muted/40 p-3 font-mono text-[11px] text-foreground whitespace-pre-wrap">
+                {generateMemorySnapshot({ telemetry, goals, coreWhyNote: editableWhy })}
+              </pre>
+            </div>
+          </div>
+          <DialogFooter>
+            <button
+              type="button"
+              onClick={() => setContextModalOpen(false)}
+              className="rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted"
+            >
+              Close
+            </button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 }
