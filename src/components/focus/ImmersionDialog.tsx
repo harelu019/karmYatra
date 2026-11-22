@@ -2,7 +2,6 @@ import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Minimize2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
-import { useSettings } from '@/context/SettingsContext';
 
 export type ImmersionMode = 'focus' | 'cycle-break' | 'standalone-break';
 
@@ -42,9 +41,8 @@ export function ImmersionDialog({
 }) {
   const opener = React.useRef<HTMLElement | null>(null);
   const content = React.useRef<HTMLDivElement>(null);
-  const { settings } = useSettings();
   const { resolvedTheme } = useTheme();
-  const immersionTheme = settings.immersionThemeMode === 'dark' ? 'dark' : resolvedTheme === 'light' ? 'light' : 'dark';
+  const immersionTheme = resolvedTheme === 'light' ? 'light' : 'dark';
   const lastOpenScene = React.useRef({ mode, children });
   React.useLayoutEffect(() => {
     if (open) lastOpenScene.current = { mode, children };

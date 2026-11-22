@@ -1,5 +1,4 @@
 import { ImmersiveBreakLayout } from './BreakInspiration';
-import { AmbientSoundPill } from './AmbientSoundPill';
 import { FocusNotesPill } from './FocusNotesPill';
 import * as React from 'react';
 import { useLocation } from 'wouter';
@@ -7,7 +6,6 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
 import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
 import { StandaloneBreakStage } from '@/components/chill/StandaloneBreakStage';
-import { FocusAlertControls } from './FocusTimerView';
 import { FocusStage, type ImmersionRequest } from './FocusStage';
 import { immersivePhaseKey } from '@/utils/immersivePhase';
 import { ImmersionDialog, type ImmersionMode } from './ImmersionDialog';
@@ -91,9 +89,7 @@ export function BreakImmersiveOverlay() {
           <>
             <FocusStage timer={timer} immersive />
             <div className="flex shrink-0 flex-wrap items-center justify-center gap-2 px-3 pb-1 pt-2">
-              <AmbientSoundPill immersive />
-              {!resting && <FocusNotesPill timer={timer} immersive />}
-              {resting && <FocusAlertControls timer={timer} immersive resting />}
+              <FocusNotesPill timer={timer} immersive />
             </div>
           </>
         )}

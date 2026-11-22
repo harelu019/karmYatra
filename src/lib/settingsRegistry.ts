@@ -86,7 +86,6 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   dayReviewSections: DEFAULT_DAY_REVIEW_SECTIONS,
   schemaVersion: 1,
   theme: "system",
-  immersionThemeMode: "follow",
   reduceMotion: false,
   performanceMode: true,
   colorfulBackgroundMode: 'adaptive',
@@ -194,19 +193,6 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     type: "select",
     defaultValue: "system",
     options: THEME_OPTIONS,
-  },
-  {
-    id: "immersionThemeMode",
-    category: "appearance",
-    label: "Immersion Theme",
-    description: "Follow your current app light or dark theme in Focus and Break immersion, or keep immersion dark-only to save battery.",
-    type: "select",
-    defaultValue: "follow",
-    isPerDevice: true,
-    options: [
-      { value: "follow", label: "Follow app theme" },
-      { value: "dark", label: "Dark only (save battery)" },
-    ],
   },
   {
     id: "reduceMotion",
