@@ -1,3 +1,4 @@
+import { JournalMethodSetting } from '@/components/settings/JournalMethodSetting';
 import { transitionTheme } from '@/utils/themeTransition';
 import type { ThemePreference } from '@/lib/themes';
 import { AudioAlertsSettings } from '@/components/settings/AudioAlertsSettings';
@@ -682,6 +683,12 @@ export default function SettingsPage() {
                     </p>
                   ) : (
                     filteredDefinitions.map((def: SettingDefinition) => {
+                      if (def.type === 'journal-method') {
+                        return <section key={def.id} id={`setting-${def.id}`} tabIndex={-1} aria-label={def.label} className="app-row space-y-3">
+                          <p className="text-sm text-muted-foreground">{def.description}</p>
+                          <JournalMethodSetting value={settings.journalMethod} onApply={method => updateSetting('journalMethod', method)} />
+                        </section>;
+                      }
                       const val = (settings as any)[def.id];
                       const disabledByLowResource = def.id === "neumorphism" && settings.performanceMode;
                       return (

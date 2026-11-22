@@ -38,7 +38,7 @@ export const CATEGORY_METADATA: Record<
   },
   journal: {
     label: "Journal",
-    description: "Late-night window cutoff and auto-save timing",
+    description: "Journal methods, late-night cutoff, and auto-save",
     icon: "BookOpen",
   },
   dayTime: {
@@ -653,6 +653,14 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
 
   // ── Journal ───────────────────────────────────────────────────────────
   {
+    id: "journalMethod",
+    category: "journal",
+    label: "Journal method",
+    description: "Choose a preset or create a custom journal with your own prompts, colors, and rating scale. Saved entries and drafts keep their prompts.",
+    type: "journal-method",
+    defaultValue: defaultJournalMethod,
+  },
+  {
     id: "lateNightCutoffHour",
     category: "journal",
     label: "Late-night Journal Cutoff",
@@ -925,6 +933,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
 export function validateSettingValue(def: SettingDefinition, val: unknown): unknown {
   if (val === undefined || val === null) return def.defaultValue;
   if (def.id === 'promiseHealLimit') return normalizePromiseHealLimit(val);
+  if (def.type === "journal-method") return normalizeJournalMethod(val);
   if (def.type === "day-review-sections") return normalizeDayReviewSections(val);
   if (def.type === "boolean") return Boolean(val);
   if (def.type === "number") {
@@ -955,7 +964,6 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
     }
   }
   result.alertVolume = 100;
-  result.journalMethod = normalizeJournalMethod(raw.journalMethod);
   result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);
   if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
     result.keyboardBindings = { ...DEFAULT_SETTINGS.keyboardBindings };

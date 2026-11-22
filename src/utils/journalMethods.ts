@@ -30,7 +30,7 @@ export const journalPresets: JournalMethod[] = [
   },
 ];
 export const legacyJournalMethod = journalPresets[2];
-export const defaultJournalMethod = journalPresets[0];
+export const defaultJournalMethod = legacyJournalMethod;
 export const journalPresetSources = [
   'https://pubmed.ncbi.nlm.nih.gov/16045394/',
   'https://doi.org/10.1016/S0065-2601(06)38300-2',
@@ -60,6 +60,16 @@ export function parseJournal(value?: string): JournalContent | undefined {
     const method = normalizeJournalMethod(data.method);
     return { method, answers: method.prompts.map((_, i) => typeof data.answers[i] === 'string' ? data.answers[i] : '') };
   } catch { return; }
+}
+
+/** Older autosaves stored plain text before drafts began storing structured entries. */
+export function readJournalDraft(value: string): Partial<ReflectionEntry> | undefined {
+  if (!value) return;
+  try {
+    const decoded: unknown = JSON.parse(value);
+    if (decoded && typeof decoded === 'object' && !Array.isArray(decoded)) return decoded as Partial<ReflectionEntry>;
+  } catch { /* Preserve legacy plain text. */ }
+  return { good: value };
 }
 
 export function journalForEntry(entry?: Partial<ReflectionEntry> | null, method = defaultJournalMethod): JournalContent {

@@ -52,7 +52,7 @@ import { HabitTemplatesPanel } from '@/pages/habit-templates';
 import type { TimeSegment } from '@/types/habits';
 import { Button } from '@/components/ui/button';
 import { DateJump } from '@/components/ui/date-jump';
-import { layoutCalendarColumns, type TimelinePlacement } from '@/utils/timelineLayout';
+import { calendarLaneMinimumWidth, layoutCalendarColumns, type TimelinePlacement } from '@/utils/timelineLayout';
 
 type ScheduleViewMode = 'day' | 'week' | 'month';
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
@@ -123,7 +123,7 @@ export default function SchedulePage() {
   const [eventSeed, setEventSeed] = useState<NewCalendarEvent | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const HOUR_HEIGHT = density === 'compact' ? 48 : 66;
-  const shelfHeight = dayTasksExpanded ? 156 : 48;
+  const shelfHeight = dayTasksExpanded ? 172 : 54;
   const [segmentModalOpen, setSegmentModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
@@ -496,6 +496,11 @@ export default function SchedulePage() {
     }));
     const split = !compact && logged.length > 0;
     const timelineItems = layoutCalendarColumns<TimelineItem>(split ? plan : [...plan, ...logged]);
+    const recordedItems = split ? layoutCalendarColumns<TimelineItem>(logged) : [];
+    const itemMinimum = HOUR_HEIGHT / 2;
+    const planWidth = calendarLaneMinimumWidth(timelineItems, itemMinimum, 4);
+    const recordedWidth = calendarLaneMinimumWidth(recordedItems, itemMinimum, 4);
+    const dayMinimum = Math.ceil(split ? Math.max(planWidth / 0.63, (recordedWidth + 1) / 0.37) : planWidth) + 1;
     const [dayStart, dayEnd] = calendarDayBounds(dateId);
     const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
     const isToday = dateId === todayId;
@@ -526,7 +531,8 @@ export default function SchedulePage() {
     };
 
     return (
-      <div key={dateId} data-schedule-date={dateId} className="schedule-day-column relative min-w-0 border-l border-border/55">
+      <div key={dateId} data-schedule-date={dateId} className="schedule-day-column relative border-l border-border/55"
+        style={{ "--schedule-day-width": `${dayMinimum}px` } as React.CSSProperties}>
         <button type="button" onClick={() => { if (compact) { setSelectedDate(date); setViewMode('day'); } }}
           disabled={!compact} aria-current={isToday ? 'date' : undefined}
           className="schedule-day-header text-left">
@@ -562,7 +568,7 @@ export default function SchedulePage() {
           {sleepRanges.filter(([start, end]) => end > start).map(([start, end]) => <div key={start} className="schedule-sleep-range"
             style={geometry(start, end, 0)}><button type="button" onClick={() => setLocation('/settings?category=plannerTasks#sleep-block-settings')} title="Sleep settings">Sleep</button></div>)}
           <div className={`schedule-plan-lane ${split ? 'schedule-plan-lane-split' : ''}`}>{timelineItems.map(renderPlacement)}</div>
-          {split && <div className="schedule-recorded-lane">{layoutCalendarColumns<TimelineItem>(logged).map(renderPlacement)}</div>}
+          {split && <div className="schedule-recorded-lane">{recordedItems.map(renderPlacement)}</div>}
           {isToday && <div ref={nowMarker} className="schedule-now" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span>{clockLabel(nowMinutes)}</span></div>}
         </div>
       </div>
@@ -575,7 +581,7 @@ export default function SchedulePage() {
       ? `${format(weekDays[0], 'MMM d')} – ${format(weekDays[6], 'MMM d, yyyy')}`
       : format(selectedDate, 'MMMM yyyy');
   return (
-    <div className="workspace-page w-full">
+    <div className="workspace-page schedule-page w-full">
       <header className="schedule-toolbar">
         <div className="flex min-w-0 flex-wrap items-center gap-2">
           <DropdownMenu>
@@ -655,6 +661,7 @@ export default function SchedulePage() {
         {calendarEventState.eventError && <p role="status" className="px-4 py-2 text-xs text-destructive">{calendarEventState.eventError}</p>}
         {showTemplates && <section className="border-b border-border bg-card p-3 sm:p-5"><HabitTemplatesPanel dateId={selectedDateId} /></section>}
         <section className="schedule-scroll" ref={scrollRef} tabIndex={0} aria-label={`${viewMode} calendar`}
+          style={{ "--schedule-item-min": `${HOUR_HEIGHT / 2}px` } as React.CSSProperties}
           key={viewMode === 'month' ? 'month' : 'timeline'}>
           {viewMode !== 'month' ? <div key={`${viewMode}-${selectedDateId}`} className={`schedule-time-columns ${viewMode === 'week' ? 'schedule-time-columns-week' : ''}`}>
             <div className="schedule-time-gutter">
@@ -709,7 +716,7 @@ export default function SchedulePage() {
                       <span className="truncate">{task.title}</span>
                     </button>;
                   })}
-                  {items.length > 3 && <button type="button" onClick={openDay} className="self-start text-[10px] font-medium text-primary hover:underline">+{items.length - 3} more</button>}
+                  {items.length > 3 && <button type="button" onClick={openDay} className="schedule-month-more font-medium text-primary">+{items.length - 3} more</button>}
                   {showRecorded && (focusMinutesByDate[date] ?? 0) > 0 && <span className="mt-auto truncate text-[9px] tabular-nums text-muted-foreground">{formatMinutes(focusMinutesByDate[date])} focus</span>}
                 </div>;
               })}

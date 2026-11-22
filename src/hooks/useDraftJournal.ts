@@ -5,7 +5,8 @@ export interface UseDraftJournalReturn {
   draft: string;
   setDraft: (text: string) => void;
   savingState: 'idle' | 'saving' | 'saved';
-  clearDraft: () => void;
+  clearDraft: (expected?: string) => void;
+  flushDraft: () => void;
   hasDraft: boolean;
   /** True once `draft` reflects the storage value for the CURRENT uid/dateKey
    *  (i.e. it's safe to read `draft` for the active date). False for the one
@@ -14,6 +15,8 @@ export interface UseDraftJournalReturn {
 }
 
 export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalReturn {
+  const currentDraft = useRef('');
+  const source = useRef({});
   const [draft, setDraftState] = useState<string>('');
   const [savingState, setSavingState] = useState<'idle' | 'saving' | 'saved'>('idle');
   const [hasDraft, setHasDraft] = useState<boolean>(false);
@@ -35,43 +38,53 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
 
   // Load draft on mount/uid/dateKey change
   useEffect(() => {
-    if (!uid) {
-      setDraftState('');
-      setHasDraft(false);
-      setLoadedKey(storageKey);
-      return;
-    }
-    try {
-      const saved = localStorage.getItem(storageKey);
-      if (saved) {
-        setDraftState(saved);
-        setHasDraft(true);
-      } else {
-        setDraftState('');
-        setHasDraft(false);
-      }
-    } catch {
-      setDraftState('');
-      setHasDraft(false);
-    }
+    const read = () => {
+      let saved = '';
+      try { saved = uid ? localStorage.getItem(storageKey) ?? '' : ''; } catch { /* Storage is unavailable. */ }
+      currentDraft.current = saved;
+      setDraftState(saved);
+      setHasDraft(Boolean(saved));
+    };
+    read();
     setLoadedKey(storageKey);
+    const synchronize = (event: Event) => {
+      const detail = (event as CustomEvent).detail;
+      if (detail.key !== storageKey || detail.source === source.current) return;
+      read();
+    };
+    const synchronizeStorage = (event: StorageEvent) => { if (event.key === storageKey && !pendingWriteRef.current) read(); };
+    window.addEventListener('karmyatra:journal-draft-write', synchronize);
+    window.addEventListener('storage', synchronizeStorage);
+    return () => {
+      window.removeEventListener('karmyatra:journal-draft-write', synchronize);
+      window.removeEventListener('storage', synchronizeStorage);
+    };
   }, [uid, storageKey]);
 
-  const clearDraft = useCallback(() => {
-    pendingWriteRef.current = null;
+  const notifyDraftWrite = useCallback(() => {
+    window.dispatchEvent(new CustomEvent('karmyatra:journal-draft-write', {
+      detail: { key: storageKey, source: source.current },
+    }));
+  }, [storageKey]);
+
+  const clearDraft = useCallback((expected?: string) => {
+    if (expected !== undefined && currentDraft.current !== expected) return;
     try {
+      if (expected !== undefined && localStorage.getItem(storageKey) !== expected) return;
       localStorage.removeItem(storageKey);
-    } catch {
-      // Ignore
-    }
+      notifyDraftWrite();
+    } catch { /* Keep the in-memory state usable. */ }
+    pendingWriteRef.current = null;
+    currentDraft.current = '';
     setDraftState('');
     setHasDraft(false);
     setSavingState('idle');
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     if (savedStateTimerRef.current) clearTimeout(savedStateTimerRef.current);
-  }, [storageKey]);
+  }, [storageKey, notifyDraftWrite]);
 
   const setDraft = useCallback((text: string) => {
+    currentDraft.current = text;
     setDraftState(text);
     if (!uid) return;
 
@@ -90,6 +103,7 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
         } else {
           localStorage.removeItem(storageKey);
         }
+        notifyDraftWrite();
         setSavingState('saved');
         
         if (savedStateTimerRef.current) clearTimeout(savedStateTimerRef.current);
@@ -103,14 +117,16 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
     };
     pendingWriteRef.current = save;
     debounceTimerRef.current = setTimeout(save, 500);
-  }, [uid, storageKey]);
+  }, [uid, storageKey, notifyDraftWrite]);
+
+  const flushDraft = useCallback(() => {
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    pendingWriteRef.current?.();
+  }, []);
 
   // Flush the exact old uid/date write before switching keys or leaving the page.
   useEffect(() => {
-    const flush = () => {
-      if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
-      pendingWriteRef.current?.();
-    };
+    const flush = flushDraft;
     const onVisibility = () => { if (document.visibilityState === 'hidden') flush(); };
     window.addEventListener('pagehide', flush);
     document.addEventListener('visibilitychange', onVisibility);
@@ -120,13 +136,14 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
       document.removeEventListener('visibilitychange', onVisibility);
       if (savedStateTimerRef.current) clearTimeout(savedStateTimerRef.current);
     };
-  }, [storageKey]);
+  }, [storageKey, flushDraft]);
 
   return {
     draft,
     setDraft,
     savingState,
     clearDraft,
+    flushDraft,
     hasDraft,
     isReady,
   };

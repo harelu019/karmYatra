@@ -121,3 +121,13 @@ export function layoutCalendarColumns<T>(intervals: TimelineInterval<T>[]): Time
   flush();
   return result;
 }
+
+/** Expand the lane first so overlap columns retain their minimum width without covering one another. */
+export function calendarLaneMinimumWidth(
+  placements: readonly Pick<TimelinePlacement<unknown>, 'maxLayer'>[],
+  itemMinimum: number,
+  gutter: number,
+): number {
+  const lanes = placements.reduce((count, item) => Math.max(count, item.maxLayer + 1), 1);
+  return lanes * (itemMinimum + gutter);
+}

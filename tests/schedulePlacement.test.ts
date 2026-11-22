@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { layoutCalendarColumns } from '../src/utils/timelineLayout';
+import { calendarLaneMinimumWidth, layoutCalendarColumns } from '../src/utils/timelineLayout';
 import { clockLabel, scheduleGestureSlot } from '../src/utils/schedulePlacement';
 import { normalizeEventInput } from '../src/utils/kaalchakra';
 
@@ -40,4 +40,14 @@ test('dense overlap tiles do not obscure each other and a separate interval reus
     }
   }
   assert.equal(blocks.find(block => block.key === 'separate')?.widthPct, 100);
+});
+
+test('crowded schedule lanes grow enough for every overlapping card to keep the 30-minute width', () => {
+  const tiles = layoutCalendarColumns(Array.from({ length: 9 }, (_, item) => ({ key: String(item), item, top: 0, height: 30 })));
+  for (const hourHeight of [48, 66]) {
+    const minimum = hourHeight / 2;
+    const laneWidth = calendarLaneMinimumWidth(tiles, minimum, 4);
+    assert.equal(laneWidth, 9 * (minimum + 4));
+    for (const tile of tiles) assert.ok(tile.widthPct / 100 * laneWidth - 4 >= minimum - 0.000001);
+  }
 });

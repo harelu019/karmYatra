@@ -1,3 +1,4 @@
+import { journalForEntry, readJournalDraft, type JournalMethod } from '@/utils/journalMethods';
 import type { TaskTriageAction } from './dayClosureIntent';
 
 export type ReflectionField = 'good' | 'wrong' | 'improve' | 'rating' | 'journal';
@@ -8,6 +9,26 @@ export type ReviewDraft = ReviewReflection & {
   dirty?: Partial<Record<ReflectionField, boolean>>;
   base?: ReviewReflection;
 };
+
+export function reviewJournalSource(
+  autosave: string,
+  saved?: Partial<ReviewReflection>,
+  queued?: Record<string, unknown>,
+): ReviewReflection {
+  const draft = queued ? undefined : readJournalDraft(autosave);
+  const chosen = queued ? { ...saved, ...queued } : draft ?? saved;
+  return {
+    good: typeof chosen?.good === 'string' ? chosen.good : '',
+    wrong: typeof chosen?.wrong === 'string' ? chosen.wrong : '',
+    improve: typeof chosen?.improve === 'string' ? chosen.improve : '',
+    rating: typeof chosen?.rating === 'number' ? chosen.rating : 0,
+    journal: typeof chosen?.journal === 'string' ? chosen.journal : undefined,
+  };
+}
+
+export function journalForReview(values: ReviewReflection, method: JournalMethod) {
+  return journalForEntry(values.journal || values.good || values.wrong || values.improve ? values : undefined, method);
+}
 
 export const reflectionFields: ReflectionField[] = ['good', 'wrong', 'improve', 'rating', 'journal'];
 

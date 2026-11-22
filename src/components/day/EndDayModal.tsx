@@ -1,6 +1,7 @@
+import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { JournalPrompts } from '@/components/JournalPrompts';
 import { DayRating } from '@/components/DayRating';
-import { journalForEntry, journalPatch, journalRatingOutOfFive, legacyJournalMethod } from '@/utils/journalMethods';
+import { journalPatch, journalRatingOutOfFive, legacyJournalMethod } from '@/utils/journalMethods';
 import { mergeBreakSessions } from '@/utils/cycleBreaks';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { ChillClock } from '@/components/chill/ChillClock';
@@ -55,7 +56,7 @@ import { doc, onSnapshot } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
 import type { DayRecord } from '@/types/dayCycle';
 import { blocksDayReview, pausedFocusForDayReview } from '@/utils/dayReviewTimer';
-import { restoreReviewDraft, reviewConflicts, resolveReviewConflicts, type ReflectionField, type ReviewDraft, type ReviewReflection } from '@/lib/dayClosureDraft';
+import { journalForReview, reviewJournalSource, restoreReviewDraft, reviewConflicts, resolveReviewConflicts, type ReflectionField, type ReviewDraft, type ReviewReflection } from '@/lib/dayClosureDraft';
 
 interface EndDayModalProps {
   isOpen: boolean;
@@ -77,6 +78,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   if (!isOpen) reviewDate.current = null;
   else if (!reviewDate.current || dateId && dateId !== reviewDate.current) reviewDate.current = dateId || openDay?.dateId || todayId;
   const targetDateId = reviewDate.current || dateId || openDay?.dateId || todayId;
+  const journalDraft = useDraftJournal(isOpen ? user?.uid ?? '' : '', targetDateId);
   const [targetDay, setTargetDay] = useState<{ dateId: string; record?: DayRecord; loaded: boolean; error?: string }>({ dateId: targetDateId, loaded: false });
   const targetDayRecord = targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find(record => record.dateId === targetDateId);
   const { getTasksForDate, setTaskStatus, loading: tasksLoading, error: tasksError } = useTasks();
@@ -205,17 +207,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   const queuedReview = pendingReviews.find(review => review.uid === user?.uid && review.dateId === targetDateId);
   const queuedReflection = queuedReview?.writes.find(write => write.collection === 'reflections')?.patch;
-  const source: ReviewReflection = {
-    good: typeof queuedReflection?.good === 'string' ? queuedReflection.good : existingReflection?.good ?? '',
-    wrong: typeof queuedReflection?.wrong === 'string' ? queuedReflection.wrong : existingReflection?.wrong ?? '',
-    improve: typeof queuedReflection?.improve === 'string' ? queuedReflection.improve : existingReflection?.improve ?? '',
-    rating: typeof queuedReflection?.rating === 'number' ? queuedReflection.rating : existingReflection?.rating ?? 0,
-    journal: typeof queuedReflection?.journal === 'string' ? queuedReflection.journal : existingReflection?.journal,
-  };
+  const source = reviewJournalSource(journalDraft.isReady ? journalDraft.draft : '', existingReflection, queuedReflection);
   const initializedKey = useRef<string | null>(null);
   useEffect(() => {
     if (!isOpen) { initializedKey.current = null; setDraftReadyKey(null); setTomorrowExpanded(true); return; }
-    if (!reflectionsLoaded || !user?.uid) return;
+    if (!reflectionsLoaded || !journalDraft.isReady || !user?.uid) return;
     const key = `${user.uid}:${targetDateId}`;
     if (initializedKey.current === key) return;
     const draft = localCache.get<ReviewDraft>(user.uid, `endDayDraft:${targetDateId}`);
@@ -230,7 +226,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     initializedKey.current = key;
     setDraftReadyKey(key);
     setIsSubmitting(false); setIsClosing(false); setSubmitError(null); submittingRef.current = false;
-  }, [isOpen, targetDateId, user?.uid, reflectionsLoaded]);
+  }, [isOpen, targetDateId, user?.uid, reflectionsLoaded, journalDraft.isReady]);
 
   useEffect(() => {
     if (isOpen && queuedReview && !triageEdited.current && draftReadyKey === `${user?.uid ?? ''}:${targetDateId}`) {
@@ -259,8 +255,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     rating: dirtyRef.current.rating ? dayRating : source.rating,
     journal: dirtyRef.current.journal ? journalText : source.journal,
   };
-  const hasStoredJournal = Boolean(existingReflection || queuedReflection || values.journal || values.good || values.wrong || values.improve);
-  const journal = journalForEntry(hasStoredJournal ? values : undefined, targetDateId < todayId ? legacyJournalMethod : settings.journalMethod);
+  const journal = journalForReview(values, targetDateId < todayId ? legacyJournalMethod : settings.journalMethod);
   const reviewedJournal = journalPatch(journal, values.rating);
   const conflicts = draftReadyKey === `${user?.uid ?? ''}:${targetDateId}`
     ? reviewConflicts(values, dirtyRef.current, baseRef.current, source) : [];
@@ -375,6 +370,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         reflection: { ...reviewedJournal,
           createdAt: existingReflection?.createdAt },
       }, assertTimersForReview);
+      if (journalDraft.hasDraft && !queuedReflection) journalDraft.clearDraft(journalDraft.draft);
       if (pausedFocus || activeSession?.elapsedSeconds === 0) releasePausedTimerForDayReview(activeSession);
       setIsClosing(true);
       window.setTimeout(() => { onClose(); fireDayCelebration(); toast.success("Day complete. Every effort counts.", { description: "Rest well. Bring what you learned into your next day.", duration: 6000 }); }, 360);
@@ -678,12 +674,12 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
         {statsLoading && <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">Loading the saved records for this day…</p>}
         {conflicts.length > 0 && <div role="alert" className="space-y-2 px-6 pb-3 text-xs text-amber-600">
-          <p>Your saved journal and unfinished Day Closure edits differ. Choose which version to use before closing the day:</p>
+          <p>Your journal and unfinished Day Closure edits differ. Choose which version to use before closing the day:</p>
           {conflicts.map(field => <div key={field} className="rounded-lg border border-amber-500/30 p-2">
             <strong>{field === 'good' ? 'Wins' : field === 'wrong' ? 'Difficulties' : field === 'improve' ? 'Improvements' : field === 'journal' ? 'Journal responses' : 'Rating'}</strong>
-            <p>Saved journal: {String(source[field]) || '(empty)'}</p><p>Day Closure: {String(values[field]) || '(empty)'}</p>
+            <p>Journal: {String(source[field]) || '(empty)'}</p><p>Day Closure: {String(values[field]) || '(empty)'}</p>
           </div>)}
-          <div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('saved')}>Use saved journal</button><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('review')}>Keep Day Closure edits</button></div>
+          <div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('saved')}>Use journal</button><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('review')}>Keep Day Closure edits</button></div>
         </div>}
         {(submitError || statsError) && <p role="alert" className="px-6 pb-3 text-xs text-rose-500">{submitError || statsError} Your review stays open so you can retry.</p>}
         {/* ── Sticky Footer ── */}

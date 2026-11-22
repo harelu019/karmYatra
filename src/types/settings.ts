@@ -18,7 +18,7 @@ export type SettingsCategory =
   | "accountSecurity"
   | "about";
 
-export type SettingType = "boolean" | "number" | "string" | "select" | "time" | "day-review-sections";
+export type SettingType = "boolean" | "number" | "string" | "select" | "time" | "day-review-sections" | "journal-method";
 
 export interface SettingOption {
   value: string | number;

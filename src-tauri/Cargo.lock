@@ -2109,7 +2109,7 @@ dependencies = [
 
 [[package]]
 name = "karmyatra"
-version = "1.13.0"
+version = "1.13.2"
 dependencies = [
  "base64 0.22.1",
  "chrono",
@@ -3221,7 +3221,7 @@ dependencies = [
 
 [[package]]
 name = "regex"
-version = "1.13.1"
+version = "1.13.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f020237b6c8eed93db2e2cb53c00c60a8e1bc73da7d073199a1180401450218d"
 dependencies = [

@@ -13,7 +13,7 @@ import { localCache } from '@/lib/localCache';
 import type { ReviewDraft } from '@/lib/dayClosureDraft';
 import { JournalPrompts } from '@/components/JournalPrompts';
 import { JournalMethodEditor } from './JournalMethodEditor';
-import { journalForEntry, journalPatch, type JournalMethod } from '@/utils/journalMethods';
+import { journalForEntry, journalPatch, readJournalDraft, type JournalMethod } from '@/utils/journalMethods';
 
 interface TodayJournalModalProps {
   isOpen: boolean;
@@ -23,14 +23,6 @@ interface TodayJournalModalProps {
   journalLoaded: boolean;
   draft: UseDraftJournalReturn;
   onSave: (entry: ReflectionEntry) => Promise<void>;
-}
-
-function restoreDraft(value: string): Partial<ReflectionEntry> {
-  try {
-    const result = JSON.parse(value);
-    if (result && typeof result === 'object') return result;
-  } catch { /* Older drafts were plain text. */ }
-  return { good: value };
 }
 
 export function TodayJournalModal({
@@ -61,20 +53,25 @@ export function TodayJournalModal({
     }
     if (!journalLoaded || !draft.isReady || initializedForDate.current === dateId) return;
 
-    const restored = draft.hasDraft ? restoreDraft(draft.draft) : existingReflection;
+    const restored = draft.hasDraft ? readJournalDraft(draft.draft) : existingReflection;
     setContent(journalForEntry(restored, settings.journalMethod));
     setRating(restored?.rating ?? 0);
     initializedForDate.current = dateId;
   }, [dateId, draft.draft, draft.hasDraft, draft.isReady, existingReflection, isOpen, settings.journalMethod, journalLoaded]);
 
+  const closeJournal = React.useCallback(() => {
+    draft.flushDraft();
+    onClose();
+  }, [draft.flushDraft, onClose]);
+
   React.useEffect(() => {
     if (!isOpen) return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && !isSaving) onClose();
+      if (event.key === "Escape" && !isSaving) closeJournal();
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [isOpen, isSaving, onClose]);
+  }, [isOpen, isSaving, closeJournal]);
 
   const hasContent = content.answers.some(value => value.trim()) || rating > 0;
   const closureKey = `endDayDraft:${dateId}` as const;
@@ -160,7 +157,7 @@ export function TodayJournalModal({
           animate={{ opacity: 1 }}
           exit={{ opacity: 0 }}
           onMouseDown={(event) => {
-            if (event.target === event.currentTarget && !isSaving) onClose();
+            if (event.target === event.currentTarget && !isSaving) closeJournal();
           }}
         >
           <motion.section
@@ -185,7 +182,7 @@ export function TodayJournalModal({
                   <p className="mt-1 text-sm text-muted-foreground">Capture a few thoughts while they’re still fresh.</p>
                 </div>
               </div>
-              <button type="button" onClick={onClose} disabled={isSaving} aria-label="Close journal" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50">
+              <button type="button" onClick={closeJournal} disabled={isSaving} aria-label="Close journal" className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50">
                 <X className="h-4 w-4" />
               </button>
             </div>
@@ -224,7 +221,7 @@ export function TodayJournalModal({
                   {draftStatus}
                 </p>
                 <div className="flex justify-end gap-2">
-                  <button type="button" onClick={onClose} disabled={isSaving} className="rounded-xl px-4 py-2.5 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50">Close</button>
+                  <button type="button" onClick={closeJournal} disabled={isSaving} className="rounded-xl px-4 py-2.5 text-sm font-medium text-muted-foreground transition hover:bg-muted hover:text-foreground disabled:opacity-50">Close</button>
                   <button type="submit" disabled={isSaving || editingMethod || !journalLoaded || !draft.isReady || (!hasContent && !existingReflection)} className="inline-flex items-center justify-center gap-2 rounded-xl bg-primary px-5 py-2.5 text-sm font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-50">
                     {isSaving ? <LoaderCircle className="h-4 w-4 animate-spin" /> : <Save className="h-4 w-4" />}
                     {isSaving ? "Saving…" : existingReflection ? "Save changes" : "Save journal"}

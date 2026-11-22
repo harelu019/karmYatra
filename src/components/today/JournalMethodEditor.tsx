@@ -18,6 +18,9 @@ export function JournalMethodEditor({ current, disabled, onCancel, onApply }: {
         {journalPresetSources[index] && <a className="text-xs text-primary underline" href={journalPresetSources[index]} target="_blank" rel="noreferrer">Research</a>}
       </div>)}
     </div>
+    <Button type="button" variant="secondary" size="sm" onClick={() => setMethod({ ...method, name: 'Custom journal' })}>
+      Create custom method from these prompts
+    </Button>
     <label className="block text-sm">Name
       <input value={method.name} maxLength={80} onChange={event => setMethod({ ...method, name: event.target.value })}
         className="mt-1 w-full rounded-lg border bg-background px-2 py-1.5" />
