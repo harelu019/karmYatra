@@ -1670,3 +1670,8 @@ html.reduce-motion.neu-enabled :is(.ui-control, .ui-status-control, .app-button-
   border-color: var(--immersion-border);
   box-shadow: none;
 }
+
+.app-row[data-active-block="true"] {
+  background-color: hsl(var(--primary) / .08);
+  box-shadow: inset 3px 0 hsl(var(--primary) / .6), inset 0 0 18px hsl(var(--primary) / .12);
+}

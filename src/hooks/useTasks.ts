@@ -700,12 +700,15 @@ function useTasksState(): UseTasksReturn {
     [allTasks]
   );
 
-  const todayTasks = useMemo(
-    () => allTasks
-      .filter((task) => task.dateId === todayId && !task.isInbox)
-      .sort(compareTaskManualOrder),
-    [allTasks, todayId]
-  );
+  const todayTasks = useMemo(() => {
+    const byId = new Map(allTasks
+      .filter(task => task.dateId === todayId && !task.isInbox)
+      .map(task => [task.id, task]));
+    for (const task of getTasksForDate(todayId)) {
+      if (!task.isInbox && task.dateId === todayId) byId.set(task.id, task);
+    }
+    return [...byId.values()].sort(compareTaskManualOrder);
+  }, [allTasks, getTasksForDate, todayId]);
 
   const pastTasks = useMemo(
     () =>

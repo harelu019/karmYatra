@@ -87,6 +87,7 @@ export interface LuminaSettings {
   autoCapitalizeTasks: boolean;
   finishedTaskHistoryLimit: number;
   showCapacityBar: boolean;
+  scheduleTimelineLayout: "split" | "single";
   sleepBlockEnabled: boolean;
   sleepBlockStart: string;
   sleepBlockEnd: string;

@@ -103,6 +103,8 @@ export interface ActiveFocusSession {
   reviewHold?: { recordId: string; resume: boolean };
   taskWork?: FocusTaskWork[];
   taskRunTotals?: Record<string, number>;
+  /** Work on the retained queue from ended timer runs, used to estimate remaining work. */
+  queuePriorTaskSeconds?: Record<string, number>;
   taskElapsedAtLink?: number;
   focusHabit?: FocusHabitTarget | null;
   habitWork?: FocusHabitWork[];

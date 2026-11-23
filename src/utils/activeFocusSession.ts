@@ -45,7 +45,14 @@ export function readActiveSession(raw: string | null): ActiveFocusSession | null
         typeof value.reviewHold.resume !== 'boolean')) delete value.reviewHold;
     if (value.phaseStartedAt !== undefined && (!Number.isFinite(value.phaseStartedAt) || value.phaseStartedAt < 0)) delete value.phaseStartedAt;
     if (value.taskWork !== undefined) value.taskWork = normalizeTaskWork(value.taskWork);
-    if (value.taskRunTotals !== undefined) value.taskRunTotals = value.taskRunTotals && typeof value.taskRunTotals === 'object' && !Array.isArray(value.taskRunTotals) ? Object.fromEntries(Object.entries(value.taskRunTotals).filter(([, seconds]) => typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0)) : {};
+    for (const key of ['taskRunTotals', 'queuePriorTaskSeconds'] as const) {
+      const totals = value[key];
+      if (totals === undefined) continue;
+      value[key] = totals && typeof totals === 'object' && !Array.isArray(totals)
+        ? Object.fromEntries(Object.entries(totals).filter(([, seconds]) =>
+          typeof seconds === 'number' && Number.isFinite(seconds) && seconds >= 0))
+        : {};
+    }
     if (value.taskElapsedAtLink !== undefined && (!Number.isFinite(value.taskElapsedAtLink) || value.taskElapsedAtLink < 0)) value.taskElapsedAtLink = 0;
     return value;
   } catch { return null; }

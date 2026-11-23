@@ -125,6 +125,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   autoCapitalizeTasks: true,
   finishedTaskHistoryLimit: 15,
   showCapacityBar: true,
+  scheduleTimelineLayout: "split",
   sleepBlockEnabled: true,
   sleepBlockStart: "23:00",
   sleepBlockEnd: "07:00",
@@ -624,6 +625,18 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     description: "Visual meter comparing planned task minutes against segment duration.",
     type: "boolean",
     defaultValue: true,
+  },
+  {
+    id: "scheduleTimelineLayout",
+    category: "plannerTasks",
+    label: "Schedule day layout",
+    description: "Show plans and Focus activity in separate lanes, or place them together on one timeline. Week view uses overlapping cards.",
+    type: "select",
+    defaultValue: "split",
+    options: [
+      { value: "split", label: "Two columns" },
+      { value: "single", label: "Single timeline" },
+    ],
   },
   {
     id: "sleepBlockEnabled",

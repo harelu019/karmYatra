@@ -15,6 +15,17 @@ export function accumulateTaskRun(session: ActiveFocusSession, elapsed: number):
   }
   return totals;
 }
+export function rolloverFocusQueueProgress(session: ActiveFocusSession, queue: readonly { taskId: string }[], elapsed: number): Record<string, number> {
+  const phaseWork = session.phase === 'focus'
+    ? finalizeTaskWork(session, elapsed) ?? [{ taskId: session.taskId, durationSeconds: elapsed }]
+    : [];
+  return Object.fromEntries(queue.flatMap(({ taskId }) => {
+    const seconds = (session.queuePriorTaskSeconds?.[taskId] ?? 0) + (session.taskRunTotals?.[taskId] ?? 0)
+      + phaseWork.reduce((total, part) => total + (part.taskId === taskId ? part.durationSeconds : 0), 0);
+    return seconds > 0 ? [[taskId, seconds]] : [];
+  }));
+}
+
 export function taskRunSeconds(session: ActiveFocusSession | null, taskId: string, now = Date.now()): number {
   return (session?.taskRunTotals?.[taskId] ?? 0) + phaseTaskWork(session, now).filter(part => part.taskId === taskId).reduce((sum, part) => sum + part.durationSeconds, 0);
 }

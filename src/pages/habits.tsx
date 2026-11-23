@@ -1,3 +1,4 @@
+import { dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -556,7 +557,7 @@ export default function Habits() {
                     <div key={segment.id} className="min-h-[150px]">
                       <SegmentCard
                         segment={segment}
-                        colorClass={['from-cyan-400 via-sky-500 to-indigo-500', 'from-emerald-400 via-teal-500 to-cyan-500', 'from-amber-300 via-orange-400 to-rose-400', 'from-fuchsia-400 via-pink-500 to-rose-500'][index % 4]}
+                        colorClass={dailyBlockGradient(index)}
                         tasks={getTasksForSegmentToday(segment.id)}
                         habitStates={Object.fromEntries(segment.habits.map((habit) => [habit.id, historyLogs[habit.id]?.[selectedDateId] ?? { status: 'pending' }]))}
                         onEdit={(item) => { setEditingSegment(item); setIsModalOpen(true); }}

@@ -103,6 +103,19 @@ export default function HomePage() {
   const availableMinutes = availablePlanningMinutes(todayId, settings, activityStart);
   const awakeMinutesLeft = availablePlanningMinutes(todayId, settings, now.getTime());
 
+  const currentBlock = currentDailyBlock(now, calendarDateId, previousDateId, {
+    [previousDateId]: calendarDateId === todayId ? previousDaySegments : segments,
+    [calendarDateId]: calendarDateId === todayId ? segments : calendarBlocks[calendarDateId] ?? [],
+  });
+  const currentBlockHabits = currentBlock?.segment.habits?.filter(habit => !habit.archivedAt) ?? [];
+  const currentBlockTasks = currentBlock ? getTasksForDate(currentBlock.dateId).filter(task =>
+    task.segmentId === currentBlock.segment.id && !task.deletedAt && task.status !== 'dropped') : [];
+  const currentBlockTaskIds = new Set(currentBlockTasks.map(task => task.id));
+  const todayTaskIds = new Set(todayTasks.map(task => task.id));
+  const otherDateBlockTasks = currentBlockTasks.filter(task => !todayTaskIds.has(task.id));
+  const otherDateBlockTaskIds = new Set(otherDateBlockTasks.map(task => task.id));
+  const habitDateId = currentBlock?.dateId ?? todayId;
+  const currentBlockDone = currentBlockHabits.filter(habit => historyLogs[habit.id]?.[habitDateId]?.status === 'finished').length;
   // Split tasks into active vs completed
   const activeTasks = useMemo(() => {
     return todayTasks.filter((t) => t.status === 'pending');
@@ -118,8 +131,8 @@ export default function HomePage() {
   // Filter active tasks by category if selected
   const filteredActiveTasks = useMemo(() => {
     if (!selectedCategoryId) return orderedActiveTasks;
-    return orderedActiveTasks.filter((t) => t.categoryId === selectedCategoryId);
-  }, [orderedActiveTasks, selectedCategoryId]);
+    return orderedActiveTasks.filter((t) => t.categoryId === selectedCategoryId || currentBlockTaskIds.has(t.id));
+  }, [orderedActiveTasks, selectedCategoryId, currentBlockTaskIds]);
 
   // Stats calculation
   const recordedMinutesByTask = useMemo(() => getRecordedMinutesByTask(sessions), [sessions]);
@@ -138,18 +151,6 @@ export default function HomePage() {
   );
 
   const totalEstimateRemaining = historicalInsights.remainingMinutes;
-  const currentBlock = currentDailyBlock(now, calendarDateId, previousDateId, {
-    [previousDateId]: calendarDateId === todayId ? previousDaySegments : segments,
-    [calendarDateId]: calendarDateId === todayId ? segments : calendarBlocks[calendarDateId] ?? [],
-  });
-  const currentBlockHabits = currentBlock?.segment.habits?.filter(habit => !habit.archivedAt) ?? [];
-  const currentBlockTasks = currentBlock ? getTasksForDate(currentBlock.dateId).filter(task =>
-    task.segmentId === currentBlock.segment.id && !task.deletedAt && task.status !== 'dropped') : [];
-  const currentBlockTaskIds = new Set(currentBlockTasks.map(task => task.id));
-  const otherDateBlockTasks = currentBlock?.dateId !== todayId ? currentBlockTasks : [];
-  const otherDateBlockTaskIds = new Set(otherDateBlockTasks.map(task => task.id));
-  const habitDateId = currentBlock?.dateId ?? todayId;
-  const currentBlockDone = currentBlockHabits.filter(habit => historyLogs[habit.id]?.[habitDateId]?.status === 'finished').length;
   const todayReflection = useMemo(() => reflections.find((entry) => entry.date === todayId), [reflections, todayId]);
   const journalPreview = (todayReflection ? journalFields(todayReflection).map(field => field.text) : [])
     .find((value) => value?.trim())?.trim();
@@ -526,7 +527,7 @@ export default function HomePage() {
 
       {/* ── 5. Active task list ── */}
       <div className="space-y-2">
-        {filteredActiveTasks.length === 0 && (
+        {filteredActiveTasks.length === 0 && otherDateBlockTasks.length === 0 && (
           <motion.div {...surfaceMotion()} className="app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
             <p className="text-sm font-semibold text-foreground">All clear for now</p>
             <p className="text-xs text-muted-foreground mt-1">

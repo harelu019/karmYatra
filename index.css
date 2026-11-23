@@ -414,8 +414,3 @@
 .reduce-motion .completion-title { transition: none; }
 .reduce-motion .completion-checkbox svg, .reduce-motion .completion-checkbox svg * { animation: none !important; }
 @media (prefers-reduced-motion: reduce) { .completion-title { transition: none; } .completion-checkbox svg, .completion-checkbox svg * { animation: none !important; } }
-
-.app-row.today-task-active-block {
-  background-color: hsl(var(--primary) / .08);
-  box-shadow: inset 3px 0 hsl(var(--primary) / .6), inset 0 0 18px hsl(var(--primary) / .12);
-}

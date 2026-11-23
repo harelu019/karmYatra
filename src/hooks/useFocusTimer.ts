@@ -1,3 +1,4 @@
+import { breakAfterFocus, focusCycleSeconds } from '@/utils/focusCycleTiming';
 import { finalizeHabitWork } from '@/utils/focusHabitWork';
 import type { FocusHabitTarget } from '@/types/focus';
 import type { AlertPolicyOverride } from '@/lib/alerts/policy';
@@ -9,7 +10,7 @@ import { useChillSessions } from './useChillSessions';
 import { cycleBreakRecords, leavesCycleBreak } from '@/utils/cycleBreaks';
 import type { ActiveChill, ChillAlertOptions, ChillOptions } from '@/types/chill';
 import { activeFocusIntervals } from '@/utils/focusIntervals';
-import { accumulateTaskRun } from '@/utils/taskFocusProgress';
+import { accumulateTaskRun, rolloverFocusQueueProgress } from '@/utils/taskFocusProgress';
 import { advanceUntrackedIdleSince } from '@/utils/untrackedIdleSince';
 import { completeFocusQueueTarget, FOCUS_QUEUE_LIMIT, focusTaskFields, mergeFocusQueueDraft, normalizeFocusQueue, rebaseTaskSwitch, finalizeTaskWork } from '@/utils/focusQueue';
 import type { FocusTaskTarget } from '@/types/focus';
@@ -813,34 +814,14 @@ function useFocusTimerEngine() {
     let completedFocusCycles = (activeSession.completedFocusCycles ?? 0) + (wasFocus ? 1 : 0);
     let completedBreakCycles = (activeSession.completedBreakCycles ?? 0) + (wasFocus ? 0 : 1);
 
-    if (activeSession.mode === "pomodoro") {
-      if (wasFocus) {
-        if (activeSession.round >= settings.pomodoroRoundsBeforeLongBreak) {
-          nextPhase = "longBreak";
-          nextTargetSeconds = settings.pomodoroLongBreakDuration * 60;
-          nextRound = 1; // reset rounds
-        } else {
-          nextPhase = "shortBreak";
-          nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.pomodoroShortBreakDuration * 60;
-          nextRound = activeSession.round + 1;
-        }
-      } else {
-        nextPhase = "focus";
-        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.pomodoroFocusDuration * 60;
-        if (activeSession.phase === "longBreak") {
-          completedFocusCycles = 0;
-          completedBreakCycles = 0;
-        }
-      }
+    const nextBreak = wasFocus ? breakAfterFocus(activeSession, settings) : null;
+    if (nextBreak) {
+      nextPhase = nextBreak.phase;
+      nextTargetSeconds = nextBreak.seconds;
+      nextRound = nextBreak.nextRound;
     } else {
-      // Ultradian
-      if (wasFocus) {
-        nextPhase = "recovery";
-        nextTargetSeconds = activeSession.breakDurationOverrideSeconds ?? settings.ultradianBreakDuration * 60;
-      } else {
-        nextPhase = "focus";
-        nextTargetSeconds = activeSession.focusDurationOverrideSeconds ?? settings.ultradianFocusDuration * 60;
-      }
+      nextTargetSeconds = focusCycleSeconds(activeSession, settings);
+      if (activeSession.phase === 'longBreak') completedFocusCycles = 0;
     }
 
     const shouldRun = automatic ? settings.autoAdvanceTimer : activeSession.status === 'running';
@@ -917,13 +898,11 @@ function useFocusTimerEngine() {
     if (shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) setSoundPlaying(true);
     activateSessionAmbientFromGesture();
     const selectedMode = mode || activeSession?.mode || lastFocusMode;
-    const durationMins =
-      targetMins ||
-      (activeSession && activeSession.targetDurationSeconds > 0
-        ? activeSession.targetDurationSeconds / 60
-        : selectedMode === "ultradian"
-        ? settings.ultradianFocusDuration
-        : settings.pomodoroFocusDuration);
+    const sameTechnique = activeSession?.mode === selectedMode;
+    const configuredSeconds = sameTechnique ? activeSession.targetDurationSeconds : 0;
+    const durationSeconds = targetMins !== undefined ? targetMins * 60
+      : selectedMode === 'flow' ? 0
+      : configuredSeconds || focusCycleSeconds({ mode: selectedMode, round: 1 }, settings);
 
     const now = Date.now();
     const newSession: ActiveFocusSession = {
@@ -938,13 +917,17 @@ function useFocusTimerEngine() {
       habitWork: [],
       habitElapsedAtLink: 0,
       taskElapsedAtLink: 0,
-      targetDurationSeconds: durationMins * 60,
+      targetDurationSeconds: durationSeconds,
+      durationOverride: targetMins !== undefined || (sameTechnique && Boolean(activeSession.durationOverride)),
+      focusDurationOverrideSeconds: sameTechnique ? activeSession.focusDurationOverrideSeconds : undefined,
+      breakDurationOverrideSeconds: sameTechnique ? activeSession.breakDurationOverrideSeconds : undefined,
       elapsedSeconds: 0,
       lastTickAt: now,
       round: 1,
       completedFocusCycles: activeSession?.completedFocusCycles ?? 0,
       completedBreakCycles: activeSession?.completedBreakCycles ?? 0,
       focusQueue: activeSession?.focusQueue ?? [],
+      queuePriorTaskSeconds: activeSession?.queuePriorTaskSeconds,
       focusQueueAtEnd: activeSession?.focusQueueAtEnd,
       focusHabit: activeSession?.focusHabit ?? null,
       taskId: activeSession?.taskId ?? null,
@@ -957,9 +940,6 @@ function useFocusTimerEngine() {
       attributedDayId: focusStartDay(activeSession, getAttributedDayId()),
       notes: activeSession?.notes || "",
       distractions: activeSession?.distractions || [],
-      durationOverride: activeSession?.durationOverride ?? false,
-      focusDurationOverrideSeconds: activeSession?.focusDurationOverrideSeconds,
-      breakDurationOverrideSeconds: activeSession?.breakDurationOverrideSeconds,
       focusAlertPolicy: activeSession?.focusAlertPolicy,
       breakAlertPolicy: activeSession?.breakAlertPolicy,
       flowAlertIntervalMinutes: activeSession?.flowAlertIntervalMinutes,
@@ -1243,6 +1223,11 @@ function useFocusTimerEngine() {
     const target = focusQueue.find(item => item.taskId === activeSession.taskId && isPendingFocusTarget(item));
     const draft = focusQueue.length ? {
       ...getSessionForNotes(true), ...focusTaskFields(target), focusQueue, focusQueueAtEnd: activeSession.focusQueueAtEnd,
+      mode: activeSession.mode,
+      targetDurationSeconds: activeSession.mode === 'flow' ? 0 : focusCycleSeconds(activeSession, settings),
+      focusDurationOverrideSeconds: activeSession.focusDurationOverrideSeconds,
+      breakDurationOverrideSeconds: activeSession.breakDurationOverrideSeconds,
+      queuePriorTaskSeconds: rolloverFocusQueueProgress(activeSession, focusQueue, actualSeconds),
     } : null;
     if (activeSession.phase !== 'focus') void acknowledgeAlert(cycleBreakEndAlertId(activeSession));
     if (persistActiveSession(draft, now)) {

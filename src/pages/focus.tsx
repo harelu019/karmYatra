@@ -9,7 +9,7 @@ import { FocusTechniquePicker, FocusTimerView } from "@/components/focus/FocusTi
 const FocusStatsView = React.lazy(() => import("@/components/focus/FocusStatsView").then(module => ({ default: module.FocusStatsView })));
 import { useFocusSessions } from "@/hooks/useFocusSessions";
 import { useFocusTimer } from "@/hooks/useFocusTimer";
-import { Link, useLocation, useSearch } from "wouter";
+import { useLocation, useSearch } from "wouter";
 import { useTasks } from "@/hooks/useTasks";
 import { Timer, BarChart3, NotebookPen, CalendarClock } from "lucide-react";
 import { toast } from "@/lib/toast";
@@ -153,9 +153,6 @@ export default function FocusPage() {
                   className="focus-utility-pill disabled:opacity-50 relative group">
                   <Maximize2 aria-hidden="true" className="size-3.5" />Immersion
                 </button>
-                <Link href="/settings?category=appearance&setting=immersionAppearance" className="focus-utility-pill" title="Change Immersion theme">
-                  Theme
-                </Link>
                 <BreakInspirationSettings />
               </>}
             </div>

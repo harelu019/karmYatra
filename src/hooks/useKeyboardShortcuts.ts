@@ -115,6 +115,8 @@ export const REMAPPABLE_SHORTCUTS = [
   { id: 'tasks:filter', label: 'Toggle Tasks filters', key: 'F' },
   { id: 'schedule:previous', label: 'Schedule previous range', key: 'P' },
   { id: 'schedule:next', label: 'Schedule next range', key: 'N' },
+  { id: 'schedule:previousDay', label: 'Schedule previous day', key: 'ArrowLeft' },
+  { id: 'schedule:nextDay', label: 'Schedule next day', key: 'ArrowRight' },
   { id: 'schedule:today', label: 'Schedule today', key: 'T' },
   { id: 'schedule:now', label: 'Schedule scroll to now', key: 'J' },
   { id: 'schedule:newEvent', label: 'Schedule new event', key: 'C' },

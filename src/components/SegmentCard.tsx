@@ -1,3 +1,4 @@
+import { DailyBlockAccent, DailyBlockCapacityFill, formatBlockClock } from './DailyBlockAppearance';
 import { surfaceMotion } from '@/lib/uiMotion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -46,13 +47,6 @@ interface SegmentCardProps {
   onStartFocusTask?: (task: SegmentTask) => void;
   /** Plan 2: Quick add a task directly into this segment */
   onQuickAddTask?: (segmentId: string, segmentName: string) => void;
-}
-
-function formatTime(time: string): string {
-  const [hourValue, minuteValue] = time.split(':').map(Number);
-  const ampm = hourValue >= 12 ? 'PM' : 'AM';
-  const hour = hourValue % 12 || 12;
-  return `${hour}:${String(minuteValue).padStart(2, '0')} ${ampm}`;
 }
 
 function formatDuration(startTime: string, endTime: string): string {
@@ -307,25 +301,10 @@ export const SegmentCard = React.memo(function SegmentCard({
       {isLogged ? (
         <div className="h-1.5 w-full bg-muted-foreground/30" />
       ) : (
-        <div className={`h-1.5 w-full bg-gradient-to-r ${colorClass} ${isFadedPast ? 'opacity-60' : ''}`} />
+        <DailyBlockAccent colorClass={colorClass} className={`h-1.5 w-full ${isFadedPast ? 'opacity-60' : ''}`} />
       )}
 
-      {/* Capacity fill layer — absolutely positioned behind the content, pointer-events-none so
-          it never interferes with taps, drags, or the dropdown menu. Only shown on non-logged
-          cards where at least one task has an estimate. */}
-      {!isLogged && capacity.hasEstimates && (
-        <div
-          aria-hidden="true"
-          className="pointer-events-none absolute inset-x-0 bottom-0 top-1.5 transition-[width] duration-300 ease-out"
-          style={{
-            width: `${Math.min(100, capacity.fillPercent)}%`,
-            backgroundColor: capacity.isOverbooked
-              ? getOverageColor(capacity.overageRatio)
-              : 'hsl(var(--primary) / 0.16)',
-            opacity: capacity.isOverbooked ? 0.28 : 1,
-          }}
-        />
-      )}
+      {!isLogged && <DailyBlockCapacityFill capacity={capacity} />}
 
       {/* Content sits above the fill layer via relative z-10 */}
       <div className="relative z-10 flex h-[calc(100%-0.375rem)] flex-col gap-1.5 p-3">
@@ -353,7 +332,7 @@ export const SegmentCard = React.memo(function SegmentCard({
             <div className="mt-1 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-[11px] font-medium text-muted-foreground">
               <span className="flex items-center gap-1">
                 <Clock className="h-3 w-3" />
-                {formatTime(segment.startTime)} - {formatTime(segment.endTime)}
+                {formatBlockClock(segment.startTime)} - {formatBlockClock(segment.endTime)}
               </span>
               <span className="flex items-center gap-1">
                 <Hourglass className="h-3 w-3" />

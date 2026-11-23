@@ -48,7 +48,7 @@ export function TodayTaskItem({
     isCompleted
       ? 'opacity-60'
       : ''
-  } ${activeBlockName ? 'today-task-active-block' : ''}`;
+  }`;
 
   const innerContent = <TaskRowBody task={task} category={category} recordedMinutes={recordedMinutes}
     completed={isCompleted} disabled={completion.isSaving(task.id)}
@@ -62,7 +62,7 @@ export function TodayTaskItem({
       className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
       onClick={(event) => { event.stopPropagation(); onInspect(task); }}>{task.title}{activeBlockName && <span className="sr-only"> · Active block: {activeBlockName}</span>}</button>} />;
 
-  const row = <div className={itemClassName} data-task-reorder-content>{innerContent}</div>;
+  const row = <div className={itemClassName} data-active-block={Boolean(activeBlockName) || undefined} data-task-reorder-content>{innerContent}</div>;
 
   const rowMotion = completionMotion();
   if (canDrag) return <motion.li {...rowMotion} layout={isDragging ? false : rowMotion.layout} style={{ overflow: 'visible' }}

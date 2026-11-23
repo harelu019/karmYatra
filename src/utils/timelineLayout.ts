@@ -141,3 +141,11 @@ export function timelineTileBounds(start: number, end: number, hourHeight: numbe
   const height = Math.min(dayHeight, Math.max(minimum, actualBottom - actualTop));
   return { top: Math.min(actualTop, dayHeight - height), height };
 }
+
+/** Let adjacent columns overlap while preserving a visible strip on every card. */
+export function layoutOverlappingCalendar<T>(intervals: TimelineInterval<T>[]): TimelinePlacement<T>[] {
+  return layoutCalendarColumns(intervals).map(placement => ({
+    ...placement,
+    widthPct: Math.min(100 - placement.leftPct, placement.widthPct + 40 / (placement.maxLayer + 1)),
+  }));
+}
