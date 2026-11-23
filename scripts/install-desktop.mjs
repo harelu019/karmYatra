@@ -28,7 +28,7 @@ try {
   await rename(temporary, destination); staged = false;
   console.log(`Updated ${destination}`);
   console.log(`Verified SHA-256: ${digest(header)}`);
-  console.log('Reopen Karmyatra to use the update. A running session was left intact.');
+  console.log('Reopen karmyatra. to use the update. A running session was left intact.');
 } catch (error) {
   if (staged) await rm(temporary, { force: true }).catch(() => {});
   console.error(`Installation could not finish: ${error.message}`);

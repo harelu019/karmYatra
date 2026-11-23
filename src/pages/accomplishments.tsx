@@ -74,6 +74,7 @@ function EntryCard({
       }}
       {...surfaceMotion()}
       onClick={event => onClick(event.currentTarget)}
+      data-keyboard-item={entry.date}
       data-testid={`card-accomplishment-${entry.date}`}
       className="w-full text-left group cursor-pointer"
     >
@@ -244,7 +245,8 @@ export default function accomplishments() {
             <div className="relative flex-1">
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
               <input
-                type="text"
+                type="search"
+                data-keyboard-archive-search data-keyboard-fallback aria-label="Search archive"
                 placeholder="Search your reflections..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}

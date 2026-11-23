@@ -28,7 +28,7 @@ export function RecordedTimeTile({ placement, style, hourHeight, compact, onOpen
   return <>
     {block.deadline !== undefined && <span className="schedule-recorded-deadline"
       style={{ ...style, top: block.deadline / 60 * hourHeight, height: 0 }} title="Break countdown target" />}
-    <button type="button" aria-label={label} title={label}
+    <button type="button" data-keyboard-item={`recorded:${block.id}`} aria-label={label} title={label}
       style={{ ...style, '--calendar-accent': focus ? '#b7790e' : '#078b75' } as CSSProperties}
       onClick={event => onOpen(block, event.currentTarget)}
       className="schedule-entry schedule-positioned schedule-recorded-entry"

@@ -1,8 +1,8 @@
 [package]
 name = "karmyatra"
-version = "1.13.2"
-description = "Karmyatra offline-first productivity workspace"
-authors = ["Karmyatra"]
+version = "1.13.3"
+description = "karmyatra. offline-first productivity workspace"
+authors = ["karmyatra."]
 edition = "2021"
 rust-version = "1.90"
 

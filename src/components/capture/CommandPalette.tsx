@@ -1,3 +1,5 @@
+import { focusPrimaryWorkspace, openWorkspaceAction } from '@/utils/workspaceKeyboardFocus';
+import { FEATURES } from '@/lib/features';
 import { journalFields } from '@/utils/journalMethods';
 import { useHabits } from '@/hooks/useHabits';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
@@ -14,7 +16,7 @@ import { useTasks } from '@/hooks/useTasks';
 import { useGoals } from '@/hooks/useGoals';
 import { useReflections } from '@/hooks/useReflections';
 import { useSettings } from '@/context/SettingsContext';
-import { shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { NAV_SHORTCUTS, openKeyboardHelp, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
 import { oppositeTheme } from '@/lib/themes';
 import { transitionTheme } from '@/utils/themeTransition';
 import { FOCUS_QUEUE_LIMIT, focusTaskTarget } from '@/utils/focusQueue';
@@ -43,7 +45,7 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
   const keepFocus = useRef(true);
   const { settings, updateSetting } = useSettings();
   const { theme, resolvedTheme, setTheme } = useTheme();
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
   const { todayId } = useActivityDay();
   const timer = useFocusTimer();
   const tasks = useTasks();
@@ -66,8 +68,10 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
       setPaletteOpen(true);
     };
     const onKey = (event: KeyboardEvent) => {
+      const binding = shortcutBinding(settings.keyboardBindings, 'commandPalette');
       if (event.defaultPrevented || event.isComposing || !settings.enableShortcuts ||
-          !shortcutMatches(event, shortcutBinding(settings.keyboardBindings, 'commandPalette'))) return;
+          !shortcutPermitted(binding, settings.enableCharacterShortcuts) || !shortcutMatches(event, binding) ||
+          (!openRef.current && openKeyboardOverlay())) return;
       event.preventDefault();
       if (event.repeat) return;
       if (openRef.current) setPaletteOpen(false);
@@ -80,15 +84,15 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('lumina_open_command_palette', onOpen);
     };
-  }, [settings.enableShortcuts, settings.keyboardBindings]);
+  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
 
   const run = (action: () => void) => {
     keepFocus.current = false;
     setPaletteOpen(false);
     requestAnimationFrame(() => {
-      action();
       const main = document.getElementById('workspace-main');
-      if (!document.querySelector('[role="dialog"][data-state="open"]')) main?.focus({ preventScroll: true });
+      if (!openKeyboardOverlay()) main?.focus({ preventScroll: true });
+      action();
     });
   };
   const openResult = (path: string) => run(() => {
@@ -192,22 +196,18 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
     { label: 'Toggle light or dark theme', keywords: 'appearance color theme', icon: Moon, action: () => {
       transitionTheme(() => { const next = oppositeTheme(resolvedTheme || theme); setTheme(next); void updateSetting('theme', next); });
     } },
-    ...(onStartDay ? [{ label: 'Start day morning brief', icon: Calendar, action: onStartDay }] : []),
-    ...(onEndDay ? [{ label: 'End day summary and journal', icon: Calendar, action: onEndDay }] : []),
+    { label: 'Start Day', icon: Calendar, action: onStartDay ?? (() => openWorkspaceAction(navigate, 'start-day')) },
+    { label: 'Day Closure', icon: Calendar, action: onEndDay ?? (() => openWorkspaceAction(navigate, 'close-day')) },
+    { label: 'Today’s Challenges', icon: Target, action: () => openWorkspaceAction(navigate, 'challenges') },
+    { label: 'Focus list or grid', icon: Target, action: () => focusPrimaryWorkspace(location) },
+    { label: 'Quick Schedule', icon: Calendar, action: () => window.dispatchEvent(new Event('karmyatra:toggle-today-agenda')) },
+    { label: 'Keyboard shortcuts', icon: Settings, action: () => openKeyboardHelp(opener.current ?? undefined) },
   ].filter(item => matchesWorkspaceSearch(terms, item.label, 'keywords' in item ? item.keywords : ''));
   const navigation = [
-    { label: 'Today', path: '/', keywords: 'home cockpit planner', icon: Calendar },
-    { label: 'Tasks', path: '/tasks', keywords: 'task lists', icon: CheckSquare },
-    { label: 'Focus workspace', path: '/focus', keywords: 'focus timer pomodoro', icon: Timer },
-    { label: 'Break timer', path: '/focus?tab=break', keywords: 'rest timer settings', icon: Coffee },
-    { label: 'Schedule', path: '/schedule', keywords: 'calendar events', icon: Calendar },
-    { label: 'Goals', path: '/goals', keywords: 'goal wall', icon: Target },
-    { label: 'Goals calendar', path: '/goals?tab=calendar', keywords: 'Kaalchakra lifetime countdown', icon: Target },
-    { label: 'Journal', path: '/accomplishments', keywords: 'reflections accomplishments', icon: Calendar },
-    { label: 'Habits', path: '/habit-tracker', keywords: 'habit tracker', icon: Flame },
-    { label: 'Badges and trophies', path: '/trophies', keywords: 'awards', icon: Trophy },
-    { label: 'Settings', path: '/settings', keywords: 'preferences audio', icon: Settings },
-    { label: 'User guide', path: '/guide', keywords: 'help docs', icon: Search },
+    ...NAV_SHORTCUTS.filter(item => item.href !== '/boards' || FEATURES.taskBoards)
+      .map(item => ({ label: item.label, path: item.href, keywords: item.key, icon: Calendar })),
+    { label: 'Break timer', path: '/focus?tab=break', keywords: 'rest timer', icon: Coffee },
+    { label: 'How to use karmyatra.', path: '/guide', keywords: 'guide help docs', icon: Search },
   ].filter(item => matchesWorkspaceSearch(terms, item.label, item.keywords));
   const loading = tasks.loading || (searching && (goalsLoading || !reflectionsLoaded));
   const more = (group: string, count: number) => {

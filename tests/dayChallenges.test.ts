@@ -11,7 +11,7 @@ const text = { title: 'Phone-free study block', notes: 'Keep the phone outside.'
 test('today uses the configured activity day across midnight', () => {
   const today = activityDateId(new Date(2026, 10, 15, 2, 30), 4);
   const challenge = createDayChallenge(today, { title: ` ${text.title} `, notes: ` ${text.notes}\n` }, now);
-  assert.deepEqual(challenge, { ...text, dateId: '2026-11-14', status: 'open', pinned: false, createdAt: now, updatedAt: now });
+  assert.deepEqual(challenge, { ...text, dateId: '2026-11-14', status: 'open', pinned: true, createdAt: now, updatedAt: now });
   assert.deepEqual(readDayChallenge('a', challenge), { id: 'a', ...challenge });
 });
 
@@ -27,7 +27,7 @@ test('an open challenge moves and a resolved challenge keeps its historic outcom
   const won = { ...open, status: 'met' as const };
   const lost = { ...open, status: 'unmet' as const };
   const nextDate = '2026-11-15';
-  assert.deepEqual(rescheduleChallenge(open, nextDate, now), { kind: 'move', fields: { dateId: nextDate, pinned: false } });
+  assert.deepEqual(rescheduleChallenge(open, nextDate, now), { kind: 'move', fields: { dateId: nextDate } });
   for (const challenge of [won, lost]) {
     assert.deepEqual(rescheduleChallenge(challenge, nextDate, now), { kind: 'repeat', fields: createDayChallenge(nextDate, text, now) });
     assert.notEqual(challenge.status, 'open');
@@ -45,7 +45,7 @@ test('invalid restored records are rejected and resolving/repeating never change
   assert.deepEqual(original, copy);
   assert.equal(repeated.kind, 'repeat');
   assert.equal(repeated.fields.status, 'open');
-  assert.equal(repeated.fields.pinned, false);
+  assert.equal(repeated.fields.pinned, true);
   for (const invalid of [
     { ...original, dateId: '2026-02-29' }, { ...original, status: 'won' },
     { ...original, pinned: 'true' }, { ...original, updatedAt: 'yesterday' },

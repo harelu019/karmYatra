@@ -1,3 +1,5 @@
+import { useSettings } from '@/context/SettingsContext';
+import { shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
 import { useLayoutEffect, useRef, useState, type KeyboardEvent, type MouseEvent, type PointerEvent } from 'react';
 import {
   canStartTaskRowDrag,
@@ -81,6 +83,7 @@ function moveId(ids: string[], from: number, to: number): string[] {
 
 /** Match the held pointer to layout slots even when the workspace scrolls under it. */
 export function useTaskReorderGesture(options: ReorderOptions) {
+  const { settings } = useSettings();
   const latest = useRef(options);
   latest.current = options;
   const press = useRef<Press | null>(null);
@@ -375,11 +378,18 @@ export function useTaskReorderGesture(options: ReorderOptions) {
   }
 
   function onKeyDown(event: KeyboardEvent<HTMLElement>) {
-    if (!event.altKey || (event.key !== 'ArrowUp' && event.key !== 'ArrowDown') || options.busy || press.current) return;
+    if (!settings.enableShortcuts || event.defaultPrevented || event.nativeEvent.isComposing || options.busy || press.current) return;
+    const matches = (id: string) => {
+      const binding = shortcutBinding(settings.keyboardBindings, id);
+      return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event.nativeEvent, binding);
+    };
+    const up = matches('list:moveUp');
+    if (!up && !matches('list:moveDown')) return;
     const row = rowFor(event.target, event.currentTarget);
     const from = row ? options.ids.indexOf(row.dataset.taskReorderRow ?? '') : -1;
-    const to = from + (event.key === 'ArrowUp' ? -1 : 1);
-    if (!row || from < 0 || to < 0 || to >= options.ids.length) return;
+    const to = from + (up ? -1 : 1);
+    if (!row || from < 0) return;
+    if (to < 0 || to >= options.ids.length) { event.preventDefault(); return; }
     event.preventDefault();
     clearTap();
     options.onReorder(moveId(options.ids, from, to));

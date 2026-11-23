@@ -1,6 +1,7 @@
 /* Shared surface vocabulary. Page palettes and display typography stay intact. */
 :root {
   --app-radius-panel: 24px;
+  --app-popup-alpha: .95;
   --app-radius-control: 12px;
   --app-surface-alpha: .60;
   --app-panel-fill: hsl(var(--card) / var(--app-surface-alpha));
@@ -111,12 +112,16 @@ html[data-page-hidden] .animate-pulse { animation-play-state: paused !important;
     .app-panel-fill { background-color: hsl(var(--card)); }
   }
 }
-/* Popup content is always solid. Scrims and full-screen positioning wrappers
-   stay separate; finite entrance/exit opacity animations remain supported. */
+/* The fill is translucent without lowering the opacity of text or controls.
+   Root-level tokens also reach popups that render through a portal. */
+html[data-translucent-popups] { --app-popup-alpha: .87; }
+@media (prefers-reduced-transparency: reduce) {
+  html, html[data-translucent-popups] { --app-popup-alpha: 1; }
+}
 .app-popup-surface,
 [role="dialog"]:not([data-break-immersive-overlay]):not([data-popup-frame]):not(.kc-modal-frame),
 [role="alertdialog"], [role="menu"], [role="listbox"] {
-  background-color: hsl(var(--popover)) !important;
+  background-color: hsl(var(--popover) / var(--app-popup-alpha)) !important;
   background-image: none !important;
   color: hsl(var(--popover-foreground));
   -webkit-backdrop-filter: none !important;
@@ -263,7 +268,7 @@ html.reduce-motion .page-glow { transition: none; }
 }
 .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
 .kc-day:not([data-today="true"]) { background-color: transparent; }
-/* Solid overlays establish a separate reading surface above page content. */
+/* Nested controls keep a distinct reading surface within popups. */
 .lumina-app-frame[data-transparent-surfaces="true"] :is(.app-popup-surface, [role="dialog"], [role="alertdialog"]) {
   --app-panel-fill: hsl(var(--card) / .72);
   --app-control-fill: hsl(var(--background) / .52);
@@ -319,6 +324,11 @@ html.reduce-motion .page-glow { transition: none; }
 .connected-navigation .app-header.surface-tint { background: transparent; border-bottom-color: hsl(var(--border) / .45); }
 .dark .connected-navigation .app-header.surface-tint { background: transparent; }
 @media (min-width: 768px) {
+  .connected-navigation #workspace-main {
+    margin: 0 8px 8px 0;
+    border-radius: 20px;
+    position: relative;
+  }
   .navigation-frame {
     clip-path: polygon(0 0, 100% 0, 100% var(--navigation-header-height), var(--navigation-sidebar-width) var(--navigation-header-height), var(--navigation-sidebar-width) 100%, 0 100%);
   }

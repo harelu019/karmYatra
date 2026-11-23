@@ -38,10 +38,10 @@ export function AudioAlertsSettings() {
     {isDesktopApp() && <details className="rounded-xl border border-border/60 p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Desktop background delivery</summary>
       <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={settings.closeToTray} onChange={e => void updateSetting('closeToTray', e.target.checked)} />Keep reminders running when I close the main window</label>
-      <p className="my-2 text-xs text-muted-foreground">Reopen Karmyatra from the launcher or taskbar. Quit ends desktop reminders until you reopen it.</p>
-      <Button size="sm" variant="outline" onClick={() => void invoke('quit_desktop_app').catch(() => toast.error('Could not quit Karmyatra.'))}>Quit Karmyatra</Button>
+      <p className="my-2 text-xs text-muted-foreground">Reopen karmyatra. from the launcher or taskbar. Quit ends desktop reminders until you reopen it.</p>
+      <Button size="sm" variant="outline" onClick={() => void invoke('quit_desktop_app').catch(() => toast.error('Could not quit karmyatra.'))}>Quit karmyatra.</Button>
     </details>}
-    {!isDesktopApp() && <p className="text-xs text-muted-foreground">Keep Karmyatra open for browser reminders. A sleeping computer or suspended tab can delay them.</p>}
+    {!isDesktopApp() && <p className="text-xs text-muted-foreground">Keep karmyatra. open for browser reminders. A sleeping computer or suspended tab can delay them.</p>}
     <p className="text-xs text-muted-foreground">Quiet hours and pause settings below apply regardless of whether the app is visible. System notification sounds are controlled by your operating system.</p>
   </div>;
 }

@@ -1,5 +1,5 @@
 //! Atomic per-workspace JSON snapshots stored under OS `app_data_dir/snapshots/<hash>/`.
-//! Protects offline Karmyatra workspaces on desktop against WebView cache resets.
+//! Protects offline karmyatra. workspaces on desktop against WebView cache resets.
 
 use sha2::{Digest, Sha256};
 use std::{

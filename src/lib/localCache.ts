@@ -1,4 +1,4 @@
-// ── Karmyatra Local Cache ──────────────────────────────────────────────
+// ── karmyatra. Local Cache ──────────────────────────────────────────────
 // Stores per-user data in localStorage so the app loads instantly for
 // returning users. Keyed by uid so switching accounts never shows
 // stale data from a previous user.
@@ -118,7 +118,7 @@ function set<T>(uid: string, key: CacheKey, data: T): void {
   } catch {
     if (!storageWarningShown) {
       storageWarningShown = true;
-      console.warn('[Karmyatra] Local cache unavailable. Firestore remains responsible for offline writes.');
+      console.warn('[karmyatra.] Local cache unavailable. Firestore remains responsible for offline writes.');
     }
   }
 }

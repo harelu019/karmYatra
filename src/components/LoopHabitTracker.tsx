@@ -653,7 +653,7 @@ export function LoopHabitTracker({
       const saved = await saveTextFile(
         `karmyatra_habits_${format(new Date(), "yyyy-MM-dd")}.json`,
         JSON.stringify(exportBackup(), null, 2),
-        { name: "Karmyatra habits backup", extensions: ["json"] },
+        { name: "karmyatra. habits backup", extensions: ["json"] },
       );
       if (saved) toast.success("Habit backup exported");
     } catch (error) {
@@ -663,7 +663,7 @@ export function LoopHabitTracker({
 
   async function handleImport() {
     try {
-      const text = await readTextFileFromUser(".json,application/json", { name: "Karmyatra habits backup", extensions: ["json"] });
+      const text = await readTextFileFromUser(".json,application/json", { name: "karmyatra. habits backup", extensions: ["json"] });
       if (text === null) return;
       await restoreBackup(JSON.parse(text));
       toast.success("Backup Restored Successfully");
@@ -803,6 +803,7 @@ export function LoopHabitTracker({
                 <div key={habit.id} className="contents">
                   <button
                     type="button"
+                    data-keyboard-item={habit.id}
                     onClick={() => setSelectedHabit(habit)}
                     className={`sticky left-0 z-20 flex min-h-11 items-center justify-center border-b border-r border-border bg-card/95 px-1.5 text-left surface-tint ui-control hover:bg-muted ${
                       isWeeklyBroken
@@ -826,6 +827,7 @@ export function LoopHabitTracker({
                   </button>
                   <button
                     type="button"
+                    data-keyboard-item={habit.id}
                     onClick={() => setSelectedHabit(habit)}
                     className="sticky left-[68px] z-20 flex min-h-11 min-w-0 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left surface-tint ui-control hover:bg-muted"
                     title={`Open ${habit.name} details`}

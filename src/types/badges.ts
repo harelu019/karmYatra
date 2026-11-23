@@ -1,5 +1,5 @@
 // ─── Badges & Streaks Types ─────────────────────────────────────────
-// Feature 5: Milestones & Badges for Karmyatra
+// Feature 5: Milestones & Badges for karmyatra.
 
 export type BadgeCategory =
   | "consistency"

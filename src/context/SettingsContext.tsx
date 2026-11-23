@@ -127,6 +127,12 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return () => document.documentElement.classList.remove("neu-enabled");
   }, [settings.neumorphism, settings.performanceMode]);
 
+  React.useLayoutEffect(() => {
+    const root = document.documentElement;
+    root.toggleAttribute('data-translucent-popups', settings.transparentSurfaces);
+    return () => root.removeAttribute('data-translucent-popups');
+  }, [settings.transparentSurfaces]);
+
   // Palette identity is separate from the light/dark utility family class.
   React.useLayoutEffect(() => {
     document.documentElement.dataset.theme = resolvedTheme || "light";

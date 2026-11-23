@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { layoutTimeline } from '../src/utils/timelineLayout';
-import { segmentTimelineBounds } from '../src/components/schedule/ScheduleSegmentCard';
+import { segmentTimelineBounds } from '../src/utils/dailyBlockTime';
 import type { TimeSegment } from '../src/types/habits';
 
 const interval = (key: string, top: number, height: number) => ({ key, item: key, top, height });

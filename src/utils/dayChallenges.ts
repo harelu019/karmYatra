@@ -37,7 +37,7 @@ export function cleanChallengeText({ title, notes }: ChallengeText): ChallengeTe
 
 export function createDayChallenge(dateId: string, draft: ChallengeText, now: string): Omit<DayChallenge, 'id'> {
   if (!parseLocalDateId(dateId)) throw new Error('Choose a valid challenge date.');
-  return { ...cleanChallengeText(draft), dateId, status: 'open', pinned: false, createdAt: now, updatedAt: now };
+  return { ...cleanChallengeText(draft), dateId, status: 'open', pinned: true, createdAt: now, updatedAt: now };
 }
 
 export function readDayChallenge(id: string, value: Record<string, unknown>): DayChallenge | null {
@@ -58,6 +58,6 @@ export function editChallengeText(original: ChallengeText, draft: ChallengeText)
 export function rescheduleChallenge(challenge: DayChallenge, dateId: string, now: string) {
   if (!parseLocalDateId(dateId) || dateId <= challenge.dateId) throw new Error('Choose a date after the current challenge date.');
   return challenge.status === 'open'
-    ? { kind: 'move' as const, fields: { dateId, pinned: false } }
+    ? { kind: 'move' as const, fields: { dateId } }
     : { kind: 'repeat' as const, fields: createDayChallenge(dateId, challenge, now) };
 }

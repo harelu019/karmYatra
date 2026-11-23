@@ -1,3 +1,5 @@
+import { canHandleFocusShortcut, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
+import { canChangeFocusMode } from '@/utils/focusTimerRules';
 import { Maximize2 } from 'lucide-react';
 import { openImmersion } from '@/components/focus/FocusStage';
 import { BreakInspirationSettings } from '@/components/focus/BreakInspiration';
@@ -98,11 +100,40 @@ export default function FocusPage() {
     } else linkTask();
   }, [allTasks, requestedTaskId, timer.activeSession?.status, timer.activeSession?.taskId]);
 
+  React.useEffect(() => {
+    function applyTechnique(value: unknown) {
+      if (value !== 'pomodoro' && value !== 'ultradian' && value !== 'flow') return;
+      sessionStorage.removeItem('lumina:pending-focus-mode');
+      if (!canChangeFocusMode(timer.activeSession)) {
+        toast.info('End the current session first to change technique.');
+        return;
+      }
+      timer.switchMode(value);
+      setActiveTab('timer');
+    }
+    function selectTechnique(event: Event) { applyTechnique((event as CustomEvent<unknown>).detail); }
+    function cycleTechnique(event: KeyboardEvent) {
+      const binding = shortcutBinding(settings.keyboardBindings, 'focus:mode');
+      if (!settings.enableShortcuts || !shortcutPermitted(binding, settings.enableCharacterShortcuts) ||
+        !canHandleFocusShortcut(event, false) || openKeyboardOverlay() || !shortcutMatches(event, binding)) return;
+      event.preventDefault();
+      const modes = ['pomodoro', 'ultradian', 'flow'] as const;
+      applyTechnique(modes[(modes.indexOf(timer.activeSession?.mode ?? timer.lastFocusMode) + 1) % modes.length]);
+    }
+    applyTechnique(sessionStorage.getItem('lumina:pending-focus-mode'));
+    window.addEventListener('lumina:focus-mode', selectTechnique);
+    window.addEventListener('keydown', cycleTechnique);
+    return () => {
+      window.removeEventListener('lumina:focus-mode', selectTechnique);
+      window.removeEventListener('keydown', cycleTechnique);
+    };
+  }, [timer.activeSession, timer.lastFocusMode, timer.switchMode, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
+
   const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const tabPanelMotion = surfaceMotion(reducedMotion);
 
   const viewSwitcher = (
-    <div className="flex flex-wrap items-center gap-3"><div className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
+    <div className="flex flex-wrap items-center gap-3"><div data-keyboard-tabs role="group" aria-label="Focus views" className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
       <button
         type="button"
         aria-pressed={activeTab === "timer"}

@@ -63,7 +63,7 @@ mod desktop {
                 "focus-overlay",
                 WebviewUrl::App("index.html?window=focus-overlay".into()),
             )
-            .title("Karmyatra Focus")
+            .title("karmyatra. Focus")
             .inner_size(340.0, 78.0)
             .min_inner_size(340.0, 78.0)
             .max_inner_size(340.0, 78.0)
@@ -1275,8 +1275,8 @@ mod desktop {
             banner_app.notification()
                 .builder()
                 .id(native_notification_id(&banner_alarm.id))
-                .title(if private_banner { "Karmyatra reminder".to_string() } else { banner_alarm.title })
-                .body(if private_banner { "Open Karmyatra to view this reminder.".to_string() } else { banner_alarm.body })
+                .title(if private_banner { "karmyatra. reminder".to_string() } else { banner_alarm.title })
+                .body(if private_banner { "Open karmyatra. to view this reminder.".to_string() } else { banner_alarm.body })
                 .action_type_id("karmyatra-alert")
                 .extra("epoch", epoch)
                 .extra("namespace", namespace)
@@ -1336,7 +1336,7 @@ mod desktop {
             return Ok(());
         }
 
-        let show = MenuItem::with_id(app, "show", "Open Karmyatra", true, None::<&str>)?;
+        let show = MenuItem::with_id(app, "show", "Open karmyatra.", true, None::<&str>)?;
         let today = MenuItem::with_id(app, "nav:today", "Today", true, None::<&str>)?;
         let tasks = MenuItem::with_id(app, "nav:tasks", "Tasks", true, None::<&str>)?;
         let planner = MenuItem::with_id(app, "nav:planner", "Planner", true, None::<&str>)?;
@@ -1355,7 +1355,7 @@ mod desktop {
         let end_focus_action =
             MenuItem::with_id(app, "focus:end", "End focus session", false, None::<&str>)?;
         let stop_alerts = MenuItem::with_id(app, "stop-alerts", "Stop all alarms on this device", true, None::<&str>)?;
-        let quit = MenuItem::with_id(app, "quit", "Quit Karmyatra", true, None::<&str>)?;
+        let quit = MenuItem::with_id(app, "quit", "Quit karmyatra.", true, None::<&str>)?;
         let separator_one = PredefinedMenuItem::separator(app)?;
         let separator_two = PredefinedMenuItem::separator(app)?;
         let separator_three = PredefinedMenuItem::separator(app)?;
@@ -1666,5 +1666,5 @@ pub fn run() {
 
     builder
         .run(tauri::generate_context!())
-        .expect("Karmyatra desktop runtime failed");
+        .expect("karmyatra. desktop runtime failed");
 }

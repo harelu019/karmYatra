@@ -157,5 +157,5 @@ test('long imported task names cannot make a native alert batch fail validation'
   assert.equal(Array.from(input.title).length, 256);
   assert.equal(input.body.length, 2048);
   assert.equal(input.title.endsWith('📚'), true);
-  assert.equal(applyAlertPolicy({ ...fact, title: '   ' }, settings)?.title, 'Karmyatra reminder');
+  assert.equal(applyAlertPolicy({ ...fact, title: '   ' }, settings)?.title, 'karmyatra. reminder');
 });

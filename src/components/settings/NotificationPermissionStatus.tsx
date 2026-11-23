@@ -26,7 +26,7 @@ export function NotificationPermissionStatus() {
       <Button size="sm" variant="outline" disabled={busy || permission !== 'granted'} onClick={async () => {
         setBusy(true); setResult('');
         try {
-          const sent = await sendAppNotification({ title: 'Karmyatra notification test', body: 'System notification delivery is working.', id: 'delivery-test', route: '/settings?category=notificationsSound' });
+          const sent = await sendAppNotification({ title: 'karmyatra. notification test', body: 'System notification delivery is working.', id: 'delivery-test', route: '/settings?category=notificationsSound' });
           setResult(sent ? 'Notification submitted. If no banner appeared, check system Do Not Disturb and this app’s notification settings.' : 'The notification could not be sent. Check browser or system notification permissions.');
         } finally { setBusy(false); }
       }}>Send test notification</Button>

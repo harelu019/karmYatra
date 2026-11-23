@@ -1,3 +1,4 @@
+import { KEYBOARD_LAYOUT_VERSION, migrateKeyboardBindings } from '@/utils/keyboardPolicy';
 import { defaultJournalMethod, normalizeJournalMethod } from "@/utils/journalMethods";
 import { ALARM_PRESET_OPTIONS, CHIME_PRESET_OPTIONS, DEFAULT_ALARM_PRESET } from '@/lib/alerts/presets';
 import { THEME_OPTIONS } from '@/lib/themes';
@@ -113,7 +114,6 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   chimePreset: "school_bell",
   alarmPreset: DEFAULT_ALARM_PRESET,
   flowAlertIntervalMinutes: 45,
-  alertTabCountdown: true,
   alertSystemNotification: true,
   dailyFocusGoalMinutes: 120,
   weeklyFocusGoalMinutes: 600,
@@ -135,7 +135,9 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   weekStartsOn: "monday",
   timeFormat: "12h",
   enableShortcuts: true,
-  keyboardBindings: Object.fromEntries(REMAPPABLE_SHORTCUTS.map(s => [s.id, s.key])),
+  enableCharacterShortcuts: true,
+  showKeyboardHints: true,
+  keyboardBindings: { ...Object.fromEntries(REMAPPABLE_SHORTCUTS.map(s => [s.id, s.key])), __version: KEYBOARD_LAYOUT_VERSION },
   sequenceTimeoutMs: 900,
   shiftFToggleFocus: true,
   soundEnabled: true,
@@ -181,7 +183,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: 'trashRetention',
     category: 'plannerTasks',
     label: 'Automatically empty Task Trash',
-    description: 'Permanently removes expired tasks and their linked task history while Karmyatra is open.',
+    description: 'Permanently removes expired tasks and their linked task history while karmyatra. is open.',
     type: 'select',
     defaultValue: 'off',
     options: [
@@ -289,7 +291,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "showSystemTray",
     category: "desktop",
     label: "Show system tray icon",
-    description: "Keep Karmyatra available from the desktop panel. On Linux, this depends on the desktop shell providing a tray area.",
+    description: "Keep karmyatra. available from the desktop panel. On Linux, this depends on the desktop shell providing a tray area.",
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
@@ -540,18 +542,10 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     unit: "mins",
   },
   {
-    id: "alertTabCountdown",
-    category: "focus",
-    label: "Tab Title Countdown",
-    description: "Shows time remaining and phase in browser tab title.",
-    type: "boolean",
-    defaultValue: true,
-  },
-  {
     id: "alertSystemNotification",
     category: "notificationsSound",
     label: "System Notifications",
-    description: "Send a system alert for focus and break transitions when the app is in the background. Karmyatra prioritizes these alarms; notification prominence and sound follow your operating system settings.",
+    description: "Send a system alert for focus and break transitions when the app is in the background. karmyatra. prioritizes these alarms; notification prominence and sound follow your operating system settings.",
     type: "boolean",
     defaultValue: true,
   },
@@ -744,6 +738,22 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     defaultValue: true,
   },
   {
+    id: "enableCharacterShortcuts",
+    category: "keyboard",
+    label: "Single-letter shortcuts",
+    description: "Enable shortcuts and sequences that start with an unmodified character. Modifier shortcuts stay active.",
+    type: "boolean",
+    defaultValue: true,
+  },
+  {
+    id: "showKeyboardHints",
+    category: "keyboard",
+    label: "Show keyboard hints",
+    description: "Show shortcut keys beside controls and in tooltips when a keyboard is likely available.",
+    type: "boolean",
+    defaultValue: true,
+  },
+  {
     id: "sequenceTimeoutMs",
     category: "keyboard",
     label: "Shortcut Sequence Timeout",
@@ -806,7 +816,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "untrackedReminderEnabled",
     category: "notificationsSound",
     label: "Untracked time reminder",
-    description: "Offer to assign untracked time between your saved wake-up time and bedtime while Karmyatra is open.",
+    description: "Offer to assign untracked time between your saved wake-up time and bedtime while karmyatra. is open.",
     type: "boolean",
     defaultValue: true,
   },
@@ -966,10 +976,7 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
   result.alertVolume = 100;
   result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);
   if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
-    result.keyboardBindings = { ...DEFAULT_SETTINGS.keyboardBindings };
-    for (const [id, value] of Object.entries(raw.keyboardBindings)) {
-      if (id in result.keyboardBindings && typeof value === 'string' && value.length < 80) result.keyboardBindings[id] = value;
-    }
+    result.keyboardBindings = migrateKeyboardBindings(DEFAULT_SETTINGS.keyboardBindings, raw.keyboardBindings);
   }
   return result;
 }

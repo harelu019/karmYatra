@@ -163,11 +163,11 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
       {!collapsed && (
         <>
           <span className="relative z-10 min-w-0 flex-1 truncate text-left text-foreground/90">
-            {visual.title}
+            Sync
           </span>
-          <span className={`relative z-10 shrink-0 whitespace-nowrap rounded-md border px-1.5 py-0.5 text-[10px] font-semibold tabular-nums ${visual.pillClass}`}>
-            {badgeCount > 0 ? badgeCount : health.mode === 'offline' ? 'Offline' : health.mode === 'device' ? 'Local' : 'Ready'}
-          </span>
+          {badgeCount > 0 && <span className={`relative z-10 shrink-0 rounded-md border px-1 text-[10px] font-semibold tabular-nums ${visual.pillClass}`}>
+            {badgeCount > 99 ? '99+' : badgeCount}
+          </span>}
         </>
       )}
       {collapsed && badgeCount > 0 && (

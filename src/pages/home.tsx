@@ -1,3 +1,5 @@
+import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
+import { useShortcutHints, shortcutBinding } from '@/hooks/useKeyboardShortcuts';
 import { journalFields } from '@/utils/journalMethods';
 import { Coffee } from 'lucide-react';
 import { useChillSessions } from '@/hooks/useChillSessions';
@@ -40,7 +42,7 @@ import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { ForgottenDayBanner } from '@/components/day/ForgottenDayBanner';
 import { StartDayModal } from '@/components/day/StartDayModal';
 import { EndDayModal } from '@/components/day/EndDayModal';
-import { useLocation } from 'wouter';
+import { useLocation, useSearch } from 'wouter';
 import { useHabits, useScheduleSegments } from '@/hooks/useHabits';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { useReflections } from '@/hooks/useReflections';
@@ -65,7 +67,8 @@ function formatMinutesToHours(mins: number): string {
 
 export default function HomePage() {
   const [location, setLocation] = useLocation();
-  const { todayId, currentDayState } = useDayCycle();
+  const search = useSearch();
+  const { todayId, currentDayState, loading: dayLoading } = useDayCycle();
   const completion = useSmoothCompletion();
   const taskApi = useTasks();
   const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, getTasksForDate } = taskApi;
@@ -85,6 +88,7 @@ export default function HomePage() {
   const [showCompleted, setShowCompleted] = useState<boolean>(false);
   const [startDayModalOpen, setStartDayModalOpen] = useState(false);
   const [endDayModalOpen, setEndDayModalOpen] = useState(false);
+  const [daySummaryOpen, setDaySummaryOpen] = useState(false);
   const [challengesDate, setChallengesDate] = useState<string | null>(null);
   const challengesOpen = challengesDate === todayId;
   const desktopChallengeTrigger = React.useRef<HTMLDivElement>(null);
@@ -95,6 +99,33 @@ export default function HomePage() {
     count={todayChallenges.challenges.length} open={challengesOpen} onClick={() => setChallengesDate(todayId)} />;
   const now = new Date(useWallClock());
   const { settings } = useSettings();
+  const showKeyboardHints = useShortcutHints(settings);
+  const openDayClosure = () => {
+    if (currentDayState === 'closed') setDaySummaryOpen(true);
+    else setEndDayModalOpen(true);
+  };
+  const consumedAction = React.useRef('');
+  useEffect(() => {
+    const params = new URLSearchParams(search);
+    const action = params.get('keyboardAction');
+    if (!action) { consumedAction.current = ''; return; }
+    if (dayLoading && action !== 'challenges') return;
+    if (consumedAction.current === action) return;
+    if (!['challenges', 'start-day', 'close-day'].includes(action)) return;
+    consumedAction.current = action;
+    if (action === 'challenges') setChallengesDate(todayId);
+    if (action === 'start-day') {
+      if (currentDayState === 'not_started') setStartDayModalOpen(true);
+      else if (currentDayState === 'closed') setDaySummaryOpen(true);
+      else toast.info('Your day is already open.');
+    }
+    if (action === 'close-day') {
+      if (currentDayState === 'closed') setDaySummaryOpen(true);
+      else setEndDayModalOpen(true);
+    }
+    params.delete('keyboardAction');
+    setLocation(params.size ? `/?${params}` : '/', { replace: true });
+  }, [search, todayId, currentDayState, dayLoading, setLocation]);
   const calendarDateId = format(now, 'yyyy-MM-dd');
   const previousDateId = format(subDays(now, 1), 'yyyy-MM-dd');
   const calendarBlocks = useScheduleSegments(calendarDateId === todayId ? [] : [calendarDateId]);
@@ -111,9 +142,10 @@ export default function HomePage() {
   const currentBlockTasks = currentBlock ? getTasksForDate(currentBlock.dateId).filter(task =>
     task.segmentId === currentBlock.segment.id && !task.deletedAt && task.status !== 'dropped') : [];
   const currentBlockTaskIds = new Set(currentBlockTasks.map(task => task.id));
-  const todayTaskIds = new Set(todayTasks.map(task => task.id));
-  const otherDateBlockTasks = currentBlockTasks.filter(task => !todayTaskIds.has(task.id));
-  const otherDateBlockTaskIds = new Set(otherDateBlockTasks.map(task => task.id));
+  const blockDateId = currentBlock?.dateId ?? todayId;
+  const sameBlockDay = blockDateId === todayId;
+  const visibleBlockTasks = currentBlockTasks.filter(task => !selectedCategoryId || task.categoryId === selectedCategoryId);
+  const otherDateBlockTaskIds = new Set(sameBlockDay ? [] : visibleBlockTasks.map(task => task.id));
   const habitDateId = currentBlock?.dateId ?? todayId;
   const currentBlockDone = currentBlockHabits.filter(habit => historyLogs[habit.id]?.[habitDateId]?.status === 'finished').length;
   // Split tasks into active vs completed
@@ -125,14 +157,26 @@ export default function HomePage() {
     return todayTasks.filter((t) => t.status === 'finished');
   }, [todayTasks]);
 
+  const filteredCompletedTasks = selectedCategoryId
+    ? completedTasks.filter(task => task.categoryId === selectedCategoryId)
+    : completedTasks;
+
   const taskOrder = useTaskReorder(activeTasks, todayId);
   const orderedActiveTasks = taskOrder.items;
 
   // Filter active tasks by category if selected
   const filteredActiveTasks = useMemo(() => {
     if (!selectedCategoryId) return orderedActiveTasks;
-    return orderedActiveTasks.filter((t) => t.categoryId === selectedCategoryId || currentBlockTaskIds.has(t.id));
-  }, [orderedActiveTasks, selectedCategoryId, currentBlockTaskIds]);
+    return orderedActiveTasks.filter((t) => t.categoryId === selectedCategoryId);
+  }, [orderedActiveTasks, selectedCategoryId]);
+
+  const remoteBlockTasks = useMemo(() => sameBlockDay ? [] : getTasksForDate(blockDateId)
+    .filter(task => task.status === 'pending'), [sameBlockDay, blockDateId, getTasksForDate]);
+  const remoteBlockOrder = useTaskReorder(remoteBlockTasks, blockDateId);
+  const blockOrder = sameBlockDay ? taskOrder : remoteBlockOrder;
+  const visibleBlockIds = new Set(visibleBlockTasks.map(task => task.id));
+  const pendingBlockTasks = blockOrder.items.filter(task => visibleBlockIds.has(task.id));
+  const completedBlockTasks = visibleBlockTasks.filter(task => task.status === 'finished');
 
   // Stats calculation
   const recordedMinutesByTask = useMemo(() => getRecordedMinutesByTask(sessions), [sessions]);
@@ -264,25 +308,37 @@ export default function HomePage() {
     settings.dayBoundaryHour,
   ]);
 
-  const handleReorder = (visibleOrder: string[]) => {
-    // Replace only the visible slots when a category filter is active.
-    const visibleIds = new Set(filteredActiveTasks.map((task) => task.id));
-    let visibleIndex = 0;
-    taskOrder.reorder(orderedActiveTasks.map(task => visibleIds.has(task.id) ? visibleOrder[visibleIndex++] ?? task.id : task.id));
+  const reorderVisible = (order: typeof taskOrder, visibleTasks: SegmentTask[], visibleOrder: string[]) => {
+    // Reorder the subset in its existing slots so other categories and blocks keep their position.
+    const visibleIds = new Set(visibleTasks.map(task => task.id));
+    let index = 0;
+    order.reorder(order.items.map(task => visibleIds.has(task.id) ? visibleOrder[index++] ?? task.id : task.id));
   };
 
-  const handleReorderEnd = () => {
-    void taskOrder.commit(async (ids, baseline) => {
-      const byId = new Map(activeTasks.map((task) => [task.id, task]));
-      const next = ids.map((id) => byId.get(id)).filter((task): task is SegmentTask => Boolean(task));
+  const commitOrder = (order: typeof taskOrder, tasks: SegmentTask[]) => {
+    void order.commit(async (ids, baseline) => {
+      const byId = new Map(tasks.map(task => [task.id, task]));
+      const next = ids.flatMap(id => {
+        const task = byId.get(id);
+        return task ? [task] : [];
+      });
       return reorderTasks(next, baseline);
     }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not save task order. Please try again.'));
   };
 
   const taskReorder = useTaskReorderGesture({
     ids: filteredActiveTasks.map(task => task.id), busy: taskOrder.busy,
-    scope: `${todayId}:${selectedCategoryId ?? ''}`, onReorder: handleReorder, scheduleInTodayAgenda: true,
-    onCommit: handleReorderEnd, onCancel: taskOrder.cancel,
+    scope: `${todayId}:${selectedCategoryId ?? ''}`, scheduleInTodayAgenda: true,
+    onReorder: ids => reorderVisible(taskOrder, filteredActiveTasks, ids),
+    onCommit: () => commitOrder(taskOrder, activeTasks), onCancel: taskOrder.cancel,
+  });
+
+  const blockReorder = useTaskReorderGesture({
+    ids: pendingBlockTasks.map(task => task.id), busy: blockOrder.busy,
+    scope: `${blockDateId}:${currentBlock?.segment.id ?? ''}:${selectedCategoryId ?? ''}`, scheduleInTodayAgenda: true,
+    onReorder: ids => reorderVisible(blockOrder, pendingBlockTasks, ids),
+    onCommit: () => commitOrder(blockOrder, sameBlockDay ? activeTasks : remoteBlockTasks),
+    onCancel: blockOrder.cancel,
   });
 
   const handleStartFocus = (task: SegmentTask) => {
@@ -525,9 +581,32 @@ export default function HomePage() {
         onSelectCategory={setSelectedCategoryId}
       />
 
-      {/* ── 5. Active task list ── */}
-      <div className="space-y-2">
-        {filteredActiveTasks.length === 0 && otherDateBlockTasks.length === 0 && (
+      {currentBlock && <section className="space-y-2" data-keyboard-list aria-labelledby="today-block-tasks-heading">
+        <h2 id="today-block-tasks-heading" className="px-1 text-sm font-semibold">
+          Current block · {currentBlock.segment.name}
+        </h2>
+        {visibleBlockTasks.length > 0 ? <>
+          <ReorderInstructions announcement={blockReorder.announcement} enabled={pendingBlockTasks.length > 1} />
+          <ul {...blockReorder.handlers} className="task-reorder-list app-panel">
+            <AnimatePresence initial={false}>
+              {[...pendingBlockTasks, ...completedBlockTasks].map(task => (
+                <TodayTaskItem key={task.id} listInstance="today-block" task={task} completion={completion}
+                  category={categories.find(category => category.id === task.categoryId)}
+                  activeBlockName={currentBlock.segment.name} recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                  onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                  isDragging={blockReorder.activeId === task.id} />
+              ))}
+            </AnimatePresence>
+          </ul>
+        </> : <p className="app-panel px-4 py-3 text-xs text-muted-foreground">
+          {selectedCategoryId ? 'No linked tasks in this category.' : 'No tasks are linked to this block yet.'}
+        </p>}
+      </section>}
+
+      <section className="space-y-2" data-keyboard-primary tabIndex={-1} aria-labelledby="today-tasks-heading">
+        {currentBlock && <h2 id="today-tasks-heading" className="px-1 text-sm font-semibold">Today’s tasks</h2>}
+        {!currentBlock && <h2 id="today-tasks-heading" className="sr-only">Today’s tasks</h2>}
+        {filteredActiveTasks.length === 0 && (
           <motion.div {...surfaceMotion()} className="app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
             <p className="text-sm font-semibold text-foreground">All clear for now</p>
             <p className="text-xs text-muted-foreground mt-1">
@@ -537,44 +616,26 @@ export default function HomePage() {
             </p>
           </motion.div>
         )}
-          <ReorderInstructions announcement={taskReorder.announcement} enabled={filteredActiveTasks.length > 1} />
-          <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
-            <AnimatePresence initial={false}>
-            {filteredActiveTasks.map((task) => {
-              const category = categories.find((c) => c.id === task.categoryId);
-              return (
-                <TodayTaskItem
-                  key={task.id}
-                  task={task}
-                  category={category}
-                  activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
-                  recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
-                  onToggleStatus={toggleTaskStatus}
-                  onStartFocus={handleStartFocus}
-                  onInspect={setInspectingTask}
-                  isDragging={taskReorder.activeId === task.id}
-                />
-              );
-            })}
-            </AnimatePresence>
-          </ul>
-      </div>
+        <ReorderInstructions announcement={taskReorder.announcement} enabled={filteredActiveTasks.length > 1} />
+        <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
+          <AnimatePresence initial={false}>
+            {filteredActiveTasks.map(task => (
+              <TodayTaskItem key={task.id} task={task} completion={completion}
+                category={categories.find(category => category.id === task.categoryId)}
+                activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
+                recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                isDragging={taskReorder.activeId === task.id} />
+            ))}
+          </AnimatePresence>
+        </ul>
+      </section>
 
-      {/* ── Overdue Tasks From Previous Days ── */}
-      {otherDateBlockTasks.length > 0 && currentBlock && <section className="space-y-2" aria-label="Tasks in the active daily block">
-        <h2 className="px-1 text-sm font-semibold">{currentBlock.segment.name} · {format(new Date(`${currentBlock.dateId}T12:00:00`), 'MMM d')}</h2>
-        <div className="app-panel">
-          {otherDateBlockTasks.map(task => <TodayTaskItem key={task.id} task={task}
-            category={categories.find(category => category.id === task.categoryId)}
-            activeBlockName={currentBlock.segment.name} recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
-            onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask} isDraggable={false} />)}
-        </div>
-      </section>}
-      <OverdueTasksCard excludeIds={otherDateBlockTaskIds} />
+      <OverdueTasksCard excludeIds={otherDateBlockTaskIds} categoryId={selectedCategoryId} />
 
       {/* ── 6. Completed Tasks Accordion ── */}
       <AnimatePresence initial={false}>
-      {completedTasks.length > 0 && (
+      {filteredCompletedTasks.length > 0 && (
         <motion.div key="completed-tasks" {...collapseMotion()} className="pt-4 border-t border-border/50 overflow-hidden">
           <button
             type="button"
@@ -584,7 +645,7 @@ export default function HomePage() {
             className="flex items-center gap-2 text-xs font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground transition-colors mb-3 select-none"
           >
             {showCompleted ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />}
-            <span>Completed Tasks ({completedTasks.length})</span>
+            <span>Completed Tasks ({filteredCompletedTasks.length})</span>
           </button>
 
           <AnimatePresence initial={false}>
@@ -594,12 +655,13 @@ export default function HomePage() {
                 id="today-completed-tasks"
                 className="app-panel overflow-hidden"
               >
-                <AnimatePresence initial={false}>{completedTasks.map((task) => {
+                <AnimatePresence initial={false}>{filteredCompletedTasks.map((task) => {
                   const category = categories.find((c) => c.id === task.categoryId);
                   return (
                     <TodayTaskItem
                       key={task.id}
                       task={task}
+                      completion={completion}
                       category={category}
                       activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                       recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
@@ -621,7 +683,8 @@ export default function HomePage() {
       <div className="pt-8 pb-4 flex justify-center">
         <button
           type="button"
-          onClick={() => setEndDayModalOpen(true)}
+          onClick={openDayClosure}
+          title={showKeyboardHints ? shortcutBinding(settings.keyboardBindings, 'nav:close-day') : undefined}
           className="group flex items-center gap-2 px-6 py-3 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 hover:scale-[1.02] active:scale-[0.98] transition-all"
         >
           <MoonStar className="w-4 h-4 group-hover:-rotate-12 transition-transform" />
@@ -709,6 +772,7 @@ export default function HomePage() {
         onClose={() => setStartDayModalOpen(false)}
       />
 
+      {daySummaryOpen && <DayDrilldownModal dateId={todayId} onClose={() => setDaySummaryOpen(false)} />}
       <EndDayModal
         isOpen={endDayModalOpen}
         onClose={() => setEndDayModalOpen(false)}

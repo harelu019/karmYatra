@@ -86,7 +86,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
 
   const sendAction = (action: "toggle" | "skip") => {
     void emitTo("main", "desktop:focus-overlay-action", action).catch(() => {
-      toast.error("Karmyatra is not available to control the focus timer right now.");
+      toast.error("karmyatra. is not available to control the focus timer right now.");
     });
   };
 
@@ -95,7 +95,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
       onToggle={() => {
         if (!chill) { sendAction("toggle"); return; }
         void emitTo("main", "desktop:focus-overlay-end-break", { uid, id: chill.id }).catch(() => {
-          toast.error("Karmyatra is not available to end this Break.");
+          toast.error("karmyatra. is not available to end this Break.");
         });
       }}>
       <button

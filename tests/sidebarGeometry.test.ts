@@ -10,14 +10,14 @@ test('sidebar widths stay usable and are capped at 150% of the original width', 
   assert.equal(clampSidebarWidth(276), 276);
 });
 test('expanded sidebar snaps before its contents become too narrow', () => {
-  assert.deepEqual(projectSidebarDrag(232, false, -24), { collapsed: false, width: 208 });
-  assert.deepEqual(projectSidebarDrag(232, false, -25), { collapsed: true, width: 80 });
+  assert.deepEqual(projectSidebarDrag(232, false, -44), { collapsed: false, width: 188 });
+  assert.deepEqual(projectSidebarDrag(232, false, -45), { collapsed: true, width: 80 });
   assert.deepEqual(projectSidebarDrag(232, false, 500), { collapsed: false, width: 348 });
 });
 test('dragging out of the collapsed rail opens without oscillating at the snap', () => {
   assert.deepEqual(projectSidebarDrag(80, true, 20), { collapsed: true, width: 80 });
-  for (const delta of [32, 33, 34, 80, 127]) {
-    assert.deepEqual(projectSidebarDrag(80, true, delta), { collapsed: false, width: 208 });
+  for (const delta of [32, 33, 34, 80, 107]) {
+    assert.deepEqual(projectSidebarDrag(80, true, delta), { collapsed: false, width: 188 });
   }
   assert.deepEqual(projectSidebarDrag(80, true, 180), { collapsed: false, width: 260 });
   assert.deepEqual(projectSidebarDrag(80, true, 0), { collapsed: true, width: 80 });

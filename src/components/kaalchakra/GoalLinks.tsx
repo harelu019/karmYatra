@@ -32,7 +32,7 @@ export function GoalLinks({ open, onClose }: { open: boolean; onClose: () => voi
   const { goals, loading, error } = useKaalchakra();
   const [search, setSearch] = useState('');
   const available = goals.filter(goal => (goal.status === 'active' || goal.showInKaalchakra) && goal.title.toLocaleLowerCase().includes(search.toLocaleLowerCase()));
-  return <KaalchakraDialog open={open} onClose={onClose} title="What are you moving toward?" description="Link your existing goals. Dates stay connected to Goals everywhere in Karmyatra. Pin one goal to make it your main countdown.">
+  return <KaalchakraDialog open={open} onClose={onClose} title="What are you moving toward?" description="Link your existing goals. Dates stay connected to Goals everywhere in karmyatra. Pin one goal to make it your main countdown.">
     <input aria-label="Find an existing goal" value={search} onChange={event => setSearch(event.target.value)} placeholder="Find a goal…" className="kc-field mb-4" />
     {loading && <p role="status" className="mb-3 text-sm text-muted-foreground">Loading your goals…</p>}{error && <p role="alert" className="mb-3 text-sm text-destructive">{error}</p>}
     <div className="space-y-3">{available.map(goal => <GoalLinkRow key={goal.id} goal={goal} />)}</div>

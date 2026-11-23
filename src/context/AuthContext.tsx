@@ -141,7 +141,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         })
         .catch((error) => {
           if (cancelled) return;
-          console.error('[Karmyatra] On-device storage could not start', error);
+          console.error('[karmyatra.] On-device storage could not start', error);
           setAuthError(error instanceof Error ? error.message : 'On-device storage could not start');
           reportStartupStep('storage', 'fallback', 'On-device storage could not open', runId);
           setLocalWorkspace(false);

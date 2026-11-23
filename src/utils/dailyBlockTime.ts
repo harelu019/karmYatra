@@ -53,3 +53,11 @@ export function currentDailyBlock(now: Date, calendarDateId: string, previousDat
   }
   return null;
 }
+
+export function segmentTimelineBounds(segment: TimeSegment, hourHeight: number) {
+  const { start, end } = blockSlot(segment, '');
+  const dayHeight = 24 * hourHeight;
+  const height = Math.max(28, (Math.min(end, DAY_MINUTES) - start) / 60 * hourHeight - 2);
+  return { top: Math.min(start / 60 * hourHeight + 1, dayHeight - height), height };
+}
+

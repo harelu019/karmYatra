@@ -1,3 +1,6 @@
+import { bindingsConflict, shortcutScopesOverlap } from '@/utils/keyboardPolicy';
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { openKeyboardHelp } from '@/hooks/useKeyboardShortcuts';
 import { JournalMethodSetting } from '@/components/settings/JournalMethodSetting';
 import { transitionTheme } from '@/utils/themeTransition';
 import type { ThemePreference } from '@/lib/themes';
@@ -14,39 +17,87 @@ import { REMAPPABLE_SHORTCUTS, shortcutBinding } from "@/hooks/useKeyboardShortc
 import { DEFAULT_SETTINGS } from "@/lib/settingsRegistry";
 import { requestFocusNotificationPermission } from '@/lib/platform/notifications';
 
-function ShortcutRemapper({ bindings, onChange }: { bindings: Record<string, string>; onChange: (id: string, value: string) => void }) {
+function ShortcutRemapper({ bindings, onChange, target }: {
+  bindings: Record<string, string>; onChange: (id: string, value: string) => void; target?: string | null;
+}) {
   const [recording, setRecording] = React.useState<string | null>(null);
-  const [firstKey, setFirstKey] = React.useState<string | null>(null);
-  const groups = [
-    { title: 'Navigation', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('nav:')) },
-    { title: 'General', items: REMAPPABLE_SHORTCUTS.filter(s => ['focus', 'quickAdd', 'pomodoro', 'flow', 'help', 'commandPalette', 'task:undo', 'task:redo'].includes(s.id)) },
-    { title: 'Focus timer', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('focus:')) },
-    { title: 'Tasks list', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('tasks:')) },
-    { title: 'Schedule', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('schedule:')) },
-    { title: 'Daily blocks', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('day:')) },
-    { title: 'Sidebar', items: REMAPPABLE_SHORTCUTS.filter(s => s.id.startsWith('sidebar:')) },
-  ];
+  const [firstKey, setFirstKey] = React.useState('');
+  const [error, setError] = React.useState('');
+  const [query, setQuery] = React.useState('');
+  const opener = React.useRef<HTMLButtonElement | null>(null);
+  const recordingLabel = REMAPPABLE_SHORTCUTS.find(item => item.id === recording)?.label;
+  const close = () => { setRecording(null); setFirstKey(''); setError(''); };
+
   React.useEffect(() => {
-    if (!recording) return;
-    const capture = (e: KeyboardEvent) => {
-      e.preventDefault(); e.stopPropagation();
-      if (e.key === 'Escape') { setRecording(null); setFirstKey(null); return; }
-      if (['Shift', 'Control', 'Alt', 'Meta'].includes(e.key)) return;
-      const key = e.code === 'Space' ? 'Space' : e.key.length === 1 ? e.key.toUpperCase() : e.key;
-      const combo = [e.ctrlKey && 'Ctrl', e.altKey && 'Alt', e.metaKey && 'Meta', e.shiftKey && 'Shift', key].filter(Boolean).join('+');
-      if (recording.startsWith('nav:') && !firstKey) { setFirstKey(combo); return; }
-      const value = firstKey ? `${firstKey} then ${combo}` : combo;
-      const scope = (id: string) => id.startsWith('focus:') ? 'focus' : id.startsWith('tasks:') ? 'tasks' : id.startsWith('schedule:') ? 'schedule' : id.startsWith('day:') ? 'day' : id.startsWith('sidebar:') ? 'sidebar' : 'global';
-      const conflict = REMAPPABLE_SHORTCUTS.find(s => s.id !== recording && (scope(s.id) === scope(recording) || scope(s.id) === 'global' || scope(recording) === 'global') && shortcutBinding(bindings, s.id).toLowerCase() === value.toLowerCase());
-      if (conflict) { toast.error(`${value} is already assigned to ${conflict.label}`); return; }
-      const prefixConflict = REMAPPABLE_SHORTCUTS.find(s => s.id !== recording && (s.id.startsWith('nav:') || recording.startsWith('nav:')) && (s.id.startsWith('nav:') ? shortcutBinding(bindings, s.id).split(/\s+then\s+/i)[0].toLowerCase() === value.toLowerCase() : value.split(/\s+then\s+/i)[0].toLowerCase() === shortcutBinding(bindings, s.id).toLowerCase()));
-      if (prefixConflict && recording.startsWith('nav:') !== prefixConflict.id.startsWith('nav:')) { toast.error(`${value} conflicts with ${prefixConflict.label}`); return; }
-      onChange(recording, value); setRecording(null); setFirstKey(null);
-    };
-    window.addEventListener('keydown', capture, true);
-    return () => window.removeEventListener('keydown', capture, true);
-  }, [recording, firstKey, onChange, bindings]);
-  return <section className="mb-4 pb-4 border-b border-border/50"><div className="mb-4 flex items-center justify-between gap-3"><div><h3 className="text-sm font-semibold">Remap shortcuts</h3><p className="text-[11px] text-muted-foreground">Click a binding and press your new keys. Navigation uses two consecutive keys. Esc cancels.</p></div><button className="shrink-0 text-xs text-primary" onClick={() => onChange('__reset__', '')}>Restore defaults</button></div><div className="grid gap-4 lg:grid-cols-2">{groups.map(group => <div key={group.title} className="min-w-0"><h4 className="mb-1 text-xs font-semibold text-foreground">{group.title}</h4><div className="divide-y divide-border/60">{group.items.map(s => <div key={s.id} className="flex items-center justify-between gap-3 py-2"><span className="text-xs">{s.label}</span><button className="shrink-0 rounded-lg border border-border px-3 py-1.5 text-xs" onClick={() => { setFirstKey(null); setRecording(s.id); }}>{recording === s.id ? firstKey ? `${firstKey} then …` : 'Press keys…' : shortcutBinding(bindings, s.id)}</button></div>)}</div></div>)}</div></section>;
+    if (!target) return;
+    setQuery('');
+    const frame = requestAnimationFrame(() => {
+      const button = document.getElementById(`binding-${target}`);
+      button?.scrollIntoView({ block: 'center' });
+      button?.focus({ preventScroll: true });
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target]);
+
+  function capture(event: React.KeyboardEvent) {
+    if (!recording || event.nativeEvent.isComposing || event.repeat || event.getModifierState('AltGraph') ||
+        event.key === 'Tab' || event.key === 'Escape' || ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
+    if ((event.key === 'Enter' || event.code === 'Space') && event.target instanceof HTMLButtonElement) return;
+    event.preventDefault();
+    event.stopPropagation();
+    const key = event.code === 'Space' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
+    const combo = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.metaKey && 'Meta', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
+    setError('');
+    if (recording.startsWith('nav:') && !firstKey) { setFirstKey(combo); return; }
+    const value = firstKey ? `${firstKey} then ${combo}` : combo;
+    const conflict = REMAPPABLE_SHORTCUTS.find(item => item.id !== recording && shortcutScopesOverlap(item.id, recording) &&
+      bindingsConflict(value, shortcutBinding(bindings, item.id)));
+    if (conflict) { setError(`${value} is already used by “${conflict.label}”.`); setFirstKey(''); return; }
+    onChange(recording, value);
+    close();
+  }
+
+  const visible = REMAPPABLE_SHORTCUTS.filter(item => `${item.label} ${shortcutBinding(bindings, item.id)}`.toLowerCase().includes(query.trim().toLowerCase()));
+  return <section className="mb-4 space-y-3 border-b border-border/50 pb-4" aria-label="Remap shortcuts">
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h3 className="text-sm font-semibold">Key bindings</h3>
+      <div className="flex items-center gap-3">
+        <button type="button" onClick={event => openKeyboardHelp(event.currentTarget)} className="text-xs text-primary hover:underline">Shortcut guide</button>
+        <button type="button" onClick={() => onChange('__reset__', '')} className="text-xs text-primary hover:underline">Reset to new defaults</button>
+      </div>
+    </div>
+    <input type="search" aria-label="Filter key bindings" placeholder="Filter by action or key" value={query}
+      onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+    <div className="grid gap-x-5 lg:grid-cols-2">
+      {visible.map(item => <div key={item.id} className="flex min-w-0 items-center justify-between gap-3 border-b border-border/50 py-2">
+        <span className="text-xs">{item.label}</span>
+        <button type="button" id={`binding-${item.id}`} aria-label={`Change keys for ${item.label}`}
+          onClick={event => { opener.current = event.currentTarget; setFirstKey(''); setError(''); setRecording(item.id); }}
+          className="shrink-0 rounded-lg border border-border px-2 py-1.5 text-xs transition-colors hover:border-primary">
+          {shortcutBinding(bindings, item.id) || 'Unassigned'}
+        </button>
+      </div>)}
+    </div>
+    {!visible.length && <p className="text-xs text-muted-foreground">No matching shortcuts.</p>}
+    <Dialog open={Boolean(recording)} onOpenChange={open => { if (!open) close(); }}>
+      <DialogContent data-keyboard-recorder onKeyDownCapture={capture} onOpenAutoFocus={event => {
+        event.preventDefault();
+        document.getElementById('keyboard-recording-target')?.focus();
+      }} onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus(); }}>
+        <DialogHeader><DialogTitle>{recordingLabel}</DialogTitle>
+          <DialogDescription>{recording?.startsWith('nav:') ? 'Press two keys in order.' : 'Press your new shortcut.'} Escape cancels.</DialogDescription>
+        </DialogHeader>
+        <div id="keyboard-recording-target" tabIndex={0} className="rounded-xl border border-primary/40 bg-primary/5 px-4 py-3 text-center font-mono text-sm">
+          {firstKey ? `${firstKey} then …` : 'Listening for keys…'}
+        </div>
+        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
+        <div className="flex justify-between">
+          <button type="button" className="text-sm text-destructive hover:underline" onClick={() => { if (recording) onChange(recording, ''); close(); }}>Clear binding</button>
+          <button type="button" className="text-sm text-muted-foreground hover:underline" onClick={close}>Cancel</button>
+        </div>
+      </DialogContent>
+    </Dialog>
+  </section>;
 }
 import {
   Search,
@@ -195,7 +246,7 @@ export default function SettingsPage() {
 
   const handleExportJson = async () => {
     try {
-      const saved = await saveTextFile(`karmyatra_settings_${Date.now()}.json`, exportSettings(), { name: "Karmyatra settings", extensions: ["json"] });
+      const saved = await saveTextFile(`karmyatra_settings_${Date.now()}.json`, exportSettings(), { name: "karmyatra. settings", extensions: ["json"] });
       if (saved) toast.success("Settings exported as JSON");
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not export settings");
@@ -204,7 +255,7 @@ export default function SettingsPage() {
 
   const handleImportFile = async () => {
     try {
-      const content = await readTextFileFromUser(".json,application/json", { name: "Karmyatra settings", extensions: ["json"] });
+      const content = await readTextFileFromUser(".json,application/json", { name: "karmyatra. settings", extensions: ["json"] });
       if (content === null) return;
       const res = await importSettings(content);
       if (res.success) {
@@ -298,7 +349,7 @@ export default function SettingsPage() {
     if (!uid || importingBackup) return;
     let activity: ReturnType<typeof startBackgroundActivity> | undefined;
     try {
-      const text = await readTextFileFromUser(".json,application/json", { name: "Karmyatra backup", extensions: ["json"] });
+      const text = await readTextFileFromUser(".json,application/json", { name: "karmyatra. backup", extensions: ["json"] });
       if (text === null) return;
       setImportingBackup(true);
       const runningActivity = startBackgroundActivity({
@@ -340,7 +391,7 @@ export default function SettingsPage() {
               <div className="flex items-center gap-2 mb-2">
                 <div className="h-px w-5 rounded-full bg-primary/40" />
                 <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                  Karmyatra · Workspace
+                  karmyatra. · Workspace
                 </p>
               </div>
               <p className="mt-1 text-xs sm:text-sm text-muted-foreground">
@@ -510,7 +561,7 @@ export default function SettingsPage() {
                   <div className="app-panel p-5 flex flex-col gap-4">
                     <h4 className="font-semibold text-sm text-foreground">Settings Only Backup</h4>
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      Export your configured Karmyatra preferences to a JSON file or restore them from a previous backup.
+                      Export your configured karmyatra. preferences to a JSON file or restore them from a previous backup.
                     </p>
                     <div className="flex flex-wrap items-center gap-3">
                       <button
@@ -561,7 +612,7 @@ export default function SettingsPage() {
                   <div className="p-5 rounded-3xl border border-rose-500/30 bg-rose-500/5 flex flex-col gap-3">
                     <h4 className="font-semibold text-sm text-rose-300">Danger Zone</h4>
                     <p className="text-xs text-rose-200/80 leading-relaxed">
-                      Reset all settings across every category back to Karmyatra original factory defaults.
+                      Reset all settings across every category back to their factory defaults.
                     </p>
                     <div>
                       <button
@@ -586,7 +637,7 @@ export default function SettingsPage() {
                       </div>
                       <div>
                         <p className="text-xs font-semibold text-foreground">
-                          {user?.displayName || "Karmyatra User"}
+                          {user?.displayName || "karmyatra. User"}
                         </p>
                         <p className="text-xs text-muted-foreground">{isLocalWorkspace ? "Stored on this device" : user?.email}</p>
                       </div>
@@ -652,13 +703,13 @@ export default function SettingsPage() {
                         L
                       </div>
                       <div>
-                        <h4 className="font-serif text-lg font-bold text-foreground">Karmyatra</h4>
+                        <h4 className="font-serif text-lg font-bold text-foreground">karmyatra.</h4>
                         <p className="text-xs text-muted-foreground">Version {__APP_VERSION__} · Planner & Daily Review</p>
                       </div>
                     </div>
 
                     <p className="text-xs text-muted-foreground leading-relaxed">
-                      Karmyatra is your distraction-free daily reflection journal, time segment planner, and deep focus workspace.
+                      karmyatra. is your distraction-free daily reflection journal, time segment planner, and deep focus workspace.
                     </p>
 
                     <div className="pt-2">
@@ -667,7 +718,7 @@ export default function SettingsPage() {
                         className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-primary/10 text-primary text-xs font-semibold hover:bg-primary/20 transition"
                       >
                         <ExternalLink className="w-3.5 h-3.5" />
-                        Explore Full Karmyatra Guide
+                        Explore Full karmyatra. Guide
                       </Link>
                     </div>
                   </div>
@@ -676,7 +727,7 @@ export default function SettingsPage() {
                 /* Dynamic registry settings */
                 <div className="app-panel flex flex-col px-5 py-2">
                   {activeCategory === 'notificationsSound' && !searchQuery && <AudioAlertsSettings />}
-                  {activeCategory === 'keyboard' && <ShortcutRemapper bindings={settings.keyboardBindings || {}} onChange={(id, value) => updateSetting('keyboardBindings', id === '__reset__' ? DEFAULT_SETTINGS.keyboardBindings : { ...(settings.keyboardBindings || {}), [id]: value })} />}
+                  {activeCategory === 'keyboard' && <ShortcutRemapper target={new URLSearchParams(locationSearch).get('shortcut')} bindings={settings.keyboardBindings || {}} onChange={(id, value) => updateSetting('keyboardBindings', id === '__reset__' ? DEFAULT_SETTINGS.keyboardBindings : { ...(settings.keyboardBindings || {}), [id]: value })} />}
                   {filteredDefinitions.length === 0 ? (
                     <p className="text-xs text-muted-foreground text-center py-10">
                       No settings found matching "{searchQuery}".

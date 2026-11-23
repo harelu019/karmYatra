@@ -48,11 +48,11 @@ fn client_secret(app: &tauri::AppHandle) -> Result<String, String> {
     if let Some(secret) = option_env!("KARMYATRA_GOOGLE_CLIENT_SECRET").filter(|s| !s.is_empty()) {
         return Ok(secret.to_string());
     }
-    let path = app.path().app_config_dir().map_err(|_| "Could not locate Karmyatra's configuration folder.")?.join("google-oauth-client.json");
+    let path = app.path().app_config_dir().map_err(|_| "Could not locate karmyatra.'s configuration folder.")?.join("google-oauth-client.json");
     let bytes = std::fs::read(&path).map_err(|_| "Google sign-in needs its Desktop OAuth client configuration. Download the client JSON from Google Cloud and save it as ~/.config/app.karmyatra.desktop/google-oauth-client.json.")?;
     let config: DesktopClientFile = serde_json::from_slice(&bytes).map_err(|_| "The Google client configuration is invalid. Use the downloaded Desktop app JSON file.")?;
     if config.installed.client_id != CLIENT_ID || config.installed.client_secret.is_empty() {
-        return Err("The Google client configuration does not match Karmyatra's Desktop client ID.".into());
+        return Err("The Google client configuration does not match karmyatra.'s Desktop client ID.".into());
     }
     Ok(config.installed.client_secret)
 }
@@ -95,7 +95,7 @@ fn callback_code(target: &str, expected_state: &str) -> Result<Option<String>, S
 }
 
 fn reply(stream: &mut TcpStream, status: &str, message: &str) {
-    let body = format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>Karmyatra</title></head><body><h1>Karmyatra</h1><p>{message}</p></body></html>");
+    let body = format!("<!doctype html><html><head><meta charset=\"utf-8\"><title>karmyatra.</title></head><body><h1>karmyatra.</h1><p>{message}</p></body></html>");
     let _ = write!(stream, "HTTP/1.1 {status}\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nCache-Control: no-store\r\nContent-Security-Policy: default-src 'none'\r\nReferrer-Policy: no-referrer\r\nConnection: close\r\n\r\n{body}", body.len());
 }
 
@@ -121,18 +121,18 @@ fn wait_for_code(listener: TcpListener, state: &str, timeout: Duration) -> Resul
                 let result = if parts.next() == Some("GET") { callback_code(parts.next().unwrap_or(""), state) } else { Ok(None) };
                 match result {
                     Ok(Some(code)) => {
-                        reply(&mut stream, "200 OK", "Google authorization received. Return to Karmyatra to finish signing in. You can close this tab.");
+                        reply(&mut stream, "200 OK", "Google authorization received. Return to karmyatra. to finish signing in. You can close this tab.");
                         return Ok(code);
                     }
-                    Err(error) => { reply(&mut stream, "400 Bad Request", "Authorization was not completed. Return to Karmyatra and try again."); return Err(error); }
-                    Ok(None) => reply(&mut stream, "400 Bad Request", "This request does not match the active Karmyatra sign-in. Return to the app."),
+                    Err(error) => { reply(&mut stream, "400 Bad Request", "Authorization was not completed. Return to karmyatra. and try again."); return Err(error); }
+                    Ok(None) => reply(&mut stream, "400 Bad Request", "This request does not match the active karmyatra. sign-in. Return to the app."),
                 }
             }
             Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => std::thread::sleep(Duration::from_millis(50)),
             Err(_) => return Err("Could not receive the Google sign-in callback.".into()),
         }
     }
-    Err("Google sign-in timed out. Return to Karmyatra and try again.".into())
+    Err("Google sign-in timed out. Return to karmyatra. and try again.".into())
 }
 
 fn authorize(app: tauri::AppHandle, calendar: bool) -> Result<GoogleTokens, String> {
@@ -209,7 +209,7 @@ mod tests {
             write!(stream, "GET {path} HTTP/1.1\r\nHost: {addr}\r\n\r\n").unwrap();
             let mut response = String::new();
             stream.read_to_string(&mut response).unwrap();
-            assert!(response.contains("Karmyatra"));
+            assert!(response.contains("karmyatra."));
         }
         assert_eq!(thread.join().unwrap().unwrap(), "authorized");
     }

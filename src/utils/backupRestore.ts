@@ -37,7 +37,7 @@ export async function exportAllUserData(uid: string): Promise<{ saved: boolean; 
   const saved = await saveTextFile(
     `karmyatra_full_backup_${Date.now()}.json`,
     JSON.stringify(payload, null, 2),
-    { name: 'Karmyatra backup', extensions: ['json'] },
+    { name: 'karmyatra. backup', extensions: ['json'] },
   );
   return { saved, cachedOffline };
 }

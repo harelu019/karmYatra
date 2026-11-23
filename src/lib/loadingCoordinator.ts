@@ -29,7 +29,7 @@ const STEP_WEIGHTS: Record<StartupStepId, number> = {
 };
 
 const STEP_LABELS: Record<StartupStepId, string> = {
-  runtime: 'Starting Karmyatra',
+  runtime: 'Starting karmyatra.',
   identity: 'Restoring your workspace',
   storage: 'Opening workspace storage',
   data: 'Loading saved workspace data',

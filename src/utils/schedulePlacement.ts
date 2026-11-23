@@ -22,3 +22,7 @@ export function scheduleGestureSlot(original: ScheduleSlot, kind: ScheduleGestur
 export function clockLabel(minute: number) {
   return `${String(Math.floor(minute / 60)).padStart(2, '0')}:${String(minute % 60).padStart(2, '0')}`;
 }
+
+export function scheduleMinuteAt(clientY: number, timelineTop: number, hourHeight: number): number {
+  return (clientY - timelineTop) / hourHeight * 60;
+}

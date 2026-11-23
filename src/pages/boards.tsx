@@ -319,7 +319,7 @@ export default function BoardsPage() {
                               >
                                 <Check aria-hidden="true" />
                               </button>
-                              <button type="button" onClick={() => setInspectingTask(task)} className="task-detail-trigger completion-title min-w-0 text-left text-xs font-medium text-foreground truncate hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                              <button data-keyboard-item={task.id} type="button" onClick={() => setInspectingTask(task)} className="task-detail-trigger completion-title min-w-0 text-left text-xs font-medium text-foreground truncate hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
                                 {task.title}
                               </button>
                             </div>
@@ -394,7 +394,7 @@ export default function BoardsPage() {
                       >
                         <div className="flex items-center gap-[0.8625rem]">
                           <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
-                          <button type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger completion-title min-w-0 text-left text-xs font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                          <button data-keyboard-item={task.id} type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger completion-title min-w-0 text-left text-xs font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                             {task.title}
                           </button>
                         </div>

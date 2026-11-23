@@ -128,7 +128,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     setLastError('');
     try {
       // A separate in-memory Auth instance avoids auth/user-mismatch and keeps
-      // Calendar account selection independent from the Karmyatra login.
+      // Calendar account selection independent from the karmyatra. login.
       await setPersistence(calendarOAuthAuth, inMemoryPersistence);
       const credentialResult = await authenticateGoogle(calendarOAuthAuth, provider, true);
       const token = credentialResult.accessToken;
@@ -151,7 +151,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       const pendingEmail = (error as { customData?: { email?: string } })?.customData?.email;
       if (pendingCredential?.accessToken && pendingEmail && connectTicket === operation.current) {
         try {
-          // Firebase may reject an OAuth identity because of a Karmyatra account
+          // Firebase may reject an OAuth identity because of a karmyatra. account
           // collision even though the Google Calendar grant itself is valid.
           // Use the returned Google token directly; do not link or switch users.
           const applied = await syncWithToken(pendingCredential.accessToken, pendingEmail);
@@ -169,9 +169,9 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
         'auth/operation-not-allowed': 'Google sign-in is disabled for this Firebase project. Enable the Google provider, then reconnect.',
         'auth/popup-blocked': 'The Google sign-in window was blocked. Allow popups for this app and try again.',
         'auth/network-request-failed': 'Could not reach Firebase Auth. Check your connection and try again.',
-        'auth/credential-already-in-use': 'Firebase could not use this Google identity for Calendar. Your Karmyatra sign-in was left unchanged; choose the Google account you want to sync and try again.',
-        'auth/account-exists-with-different-credential': 'Firebase could not use this Google identity for Calendar. Your Karmyatra sign-in was left unchanged; choose the Google account you want to sync and try again.',
-        'auth/user-mismatch': 'Google could not confirm the selected Calendar account. Your Karmyatra sign-in was left unchanged; choose the Google account you want to sync and try again.',
+        'auth/credential-already-in-use': 'Firebase could not use this Google identity for Calendar. Your karmyatra. sign-in was left unchanged; choose the Google account you want to sync and try again.',
+        'auth/account-exists-with-different-credential': 'Firebase could not use this Google identity for Calendar. Your karmyatra. sign-in was left unchanged; choose the Google account you want to sync and try again.',
+        'auth/user-mismatch': 'Google could not confirm the selected Calendar account. Your karmyatra. sign-in was left unchanged; choose the Google account you want to sync and try again.',
         'auth/popup-closed-by-user': 'The Google Calendar sign-in window was closed before linking completed.',
       };
       const message = (code && authMessages[code]) || (error instanceof Error ? error.message : 'Google Calendar could not be connected.');

@@ -48,7 +48,7 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
     <div className="flex w-full min-w-0 flex-col">
       <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-[1.15rem] sm:gap-[1.4375rem]">
-          {checkbox ?? <button type="button" role="checkbox" aria-checked={completed}
+          {checkbox ?? <button type="button" role="checkbox" data-keyboard-complete aria-checked={completed}
             aria-label={`${completed || task.status === 'dropped' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={disabled} onClick={onComplete}
             className="completion-checkbox task-completion-checkbox task-status-control relative size-7 disabled:cursor-wait">
             <Check aria-hidden="true" />
@@ -96,7 +96,7 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
             <span className="text-[10px] tabular-nums text-muted-foreground">{duration(task.estimatedMinutes)}</span>
           </div>
           {!selecting && !completed && task.status !== 'dropped' ? <button type="button" disabled={disabled} onClick={onFocus}
-            aria-label={`Start focus on ${task.title}`} title="Start focus timer on this task"
+            data-keyboard-start-focus aria-label={`Start focus on ${task.title}`} title="Start focus timer on this task"
             className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary shadow-xs transition-[background-color,color,transform] duration-200 hover:bg-primary hover:text-primary-foreground active:scale-95 disabled:opacity-50">
             <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
           </button> : <span className="w-8" aria-hidden="true" />}

@@ -92,7 +92,7 @@ export function ImmersionDialog({
                 {MODE_LABELS[scene.mode]}
               </Dialog.Title>
               <span className="text-[9px] font-semibold uppercase tracking-[.25em] text-[var(--immersion-ink-subtle)]">
-                Karmyatra
+                karmyatra.
               </span>
               <button
                 type="button"

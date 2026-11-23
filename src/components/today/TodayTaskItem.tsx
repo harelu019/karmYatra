@@ -1,3 +1,5 @@
+import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
+import { useSettings } from '@/context/SettingsContext';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { completionMotion } from '@/components/ui/completion-motion';
 import * as React from 'react';
@@ -14,6 +16,8 @@ interface TodayTaskItemProps {
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
   activeBlockName?: string;
+  completion: ReturnType<typeof useSmoothCompletion>;
+  listInstance?: string;
   isDraggable?: boolean;
   isDragging?: boolean;
 }
@@ -26,10 +30,13 @@ export function TodayTaskItem({
   onStartFocus,
   onInspect,
   activeBlockName,
+  completion,
+  listInstance,
   isDraggable = true,
   isDragging = false,
 }: TodayTaskItemProps) {
-  const completion = useSmoothCompletion(task.id);
+  const { settings } = useSettings();
+  const rowId = listInstance ? `${listInstance}-${task.id}` : task.id;
   const settling = completion.isCompleting(task.id);
   const isCompleted = (task.status === 'finished' && !completion.isReopening(task.id)) || settling;
   const canDrag = isDraggable && task.status !== 'finished';
@@ -53,7 +60,7 @@ export function TodayTaskItem({
   const innerContent = <TaskRowBody task={task} category={category} recordedMinutes={recordedMinutes}
     completed={isCompleted} disabled={completion.isSaving(task.id)}
     onComplete={handleCheckboxClick} onFocus={handlePlayClick}
-    title={<button type="button" data-task-open aria-keyshortcuts={canDrag ? 'Alt+ArrowUp Alt+ArrowDown Alt+ArrowRight' : undefined}
+    title={<button type="button" data-task-open data-keyboard-item={rowId} aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:startFocus', ...(canDrag ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
       onKeyDown={event => {
         if (!canDrag || !event.altKey || event.key !== 'ArrowRight') return;
         event.preventDefault();
@@ -66,15 +73,16 @@ export function TodayTaskItem({
 
   const rowMotion = completionMotion();
   if (canDrag) return <motion.li {...rowMotion} layout={isDragging ? false : rowMotion.layout} style={{ overflow: 'visible' }}
-    id={task.id} data-task-reorder-row={task.id} data-completing={settling}>{row}</motion.li>;
+    id={rowId} data-task-reorder-row={task.id} data-completing={settling}>{row}</motion.li>;
 
+  const StaticRow = listInstance ? motion.li : motion.div;
   return (
-    <motion.div
+    <StaticRow
       {...completionMotion()}
       data-completing={settling}
-      id={task.id}
+      id={rowId}
     >
       {row}
-    </motion.div>
+    </StaticRow>
   );
 }

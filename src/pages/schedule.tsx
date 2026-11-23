@@ -1,12 +1,16 @@
+import { createPortal } from 'react-dom';
+import { TODAY_AGENDA_DRAG, type TodayAgendaDrag } from '@/utils/todayAgendaDrop';
+import { focusKeyboardElement, visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
 import { DailyBlockAccent, dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
+import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { useScheduleGesture, type ScheduleGestureItem, type ScheduleGesturePreview } from '@/hooks/useScheduleGesture';
-import { blockSlot, blockSlotTimes } from '@/utils/dailyBlockTime';
+import { blockSlot, blockSlotTimes, segmentTimelineBounds } from '@/utils/dailyBlockTime';
 import { forecastFocusQueue, type FocusForecastTile } from '@/utils/focusQueueForecast';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { layoutOverlappingCalendar, timelineTileBounds } from '@/utils/timelineLayout';
-import { clockLabel, scheduleGestureSlot } from '@/utils/schedulePlacement';
+import { clockLabel, scheduleGestureSlot, scheduleMinuteAt } from '@/utils/schedulePlacement';
 import { eventAccent, validScheduleColor } from '@/components/schedule/calendarColors';
 import type { NewCalendarEvent } from '@/hooks/useCalendarEvents';
 import './schedule.css';
@@ -46,11 +50,11 @@ import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { useSettings } from '@/context/SettingsContext';
 import type { CalendarEvent } from '@/hooks/useCalendarEvents';
-import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { SegmentModal } from '@/components/SegmentModal';
 import { useGoals } from '@/hooks/useGoals';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
-import { ScheduleSegmentCard, segmentTimelineBounds } from '@/components/schedule/ScheduleSegmentCard';
+import { ScheduleSegmentCard, type BlockAction } from '@/components/schedule/ScheduleSegmentCard';
 import { EditSessionModal } from '@/components/focus/EditSessionModal';
 import type { FocusSession } from '@/types/focus';
 import { HabitTemplatesPanel } from '@/pages/habit-templates';
@@ -99,15 +103,6 @@ function timeToMinutes(value?: string): number | null {
   return hours * 60 + minutes;
 }
 
-function findSegmentForTime(segments: { id: string; name: string; startTime: string; endTime: string; endsNextDay?: boolean }[], minute: number) {
-  return segments.find((segment) => {
-    const start = timeToMinutes(segment.startTime);
-    const end = timeToMinutes(segment.endTime);
-    if (start === null || end === null) return false;
-    return segment.endsNextDay || end <= start ? minute >= start : minute >= start && minute < end;
-  });
-}
-
 function safeSessionDateId(startedAt?: string, attributedDayId?: string): string | undefined {
   if (attributedDayId) return attributedDayId;
   if (!startedAt) return undefined;
@@ -115,7 +110,16 @@ function safeSessionDateId(startedAt?: string, attributedDayId?: string): string
 }
 
 export default function SchedulePage() {
-  const [selectedDate, setSelectedDate] = useState(() => new Date());
+  return <ScheduleWorkspace />;
+}
+
+export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }: {
+  quickDateId?: string; taskRequest?: { id: string }; onQuickNavigate?: () => void;
+}) {
+  const quick = Boolean(quickDateId);
+  const calendarId = React.useId();
+  const summaryId = `${calendarId}-summary`;
+  const [selectedDate, setSelectedDate] = useState(() => quickDateId ? parseISO(quickDateId) : new Date());
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('day');
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [dayTasksExpanded, setDayTasksExpanded] = useState(false);
@@ -123,14 +127,17 @@ export default function SchedulePage() {
   const [showRecorded, setShowRecorded] = useState(true);
   const [showCompleted, setShowCompleted] = useState(true);
   const [showPlannerSummary, setShowPlannerSummary] = useState(false);
+  const [cursorMinute, setCursorMinute] = useState<number | null>(null);
   const [showTemplates, setShowTemplates] = useState(false);
   const [taskSeed, setTaskSeed] = useState<{ date: string; time?: string } | null>(null);
   const [eventSeed, setEventSeed] = useState<NewCalendarEvent | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
-  const HOUR_HEIGHT = density === 'compact' ? 48 : 66;
-  const shelfHeight = dayTasksExpanded ? 172 : 54;
+  const HOUR_HEIGHT = quick || density === 'compact' ? 48 : 66;
+  const shelfHeight = dayTasksExpanded ? (quick ? 112 : 172) : quick ? 38 : 54;
   const [segmentModalOpen, setSegmentModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
+  const [segmentToDelete, setSegmentToDelete] = useState<{ id: string; name: string; dateId: string } | null>(null);
+  const [deletingSegment, setDeletingSegment] = useState(false);
   const [trackingSegmentId, setTrackingSegmentId] = useState<string | null>(null);
   const [editingEvent, setEditingEvent] = useState<CalendarEvent | null>(null);
   const [chillOpener, setChillOpener] = useState<HTMLElement | null>(null);
@@ -139,7 +146,8 @@ export default function SchedulePage() {
   const nowMarker = React.useRef<HTMLDivElement>(null);
   const clock = new Date(useWallClock());
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
-  const [, setLocation] = useLocation();
+  const [, navigate] = useLocation();
+  const setLocation = (href: string) => { onQuickNavigate?.(); navigate(href); };
   const search = useSearch();
   const openedCalendarLink = React.useRef('');
   const { sessions, editSession, deleteSession } = useFocusSessions();
@@ -163,6 +171,7 @@ export default function SchedulePage() {
   const { allTasks, getTaskById, getTasksForDates, addTask, editTask, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
   const { settings, updateSetting } = useSettings();
+  const showShortcutHints = useShortcutHints(settings);
   const { calendar: calendarEventState } = useCalendarIntegration();
   const { events, removeEvent } = calendarEventState;
   const { goals } = useGoals();
@@ -189,9 +198,64 @@ export default function SchedulePage() {
   };
 
   useEffect(() => {
+    if (quickDateId) setSelectedDate(parseISO(quickDateId));
+  }, [quickDateId]);
+  const handledRequest = React.useRef<typeof taskRequest>();
+  useEffect(() => {
+    if (!taskRequest) { handledRequest.current = undefined; return; }
+    if (handledRequest.current === taskRequest) return;
+    const task = getTaskById(taskRequest.id);
+    if (task) { handledRequest.current = taskRequest; setInspectingTask(task); }
+  }, [taskRequest, getTaskById]);
+
+  const onCalendarKey = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (!settings.enableShortcuts || event.defaultPrevented || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+      event.nativeEvent.isComposing || !(event.target instanceof HTMLElement) || openKeyboardOverlay()) return;
+    const canvas = event.currentTarget;
+    const target = event.target;
+    const dateId = toDateId(selectedDate);
+    if (viewMode === 'month') {
+      const days = visibleKeyboardElements(canvas, '[data-keyboard-month-day]');
+      const active = target === canvas ? days.find(day => day.dataset.keyboardMonthDay === dateId) : target;
+      const index = active ? days.indexOf(active) : -1;
+      const offset = ({ ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 } as Record<string, number>)[event.key];
+      if (index < 0 || !offset) return;
+      event.preventDefault();
+      const destination = addDays(parseISO(active!.dataset.keyboardMonthDay!), offset);
+      const nextId = toDateId(destination);
+      setSelectedDate(destination);
+      requestAnimationFrame(() => focusKeyboardElement(canvas.querySelector<HTMLElement>(`[data-keyboard-month-day="${nextId}"]`)));
+      return;
+    }
+    if (target !== canvas) {
+      if (!(event.key === 'ArrowUp' || event.key === 'ArrowDown') || !target.matches('[data-keyboard-item]')) return;
+      const lane = target.closest('[data-schedule-timeline]') ?? canvas;
+      const items = visibleKeyboardElements(lane, '[data-keyboard-item]').sort((a, b) =>
+        a.getBoundingClientRect().top - b.getBoundingClientRect().top || a.getBoundingClientRect().left - b.getBoundingClientRect().left);
+      const next = items[items.indexOf(target) + (event.key === 'ArrowUp' ? -1 : 1)];
+      if (next) { event.preventDefault(); focusKeyboardElement(next); }
+      return;
+    }
+    if (event.key === 'Enter' && cursorMinute !== null) {
+      event.preventDefault();
+      openNewEvent(dateId, cursorMinute);
+    } else if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+      event.preventDefault();
+      const firstVisible = Math.round((canvas.scrollTop / HOUR_HEIGHT * 60) / 30) * 30;
+      const next = Math.min(1410, Math.max(0, (cursorMinute ?? firstVisible) + (event.key === 'ArrowUp' ? -30 : 30)));
+      setCursorMinute(next);
+      requestAnimationFrame(() => canvas.querySelector('[data-keyboard-time-cursor]')?.scrollIntoView({ block: 'nearest', inline: 'nearest' }));
+    }
+  };
+
+  useEffect(() => {
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || !settings.enableShortcuts || isTypingTarget(event.target)) return;
-      if (document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"], [role="menu"][data-state="open"]')) return;
+      const inQuick = event.target instanceof Element && Boolean(event.target.closest('#today-agenda'));
+      if (inQuick !== quick) return;
+      if (openKeyboardOverlay() || event.getModifierState('AltGraph')) return;
+      if (event.target instanceof Element && event.target.closest('[data-keyboard-tabs]') &&
+          ['ArrowLeft', 'ArrowRight'].includes(event.key) && !event.altKey && !event.ctrlKey && !event.metaKey) return;
       const bindings = settings.keyboardBindings;
       const actions: Array<[string, () => void]> = [
         ['schedule:day', () => setViewMode('day')], ['schedule:week', () => setViewMode('week')],
@@ -201,14 +265,18 @@ export default function SchedulePage() {
         ['schedule:nextDay', () => setSelectedDate(date => addDays(date, 1))],
         ['schedule:now', () => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }], ['schedule:newEvent', () => openNewEvent()],
       ];
-      const action = actions.find(([id]) => shortcutMatches(event, shortcutBinding(bindings, id)));
+      const action = actions.find(([id]) => {
+        if (quick && id !== 'schedule:newEvent' && id !== 'schedule:now') return false;
+        const binding = shortcutBinding(bindings, id);
+        return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
+      });
       if (!action) return;
       event.preventDefault();
       if (!event.repeat) action[1]();
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settings.enableShortcuts, settings.keyboardBindings, settings.reduceMotion, viewMode, selectedDate, todayId, nowMinutes]);
+  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, settings.reduceMotion, viewMode, selectedDate, todayId, nowMinutes, quick]);
 
   const weekDays = useMemo(() => {
     const start = startOfWeek(selectedDate, { weekStartsOn: weekStart });
@@ -223,7 +291,7 @@ export default function SchedulePage() {
   const scheduleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : viewMode === 'week' ? weekDateIds : [toDateId(selectedDate)], [viewMode, monthDays, weekDateIds, selectedDate]);
   const segmentsByDate = useScheduleSegments(scheduleDateIds);
   const selectedDateId = toDateId(selectedDate);
-  const { savedHabits: habitLibrary, segments: selectedDaySegments, allDayHabits, segmentTemplates, dayTemplates, historyLogs, createSegment, updateSegment, updateSegmentPlacement, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState } = useHabits(selectedDateId);
+  const { savedHabits: habitLibrary, segments: selectedDaySegments, loading: blocksLoading, historyLogs, createSegment, updateSegment, updateSegmentPlacement, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState, updateHistoryState } = useHabits(selectedDateId);
   const trackingSegment = selectedDaySegments.find((segment) => segment.id === trackingSegmentId) ?? null;
   const savedHabits = useMemo(() => habitLibrary.filter(habit => !habit.archivedAt), [habitLibrary]);
 
@@ -258,6 +326,7 @@ export default function SchedulePage() {
     setEditingEvent(event);
   };
   useEffect(() => {
+    if (quick) return;
     const query = new URLSearchParams(search);
     const date = query.get('date');
     const id = query.get('event');
@@ -273,7 +342,7 @@ export default function SchedulePage() {
       setEditingEvent(event); setSelectedDate(parseISO(event.dateId)); setViewMode('day');
     }
     openedCalendarLink.current = key;
-  }, [search, events]);
+  }, [quick, search, events]);
   const eventTarget = (event: CalendarEvent): ScheduleGestureItem => {
     const start = timeToMinutes(event.startTime) ?? 0;
     const end = timeToMinutes(event.endTime) ?? start + 30;
@@ -327,12 +396,11 @@ export default function SchedulePage() {
         const scheduledTime = dayOnly ? task.scheduledTime : shelf ? '' : clockLabel(slot.start);
         const estimatedMinutes = !shelf && kind && kind !== 'move' ? slot.end - slot.start : task.estimatedMinutes;
         if (slot.dateId === task.dateId && (scheduledTime ?? '') === (task.scheduledTime ?? '') && estimatedMinutes === task.estimatedMinutes) return;
-        const destinationBlocks = slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[slot.dateId] ?? [];
-        const existingBlock = slot.dateId === task.dateId && destinationBlocks.find(segment => segment.id === task.segmentId);
-        const targetSegment = existingBlock || (scheduledTime ? findSegmentForTime(destinationBlocks, timeToMinutes(scheduledTime) ?? 0) : undefined);
+        const timeChanged = (scheduledTime ?? '') !== (task.scheduledTime ?? '') || slot.dateId !== task.dateId;
         await editTask(id, {
-          dateId: slot.dateId, isInbox: false, scheduledTime: scheduledTime ?? '', estimatedMinutes,
-          segmentId: targetSegment?.id ?? '', segmentName: targetSegment?.name ?? '',
+          dateId: slot.dateId, isInbox: false,
+          ...(!dayOnly && timeChanged ? { scheduledTime: scheduledTime ?? '' } : {}),
+          estimatedMinutes,
         }, { dateId: task.dateId, status: task.status, scheduledTime: task.scheduledTime, estimatedMinutes: task.estimatedMinutes });
       }
       toast.success(shelf && !dayOnly ? 'Moved to the all-day shelf' : dayOnly ? 'Date updated' : `Scheduled for ${clockLabel(slot.start)}`);
@@ -346,12 +414,38 @@ export default function SchedulePage() {
   const handleTaskDrop = (event: React.DragEvent<HTMLElement>, dateId: string, minute?: number, dayOnly = false) => {
     event.preventDefault();
     event.stopPropagation();
-    const task = findTask(event.dataTransfer.getData('text/plain'));
+    const task = findTask(event.dataTransfer.getData('application/x-karmyatra-task') || event.dataTransfer.getData('text/plain'));
     if (!task) return;
     const item = taskTarget(task);
     const slot = minute === undefined ? { ...item.slot, dateId } : scheduleGestureSlot(item.slot, 'move', dateId, minute);
     void commitPlacement({ item, slot, shelf: minute === undefined, dayOnly, kind: 'move' });
   };
+
+  const [quickDragMinute, setQuickDragMinute] = useState<number | null>(null);
+  const quickCommit = React.useRef({ findTask, taskTarget, commitPlacement });
+  quickCommit.current = { findTask, taskTarget, commitPlacement };
+  useEffect(() => {
+    const scroll = scrollRef.current;
+    if (!quick || !scroll) return;
+    const fromRow = (event: Event) => {
+      const detail = (event as CustomEvent<TodayAgendaDrag>).detail;
+      if (detail.kind === 'leave') { setQuickDragMinute(null); return; }
+      const grid = scroll.querySelector<HTMLElement>('[data-schedule-timeline]');
+      if (!grid) return;
+      const bounds = grid.getBoundingClientRect();
+      const minute = scheduleMinuteAt(detail.y, bounds.top, HOUR_HEIGHT);
+      const { findTask, taskTarget, commitPlacement } = quickCommit.current;
+      const task = findTask(detail.taskId);
+      if (!task || minute < 0 || minute >= 1440) { setQuickDragMinute(null); return; }
+      const item = taskTarget(task);
+      const slot = scheduleGestureSlot(item.slot, 'move', selectedDateId, minute);
+      if (detail.kind === 'preview') { setQuickDragMinute(slot.start); return; }
+      setQuickDragMinute(null);
+      void commitPlacement({ item, slot, shelf: false, kind: 'move' });
+    };
+    scroll.addEventListener(TODAY_AGENDA_DRAG, fromRow);
+    return () => scroll.removeEventListener(TODAY_AGENDA_DRAG, fromRow);
+  }, [quick, HOUR_HEIGHT, selectedDateId]);
 
   const resizeHandles = (item: ScheduleGestureItem) => <>
     {(['start', 'end'] as const).map(edge => <span key={edge} aria-hidden="true"
@@ -365,6 +459,7 @@ export default function SchedulePage() {
     const item = eventTarget(event);
     return <button key={event.id} type="button"
       className={`schedule-entry schedule-event ${placement ? 'schedule-positioned' : ''} ${month ? 'schedule-month-entry' : ''} ${readOnly ? '' : 'schedule-movable'}`}
+      data-keyboard-item={`event:${event.id}`}
       style={{ ...calendarAccent(eventAccent(event)), ...(placement ? timelineStyle(placement) : {}) }}
       onPointerDown={readOnly ? undefined : pointer => gesture.start(pointer, item)}
       onKeyDown={readOnly || !settings.enableShortcuts ? undefined : key => gesture.onCardKey(key, item)}
@@ -415,7 +510,7 @@ export default function SchedulePage() {
           ><Check aria-hidden="true" /></span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
+          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-keyboard-item={`task:${task.id}`} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
           {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
@@ -444,7 +539,7 @@ export default function SchedulePage() {
     setSegmentModalOpen(true);
   };
 
-  const handleSegmentAction = async (segment: TimeSegment, action: 'duplicate' | 'split' | 'tomorrow' | 'template' | 'track') => {
+  const handleSegmentAction = async (segment: TimeSegment, action: Exclude<BlockAction, 'delete'>) => {
     if (action === 'track') { setTrackingSegmentId(segment.id); return; }
     try {
       if (action === 'duplicate') await duplicateSegment(segment.id);
@@ -454,6 +549,20 @@ export default function SchedulePage() {
       toast.success(action === 'template' ? 'Block template saved' : action === 'tomorrow' ? 'Block moved to tomorrow' : action === 'split' ? 'Block split' : 'Block duplicated');
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update this block');
+    }
+  };
+
+  const confirmSegmentDeletion = async () => {
+    if (!segmentToDelete || segmentToDelete.dateId !== selectedDateId || blocksLoading || deletingSegment) return;
+    setDeletingSegment(true);
+    try {
+      await deleteSegment(segmentToDelete.id);
+      setSegmentToDelete(null);
+      toast.success('Block deleted');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete this block');
+    } finally {
+      setDeletingSegment(false);
     }
   };
 
@@ -521,7 +630,7 @@ export default function SchedulePage() {
       const end = to === selectedDayEnd ? DAY_END_MINUTES : Math.max(start + 1, wallMinute(to));
       return { item: { type: 'forecast' as const, value: tile }, key: tile.key, ...geometry(start, end, 24) };
     });
-    const split = !compact && settings.scheduleTimelineLayout === 'split';
+    const split = !quick && !compact && settings.scheduleTimelineLayout === 'split';
     const timelineItems = split ? layoutOverlappingCalendar<TimelineItem>(plan)
       : layoutOverlappingCalendar<TimelineItem>([...plan, ...logged, ...projected]);
     const recordedItems = split ? layoutOverlappingCalendar<TimelineItem>([...logged, ...projected]) : [];
@@ -539,7 +648,7 @@ export default function SchedulePage() {
       ? sleepEnd <= sleepStart ? [[sleepStart, DAY_END_MINUTES], [0, sleepEnd]] : [[sleepStart, sleepEnd]]
       : [];
     const slotMinute = (event: { clientY: number; currentTarget: HTMLDivElement }) =>
-      (event.clientY - event.currentTarget.getBoundingClientRect().top) / HOUR_HEIGHT * 60;
+      scheduleMinuteAt(event.clientY, event.currentTarget.getBoundingClientRect().top, HOUR_HEIGHT);
 
     const renderPlacement = (placement: TimelinePlacement<TimelineItem>) => {
       const entry = placement.item;
@@ -568,8 +677,17 @@ export default function SchedulePage() {
         colorClass={dailyBlockGradient(daySegments.indexOf(segment))}
         tasks={(tasksByDate[dateId] ?? []).filter(task => task.segmentId === segment.id && task.status !== 'dropped')}
         onInspectTask={setInspectingTask}
+        onToggleTask={toggleTaskStatus}
+        habitStates={Object.fromEntries(segment.habits.map(habit => [habit.id, historyLogs[habit.id]?.[dateId]]))}
+        onToggleHabit={(habit, state) => updateHistoryState(habit.id, dateId, state)}
         onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }}
-        onAction={action => void handleSegmentAction(segment, action)} />;
+        onAction={action => {
+          if (action === 'delete') {
+            if (dateId !== selectedDateId) setSelectedDate(date);
+            setSegmentToDelete({ id: segment.id, name: segment.name, dateId });
+          } else if (action === 'track' && dateId !== selectedDateId) { setSelectedDate(date); setViewMode('day'); setTrackingSegmentId(segment.id); }
+          else void handleSegmentAction(segment, action);
+        }} />;
     };
 
     return (
@@ -591,11 +709,11 @@ export default function SchedulePage() {
         <div data-schedule-shelf={dateId} className="schedule-shelf"
           style={{ height: shelfHeight }} onDragOver={event => event.preventDefault()}
           onDrop={event => handleTaskDrop(event, dateId)}>
-          {dayTasksExpanded ? <div id={`schedule-shelf-${dateId}`} className="schedule-shelf-items">
+          {dayTasksExpanded ? <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-items">
             {allDayEvents.map(event => renderEvent(event))}
             {floatingTasks.map(task => renderCalendarTask(task, true))}
             {!allDayEvents.length && !floatingTasks.length && <span className="text-xs text-muted-foreground">No all-day items</span>}
-          </div> : <div id={`schedule-shelf-${dateId}`} className="schedule-shelf-preview">
+          </div> : <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-preview">
             {allDayEvents[0] && renderEvent(allDayEvents[0], undefined, true)}
             {(floatingTasks.length > 0 || allDayEvents.length > 1) && <button type="button" onClick={() => setDayTasksExpanded(true)}
               className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-medium text-primary hover:bg-primary/10">
@@ -610,6 +728,11 @@ export default function SchedulePage() {
           onDoubleClick={event => { if (event.target === event.currentTarget && !gesture.consumeClick()) openNewEvent(dateId, slotMinute(event)); }}>
           {sleepRanges.filter(([start, end]) => end > start).map(([start, end]) => <div key={start} className="schedule-sleep-range"
             style={geometry(start, end, 0)}><button type="button" onClick={() => setLocation('/settings?category=plannerTasks#sleep-block-settings')} title="Sleep settings">Sleep</button></div>)}
+          {quickDragMinute !== null && <div aria-hidden="true" className="schedule-drop-preview"
+            style={{ top: quickDragMinute / 60 * HOUR_HEIGHT, minHeight: 18 }}>{clockLabel(quickDragMinute)}</div>}
+          {dateId === selectedDateId && cursorMinute !== null && <span data-keyboard-time-cursor className="schedule-keyboard-cursor"
+            style={{ top: cursorMinute / 60 * HOUR_HEIGHT, height: HOUR_HEIGHT / 2 }}
+            role="status">{clockLabel(cursorMinute)} · Enter to add event</span>}
           <div className={`schedule-plan-lane ${split ? 'schedule-plan-lane-split' : ''}`}>{timelineItems.map(renderPlacement)}</div>
           {split && <div className="schedule-recorded-lane">{recordedItems.map(renderPlacement)}</div>}
           {isToday && <div ref={nowMarker} className="schedule-now" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span>{clockLabel(nowMinutes)}</span></div>}
@@ -624,25 +747,26 @@ export default function SchedulePage() {
       ? `${format(weekDays[0], 'MMM d')} – ${format(weekDays[6], 'MMM d, yyyy')}`
       : format(selectedDate, 'MMMM yyyy');
   return (
-    <div className="workspace-page schedule-page w-full">
-      <header className="schedule-toolbar">
+    <div className={quick ? 'schedule-page schedule-page-quick' : 'workspace-page schedule-page w-full'}>
+      {!quick && <header className="schedule-toolbar">
         <div className="schedule-toolbar-heading">
           <h1>{headerLabel}</h1>
-          <div className="schedule-date-controls" role="group" aria-label="Choose schedule date">
-            <Button variant="outline" size="sm" type="button" title={shortcutBinding(settings.keyboardBindings, 'schedule:today')}
-              aria-current={selectedDateId === todayId ? 'date' : undefined} onClick={() => setSelectedDate(new Date())}>Today</Button>
-            <span className="schedule-date-stepper">
-              <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(-1)} aria-label={`Previous ${viewMode}`}><ChevronLeft className="size-4" /></Button>
-              <Button variant="ghost" size="icon" type="button" onClick={() => stepRange(1)} aria-label={`Next ${viewMode}`}><ChevronRight className="size-4" /></Button>
-            </span>
-            <DateJump date={selectedDate} onSelect={setSelectedDate} />
-          </div>
+          {selectedDateId !== todayId && <Button variant="outline" size="sm" type="button"
+            title={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'schedule:today') : undefined}
+            onClick={() => setSelectedDate(new Date())}>Today</Button>}
+        </div>
+        <div className="schedule-date-controls" role="group" aria-label="Choose schedule date">
+          <Button variant="outline" size="icon" type="button" onClick={() => stepRange(-1)} aria-label={`Previous ${viewMode}`}
+            title={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'schedule:previous') : undefined}><ChevronLeft className="size-4" /></Button>
+          <DateJump date={selectedDate} onSelect={setSelectedDate} />
+          <Button variant="outline" size="icon" type="button" onClick={() => stepRange(1)} aria-label={`Next ${viewMode}`}
+            title={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'schedule:next') : undefined}><ChevronRight className="size-4" /></Button>
         </div>
         <div className="schedule-toolbar-views">
-          <div className="schedule-view-control" role="group" aria-label="Schedule view">
+          <div className="schedule-view-control" role="group" data-keyboard-tabs aria-label="Schedule view">
             {(['day', 'week', 'month'] as ScheduleViewMode[]).map(mode =>
               <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
-                title={shortcutBinding(settings.keyboardBindings, `schedule:${mode}`)}>{mode}</button>)}
+                title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, `schedule:${mode}`)}>{mode}</button>)}
           </div>
           <DropdownMenu>
             <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Schedule display options"><SlidersHorizontal className="size-4" /></Button></DropdownMenuTrigger>
@@ -662,8 +786,9 @@ export default function SchedulePage() {
             </DropdownMenuContent>
           </DropdownMenu>
         </div>
-      </header>
+      </header>}
 
+      {createPortal(<>
       <ChillSessionDialog anchorElement={chillOpener} session={editingChill} onClose={() => setEditingChill(null)} />
       {editingFocusSession && <EditSessionModal session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />}
       <EventEditor open={Boolean(editingEvent || eventSeed)} event={editingEvent}
@@ -681,8 +806,22 @@ export default function SchedulePage() {
             }} />}
         </DialogContent>
       </Dialog>
+      <AlertDialog open={Boolean(segmentToDelete)} onOpenChange={open => { if (!open && !deletingSegment) setSegmentToDelete(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Delete {segmentToDelete?.name}?</AlertDialogTitle>
+            <AlertDialogDescription>Linked tasks will stay in your task list.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={deletingSegment}>Cancel</AlertDialogCancel>
+            <Button variant="destructive" disabled={deletingSegment || blocksLoading || segmentToDelete?.dateId !== selectedDateId}
+              onClick={() => void confirmSegmentDeletion()}>{deletingSegment ? 'Deleting…' : 'Delete block'}</Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} availableTasks={selectedDayTasks} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
       <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
+      </>, document.body)}
 
       <div className="schedule-workspace">
         <div className="schedule-action-bar">
@@ -693,14 +832,16 @@ export default function SchedulePage() {
               <DropdownMenuItem onSelect={() => openNewEvent()}>Event</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setTaskSeed({ date: selectedDateId })}>Task</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { setViewMode('day'); openSegmentModal(); }}>Daily block</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { setShowPlannerSummary(false); setShowTemplates(true); }}>Use a template</DropdownMenuItem>
+              {!quick && <DropdownMenuItem onSelect={() => { setShowPlannerSummary(false); setShowTemplates(true); }}>Use a template</DropdownMenuItem>}
             </DropdownMenuContent>
           </DropdownMenu>
             {viewMode !== 'month' && (viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
-              <Button size="sm" variant="ghost" onClick={() => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }} title={shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
+              <Button size="sm" variant="ghost" onClick={() => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }} title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
+            {!quick && <>
             <Button size="sm" variant="ghost" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)}>Day’s tasks</Button>
             <Button size="sm" variant="ghost" onClick={() => setLocation(`/daily-blocks?date=${selectedDateId}`)}>Manage blocks</Button>
-            <Button size="sm" variant="ghost" aria-expanded={showPlannerSummary} aria-controls="schedule-summary" onClick={() => setShowPlannerSummary(value => !value)}>{showPlannerSummary ? 'Back to calendar' : 'Summary'}</Button>
+            <Button size="sm" variant="ghost" aria-expanded={showPlannerSummary} aria-controls={summaryId} onClick={() => setShowPlannerSummary(value => !value)}>{showPlannerSummary ? 'Back to calendar' : 'Summary'}</Button>
+            </>}
           </div>
           {chill ? <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Coffee className="size-4 text-teal-600" /><ChillClock session={chill} />
@@ -721,7 +862,9 @@ export default function SchedulePage() {
         </section>}
         <div className="schedule-view-panel" data-open={!showPlannerSummary} ref={node => node?.toggleAttribute('inert', showPlannerSummary)} aria-hidden={showPlannerSummary}>
           <div className="schedule-view-panel-inner">
-        <section className="schedule-scroll" ref={scrollRef} tabIndex={0} aria-label={`${viewMode} calendar`}
+        <section className="schedule-scroll" ref={scrollRef} data-today-agenda-drop={quick || undefined} data-keyboard-primary data-keyboard-canvas data-keyboard-calendar
+          tabIndex={0} aria-label={`${viewMode} calendar`} onKeyDown={onCalendarKey}
+          onBlur={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setCursorMinute(null); }}
           style={{ "--schedule-item-min": `${HOUR_HEIGHT / 2}px` } as React.CSSProperties}
           key={viewMode === 'month' ? 'month' : 'timeline'}>
           {viewMode !== 'month' ? <div key={`${viewMode}-${rangeStart}`} className={`schedule-time-columns ${viewMode === 'week' ? 'schedule-time-columns-week' : ''}`}>
@@ -729,7 +872,7 @@ export default function SchedulePage() {
               <div className="schedule-day-header justify-center"><span className="text-[10px] text-muted-foreground">Time</span></div>
               <div className="schedule-shelf flex items-start justify-center" style={{ height: shelfHeight }}>
                 <button type="button" aria-expanded={dayTasksExpanded} onClick={() => setDayTasksExpanded(value => !value)}
-                  aria-controls={(viewMode === 'week' ? weekDateIds : [selectedDateId]).map(id => `schedule-shelf-${id}`).join(' ')}
+                  aria-controls={(viewMode === 'week' ? weekDateIds : [selectedDateId]).map(id => `${calendarId}-shelf-${id}`).join(' ')}
                   className="flex flex-col items-center gap-0.5 rounded text-[9px] text-muted-foreground hover:text-primary">
                   <ChevronDown className={`size-3 transition-transform motion-reduce:transition-none ${dayTasksExpanded ? '' : '-rotate-90'}`} />All day
                 </button>
@@ -757,13 +900,13 @@ export default function SchedulePage() {
                 return <div key={date} className="schedule-month-cell" data-outside-month={!isSameMonth(day, selectedDate) || undefined}
                   data-schedule-shelf={date} data-schedule-month
                   onDragOver={event => event.preventDefault()} onDrop={event => handleTaskDrop(event, date, undefined, true)}>
-                  <button className={`schedule-date-number ${date === todayId ? 'is-today' : ''}`} type="button"
+                  <button className={`schedule-date-number ${date === todayId ? 'is-today' : ''}`} type="button" data-keyboard-month-day={date}
                     data-selected={date === selectedDateId || undefined} aria-label={format(day, 'EEEE, MMMM d, yyyy')} aria-current={date === todayId ? 'date' : undefined} onClick={openDay}>{format(day, 'd')}</button>
                   {items.slice(0, 3).map(item => {
                     if (item.type === 'event') return renderEvent(item.event, undefined, true);
                     if (item.type === 'segment') return <button key={`segment:${item.segment.id}`} type="button" className="schedule-entry schedule-month-entry schedule-block" onClick={() => { openDay(); openSegmentModal(item.segment); }} title={item.segment.name}>
                       <DailyBlockAccent colorClass={dailyBlockGradient((segmentsByDate[date] ?? []).indexOf(item.segment))} className="schedule-block-accent" />
-                      <span className="truncate">{item.segment.name}</span>
+                      <span className="schedule-block-title task-detail-trigger">{item.segment.name}</span>
                     </button>;
                     const task = item.task;
                     const target = taskTarget(task);
@@ -786,7 +929,7 @@ export default function SchedulePage() {
         </section>
           </div>
         </div>
-        <div id="schedule-summary" className="schedule-view-panel" data-open={showPlannerSummary} ref={node => node?.toggleAttribute('inert', !showPlannerSummary)} aria-hidden={!showPlannerSummary}>
+        <div id={summaryId} data-keyboard-primary tabIndex={-1} className="schedule-view-panel" data-open={showPlannerSummary} ref={node => node?.toggleAttribute('inert', !showPlannerSummary)} aria-hidden={!showPlannerSummary}>
           <div className="schedule-view-panel-inner">
           <div className="space-y-3 border-t border-border p-3 sm:p-4">
           {viewMode === 'day' && <PlanningFeedback tasks={selectedDayTasks} dateId={selectedDateId} />}

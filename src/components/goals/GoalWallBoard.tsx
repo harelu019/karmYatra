@@ -102,7 +102,7 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
     };
   }, []);
   const source = drag ? goalMap.get(drag.id) : undefined;
-  return <div className="overflow-x-auto rounded-xl" aria-label={`${kind === 'goal' ? 'Goals' : 'Promises'} wall. Drag a block by its handle; press Escape to cancel.`}>
+  return <div data-keyboard-primary tabIndex={-1} className="overflow-x-auto rounded-xl" aria-label={`${kind === 'goal' ? 'Goals' : 'Promises'} wall. Drag a block by its handle; press Escape to cancel.`}>
     <p id={`${kind}-wall-drag-help`} className="sr-only">Drag to place a block. Arrow left and right change its column. Arrow up and down change its priority. Escape cancels a drag.</p>
     <p className="mb-3 px-1 text-[10px] text-muted-foreground" role="status">{saving ? 'Saving your wall…' : 'Build your world, one commitment at a time. Drag a handle to rearrange.'}</p>
     <div ref={board} className="goal-cartesian relative min-w-[680px]" style={{ height: layout.rows * cell, backgroundSize: `${cell}px ${cell}px` }}>
@@ -121,7 +121,7 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
         return <motion.article key={goal.id} data-goal-id={goal.id} initial={{ ...box, opacity: 0 }} animate={{ ...box, opacity: drag?.id === goal.id ? 0 : 1 }} transition={UI_TRANSITION} data-wall-status={goal.status} className={`commitment-block group absolute flex flex-col justify-between overflow-hidden rounded-[var(--app-radius-item)] border p-3 ${broken ? 'commitment-block-broken border-zinc-500/40 bg-zinc-950 text-zinc-200' : completed ? 'border-emerald-500/40 bg-gradient-to-br from-emerald-500/20 via-card to-teal-500/10' : risk ? 'border-red-400/70 bg-gradient-to-br from-red-500/25 via-card to-orange-500/15 shadow-lg shadow-red-500/15' : 'border-amber-400/45 bg-gradient-to-br from-amber-400/20 via-card to-yellow-500/10'}`}>
           <div className="relative z-10 flex min-h-0 flex-1 flex-col"><div className="mb-1 flex h-6 shrink-0 items-center justify-end gap-1">
             <span className="mr-auto flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider opacity-70">{completed && <CheckCircle2 className="h-3 w-3" />}{goal.term === 'long' ? 'Long quest' : goal.type === 'stretch' ? 'Stretch quest' : kind === 'promise' ? 'Promise' : 'Short quest'}</span>
-            <button type="button" onClick={() => onExpand(goal)} aria-label={`Expand ${goal.title}`} className="goal-expand-control rounded p-1 transition-opacity hover:bg-foreground/10"><Expand className="h-4 w-4" /></button>
+            <button type="button" data-keyboard-item={goal.id} onClick={() => onExpand(goal)} aria-label={`Expand ${goal.title}`} className="goal-expand-control rounded p-1 transition-opacity hover:bg-foreground/10"><Expand className="h-4 w-4" /></button>
             <button type="button" disabled={saving} aria-label={`Drag ${goal.title}`} aria-describedby={`${kind}-wall-drag-help`} onPointerDown={event => start(goal, event)} onKeyDown={event => {
               if (saving || !['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown'].includes(event.key)) return;
               event.preventDefault();

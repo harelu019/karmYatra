@@ -5,7 +5,7 @@ export function installOfflineShellRegistration(
   environment: { events: EventTarget; online: () => boolean; warn: (error: unknown) => void } = {
     events: window,
     online: () => navigator.onLine,
-    warn: error => console.warn('[Karmyatra] Offline shell is unavailable; registration will retry when the connection returns.', error),
+    warn: error => console.warn('[karmyatra.] Offline shell is unavailable; registration will retry when the connection returns.', error),
   },
 ): () => void {
   let attempts = 0;

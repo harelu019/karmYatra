@@ -178,7 +178,7 @@ export class WebAlertExecutor implements AlertExecutor {
           let attempts = record.bannerAttempts ?? 0;
           let nextBannerAt: number | undefined;
           if (input.systemNotification && (!recovered || retryBanner)) {
-            try { banner = await withBannerTimeout(this.sendBanner({ id: record.id, title: input.privateBanner ? 'Karmyatra reminder' : input.title, body: input.privateBanner ? 'An alert needs your attention.' : input.body, route: input.route, taskId: input.taskId, priority: input.soundMode === 'alarm' ? 'high' : 'normal', namespace: this.namespace })); }
+            try { banner = await withBannerTimeout(this.sendBanner({ id: record.id, title: input.privateBanner ? 'karmyatra. reminder' : input.title, body: input.privateBanner ? 'An alert needs your attention.' : input.body, route: input.route, taskId: input.taskId, priority: input.soundMode === 'alarm' ? 'high' : 'normal', namespace: this.namespace })); }
             catch { banner = 'failed'; }
             attempts++;
             if (banner === 'failed' && attempts <= RETRY_DELAYS.length) {

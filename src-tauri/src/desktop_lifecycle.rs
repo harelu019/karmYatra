@@ -16,13 +16,13 @@ fn request_existing_open(address: std::net::SocketAddr, request: &[u8]) -> Resul
         .map_err(|error| format!("Could not establish desktop alarm ownership: {error}"))?;
     stream.set_read_timeout(Some(Duration::from_millis(1000))).map_err(|error| error.to_string())?;
     stream.set_write_timeout(Some(Duration::from_millis(750))).map_err(|error| error.to_string())?;
-    stream.write_all(request).map_err(|error| format!("Could not reopen Karmyatra: {error}"))?;
+    stream.write_all(request).map_err(|error| format!("Could not reopen karmyatra.: {error}"))?;
     read_open_response(&mut stream)
 }
 
 fn read_open_response(stream: &mut impl std::io::Read) -> Result<ExistingInstance, String> {
     let mut response = [0; 5];
-    stream.read_exact(&mut response).map_err(|error| format!("Another process occupies Karmyatra's reopen endpoint: {error}"))?;
+    stream.read_exact(&mut response).map_err(|error| format!("Another process occupies karmyatra.'s reopen endpoint: {error}"))?;
     match &response {
         b"OPEN\n" => Ok(ExistingInstance::Opened),
         b"OTHER" => Ok(ExistingInstance::Other),
@@ -70,7 +70,7 @@ pub fn ensure_single_instance(app: &AppHandle) -> Result<bool, String> {
                 }
                 std::thread::sleep(Duration::from_millis(50));
             }
-            return Err("Karmyatra is already running, but its window could not be reopened".into());
+            return Err("karmyatra. is already running, but its window could not be reopened".into());
         }
         Err(TryLockError::Error(error)) => return Err(error.to_string()),
     }
@@ -429,7 +429,7 @@ fn create_attention_window(handle: &AppHandle, activate: bool) {
             let _ = previous.destroy();
         }
         let result = WebviewWindowBuilder::new(handle, ATTENTION_WINDOW, WebviewUrl::App("attention.html".into()))
-            .title("Karmyatra · Active alarms")
+            .title("karmyatra. · Active alarms")
             .inner_size(540.0, 600.0)
             .min_inner_size(320.0, 260.0)
             .center()

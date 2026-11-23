@@ -33,10 +33,11 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
       root.style.setProperty('--navigation-header-height', `${top}px`);
       root.style.setProperty('--navigation-sidebar-width', `${left}px`);
       if (sheet) {
-        // Round the inner junction on the one sheet; no overlapping tinted
-        // corner patches or opaque masks are needed.
+        // Cut the workspace out of one continuous navigation surface.
+        const edge = 8;
+        const radius = 20;
         const path = left > 0
-          ? `M 0 0 H ${width} V ${top} H ${left + 20} Q ${left} ${top} ${left} ${top + 20} V ${height} H 0 Z`
+          ? `M 0 0 H ${width} V ${height} H 0 Z M ${left + radius} ${top} Q ${left} ${top} ${left} ${top + radius} V ${height - edge - radius} Q ${left} ${height - edge} ${left + radius} ${height - edge} H ${width - edge - radius} Q ${width - edge} ${height - edge} ${width - edge} ${height - edge - radius} V ${top + radius} Q ${width - edge} ${top} ${width - edge - radius} ${top} Z`
           : `M 0 0 H ${width} V ${top} H 0 Z`;
         sheet.style.clipPath = `path('${path}')`;
       }
@@ -97,6 +98,8 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
 
   return (
     <div ref={frameRef} data-transparent-surfaces={settings.transparentSurfaces ? "true" : undefined} className="lumina-app-frame connected-navigation fixed inset-0 isolate flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem">
+      <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-foreground"
+        onClick={event => { event.preventDefault(); mainScrollRef.current?.focus({ preventScroll: true }); }}>Skip to main content</a>
       {!settings.performanceMode && <PageGlow tint={pageTint} staticPalette={settings.colorfulBackgroundMode === 'static'} reduceMotion={settings.reduceMotion} />}
       <div className="navigation-frame" aria-hidden="true" />
       <div className="pointer-events-none absolute inset-x-0 top-0 z-[60]"><DayProgressBar /></div>

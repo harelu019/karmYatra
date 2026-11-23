@@ -1,3 +1,5 @@
+import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
+import { useSettings } from '@/context/SettingsContext';
 import { memo, useRef } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, MoreHorizontal } from 'lucide-react';
@@ -35,6 +37,7 @@ interface TaskRowProps {
 
 const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reason, selected, selecting, inspecting,
   pending, showDate, showCompletedAt, moveUp, moveDown, onInspect, onAction, onSelect }: TaskRowProps) {
+  const { settings } = useSettings();
   const titleButton = useRef<HTMLButtonElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
@@ -60,8 +63,8 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
           className="tasks-select-hit task-status-control" aria-label={`Select ${task.title}`} onClick={(event) => {
             onSelect(task.id, event.shiftKey);
           }}>{selected && <Check aria-hidden="true" className="size-[17px] stroke-[2.75]" />}</button> : undefined}
-        title={<button ref={titleButton} type="button" data-task-title={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
-          aria-keyshortcuts={moveUp || moveDown ? 'Alt+ArrowUp Alt+ArrowDown' : undefined}
+        title={<button ref={titleButton} type="button" data-task-title={task.id} data-keyboard-item={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
+          aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:actions', 'list:startFocus', ...(moveUp || moveDown ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
           className={`tasks-row-title task-title task-detail-trigger completion-title self-start text-xs font-medium tracking-tight sm:text-sm ${complete || dropped ? 'text-muted-foreground line-through' : 'text-foreground'}`}
           onClick={(event) => selecting ? onSelect(task.id, event.shiftKey) : onInspect(task.id, event.currentTarget)}>{task.title}</button>}
         metadata={<>
@@ -76,7 +79,7 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
         trailing={!selecting ? <div className="tasks-row-actions">
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <Button ref={menuTrigger} variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
+            <Button ref={menuTrigger} data-keyboard-item-menu variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
           </DropdownMenuTrigger>
           <DropdownMenuContent align="end" onCloseAutoFocus={event => {
               if (openingDialog.current) event.preventDefault();

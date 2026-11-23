@@ -1,7 +1,6 @@
-import { JournalPrompts } from '@/components/JournalPrompts';
+import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
 import { journalForEntry, journalRatingScale } from '@/utils/journalMethods';
-import * as React from 'react';
-import { useState, useMemo } from 'react';
+import { useId, useState, useMemo } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { format, subDays, parseISO } from 'date-fns';
 import {
@@ -9,25 +8,15 @@ import {
   ChevronDown,
   ChevronUp,
   Star,
-  Plus,
-  Sparkles,
-  ArrowRight,
-  CheckCircle2,
 } from 'lucide-react';
 import { useReflections, ReflectionEntry } from '@/hooks/useReflections';
-import { useTasks } from '@/hooks/useTasks';
 import { useActivityDay } from '@/hooks/useActivityDay';
-import { toast } from '@/lib/toast';
 
 const STORAGE_COLLAPSED_KEY = 'lumina_yesterday_collapsed';
 
-interface YesterdayReflectionBannerProps {
-  onOpenQuickAddWithText?: (text: string) => void;
-}
-
-export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayReflectionBannerProps) {
+export function YesterdayReflectionBanner() {
+  const briefId = useId();
   const { reflections, isLoaded } = useReflections();
-  const { addTask } = useTasks();
   const { todayId } = useActivityDay();
 
   // Remember collapsed/expanded state in localStorage. Default is EXPANDED (false) on first login.
@@ -53,23 +42,11 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
   const yesterdayEntry: ReflectionEntry | undefined = useMemo(() => reflections
     .filter(entry => /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && entry.date < todayId)
     .sort((a, b) => b.date.localeCompare(a.date))[0], [reflections, todayId]);
+  const ratingScale = journalRatingScale(yesterdayEntry);
   const isYesterday = yesterdayEntry?.date === yesterdayDateId;
 
-  const handleAddIntentionAsTask = async () => {
-    if (!yesterdayEntry?.improve) return;
-    try {
-      await addTask({
-        title: yesterdayEntry.improve.trim(),
-        dateId: todayId,
-        segmentId: '',
-        segmentName: '',
-        priority: 1,
-      });
-      toast.success('Added the intention to Today’s tasks!');
-    } catch {
-      toast.error('Failed to add task');
-    }
-  };
+  const journal = yesterdayEntry ? journalForEntry(yesterdayEntry) : null;
+  const preview = journal?.answers.find(answer => answer.trim());
 
   if (!isLoaded && !yesterdayEntry) return null;
 
@@ -89,15 +66,15 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
     <div className="w-full mb-6">
       <div className="rounded-2xl border border-border/70 app-panel-fill shadow-sm overflow-hidden transition-all">
         {/* Header Ribbon (always visible) */}
-        <div
+        <button type="button" aria-expanded={!isCollapsed} aria-controls={briefId}
           onClick={toggleCollapse}
-          className="flex items-center justify-between px-4 sm:px-6 py-3 cursor-pointer hover:bg-muted/30 transition-colors select-none"
+          className="flex w-full items-center justify-between text-left px-4 sm:px-6 py-3 cursor-pointer hover:bg-muted/30 transition-colors select-none"
         >
-          <div className="flex items-center gap-2.5 overflow-hidden">
-            <div className="w-7 h-7 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+          <span className="flex items-center gap-2.5 overflow-hidden">
+            <span className="w-7 h-7 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
               <BookOpen className="w-4 h-4" />
-            </div>
-            <div className="flex items-center gap-2 min-w-0">
+            </span>
+            <span className="flex items-center gap-2 min-w-0">
               <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                 {isYesterday ? "Yesterday's Brief" : 'Last Brief'}
               </span>
@@ -105,9 +82,9 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
               <span className="text-xs font-semibold text-foreground truncate hidden sm:inline">
                 {formattedDate}
               </span>
-              {rating > 0 && (
-                <div className="flex items-center gap-0.5 ml-1">
-                  {Array.from({ length: journalRatingScale(yesterdayEntry) }).map((_, i) => (
+              {isCollapsed && rating > 0 && (
+                <span className="flex items-center gap-0.5 ml-1">
+                  {Array.from({ length: ratingScale }).map((_, i) => (
                     <Star
                       key={i}
                       className={`w-3 h-3 ${
@@ -117,44 +94,38 @@ export function YesterdayReflectionBanner({ onOpenQuickAddWithText }: YesterdayR
                       }`}
                     />
                   ))}
-                </div>
+                </span>
               )}
-            </div>
-          </div>
+            </span>
+          </span>
 
-          <div className="flex items-center gap-2">
-            {isCollapsed && yesterdayEntry?.improve && (
+          <span className="flex items-center gap-2">
+            {isCollapsed && preview && (
               <span className="text-xs text-muted-foreground truncate max-w-[200px] sm:max-w-xs hidden md:inline italic">
-                "{yesterdayEntry.improve}"
+                "{preview}"
               </span>
             )}
-            <button
-              type="button"
-              className="flex items-center gap-1 text-xs font-semibold text-primary/90 hover:text-primary transition-colors"
-            >
+            <span className="flex items-center gap-1 text-xs font-semibold text-primary/90">
               <span>{isCollapsed ? 'Expand' : 'Collapse'}</span>
               {isCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
-            </button>
-          </div>
-        </div>
+            </span>
+          </span>
+        </button>
 
         {/* Collapsible Content */}
         <AnimatePresence initial={false}>
           {!isCollapsed && (
-            <motion.div
+            <motion.div id={briefId}
               initial={{ height: 0, opacity: 0 }}
               animate={{ height: 'auto', opacity: 1 }}
               exit={{ height: 0, opacity: 0 }}
               transition={{ duration: 0.2 }}
               className="overflow-hidden border-t border-border/50"
             >
-              {yesterdayEntry ? (
+              {journal ? (
                 <div className="space-y-3 p-4 sm:p-6">
-                  <JournalPrompts content={journalForEntry(yesterdayEntry)} />
-                  {yesterdayEntry.improve && <button type="button" onClick={handleAddIntentionAsTask}
-                    className="inline-flex items-center gap-1.5 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground">
-                    <Plus className="h-3.5 w-3.5" /> Add intention to today’s tasks
-                  </button>}
+                  <JournalPrompts content={journal} />
+                  {rating > 0 && ratingScale !== 0 && <JournalRatingRow value={rating} max={ratingScale} />}
                 </div>
               ) : (
                 <div className="p-6 text-center text-xs text-muted-foreground">

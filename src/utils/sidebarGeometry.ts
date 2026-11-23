@@ -1,6 +1,6 @@
 export const SIDEBAR_COLLAPSED_WIDTH = 80;
 export const SIDEBAR_DEFAULT_WIDTH = 232;
-export const SIDEBAR_MIN_WIDTH = 208;
+export const SIDEBAR_MIN_WIDTH = 188;
 export const SIDEBAR_MAX_WIDTH = SIDEBAR_DEFAULT_WIDTH * 1.5;
 
 export function clampSidebarWidth(width: number): number {

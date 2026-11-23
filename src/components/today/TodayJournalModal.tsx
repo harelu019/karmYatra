@@ -5,13 +5,12 @@ import { BookOpen, Check, LoaderCircle, Save, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import type { ReflectionEntry } from "@/hooks/useReflections";
 import type { UseDraftJournalReturn } from "@/hooks/useDraftJournal";
-import { DayRating } from "@/components/DayRating";
 
 import { useSettings } from '@/context/SettingsContext';
 import { useAuth } from '@/context/AuthContext';
 import { localCache } from '@/lib/localCache';
 import type { ReviewDraft } from '@/lib/dayClosureDraft';
-import { JournalPrompts } from '@/components/JournalPrompts';
+import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
 import { JournalMethodEditor } from './JournalMethodEditor';
 import { journalForEntry, journalPatch, readJournalDraft, type JournalMethod } from '@/utils/journalMethods';
 
@@ -207,12 +206,9 @@ export function TodayJournalModal({
                 <JournalPrompts content={content} onChange={next => {
                   setContent(next); draft.setDraft(JSON.stringify(journalPatch(next, rating)));
                 }} />
-                {content.method.stars !== 0 && <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border px-4 py-3">
-                  <p className="text-sm font-medium">How did today feel?</p>
-                  <DayRating value={rating} max={content.method.stars} onChange={value => {
-                    setRating(value); draft.setDraft(JSON.stringify(journalPatch(content, value)));
-                  }} size="sm" />
-                </div>}
+                {content.method.stars !== 0 && <JournalRatingRow value={rating} max={content.method.stars} onChange={value => {
+                  setRating(value); draft.setDraft(JSON.stringify(journalPatch(content, value)));
+                }} />}
               </fieldset>
 
               <div className="flex flex-col-reverse gap-3 border-t border-border/50 pt-4 sm:flex-row sm:items-center sm:justify-between">

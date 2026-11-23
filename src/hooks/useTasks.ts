@@ -1,3 +1,4 @@
+import { taskBlockPlacement } from '@/utils/taskBlockPlacement';
 import { subMonths, subWeeks } from 'date-fns';
 import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
@@ -444,6 +445,7 @@ function useTasksState(): UseTasksReturn {
     const date = edits.isInbox || edits.dateId === 'inbox' ? todayId : edits.dateId;
     if (date !== undefined) assertTaskDate(date);
     const patch = taskEditFields(edits, settings.autoCapitalizeTasks);
+    const relinkByTime = edits.scheduledTime !== undefined && edits.segmentId === undefined && !edits.isInbox;
     if (date !== undefined) {
       delete patch.dateId;
       delete patch.isInbox;
@@ -452,20 +454,32 @@ function useTasksState(): UseTasksReturn {
     if (!Object.keys(patch).length && date === undefined) return;
     const options = {
       captureOccurrenceEdits: true,
-      ...(!expected && date === undefined && edits.segmentId === undefined && edits.recurrence === undefined ? { queuePatch: patch } : {}),
+      ...(!expected && date === undefined && edits.segmentId === undefined && edits.recurrence === undefined && !relinkByTime ? { queuePatch: patch } : {}),
     };
     const action = await commitTaskChanges(commandContext, taskIds, label, async (current, _now, transaction) => {
       current.forEach((task) => assertExpectedTaskFields(task, expected));
       const moves = date === undefined ? undefined : await getTaskMoveFields(
         commandContext, transaction, current, date, edits.segmentId !== undefined,
       );
-      return new Map(current.map((task) => [task.id, { ...moves?.get(task.id), ...patch }]));
+      const days = new Map<string, TimeSegment[]>();
+      const dateForSchedule = (task: SegmentTask) => date ?? (task.isInbox ? todayId : task.dateId);
+      if (relinkByTime && edits.scheduledTime) {
+        await Promise.all([...new Set(current.map(dateForSchedule))].map(async dayId => {
+          const snapshot = await transaction.get(doc(db, 'users', uid, 'dailyHabits', dayId || todayId));
+          const blocks = snapshot.data()?.segments;
+          days.set(dayId, Array.isArray(blocks) ? blocks : []);
+        }));
+      }
+      return new Map(current.map(task => [task.id, {
+        ...moves?.get(task.id), ...patch,
+        ...(relinkByTime ? taskBlockPlacement(days.get(dateForSchedule(task)) ?? [], edits.scheduledTime, task.segmentId) : {}),
+      }]));
     }, options);
     rememberUndo(action);
   };
 
   const editTask = async (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => {
-    if (scope && edits.dateId === undefined && edits.segmentId === undefined && edits.recurrence === undefined) {
+    if (scope && !(scope === 'occurrence' && edits.scheduledTime !== undefined) && edits.dateId === undefined && edits.segmentId === undefined && edits.recurrence === undefined) {
       const target = getTaskById(taskId);
       const isRepeating = Boolean(target && (target.recurrence || target.recurrenceSeriesId || target.recurrenceRules)) || Boolean(getProjectedTaskKey(taskId));
       if (isRepeating) {

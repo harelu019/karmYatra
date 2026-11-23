@@ -21,7 +21,7 @@ import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
-import { isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { fireConfettiAtElement, playCompletionChime, prefersReducedMotion } from '@/lib/confetti';
 import { observePendingWrite } from '@/lib/pendingWrite';
 import { listItemMotion, UI_DURATION } from '@/lib/uiMotion';
@@ -61,6 +61,7 @@ export default function TasksPage() {
   const { goals } = useGoals();
   const { sessions } = useFocusSessions();
   const { settings } = useSettings();
+  const showShortcutHints = useShortcutHints(settings);
   const [, navigate] = useLocation();
   const search = useSearch();
   const [trashOpen, setTrashOpen] = useState(false);
@@ -232,6 +233,22 @@ export default function TasksPage() {
     });
   }, []);
 
+  useEffect(() => {
+    const extendSelection = (event: Event) => {
+      const target = event.target as HTMLElement;
+      const anchor = (event as CustomEvent<string>).detail;
+      const id = target.dataset.keyboardItem;
+      if (!anchor || !id || current.current.route.view === 'recurring') return;
+      if (!selectionAnchor.current || !current.current.visibleIds.has(selectionAnchor.current)) {
+        toggleSelected(anchor, true);
+      }
+      toggleSelected(id, true);
+    };
+    const main = document.getElementById('workspace-main');
+    main?.addEventListener('karmyatra:extend-selection', extendSelection);
+    return () => main?.removeEventListener('karmyatra:extend-selection', extendSelection);
+  }, [toggleSelected]);
+
   const closeSelection = useCallback((restore = true) => {
     if (bulkEditBusy.current) return;
     selectionAnchor.current = undefined;
@@ -262,30 +279,30 @@ export default function TasksPage() {
 
   useEffect(() => {
     if (!settings.enableShortcuts) return;
-    const searchKey = shortcutBinding(settings.keyboardBindings, 'tasks:search') || '/';
-    const filterKey = shortcutBinding(settings.keyboardBindings, 'tasks:filter') || 'F';
+    const searchKey = shortcutBinding(settings.keyboardBindings, 'tasks:search');
+    const filterKey = shortcutBinding(settings.keyboardBindings, 'tasks:filter');
     function onKeyDown(event: KeyboardEvent) {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')) return;
       if (event.key === 'Escape' && document.activeElement === searchInputRef.current) {
         searchInputRef.current?.blur();
         return;
       }
       if (isTypingTarget(event.target)) return;
       if (modal || route.taskId || document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
-      const openDialog = document.querySelector('[role="dialog"]');
+      const openDialog = openKeyboardOverlay();
       if (openDialog && !filtersOpen) return;
-      if (!openDialog && shortcutMatches(event, searchKey)) {
+      if (!openDialog && shortcutPermitted(searchKey, settings.enableCharacterShortcuts) && shortcutMatches(event, searchKey)) {
         event.preventDefault();
         searchInputRef.current?.focus();
         searchInputRef.current?.select();
-      } else if (shortcutMatches(event, filterKey)) {
+      } else if (shortcutPermitted(filterKey, settings.enableCharacterShortcuts) && shortcutMatches(event, filterKey)) {
         event.preventDefault();
         setFiltersOpen((previous) => !previous);
       }
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.keyboardBindings]);
+  }, [filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
 
   const run = useCallback(async (
     ids: string[], action: TaskRowAction, write: () => Promise<unknown>, failure: (message: string) => void = toast.error,
@@ -548,8 +565,8 @@ export default function TasksPage() {
           searchInputRef={searchInputRef}
           filtersOpen={filtersOpen}
           onFiltersOpenChange={setFiltersOpen}
-          searchShortcutHint={settings.enableShortcuts ? shortcutBinding(settings.keyboardBindings, 'tasks:search') : ''}
-          filterShortcutHint={settings.enableShortcuts ? shortcutBinding(settings.keyboardBindings, 'tasks:filter') : ''}
+          searchShortcutHint={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'tasks:search') : ''}
+          filterShortcutHint={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'tasks:filter') : ''}
           onToggleBulkMode={toggleBulkMode}
           onChange={updateRoute} onDate={openDate} onTemplates={trigger => openModal({ kind: 'templates' }, trigger)} />
         {tasks.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{tasks.error} Saved tasks may still be available.</p>}
@@ -557,7 +574,7 @@ export default function TasksPage() {
         <div className="flex flex-wrap items-center gap-2 empty:hidden">
           <p role="status" className="mr-auto text-xs text-muted-foreground empty:sr-only">{notice}</p>
         </div>
-        <div className="tasks-list-layout">
+        <div className="tasks-list-layout" data-keyboard-primary tabIndex={-1} aria-label="Task results">
           <div className="min-w-0 space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">

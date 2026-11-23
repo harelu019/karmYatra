@@ -85,7 +85,7 @@ export function TaskListToolbar({
   return (
     <div className="tasks-toolbar">
       <div className="tasks-toolbar-controls">
-      <LayoutGroup id={navigationId}><nav aria-label="Task lists" className="tasks-view-tabs">
+      <LayoutGroup id={navigationId}><nav aria-label="Task lists" data-keyboard-tabs className="tasks-view-tabs">
         {views.flatMap((view) => {
           const active = route.view === view.id;
           const tab = <Button key={view.id} size="sm" variant="ghost" className="tasks-view-tab" aria-current={active ? 'page' : undefined}

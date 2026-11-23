@@ -9,7 +9,7 @@ if (!fs.existsSync(publicDir)) {
 
 // ── 1. Squircle Emblem SVG (Standard Desktop, iOS, Browser Tab) ──
 // Outer canvas: 512x512. Rounded squircle: 480x480 at (16,16) with rx=108.
-// Emblem: Center at (256, 256), exact Karmyatra 6-pointed crystal star from Navbar.
+// Emblem: Center at (256, 256), exact karmyatra. 6-pointed crystal star from Navbar.
 const squircleSvg = Buffer.from(`
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512">
   <defs>
@@ -27,13 +27,13 @@ const squircleSvg = Buffer.from(`
     </filter>
   </defs>
 
-  <!-- Squircle Base with Rich Karmyatra Gradient -->
+  <!-- Squircle Base with Rich karmyatra. Gradient -->
   <rect x="16" y="16" width="480" height="480" rx="108" fill="url(#lumina-grad)" />
 
   <!-- Subtle Top Highlight Border -->
   <rect x="16" y="16" width="480" height="480" rx="108" fill="none" stroke="url(#inner-glow)" stroke-width="3" />
 
-  <!-- Centered Karmyatra Diamond Emblem -->
+  <!-- Centered karmyatra. Diamond Emblem -->
   <g filter="url(#star-shadow)">
     <path
       d="M 256 123 L 281.2 214 L 375 193 L 309.2 258.8 L 351.2 354 L 263 309.2 L 214 382 L 209.8 284 L 116 281.2 L 188.8 225.2 L 155.2 137 L 239.2 188.8 Z"
@@ -62,7 +62,7 @@ const maskableSvg = Buffer.from(`
   <!-- Full-bleed background extending to all edges -->
   <rect width="512" height="512" fill="url(#lumina-mask-grad)" />
 
-  <!-- Centered Karmyatra Diamond Emblem within Safe Zone (80% circle) -->
+  <!-- Centered karmyatra. Diamond Emblem within Safe Zone (80% circle) -->
   <g filter="url(#mask-shadow)">
     <path
       d="M 256 123 L 281.2 214 L 375 193 L 309.2 258.8 L 351.2 354 L 263 309.2 L 214 382 L 209.8 284 L 116 281.2 L 188.8 225.2 L 155.2 137 L 239.2 188.8 Z"
@@ -130,7 +130,7 @@ const ogBannerSvg = Buffer.from(`
   </g>
 
   <!-- Typography -->
-  <text x="540" y="295" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="800" fill="#ffffff" letter-spacing="-1">Karmyatra</text>
+  <text x="540" y="295" font-family="system-ui, -apple-system, sans-serif" font-size="64" font-weight="800" fill="#ffffff" letter-spacing="-1">karmyatra.</text>
   <text x="540" y="350" font-family="system-ui, -apple-system, sans-serif" font-size="22" font-weight="600" fill="#a78bfa" letter-spacing="2">DAILY REFLECTION JOURNAL</text>
   <text x="540" y="400" font-family="system-ui, -apple-system, sans-serif" font-size="18" fill="#94a3b8">Your private journal to reflect, track habits, and achieve goals.</text>
 </svg>

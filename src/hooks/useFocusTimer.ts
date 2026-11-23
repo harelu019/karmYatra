@@ -20,7 +20,6 @@ import { ActiveFocusSession, FocusMode, FocusPhase, FocusSubject } from "../type
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { focusAudio } from "../utils/focusSound";
-import { formatDigitalTimer } from "../utils/focusTime";
 import { deleteDoc, doc, getDoc, onSnapshot, setDoc } from "@/lib/dataStore";
 import { getFirestoreNetworkPaused, isTransientNetworkError, subscribeFirestoreNetwork } from "@/lib/firebaseNetwork";
 import { db } from "../lib/firebase";
@@ -211,7 +210,6 @@ function useFocusTimerEngine() {
     ? remoteTimerAlertState : { snapshot: null, connection: 'stale', updatedAt: null };
 
   // Refs for smooth interval loop
-  const originalTitleRef = useRef<string>(typeof document !== "undefined" ? document.title : "Karmyatra");
 
   const clockStorageWarningRef = useRef(false);
 
@@ -584,9 +582,6 @@ function useFocusTimerEngine() {
   useEffect(() => {
     if (!activeSession) {
       setRemainingSeconds(0);
-      if (typeof document !== "undefined") {
-        document.title = originalTitleRef.current;
-      }
       return;
     }
 
@@ -622,14 +617,6 @@ function useFocusTimerEngine() {
         ? Math.round(activeSession.elapsedSeconds)
         : breakDisplayValue(activeSession.targetDurationSeconds, activeSession.elapsedSeconds, !settings.autoAdvanceTimer);
       setRemainingSeconds(displaySeconds);
-      if (typeof document !== "undefined") {
-        const formatted = displaySeconds < 0 ? `+${formatDigitalTimer(Math.abs(displaySeconds))}` : formatDigitalTimer(displaySeconds);
-        document.title = isFlowMode
-          ? `(${formatted}) Flow State | Karmyatra`
-          : displaySeconds < 0
-            ? `(${formatted}) Break Overtime | Karmyatra`
-            : `(${formatted}) Karmyatra Focus`;
-      }
       return;
     }
 
@@ -658,10 +645,6 @@ function useFocusTimerEngine() {
             }));
           }
         }
-
-        if (settings.alertTabCountdown && typeof document !== "undefined") {
-          document.title = `🌊 ${formatDigitalTimer(currentElapsedSec)} Flow State | Karmyatra`;
-        }
       } else {
         const rem = Math.max(0, Math.ceil(activeSession.targetDurationSeconds - totalElapsed));
         const displaySeconds = activeSession.phase === 'focus'
@@ -673,22 +656,6 @@ function useFocusTimerEngine() {
         if (activeSession.phase !== 'focus' && rem <= 4 && rem > 0 && !fadeOutTriggeredRef.current && soundPlaying) {
           fadeOutTriggeredRef.current = true;
           focusAudio.fadeAmbientSound(3);
-        }
-
-        // Tab countdown title
-        if (settings.alertTabCountdown && typeof document !== "undefined") {
-          const phaseName =
-            activeSession.phase === "focus"
-              ? "Focus"
-              : activeSession.phase === "shortBreak"
-              ? "Short Break"
-              : "Break";
-          const formatted = displaySeconds < 0
-            ? `+${formatDigitalTimer(Math.abs(displaySeconds))}`
-            : formatDigitalTimer(displaySeconds);
-          document.title = displaySeconds < 0
-            ? `${formatted} ⏳ ${phaseName} Overtime | Karmyatra`
-            : `${formatted} ⏳ ${phaseName} | Karmyatra`;
         }
 
         // Only auto-advance cycle breaks when autoAdvanceTimer is enabled;
@@ -732,7 +699,7 @@ function useFocusTimerEngine() {
     }
   }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, settings.soundEnabled, currentSound]);
 
-  useEffect(() => () => { focusAudio.stop(); document.title = originalTitleRef.current; }, []);
+  useEffect(() => () => focusAudio.stop(), []);
 
   // Audio player synchronization
   useEffect(() => {

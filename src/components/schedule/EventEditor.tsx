@@ -79,7 +79,7 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
           {goals.length > 0 && <div><p className="kc-eyebrow mb-2">Linked goals · optional</p><div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto">{goals.filter(goal => goal.status === 'active' || draft.goalIds?.includes(goal.id)).map(goal => <label key={goal.id} className="flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-2 text-xs"><input type="checkbox" checked={draft.goalIds?.includes(goal.id) ?? false} onChange={e => setDraft(d => ({ ...d, goalIds: e.target.checked ? [...(d.goalIds ?? []), goal.id] : (d.goalIds ?? []).filter(id => id !== goal.id) }))} /><span className="truncate">{goal.title}</span></label>)}</div></div>}
         </fieldset>
         <fieldset disabled={saving || calendar.alertPreferencesLoading} className="space-y-3 rounded-2xl border border-border bg-muted/25 p-4">
-          <legend className="px-1 text-sm font-medium">Karmyatra reminder</legend>
+          <legend className="px-1 text-sm font-medium">karmyatra. reminder</legend>
           <p className="text-xs text-muted-foreground">{readOnly ? 'Saved on this device. This does not change the source calendar.' : 'Reminder choices stay on this device and survive calendar refreshes.'}</p>
           {!calendar.alertPreferences.sources[event?.source ?? 'manual'] && <p className="text-xs text-muted-foreground">Enable {event?.source === 'google' ? 'Google' : event?.source === 'ics' ? 'ICS' : 'manual'} calendar reminders in Audio &amp; Alerts to receive this reminder.</p>}
           {event && calendarReminderIssue(event) && <p className="text-xs text-amber-700 dark:text-amber-300">{calendarReminderIssue(event)}</p>}

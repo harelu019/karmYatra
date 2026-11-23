@@ -22,7 +22,7 @@ const app = getApps().find((candidate) => candidate.name === '[DEFAULT]') ?? ini
 export const auth = getAuth(app);
 
 // Google Calendar OAuth runs in an isolated, in-memory Firebase Auth instance.
-// It must never link, replace, or reauthenticate the user's Karmyatra identity.
+// It must never link, replace, or reauthenticate the user's karmyatra. identity.
 const calendarOAuthApp = getApps().find((candidate) => candidate.name === 'karmyatra-calendar-oauth')
   ?? initializeApp(firebaseConfig, 'karmyatra-calendar-oauth');
 export const calendarOAuthAuth = getAuth(calendarOAuthApp);

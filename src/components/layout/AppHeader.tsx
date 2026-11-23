@@ -126,7 +126,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
     if (loc.startsWith('/trophies')) return { title: 'Trophies', icon: Trophy, color: 'text-yellow-400' };
     if (loc.startsWith('/accomplishments')) return { title: 'Archive', icon: Archive, color: 'text-purple-400' };
     if (loc.startsWith('/settings')) return { title: 'Settings', icon: Settings, color: 'text-muted-foreground' };
-    return { title: 'Karmyatra', icon: Sparkles, color: 'text-primary' };
+    return { title: 'karmyatra.', icon: Sparkles, color: 'text-primary' };
   };
 
   const headerInfo = getPageHeaderInfo(location);

@@ -1,8 +1,8 @@
-# Karmyatra (कर्मयात्रा)
+# karmyatra.
 
 > *An immersive, offline-first personal operating system for deep work, habit consistency, goal mastery, and mindful telemetry.*
 
-[![Version](https://img.shields.io/badge/version-1.13.2-blue.svg)](https://github.com/nmnvarshney019/karmyatra)
+[![Version](https://img.shields.io/badge/version-1.13.3-blue.svg)](https://github.com/nmnvarshney019/karmyatra)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-18.x-61DAFB?logo=react&logoColor=black)](https://react.dev/)
@@ -13,9 +13,9 @@
 
 ## 🌟 Overview
 
-**Karmyatra** is a comprehensive, production-grade personal productivity and reflection suite designed for serious practitioners, students, and engineers. It bridges the gap between deep uninterrupted focus and long-term macro strategy, uniting task management, habit building, structured goal tracking (Kaalchakra), evening journaling, and cross-pillar AI coaching telemetry into a single unified workspace.
+**karmyatra.** is a comprehensive, production-grade personal productivity and reflection suite designed for serious practitioners, students, and engineers. It bridges the gap between deep uninterrupted focus and long-term macro strategy, uniting task management, habit building, structured goal tracking (Kaalchakra), evening journaling, and cross-pillar AI coaching telemetry into a single unified workspace.
 
-Built with an **offline-first local-storage engine** and optional multi-device cloud synchronization, Karmyatra runs smoothly as both a progressive web app (PWA) and a native desktop application powered by **Tauri v2** (Windows, macOS, Linux).
+Built with an **offline-first local-storage engine** and optional multi-device cloud synchronization, karmyatra. runs smoothly as both a progressive web app (PWA) and a native desktop application powered by **Tauri v2** (Windows, macOS, Linux).
 
 ---
 

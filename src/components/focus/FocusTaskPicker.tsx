@@ -13,7 +13,7 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { motion, useReducedMotion } from 'framer-motion';
 import { useSettings } from '@/context/SettingsContext';
-import { canHandleFocusShortcut, shortcutBinding, shortcutMatches, useHasKeyboard } from '@/hooks/useKeyboardShortcuts';
+import { canHandleFocusShortcut, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { Kbd } from '@/components/ui/kbd';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import { UI_LAYOUT_TRANSITION } from '@/lib/uiMotion';
@@ -128,7 +128,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   }, [immersive, routeSearch]);
 
   const markDoneButton = React.useRef<HTMLButtonElement>(null);
-  const hasKeyboard = useHasKeyboard();
+  const hasKeyboard = useShortcutHints(settings);
 
   const markDone = async (element?: HTMLButtonElement | null) => {
     if (!task || task.status !== 'pending' || completedInFlight.current) return;
@@ -166,33 +166,33 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   React.useEffect(() => {
     if (!settings.enableShortcuts) return;
     const bindings = settings.keyboardBindings || {};
-    const queueKey = shortcutBinding(bindings, 'focus:queue') || 'T';
-    const prevKey = shortcutBinding(bindings, 'focus:prevTask') || '[';
-    const nextKey = shortcutBinding(bindings, 'focus:nextTask') || ']';
-    const doneKey = shortcutBinding(bindings, 'focus:markDone') || 'D';
+    const queueKey = shortcutBinding(bindings, 'focus:queue');
+    const prevKey = shortcutBinding(bindings, 'focus:prevTask');
+    const nextKey = shortcutBinding(bindings, 'focus:nextTask');
+    const doneKey = shortcutBinding(bindings, 'focus:markDone');
     const onKeyDown = (event: KeyboardEvent) => {
       if (open || creating) return;
       if (!canHandleFocusShortcut(event, immersive)) return;
-      if (document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
-      if (immersive ? document.querySelector('[role="dialog"]:not([data-break-immersive-overlay])') : document.querySelector('[role="dialog"]')) return;
+      const overlay = openKeyboardOverlay();
+      if (overlay && (!immersive || !overlay.hasAttribute('data-break-immersive-overlay'))) return;
       const current = shortcutState.current;
-      if (shortcutMatches(event, queueKey)) {
+      if (shortcutPermitted(queueKey, settings.enableCharacterShortcuts) && shortcutMatches(event, queueKey)) {
         event.preventDefault();
         void current.openPicker();
-      } else if (shortcutMatches(event, prevKey) && current.previous) {
+      } else if (shortcutPermitted(prevKey, settings.enableCharacterShortcuts) && shortcutMatches(event, prevKey) && current.previous) {
         event.preventDefault();
         current.selectTarget(current.previous.taskId);
-      } else if (shortcutMatches(event, nextKey) && current.next) {
+      } else if (shortcutPermitted(nextKey, settings.enableCharacterShortcuts) && shortcutMatches(event, nextKey) && current.next) {
         event.preventDefault();
         current.selectTarget(current.next.taskId);
-      } else if (shortcutMatches(event, doneKey) && current.task && current.task.status === 'pending' && !current.savingDone) {
+      } else if (shortcutPermitted(doneKey, settings.enableCharacterShortcuts) && shortcutMatches(event, doneKey) && current.task && current.task.status === 'pending' && !current.savingDone) {
         event.preventDefault();
         void current.markDone(markDoneButton.current);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [creating, immersive, open, settings.enableShortcuts, settings.keyboardBindings]);
+  }, [creating, immersive, open, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
   const persistedQueue = JSON.stringify(normalizeFocusQueue(queue));
   React.useEffect(() => {
     if (!open) return;
@@ -284,7 +284,15 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     </div>
     <Dialog.Root open={open} onOpenChange={nextOpen => { if (!nextOpen) closePicker(); }}><Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10020] bg-black/70 backdrop-blur-xs" />
-      <Dialog.Content onEscapeKeyDown={event => {
+      <Dialog.Content data-keyboard-primary-overlay onKeyDown={event => {
+        if (!settings.enableShortcuts || event.defaultPrevented || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
+            !(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-keyboard-item')) return;
+        const previous = shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:previous'));
+        if (!previous && !shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:next'))) return;
+        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-keyboard-item]'));
+        const next = items[items.indexOf(event.target) + (previous ? -1 : 1)];
+        if (next) { event.preventDefault(); next.focus(); }
+      }} onEscapeKeyDown={event => {
         if (!keyboardDrag) return;
         event.preventDefault();
         setDraft(items => orderFocusQueue(items, keyboardDrag.order));
@@ -407,7 +415,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
           {draft.length > 0 && (
             <div className="pt-4 border-t border-border/60">
               <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5 px-1">Active Queue ({draft.length}/{FOCUS_QUEUE_LIMIT})</h3>
-              <ul {...gesture.handlers} aria-label="Focus order and targets" className="task-reorder-list space-y-2" style={{ touchAction: 'pan-y pinch-zoom' }}>
+              <ul {...gesture.handlers} data-keyboard-primary tabIndex={-1} aria-label="Focus order and targets" className="task-reorder-list space-y-2" style={{ touchAction: 'pan-y pinch-zoom' }}>
                 {draft.map((target, index) => {
                   const isDragging = gesture.activeId === target.taskId;
                   return (
@@ -442,7 +450,8 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                             {index + 1}
                           </span>
                           <span
-                            tabIndex={draft.length > 1 ? 0 : undefined}
+                            data-keyboard-item={target.taskId}
+                            tabIndex={0}
                             role={draft.length > 1 ? 'button' : undefined}
                             aria-label={draft.length > 1 ? `Reorder ${target.taskTitle}, position ${index + 1} of ${draft.length}` : undefined}
                             aria-describedby={draft.length > 1 ? reorderHelpId : undefined}

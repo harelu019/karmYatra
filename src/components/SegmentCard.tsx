@@ -4,7 +4,7 @@ import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
 import { motion } from 'framer-motion';
-import type { TimeSegment } from '../types/habits';
+import type { HabitDefinition, HabitState, TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
 import {
   DropdownMenu,
@@ -28,6 +28,8 @@ interface SegmentCardProps {
   focusedSeconds?: number;
   onEdit: (segment: TimeSegment) => void;
   onTrack: (segment: TimeSegment) => void;
+  habitCanToggle?: (habit: HabitDefinition) => boolean;
+  onToggleHabit?: (habit: HabitDefinition, state: HabitState) => Promise<void>;
   onDelete: (id: string) => void;
   onSaveTemplate?: (segment: TimeSegment) => void;
   onStartFocus?: (segment: TimeSegment) => void;
@@ -80,6 +82,9 @@ function taskChipTone(finished: boolean): string {
 }
 
 interface ChipItem {
+  activate?: (event: React.MouseEvent<HTMLButtonElement>) => void;
+  checked?: boolean;
+  disabled?: boolean;
   key: string;
   label: string;
   tone: string;
@@ -173,14 +178,12 @@ function ChipOverflowList({ items }: { items: ChipItem[] }) {
       </div>
 
       <div className="flex flex-wrap gap-1.5">
-        {items.slice(0, visibleCount).map((item) => (
-          <span
-            key={item.key}
-            className={`max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold ${item.tone}`}
-          >
-            {item.label}
-          </span>
-        ))}
+        {items.slice(0, visibleCount).map(item => {
+          const classes = `max-w-full truncate rounded-full border px-2 py-0.5 text-[10px] font-semibold ${item.tone}`;
+          return item.activate ? <button type="button" key={item.key} className={classes}
+            disabled={item.disabled} aria-pressed={item.checked} onClick={item.activate}>{item.label}</button>
+            : <span key={item.key} className={classes}>{item.label}</span>;
+        })}
         {hiddenCount > 0 && (
           <span className="rounded-full border border-border/50 bg-background/50 px-2 py-0.5 text-[10px] font-semibold text-muted-foreground">
             +{hiddenCount}
@@ -200,6 +203,8 @@ export const SegmentCard = React.memo(function SegmentCard({
   focusedSeconds = 0,
   onEdit,
   onTrack,
+  onToggleHabit,
+  habitCanToggle,
   onDelete,
   onSaveTemplate,
   onStartFocus,
@@ -271,12 +276,13 @@ export const SegmentCard = React.memo(function SegmentCard({
         isLogged
           ? undefined
           : (event) => {
-              if (event.key === 'Enter' || event.key === ' ') {
+              if (event.target === event.currentTarget && (event.key === 'Enter' || event.key === ' ')) {
                 event.preventDefault();
                 onTrack(segment);
               }
             }
       }
+      data-keyboard-item={isLogged ? undefined : segment.id}
       role={isLogged ? undefined : 'button'}
       tabIndex={isLogged ? undefined : 0}
       aria-label={isLogged ? undefined : `Track ${segment.name}`}
@@ -509,6 +515,17 @@ export const SegmentCard = React.memo(function SegmentCard({
                     habit.name +
                     (habit.type === 'numerical' && habit.unit ? ` · ${habit.unit}` : ''),
                   tone: habitChipTone(habitStates?.[habit.id]),
+                  checked: habit.type === 'checkmark' ? completion.isCompleting(habit.id) ||
+                    (!completion.isReopening(habit.id) && habitStates?.[habit.id]?.status === 'finished') : undefined,
+                  disabled: completion.isSaving(habit.id) || (habitCanToggle ? !habitCanToggle(habit) : false),
+                  activate: (event: React.MouseEvent<HTMLButtonElement>) => {
+                    event.stopPropagation();
+                    if (!onToggleHabit || habit.type !== 'checkmark') { onTrack(segment); return; }
+                    const prior = habitStates?.[habit.id];
+                    const done = prior?.status === 'finished';
+                    completion.toggleCompletion(habit.id, done, event.currentTarget,
+                      () => onToggleHabit(habit, { ...prior, status: done ? 'pending' : 'finished' }));
+                  },
                 }))}
               />
             )}

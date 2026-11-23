@@ -4,7 +4,7 @@ import * as React from 'react';
 import { AnimatePresence, LayoutGroup, motion, useReducedMotion } from 'framer-motion';
 import { AlertTriangle, Flame, Zap, Sparkles, Sliders } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
-import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { canHandleFocusShortcut, shortcutMatches, shortcutPermitted, shortcutBinding, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import type { FocusMode } from '@/types/focus';
 import { FocusStage, openImmersion, type FocusTimer } from './FocusStage';
 import { FocusNotesPill } from './FocusNotesPill';
@@ -49,7 +49,6 @@ export function FocusTimerView({ timer }: {
   const session = timer.activeSession;
   const idle = !session || session.status === 'idle';
   const running = session?.status === 'running';
-  const modeChangeAllowed = canChangeFocusMode(session);
 
   const activeFocusMins = Math.round(
     (session?.focusDurationOverrideSeconds ??
@@ -64,31 +63,24 @@ export function FocusTimerView({ timer }: {
   );
 
   React.useEffect(() => {
-    const selectMode = (event: Event) => {
-      const next = (event as CustomEvent<string>).detail;
-      if (next === 'pomodoro' || next === 'flow') { sessionStorage.removeItem('lumina:pending-focus-mode'); timer.switchMode(next); }
-    };
-    const pending = sessionStorage.getItem('lumina:pending-focus-mode');
-    if (pending) selectMode(new CustomEvent('lumina:focus-mode', { detail: pending }));
-    window.addEventListener('lumina:focus-mode', selectMode);
-    return () => window.removeEventListener('lumina:focus-mode', selectMode);
-  }, [timer.switchMode]);
-  React.useEffect(() => {
     const keydown = (event: KeyboardEvent) => {
-      if (!settings.enableShortcuts || !canHandleFocusShortcut(event, false) || document.querySelector('[role="dialog"], [role="alertdialog"]')) return;
-      const bindings = settings.keyboardBindings || {};
-      if (shortcutMatches(event, bindings['focus:toggle'] || 'Space')) {
+      if (!settings.enableShortcuts || !canHandleFocusShortcut(event, false) || openKeyboardOverlay()) return;
+      const matches = (id: string) => {
+        const binding = shortcutBinding(settings.keyboardBindings, id);
+        return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
+      };
+      if (matches('focus:toggle')) {
+        if (!(event.target instanceof HTMLElement && event.target.closest('[data-keyboard-focus-stage]'))) return;
         event.preventDefault();
         if (idle) timer.startTimer(); else if (running) timer.pauseTimer(); else timer.resumeTimer();
-      } else if (shortcutMatches(event, bindings['focus:zen'] || 'Z')) { event.preventDefault(); openImmersion(); }
-      else if (!idle && shortcutMatches(event, bindings['focus:skip'] || 'S') && mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
-      else if (!idle && shortcutMatches(event, bindings['focus:end'] || 'E')) { event.preventDefault(); timer.endEarly(); }
-      else if (modeChangeAllowed && shortcutMatches(event, bindings['focus:mode'] || 'M')) { event.preventDefault(); const modes: FocusMode[] = ['pomodoro', 'ultradian', 'flow']; timer.switchMode(modes[(modes.indexOf(mode) + 1) % modes.length]); }
+      } else if (matches('focus:zen')) { event.preventDefault(); openImmersion(); }
+      else if (!idle && matches('focus:skip') && mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
+      else if (!idle && matches('focus:end')) { event.preventDefault(); timer.endEarly(); }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [timer, settings.enableShortcuts, settings.keyboardBindings, idle, running, mode, modeChangeAllowed]);
-  return <div className="flex min-h-0 w-full flex-1 flex-col gap-3">
+  }, [timer, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, idle, running, mode]);
+  return <div data-keyboard-focus-stage data-keyboard-primary data-keyboard-canvas tabIndex={0} aria-label="Focus timer controls" className="flex min-h-0 w-full flex-1 flex-col gap-3">
     <AnimatePresence initial={false}>
       {timer.remoteConflict && (
         <motion.div key="remote-conflict-banner" {...bannerMotion(Boolean(reduceMotion))} role="status" className="flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">

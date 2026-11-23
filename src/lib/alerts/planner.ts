@@ -35,7 +35,7 @@ export function applyAlertPolicy(fact: AlertFact, settings: LuminaSettings): Ale
   // Keep channel choices intact in the snapshot in case the device wakes after quiet hours.
   const policy = resolveAlertPolicy({...settings, quietHoursEnabled: false}, fact.category, fact.fireAt, fact.override);
   if (!policy.enabled) return null;
-  return {id:fact.id, category:fact.category, title:notificationText(fact.title.trim(), 256) || 'Karmyatra reminder', body:notificationText(fact.body, 2048), route:fact.route,
+  return {id:fact.id, category:fact.category, title:notificationText(fact.title.trim(), 256) || 'karmyatra. reminder', body:notificationText(fact.body, 2048), route:fact.route,
     ...(fact.timerContext ? {timerContext:fact.timerContext} : {}),
     ...(fact.taskId ? {taskId:fact.taskId} : {}), ...(fact.remoteTimer ? {remoteTimer:true} : {}), fireAt:fact.fireAt, expiresAt: Math.min(fact.expiresAt ?? Infinity, fact.fireAt + Math.max(1_000, policy.graceMinutes * 60_000)),
     soundMode: policy.soundMode, soundVolume: policy.volume, rampSeconds: policy.rampSeconds,

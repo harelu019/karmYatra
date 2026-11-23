@@ -163,7 +163,7 @@ export default function Login() {
     try {
       if (mode === 'signin') {
         await signInWithEmail(cleanEmail, password);
-        toast.success('Welcome back to Karmyatra!');
+        toast.success('Welcome back to karmyatra.!');
       } else if (mode === 'signup') {
         await signUpWithEmail(cleanEmail, password, displayName.trim() || undefined);
         toast.success('Account created successfully!');
@@ -194,9 +194,9 @@ export default function Login() {
 
       <header className="sticky top-0 z-20 border-b border-border/70 bg-background/75 surface-tint">
         <div className="mx-auto flex h-[76px] max-w-[1200px] items-center justify-between gap-5 px-5 sm:px-8">
-          <a href="#top" className="flex shrink-0 items-center gap-3" aria-label="Karmyatra home">
+          <a href="#top" className="flex shrink-0 items-center gap-3" aria-label="karmyatra. home">
             <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"><BrandIcon className="h-5 w-5" /></span>
-            <span className="bg-gradient-to-br from-amber-200 via-orange-300 to-rose-400 bg-clip-text font-serif text-[26px] font-black tracking-[0.015em] leading-none text-transparent dark:from-amber-100 dark:via-orange-300 dark:to-rose-400">Karmyatra</span>
+            <span className="bg-gradient-to-br from-amber-200 via-orange-300 to-rose-400 bg-clip-text font-serif text-[26px] font-black tracking-[0.015em] leading-none text-transparent dark:from-amber-100 dark:via-orange-300 dark:to-rose-400">karmyatra.</span>
             <span className="hidden rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-primary sm:inline-flex">Focus & reflection</span>
           </a>
           <nav aria-label="Main navigation" className="flex items-center gap-2 sm:gap-7">
@@ -215,7 +215,7 @@ export default function Login() {
             <h1 className="max-w-[680px] font-serif text-[clamp(40px,6vw,68px)] font-medium leading-[1.08] tracking-[-.02em]">
               Plan with intention.<br />Focus without noise.<br /><span className="text-primary">Reflect before you sleep.</span>
             </h1>
-            <p className="mt-6 max-w-[540px] text-base leading-relaxed text-muted-foreground sm:text-[17px]">Karmyatra is a calm, private space for your day: set what matters, work in focused sessions, and close the evening with a short reflection.</p>
+            <p className="mt-6 max-w-[540px] text-base leading-relaxed text-muted-foreground sm:text-[17px]">karmyatra. is a calm, private space for your day: set what matters, work in focused sessions, and close the evening with a short reflection.</p>
             <div className="mt-6 flex flex-wrap gap-2">
               {['Zero tracking', 'Offline first', 'Promises PIN access'].map((item) => <span key={item} className="rounded-full border border-border bg-card/60 px-3 py-1.5 text-xs text-muted-foreground">{item}</span>)}
             </div>
@@ -224,12 +224,12 @@ export default function Login() {
               <button type="button" onClick={() => void handleGuestAuth()} disabled={networkAuthDisabled} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-5 font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-50"><Sparkles className="h-4 w-4" />{loading === 'guest' ? 'Opening demo…' : 'Try demo as guest'}</button>
               <button type="button" onClick={() => void handleDeviceWorkspace()} disabled={authBusy} className={`inline-flex min-h-12 items-center justify-center gap-2 rounded-xl border px-5 font-semibold transition disabled:opacity-50 ${!isOnline ? 'border-primary/50 bg-primary/15 text-foreground shadow-md shadow-primary/15 hover:bg-primary/20' : 'border-border bg-card/60 text-foreground hover:bg-muted'}`}>{loading === 'device' ? 'Opening workspace…' : 'Use on this device · offline'}</button>
             </div>
-            {!isOnline && <div role="status" className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100"><WifiOff className="h-4 w-4 shrink-0 text-amber-300" /><span>You’re offline. Sign-in and guest demo require an internet connection, or launch Karmyatra directly on this device above.</span></div>}
+            {!isOnline && <div role="status" className="mt-4 flex items-center gap-2 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100"><WifiOff className="h-4 w-4 shrink-0 text-amber-300" /><span>You’re offline. Sign-in and guest demo require an internet connection, or launch karmyatra. directly on this device above.</span></div>}
             {authError && <div role="alert" className="mt-4 rounded-xl border border-amber-400/30 bg-amber-400/10 px-3 py-2.5 text-xs leading-relaxed text-amber-100">Your previous sign-in session could not be restored. Sign in again or use the on-device workspace.</div>}
             <p className="mt-4 text-sm text-muted-foreground">Already have an account? <button type="button" onClick={() => openAuth('signin')} className="text-accent underline decoration-accent/50 underline-offset-4 hover:text-primary">Sign in</button></p>
           </div>
 
-          <div aria-label="A preview of Karmyatra focus and daily planning tools" className="relative mx-auto h-[510px] w-full max-w-[440px] sm:h-[540px]">
+          <div aria-label="A preview of karmyatra. focus and daily planning tools" className="relative mx-auto h-[510px] w-full max-w-[440px] sm:h-[540px]">
             <div aria-hidden="true" className="absolute left-1/2 top-1/2 h-[410px] w-[410px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 ambient-tint" />
             <div className="absolute left-0 top-2 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><Flame className="h-4 w-4 text-amber-300" />12 day streak</div>
             <div className="absolute right-0 top-12 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><LockKeyhole className="h-4 w-4 text-accent" />PIN locked</div>
@@ -268,11 +268,11 @@ export default function Login() {
 
         <section id="flow" className="border-y border-border bg-background/45">
           <div className="mx-auto max-w-[1200px] px-5 py-16 sm:px-8 sm:py-20">
-            <p className="mb-3 font-mono text-[10px] uppercase tracking-[.18em] text-accent">A day in Karmyatra</p>
+            <p className="mb-3 font-mono text-[10px] tracking-[.18em] text-accent">A day in karmyatra.</p>
             <h2 className="mb-9 max-w-[680px] font-serif text-3xl font-medium leading-tight sm:text-4xl">Three minutes to start. Ten to close.</h2>
             <div className="grid gap-3 md:grid-cols-3">
               {[
-                ['01', 'Set your intention', 'Pick what matters today. Karmyatra keeps the list short on purpose.'],
+                ['01', 'Set your intention', 'Pick what matters today. karmyatra. keeps the list short on purpose.'],
                 ['02', 'Work in focus blocks', 'Start a session, silence the rest, and let progress add up quietly.'],
                 ['03', 'Reflect and rest', 'Write what worked, what didn’t, and what tomorrow needs.'],
               ].map(([number, title, description]) => <article key={number} className="rounded-2xl border border-border app-panel-fill p-6">
@@ -285,7 +285,7 @@ export default function Login() {
         <section id="privacy" className="mx-auto max-w-[1200px] px-5 py-16 sm:px-8 sm:py-20">
           <div className="grid gap-8 rounded-3xl border border-border bg-card p-6 sm:p-9 lg:grid-cols-[1.1fr_1fr_1fr_1fr] lg:items-center">
             <div><p className="mb-3 font-mono text-[10px] uppercase tracking-[.16em] text-emerald-200">Private & local-first</p><h2 className="font-serif text-3xl font-medium leading-tight">Your mind space is not our data.</h2></div>
-            <div><h3 className="mb-1 font-semibold">Instant, on-device</h3><p className="text-sm leading-relaxed text-muted-foreground">Everything is cached locally, so Karmyatra opens fast and works offline.</p></div>
+            <div><h3 className="mb-1 font-semibold">Instant, on-device</h3><p className="text-sm leading-relaxed text-muted-foreground">Everything is cached locally, so karmyatra. opens fast and works offline.</p></div>
             <div><h3 className="mb-1 font-semibold">Cloud sync</h3><p className="text-sm leading-relaxed text-muted-foreground">Sign in to sync across your devices. No tracking, no ads.</p></div>
             <div><h3 className="mb-1 font-semibold">Promises access PIN</h3><p className="text-sm leading-relaxed text-muted-foreground">The PIN adds an in-app access prompt for Promises. It does not encrypt synced or locally cached content.</p></div>
           </div>
@@ -300,14 +300,14 @@ export default function Login() {
           </div>
         </section>
         <footer className="mx-auto flex max-w-[1200px] flex-wrap justify-between gap-3 border-t border-border px-5 py-7 text-xs text-muted-foreground sm:px-8">
-          <span className="font-mono uppercase tracking-[.15em]">Karmyatra Ecosystem</span><span>© Karmyatra · Built for focus.</span>
+          <span className="font-mono tracking-[.15em]">karmyatra.</span><span>© karmyatra. · Built for focus.</span>
         </footer>
       </div>
 
       {authModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center overflow-y-auto bg-black/65 px-3 py-5 surface-tint sm:px-6" onMouseDown={(event) => { if (event.target === event.currentTarget) setAuthModalOpen(false); }}>
           <div className="pointer-events-none absolute inset-0 hidden overflow-hidden opacity-25 md:block" aria-hidden="true">
-            <div className="mx-auto max-w-[1200px] px-20 pt-8"><div className="flex items-center gap-3"><span className="h-10 w-10 rounded-xl bg-primary" /><span className="font-serif text-2xl">Karmyatra</span></div><p className="mt-24 max-w-xl font-serif text-6xl leading-tight">Plan with intention.<br />Focus without noise.</p></div>
+            <div className="mx-auto max-w-[1200px] px-20 pt-8"><div className="flex items-center gap-3"><span className="h-10 w-10 rounded-xl bg-primary" /><span className="font-serif text-2xl">karmyatra.</span></div><p className="mt-24 max-w-xl font-serif text-6xl leading-tight">Plan with intention.<br />Focus without noise.</p></div>
           </div>
           <motion.section
             ref={modalRef}

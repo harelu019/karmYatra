@@ -1,3 +1,4 @@
+import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -15,7 +16,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { useHabits } from '@/hooks/useHabits';
 import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
-import { isTypingTarget, useHasKeyboard, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, shortcutBinding, shortcutMatches, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { parseLocalDateId } from '@/utils/localDate';
 import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
@@ -59,8 +60,8 @@ export default function Habits() {
   const dayOptions = [{ label: 'Yesterday', offset: -1 }, { label: 'Today', offset: 0 }, { label: 'Tomorrow', offset: 1 }];
   const selectedDate = useMemo(() => addDays(new Date(`${todayId}T12:00:00`), dayOffset), [todayId, dayOffset]);
   const selectedDateId = format(selectedDate, 'yyyy-MM-dd');
-  const hasKeyboard = useHasKeyboard();
   const { settings } = useSettings();
+  const hasKeyboard = useShortcutHints(settings);
 
   // Arrow-key day switching: ← Today, → Tomorrow. Mirrors the two-state
   // toggle below and stays local to this page since it's the only place
@@ -68,7 +69,7 @@ export default function Habits() {
   useEffect(() => {
     function onKeyDown(e: KeyboardEvent) {
       if (!settings.enableShortcuts || e.defaultPrevented || isTypingTarget(e.target)) return;
-      if (document.querySelector('[role="dialog"]')) return;
+      if (e.isComposing || e.getModifierState('AltGraph') || openKeyboardOverlay()) return;
       if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'day:today'))) {
         e.preventDefault();
         setDayOffset(0);
@@ -79,7 +80,7 @@ export default function Habits() {
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settings.enableShortcuts, settings.keyboardBindings]);
+  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
 
   const { savedHabits: habitLibrary,
     segments,
@@ -545,7 +546,7 @@ export default function Habits() {
                 </div>
                 <div className="flex flex-wrap items-center gap-2">
                   <button type="button" onClick={() => setTrackingAllDay(true)} className="h-10 rounded-xl border border-border/70 bg-background/60 px-3 text-xs font-semibold text-foreground transition hover:border-primary/40 hover:bg-primary/10">All-day habits · {allDayHabits.filter((habit) => !habit.archivedAt).length}</button>
-                  <button type="button" onClick={() => { setEditingSegment(null); setIsModalOpen(true); }} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90"><Plus className="h-4 w-4" /> Add block</button>
+                  <button type="button" data-keyboard-fallback onClick={() => { setEditingSegment(null); setIsModalOpen(true); }} className="inline-flex h-10 items-center gap-1.5 rounded-xl bg-primary px-3 text-xs font-bold text-primary-foreground shadow-md shadow-primary/20 transition hover:bg-primary/90"><Plus className="h-4 w-4" /> Add block</button>
                 </div>
               </div>
 
@@ -562,6 +563,8 @@ export default function Habits() {
                         habitStates={Object.fromEntries(segment.habits.map((habit) => [habit.id, historyLogs[habit.id]?.[selectedDateId] ?? { status: 'pending' }]))}
                         onEdit={(item) => { setEditingSegment(item); setIsModalOpen(true); }}
                         onTrack={setTrackingSegment}
+                        habitCanToggle={habit => isScheduledOnDate(habit, selectedDate)}
+                        onToggleHabit={(habit, state) => updateHabitState(segment.id, habit.id, state)}
                         onDelete={handleDeleteSegment}
                         onSaveTemplate={handleSaveSegmentAsTemplate}
                         onMoveToTomorrow={handleMoveSegmentToTomorrow}

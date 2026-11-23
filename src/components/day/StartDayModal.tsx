@@ -1,4 +1,5 @@
-import React, { useState } from "react";
+import { EveningReviewShell } from './EveningReviewShell';
+import React, { useRef, useState } from "react";
 import {
   SunMedium,
   CheckCircle2,
@@ -29,6 +30,9 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
 
   const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
 
+  const startingRef = useRef(false);
+  const [starting, setStarting] = useState(false);
+
   if (!isOpen) return null;
 
   // Find yesterday's reflection if available
@@ -50,18 +54,24 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   };
 
   const handleStart = async (priorities: string[] = selectedPriorities) => {
+    if (startingRef.current) return;
+    startingRef.current = true;
+    setStarting(true);
     try {
       await startDay({ topPriorities: priorities });
-      toast.success("Have a productive day! Karmyatra is ready.");
+      toast.success("Have a productive day! karmyatra. is ready.");
       onClose();
     } catch (e: any) {
       toast.error(e?.message || "Failed to start day");
+    } finally {
+      startingRef.current = false;
+      setStarting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-background/80 surface-tint animate-in fade-in duration-200">
-      <div role="dialog" aria-modal="true" aria-label="Start your day" className="app-popup-surface relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
+    <EveningReviewShell open={isOpen} onClose={onClose} busy={starting} title="Start your day">
+      <div className="app-popup-surface relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
         {/* Header */}
         <div className="flex items-center justify-between pb-3 border-b border-border/50">
           <div className="flex items-center gap-2.5">
@@ -79,6 +89,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
             </div>
           </div>
           <button
+            disabled={starting}
             onClick={onClose}
             className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
           >
@@ -231,14 +242,14 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
         <div className="flex items-center gap-2 pt-2 border-t border-border/50">
           <button
             type="button"
-            onClick={() => handleStart([])}
+            disabled={starting} onClick={() => handleStart([])}
             className="px-4 py-2.5 rounded-xl text-xs font-medium text-muted-foreground hover:text-foreground hover:bg-muted transition"
           >
             Skip Priorities
           </button>
           <button
             type="button"
-            onClick={() => handleStart()}
+            disabled={starting} onClick={() => handleStart()}
             className="flex-1 py-2.5 px-4 rounded-xl bg-primary text-primary-foreground text-xs font-bold hover:bg-primary/90 transition shadow-md flex items-center justify-center gap-1.5"
           >
             <span>Start Today</span>
@@ -246,6 +257,6 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
           </button>
         </div>
       </div>
-    </div>
+    </EveningReviewShell>
   );
 }

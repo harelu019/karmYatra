@@ -48,7 +48,7 @@ export function DayReviewChallenges({ dateId, todayId, onBusyChange }: { dateId:
           detail={<ChallengeOutcome status={challenge.status} />}
           actions={<div className="space-y-1.5">
             <ChallengeOutcomeControls title={challenge.title} status={challenge.status} busy={busy}
-              onChange={status => { void save(() => actions.setStatus(challenge.id, status), 'Could not save the challenge outcome. Please retry.'); }} />
+              onChange={status => save(() => actions.setStatus(challenge.id, status), 'Could not save the challenge outcome. Please retry.')} />
             <ChallengeDateActions challenge={challenge} isToday={dateId === todayId} busy={busy}
               onKeep={() => updateFeedback(dateId === todayId ? 'Challenge kept for today.' : `Challenge kept on ${formatTaskDate(dateId)}.`)}
               onMove={nextDate => {

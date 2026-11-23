@@ -5,7 +5,7 @@ import * as React from 'react';
 import { useLocation } from 'wouter';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
-import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { canHandleFocusShortcut, shortcutMatches, shortcutPermitted, shortcutBinding, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { StandaloneBreakStage } from '@/components/chill/StandaloneBreakStage';
 import { FocusStage, type ImmersionRequest } from './FocusStage';
 import { immersivePhaseKey } from '@/utils/immersivePhase';
@@ -57,9 +57,14 @@ export function BreakImmersiveOverlay() {
     if (!visible) return;
     const keydown = (event: KeyboardEvent) => {
       if (!settings.enableShortcuts || !canHandleFocusShortcut(event, true)) return;
-      const bindings = settings.keyboardBindings || {};
-      if (shortcutMatches(event, bindings['focus:zen'] || 'Z')) { event.preventDefault(); leave(); }
-      else if (shortcutMatches(event, bindings['focus:toggle'] || 'Space')) {
+      const owner = openKeyboardOverlay();
+      if (owner && !owner.hasAttribute('data-break-immersive-overlay')) return;
+      const matches = (id: string) => {
+        const binding = shortcutBinding(settings.keyboardBindings, id);
+        return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
+      };
+      if (matches('focus:zen')) { event.preventDefault(); leave(); }
+      else if (matches('focus:toggle')) {
         event.preventDefault();
         if (standalone) {
           if (timer.chill) timer.stopChill(Date.now(), timer.chill.id);
@@ -67,15 +72,15 @@ export function BreakImmersiveOverlay() {
         } else if (activeSession?.status === 'running') timer.pauseTimer();
         else if (activeSession && activeSession.status !== 'idle') timer.resumeTimer();
         else timer.startTimer();
-      } else if (!standalone && shortcutMatches(event, bindings['focus:skip'] || 'S') && activeSession?.status !== 'idle' && activeSession && activeSession.mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
-      else if (shortcutMatches(event, bindings['focus:end'] || 'E')) {
+      } else if (!standalone && matches('focus:skip') && activeSession?.status !== 'idle' && activeSession && activeSession.mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
+      else if (matches('focus:end')) {
         if (standalone && timer.chill) { event.preventDefault(); timer.stopChill(Date.now(), timer.chill.id); }
         else if (!standalone && activeSession && activeSession.status !== 'idle') { event.preventDefault(); timer.endEarly(); }
       }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [visible, leave, activeSession, standalone, timer, settings.enableShortcuts, settings.keyboardBindings]);
+  }, [visible, leave, activeSession, standalone, timer, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
   const immersionMode: ImmersionMode = standalone ? 'standalone-break' : breakPhase ? 'cycle-break' : 'focus';
   const resting = immersionMode !== 'focus';
   return (

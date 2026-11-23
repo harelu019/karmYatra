@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { addMonths, format, subMonths } from 'date-fns';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, ChevronLeft, ChevronRight, Flag, History, Pencil, Pin, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { ArrowLeft, Check, ChevronLeft, ChevronRight, Flag, History, Pencil, Pin, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { ChallengeDateActions, ChallengeOutcome, ChallengeOutcomeControls } from '@/components/challenges/ChallengeOutcome';
 import {
   AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
@@ -18,7 +18,7 @@ import { prefersReducedMotion } from '@/lib/confetti';
 import { toast } from '@/lib/toast';
 import { collapseMotion } from '@/lib/uiMotion';
 import { cn } from '@/lib/utils';
-import { CHALLENGE_NOTES_LIMIT, CHALLENGE_TITLE_LIMIT, type ChallengeText, type DayChallenge } from '@/utils/dayChallenges';
+import { CHALLENGE_NOTES_LIMIT, CHALLENGE_STATUS_LABELS, CHALLENGE_TITLE_LIMIT, type ChallengeStatus, type ChallengeText, type DayChallenge } from '@/utils/dayChallenges';
 import { parseLocalDateId, toLocalDateId } from '@/utils/localDate';
 import { formatTaskDate, shiftTaskDate } from '@/utils/taskLists';
 
@@ -45,6 +45,12 @@ export function TodayChallengesEntry({ completed, count, open, onClick }: {
   </button>;
 }
 
+const pinnedAppearance = {
+  open: { Icon: Flag, card: 'border-amber-400/45 from-amber-400/25 to-yellow-500/10', tone: 'text-amber-800 dark:text-amber-300' },
+  met: { Icon: Check, card: 'border-emerald-500/40 from-emerald-500/25 to-teal-500/10', tone: 'text-emerald-800 dark:text-emerald-300' },
+  unmet: { Icon: X, card: 'border-red-400/60 from-red-500/25 to-orange-500/15', tone: 'text-red-800 dark:text-red-300' },
+} satisfies Record<ChallengeStatus, { Icon: typeof Flag; card: string; tone: string }>;
+
 export function PinnedChallenges({ challenges }: { challenges: DayChallenge[] }) {
   const { settings } = useSettings();
   const reducedMotion = settings.reduceMotion || prefersReducedMotion();
@@ -56,14 +62,21 @@ export function PinnedChallenges({ challenges }: { challenges: DayChallenge[] })
         <h2 id={headingId} className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-foreground">
           <Pin aria-hidden="true" className="size-3.5 text-primary" />Pinned challenges
         </h2>
-        <ul className="grid gap-2 md:grid-cols-2">
-          {pinned.map(challenge => <li key={challenge.id} className="min-w-0 rounded-xl border border-border/60 bg-muted/20 px-3 py-2.5">
-            <div className="flex min-w-0 flex-wrap items-start justify-between gap-x-2 gap-y-1">
-              <p className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug">{challenge.title}</p>
-              <ChallengeOutcome status={challenge.status} />
-            </div>
-            {challenge.notes && <p className="mt-1 line-clamp-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">{challenge.notes}</p>}
-          </li>)}
+        <ul className={cn('grid gap-2.5', pinned.length > 1 && 'md:grid-cols-2')}>
+          {pinned.map(challenge => {
+            const { Icon, card, tone } = pinnedAppearance[challenge.status];
+            return <li key={challenge.id} className={cn(
+              'flex min-w-0 items-start gap-3 rounded-xl border bg-gradient-to-br via-card px-3.5 py-3 transition-colors motion-reduce:transition-none', card)}>
+              <span className={cn('grid size-8 shrink-0 place-items-center rounded-lg bg-card/65', tone)}>
+                <Icon className="size-4" aria-hidden="true" />
+              </span>
+              <div className="min-w-0 flex-1">
+                <p className="break-words text-sm font-semibold leading-snug">{challenge.title}</p>
+                <span className={cn('mt-0.5 block text-xs font-medium', tone)}>{CHALLENGE_STATUS_LABELS[challenge.status]}</span>
+                {challenge.notes && <p className="mt-1.5 line-clamp-2 whitespace-pre-wrap break-words text-xs text-muted-foreground">{challenge.notes}</p>}
+              </div>
+            </li>;
+          })}
         </ul>
       </div>
     </motion.section>}
@@ -200,7 +213,7 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
     if (!nextOpen && pending.has('draft')) return;
     onOpenChange(nextOpen);
   }}>
-    <SheetContent side="right" onCloseAutoFocus={event => { event.preventDefault(); returnFocus(); }}
+    <SheetContent data-keyboard-primary-overlay side="right" onCloseAutoFocus={event => { event.preventDefault(); returnFocus(); }}
       className="flex w-full flex-col gap-0 overflow-hidden p-0 shadow-sm sm:max-w-md">
       <header className="shrink-0 space-y-3 border-b border-border/70 px-5 pb-4 pt-5 sm:px-6">
         <div className="flex items-center gap-3 pr-6">
@@ -242,10 +255,11 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
           </form>}
           <ChallengeLoadState results={results} />
           {!draft && !results.loading && !results.error && !results.challenges.length && <p className="rounded-xl border border-dashed border-border/75 px-4 py-5 text-sm text-muted-foreground">Give yourself a specific challenge, such as keeping the first study block phone-free.</p>}
-          <ul className="space-y-2.5">
+          <ul className="space-y-2.5" data-keyboard-primary tabIndex={-1} aria-label="Today’s challenge list">
             {results.challenges.map(challenge => {
               const busy = pending.has(challenge.id);
-              const update = (action: () => Promise<void>) => { void run(challenge.id, action, () => toast.error('Could not change this challenge. Please retry.')); };
+              const update = (action: () => Promise<void>) =>
+                run(challenge.id, action, () => toast.error('Could not change this challenge. Please retry.'));
               return <li key={challenge.id} className="space-y-2.5 rounded-xl border border-border/65 bg-muted/20 px-3 py-3">
                 <div className="flex flex-wrap items-start justify-between gap-1.5">
                   <h4 className="min-w-0 flex-1 break-words text-sm font-semibold leading-snug">{challenge.title}</h4>
@@ -269,7 +283,7 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
                     onClick={() => update(() => actions.pin(challenge.id, !challenge.pinned))}>
                     <Pin aria-hidden="true" className={cn(challenge.pinned && 'fill-current text-primary')} />{challenge.pinned ? 'Unpin' : 'Pin to Today'}
                   </Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={busy || Boolean(draft)} onClick={() => beginEditing(challenge)} aria-label={`Edit ${challenge.title}`}>
+                  <Button type="button" size="sm" variant="ghost" disabled={busy || Boolean(draft)} onClick={() => beginEditing(challenge)} data-keyboard-item={challenge.id} aria-label={`Edit ${challenge.title}`}>
                     <Pencil aria-hidden="true" />Edit
                   </Button>
                   <AlertDialog>

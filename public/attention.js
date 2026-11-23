@@ -250,7 +250,7 @@
 
   async function start() {
     if (!api?.core?.invoke || !api?.event?.listen) {
-      report("Open this alarm window from the Karmyatra desktop app.");
+      report("Open this alarm window from the karmyatra. desktop app.");
       return;
     }
     // Listen before reading so changes during startup are picked up.

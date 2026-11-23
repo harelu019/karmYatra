@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { canStartTaskRowDrag, isTaskRowDoublePress, taskReorderEdgeSpeed, taskReorderTargetIndex } from '../src/utils/taskReorderGesture';
-import { agendaDropMinute, crossedIntoTodayAgenda } from '../src/utils/todayAgendaDrop';
+import { scheduleGestureSlot, scheduleMinuteAt } from '../src/utils/schedulePlacement';
+import { crossedIntoTodayAgenda } from '../src/utils/todayAgendaDrop';
 
 test('mouse and trackpad can drag with the primary click while touch preserves first-press scrolling', () => {
   assert.equal(canStartTaskRowDrag('mouse', false, 6), true);
@@ -46,8 +47,10 @@ test('only rightward drags into the agenda can schedule and the timeline snaps w
   assert.equal(crossedIntoTodayAgenda(260, 430, 440), false);
   assert.equal(crossedIntoTodayAgenda(260, 440, 440), true);
   assert.equal(crossedIntoTodayAgenda(510, 500, 440), false);
-  assert.equal(agendaDropMinute(102, -381), 480);
-  assert.equal(agendaDropMinute(118, -371), 495);
-  assert.equal(agendaDropMinute(-20, 30), 0);
-  assert.equal(agendaDropMinute(1_620, 0), 1425);
+  const dateId = '2026-11-23';
+  const original = { dateId, start: 0, end: 30 };
+  const compact = scheduleMinuteAt(102, -286, 48);
+  const full = scheduleMinuteAt(102, -431.5, 66);
+  assert.equal(scheduleGestureSlot(original, 'move', dateId, compact).start, 485);
+  assert.equal(scheduleGestureSlot(original, 'move', dateId, full).start, 485);
 });

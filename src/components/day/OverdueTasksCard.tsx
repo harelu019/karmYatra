@@ -17,10 +17,10 @@ import { useActivityDay } from '../../hooks/useActivityDay';
 import { OverdueReviewModal } from '../modals/OverdueReviewModal';
 import { toast } from '@/lib/toast';
 
-export function OverdueTasksCard({ excludeIds }: { excludeIds?: ReadonlySet<string> } = {}) {
+export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: ReadonlySet<string>; categoryId?: string | null } = {}) {
   const completion = useSmoothCompletion();
   const { overdueTasks: allOverdueTasks, editTask, setTaskStatus } = useTasks();
-  const overdueTasks = useMemo(() => excludeIds?.size ? allOverdueTasks.filter(task => !excludeIds.has(task.id)) : allOverdueTasks, [allOverdueTasks, excludeIds]);
+  const overdueTasks = useMemo(() => allOverdueTasks.filter(task => !excludeIds?.has(task.id) && (!categoryId || task.categoryId === categoryId)), [allOverdueTasks, excludeIds, categoryId]);
   const { categories } = useCategories();
   const { todayId } = useActivityDay();
 

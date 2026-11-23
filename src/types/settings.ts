@@ -1,7 +1,7 @@
 import type { ThemePreference } from '@/lib/themes';
 import type { AlertCategoryPolicies } from '@/lib/alerts/policy';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
-// ── Karmyatra Settings Schema v1.2 ──────────────────────────────────────────
+// ── karmyatra. Settings Schema v1.2 ──────────────────────────────────────────
 export type SettingsCategory =
   | "appearance"
   | "performance"
@@ -74,7 +74,6 @@ export interface LuminaSettings {
   chimePreset: string;
   alarmPreset: string;
   flowAlertIntervalMinutes: number;
-  alertTabCountdown: boolean;
   alertSystemNotification: boolean;
   dailyFocusGoalMinutes: number;
   weeklyFocusGoalMinutes: number;
@@ -101,6 +100,8 @@ export interface LuminaSettings {
   timeFormat: "12h" | "24h";
   // Keyboard
   enableShortcuts: boolean;
+  enableCharacterShortcuts: boolean;
+  showKeyboardHints: boolean;
   keyboardBindings: Record<string, string>;
   sequenceTimeoutMs: number;
   shiftFToggleFocus: boolean;

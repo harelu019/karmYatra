@@ -1,3 +1,4 @@
+import { CircleHelp } from 'lucide-react';
 import { UI_EASE, UI_TRANSITION, collapseMotion } from '@/lib/uiMotion';
 import { SidebarSelectionMarker } from './SidebarSelectionMarker';
 import { useResizableSidebar } from '@/hooks/useResizableSidebar';
@@ -33,7 +34,7 @@ import {
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
 import { useAuth } from '@/context/AuthContext';
-import { NAV_SHORTCUTS, isTypingTarget, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { NAV_SHORTCUTS, isTypingTarget, openKeyboardHelp, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
 import { SidebarConnectionStatus } from './SidebarConnectionStatus';
@@ -91,6 +92,8 @@ export function AppSidebar({
   const { todayTasks } = useTasks();
 
   const { settings } = useSettings();
+  const showHints = useShortcutHints(settings);
+  const helpTrigger = React.useRef<HTMLButtonElement>(null);
   const systemReducedMotion = useReducedMotion();
   const { isCollapsed, setIsCollapsed, expandedWidth, isResizing, width, handleProps } = useResizableSidebar();
   // Life & Mind dropdown open by default per user request
@@ -108,11 +111,15 @@ export function AppSidebar({
   // Hotkeys '[' to collapse and ']' to expand
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!settings.enableShortcuts || e.defaultPrevented || isTypingTarget(e.target) || document.querySelector('[role="dialog"], [data-focus-task-picker]')) return;
-      if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'sidebar:collapse'))) {
+      if (!settings.enableShortcuts || e.defaultPrevented || isTypingTarget(e.target) || openKeyboardOverlay()) return;
+      const match = (id: string) => {
+        const binding = shortcutBinding(settings.keyboardBindings, id);
+        return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(e, binding);
+      };
+      if (match('sidebar:collapse')) {
         e.preventDefault();
         setIsCollapsed(true);
-      } else if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'sidebar:expand'))) {
+      } else if (match('sidebar:expand')) {
         e.preventDefault();
         setIsCollapsed(false);
       }
@@ -120,7 +127,7 @@ export function AppSidebar({
 
     window.addEventListener('keydown', handleKeyDown);
     return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [settings.enableShortcuts, settings.keyboardBindings]);
+  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, setIsCollapsed]);
 
   useEffect(() => {
     const handleExpand = () => {
@@ -165,13 +172,15 @@ export function AppSidebar({
     const isActive = location === item.href || (item.href !== '/' && location.startsWith(item.href));
     const Icon = item.icon;
     const navShortcut = NAV_SHORTCUTS.find(shortcut => shortcut.href === item.href);
-    const binding = settings.enableShortcuts && navShortcut ? shortcutBinding(settings.keyboardBindings, `nav:${navShortcut.key}`) : '';
+    const configured = navShortcut ? shortcutBinding(settings.keyboardBindings, `nav:${navShortcut.key}`) : '';
+    const binding = showHints && shortcutPermitted(configured, settings.enableCharacterShortcuts) ? configured : '';
 
     const content = (
       <Link
         href={item.href}
         aria-label={item.label}
         aria-current={isActive ? 'page' : undefined}
+        title={binding ? `${item.label} · ${binding}` : undefined}
         onMouseEnter={() => preloadRoute(item.href)}
         onFocus={() => preloadRoute(item.href)}
         onClick={onMobileClose}
@@ -239,7 +248,7 @@ export function AppSidebar({
       <SidebarSelectionMarker route={location} collapsed={collapsed} reduceMotion={settings.reduceMotion} />
       {/* Brand Header */}
       <div className="sidebar-header relative z-10 flex min-h-[72px] items-center justify-between gap-1 border-b border-border/40 p-3.5 shrink-0">
-        <Link href="/" onClick={onMobileClose} className="sidebar-brand flex min-w-0 items-center gap-2.5 overflow-hidden" aria-label="Karmyatra home">
+        <Link href="/" onClick={onMobileClose} className="sidebar-brand flex min-w-0 items-center gap-2.5 overflow-hidden" aria-label="karmyatra. home">
           <div className="sidebar-brandmark flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-primary-foreground">
             <BrandIcon />
           </div>
@@ -252,7 +261,7 @@ export function AppSidebar({
                 transition={UI_TRANSITION}
                 className="flex min-w-0 flex-col items-start gap-1 overflow-visible whitespace-nowrap"
               >
-                <span className="sidebar-wordmark font-serif text-[20px] font-black tracking-tight leading-none">Karmyatra</span>
+                <span className="sidebar-wordmark font-serif text-[20px] font-black tracking-tight leading-none">karmyatra.</span>
                 <span className="text-[9px] font-mono font-medium tracking-wide text-muted-foreground">v{__APP_VERSION__}</span>
               </motion.div>
             )}
@@ -356,7 +365,7 @@ export function AppSidebar({
                 <span className="sidebar-icon relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]"><Search className="h-[18px] w-[18px]" strokeWidth={1.9} /></span>
               </button>
             </TooltipTrigger>
-            <TooltipContent side="right">Search ({shortcutBinding(settings.keyboardBindings, 'commandPalette')})</TooltipContent>
+            <TooltipContent side="right">Search{showHints && shortcutBinding(settings.keyboardBindings, 'commandPalette') ? ` (${shortcutBinding(settings.keyboardBindings, 'commandPalette')})` : ''}</TooltipContent>
           </Tooltip>
         ) : (
           <button
@@ -366,9 +375,9 @@ export function AppSidebar({
           >
             <span className="sidebar-icon relative z-10 flex h-8 w-8 shrink-0 items-center justify-center rounded-[10px]"><Search className="h-[18px] w-[18px]" strokeWidth={1.9} /></span>
             <span className="relative z-10 min-w-0 flex-1 truncate text-left">Search</span>
-            <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/80 border border-border/60 shrink-0">
+            {showHints && shortcutBinding(settings.keyboardBindings, 'commandPalette') && <kbd className="px-1.5 py-0.5 rounded text-[10px] font-mono bg-muted/80 border border-border/60 shrink-0">
               {shortcutBinding(settings.keyboardBindings, 'commandPalette')}
-            </kbd>
+            </kbd>}
           </button>
         )}
 
@@ -377,7 +386,19 @@ export function AppSidebar({
         {renderNavLink({ href: '/settings', label: 'Settings', icon: Settings }, collapsed)}
 
         {/* Sync & Offline Status */}
-        <SidebarConnectionStatus collapsed={collapsed} onNavigate={onMobileClose} />
+        <div className="flex min-w-0 items-center gap-1">
+          <div className="min-w-0 flex-1"><SidebarConnectionStatus collapsed={collapsed} onNavigate={onMobileClose} /></div>
+          {!collapsed && <DropdownMenu>
+            <DropdownMenuTrigger asChild><button ref={helpTrigger} type="button" aria-label="Help" title={showHints ? `Help · ${shortcutBinding(settings.keyboardBindings, 'help')}` : 'Help'}
+              className="grid size-8 shrink-0 place-items-center rounded-full border border-border/65 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary">
+              <CircleHelp className="size-4" aria-hidden="true" />
+            </button></DropdownMenuTrigger>
+            <DropdownMenuContent align="end">
+              <DropdownMenuItem asChild><Link href="/guide" onClick={onMobileClose}>How to use karmyatra.</Link></DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => requestAnimationFrame(() => openKeyboardHelp(helpTrigger.current ?? undefined))}>Keyboard shortcuts</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>}
+        </div>
 
         <DropdownMenu>
           <DropdownMenuTrigger asChild>

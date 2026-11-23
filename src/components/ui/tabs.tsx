@@ -9,7 +9,7 @@ const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,
   React.ComponentPropsWithoutRef<typeof TabsPrimitive.List>
 >(({ className, ...props }, ref) => (
-  <TabsPrimitive.List
+  <TabsPrimitive.List data-keyboard-tabs data-keyboard-radix-tabs
     ref={ref}
     className={cn(
       "neu-track inline-flex h-9 items-center justify-center rounded-lg bg-muted p-1 text-muted-foreground",

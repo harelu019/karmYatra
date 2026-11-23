@@ -1,3 +1,5 @@
+import { useSettings } from '@/context/SettingsContext';
+import { shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
 import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
 import { clockLabel, scheduleGestureSlot, SCHEDULE_SNAP_MINUTES, type ScheduleGestureKind, type ScheduleSlot } from '@/utils/schedulePlacement';
 import { placeDailyBlock } from '@/utils/dailyBlockTime';
@@ -37,6 +39,7 @@ export function useScheduleGesture(
   scrollRef: React.RefObject<HTMLDivElement | null>,
   commit: (preview: ScheduleGesturePreview) => void,
 ) {
+  const { settings } = useSettings();
   const active = useRef<PointerGesture | null>(null);
   const frame = useRef(0);
   const suppressClick = useRef(0);
@@ -180,16 +183,24 @@ export function useScheduleGesture(
   }
 
   function onCardKey(event: KeyboardEvent<HTMLElement>, item: ScheduleGestureItem) {
-    if (!event.altKey || event.ctrlKey || event.metaKey || event.repeat) return;
-    const direction = event.key === 'ArrowUp' || event.key === 'ArrowLeft' ? -1
-      : event.key === 'ArrowDown' || event.key === 'ArrowRight' ? 1 : 0;
-    if (!direction) return;
-    const horizontal = event.key === 'ArrowLeft' || event.key === 'ArrowRight';
+    if (!settings.enableShortcuts || event.repeat || event.defaultPrevented || event.nativeEvent.isComposing) return;
+    const moves = [
+      ['schedule:earlier', 'move', -1], ['schedule:later', 'move', 1],
+      ['schedule:shorter', 'end', -1], ['schedule:longer', 'end', 1],
+      ['schedule:dayEarlier', 'date', -1], ['schedule:dayLater', 'date', 1],
+    ] as const;
+    const match = moves.find(([id]) => {
+      const binding = shortcutBinding(settings.keyboardBindings, id);
+      return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event.nativeEvent, binding);
+    });
+    if (!match) return;
+    const [, action, direction] = match;
+    const horizontal = action === 'date';
     if (horizontal ? item.dailyBlock : item.allDay || item.untimed) return;
     event.preventDefault();
     event.stopPropagation();
     const dateId = horizontal ? shiftTaskDate(item.slot.dateId, direction) : item.slot.dateId;
-    const kind = !horizontal && event.shiftKey ? 'end' : 'move';
+    const kind = action === 'end' ? 'end' : 'move';
     const minute = (kind === 'end' ? item.slot.end : item.slot.start) + (horizontal ? 0 : direction * SCHEDULE_SNAP_MINUTES);
     const slot = horizontal ? { ...item.slot, dateId } : item.dailyBlock
       ? placeDailyBlock(item.slot, kind, minute)

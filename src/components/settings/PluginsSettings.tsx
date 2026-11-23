@@ -149,7 +149,7 @@ export function PluginsSettings() {
               <option value={30}>Every 30 minutes</option>
             </select>
           </div>}
-          {googleCalendar.connection && <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">Automatic sync runs while Karmyatra is open and online. Google access tokens stay in memory; reconnect after a restart or when Google expires the token. Cached events remain available offline.</p>}
+          {googleCalendar.connection && <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">Automatic sync runs while karmyatra. is open and online. Google access tokens stay in memory; reconnect after a restart or when Google expires the token. Cached events remain available offline.</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">
             <button type="button" onClick={() => { void googleCalendar.syncNow(); }} disabled={googleCalendar.status === 'syncing' || !isOnline} className="app-button-secondary inline-flex h-9 items-center gap-2 px-3 text-xs font-semibold transition disabled:cursor-not-allowed disabled:opacity-60">
               <RefreshCw className={`h-3.5 w-3.5 ${googleCalendar.status === 'syncing' ? 'animate-spin' : ''}`} />{googleSyncButtonLabel}

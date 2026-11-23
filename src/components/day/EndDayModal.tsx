@@ -1,6 +1,5 @@
 import { useDraftJournal } from '@/hooks/useDraftJournal';
-import { JournalPrompts } from '@/components/JournalPrompts';
-import { DayRating } from '@/components/DayRating';
+import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
 import { journalPatch, journalRatingOutOfFive, legacyJournalMethod } from '@/utils/journalMethods';
 import { mergeBreakSessions } from '@/utils/cycleBreaks';
 import { useChillSessions } from '@/hooks/useChillSessions';
@@ -585,16 +584,13 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           </div>
     ),
     rating: journal.method.stars ? (
-      <section className="flex flex-wrap items-center justify-between gap-3 rounded-xl border p-4">
-        <h3 className="text-sm font-semibold">Rate your day</h3>
-        <DayRating value={values.rating} max={journal.method.stars} onChange={value => {
-          markEdited('rating');
-          setDayRating(value);
-        }} size="sm" />
-      </section>
+      <JournalRatingRow value={values.rating} max={journal.method.stars} onChange={value => {
+        markEdited('rating');
+        setDayRating(value);
+      }} />
     ) : null,
     reflection: (
-      <section className="space-y-3 border-t border-border/50 pt-3">
+      <section className="space-y-3">
         <h3 className="text-sm font-semibold">{journal.method.name}</h3>
         <JournalPrompts content={journal} onChange={content => {
           markEdited('journal');

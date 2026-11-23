@@ -121,7 +121,7 @@ export default function Flashback() {
                   <button
                     key={dateId}
                     type="button"
-                    onClick={() => setInspectDateId(dateId)}
+                    data-keyboard-item={dateId} onClick={() => setInspectDateId(dateId)}
                     aria-label={`Inspect ${format(date, 'EEEE, MMMM d')}${hasEntry ? ' (journal saved)' : ''}`}
                     title={`${format(date, 'EEE, MMM d')}${hasEntry ? ' · journal saved — click to inspect day' : ' · inspect recorded sessions'}`}
                     className={`aspect-square rounded-[3px] border border-border/30 transition-transform hover:scale-125 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${

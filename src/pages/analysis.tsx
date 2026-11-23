@@ -255,7 +255,7 @@ export default function Analysis() {
 
                 <button
                   type="button"
-                  onClick={() => void handleCompileDigest()}
+                  data-keyboard-analysis-digest onClick={() => void handleCompileDigest()}
                   disabled={generatingDigest}
                   className="ui-control flex items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-card px-3.5 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
                 >
@@ -273,12 +273,21 @@ export default function Analysis() {
             <div className="flex flex-col gap-2.5 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <div
                 role="group"
-                aria-label="Analysis time range"
+                aria-label="Analysis time range" data-keyboard-primary tabIndex={-1}
+                onKeyDown={event => {
+                  if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
+                  const items = Array.from(event.currentTarget.querySelectorAll('button'));
+                  const index = items.indexOf(event.target as HTMLButtonElement);
+                  if (index < 0) return;
+                  event.preventDefault();
+                  items[(index + (event.key === 'ArrowLeft' ? -1 : 1) + items.length) % items.length]?.focus();
+                }}
                 className="inline-flex w-fit rounded-xl border border-border/60 bg-muted/35 p-1"
               >
                 {RANGE_PRESETS.map((item) => (
                   <button
                     key={item.id}
+                    data-keyboard-item={item.id}
                     type="button"
                     aria-pressed={preset === item.id}
                     onClick={() => setPreset(item.id)}
@@ -461,7 +470,7 @@ export default function Analysis() {
 
           {/* Sub-Navigation Tabs: Overview | Trends | Reports */}
           <div className="flex items-center justify-between border-b border-border/60">
-            <nav role="tablist" aria-label="Analysis views" className="flex items-center gap-1">
+            <nav role="tablist" data-keyboard-tabs aria-label="Analysis views" className="flex items-center gap-1">
               {(
                 [
                   { id: 'overview', label: 'Overview', icon: Activity },

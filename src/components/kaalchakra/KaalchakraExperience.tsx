@@ -108,7 +108,7 @@ function KaalchakraView(props: ViewProps) {
       </div>
       <ContinuousCalendar compact={compact} baseDate={reviewDate ?? todayId} todayId={todayId} selectedDate={props.selectedDate} onSelect={props.setSelectedDate} preparedDate={preparedDate} hover={hover} todayRef={todayRef} eventsByDate={eventsByDate} deadlines={deadlines} contributions={contributions} jump={jump} scroll={props.scroll}
         monthHeaderActions={reviewDate && <RitualDock todayId={todayId} state={state} targetRef={todayRef} onPrepare={onPrepare} onReset={onReset} onHover={setHover} />} />
-      <div className="kc-legend"><span><i className="kc-legend-x">×</i>Chosen cross</span><span><i className="kc-work-dot" />Linked work</span><span><i className="kc-event-dot" />Event</span><span><Flag className="h-3 w-3" />Deadline</span></div>
+      <div className="kc-legend"><span><Flag className="h-3 w-3" />Deadline</span></div>
     </div>
     {!compact && <aside className="kc-aside" aria-label="Goals and selected day">
       <GoalOverview onManage={props.onManage} onCountdown={props.onCountdown} />

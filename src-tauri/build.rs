@@ -13,5 +13,5 @@ fn main() {
             "attention_panel_ready", "preview_alert_sound", "stop_alert_preview", "quit_desktop_app",
             "save_workspace_snapshot", "load_workspace_snapshot", "get_workspace_snapshot_meta", "delete_workspace_snapshot",
         ])),
-    ).expect("Karmyatra capability manifest could not be built");
+    ).expect("karmyatra. capability manifest could not be built");
 }

@@ -189,7 +189,7 @@ export function AlarmPanel() {
             <BrandIcon className="pointer-events-none absolute -right-3 -top-6 size-40 text-primary opacity-[.055]" />
             <div className="relative flex min-w-0 items-center gap-2">
               <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary"><BrandIcon className="size-5" /></span>
-              <div><p className="text-[10px] font-semibold uppercase tracking-[.16em] text-primary">Karmyatra</p><Dialog.Title className="font-serif text-lg font-semibold">{heading}</Dialog.Title></div>
+              <div><p className="text-[10px] font-semibold tracking-[.16em] text-primary">karmyatra.</p><Dialog.Title className="font-serif text-lg font-semibold">{heading}</Dialog.Title></div>
             </div>
             <AlarmClock />
           </header>

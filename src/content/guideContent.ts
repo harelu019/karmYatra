@@ -42,7 +42,7 @@ export const GETTING_STARTED_STEPS: { title: string; description: string }[] = [
   {
     title: "Set your goals first",
     description:
-      "Head to Goals and add your top 2-4 goals before anything else. Every other tab in Karmyatra — Promises, Tracker, Analysis — works best when it can be traced back to something you actually care about.",
+      "Head to Goals and add your top 2-4 goals before anything else. Every other tab in karmyatra. — Promises, Tracker, Analysis — works best when it can be traced back to something you actually care about.",
   },
   {
     title: "Build one day template",
@@ -57,7 +57,7 @@ export const GETTING_STARTED_STEPS: { title: string; description: string }[] = [
   {
     title: "Check in weekly",
     description:
-      "Once you have 5-7 days logged, run a Weekly Analysis. This is where Karmyatra starts showing you patterns you can't see day-to-day — that's the real payoff.",
+      "Once you have 5-7 days logged, run a Weekly Analysis. This is where karmyatra. starts showing you patterns you can't see day-to-day — that's the real payoff.",
   },
 ];
 
@@ -82,7 +82,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "Your nightly reflection — what went wrong, what went right, and what you'll improve tomorrow.",
     overview:
-      "Today is the daily journal at the center of Karmyatra. Every other feature — Analysis, Trophies, Flashback — is built on top of what you log here, so it's worth doing well rather than fast.",
+      "Today is the daily journal at the center of karmyatra. Every other feature — Analysis, Trophies, Flashback — is built on top of what you log here, so it's worth doing well rather than fast.",
     tips: [
       {
         title: "Write it the same time every night",
@@ -338,7 +338,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         title: "Use global shortcuts everywhere",
-        body: "Press Shift+F anywhere in Karmyatra to instantly jump to the Focus workspace (and press Shift+F again to jump right back). Inside Focus, use Space to start/pause, S to skip, and E to end early.",
+        body: "Press Shift+F anywhere in karmyatra. to instantly jump to the Focus workspace (and press Shift+F again to jump right back). Inside Focus, use Space to start/pause, S to skip, and E to end early.",
       },
     ],
   },
@@ -350,7 +350,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "Unified settings hub to customize focus timers, theme, audio preferences, notifications, security PIN, and data backup.",
     overview:
-      "The Settings hub gives you granular control over every aspect of Karmyatra. Changes apply immediately with live preview, and every single setting can be individually reset or backed up.",
+      "The Settings hub gives you granular control over every aspect of karmyatra. Changes apply immediately with live preview, and every single setting can be individually reset or backed up.",
     tips: [
       {
         title: "Instant live preview",
@@ -358,7 +358,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
       },
       {
         title: "Data portability & safety",
-        body: "Export your complete Karmyatra configuration or Focus session logs to JSON or CSV anytime from the Backup & Data section.",
+        body: "Export your complete karmyatra. configuration or Focus session logs to JSON or CSV anytime from the Backup & Data section.",
       },
     ],
   },

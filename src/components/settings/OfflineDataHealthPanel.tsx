@@ -260,7 +260,7 @@ export function OfflineDataHealthPanel({
                   <span>Desktop automatic snapshots</span>
                 </p>
                 <p className="mt-1 text-[11px] text-muted-foreground">
-                  Karmyatra saves atomic workspace snapshots into your desktop app data folder to guard against WebView cache resets.
+                  karmyatra. saves atomic workspace snapshots into your desktop app data folder to guard against WebView cache resets.
                 </p>
                 <p className="mt-1 text-[10px] tabular-nums text-muted-foreground">
                   {health.desktopSnapshot.saving || savingSnapshot
