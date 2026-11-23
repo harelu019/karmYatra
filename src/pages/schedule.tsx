@@ -133,7 +133,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const addSelection = React.useRef<(() => void) | null>(null);
   const workspaceRef = React.useRef<HTMLDivElement>(null);
   const [canDock, setCanDock] = useState(false);
-  const [docked, setDocked] = useState<'tasks' | 'plans' | null>(null);
+  const [docked, setDocked] = useState<'tasks' | 'plans' | null>('tasks');
   const [activePanel, setActivePanel] = useState<'tasks' | 'plans'>('tasks');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [showRecorded, setShowRecorded] = useState(true);
@@ -200,6 +200,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     setShowPlannerSummary(false);
     setActivePanel('tasks');
     if (dayTasksExpanded) taskPanelTrigger.current?.focus({ preventScroll: true });
+    else setDocked('tasks');
     if (docked === 'plans' && showTemplates) { setShowTemplates(false); setDocked('tasks'); }
     setDayTasksExpanded(value => !value);
   }
@@ -207,6 +208,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     setShowPlannerSummary(false);
     setActivePanel('plans');
     if (showTemplates) plansPanelTrigger.current?.focus({ preventScroll: true });
+    else setDocked('plans');
     if (docked === 'tasks' && dayTasksExpanded) { setDayTasksExpanded(false); setDocked('plans'); }
     setShowTemplates(value => !value);
   }
@@ -438,6 +440,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const minute = timeToMinutes(task.scheduledTime);
     const start = minute === null || minute >= 1440 ? 0 : minute;
     return { id: `task:${task.id}`, title: task.title, untimed: minute === null || minute >= 1440,
+      durationMinutes: Math.max(1, task.estimatedMinutes ?? SCHEDULE_TASK_FALLBACK_MINUTES),
       slot: { dateId: task.dateId, start, end: Math.min(1440, start + Math.max(1, task.estimatedMinutes ?? SCHEDULE_TASK_FALLBACK_MINUTES)) } };
   };
 
@@ -445,8 +448,8 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const findTask = (id: string) => allTasks.find(task => task.id === id)
     ?? Object.values(tasksByDate).flat().find(task => task.id === id);
 
-  const commitPlacement = async ({ item, slot, shelf, dayOnly, kind }: ScheduleGesturePreview) => {
-    if (changesInFlight.current.has(item.id)) return;
+  const commitPlacement = async ({ item, slot, shelf, dayOnly, kind }: ScheduleGesturePreview, quiet = false): Promise<boolean> => {
+    if (changesInFlight.current.has(item.id)) return false;
     const id = item.id.slice(item.id.indexOf(':') + 1);
     changesInFlight.current.add(item.id);
     try {
@@ -460,10 +463,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         const isAllDay = Boolean(event.isAllDay || (shelf && !dayOnly));
         const startTime = isAllDay || dayOnly ? event.startTime : clockLabel(slot.start);
         const endTime = isAllDay || dayOnly ? event.endTime : clockLabel(slot.end);
-        if (slot.dateId === event.dateId && startTime === event.startTime && endTime === event.endTime && isAllDay === Boolean(event.isAllDay)) return;
+        if (slot.dateId === event.dateId && startTime === event.startTime && endTime === event.endTime && isAllDay === Boolean(event.isAllDay)) return true;
         await calendarEventState.placeEvent(id, event, { dateId: slot.dateId, startTime, endTime, isAllDay });
       } else if (item.dailyBlock) {
-        if (slot.start === item.slot.start && slot.end === item.slot.end) return;
+        if (slot.start === item.slot.start && slot.end === item.slot.end) return true;
         const source = item.slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[item.slot.dateId] ?? [];
         const segment = source.find(current => current.id === id);
         if (!segment) throw new Error('This block is unavailable.');
@@ -479,7 +482,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         }
         const scheduledTime = dayOnly ? task.scheduledTime : shelf ? '' : clockLabel(slot.start);
         const estimatedMinutes = !shelf && kind && kind !== 'move' ? slot.end - slot.start : task.estimatedMinutes;
-        if (slot.dateId === task.dateId && (scheduledTime ?? '') === (task.scheduledTime ?? '') && estimatedMinutes === task.estimatedMinutes) return;
+        if (slot.dateId === task.dateId && (scheduledTime ?? '') === (task.scheduledTime ?? '') && estimatedMinutes === task.estimatedMinutes) return true;
         const timeChanged = (scheduledTime ?? '') !== (task.scheduledTime ?? '') || slot.dateId !== task.dateId;
         await editTask(id, {
           dateId: slot.dateId, isInbox: false,
@@ -487,14 +490,93 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           estimatedMinutes,
         }, { dateId: task.dateId, status: task.status, scheduledTime: task.scheduledTime, estimatedMinutes: task.estimatedMinutes });
       }
-      toast.success(shelf && !dayOnly ? 'Moved to the all-day shelf' : dayOnly ? 'Date updated' : `Scheduled for ${clockLabel(slot.start)}`);
+      if (!quiet) toast.success(shelf && !dayOnly ? 'Moved to the all-day shelf' : dayOnly ? 'Date updated' : `Scheduled for ${clockLabel(slot.start)}`);
+      return true;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update the calendar.');
+      return false;
     } finally {
       changesInFlight.current.delete(item.id);
     }
   };
-  const gesture = useScheduleGesture(scrollRef, preview => { void commitPlacement(preview); });
+  const groupInFlight = React.useRef(false);
+  const gesture = useScheduleGesture(scrollRef, commitPlacement, async previews => {
+    if (groupInFlight.current) return false;
+    groupInFlight.current = true;
+    try {
+      // Check every selected source before making the first change.
+      for (const { item } of previews) {
+        const id = item.id.slice(item.id.indexOf(':') + 1);
+        const event = item.id.startsWith('event:') ? events.find(value => value.id === id) : undefined;
+        const task = item.id.startsWith('task:') ? findTask(id) : undefined;
+        const segment = item.dailyBlock ? (item.slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[item.slot.dateId] ?? []).find(value => value.id === id) : undefined;
+        const current = event ? eventTarget(event) : task && task.status === 'pending' ? taskTarget(task) : segment ? { ...item, slot: blockSlot(segment, item.slot.dateId) } : null;
+        if (!current || changesInFlight.current.has(item.id) || current.slot.dateId !== item.slot.dateId || current.slot.start !== item.slot.start || current.slot.end !== item.slot.end || current.durationMinutes !== item.durationMinutes || Boolean(current.untimed) !== Boolean(item.untimed)) {
+          toast.error('A selected item changed or is unavailable. Select the items again.');
+          return false;
+        }
+      }
+      let moved = 0;
+      for (const preview of previews) {
+        if (!await commitPlacement(preview, true)) {
+          if (moved) toast.error(`${moved} of ${previews.length} items moved before the update failed. Please check the schedule.`);
+          return false;
+        }
+        moved++;
+      }
+      toast.success(`Moved ${moved} selected items`);
+      return true;
+    } finally { groupInFlight.current = false; }
+  });
+  const [removeSelection, setRemoveSelection] = useState<ScheduleGestureItem[] | null>(null);
+  const [removingSelection, setRemovingSelection] = useState(false);
+  const selectionForShortcut = React.useRef(gesture.selectedItems);
+  selectionForShortcut.current = gesture.selectedItems;
+  useEffect(() => {
+    const key = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Backspace' || event.repeat || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
+        !selectionForShortcut.current.length || isTypingTarget(event.target) || document.querySelector('[role="dialog"][data-state="open"], [role="alertdialog"][data-state="open"]')) return;
+      event.preventDefault(); event.stopImmediatePropagation();
+      setRemoveSelection([...selectionForShortcut.current]);
+    };
+    window.addEventListener('keydown', key, true);
+    return () => window.removeEventListener('keydown', key, true);
+  }, []);
+  const confirmRemoveSelection = async () => {
+    if (!removeSelection || removingSelection) return;
+    setRemovingSelection(true);
+    let completed = 0;
+    try {
+      // Validate the current selection before changing any item.
+      for (const item of removeSelection) {
+        const id = item.id.slice(item.id.indexOf(':') + 1);
+        const event = item.id.startsWith('event:') ? events.find(value => value.id === id) : undefined;
+        const task = item.id.startsWith('task:') ? findTask(id) : undefined;
+        const segment = item.dailyBlock ? (item.slot.dateId === selectedDateId ? selectedDaySegments : segmentsByDate[item.slot.dateId] ?? []).find(value => value.id === id) : undefined;
+        const current = event && (!event.source || event.source === 'manual') ? eventTarget(event) : task && task.status === 'pending' ? taskTarget(task) : segment ? { ...item, slot: blockSlot(segment, item.slot.dateId) } : null;
+        if (!current || current.slot.dateId !== item.slot.dateId || current.slot.start !== item.slot.start || current.slot.end !== item.slot.end) {
+          throw new Error('A selected item changed or is unavailable. Select the items again.');
+        }
+      }
+      // Removing a block also unlinks its tasks, so do that before clearing their times.
+      const ordered = [...removeSelection].sort((a, b) => Number(Boolean(b.dailyBlock)) - Number(Boolean(a.dailyBlock)));
+      for (const item of ordered) {
+        const id = item.id.slice(item.id.indexOf(':') + 1);
+        if (item.id.startsWith('event:')) await removeEvent(id);
+        else if (item.dailyBlock) await deleteSegmentOnDate(id, item.slot.dateId);
+        else {
+          const task = findTask(id)!;
+          await editTask(id, { scheduledTime: '' }, { dateId: task.dateId, status: task.status, scheduledTime: task.scheduledTime, estimatedMinutes: task.estimatedMinutes }, 'occurrence');
+        }
+        completed++;
+      }
+      toast.success(`Updated ${completed} selected items`);
+    } catch (error) {
+      toast.error(completed ? `${completed} of ${removeSelection.length} items were updated before the action failed. Check the schedule.` : error instanceof Error ? error.message : 'Could not update the selected items.');
+    } finally {
+      gesture.clearSelection(); setRemoveSelection(null); setRemovingSelection(false);
+    }
+  };
   const handleTaskDrop = (event: React.DragEvent<HTMLElement>, dateId: string, minute?: number, dayOnly = false) => {
     event.preventDefault();
     event.stopPropagation();
@@ -543,7 +625,9 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const item = eventTarget(event);
     return <button key={event.id} type="button"
       className={`schedule-entry schedule-event ${placement ? 'schedule-positioned' : ''} ${month ? 'schedule-month-entry' : ''} ${readOnly ? '' : 'schedule-movable'}`}
+      data-schedule-selected={!readOnly && gesture.isSelected(item) || undefined}
       data-keyboard-item={`event:${event.id}`}
+      onClickCapture={readOnly ? undefined : click => { gesture.selectClick(click, item); }}
       onKeyDownCapture={readOnly ? undefined : key => requestFocusedDelete(key, settings, {
         title: `Delete “${event.title}”?`, description: 'This removes the calendar event from karmyatra.',
         confirm: 'Delete event', run: () => removeEvent(event.id),
@@ -579,6 +663,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       <div
         key={task.id}
         data-completing={completion.isCompleting(task.id)}
+        data-schedule-selected={task.status === 'pending' && gesture.isSelected(item) || undefined}
+        onClickCapture={task.status === 'pending' ? event => {
+          if (!(event.target as HTMLElement).closest('[role="checkbox"]')) gesture.selectClick(event, item);
+        } : undefined}
         onPointerDown={task.status === 'pending' ? event => {
           if (!(event.target as HTMLElement).closest('[role="checkbox"]')) gesture.start(event, item);
         } : undefined}
@@ -671,17 +759,27 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     : [], [viewMode, showRecorded, sidePanel, forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline]);
   const rangeStart = viewMode === 'week' ? weekDateIds[0] : selectedDateId;
   const rangeHasToday = viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId);
-  const startMinute = React.useRef(nowMinutes);
-  startMinute.current = nowMinutes;
-  useEffect(() => {
+  // Range navigation keeps the same time in view. Only an explicit jump to
+  // Now moves the timeline; density changes preserve the visible minute.
+  const timelinePosition = React.useRef<{ minute: number; left: number } | null>(null);
+  React.useLayoutEffect(() => {
     const scroller = scrollRef.current;
     if (!scroller || viewMode === 'month') return;
-    scroller.scrollTop = Math.max(0, (rangeHasToday ? startMinute.current - 90 : 7 * 60) / 60 * HOUR_HEIGHT);
-    if (rangeHasToday && viewMode === 'week') {
+    const position = timelinePosition.current;
+    scroller.scrollTop = position
+      ? position.minute / 60 * HOUR_HEIGHT
+      : Math.max(0, (rangeHasToday ? nowMinutes - 90 : 7 * 60) / 60 * HOUR_HEIGHT);
+    scroller.scrollLeft = position?.left ?? 0;
+    if (!position && rangeHasToday && viewMode === 'week') {
       const todayColumn = scroller.querySelector<HTMLElement>(`[data-schedule-date="${todayId}"]`);
       if (todayColumn) scroller.scrollLeft = Math.max(0, todayColumn.offsetLeft - scroller.clientWidth / 3);
     }
-  }, [viewMode, rangeStart, todayId, rangeHasToday, HOUR_HEIGHT]);
+    return () => {
+      timelinePosition.current = { minute: scroller.scrollTop / HOUR_HEIGHT * 60, left: scroller.scrollLeft };
+    };
+    // Date changes deliberately leave the current scroll position untouched.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [viewMode, HOUR_HEIGHT]);
 
   type TimelineItem = { type: 'task'; value: SegmentTask } | { type: 'event'; value: CalendarEvent }
     | { type: 'recorded'; value: RecordedCalendarBlock } | { type: 'segment'; value: TimeSegment }
@@ -695,7 +793,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const daySegments = compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments;
     const dayEvents = eventsByDate[dateId] ?? [];
     const allDayEvents = dayEvents.filter(allDayOrUntimed);
-    const timeline = showRecorded && !sidePanel ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now) : [];
+    const timeline = showRecorded && !sidePanel ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now, settings.minSessionDurationSeconds) : [];
     const geometry = (start: number, end: number, minimum = 16) => timelineTileBounds(start, end, HOUR_HEIGHT, minimum);
     const plan = [
       ...timedTasks.map(task => {
@@ -868,6 +966,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       : format(selectedDate, 'MMMM yyyy');
   return (
     <div className={quick ? 'schedule-page schedule-page-quick' : 'workspace-page schedule-page w-full'}>
+      {gesture.selectionCount > 0 && <div className="schedule-selection-bar" role="status" aria-live="polite">
+        <span>{gesture.selectionCount} selected · Drag to move together · Alt-click to add · Click to remove</span>
+        <button type="button" onClick={gesture.clearSelection}>Clear selection <span className="opacity-70">(Esc)</span></button>
+      </div>}
       {!quick && <header className="schedule-toolbar">
         <div className="schedule-toolbar-heading">
           <h1>{headerLabel}</h1>
@@ -939,6 +1041,23 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           </AlertDialogFooter>
         </AlertDialogContent>
       </AlertDialog>
+      <AlertDialog open={Boolean(removeSelection)} onOpenChange={open => { if (!open && !removingSelection) setRemoveSelection(null); }}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {removeSelection?.length ?? 0} selected items from the schedule?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Tasks will keep their date but lose their scheduled time. Selected manual events and day blocks will be deleted; tasks linked to deleted blocks stay in your task list. This cannot be undone as a single action.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <ul className="max-h-40 space-y-1 overflow-auto text-sm text-muted-foreground">
+            {removeSelection?.map(item => <li key={`${item.id}:${item.slot.dateId}`}>{item.title} <span className="text-xs">· {item.dailyBlock ? 'day block' : item.id.startsWith('event:') ? 'event' : 'task'} · {item.slot.dateId}</span></li>)}
+          </ul>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={removingSelection}>Cancel</AlertDialogCancel>
+            <Button variant="destructive" disabled={removingSelection} onClick={() => void confirmRemoveSelection()}>{removingSelection ? 'Updating…' : 'Confirm removal'}</Button>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} availableTasks={selectedDayTasks} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
       <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} notes={trackingSegment?.notes ?? ''} tasks={trackingTasks} onUpdateTaskStatus={setTaskStatus} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
       </>, document.body)}
@@ -989,19 +1108,19 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             {!quick && viewMode === 'day' && <div className="schedule-fixed-top">
               <div className="schedule-fixed-controls" data-schedule-shelf={selectedDateId} data-schedule-event-shelf>
                 {canDock && (dayTasksExpanded || showTemplates) && <Button type="button" variant="ghost" size="icon"
-                  aria-label={sidePanel ? 'Return planning panel above timeline' : 'Move planning panel to right column'}
+                  aria-label={sidePanel ? 'Switch planning panel to row above timeline' : 'Switch planning panel to right column'}
                   aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:dock')}
-                  title={sidePanel ? 'Return planning panel above timeline' : 'Move planning panel to right column'} onClick={togglePanelDock}>
+                  title={`${sidePanel ? 'Switch planning panel to row above timeline' : 'Switch planning panel to right column'}${showShortcutHints && shortcutBinding(settings.keyboardBindings, 'schedule:dock') ? ` · ${shortcutBinding(settings.keyboardBindings, 'schedule:dock')}` : ''}`} onClick={togglePanelDock}>
                   {sidePanel ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
                 </Button>}
-                <button type="button" className="schedule-panel-toggle" aria-expanded={eventsExpanded}
+                {(eventsByDate[selectedDateId] ?? []).some(allDayOrUntimed) && <button type="button" className="schedule-panel-toggle" aria-expanded={eventsExpanded}
                   aria-controls={`${calendarId}-all-day-events`} onClick={() => setEventsExpanded(value => !value)}>
                   <ChevronDown className="size-4" /> All-day Events
                   <span className="schedule-panel-count">{(eventsByDate[selectedDateId] ?? []).filter(allDayOrUntimed).length}</span>
-                </button>
+                </button>}
                 <span className="ml-auto pr-3 text-[10px] text-muted-foreground">{!sidePanel && <>{formatMinutes(totalFocusMinutes)} focus · {formatMinutes(Math.floor(selectedChillSeconds / 60))} break · </>}{formatMinutes(plannedMinutes(selectedDateId))} planned</span>
               </div>
-              <div id={`${calendarId}-all-day-events`} hidden={!eventsExpanded} className="schedule-panel-body schedule-event-strip">
+              <div id={`${calendarId}-all-day-events`} hidden={!eventsExpanded || !(eventsByDate[selectedDateId] ?? []).some(allDayOrUntimed)} className="schedule-panel-body schedule-event-strip">
                 {(eventsByDate[selectedDateId] ?? []).filter(allDayOrUntimed).map(event => renderEvent(event))}
                 {!(eventsByDate[selectedDateId] ?? []).some(allDayOrUntimed) && <p className="text-xs text-muted-foreground">No all-day events.</p>}
               </div>
@@ -1041,7 +1160,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           onBlur={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setCursorMinute(null); }}
           style={{ "--schedule-item-min": `${HOUR_HEIGHT / 2}px` } as React.CSSProperties}
           key={viewMode === 'month' ? 'month' : 'timeline'}>
-          {viewMode !== 'month' ? <div key={`${viewMode}-${rangeStart}`} className={`schedule-time-columns ${viewMode === 'week' ? 'schedule-time-columns-week' : ''}`}>
+          {viewMode !== 'month' ? <div key={`${viewMode}-${rangeStart}`} className={`schedule-time-columns schedule-range-transition ${viewMode === 'week' ? 'schedule-time-columns-week' : ''}`}>
             <div className="schedule-time-gutter">
               {(viewMode === 'week' || quick) && <><div className="schedule-day-header justify-center"><span className="text-[10px] text-muted-foreground">Time</span></div>
               <div className="schedule-shelf flex items-start justify-center" style={{ height: shelfHeight }}>
@@ -1086,9 +1205,11 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                     const target = taskTarget(task);
                     const color = categories.find(category => category.id === task.categoryId)?.color;
                     return <button key={`task:${task.id}`} type="button" data-focused-delete-task={task.id}
+                      data-schedule-selected={task.status === 'pending' && gesture.isSelected(target) || undefined}
                       className={`schedule-entry schedule-month-entry ${task.status === 'finished' ? 'line-through opacity-65' : 'schedule-movable'}`}
                       style={calendarAccent(validScheduleColor(color) ?? '#8457d5')} title={task.title}
                       onPointerDown={task.status === 'pending' ? event => gesture.start(event, target) : undefined}
+                      onClickCapture={task.status === 'pending' ? event => { gesture.selectClick(event, target); } : undefined}
                       onClick={() => { if (!gesture.consumeClick()) setInspectingTask(task); }}>
                       {task.status === 'pending' && <span data-schedule-drag-grip aria-hidden="true" className="schedule-entry-grip"><GripVertical className="schedule-entry-icon" /></span>}
                       <span className="truncate">{task.title}</span>

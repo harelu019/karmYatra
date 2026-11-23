@@ -2,7 +2,7 @@
 
 > *An immersive, offline-first personal operating system for deep work, habit consistency, goal mastery, and mindful telemetry.*
 
-[![Version](https://img.shields.io/badge/version-1.13.3-blue.svg)](https://github.com/nmnvarshney019/karmyatra)
+[![Version](https://img.shields.io/badge/version-1.13.4-blue.svg)](https://github.com/nmnvarshney019/karmyatra)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
 [![TypeScript](https://img.shields.io/badge/TypeScript-5.x-blue?logo=typescript)](https://www.typescriptlang.org/)
 [![React](https://img.shields.io/badge/React-18.x-61DAFB?logo=react&logoColor=black)](https://react.dev/)

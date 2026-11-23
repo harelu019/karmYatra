@@ -61,15 +61,18 @@ export function ScheduleSegmentCard({
 
   return (
     <div className="schedule-entry schedule-positioned schedule-block schedule-movable" style={style}
+      data-schedule-selected={gesture.isSelected(target) || undefined}
       title={`Daily block · ${segment.name} · ${details}`}
       onPointerDown={event => {
-        if (event.target instanceof Element && !event.target.closest('[data-block-control]')) gesture.start(event, target);
+        if (event.target instanceof Element && event.currentTarget.contains(event.target) && !event.target.closest('[data-block-control]')) gesture.start(event, target);
       }}
       onClickCapture={event => {
+        if (!(event.target instanceof Node) || !event.currentTarget.contains(event.target)) return;
         if (gesture.consumeClick()) { event.preventDefault(); event.stopPropagation(); }
+        else if (!(event.target instanceof Element) || !event.target.closest('[data-block-control]')) gesture.selectClick(event, target);
       }}
       onClick={event => {
-        if (event.target instanceof Element && !event.target.closest('button, [data-block-control]')) (segment.isLogged ? onEdit : onTrack)();
+        if (event.target instanceof Element && event.currentTarget.contains(event.target) && !event.target.closest('button, [data-block-control]')) (segment.isLogged ? onEdit : onTrack)();
       }}
       onDoubleClick={event => event.stopPropagation()}>
       <DailyBlockAccent colorClass={colorClass} className="schedule-block-accent" />

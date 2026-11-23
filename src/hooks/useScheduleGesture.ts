@@ -1,9 +1,11 @@
 import { useSettings } from '@/context/SettingsContext';
 import { shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
-import { useEffect, useRef, type KeyboardEvent, type PointerEvent } from 'react';
+import { useEffect, useRef, useState, type KeyboardEvent, type PointerEvent, type MouseEvent } from 'react';
 import { clockLabel, scheduleGestureSlot, SCHEDULE_SNAP_MINUTES, type ScheduleGestureKind, type ScheduleSlot } from '@/utils/schedulePlacement';
 import { placeDailyBlock } from '@/utils/dailyBlockTime';
 import { shiftTaskDate } from '@/utils/taskLists';
+import { scheduleGroupMove } from '@/utils/scheduleGroupMove';
+import { toast } from '@/lib/toast';
 
 export interface ScheduleGestureItem {
   id: string;
@@ -12,6 +14,7 @@ export interface ScheduleGestureItem {
   untimed?: boolean;
   allDay?: boolean;
   dailyBlock?: boolean;
+  durationMinutes?: number;
 }
 
 export interface ScheduleGesturePreview {
@@ -37,17 +40,37 @@ interface PointerGesture {
 
 export function useScheduleGesture(
   scrollRef: React.RefObject<HTMLDivElement | null>,
-  commit: (preview: ScheduleGesturePreview) => void,
+  commit: (preview: ScheduleGesturePreview) => Promise<boolean>,
+  commitGroup: (previews: ScheduleGesturePreview[]) => Promise<boolean>,
 ) {
   const { settings } = useSettings();
   const active = useRef<PointerGesture | null>(null);
   const frame = useRef(0);
   const suppressClick = useRef(0);
   const ghost = useRef<HTMLDivElement | null>(null);
+  const groupGhosts = useRef<HTMLDivElement[]>([]);
   const highlighted = useRef<HTMLElement | null>(null);
+  const [selection, setSelection] = useState<ScheduleGestureItem[]>([]);
+  const selectionRef = useRef(selection);
+  selectionRef.current = selection;
+  const keyOf = (item: ScheduleGestureItem) => `${item.id}@${item.slot.dateId}`;
+  const isSelected = (item: ScheduleGestureItem) => selection.some(selected => keyOf(selected) === keyOf(item));
+  const commitGroupRef = useRef(commitGroup);
+  commitGroupRef.current = commitGroup;
+
+  function selectClick(event: MouseEvent<HTMLElement>, item: ScheduleGestureItem) {
+    if (Date.now() < suppressClick.current) { event.preventDefault(); event.stopPropagation(); return true; }
+    if (!event.altKey && !selectionRef.current.some(selected => keyOf(selected) === keyOf(item))) return false;
+    event.preventDefault(); event.stopPropagation();
+    setSelection(current => current.some(selected => keyOf(selected) === keyOf(item))
+      ? current.filter(selected => keyOf(selected) !== keyOf(item)) : [...current, item]);
+    return true;
+  }
 
   function clearPreview() {
     ghost.current?.remove();
+    groupGhosts.current.forEach(element => element.remove());
+    groupGhosts.current = [];
     highlighted.current?.removeAttribute('data-drop-target');
     highlighted.current = null;
   }
@@ -74,7 +97,26 @@ export function useScheduleGesture(
     element.style.height = `max(16px, ${(Math.min(1440, end) - start) / 1440 * 100}%)`;
     const endLabel = end > 1440 ? `${clockLabel(end % 1440)} tomorrow` : clockLabel(end);
     element.textContent = `${clockLabel(start)}–${endLabel} · ${next.item.title}`;
+    if (selectionRef.current.length > 1 && selectionRef.current.some(item => keyOf(item) === keyOf(next.item))) {
+      element.textContent += ` · ${selectionRef.current.length} selected`;
+    }
     destination.appendChild(element);
+    if (next.kind === 'move' && selectionRef.current.length > 1 && selectionRef.current.some(item => keyOf(item) === keyOf(next.item))) {
+      try {
+        for (const preview of scheduleGroupMove(selectionRef.current, next)) {
+          if (keyOf(preview.item) === keyOf(next.item) || preview.shelf) continue;
+          const column = scrollRef.current?.querySelector<HTMLElement>(`[data-schedule-timeline="${preview.slot.dateId}"]`);
+          if (!column) continue;
+          const copy = document.createElement('div');
+          copy.className = 'schedule-drop-preview';
+          copy.style.top = `${preview.slot.start / 1440 * 100}%`;
+          copy.style.height = `max(16px, ${(Math.min(1440, preview.slot.end) - preview.slot.start) / 1440 * 100}%)`;
+          copy.textContent = `${clockLabel(preview.slot.start)}–${preview.slot.end > 1440 ? `${clockLabel(preview.slot.end % 1440)} tomorrow` : clockLabel(preview.slot.end)} · ${preview.item.title}`;
+          column.appendChild(copy);
+          groupGhosts.current.push(copy);
+        }
+      } catch { element.textContent = 'Cannot move all selected items here'; }
+    }
   }
   const commitRef = useRef(commit);
   commitRef.current = commit;
@@ -133,7 +175,38 @@ export function useScheduleGesture(
     if (gesture?.dragging) {
       suppressClick.current = Date.now() + 250;
       const final = save ? destination(gesture) : null;
-      if (final) commitRef.current(final);
+      if (save && !final && selectionRef.current.length > 1 && selectionRef.current.some(item => keyOf(item) === keyOf(gesture.item))) {
+        toast.error('This selection cannot be moved to that location. Daily blocks must stay on their original day.');
+      }
+      if (final) {
+        const selected = selectionRef.current;
+        if (gesture.kind === 'move' && selected.length > 1 && selected.some(item => keyOf(item) === keyOf(gesture.item))) {
+          try {
+            const group = scheduleGroupMove(selected, final);
+            void commitGroupRef.current(group).then(success => {
+              if (success) setSelection(current => current.map(item => {
+                const moved = group.find(preview => keyOf(preview.item) === keyOf(item));
+                return moved ? { ...item, slot: moved.slot } : item;
+              }));
+              else setSelection([]);
+            });
+          } catch (error) { toast.error(error instanceof Error ? error.message : 'Cannot move the selection.'); }
+        } else {
+          void commitRef.current(final).then(success => {
+            if (success && selected.some(item => keyOf(item) === keyOf(gesture.item))) {
+              setSelection(current => current.map(item => keyOf(item) === keyOf(gesture.item) ? {
+                ...item, slot: final.kind === 'move' && item.durationMinutes !== undefined && !final.shelf
+                  ? { ...final.slot, end: Math.min(1440, final.slot.start + item.durationMinutes) } : final.slot,
+                ...(final.kind !== 'move' && item.durationMinutes !== undefined ? { durationMinutes: final.slot.end - final.slot.start } : {}),
+                ...(final.kind === 'move' && !final.dayOnly && !item.dailyBlock ? {
+                  untimed: final.shelf,
+                  ...(item.id.startsWith('event:') ? { allDay: final.shelf } : {}),
+                } : {}),
+              } : item));
+            }
+          });
+        }
+      }
     }
   }
 
@@ -156,7 +229,10 @@ export function useScheduleGesture(
     };
     const cancel = () => { if (active.current) stop(false); };
     const key = (event: globalThis.KeyboardEvent) => {
-      if (event.key === 'Escape' && active.current) { event.preventDefault(); cancel(); }
+      if (event.key === 'Escape' && active.current) { event.preventDefault(); cancel(); setSelection([]); }
+      else if (event.key === 'Escape' && !event.defaultPrevented && selectionRef.current.length && !document.querySelector('[role="dialog"][data-state="open"]')) {
+        event.preventDefault(); setSelection([]);
+      }
     };
     window.addEventListener('pointermove', move, { passive: false });
     window.addEventListener('pointerup', end);
@@ -176,7 +252,7 @@ export function useScheduleGesture(
   }, [scrollRef]);
 
   function start(event: PointerEvent<HTMLElement>, item: ScheduleGestureItem, kind: ScheduleGestureKind = 'move') {
-    if (event.button !== 0 || !event.isPrimary || active.current || (event.pointerType !== 'mouse' && kind === 'move' && !item.dailyBlock &&
+    if (event.altKey || event.button !== 0 || !event.isPrimary || active.current || (event.pointerType !== 'mouse' && kind === 'move' && !item.dailyBlock &&
         !(event.target as HTMLElement).closest('[data-schedule-drag-grip]'))) return;
     const bounds = event.currentTarget.closest('[data-schedule-timeline]')?.getBoundingClientRect();
     active.current = {
@@ -210,8 +286,26 @@ export function useScheduleGesture(
     const slot = horizontal ? { ...item.slot, dateId } : item.dailyBlock
       ? placeDailyBlock(item.slot, kind, minute)
       : scheduleGestureSlot(item.slot, kind, dateId, minute);
-    commitRef.current({ item, slot, shelf: Boolean(item.allDay || item.untimed), kind });
+    const preview: ScheduleGesturePreview = { item, slot, shelf: Boolean(item.allDay || item.untimed), dayOnly: horizontal, kind };
+    const selected = selectionRef.current;
+    if (kind === 'move' && selected.length > 1 && selected.some(entry => keyOf(entry) === keyOf(item))) {
+      try {
+        const group = scheduleGroupMove(selected, preview);
+        void commitGroupRef.current(group).then(success => {
+          if (!success) { setSelection([]); return; }
+          setSelection(current => current.map(entry => {
+            const moved = group.find(value => keyOf(value.item) === keyOf(entry));
+            return moved ? { ...entry, slot: moved.slot } : entry;
+          }));
+        });
+      } catch (error) { toast.error(error instanceof Error ? error.message : 'Cannot move the selection.'); }
+      return;
+    }
+    void commitRef.current(preview).then(success => {
+      if (success) setSelection(current => current.map(selected => keyOf(selected) === keyOf(item) ? { ...selected, slot: kind === 'move' && selected.durationMinutes !== undefined && !preview.shelf ? { ...slot, end: Math.min(1440, slot.start + selected.durationMinutes) } : slot,
+        ...(kind !== 'move' && selected.durationMinutes !== undefined ? { durationMinutes: slot.end - slot.start } : {}) } : selected));
+    });
   }
 
-  return { start, onCardKey, consumeClick: () => Date.now() < suppressClick.current };
+  return { start, onCardKey, selectClick, isSelected, selectedItems: selection, selectionCount: selection.length, clearSelection: () => setSelection([]), consumeClick: () => Date.now() < suppressClick.current };
 }

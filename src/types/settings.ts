@@ -48,6 +48,7 @@ export interface LuminaSettings {
   // Appearance
   immersionAppearance: "site" | "dark";
   trashRetention: "off" | "week" | "month" | "quarter";
+  customJournalMethods: import("@/utils/journalMethods").SavedJournalMethod[];
   journalMethod: import("@/utils/journalMethods").JournalMethod;
   theme: ThemePreference;
   reduceMotion: boolean;

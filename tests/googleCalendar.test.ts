@@ -49,3 +49,21 @@ test('a token for an old Calendar account cannot overwrite a newly selected acco
   assert.equal(googleCalendarAccountForSync('old@example.com', 'old@example.com', 'new@example.com'), 'new@example.com');
   assert.throws(() => googleCalendarAccountForSync(), /Connect/);
 });
+
+
+test('Google availability survives all-day and timed materialization and opaque remains busy', async () => {
+  globalThis.fetch = async () => new Response(JSON.stringify({ items: [
+    { id: 'free-holiday', transparency: 'transparent', start: { date: '2026-11-23' }, end: { date: '2026-11-25' } },
+    { id: 'busy-holiday', start: { date: '2026-11-23' }, end: { date: '2026-11-24' } },
+    { id: 'free-meeting', transparency: 'transparent', start: { dateTime: '2026-11-23T10:00:00Z' }, end: { dateTime: '2026-11-23T11:00:00Z' } },
+    { id: 'invalid', transparency: 'transparent', start: { date: '2026-02-30' }, end: { date: '2026-03-04' } },
+  ], nextSyncToken: 'cursor' }), { status: 200 });
+  try {
+    const result = await fetchGoogleCalendarChanges({ accessToken: 'token', sourceCalendarId: 'google', sourceCalendarName: 'Google' });
+    assert.ok('events' in result);
+    assert.equal(result.events.length, 4);
+    assert.equal(result.events.filter(event => event.availability === 'free').length, 3);
+    assert.equal(result.events.find(event => event.sourceOccurrenceId === 'busy-holiday')?.availability, 'busy');
+    assert.equal(new Set(result.events.map(event => event.id)).size, 4);
+  } finally { globalThis.fetch = originalFetch; }
+});

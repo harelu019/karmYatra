@@ -153,8 +153,8 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
             </h1>
           </div>
 
-          {/* Center: Goals (flow-constrained track prevents collision with Habits & utility actions) */}
-          <div className="hidden min-w-0 flex-1 items-center justify-center px-2 lg:flex">
+          {/* Center: Goals share available space with the habit shortcuts */}
+          <div className="hidden min-w-0 flex-auto items-center justify-center px-2 lg:flex">
             {headerGoals.length > 0 && (
               <div
                 className="flex max-w-full items-center gap-1.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
@@ -177,14 +177,14 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
             )}
           </div>
 
-          {/* Right: Bounded Habit Shortcuts & Utility Tools */}
-          <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5 lg:ml-0">
+          {/* Right: Habits expand to their content width, scrolling only when the header is full */}
+          <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5 lg:ml-0 lg:min-w-0 lg:shrink">
               {headerHabits.length > 0 && (
                 <div
-                  className={`flex items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] lg:gap-1.5 [&::-webkit-scrollbar]:hidden ${
+                  className={`flex min-w-0 items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] lg:gap-1.5 lg:max-w-none [&::-webkit-scrollbar]:hidden ${
                     headerGoals.length > 0
-                      ? 'max-w-[26vw] sm:max-w-[28vw] lg:max-w-[210px] xl:max-w-[280px]'
-                      : 'max-w-[34vw] sm:max-w-[38vw] lg:max-w-[320px] xl:max-w-[400px]'
+                      ? 'max-w-[26vw] sm:max-w-[28vw]'
+                      : 'max-w-[34vw] sm:max-w-[38vw]'
                   }`}
                   aria-label="Habit shortcuts"
                 >
@@ -201,10 +201,12 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
               )}
 
 
-            <AlertCenter />
-            <LateNightNotice />
-            <PWAInstallButton />
-            <TodayAgenda />
+            <div className="flex shrink-0 items-center gap-1.5">
+              <AlertCenter />
+              <LateNightNotice />
+              <PWAInstallButton />
+              <TodayAgenda />
+            </div>
           </div>
         </div>
 

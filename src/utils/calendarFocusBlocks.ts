@@ -35,7 +35,7 @@ function splitBreakTiming(rawFrom: number, rawTo: number, dayFrom: number, dayTo
 
 /** Calendar placement clips to local midnight; reporting can use a different study-day boundary. */
 export function calendarFocusBlocks(
-  sessions: FocusSession[], dateId: string, chillSessions: ChillSession[] = [], activeChill?: ActiveChill | null, now = Date.now(),
+  sessions: FocusSession[], dateId: string, chillSessions: ChillSession[] = [], activeChill?: ActiveChill | null, now = Date.now(), minDurationSeconds = 60,
 ): RecordedCalendarBlock[] {
   const [start, end] = calendarDayBounds(dateId);
   const minute = (value: number) => {
@@ -44,7 +44,11 @@ export function calendarFocusBlocks(
     return date.getHours() * 60 + date.getMinutes() + date.getSeconds() / 60;
   };
   const blocks: RecordedCalendarBlock[] = [];
+  const minimum = Number.isFinite(minDurationSeconds) ? Math.max(0, minDurationSeconds) : 60;
+  const qualifies = (seconds: number) => Number.isFinite(seconds) && seconds > 0 && seconds >= minimum;
   const add = (block: Omit<RecordedCalendarBlock, 'start' | 'duration'>, plannedEndMs: number | null = null) => {
+    // Apply the threshold to the original record/gap, before midnight clipping.
+    if (block.kind === 'break' && !qualifies((block.to - block.from) / 1000)) return;
     const from = Math.max(start, block.from), to = Math.min(end, block.to);
     if (!Number.isFinite(from) || !Number.isFinite(to) || to <= from) return;
     blocks.push({
@@ -57,6 +61,7 @@ export function calendarFocusBlocks(
     });
   };
   for (const session of chillSessions) {
+    if (!qualifies(session.durationSeconds)) continue;
     const rawFrom = Date.parse(session.startedAt);
     const rawTo = Date.parse(session.endedAt);
     const plannedEndMs = typeof session.plannedDurationSeconds === 'number' && Number.isFinite(session.plannedDurationSeconds)
@@ -64,7 +69,7 @@ export function calendarFocusBlocks(
       : null;
     add({ id: `chill:${session.id}`, title: 'Break', kind: 'chill', from: rawFrom, to: rawTo, chill: session }, plannedEndMs);
   }
-  if (activeChill && !chillSessions.some(session => session.id === activeChill.id)) {
+  if (activeChill && qualifies((now - activeChill.startedAt) / 1000) && !chillSessions.some(session => session.id === activeChill.id)) {
     const deadline = chillDeadline(activeChill);
     const rawTo = Math.max(now, activeChill.startedAt + 1000);
     add({ id: `chill:${activeChill.id}`, title: 'Break · Running', kind: 'chill-running',
@@ -72,10 +77,16 @@ export function calendarFocusBlocks(
       ...(deadline && deadline >= start && deadline < end ? { deadline: minute(deadline) } : {}),
     }, deadline);
   }
-  const chillBlocks = [...blocks].sort((a, b) => a.from - b.from);
+  // Even hidden short breaks must be subtracted from inferred gaps so they
+  // cannot reappear as part of a larger synthetic log.
+  const chillBlocks = chillSessions.map(session => ({ from: Date.parse(session.startedAt), to: Date.parse(session.endedAt) }));
+  if (activeChill && !chillSessions.some(session => session.id === activeChill.id)) {
+    chillBlocks.push({ from: activeChill.startedAt, to: now });
+  }
+  chillBlocks.sort((a, b) => a.from - b.from);
   const runs = new Map<string, FocusSession[]>();
   for (const session of sessions) {
-    if (session.phase !== 'focus' || Date.parse(session.endedAt) <= start || Date.parse(session.startedAt) >= end) continue;
+    if (!qualifies(session.durationSeconds) || session.phase !== 'focus' || Date.parse(session.endedAt) <= start || Date.parse(session.startedAt) >= end) continue;
     const key = session.focusRunId || `legacy:${session.id}`;
     const run = runs.get(key) ?? [];
     if (!runs.has(key)) runs.set(key, run);

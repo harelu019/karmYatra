@@ -13,6 +13,7 @@ export interface GoogleCalendarEventInput extends CalendarOccurrenceMetadata {
   sourceEventUid: string;
   sourceOccurrenceId: string;
   isAllDay: boolean;
+  availability?: 'free' | 'busy';
 }
 
 export interface GoogleCalendarTombstones {
@@ -44,6 +45,7 @@ export interface GoogleCalendarEventResource {
   start?: { date?: string; dateTime?: string; timeZone?: string };
   end?: { date?: string; dateTime?: string; timeZone?: string };
   recurringEventId?: string;
+  transparency?: 'opaque' | 'transparent';
 }
 
 interface GoogleEventsListResponse {
@@ -109,6 +111,7 @@ function materializeEvent(
     sourceTimeSemantics: 'instant', sourceStartAt: event.start.dateTime, sourceEndAt: event.end.dateTime,
     ...(event.start.timeZone ? { sourceTimeZone: event.start.timeZone } : {}),
   };
+  const availability = event.transparency === 'transparent' ? 'free' as const : 'busy' as const;
   const segments: GoogleCalendarEventInput[] = [];
 
   if (event.start.date && event.end.date) {
@@ -119,7 +122,7 @@ function materializeEvent(
     while (cursor < end) {
       if (segments.length >= MAX_EVENT_SEGMENTS) throw new Error('A Google Calendar event spans too many dates to import safely.');
       const day = dateId(cursor);
-      segments.push({ ...occurrence, id: makeEventId(sourceCalendarId, event.id, day), title, dateId: day, startTime: '', endTime: '', notes,
+      segments.push({ ...occurrence, availability, id: makeEventId(sourceCalendarId, event.id, day), title, dateId: day, startTime: '', endTime: '', notes,
         source: 'google', sourceCalendarId, sourceCalendarName, sourceEventUid, sourceOccurrenceId, isAllDay: true });
       cursor.setDate(cursor.getDate() + 1);
     }
@@ -139,7 +142,7 @@ function materializeEvent(
     const segmentEnd = end < nextDay ? end : nextDay;
     const day = dateId(cursor);
     segments.push({
-      ...occurrence,
+      ...occurrence, availability,
       id: makeEventId(sourceCalendarId, event.id, day), title, dateId: day,
       startTime: timeId(segmentStart), endTime: segmentEnd >= nextDay ? '24:00' : timeId(segmentEnd), notes,
       source: 'google', sourceCalendarId, sourceCalendarName, sourceEventUid, sourceOccurrenceId, isAllDay: false,

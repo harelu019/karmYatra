@@ -1,3 +1,5 @@
+import { focusCalendarConflicts, focusConflictScheduleHref } from '@/utils/focusCalendarConflicts';
+import { useWallClock } from '@/hooks/useWallClock';
 import { canHandleFocusShortcut, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
 import { canChangeFocusMode } from '@/utils/focusTimerRules';
 import { Maximize2 } from 'lucide-react';
@@ -54,38 +56,17 @@ export default function FocusPage() {
   const systemReducedMotion = useReducedMotion();
 
   const { allTasks } = useTasks();
+  const conflictNow = useWallClock();
   const calendarConflicts = React.useMemo(() => {
     const session = timer.activeSession;
     if (session && session.phase !== 'focus') return [];
-    const now = Date.now();
+    const now = conflictNow;
     const durationSeconds = session?.targetDurationSeconds
       ? session.status === 'running' ? Math.max(0, session.targetDurationSeconds - session.elapsedSeconds - Math.max(0, now - session.lastTickAt) / 1000) : Math.max(0, session.targetDurationSeconds - session.elapsedSeconds)
       : settings.pomodoroFocusDuration * 60;
     const focusEnd = session?.mode === 'flow' ? Number.POSITIVE_INFINITY : now + durationSeconds * 1000;
-    const toEpoch = (dateId: string, time: string, nextDay: boolean) => {
-      const [year, month, day] = dateId.split('-').map(Number);
-      const [hour, minute] = time.split(':').map(Number);
-      return new Date(year, month - 1, day + (nextDay ? 1 : 0), hour, minute || 0).getTime();
-    };
-    return events.filter((event) => {
-      let eventStart: number;
-      let eventEnd: number;
-      if (event.isAllDay) {
-        eventStart = toEpoch(event.dateId, '00:00', false);
-        const [year, month, day] = event.dateId.split('-').map(Number);
-        eventEnd = new Date(year, month - 1, day + 1).getTime();
-      } else {
-        const startMatch = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(event.startTime);
-        const endMatch = /^(24:00|([01]\d|2[0-3]):([0-5]\d))$/.exec(event.endTime);
-        if (!startMatch || !endMatch) return false;
-        eventStart = toEpoch(event.dateId, event.startTime, false);
-        eventEnd = endMatch[1] === '24:00'
-          ? toEpoch(event.dateId, '00:00', true)
-          : toEpoch(event.dateId, event.endTime, false);
-      }
-      return eventEnd > now && eventStart < focusEnd && eventStart < eventEnd;
-    }).sort((a, b) => a.dateId.localeCompare(b.dateId) || a.startTime.localeCompare(b.startTime)).slice(0, 3);
-  }, [events, timer.activeSession, settings.pomodoroFocusDuration]);
+    return focusCalendarConflicts(events, now, focusEnd);
+  }, [events, timer.activeSession, settings.pomodoroFocusDuration, conflictNow]);
 
   React.useEffect(() => {
     if (!requestedTaskId) { handledTaskRequest.current = null; return; }
@@ -196,7 +177,7 @@ export default function FocusPage() {
                   {calendarConflicts.length > 0 && (
                     <motion.section key="focus-calendar-conflicts" {...bannerMotion(reducedMotion)} role="status" className="flex shrink-0 flex-col gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 sm:flex-row sm:items-center sm:justify-between">
                       <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
-                      <button type="button" onClick={() => setLocation('/schedule')} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
+                      <button type="button" onClick={() => setLocation(focusConflictScheduleHref(calendarConflicts[0]))} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
                     </motion.section>
                   )}
                 </AnimatePresence>

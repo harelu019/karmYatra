@@ -137,7 +137,7 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'schedule:add', track: 'schedule', guided: false, order: 26, prompt: 'Open the Schedule Add menu.', outcome: 'Add menu opened.' },
   { id: 'schedule:tasks', track: 'schedule', guided: false, order: 27, prompt: 'Toggle Day’s Tasks below the calendar header.', outcome: 'Day’s Tasks toggled.' },
   { id: 'schedule:plans', track: 'schedule', guided: false, order: 28, prompt: 'Toggle Reusable Plans.', outcome: 'Reusable Plans toggled.' },
-  { id: 'schedule:dock', track: 'schedule', guided: false, order: 29, prompt: 'Move a planning panel between its horizontal and right-column layouts.', outcome: 'Planning panel moved.' },
+  { id: 'schedule:dock', track: 'schedule', guided: false, order: 29, prompt: 'Switch the open Day’s Tasks or Reusable Plans panel between the row above the timeline and the right column in Day view.', outcome: 'Panel row / column layout switched.' },
   { id: 'schedule:dayEarlier', track: 'schedule', guided: false, order: 20, prompt: 'Move the selected calendar item one day earlier.', outcome: 'Moved item one day earlier.' },
   { id: 'schedule:dayLater', track: 'schedule', guided: false, order: 21, prompt: 'Move the selected calendar item one day later.', outcome: 'Moved item one day later.' },
   { id: 'schedule:previousDay', track: 'schedule', guided: false, order: 22, prompt: 'Move calendar selection to the previous day.', outcome: 'Selected previous day.' },

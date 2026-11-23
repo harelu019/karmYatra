@@ -27,6 +27,8 @@ export interface CalendarEvent extends CalendarOccurrenceMetadata {
   sourceEventUid?: string;
   sourceOccurrenceId?: string;
   isAllDay?: boolean;
+  /** Free calendar entries provide context without reserving focus time. */
+  availability?: 'free' | 'busy';
   goalIds?: string[];
 }
 
@@ -34,6 +36,8 @@ export interface GoogleCalendarConnection {
   accountEmail: string;
   sourceCalendarId: string;
   syncToken?: string;
+  /** Refresh pre-availability caches once before resuming incremental sync. */
+  availabilityVersion?: 1;
   connectedAt: string;
   lastSyncedAt?: string;
   /** 0 means manual only; existing connections default to five minutes. */

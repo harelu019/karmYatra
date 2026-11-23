@@ -112,7 +112,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('schedule:add', 'Open Add menu'),
       resolve('schedule:tasks', 'Day’s Tasks'),
       resolve('schedule:plans', 'Reusable Plans'),
-      resolve('schedule:dock', 'Move planning panel'),
+      resolve('schedule:dock', 'Panel row / column'),
       resolve('list:delete', 'Delete focused item'),
       resolve('tasks:filter', 'Display options'),
     ]);

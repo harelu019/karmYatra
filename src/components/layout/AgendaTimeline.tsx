@@ -57,7 +57,7 @@ export function AgendaTimeline({ tasks, events, segments, sessions, chillSession
   const blocks = [
     ...tasks.filter(t => t.scheduledTime).map(task => ({ id: task.id, title: task.title, start: minute(task.scheduledTime!), duration: task.estimatedMinutes || 30, task, kind: 'task', chill: undefined, session: undefined as FocusSession | undefined })),
     ...events.filter(e => !e.isAllDay).map(e => ({ id: `event:${e.id}`, title: e.title, start: minute(e.startTime), duration: minute(e.endTime) - minute(e.startTime), task: undefined, kind: 'event', chill: undefined, session: undefined as FocusSession | undefined })),
-    ...calendarFocusBlocks(sessions, dateId, chillSessions, activeChill, now.getTime()).map(block => ({ ...block, task: undefined })),
+    ...calendarFocusBlocks(sessions, dateId, chillSessions, activeChill, now.getTime(), settings.minSessionDurationSeconds).map(block => ({ ...block, task: undefined })),
   ].filter(b => Number.isFinite(b.start) && b.start >= 0 && b.start < 1440)
     .map(b => ({ ...b, end: Math.min(1440, b.start + Math.max(3, Number.isFinite(b.duration) ? b.duration : 30)) }))
     .sort((a, b) => a.start - b.start);

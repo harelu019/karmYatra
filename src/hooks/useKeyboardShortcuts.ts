@@ -170,7 +170,7 @@ export const REMAPPABLE_SHORTCUTS = [
   { id: 'schedule:add', label: 'Open Schedule Add menu', key: 'A' },
   { id: 'schedule:tasks', label: 'Toggle Day’s Tasks', key: 'Shift+T' },
   { id: 'schedule:plans', label: 'Toggle Reusable Plans', key: 'Shift+P' },
-  { id: 'schedule:dock', label: 'Move planning panel', key: 'Shift+L' },
+  { id: 'schedule:dock', label: 'Switch task / plan panel between row and column', key: 'Shift+L' },
   { id: 'schedule:newEvent', label: 'Schedule new event', key: 'C' },
   { id: 'schedule:day', label: 'Schedule day view', key: 'D' },
   { id: 'schedule:week', label: 'Schedule week view', key: 'W' },

@@ -77,8 +77,8 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
   const timelineBlocks = useMemo(() => {
     if (!dateId) return [];
-    return calendarFocusBlocks(focusSessions, dateId, chillSessions).sort((a, b) => a.from - b.from);
-  }, [dateId, focusSessions, chillSessions]);
+    return calendarFocusBlocks(focusSessions, dateId, chillSessions, null, Date.now(), settings.minSessionDurationSeconds).sort((a, b) => a.from - b.from);
+  }, [dateId, focusSessions, chillSessions, settings.minSessionDurationSeconds]);
 
   const focusTotalSec = useMemo(
     () =>

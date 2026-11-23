@@ -106,3 +106,25 @@ export function journalPatch(content: JournalContent, rating: number) {
     rating: Math.min(content.method.stars, Math.max(0, rating)),
   };
 }
+
+
+/** Saved templates are independent from the snapshots attached to journal entries. */
+export interface SavedJournalMethod { id: string; method: JournalMethod }
+export function normalizeSavedJournalMethods(value: unknown): SavedJournalMethod[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  return value.flatMap(item => {
+    if (!item || typeof item.id !== 'string' || !item.id || seen.has(item.id)) return [];
+    const method = normalizeJournalMethod(item.method);
+    if (method === defaultJournalMethod) return [];
+    seen.add(item.id);
+    return [{ id: item.id, method }];
+  });
+}
+
+export function moveJournalPrompt(method: JournalMethod, from: number, to: number): JournalMethod {
+  if (from === to || from < 0 || to < 0 || from >= method.prompts.length || to >= method.prompts.length) return method;
+  const prompts = [...method.prompts];
+  prompts.splice(to, 0, prompts.splice(from, 1)[0]);
+  return { ...method, prompts };
+}

@@ -58,7 +58,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       const accountEmail = googleCalendarAccountForSync(currentConnection?.accountEmail, tokenEmail.current, expectedEmail);
       const sourceId = googleCalendarSourceId(accountEmail);
       const sameAccount = currentConnection?.accountEmail.trim().toLowerCase() === accountEmail.trim().toLowerCase();
-      const syncToken = sameAccount ? currentConnection?.syncToken : undefined;
+      const syncToken = sameAccount && currentConnection?.availabilityVersion === 1 ? currentConnection.syncToken : undefined;
       activity.update({ detail: 'Fetching calendar changes.' });
       let result = await fetchGoogleCalendarChanges({
         accessToken: token, signal: controller.signal,
@@ -83,7 +83,7 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       activity.update({ detail: `Saving ${result.events.length.toLocaleString()} changes on this device.` });
       // Events and the checkpoint commit together. A stale response cannot undo a disconnect or another window's newer sync.
       const applied = await applyGoogleCalendarSync(sourceId, result.events, result.tombstones, fullSync, {
-        accountEmail, sourceCalendarId: sourceId, syncToken: result.nextSyncToken,
+        accountEmail, sourceCalendarId: sourceId, syncToken: result.nextSyncToken, availabilityVersion: 1,
         connectedAt: sameAccount ? currentConnection?.connectedAt ?? now : now,
         lastSyncedAt: now,
         autoSyncIntervalMinutes: currentConnection?.autoSyncIntervalMinutes ?? 5,

@@ -1,5 +1,5 @@
 import { KEYBOARD_LAYOUT_VERSION, migrateKeyboardBindings } from '@/utils/keyboardPolicy';
-import { defaultJournalMethod, normalizeJournalMethod } from "@/utils/journalMethods";
+import { defaultJournalMethod, normalizeJournalMethod, normalizeSavedJournalMethods } from "@/utils/journalMethods";
 import { ALARM_PRESET_OPTIONS, CHIME_PRESET_OPTIONS, DEFAULT_ALARM_PRESET } from '@/lib/alerts/presets';
 import { THEME_OPTIONS } from '@/lib/themes';
 import { sanitizeAlertPolicies } from '@/lib/alerts/policy';
@@ -91,6 +91,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   immersionAppearance: "site",
   trashRetention: "off",
   journalMethod: defaultJournalMethod,
+  customJournalMethods: [],
   reduceMotion: false,
   performanceMode: true,
   colorfulBackgroundMode: 'adaptive',
@@ -973,6 +974,7 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
       (result as any)[key] = validateSettingValue(def, (raw as any)[key]);
     }
   }
+  result.customJournalMethods = normalizeSavedJournalMethods(raw.customJournalMethods);
   result.alertVolume = 100;
   result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);
   if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
