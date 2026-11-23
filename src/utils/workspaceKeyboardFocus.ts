@@ -30,7 +30,11 @@ export function rememberKeyboardFocus(route: string, root: ParentNode, element: 
   if (index !== -1) positions.set(route, { index, key: element.dataset.keyboardItem ?? '' });
 }
 
-export function focusPrimaryWorkspace(route = workspaceFocusRoute(), fromWithinDialog = false): boolean {
+export function focusPrimaryWorkspace(
+  route = workspaceFocusRoute(),
+  fromWithinDialog = false,
+  preferPrioritySection = false,
+): boolean {
   const overlay = openKeyboardOverlay();
   if (overlay && (!fromWithinDialog || !overlay.hasAttribute('data-keyboard-primary-overlay'))) return false;
   const main = document.getElementById('workspace-main');
@@ -40,6 +44,17 @@ export function focusPrimaryWorkspace(route = workspaceFocusRoute(), fromWithinD
   const primary = visibleKeyboardElements(region, '[data-keyboard-primary]')[0] ?? region;
   const primaryItems = activeKeyboardItems(primary);
   const items = primaryItems.length || primary.hasAttribute('data-keyboard-canvas') ? primaryItems : activeKeyboardItems(region);
+  const prioritySection = visibleKeyboardElements(primary, '[data-keyboard-priority-list]')[0];
+  const priorityItems = prioritySection ? activeKeyboardItems(prioritySection) : [];
+  if (preferPrioritySection && priorityItems.length > 0) {
+    if (!prioritySection.contains(document.activeElement)) {
+      return focusKeyboardElement(priorityItems[0]);
+    }
+    const nextListItem = items.find(element => !prioritySection.contains(element));
+    if (nextListItem) {
+      return focusKeyboardElement(nextListItem);
+    }
+  }
   const position = positions.get(route);
   const last = position && items.find(element => element.dataset.keyboardItem === position.key);
   const nearest = position ? items[Math.min(position.index, items.length - 1)] : items[0];

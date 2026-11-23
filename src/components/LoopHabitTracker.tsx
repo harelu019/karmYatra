@@ -467,9 +467,13 @@ export function LoopHabitTracker({
   const activityAnchor = new Date(`${todayId}T12:00:00`);
   const [dayCount, setDayCount] = useState(45);
   const [searchQuery, setSearchQuery] = useState("");
-  const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(
-    null,
-  );
+  const [selectedHabit, setSelectedHabit] = useState<HabitDefinition | null>(null);
+
+  useEffect(() => {
+    const clear = () => setSearchQuery("");
+    window.addEventListener("karmyatra:clear-filters", clear);
+    return () => window.removeEventListener("karmyatra:clear-filters", clear);
+  }, []);
   const [confirmingDelete, setConfirmingDelete] = useState(false);
   const [numericEditor, setNumericEditor] = useState<NumericEditor | null>(
     null,
@@ -694,8 +698,12 @@ export function LoopHabitTracker({
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
             <input
               type="text"
+              data-keyboard-search
               value={searchQuery}
               onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key === "Escape") event.currentTarget.blur();
+              }}
               placeholder="Search habits…"
               aria-label="Search habits"
               className="h-10 w-full rounded-xl border border-border bg-muted/50 pl-9 pr-8 text-sm text-foreground outline-none ui-control placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
@@ -755,7 +763,9 @@ export function LoopHabitTracker({
         }}
       >
         <div
-          className="min-w-max"
+          data-keyboard-primary
+          tabIndex={-1}
+          className="min-w-max outline-none"
           style={{
             display: "grid",
             gridTemplateColumns: `68px minmax(230px, 280px) repeat(${dates.length}, 44px)`,

@@ -16,6 +16,7 @@ interface TodayTaskItemProps {
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
   activeBlockName?: string;
+  scheduledNow?: boolean;
   completion: ReturnType<typeof useSmoothCompletion>;
   listInstance?: string;
   isDraggable?: boolean;
@@ -30,6 +31,7 @@ export function TodayTaskItem({
   onStartFocus,
   onInspect,
   activeBlockName,
+  scheduledNow = false,
   completion,
   listInstance,
   isDraggable = true,
@@ -67,9 +69,9 @@ export function TodayTaskItem({
         window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } }));
       }}
       className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
-      onClick={(event) => { event.stopPropagation(); onInspect(task); }}>{task.title}{activeBlockName && <span className="sr-only"> · Active block: {activeBlockName}</span>}</button>} />;
+      onClick={(event) => { event.stopPropagation(); onInspect(task); }}>{task.title}{activeBlockName && <span className="sr-only"> · Active block: {activeBlockName}</span>}{scheduledNow && !isCompleted && <span className="sr-only"> · Scheduled now</span>}</button>} />;
 
-  const row = <div className={itemClassName} data-active-block={Boolean(activeBlockName) || undefined} data-task-reorder-content>{innerContent}</div>;
+  const row = <div className={itemClassName} data-active-block={Boolean(activeBlockName) || undefined} data-active-scheduled={(scheduledNow && !isCompleted) || undefined} data-task-reorder-content>{innerContent}</div>;
 
   const rowMotion = completionMotion();
   if (canDrag) return <motion.li {...rowMotion} layout={isDragging ? false : rowMotion.layout} style={{ overflow: 'visible' }}

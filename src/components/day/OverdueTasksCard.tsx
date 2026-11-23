@@ -76,9 +76,6 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
             <div>
               <h3 className="text-xs font-bold text-foreground flex items-center gap-1.5">
                 Overdue Tasks From Previous Days
-                <span className="px-1.5 py-0.5 rounded-full bg-rose-500/20 text-rose-400 text-[10px] font-mono font-bold">
-                  {overdueTasks.length}
-                </span>
               </h3>
               <p className="text-[11px] text-muted-foreground">
                 Incomplete tasks carried over ({totalOverdueMins >= 60 ? `${Math.floor(totalOverdueMins / 60)}h ${totalOverdueMins % 60 ? `${totalOverdueMins % 60}m` : ''}` : `${totalOverdueMins}m`} backlog)

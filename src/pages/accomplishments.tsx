@@ -166,6 +166,17 @@ export default function accomplishments() {
     return () => window.removeEventListener('lumina_journal_open', handleOpen);
   }, [isLoaded, reflections]);
 
+  useEffect(() => {
+    const clear = () => {
+      setSearchQuery('');
+      setMonthFilter('all');
+      setRatingFilter('all');
+      setShowFavOnly(false);
+    };
+    window.addEventListener('karmyatra:clear-filters', clear);
+    return () => window.removeEventListener('karmyatra:clear-filters', clear);
+  }, []);
+
   const filteredEntries = useMemo(() => {
     return reflections.filter((entry) => {
       const q = searchQuery.toLowerCase();
@@ -246,10 +257,13 @@ export default function accomplishments() {
               <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
               <input
                 type="search"
-                data-keyboard-archive-search data-keyboard-fallback aria-label="Search archive"
+                data-keyboard-archive-search data-keyboard-search data-keyboard-fallback aria-label="Search archive"
                 placeholder="Search your reflections..."
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') e.currentTarget.blur();
+                }}
                 className="w-full h-11 pl-10 pr-4 rounded-2xl border border-border/70 bg-card text-sm placeholder:text-muted-foreground/55
                          focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
                          transition-all duration-200 shadow-sm"
@@ -257,9 +271,16 @@ export default function accomplishments() {
             </div>
 
             {/* Month filter + Rating filter + Favourites — wraps on small screens */}
-            <div className="flex flex-wrap items-center gap-2">
+            <div
+              data-keyboard-filter-bar
+              onKeyDown={(e) => {
+                if (e.key === 'Escape' && e.target instanceof HTMLElement) e.target.blur();
+              }}
+              className="flex flex-wrap items-center gap-2"
+            >
               <select
                 value={monthFilter}
+                data-active-filter={monthFilter !== "all" ? "true" : undefined}
                 onChange={(e) => setMonthFilter(e.target.value)}
                 className="flex-1 min-w-[130px] h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
                          focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
@@ -275,6 +296,7 @@ export default function accomplishments() {
 
               <select
                 value={ratingFilter}
+                data-active-filter={ratingFilter !== "all" ? "true" : undefined}
                 onChange={(e) => setRatingFilter(e.target.value)}
                 aria-label="Filter by day rating"
                 className="flex-1 min-w-[130px] h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
@@ -291,6 +313,9 @@ export default function accomplishments() {
               </select>
 
               <button
+                type="button"
+                data-active-filter={showFavOnly ? "true" : undefined}
+                aria-pressed={showFavOnly}
                 onClick={() => setShowFavOnly(!showFavOnly)}
                 className={`flex items-center gap-2 px-4 py-2 h-10 rounded-2xl border text-sm font-medium transition-all duration-200 shrink-0 ${
                   showFavOnly

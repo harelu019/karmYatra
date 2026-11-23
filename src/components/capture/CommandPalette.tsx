@@ -199,7 +199,7 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
     { label: 'Start Day', icon: Calendar, action: onStartDay ?? (() => openWorkspaceAction(navigate, 'start-day')) },
     { label: 'Day Closure', icon: Calendar, action: onEndDay ?? (() => openWorkspaceAction(navigate, 'close-day')) },
     { label: 'Today’s Challenges', icon: Target, action: () => openWorkspaceAction(navigate, 'challenges') },
-    { label: 'Focus list or grid', icon: Target, action: () => focusPrimaryWorkspace(location) },
+    { label: 'Focus list or grid', icon: Target, action: () => focusPrimaryWorkspace(location, false, true) },
     { label: 'Quick Schedule', icon: Calendar, action: () => window.dispatchEvent(new Event('karmyatra:toggle-today-agenda')) },
     { label: 'Keyboard shortcuts', icon: Settings, action: () => openKeyboardHelp(opener.current ?? undefined) },
   ].filter(item => matchesWorkspaceSearch(terms, item.label, 'keywords' in item ? item.keywords : ''));

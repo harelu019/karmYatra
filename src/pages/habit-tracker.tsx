@@ -55,6 +55,15 @@ export default function HabitTrackerPage() {
     setEditingHabit(habit);
   }, [request, savedHabits]);
 
+  useEffect(() => {
+    const onNew = () => {
+      setHabitOpener(document.activeElement instanceof HTMLElement ? document.activeElement : null);
+      setIsCreatingHabit(true);
+    };
+    window.addEventListener('karmyatra:new-item', onNew);
+    return () => window.removeEventListener('karmyatra:new-item', onNew);
+  }, []);
+
   const archivedHabits = useMemo(() => savedHabits.filter(habit => habit.archivedAt).sort((a, b) => a.name.localeCompare(b.name)), [savedHabits]);
   const masterHabits = useMemo(() => savedHabits.filter(habit => !habit.archivedAt), [savedHabits]);
 
@@ -109,6 +118,7 @@ export default function HabitTrackerPage() {
             >
             <button
               type="button"
+              data-keyboard-filter-trigger
               onClick={() => setArchivedExpanded((current) => !current)}
               aria-expanded={archivedExpanded}
               className="ui-control flex w-full items-center justify-between gap-3 border-b border-border/40 px-4 py-3 text-left hover:bg-muted/40"

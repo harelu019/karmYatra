@@ -1,110 +1,438 @@
+import * as React from 'react';
+import { Check, Keyboard, Play, RotateCcw } from 'lucide-react';
 import { FEATURES } from '@/lib/features';
-import { useRef, useState } from 'react';
-import { Check, Keyboard } from 'lucide-react';
-import { Link } from 'wouter';
 import { Kbd } from '@/components/ui/kbd';
+import { Switch } from '@/components/ui/switch';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
-import { REMAPPABLE_SHORTCUTS, shortcutBinding, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { REMAPPABLE_SHORTCUTS, shortcutBinding } from '@/hooks/useKeyboardShortcuts';
 import { splitBinding } from '@/utils/keyboardPolicy';
+import { DEFAULT_SETTINGS } from '@/lib/settingsRegistry';
+import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
+import { hasCustomShortcuts, isShortcutModified, resetSingleShortcutBinding } from '@/utils/shortcutCapture';
+import type { PracticeTrackId } from '@/utils/shortcutPractice';
+import {
+  loadPracticeProgress,
+  savePracticeProgress,
+  type PracticeProgressState,
+} from '@/utils/shortcutPracticeProgress';
+import { ShortcutRecorderDialog } from '@/components/shortcuts/ShortcutRecorderDialog';
+import { ShortcutPracticeStudio } from '@/components/shortcuts/ShortcutPracticeStudio';
 
 const sections: Record<string, string> = {
-  '/': 'list', '/tasks': 'tasks', '/schedule': 'schedule', '/focus': 'focus', '/daily-blocks': 'day', '/analysis': 'analysis', '/accomplishments': 'archive',
+  '/': 'list',
+  '/tasks': 'tasks',
+  '/schedule': 'schedule',
+  '/focus': 'focus',
+  '/daily-blocks': 'day',
+  '/analysis': 'analysis',
+  '/accomplishments': 'archive',
 };
-const tabs = ['This screen', 'All shortcuts', 'Practice'] as const;
-const samples = ['Read today’s plan', 'Review a sample task', 'Try the next item'];
 
-export function KeyboardShortcutsModal({ isOpen, onClose, opener, route }: {
-  isOpen: boolean; onClose: () => void; opener?: HTMLElement | null; route: string;
+const tabs = ['This screen', 'All shortcuts', 'Practice'] as const;
+
+function defaultTrackForRoute(route: string): PracticeTrackId {
+  if (route === '/focus') return 'focus';
+  if (route === '/schedule' || route === '/daily-blocks') return 'schedule';
+  if (route === '/' || route === '/tasks') return 'tasks';
+  return 'navigation';
+}
+
+export function KeyboardShortcutsModal({
+  isOpen,
+  onClose,
+  opener,
+  route,
+}: {
+  isOpen: boolean;
+  onClose: () => void;
+  opener?: HTMLElement | null;
+  route: string;
 }) {
-  const { settings } = useSettings();
-  const [view, setView] = useState<typeof tabs[number]>('This screen');
-  const [query, setQuery] = useState('');
-  const [practice, setPractice] = useState(0);
-  const [done, setDone] = useState<number[]>([]);
-  const changing = useRef(false);
-  const [announcement, setAnnouncement] = useState('');
-  const bindings = settings.keyboardBindings;
-  const practiceKey = (id: string, fallback: string) => shortcutBinding(bindings, id) || fallback;
+  const { user } = useAuth();
+  const uid = user?.uid ?? '';
+  const { settings, updateSetting } = useSettings();
+  const [view, setView] = React.useState<(typeof tabs)[number]>('This screen');
+  const [query, setQuery] = React.useState('');
+  const [practiceProgress, setPracticeProgress] = React.useState<PracticeProgressState>(() =>
+    loadPracticeProgress(
+      typeof window !== 'undefined' ? window.localStorage : null,
+      uid || undefined,
+      defaultTrackForRoute(route),
+    ),
+  );
+  const practiceProgressRef = React.useRef<PracticeProgressState>(practiceProgress);
+  const [targetShortcutId, setTargetShortcutId] = React.useState<string | null>(null);
+  const [recordingId, setRecordingId] = React.useState<string | null>(null);
+  const [actionAlert, setActionAlert] = React.useState('');
+
+  const practiceStageRef = React.useRef<HTMLDivElement>(null);
+  const recorderOpenerRef = React.useRef<HTMLElement | null>(null);
+
+  const bindings = settings.keyboardBindings || {};
   const keys = (id: string) => shortcutBinding(bindings, id);
   const scope = sections[route] ?? 'list';
-  const rows = REMAPPABLE_SHORTCUTS.filter(action => {
-    if (action.id === 'nav:b' && !FEATURES.taskBoards) return false;
-    const text = query.toLowerCase().trim();
-    if (text) return `${action.label} ${keys(action.id)}`.toLowerCase().includes(text);
-    if (view === 'All shortcuts') return true;
-    return ['nav:list', 'commandPalette', 'help', 'quickAdd', 'quickSchedule', 'tab:previous', 'tab:next'].includes(action.id) ||
-      action.id.startsWith(`${scope}:`) || (scope === 'tasks' && action.id.startsWith('list:')) ||
-      (route === '/' && ['nav:challenges', 'nav:start-day', 'nav:close-day'].includes(action.id));
-  });
+  const anyModified = hasCustomShortcuts(bindings);
+  const completedIds = React.useMemo(
+    () => new Set(practiceProgress.completedIds),
+    [practiceProgress.completedIds],
+  );
+  const practiceTrack = practiceProgress.lastTrack;
+  const activeStepIndex = practiceProgress.stepByTrack[practiceTrack] ?? 0;
 
-  function reset() {
+  const commitPracticeProgress = React.useCallback(
+    (updater: (prev: PracticeProgressState) => PracticeProgressState) => {
+      const next = updater(practiceProgressRef.current);
+      practiceProgressRef.current = next;
+      setPracticeProgress(next);
+      if (typeof window !== 'undefined') {
+        savePracticeProgress(window.localStorage, uid || undefined, next);
+      }
+    },
+    [uid],
+  );
+
+  // Reload saved progress once auth UID resolves or switches, and align idle default track with current route when nothing is saved yet
+  React.useEffect(() => {
+    const storage = typeof window !== 'undefined' ? window.localStorage : null;
+    const loaded = loadPracticeProgress(storage, uid || undefined, defaultTrackForRoute(route));
+    practiceProgressRef.current = loaded;
+    setPracticeProgress(loaded);
+  }, [uid]);
+
+  React.useEffect(() => {
+    if (!isOpen) return;
+    const current = practiceProgressRef.current;
+    const hasProgress =
+      current.completedIds.length > 0 ||
+      Object.values(current.stepByTrack).some(step => typeof step === 'number' && step > 0);
+    if (!hasProgress) {
+      const routeTrack = defaultTrackForRoute(route);
+      if (current.lastTrack !== routeTrack) {
+        const aligned = { ...current, lastTrack: routeTrack };
+        practiceProgressRef.current = aligned;
+        setPracticeProgress(aligned);
+      }
+    }
+  }, [isOpen, route]);
+
+  const rows = React.useMemo(
+    () =>
+      REMAPPABLE_SHORTCUTS.filter(action => {
+        if (action.id === 'nav:b' && !FEATURES.taskBoards) return false;
+        const text = query.toLowerCase().trim();
+        const boundKeys = shortcutBinding(bindings, action.id);
+        if (text) return `${action.label} ${boundKeys}`.toLowerCase().includes(text);
+        if (view === 'All shortcuts') return true;
+        const hasFiltersOnRoute = ['/', '/tasks', '/boards', '/schedule', '/habit-tracker', '/accomplishments', '/analysis'].includes(route);
+        const hasSearchOnRoute = ['/tasks', '/habit-tracker', '/settings'].includes(route);
+        const hasNewOnRoute = ['/tasks', '/boards', '/daily-blocks', '/goals', '/promises', '/habit-tracker'].includes(route);
+        const isBoards = route === '/boards';
+        return (
+          ['nav:list', 'commandPalette', 'help', 'quickAdd', 'quickSchedule', 'tab:previous', 'tab:next'].includes(action.id) ||
+          action.id.startsWith(`${scope}:`) ||
+          ((scope === 'tasks' || isBoards) && action.id.startsWith('list:')) ||
+          (hasFiltersOnRoute && (action.id === 'tasks:filter' || action.id === 'view:clearFilters')) ||
+          (hasSearchOnRoute && action.id === 'view:search') ||
+          (route === '/settings' && action.id === 'view:clearFilters') ||
+          (hasNewOnRoute && action.id === 'view:new') ||
+          (route === '/' && ['nav:challenges', 'nav:start-day', 'nav:close-day'].includes(action.id))
+        );
+      }),
+    [bindings, query, route, scope, view],
+  );
+
+  const resetSession = React.useCallback(() => {
     setView('This screen');
     setQuery('');
-    setPractice(0);
-    setDone([]);
-    setAnnouncement('');
-  }
+    setTargetShortcutId(null);
+    setRecordingId(null);
+    setActionAlert('');
+  }, []);
 
-  return <Dialog open={isOpen} onOpenChange={open => { if (!open) onClose(); }}>
-    <DialogContent data-shortcuts-help className="max-h-[85dvh] max-w-xl overflow-hidden"
-      onOpenAutoFocus={event => {
-        const input = document.getElementById('shortcut-guide-search');
-        if (input) { event.preventDefault(); input.focus(); }
-      }}
-      onCloseAutoFocus={event => {
-        reset();
-        if (changing.current) { changing.current = false; event.preventDefault(); return; }
-        if (opener?.isConnected && opener.getClientRects().length) {
-          event.preventDefault();
-          opener.focus({ preventScroll: true });
-        }
-      }}>
-      <DialogHeader>
-        <DialogTitle className="flex items-center gap-2"><Keyboard aria-hidden="true" className="size-5 text-primary" /> Keyboard shortcuts</DialogTitle>
-        <DialogDescription>Find a shortcut, change its keys, or practise with sample tasks.</DialogDescription>
-      </DialogHeader>
-      <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="group" aria-label="Shortcut guide view">
-        {tabs.map(tab => <button type="button" key={tab} aria-pressed={view === tab}
-          onClick={() => { setQuery(''); setView(tab); }}
-          className="rounded-lg px-2 py-2 text-sm font-medium transition-colors aria-pressed:bg-background aria-pressed:text-primary">{tab}</button>)}
-      </div>
-      {view === 'Practice' ? <section aria-label="Keyboard practice" className="space-y-3"
-        onKeyDown={event => {
-          if (!(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-practice-task')) return;
-          if (shortcutMatches(event.nativeEvent, practiceKey('list:previous', 'ArrowUp')) || shortcutMatches(event.nativeEvent, practiceKey('list:next', 'ArrowDown'))) {
-            const next = Math.max(0, Math.min(samples.length - 1, practice + (shortcutMatches(event.nativeEvent, practiceKey('list:previous', 'ArrowUp')) ? -1 : 1)));
-            event.preventDefault();
-            document.getElementById(`practice-task-${next}`)?.focus();
-          } else if (shortcutMatches(event.nativeEvent, practiceKey('list:complete', 'Space'))) {
-            event.preventDefault();
-            setDone(previous => previous.includes(practice) ? previous.filter(index => index !== practice) : [...previous, practice]);
-          }
-        }}>
-        <p className="text-sm text-muted-foreground">Focus a sample task. Use <Kbd>{keys('list:previous') || '↑'}</Kbd> and <Kbd>{keys('list:next') || '↓'}</Kbd> to move, <Kbd>Enter</Kbd> to inspect, and <Kbd>{keys('list:complete') || 'Space'}</Kbd> to complete it.</p>
-        {samples.map((sample, index) => <button type="button" key={sample} id={`practice-task-${index}`} data-practice-task
-          onFocus={() => setPractice(index)} onClick={() => setAnnouncement(`Sample details opened for “${sample}”.`)}
-          className="app-row flex w-full items-center gap-2 rounded-lg px-3 py-2 text-start text-sm">
-          {done.includes(index) ? <><Check aria-hidden="true" className="size-4 text-emerald-600" /><span className="sr-only">Completed </span></> : <span aria-hidden="true" className="size-4 rounded-full border border-border" />}
-          <span className={done.includes(index) ? 'line-through' : ''}>{sample}</span>
-        </button>)}
-        <p aria-live="polite" className="min-h-5 text-xs text-muted-foreground">{announcement || `${done.length} of ${samples.length} samples completed`}</p>
-      </section> : <>
-        <input id="shortcut-guide-search" type="search" value={query} onChange={event => setQuery(event.target.value)}
-          placeholder="Search actions or keys" aria-label="Search keyboard shortcuts"
-          className="min-w-0 rounded-lg border border-border bg-background px-3 py-2 text-sm" />
-        <div className="max-h-[45dvh] divide-y divide-border/70 overflow-y-auto overscroll-contain" aria-label="Shortcut results">
-          {rows.map(({ id, label }) => <div className="flex items-center gap-2 py-2" key={id}>
-            <span className="min-w-0 flex-1 text-sm">{label}</span>
-            {keys(id) ? splitBinding(keys(id)).map((key, index) => <span className="flex items-center gap-1" key={index}>
-              {index > 0 && <span className="text-[10px] text-muted-foreground">then</span>}<Kbd>{key}</Kbd>
-            </span>) : <span className="text-xs text-muted-foreground">Unassigned</span>}
-            <Link href={`/settings?category=keyboard&shortcut=${encodeURIComponent(id)}`}
-              onClick={() => { changing.current = true; onClose(); }} aria-label={`Change keys for ${label}`} className="rounded p-1 text-xs text-primary hover:underline">Change</Link>
-          </div>)}
-          {!rows.length && <p className="py-4 text-sm text-muted-foreground">No shortcuts match your search.</p>}
-        </div>
-      </>}
-    </DialogContent>
-  </Dialog>;
+  const launchPracticeFor = (id: string) => {
+    setTargetShortcutId(id);
+    setActionAlert('');
+    setView('Practice');
+    requestAnimationFrame(() => {
+      practiceStageRef.current?.focus({ preventScroll: true });
+    });
+  };
+
+  const handleSaveBinding = (id: string, value: string) => {
+    setActionAlert('');
+    void updateSetting('keyboardBindings', {
+      ...bindings,
+      [id]: value,
+    });
+  };
+
+  const handleResetSingle = (id: string) => {
+    setActionAlert('');
+    const result = resetSingleShortcutBinding(id, bindings);
+    if (!result.ok) {
+      setActionAlert(`Cannot reset to ${result.defaultValue}: already used by “${result.conflict.label}”.`);
+      return;
+    }
+    void updateSetting('keyboardBindings', result.nextBindings);
+  };
+
+  const handleResetAll = () => {
+    setActionAlert('');
+    void updateSetting('keyboardBindings', { ...DEFAULT_SETTINGS.keyboardBindings });
+  };
+
+  const openRemapDialog = (id: string, triggerEl: HTMLElement | null) => {
+    recorderOpenerRef.current = triggerEl;
+    setActionAlert('');
+    setRecordingId(id);
+  };
+
+  return (
+    <>
+      <Dialog
+        open={isOpen}
+        onOpenChange={open => {
+          if (!open) onClose();
+        }}
+      >
+        <DialogContent
+          data-shortcuts-help
+          className="flex max-h-[88dvh] max-w-2xl flex-col overflow-hidden"
+          onOpenAutoFocus={event => {
+            const input = document.getElementById('shortcut-guide-search');
+            if (input) {
+              event.preventDefault();
+              input.focus({ preventScroll: true });
+            }
+          }}
+          onCloseAutoFocus={event => {
+            resetSession();
+            if (opener?.isConnected && opener.getClientRects().length) {
+              event.preventDefault();
+              opener.focus({ preventScroll: true });
+            }
+          }}
+        >
+          <DialogHeader className="pr-8">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <DialogTitle className="flex items-center gap-2">
+                <Keyboard aria-hidden="true" className="size-5 text-primary" />
+                Keyboard shortcuts
+              </DialogTitle>
+              <label className="inline-flex cursor-pointer items-center gap-2 rounded-lg px-2 py-1 text-xs font-medium text-foreground hover:bg-muted/60 whitespace-nowrap shrink-0">
+                <span>Keybind hints</span>
+                <Switch
+                  checked={settings.showKeyboardHints}
+                  onCheckedChange={checked => void updateSetting('showKeyboardHints', checked)}
+                  aria-label="Show keybind hints"
+                />
+              </label>
+            </div>
+            <DialogDescription>
+              Click any shortcut row to practice it live, customize keys inline, or hold Alt anywhere for a quick hints chart.
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="grid grid-cols-3 gap-1 rounded-xl bg-muted p-1" role="group" aria-label="Shortcut guide view">
+            {tabs.map(tab => (
+              <button
+                type="button"
+                key={tab}
+                aria-pressed={view === tab}
+                onClick={() => {
+                  setQuery('');
+                  setActionAlert('');
+                  if (tab === 'Practice') {
+                    setTargetShortcutId(null);
+                    setView('Practice');
+                    requestAnimationFrame(() => {
+                      practiceStageRef.current?.focus({ preventScroll: true });
+                    });
+                  } else {
+                    setView(tab);
+                  }
+                }}
+                className="rounded-lg px-2 py-2 text-sm font-medium transition-colors aria-pressed:bg-background aria-pressed:text-primary whitespace-nowrap shrink-0"
+              >
+                {tab}
+              </button>
+            ))}
+          </div>
+
+          {view === 'Practice' ? (
+            <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5">
+              <ShortcutPracticeStudio
+                bindings={bindings}
+                enableShortcuts={settings.enableShortcuts}
+                enableCharacterShortcuts={settings.enableCharacterShortcuts}
+                sequenceTimeoutMs={settings.sequenceTimeoutMs}
+                track={practiceTrack}
+                onSelectTrack={nextTrack => {
+                  setTargetShortcutId(null);
+                  setActionAlert('');
+                  commitPracticeProgress(prev => ({
+                    ...prev,
+                    lastTrack: nextTrack,
+                  }));
+                }}
+                stepIndex={activeStepIndex}
+                onStepChange={(nextTrack, nextStepIndex) => {
+                  commitPracticeProgress(prev => ({
+                    ...prev,
+                    lastTrack: nextTrack,
+                    stepByTrack: {
+                      ...prev.stepByTrack,
+                      [nextTrack]: nextStepIndex,
+                    },
+                  }));
+                }}
+                targetShortcutId={targetShortcutId}
+                onClearTargetShortcut={() => {
+                  setTargetShortcutId(null);
+                  setActionAlert('');
+                  requestAnimationFrame(() => {
+                    practiceStageRef.current?.focus({ preventScroll: true });
+                  });
+                }}
+                completedIds={completedIds}
+                onMarkCompleted={id => {
+                  commitPracticeProgress(prev => {
+                    if (prev.completedIds.includes(id)) return prev;
+                    return {
+                      ...prev,
+                      completedIds: [...prev.completedIds, id],
+                    };
+                  });
+                }}
+                onResetTrackProgress={(resetTrack, trackStepIds) => {
+                  const removeSet = new Set(trackStepIds);
+                  commitPracticeProgress(prev => ({
+                    ...prev,
+                    lastTrack: resetTrack,
+                    completedIds: prev.completedIds.filter(id => !removeSet.has(id)),
+                    stepByTrack: {
+                      ...prev.stepByTrack,
+                      [resetTrack]: 0,
+                    },
+                  }));
+                }}
+                onRequestRemap={openRemapDialog}
+                onRequestResetSingle={handleResetSingle}
+                resetError={actionAlert}
+                stageRef={practiceStageRef}
+              />
+            </div>
+          ) : (
+            <div className="flex min-h-0 flex-1 flex-col gap-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id="shortcut-guide-search"
+                  type="search"
+                  value={query}
+                  onChange={event => setQuery(event.target.value)}
+                  placeholder="Search actions or keys"
+                  aria-label="Search keyboard shortcuts"
+                  className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                />
+                {anyModified && (
+                  <button
+                    type="button"
+                    onClick={handleResetAll}
+                    className="inline-flex items-center gap-1.5 rounded-lg border border-border px-2.5 py-2 text-xs font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground whitespace-nowrap shrink-0"
+                  >
+                    <RotateCcw aria-hidden="true" className="size-3.5" />
+                    Reset defaults
+                  </button>
+                )}
+              </div>
+
+              {actionAlert && (
+                <p role="alert" className="rounded-lg border border-destructive/35 bg-destructive/10 px-3 py-2 text-xs text-destructive">
+                  {actionAlert}
+                </p>
+              )}
+
+              <div
+                className="min-h-0 max-h-[48dvh] divide-y divide-border/70 overflow-y-auto overscroll-contain pr-1"
+                aria-label="Shortcut results"
+              >
+                {rows.map(({ id, label }) => {
+                  const bound = keys(id);
+                  const modified = isShortcutModified(id, bindings);
+                  const practiced = completedIds.has(id);
+                  return (
+                    <div className="flex items-center gap-2 py-1" key={id}>
+                      <button
+                        type="button"
+                        onClick={() => launchPracticeFor(id)}
+                        aria-label={`Practice ${label}${bound ? ` (${bound})` : ''}`}
+                        className="group flex min-w-0 flex-1 items-center justify-between gap-3 rounded-lg px-2 py-1.5 text-left transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+                      >
+                        <span className="flex min-w-0 flex-1 items-center gap-2">
+                          <span className="truncate text-sm text-foreground">{label}</span>
+                          {practiced && (
+                            <Check aria-label="Practiced" className="size-3.5 shrink-0 text-emerald-600 dark:text-emerald-400" />
+                          )}
+                          <span className="hidden items-center gap-1 text-[11px] font-medium text-primary opacity-0 transition-opacity duration-150 group-hover:opacity-100 group-focus-visible:opacity-100 sm:inline-flex shrink-0">
+                            <Play aria-hidden="true" className="size-2.5 fill-current" />
+                            Practice
+                          </span>
+                        </span>
+                        <span className="flex items-center gap-1 shrink-0">
+                          {bound ? (
+                            splitBinding(bound).map((keyPart, index) => (
+                              <span className="flex items-center gap-1" key={`${keyPart}-${index}`}>
+                                {index > 0 && <span className="text-[10px] text-muted-foreground">then</span>}
+                                <Kbd>{keyPart}</Kbd>
+                              </span>
+                            ))
+                          ) : (
+                            <span className="text-xs text-muted-foreground">Unassigned</span>
+                          )}
+                        </span>
+                      </button>
+
+                      <div className="flex items-center gap-1 shrink-0">
+                        <button
+                          type="button"
+                          onClick={event => openRemapDialog(id, event.currentTarget)}
+                          aria-label={`Change keys for ${label}`}
+                          className="rounded px-2 py-1 text-xs font-medium text-primary hover:bg-primary/10 whitespace-nowrap shrink-0"
+                        >
+                          Change
+                        </button>
+                        {modified && (
+                          <button
+                            type="button"
+                            onClick={() => handleResetSingle(id)}
+                            aria-label={`Reset ${label} to default`}
+                            title="Reset to default"
+                            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground shrink-0"
+                          >
+                            <RotateCcw aria-hidden="true" className="size-3.5" />
+                          </button>
+                        )}
+                      </div>
+                    </div>
+                  );
+                })}
+                {!rows.length && (
+                  <p className="py-6 text-center text-sm text-muted-foreground">No shortcuts match your search.</p>
+                )}
+              </div>
+            </div>
+          )}
+        </DialogContent>
+      </Dialog>
+
+      <ShortcutRecorderDialog
+        recordingId={recordingId}
+        bindings={bindings}
+        onSave={handleSaveBinding}
+        onClose={() => setRecordingId(null)}
+        openerRef={recorderOpenerRef}
+      />
+    </>
+  );
 }

@@ -510,7 +510,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           ><Check aria-hidden="true" /></span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-keyboard-item={`task:${task.id}`} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
+          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-keyboard-item={`task:${task.id}`} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:text-primary focus-visible:outline-none ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
           {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
@@ -693,18 +693,30 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     return (
       <div key={dateId} data-schedule-date={dateId} className="schedule-day-column relative border-l border-border/55"
         style={{ "--schedule-day-width": `${dayMinimum}px` } as React.CSSProperties}>
-        <button type="button" onClick={() => { if (compact) { setSelectedDate(date); setViewMode('day'); } }}
-          disabled={!compact} aria-current={isToday ? 'date' : undefined}
-          data-selected={compact && dateId === selectedDateId || undefined}
-          className="schedule-day-header text-left">
-          <span className="flex items-center gap-2">
+        <div data-selected={compact && dateId === selectedDateId || undefined}
+          className="schedule-day-header text-left flex items-center justify-between">
+          <button type="button" onClick={() => { if (compact) { setSelectedDate(date); setViewMode('day'); } }}
+            disabled={!compact} aria-current={isToday ? 'date' : undefined}
+            className="flex items-center gap-2 min-w-0 text-left disabled:cursor-default">
             <span className={`schedule-date-number ${isToday ? 'is-today' : ''}`}>{format(date, 'd')}</span>
             <span className="flex min-w-0 flex-col"><strong className="truncate text-xs">{format(date, compact ? 'EEE' : 'EEEE')}</strong>
-              <span className="truncate text-[10px] text-muted-foreground">{compact ? `${formatMinutes(minutes)} task estimates` : `${formatMinutes(focusMinutesByDate[dateId] ?? 0)} focus · ${formatMinutes(Math.floor(chillTotal / 60))} break · ${formatMinutes(minutes)} task estimates`}</span>
+              {!quick && <span className="truncate text-[10px] text-muted-foreground">{compact ? `${formatMinutes(minutes)} task estimates` : `${formatMinutes(focusMinutesByDate[dateId] ?? 0)} focus · ${formatMinutes(Math.floor(chillTotal / 60))} break · ${formatMinutes(minutes)} task estimates`}</span>}
             </span>
-          </span>
-          {split && <span className="schedule-lane-label flex justify-end gap-2 text-[10px] text-muted-foreground"><span>Plan</span><span>Focus activity</span></span>}
-        </button>
+          </button>
+          {quick && isToday && (
+            <Button
+              size="sm"
+              variant="outline"
+              type="button"
+              className="h-7 px-2.5 text-xs font-semibold shrink-0"
+              onClick={() => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }}
+              title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, 'schedule:now')}
+            >
+              Now
+            </Button>
+          )}
+          {split && !quick && <span className="schedule-lane-label flex justify-end gap-2 text-[10px] text-muted-foreground"><span>Plan</span><span>Focus activity</span></span>}
+        </div>
 
         <div data-schedule-shelf={dateId} className="schedule-shelf"
           style={{ height: shelfHeight }} onDragOver={event => event.preventDefault()}
@@ -769,7 +781,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                 title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, `schedule:${mode}`)}>{mode}</button>)}
           </div>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" aria-label="Schedule display options"><SlidersHorizontal className="size-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" data-keyboard-filter-trigger aria-label="Schedule display options"><SlidersHorizontal className="size-4" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
               <DropdownMenuRadioGroup value={settings.scheduleTimelineLayout} onValueChange={value => {
                 if (value === 'split' || value === 'single') {
@@ -824,18 +836,18 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       </>, document.body)}
 
       <div className="schedule-workspace">
-        <div className="schedule-action-bar">
+        {(!quick || chill) && <div className="schedule-action-bar">
           <div className="schedule-actions">
-          <DropdownMenu>
+          {!quick && <DropdownMenu>
             <DropdownMenuTrigger asChild><Button size="sm"><Plus className="mr-1 size-4" /> Add <ChevronDown className="ml-1 size-3" /></Button></DropdownMenuTrigger>
             <DropdownMenuContent align="start">
               <DropdownMenuItem onSelect={() => openNewEvent()}>Event</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => setTaskSeed({ date: selectedDateId })}>Task</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { setViewMode('day'); openSegmentModal(); }}>Daily block</DropdownMenuItem>
-              {!quick && <DropdownMenuItem onSelect={() => { setShowPlannerSummary(false); setShowTemplates(true); }}>Use a template</DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => { setShowPlannerSummary(false); setShowTemplates(true); }}>Use a template</DropdownMenuItem>
             </DropdownMenuContent>
-          </DropdownMenu>
-            {viewMode !== 'month' && (viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
+          </DropdownMenu>}
+            {!quick && viewMode !== 'month' && (viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
               <Button size="sm" variant="ghost" onClick={() => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }} title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
             {!quick && <>
             <Button size="sm" variant="ghost" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)}>Day’s tasks</Button>
@@ -846,15 +858,15 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           {chill ? <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Coffee className="size-4 text-teal-600" /><ChillClock session={chill} />
             <Button size="sm" variant="outline" onClick={() => void stopChill(Date.now(), chill.id)}>End Break</Button>
-          </div> : <div className="hidden flex-wrap items-center gap-2 text-[10px] text-muted-foreground lg:flex">
+          </div> : (!quick && <div className="hidden flex-wrap items-center gap-2 text-[10px] text-muted-foreground lg:flex">
             <span><i className="schedule-legend-dot bg-[#1684bd]" /> Event</span>
             <span><i className="schedule-legend-dot bg-[#8457d5]" /> Task</span>
             <span><DailyBlockAccent colorClass={dailyBlockGradient(0)} className="schedule-legend-dot" /> Block</span>
             <span><i className="schedule-legend-dot bg-[#b7790e]" /> Focus</span>
             <span><i className="schedule-legend-dot bg-[#078b75]" /> Break</span>
             {forecast.length > 0 && <span><i className="schedule-forecast-legend" /> Forecast</span>}
-          </div>}
-        </div>
+          </div>)}
+        </div>}
         {calendarEventState.eventError && <p role="status" className="px-4 py-2 text-xs text-destructive">{calendarEventState.eventError}</p>}
         {showTemplates && !showPlannerSummary && <section aria-label="Block templates" className="border-b border-border bg-card p-3 sm:p-5">
           <div className="mb-2 flex justify-end"><Button type="button" size="sm" variant="ghost" onClick={() => setShowTemplates(false)}>Close templates</Button></div>

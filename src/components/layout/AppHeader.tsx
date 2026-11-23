@@ -135,36 +135,59 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
   return (
     <>
       <header className="app-header sticky top-0 z-20 w-full border-b border-border/50 bg-background/80 surface-tint">
-        <div className="relative flex items-center justify-between h-14 px-3 sm:px-6">
+        <div className="flex h-14 items-center justify-between gap-2 px-3 sm:gap-3 sm:px-6">
           {/* Left: Mobile hamburger & Page Title */}
-          <div className="flex items-center gap-3">
+          <div className="flex shrink-0 items-center gap-2.5 sm:gap-3">
             <button
               type="button"
               onClick={onOpenMobileMenu}
-              className="md:hidden p-2 rounded-xl text-muted-foreground hover:bg-muted/70 hover:text-foreground transition-colors"
+              className="md:hidden rounded-xl p-2 text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground"
             >
               <Menu className="w-5 h-5" />
             </button>
-            <h1 className="font-serif text-2xl sm:text-3xl font-semibold tracking-tight text-foreground flex items-center gap-2">
-              <span className={`p-1.5 rounded-xl bg-muted/60 ${headerInfo.color} flex items-center justify-center`}>
+            <h1 className="flex items-center gap-2 whitespace-nowrap font-serif text-2xl font-semibold tracking-tight text-foreground sm:text-3xl">
+              <span className={`flex shrink-0 items-center justify-center rounded-xl bg-muted/60 p-1.5 ${headerInfo.color}`}>
                 <HeaderIcon className="w-5 h-5" />
               </span>
               <span>{headerInfo.titleNode ?? headerInfo.title}</span>
             </h1>
           </div>
 
-          {/* Center: Goals */}
-          {headerGoals.length > 0 && (
-            <div className="absolute left-1/2 flex max-w-[45%] -translate-x-1/2 items-center justify-center gap-2.5">
-              <div className="hidden max-w-[30vw] items-center gap-1.5 overflow-x-auto [scrollbar-width:none] lg:flex [&::-webkit-scrollbar]:hidden" aria-label="Selected goals">
-                {headerGoals.map((goal) => <button key={goal.id} type="button" onClick={(event) => openGoal(goal.id, event)} aria-haspopup="dialog" title={goal.title} className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground hover:border-violet-400/55 hover:bg-violet-500/15"><Target className="h-3.5 w-3.5 shrink-0 text-violet-300" /><span className="truncate">{goal.title}</span></button>)}
+          {/* Center: Goals (flow-constrained track prevents collision with Habits & utility actions) */}
+          <div className="hidden min-w-0 flex-1 items-center justify-center px-2 lg:flex">
+            {headerGoals.length > 0 && (
+              <div
+                className="flex max-w-full items-center gap-1.5 overflow-x-auto py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden"
+                aria-label="Selected goals"
+              >
+                {headerGoals.map((goal) => (
+                  <button
+                    key={goal.id}
+                    type="button"
+                    onClick={(event) => openGoal(goal.id, event)}
+                    aria-haspopup="dialog"
+                    title={goal.title}
+                    className="flex max-w-40 shrink-0 items-center gap-1.5 rounded-full border border-violet-400/25 bg-violet-500/10 px-2.5 py-1.5 text-left text-[11px] font-medium text-foreground transition-colors hover:border-violet-400/55 hover:bg-violet-500/15"
+                  >
+                    <Target className="h-3.5 w-3.5 shrink-0 text-violet-300" />
+                    <span className="truncate">{goal.title}</span>
+                  </button>
+                ))}
               </div>
-            </div>
-          )}
+            )}
+          </div>
 
-          <div className="ml-auto flex min-w-0 items-center justify-end gap-1.5 pl-2 sm:pl-3">
+          {/* Right: Bounded Habit Shortcuts & Utility Tools */}
+          <div className="ml-auto flex shrink-0 items-center justify-end gap-1.5 lg:ml-0">
               {headerHabits.length > 0 && (
-                <div className="flex min-w-0 max-w-[18vw] items-center justify-end gap-1 overflow-x-auto py-1 [scrollbar-width:none] sm:max-w-[22vw] lg:max-w-[28vw] lg:gap-1.5 [&::-webkit-scrollbar]:hidden" aria-label="Habit shortcuts">
+                <div
+                  className={`flex items-center gap-1 overflow-x-auto py-1 [scrollbar-width:none] lg:gap-1.5 [&::-webkit-scrollbar]:hidden ${
+                    headerGoals.length > 0
+                      ? 'max-w-[26vw] sm:max-w-[28vw] lg:max-w-[210px] xl:max-w-[280px]'
+                      : 'max-w-[34vw] sm:max-w-[38vw] lg:max-w-[320px] xl:max-w-[400px]'
+                  }`}
+                  aria-label="Habit shortcuts"
+                >
                   {headerHabits.map((habit) => {
                     const log = historyLogs[habit.id]?.[todayId];
                     const active = log?.status === 'finished' || (log?.status !== 'skipped' && habit.type !== 'checkmark' && (log?.value ?? 0) > 0);

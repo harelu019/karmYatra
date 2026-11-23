@@ -13,6 +13,8 @@ import type { Category } from '@/types/categories';
 import { TaskRowBody } from './TaskRowBody';
 import { ReorderInstructions } from './ReorderInstructions';
 import { getRecurrenceLabel } from '@/utils/taskRecurrence';
+import { isScheduledTaskActiveNow } from '@/utils/dailyBlockTime';
+import { useWallClock } from '@/hooks/useWallClock';
 import { formatTaskDate, formatTaskTime, taskTimestamp, type TaskListEntry, type TaskListSection } from '@/utils/taskLists';
 
 export type TaskRowAction = 'complete' | 'reopen' | 'focus' | 'reschedule' | 'template' | 'duplicate' | 'skip' | 'drop' | 'delete' | 'earlier' | 'later' | 'bulk-edit';
@@ -48,9 +50,13 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
   const dropped = !reopening && task.status === 'dropped';
   const repeat = task.recurrence ? getRecurrenceLabel(task.recurrence) : task.recurrenceSeriesId ? 'Recurring' : '';
   const finishedAt = taskTimestamp(task.completedAt);
+  const hasScheduledWindow = task.status === 'pending' && !task.deletedAt && !task.isInbox && Boolean(task.scheduledTime);
+  const clockNow = useWallClock(30_000, hasScheduledWindow);
+  const scheduledNow = hasScheduledWindow && !complete && !dropped && isScheduledTaskActiveNow(task, clockNow, settings.defaultTaskDuration);
 
   return (
     <div ref={row} className="tasks-row app-row group" data-task-reorder-content data-selected={selected || undefined} data-inspecting={inspecting || undefined}
+      data-active-scheduled={scheduledNow || undefined}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button, input, label, a, [role="menuitem"]')) return;
         if (selecting) onSelect(task.id, event.shiftKey);
@@ -66,7 +72,7 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
         title={<button ref={titleButton} type="button" data-task-title={task.id} data-keyboard-item={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
           aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:actions', 'list:startFocus', ...(moveUp || moveDown ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
           className={`tasks-row-title task-title task-detail-trigger completion-title self-start text-xs font-medium tracking-tight sm:text-sm ${complete || dropped ? 'text-muted-foreground line-through' : 'text-foreground'}`}
-          onClick={(event) => selecting ? onSelect(task.id, event.shiftKey) : onInspect(task.id, event.currentTarget)}>{task.title}</button>}
+          onClick={(event) => selecting ? onSelect(task.id, event.shiftKey) : onInspect(task.id, event.currentTarget)}>{task.title}{scheduledNow && <span className="sr-only"> · Scheduled now</span>}</button>}
         metadata={<>
           {showDate && <span>{formatTaskDate(task.dateId)}</span>}
           {task.scheduledTime && <span>{formatTaskTime(task.scheduledTime)}</span>}
@@ -145,7 +151,7 @@ export function TaskSection({ section, rows, collapsed, manual, onToggle, onReor
     ? <ManualRows rows={renderedRows} onReorder={onReorder} scope={scope} />
     : <ul className="tasks-rows"><AnimatePresence initial={false}>{renderedRows.map((row) => <motion.li key={row.entry.task.id}
         {...listItemMotion()}><TaskRow {...row} /></motion.li>)}</AnimatePresence></ul>;
-  const heading = <><span>{section.title}</span><span className="tasks-section-count">{section.total}</span></>;
+  const heading = <><span>{section.title}</span>{section.id !== 'overdue' && <span className="tasks-section-count">{section.total}</span>}</>;
   const pageControls = paging && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
     <Button variant="ghost" size="sm" disabled={!paging.offset} onClick={() => paging.onChange(paging.offset - paging.size)} aria-label={'Previous ' + section.title.toLowerCase() + ' tasks'}>Previous</Button>
     <span role="status" className="text-xs tabular-nums text-muted-foreground">{paging.offset + 1}–{Math.min(paging.offset + paging.size, section.total)} of {section.total}</span>

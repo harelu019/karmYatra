@@ -110,6 +110,16 @@ export default function Analysis() {
     }
   }, [search]);
 
+  useEffect(() => {
+    const clear = () => {
+      setPreset('7d');
+      setCustomStart('');
+      setCustomEnd('');
+    };
+    window.addEventListener('karmyatra:clear-filters', clear);
+    return () => window.removeEventListener('karmyatra:clear-filters', clear);
+  }, []);
+
   const windowSpec = useMemo(
     () =>
       resolveAnalysisWindow({
@@ -273,8 +283,12 @@ export default function Analysis() {
             <div className="flex flex-col gap-2.5 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <div
                 role="group"
-                aria-label="Analysis time range" data-keyboard-primary tabIndex={-1}
+                aria-label="Analysis time range" data-keyboard-primary data-keyboard-filter-bar tabIndex={-1}
                 onKeyDown={event => {
+                  if (event.key === 'Escape' && event.target instanceof HTMLElement) {
+                    event.target.blur();
+                    return;
+                  }
                   if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.altKey || event.metaKey || event.ctrlKey) return;
                   const items = Array.from(event.currentTarget.querySelectorAll('button'));
                   const index = items.indexOf(event.target as HTMLButtonElement);
@@ -288,6 +302,7 @@ export default function Analysis() {
                   <button
                     key={item.id}
                     data-keyboard-item={item.id}
+                    data-active-filter={preset === item.id ? 'true' : undefined}
                     type="button"
                     aria-pressed={preset === item.id}
                     onClick={() => setPreset(item.id)}

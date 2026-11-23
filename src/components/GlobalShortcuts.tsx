@@ -5,17 +5,27 @@ import { toast } from '@/lib/toast';
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
 import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
+import { KeybindsHintsHud } from '@/components/shortcuts/KeybindsHintsHud';
 import { Kbd } from '@/components/ui/kbd';
 import {
   NAV_SHORTCUTS, OPEN_SHORTCUTS_EVENT, SEQUENCE_TIMEOUT_MS, REMAPPABLE_SHORTCUTS, openKeyboardOverlay,
   isTypingTarget, shortcutMatches, shortcutBinding, shortcutPermitted, useShortcutHints,
 } from '@/hooks/useKeyboardShortcuts';
 import { nextWorkspaceTab, splitBinding } from '@/utils/keyboardPolicy';
+import { buildContextualHintsChart } from '@/utils/shortcutHintsChart';
 import { activeKeyboardItems, focusKeyboardElement, focusPrimaryWorkspace, openWorkspaceAction,
   rememberKeyboardFocus, visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
 
 const gridKey = (key: string) => ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key);
 const ownsArrows = (target: HTMLElement) => target.closest('[role="listbox"], [role="tablist"], [role="radiogroup"], [role="menu"], [role="grid"], [role="tree"], select');
+const MODIFIER_HOLD_DELAY_MS = 260;
+
+interface HoldHintsState {
+  key: 'Alt';
+  modifierLabel: string;
+  route: string;
+  hasFocusedItem: boolean;
+}
 
 export function GlobalShortcuts() {
   const [location, navigate] = useLocation();
@@ -24,8 +34,10 @@ export function GlobalShortcuts() {
   const { undoLastTaskAction, redoLastTaskAction, canUndoTaskAction, canRedoTaskAction } = useTasks();
   const [helpOpen, setHelpOpen] = React.useState(false);
   const [prefix, setPrefix] = React.useState('');
+  const [holdHints, setHoldHints] = React.useState<HoldHintsState | null>(null);
   const armed = React.useRef('');
   const timeout = React.useRef<ReturnType<typeof setTimeout>>();
+  const holdTimer = React.useRef<ReturnType<typeof setTimeout>>();
   const opener = React.useRef<HTMLElement | null>(null);
   const previousRoute = React.useRef('/');
   const taskAnchor = React.useRef<HTMLElement | null>(null);
@@ -46,16 +58,81 @@ export function GlobalShortcuts() {
     setPrefix('');
   }, []);
 
+  const clearHoldHints = React.useCallback(() => {
+    if (holdTimer.current !== undefined) clearTimeout(holdTimer.current);
+    holdTimer.current = undefined;
+    setHoldHints(null);
+  }, []);
+
   const showHelp = React.useCallback((anchor?: HTMLElement) => {
+    clearHoldHints();
     opener.current = anchor ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setHelpOpen(true);
-  }, []);
+  }, [clearHoldHints]);
 
   React.useEffect(() => {
     const show = (event: Event) => showHelp((event as CustomEvent<HTMLElement>).detail);
     window.addEventListener(OPEN_SHORTCUTS_EVENT, show);
     return () => window.removeEventListener(OPEN_SHORTCUTS_EVENT, show);
   }, [showHelp]);
+
+  React.useEffect(() => {
+    clearHoldHints();
+    if (!hints || helpOpen) return;
+
+    const handleHoldDown = (event: KeyboardEvent) => {
+      if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')) {
+        clearHoldHints();
+        return;
+      }
+      if (event.key === 'Alt' && !event.ctrlKey && !event.metaKey) {
+        if (event.repeat || armed.current || openKeyboardOverlay()) return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (isTypingTarget(target)) return;
+        if (holdTimer.current !== undefined) clearTimeout(holdTimer.current);
+        holdTimer.current = setTimeout(() => {
+          holdTimer.current = undefined;
+          if (armed.current || openKeyboardOverlay() || document.visibilityState === 'hidden' || !document.hasFocus()) return;
+          if (isTypingTarget(document.activeElement)) return;
+          setHoldHints({
+            key: 'Alt',
+            modifierLabel: 'Alt',
+            route: location,
+            hasFocusedItem: document.activeElement instanceof HTMLElement && document.activeElement.hasAttribute('data-keyboard-item'),
+          });
+        }, MODIFIER_HOLD_DELAY_MS);
+        return;
+      }
+      // Dismiss immediately once user presses any companion or other key.
+      if (event.key !== 'Shift') clearHoldHints();
+    };
+
+    const handleHoldUp = (event: KeyboardEvent) => {
+      if (event.key === 'Alt') {
+        clearHoldHints();
+      }
+    };
+
+    const handleFocusIn = (event: FocusEvent) => {
+      if (isTypingTarget(event.target) || openKeyboardOverlay()) clearHoldHints();
+    };
+
+    window.addEventListener('keydown', handleHoldDown, true);
+    window.addEventListener('keyup', handleHoldUp, true);
+    window.addEventListener('pointerdown', clearHoldHints, true);
+    window.addEventListener('blur', clearHoldHints);
+    document.addEventListener('visibilitychange', clearHoldHints);
+    document.addEventListener('focusin', handleFocusIn);
+    return () => {
+      window.removeEventListener('keydown', handleHoldDown, true);
+      window.removeEventListener('keyup', handleHoldUp, true);
+      window.removeEventListener('pointerdown', clearHoldHints, true);
+      window.removeEventListener('blur', clearHoldHints);
+      document.removeEventListener('visibilitychange', clearHoldHints);
+      document.removeEventListener('focusin', handleFocusIn);
+      clearHoldHints();
+    };
+  }, [clearHoldHints, helpOpen, hints, location]);
 
   React.useEffect(() => {
     disarm();
@@ -93,7 +170,7 @@ export function GlobalShortcuts() {
   React.useEffect(() => {
     function jump(id: string) {
       if (id === 'nav:list') {
-        focusPrimaryWorkspace(location, true);
+        focusPrimaryWorkspace(location, true, true);
         return;
       }
       const destination = NAV_SHORTCUTS.find(item => `nav:${item.key}` === id);
@@ -127,6 +204,7 @@ export function GlobalShortcuts() {
       const start = sequences.find(entry => (!allowedOverlay || entry.id === 'nav:list') && shortcutMatches(event, entry.first));
       if (!start || (target && gridKey(event.key) && ownsArrows(target))) return;
       consume();
+      clearHoldHints();
       armed.current = start.first;
       setPrefix(start.first);
       timeout.current = setTimeout(disarm, settings.sequenceTimeoutMs || SEQUENCE_TIMEOUT_MS);
@@ -146,7 +224,6 @@ export function GlobalShortcuts() {
         }
         return;
       }
-      if (!settings.enableShortcuts || isTypingTarget(target) || (overlay && !overlay.hasAttribute('data-keyboard-primary-overlay'))) return;
       const matches = (id: string) => {
         const binding = shortcutBinding(bindings, id);
         return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
@@ -155,6 +232,16 @@ export function GlobalShortcuts() {
         event.preventDefault();
         if (!event.repeat) action();
       };
+      const inSearchOrFilterControl = Boolean(target?.closest(
+        '[data-keyboard-search], [data-keyboard-archive-search], [data-keyboard-filter-bar], input[type="search"], [role="searchbox"]',
+      ));
+      const allowedFilterOverlay = Boolean(overlay && !overlay.hasAttribute('aria-modal'));
+      if (settings.enableShortcuts && (!overlay || allowedFilterOverlay) && (!isTypingTarget(target) || inSearchOrFilterControl) && matches('view:clearFilters')) {
+        return trigger(() => {
+          window.dispatchEvent(new Event('karmyatra:clear-filters'));
+        });
+      }
+      if (!settings.enableShortcuts || isTypingTarget(target) || (overlay && !overlay.hasAttribute('data-keyboard-primary-overlay'))) return;
 
       const tabDirection = matches('tab:previous') ? -1 : matches('tab:next') ? 1 : 0;
       const inlineTabBar = target?.closest<HTMLElement>('[data-keyboard-tabs]');
@@ -183,10 +270,10 @@ export function GlobalShortcuts() {
       }
 
       const focusedItem = target?.hasAttribute('data-keyboard-item') ? target : null;
-      if (focusedItem && !ownsArrows(focusedItem) && !focusedItem.closest('[data-keyboard-calendar]')) {
+      if (focusedItem && !ownsArrows(focusedItem) && !focusedItem.closest('[data-keyboard-calendar], [data-keyboard-grid-2d]')) {
         const previous = matches('list:previous') || matches('list:selectPrevious');
         if (previous || matches('list:next') || matches('list:selectNext')) {
-          const section = focusedItem.closest('[data-keyboard-primary], [data-keyboard-list]') ?? overlay ?? document.getElementById('workspace-main');
+          const section = focusedItem.closest('[data-keyboard-primary]') ?? focusedItem.closest('[data-keyboard-list]') ?? overlay ?? document.getElementById('workspace-main');
           const items = section ? activeKeyboardItems(section) : [];
           const next = items[items.indexOf(focusedItem) + (previous ? -1 : 1)];
           if (next) {
@@ -206,7 +293,47 @@ export function GlobalShortcuts() {
         const focus = row?.querySelector<HTMLButtonElement>('[data-keyboard-start-focus]:not(:disabled)');
         if (matches('list:startFocus') && focus) return trigger(() => focus.click());
       }
+      const focusListBinding = shortcutBinding(bindings, 'nav:list');
+      const weekViewBinding = shortcutBinding(bindings, 'schedule:week');
+      const blockedByScheduleWeek =
+        location.startsWith('/schedule') &&
+        !overlay &&
+        shortcutPermitted(weekViewBinding, settings.enableCharacterShortcuts) &&
+        shortcutMatches(event, weekViewBinding);
+      if (!blockedByScheduleWeek && splitBinding(focusListBinding).length === 1 && matches('nav:list')) {
+        return trigger(() => focusPrimaryWorkspace(location, true, true));
+      }
       if (overlay) return;
+      if (!location.startsWith('/tasks') && matches('tasks:filter')) {
+        const filterTrigger = visibleKeyboardElements(document, '[data-keyboard-filter-trigger]:not(:disabled)')[0];
+        if (filterTrigger) {
+          return trigger(() => filterTrigger.click());
+        }
+        const filterBar = visibleKeyboardElements(document, '[data-keyboard-filter-bar]')[0];
+        if (filterBar) {
+          return trigger(() => {
+            if (target && filterBar.contains(target)) {
+              focusPrimaryWorkspace(location, true, true);
+              return;
+            }
+            const controls = visibleKeyboardElements(filterBar, 'button:not(:disabled), select:not(:disabled), input:not(:disabled)');
+            const preferred = controls.find(control => control.getAttribute('data-active-filter') === 'true') ?? controls[0];
+            if (preferred) focusKeyboardElement(preferred);
+          });
+        }
+      }
+      if (!location.startsWith('/tasks') && !location.startsWith('/accomplishments') && matches('view:search')) {
+        const search = visibleKeyboardElements(document, '[data-keyboard-search]:not(:disabled)')[0] as HTMLInputElement | undefined;
+        if (search) {
+          return trigger(() => {
+            search.focus();
+            search.select();
+          });
+        }
+      }
+      if (!location.startsWith('/schedule') && matches('view:new')) {
+        return trigger(() => window.dispatchEvent(new Event('karmyatra:new-item')));
+      }
       if (matches('analysis:digest') && location === '/analysis') return trigger(() => document.querySelector<HTMLButtonElement>('[data-keyboard-analysis-digest]:not(:disabled)')?.click());
       if (matches('archive:search') && location === '/accomplishments') return trigger(() => {
         const search = document.querySelector<HTMLInputElement>('[data-keyboard-archive-search]');
@@ -249,7 +376,17 @@ export function GlobalShortcuts() {
       document.removeEventListener('visibilitychange', disarm);
       disarm();
     };
-  }, [bindings, canRedoTaskAction, canUndoTaskAction, disarm, location, navigate, redoLastTaskAction, sequences, settings, showHelp, undoLastTaskAction]);
+  }, [bindings, canRedoTaskAction, canUndoTaskAction, clearHoldHints, disarm, location, navigate, redoLastTaskAction, sequences, settings, showHelp, undoLastTaskAction]);
+
+  const holdChartGroups = React.useMemo(() => {
+    if (!holdHints || !hints || prefix || helpOpen) return [];
+    return buildContextualHintsChart({
+      route: holdHints.route,
+      hasFocusedItem: holdHints.hasFocusedItem,
+      bindings,
+      enableCharacterShortcuts: settings.enableCharacterShortcuts,
+    });
+  }, [bindings, helpOpen, hints, holdHints, prefix, settings.enableCharacterShortcuts]);
 
   return <>
     {prefix && hints && <aside aria-label="Navigation shortcuts" role="status"
@@ -261,6 +398,9 @@ export function GlobalShortcuts() {
         </li>)}
       </ul>
     </aside>}
+    {holdHints && hints && !prefix && !helpOpen && (
+      <KeybindsHintsHud groups={holdChartGroups} modifierLabel={holdHints.modifierLabel} />
+    )}
     <KeyboardShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} opener={opener.current} route={location} />
   </>;
 }

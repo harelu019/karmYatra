@@ -17,7 +17,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { collapseMotion, surfaceMotion } from '@/lib/uiMotion';
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
-import { ReorderInstructions } from '@/components/tasks/ReorderInstructions';
 import { toast } from '@/lib/toast';
 import {
   MoonStar,
@@ -53,7 +52,7 @@ import { TodayJournalModal } from '@/components/today/TodayJournalModal';
 import { PinnedChallenges, TodayChallengesEntry, TodayChallengesPanel } from '@/components/today/TodayChallenges';
 import { useChallengeActions, useDayChallenges } from '@/hooks/useDayChallenges';
 import { OverdueTasksCard } from '@/components/day/OverdueTasksCard';
-import { currentDailyBlock } from '@/utils/dailyBlockTime';
+import { currentDailyBlock, isScheduledTaskActiveNow } from '@/utils/dailyBlockTime';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 
 function formatMinutesToHours(mins: number): string {
@@ -104,6 +103,11 @@ export default function HomePage() {
     if (currentDayState === 'closed') setDaySummaryOpen(true);
     else setEndDayModalOpen(true);
   };
+  useEffect(() => {
+    const clearFilters = () => setSelectedCategoryId(null);
+    window.addEventListener('karmyatra:clear-filters', clearFilters);
+    return () => window.removeEventListener('karmyatra:clear-filters', clearFilters);
+  }, []);
   const consumedAction = React.useRef('');
   useEffect(() => {
     const params = new URLSearchParams(search);
@@ -581,18 +585,21 @@ export default function HomePage() {
         onSelectCategory={setSelectedCategoryId}
       />
 
-      {currentBlock && <section className="space-y-2" data-keyboard-list aria-labelledby="today-block-tasks-heading">
+      <div className="space-y-6" data-keyboard-primary tabIndex={-1}>
+      {currentBlock && <section className="space-y-2" data-keyboard-list data-keyboard-priority-list aria-labelledby="today-block-tasks-heading">
         <h2 id="today-block-tasks-heading" className="px-1 text-sm font-semibold">
           Current block · {currentBlock.segment.name}
         </h2>
         {visibleBlockTasks.length > 0 ? <>
-          <ReorderInstructions announcement={blockReorder.announcement} enabled={pendingBlockTasks.length > 1} />
+          <div className="sr-only" role="status">{blockReorder.announcement}</div>
           <ul {...blockReorder.handlers} className="task-reorder-list app-panel">
             <AnimatePresence initial={false}>
               {[...pendingBlockTasks, ...completedBlockTasks].map(task => (
                 <TodayTaskItem key={task.id} listInstance="today-block" task={task} completion={completion}
                   category={categories.find(category => category.id === task.categoryId)}
-                  activeBlockName={currentBlock.segment.name} recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                  activeBlockName={currentBlock.segment.name}
+                  scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
+                  recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
                   onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                   isDragging={blockReorder.activeId === task.id} />
               ))}
@@ -603,7 +610,7 @@ export default function HomePage() {
         </p>}
       </section>}
 
-      <section className="space-y-2" data-keyboard-primary tabIndex={-1} aria-labelledby="today-tasks-heading">
+      <section className="space-y-2" data-keyboard-list aria-labelledby="today-tasks-heading">
         {currentBlock && <h2 id="today-tasks-heading" className="px-1 text-sm font-semibold">Today’s tasks</h2>}
         {!currentBlock && <h2 id="today-tasks-heading" className="sr-only">Today’s tasks</h2>}
         {filteredActiveTasks.length === 0 && (
@@ -616,13 +623,14 @@ export default function HomePage() {
             </p>
           </motion.div>
         )}
-        <ReorderInstructions announcement={taskReorder.announcement} enabled={filteredActiveTasks.length > 1} />
+        <div className="sr-only" role="status">{taskReorder.announcement}</div>
         <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
           <AnimatePresence initial={false}>
             {filteredActiveTasks.map(task => (
               <TodayTaskItem key={task.id} task={task} completion={completion}
                 category={categories.find(category => category.id === task.categoryId)}
                 activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
+                scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
                 recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
                 onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                 isDragging={taskReorder.activeId === task.id} />
@@ -630,6 +638,7 @@ export default function HomePage() {
           </AnimatePresence>
         </ul>
       </section>
+      </div>
 
       <OverdueTasksCard excludeIds={otherDateBlockTaskIds} categoryId={selectedCategoryId} />
 

@@ -82,6 +82,15 @@ export default function Habits() {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
 
+  useEffect(() => {
+    const onNew = () => {
+      setEditingSegment(null);
+      setIsModalOpen(true);
+    };
+    window.addEventListener('karmyatra:new-item', onNew);
+    return () => window.removeEventListener('karmyatra:new-item', onNew);
+  }, []);
+
   const { savedHabits: habitLibrary,
     segments,
     previousDaySegments,
@@ -553,7 +562,7 @@ export default function Habits() {
               {loading ? (
                 <div className="grid gap-3 md:grid-cols-2"><Skeleton className="h-36 rounded-2xl bg-muted/50" /><Skeleton className="h-36 rounded-2xl bg-muted/50" /></div>
               ) : segments.length > 0 ? (
-                <div className="grid gap-3 md:grid-cols-2 xl:grid-cols-3">
+                <div data-keyboard-primary tabIndex={-1} className="grid gap-3 outline-none md:grid-cols-2 xl:grid-cols-3">
                   {segments.map((segment, index) => (
                     <div key={segment.id} className="min-h-[150px]">
                       <SegmentCard

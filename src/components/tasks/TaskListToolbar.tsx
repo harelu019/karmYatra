@@ -27,7 +27,7 @@ interface TaskListToolbarProps {
   date: string;
   categories: Category[];
   goals: { id: string; title: string }[];
-  overdueCount: number;
+  overdueCount?: number;
   templateCount: number;
   canBulkEdit: boolean;
   bulkMode: boolean;
@@ -42,6 +42,8 @@ interface TaskListToolbarProps {
   onChange: (patch: Partial<TaskListRoute>, replace?: boolean) => void;
   onDate: (dateId: string) => void;
   onTemplates: (trigger: HTMLButtonElement) => void;
+  onTrash?: () => void;
+  trashOpen?: boolean;
 }
 
 export function TaskDateNavigation({ todayId, date, onDate }: { todayId: string; date: string; onDate: (dateId: string) => void }) {
@@ -70,6 +72,7 @@ export function TaskListToolbar({
   searchShortcutHint = '/', filterShortcutHint = 'F',
   onToggleBulkMode,
   onChange, onDate, onTemplates,
+  onTrash, trashOpen,
 }: TaskListToolbarProps) {
   const navigationId = useId();
   const [uncontrolledFiltersOpen, setUncontrolledFiltersOpen] = useState(false);
@@ -92,13 +95,25 @@ export function TaskListToolbar({
             onClick={() => onChange({ view: view.id, date: '', start: '', status: null, scope: 'view', taskId: '' })}>
             {active && <motion.span layoutId="active-task-view" className="tasks-tab-indicator" transition={{ type: 'spring', stiffness: 440, damping: 38 }} />}
             <span className="relative">{view.title}</span>
-            {view.id === 'overdue' && overdueCount > 0 && <span className="tabular-nums text-xs text-muted-foreground">{overdueCount}</span>}
           </Button>;
           return view.id === 'today' ? [tab, <Button key="tomorrow" variant="ghost" className="tasks-view-tab" size="sm"
             disabled={!tomorrow} aria-current={route.view === 'day' && date === tomorrow ? 'date' : undefined} onClick={() => onDate(tomorrow)}>
               {route.view === 'day' && date === tomorrow && <motion.span layoutId="active-task-view" className="tasks-tab-indicator" transition={{ type: 'spring', stiffness: 440, damping: 38 }} />}
               <span className="relative">Tomorrow</span></Button>] : [tab];
         })}
+        {onTrash && (
+          <Button
+            key="trash"
+            size="sm"
+            variant="ghost"
+            className="tasks-view-tab"
+            aria-current={trashOpen ? 'page' : undefined}
+            onClick={onTrash}
+          >
+            {trashOpen && <motion.span layoutId="active-task-view" className="tasks-tab-indicator" transition={{ type: 'spring', stiffness: 440, damping: 38 }} />}
+            <span className="relative">Trash</span>
+          </Button>
+        )}
       </nav></LayoutGroup>
       <div className="tasks-toolbar-tools">
         <div className="tasks-search" data-filled={Boolean(route.search) || undefined}>

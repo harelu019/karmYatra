@@ -68,7 +68,8 @@
 .tasks-row[data-inspecting] { background: hsl(var(--muted) / .6); }
 .tasks-row[data-selected] { background: hsl(var(--primary) / .07); box-shadow: inset 2px 0 hsl(var(--primary)); }
 .tasks-row-title { display: inline-block; max-width: 100%; text-align: left; overflow-wrap: anywhere; transition: color var(--ui-motion-standard) var(--ui-motion-ease); }
-.tasks-row-title:hover { color: hsl(var(--primary)); }
+.tasks-row-title:hover,
+.tasks-row-title[data-keyboard-item]:focus-visible { color: hsl(var(--primary)); }
 .tasks-row-actions { display: flex; flex: 0 0 auto; }
 .tasks-row-actions button { width: 2.25rem; height: 2.25rem; border-radius: var(--app-radius-control); }
 .tasks-toolbar-bulk-btn { transition: background-color var(--ui-motion-fast) var(--tasks-motion-ease), border-color var(--ui-motion-fast) var(--tasks-motion-ease), color var(--ui-motion-fast) var(--tasks-motion-ease), transform var(--ui-motion-fast) var(--tasks-motion-ease); }
@@ -77,7 +78,7 @@
 .tasks-select-hit { display: grid; place-items: center; position: relative; flex: 0 0 auto; width: 1.75rem; height: 1.75rem; border: 1px solid hsl(var(--border)); border-radius: 50%; color: hsl(var(--primary)); }
 .tasks-select-hit:hover, .tasks-select-hit[aria-checked="true"] { border-color: hsl(var(--primary) / .65); background: hsl(var(--primary) / .1); }
 .tasks-row:has(.tasks-select-hit) [data-task-open] { cursor: pointer; }
-.tasks-workspace :is(button, input):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.tasks-workspace :is(button:not([data-task-open]), input):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 
 .tasks-workspace[data-bulk-open] { padding-bottom: 5.5rem; }
 .tasks-workspace[data-bulk-open]:has(.tasks-bulk-tools [aria-expanded="true"][aria-controls$="-editor"]) { padding-bottom: calc(min(48dvh, 24rem) + 4.25rem); }

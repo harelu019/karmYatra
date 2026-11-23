@@ -62,6 +62,16 @@ export default function PromisesPage() {
     }
   }, [access, unlocked, securityError, dismissedHash]);
 
+  useEffect(() => {
+    const onNew = () => {
+      if (!canAccess || checkingPIN || securityError || (hasPIN && !canAccess) || pinModalOpen || editModalOpen) return;
+      setSelectedPromise(null);
+      setEditModalOpen(true);
+    };
+    window.addEventListener('karmyatra:new-item', onNew);
+    return () => window.removeEventListener('karmyatra:new-item', onNew);
+  }, [canAccess, checkingPIN, editModalOpen, hasPIN, pinModalOpen, securityError]);
+
   const handlePINSuccess = () => {
     setPinModalOpen(false);
     if (access.kind === 'locked') setDismissedHash(access.hash);

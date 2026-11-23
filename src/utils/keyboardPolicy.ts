@@ -20,6 +20,9 @@ export function migrateKeyboardBindings(defaults: Record<string, string>, saved:
       typeof saved['nav:s'] === 'string' && saved['nav:s'].length <= 80 && saved['nav:s'].toLowerCase() !== 'g then s') {
     next['nav:,'] = saved['nav:s'];
   }
+  if (typeof saved['nav:list'] === 'string' && saved['nav:list'].trim().toLowerCase() === 'g then l' && defaults['nav:list']) {
+    next['nav:list'] = defaults['nav:list'];
+  }
   const overrides = Object.keys(defaults).filter(id => id !== '__version' && next[id] !== defaults[id] && next[id]);
   for (const [id, binding] of Object.entries(defaults)) {
     if (id === '__version' || next[id] !== binding) continue;
@@ -50,6 +53,10 @@ function variants(chord: string): string[] {
 }
 
 export function shortcutScope(id: string): string {
+  if (id === 'nav:list') return 'list';
+  if (id === 'tasks:filter') return 'workspace';
+  if (id === 'view:new') return 'create';
+  if (id === 'view:search') return 'view-search';
   const scope = id.split(':')[0];
   return ['focus', 'tasks', 'schedule', 'day', 'archive', 'analysis', 'list'].includes(scope) && id.includes(':') ? scope : 'workspace';
 }
@@ -57,6 +64,14 @@ export function shortcutScope(id: string): string {
 export function shortcutScopesOverlap(a: string, b: string) {
   const first = shortcutScope(a), second = shortcutScope(b);
   if (first === second || first === 'workspace' || second === 'workspace') return true;
+  if (first === 'create' || second === 'create') {
+    const other = first === 'create' ? second : first;
+    return other !== 'schedule';
+  }
+  if (first === 'view-search' || second === 'view-search') {
+    const other = first === 'view-search' ? second : first;
+    return other !== 'tasks' && other !== 'archive';
+  }
   return (first === 'list' && !['schedule', 'focus'].includes(second)) || (second === 'list' && !['schedule', 'focus'].includes(first));
 }
 export function bindingsConflict(first: string, second: string) {

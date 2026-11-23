@@ -1,5 +1,6 @@
 import type { TimeSegment } from '../types/habits';
 import { clockLabel, SCHEDULE_SNAP_MINUTES, type ScheduleGestureKind, type ScheduleSlot } from './schedulePlacement';
+import { localNotificationTimestamp } from './taskReminders';
 
 const DAY_MINUTES = 1440;
 
@@ -52,6 +53,34 @@ export function currentDailyBlock(now: Date, calendarDateId: string, previousDat
     if (latest) return { segment: latest.segment, dateId, fromPreviousDay };
   }
   return null;
+}
+
+export function isScheduledTaskActiveNow(
+  task: {
+    status: string;
+    deletedAt?: string;
+    isInbox?: boolean;
+    dateId: string;
+    scheduledTime?: string;
+    estimatedMinutes?: number;
+  },
+  nowMs: number,
+  fallbackDurationMinutes = 30,
+): boolean {
+  if (task.status !== 'pending' || task.deletedAt || task.isInbox || !task.scheduledTime || !task.dateId) {
+    return false;
+  }
+  const startMs = localNotificationTimestamp(task.dateId, task.scheduledTime);
+  if (startMs === null) return false;
+  const rawDuration =
+    typeof task.estimatedMinutes === 'number' && Number.isFinite(task.estimatedMinutes) && task.estimatedMinutes > 0
+      ? task.estimatedMinutes
+      : Number.isFinite(fallbackDurationMinutes) && fallbackDurationMinutes > 0
+        ? fallbackDurationMinutes
+        : 30;
+  const durationMinutes = Math.max(1, rawDuration);
+  const endMs = startMs + durationMinutes * 60_000;
+  return nowMs >= startMs && nowMs < endMs;
 }
 
 export function segmentTimelineBounds(segment: TimeSegment, hourHeight: number) {

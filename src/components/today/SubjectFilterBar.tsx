@@ -40,11 +40,34 @@ export function SubjectFilterBar({
     return { map, totalAll };
   }, [tasks]);
 
+  const handleBarKeyDown = (event: React.KeyboardEvent<HTMLDivElement>) => {
+    if (event.altKey || event.ctrlKey || event.metaKey) return;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      const buttons = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('button'));
+      const currentIdx = buttons.indexOf(event.target as HTMLButtonElement);
+      if (currentIdx === -1) return;
+      event.preventDefault();
+      const nextIdx = (currentIdx + (event.key === 'ArrowRight' ? 1 : -1) + buttons.length) % buttons.length;
+      buttons[nextIdx]?.focus();
+    } else if (event.key === 'Escape') {
+      event.preventDefault();
+      (event.target as HTMLElement).blur();
+    }
+  };
+
   return (
-    <div className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none select-none">
+    <div
+      role="group"
+      aria-label="Category filter"
+      data-keyboard-filter-bar
+      onKeyDown={handleBarKeyDown}
+      className="flex items-center gap-1.5 overflow-x-auto pb-2 scrollbar-none select-none"
+    >
       {/* "All" button */}
       <button
         type="button"
+        data-keyboard-filter-clear
+        data-active-filter={selectedCategoryId === null ? 'true' : undefined}
         onClick={() => onSelectCategory(null)}
         className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border ${
           selectedCategoryId === null
@@ -67,6 +90,7 @@ export function SubjectFilterBar({
           <button
             key={cat.id}
             type="button"
+            data-active-filter={isSelected ? 'true' : undefined}
             onClick={() => onSelectCategory(isSelected ? null : cat.id)}
             className={`px-3 py-1.5 rounded-xl text-xs font-semibold whitespace-nowrap transition-all border flex items-center gap-1.5 ${
               isSelected

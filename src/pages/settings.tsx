@@ -1,5 +1,5 @@
-import { bindingsConflict, shortcutScopesOverlap } from '@/utils/keyboardPolicy';
-import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ShortcutRecorderDialog } from '@/components/shortcuts/ShortcutRecorderDialog';
+import { isShortcutModified, resetSingleShortcutBinding } from '@/utils/shortcutCapture';
 import { openKeyboardHelp } from '@/hooks/useKeyboardShortcuts';
 import { JournalMethodSetting } from '@/components/settings/JournalMethodSetting';
 import { transitionTheme } from '@/utils/themeTransition';
@@ -21,12 +21,9 @@ function ShortcutRemapper({ bindings, onChange, target }: {
   bindings: Record<string, string>; onChange: (id: string, value: string) => void; target?: string | null;
 }) {
   const [recording, setRecording] = React.useState<string | null>(null);
-  const [firstKey, setFirstKey] = React.useState('');
-  const [error, setError] = React.useState('');
+  const [resetError, setResetError] = React.useState('');
   const [query, setQuery] = React.useState('');
   const opener = React.useRef<HTMLButtonElement | null>(null);
-  const recordingLabel = REMAPPABLE_SHORTCUTS.find(item => item.id === recording)?.label;
-  const close = () => { setRecording(null); setFirstKey(''); setError(''); };
 
   React.useEffect(() => {
     if (!target) return;
@@ -39,64 +36,52 @@ function ShortcutRemapper({ bindings, onChange, target }: {
     return () => cancelAnimationFrame(frame);
   }, [target]);
 
-  function capture(event: React.KeyboardEvent) {
-    if (!recording || event.nativeEvent.isComposing || event.repeat || event.getModifierState('AltGraph') ||
-        event.key === 'Tab' || event.key === 'Escape' || ['Shift', 'Control', 'Alt', 'Meta'].includes(event.key)) return;
-    if ((event.key === 'Enter' || event.code === 'Space') && event.target instanceof HTMLButtonElement) return;
-    event.preventDefault();
-    event.stopPropagation();
-    const key = event.code === 'Space' ? 'Space' : event.key.length === 1 ? event.key.toUpperCase() : event.key;
-    const combo = [event.ctrlKey && 'Ctrl', event.altKey && 'Alt', event.metaKey && 'Meta', event.shiftKey && 'Shift', key].filter(Boolean).join('+');
-    setError('');
-    if (recording.startsWith('nav:') && !firstKey) { setFirstKey(combo); return; }
-    const value = firstKey ? `${firstKey} then ${combo}` : combo;
-    const conflict = REMAPPABLE_SHORTCUTS.find(item => item.id !== recording && shortcutScopesOverlap(item.id, recording) &&
-      bindingsConflict(value, shortcutBinding(bindings, item.id)));
-    if (conflict) { setError(`${value} is already used by “${conflict.label}”.`); setFirstKey(''); return; }
-    onChange(recording, value);
-    close();
-  }
-
   const visible = REMAPPABLE_SHORTCUTS.filter(item => `${item.label} ${shortcutBinding(bindings, item.id)}`.toLowerCase().includes(query.trim().toLowerCase()));
   return <section className="mb-4 space-y-3 border-b border-border/50 pb-4" aria-label="Remap shortcuts">
     <div className="flex flex-wrap items-center justify-between gap-2">
       <h3 className="text-sm font-semibold">Key bindings</h3>
       <div className="flex items-center gap-3">
         <button type="button" onClick={event => openKeyboardHelp(event.currentTarget)} className="text-xs text-primary hover:underline">Shortcut guide</button>
-        <button type="button" onClick={() => onChange('__reset__', '')} className="text-xs text-primary hover:underline">Reset to new defaults</button>
+        <button type="button" onClick={() => { setResetError(''); onChange('__reset__', ''); }} className="text-xs text-primary hover:underline">Reset to new defaults</button>
       </div>
     </div>
     <input type="search" aria-label="Filter key bindings" placeholder="Filter by action or key" value={query}
       onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+    {resetError && <p role="alert" className="text-xs text-destructive">{resetError}</p>}
     <div className="grid gap-x-5 lg:grid-cols-2">
-      {visible.map(item => <div key={item.id} className="flex min-w-0 items-center justify-between gap-3 border-b border-border/50 py-2">
-        <span className="text-xs">{item.label}</span>
-        <button type="button" id={`binding-${item.id}`} aria-label={`Change keys for ${item.label}`}
-          onClick={event => { opener.current = event.currentTarget; setFirstKey(''); setError(''); setRecording(item.id); }}
-          className="shrink-0 rounded-lg border border-border px-2 py-1.5 text-xs transition-colors hover:border-primary">
-          {shortcutBinding(bindings, item.id) || 'Unassigned'}
-        </button>
-      </div>)}
+      {visible.map(item => {
+        const modified = isShortcutModified(item.id, bindings);
+        return <div key={item.id} className="flex min-w-0 items-center justify-between gap-2 border-b border-border/50 py-2">
+          <span className="text-xs">{item.label}</span>
+          <div className="flex items-center gap-1.5 shrink-0">
+            {modified && <button type="button" aria-label={`Reset ${item.label} to default`}
+              onClick={() => {
+                setResetError('');
+                const result = resetSingleShortcutBinding(item.id, bindings);
+                if (!result.ok) {
+                  setResetError(`Cannot restore ${result.defaultValue} for “${item.label}”: already used by “${result.conflict.label}”.`);
+                  return;
+                }
+                onChange(item.id, result.value);
+              }}
+              className="rounded px-1.5 py-1 text-[11px] text-muted-foreground hover:bg-muted hover:text-foreground">Reset</button>}
+            <button type="button" id={`binding-${item.id}`} aria-label={`Change keys for ${item.label}`}
+              onClick={event => { opener.current = event.currentTarget; setResetError(''); setRecording(item.id); }}
+              className="shrink-0 rounded-lg border border-border px-2 py-1.5 text-xs transition-colors hover:border-primary">
+              {shortcutBinding(bindings, item.id) || 'Unassigned'}
+            </button>
+          </div>
+        </div>;
+      })}
     </div>
     {!visible.length && <p className="text-xs text-muted-foreground">No matching shortcuts.</p>}
-    <Dialog open={Boolean(recording)} onOpenChange={open => { if (!open) close(); }}>
-      <DialogContent data-keyboard-recorder onKeyDownCapture={capture} onOpenAutoFocus={event => {
-        event.preventDefault();
-        document.getElementById('keyboard-recording-target')?.focus();
-      }} onCloseAutoFocus={event => { event.preventDefault(); opener.current?.focus(); }}>
-        <DialogHeader><DialogTitle>{recordingLabel}</DialogTitle>
-          <DialogDescription>{recording?.startsWith('nav:') ? 'Press two keys in order.' : 'Press your new shortcut.'} Escape cancels.</DialogDescription>
-        </DialogHeader>
-        <div id="keyboard-recording-target" tabIndex={0} className="rounded-xl border border-primary/40 bg-primary/5 px-4 py-3 text-center font-mono text-sm">
-          {firstKey ? `${firstKey} then …` : 'Listening for keys…'}
-        </div>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <div className="flex justify-between">
-          <button type="button" className="text-sm text-destructive hover:underline" onClick={() => { if (recording) onChange(recording, ''); close(); }}>Clear binding</button>
-          <button type="button" className="text-sm text-muted-foreground hover:underline" onClick={close}>Cancel</button>
-        </div>
-      </DialogContent>
-    </Dialog>
+    <ShortcutRecorderDialog
+      recordingId={recording}
+      bindings={bindings}
+      onSave={(id, value) => { setResetError(''); onChange(id, value); }}
+      onClose={() => setRecording(null)}
+      openerRef={opener}
+    />
   </section>;
 }
 import {
@@ -320,6 +305,12 @@ export default function SettingsPage() {
 
   React.useEffect(() => () => focusAudio.stopChimePreview(), []);
 
+  React.useEffect(() => {
+    const clear = () => setSearchQuery("");
+    window.addEventListener('karmyatra:clear-filters', clear);
+    return () => window.removeEventListener('karmyatra:clear-filters', clear);
+  }, []);
+
   const changeSetting = (id: string, value: unknown) => {
     if (id === 'theme') {
       transitionTheme(() => { void updateSetting('theme', value as ThemePreference); });
@@ -404,8 +395,12 @@ export default function SettingsPage() {
               <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
               <input
                 type="text"
+                data-keyboard-search
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === 'Escape') e.currentTarget.blur();
+                }}
                 placeholder="Search settings..."
                 className="w-full pl-9 pr-3 py-2 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
               />

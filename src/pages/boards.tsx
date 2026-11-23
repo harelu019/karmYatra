@@ -28,6 +28,8 @@ import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { Switch } from '@/components/ui/switch';
 import { toast } from '@/lib/toast';
 import { endOfWeek, format, startOfWeek } from 'date-fns';
+import { useLocation } from 'wouter';
+import { stepBoardFocus, type BoardArrowDirection } from '@/utils/boardKeyboardNav';
 
 type BoardViewMode = 'eisenhower' | 'kanban';
 type MatrixQuadrant = 'do_first' | 'schedule' | 'delegate' | 'eliminate';
@@ -81,6 +83,7 @@ const QUADRANTS: {
 ];
 
 export default function BoardsPage() {
+  const [, setLocation] = useLocation();
   const completion = useSmoothCompletion();
   const { allTasks, editTask, addTask, toggleTaskStatus, setTaskQuadrant } = useTasks();
   const { categories } = useCategories();
@@ -93,6 +96,79 @@ export default function BoardsPage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [draggedTaskId, setDraggedTaskId] = useState<string | null>(null);
+  const boardContainerRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    const clear = () => {
+      setRange('week');
+      setIncludeScheduled(true);
+      setSelectedCategoryId(null);
+      toast.success('Board filters reset');
+    };
+    const openCreate = () => {
+      window.dispatchEvent(new Event('lumina_open_quick_add'));
+    };
+    window.addEventListener('karmyatra:clear-filters', clear);
+    window.addEventListener('karmyatra:new-item', openCreate);
+    return () => {
+      window.removeEventListener('karmyatra:clear-filters', clear);
+      window.removeEventListener('karmyatra:new-item', openCreate);
+    };
+  }, []);
+
+  const handleBoardGridKeyDown = React.useCallback(
+    (event: React.KeyboardEvent<HTMLDivElement>) => {
+      const target = event.target as HTMLElement | null;
+      const itemBtn = target?.closest<HTMLElement>('[data-keyboard-item]');
+      if (!itemBtn) return;
+
+      if (!event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey &&
+        (event.key === 'ArrowUp' || event.key === 'ArrowDown' || event.key === 'ArrowLeft' || event.key === 'ArrowRight')) {
+        const root = boardContainerRef.current;
+        if (!root) return;
+        const zoneEls = Array.from(root.querySelectorAll<HTMLElement>('[data-board-zone]'));
+        const currentZoneEl = itemBtn.closest<HTMLElement>('[data-board-zone]');
+        if (!currentZoneEl) return;
+        const zoneIndex = zoneEls.indexOf(currentZoneEl);
+        const zoneItems = zoneEls.map(zoneEl =>
+          Array.from(zoneEl.querySelectorAll<HTMLElement>('[data-keyboard-item]')),
+        );
+        const itemIndex = zoneItems[zoneIndex]?.indexOf(itemBtn) ?? -1;
+        if (zoneIndex < 0 || itemIndex < 0) return;
+
+        const isDesktop = typeof window !== 'undefined' ? window.innerWidth >= 768 : true;
+        const columnsPerRow = isDesktop ? (viewMode === 'eisenhower' ? 2 : 3) : 1;
+        const nextPos = stepBoardFocus(
+          zoneItems.map(items => items.length),
+          columnsPerRow,
+          { zoneIndex, itemIndex },
+          event.key as BoardArrowDirection,
+        );
+        if (nextPos) {
+          event.preventDefault();
+          event.stopPropagation();
+          zoneItems[nextPos.zoneIndex]?.[nextPos.itemIndex]?.focus();
+        }
+        return;
+      }
+
+      if (event.altKey && !event.ctrlKey && !event.metaKey && event.key === 'Enter') {
+        const taskId = itemBtn.dataset.keyboardItem;
+        if (!taskId) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setLocation(`/focus?taskId=${taskId}`);
+      } else if (!event.altKey && !event.ctrlKey && !event.metaKey && event.code === 'Space') {
+        const checkbox = itemBtn.closest('[data-board-card]')?.querySelector<HTMLButtonElement>('[role="checkbox"]:not(:disabled)');
+        if (checkbox) {
+          event.preventDefault();
+          event.stopPropagation();
+          checkbox.click();
+        }
+      }
+    },
+    [setLocation, viewMode],
+  );
 
   // Active tasks only
   const activeTasks = useMemo(() => {
@@ -204,7 +280,10 @@ export default function BoardsPage() {
   return (
     <div className="workspace-page flex min-h-full w-full flex-col gap-5">
       {/* Matrix range and view controls share a single compact row. */}
-      <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 app-panel-fill p-2.5">
+      <div
+        data-keyboard-filter-bar
+        className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 app-panel-fill p-2.5"
+      >
         <div className="flex flex-wrap items-center gap-2">
           <div className="app-glass-surface flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" aria-label="Matrix task range">
             {(['week', 'today', 'all'] as MatrixRange[]).map((item) => <button key={item} type="button" aria-pressed={range === item} onClick={() => setRange(item)} className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition ${range === item ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{item === 'all' ? 'All open' : item === 'week' ? 'This week' : 'Today'}</button>)}
@@ -235,6 +314,21 @@ export default function BoardsPage() {
               <span>Kanban</span>
             </button>
           </div>
+          {categories.length > 0 && (
+            <select
+              aria-label="Filter by category"
+              value={selectedCategoryId ?? ''}
+              onChange={(event) => setSelectedCategoryId(event.target.value || null)}
+              className="h-9 rounded-xl border border-border/50 bg-background/70 px-2.5 text-xs font-medium text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary"
+            >
+              <option value="">All categories</option>
+              {categories.map((cat) => (
+                <option key={cat.id} value={cat.id}>
+                  {cat.name}
+                </option>
+              ))}
+            </select>
+          )}
           {viewMode === 'eisenhower' && (
             <label className="app-glass-surface flex items-center gap-2 rounded-xl border border-border/50 bg-card/50 px-3 py-1.5 text-xs font-medium text-muted-foreground">
               <Switch checked={autoSort} onCheckedChange={setAutoSort} aria-label="Auto-sort by priority" className="scale-75" />
@@ -250,12 +344,21 @@ export default function BoardsPage() {
 
       {/* ── VIEW 1: EISENHOWER MATRIX (4 QUADRANTS) ── */}
       {viewMode === 'eisenhower' && (
-        <div key={`${viewMode}-${range}`} className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in fade-in slide-in-from-bottom-1 duration-200">
-          {QUADRANTS.map((quadrant) => {
+        <div
+          ref={boardContainerRef}
+          data-keyboard-primary
+          data-keyboard-grid-2d
+          tabIndex={-1}
+          onKeyDown={handleBoardGridKeyDown}
+          key={`${viewMode}-${range}`}
+          className="grid grid-cols-1 md:grid-cols-2 gap-4 animate-in fade-in slide-in-from-bottom-1 duration-200"
+        >
+          {QUADRANTS.map((quadrant, quadrantIndex) => {
             const tasksInQ = quadrantTasks[quadrant.id] || [];
             return (
               <div
                 key={quadrant.id}
+                data-board-zone={quadrantIndex}
                 onDragOver={handleDragOver}
                 onDrop={(e) => handleDropToQuadrant(e, quadrant.id)}
                 className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between min-h-[280px] transition-all surface-tint ${quadrant.borderClass}`}
@@ -300,14 +403,15 @@ export default function BoardsPage() {
                         return (
                           <motion.div
                             {...completionMotion()}
+                            data-board-card
                             data-completing={completion.isCompleting(task.id)}
                             key={task.id}
                             draggable
                             onDragStartCapture={(e) => handleDragStart(e, task.id)}
-                            className="app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs hover:scale-[1.01] transition-all"
+                            className="app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs hover:scale-[1.01] has-[[data-keyboard-item]:focus-visible]:scale-[1.01] transition-all"
                           >
                             <div className="flex items-center gap-[0.8625rem] min-w-0 flex-1">
-                              <GripVertical className="w-3 h-3 text-muted-foreground/30 group-hover:text-muted-foreground cursor-grab shrink-0" />
+                              <GripVertical className="w-3 h-3 text-muted-foreground/30 group-hover:text-muted-foreground shrink-0 cursor-grab" />
                               <button
                                 type="button"
                                 onClick={(e) => {
@@ -319,7 +423,7 @@ export default function BoardsPage() {
                               >
                                 <Check aria-hidden="true" />
                               </button>
-                              <button data-keyboard-item={task.id} type="button" onClick={() => setInspectingTask(task)} className="task-detail-trigger completion-title min-w-0 text-left text-xs font-medium text-foreground truncate hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring">
+                              <button data-keyboard-item={task.id} type="button" onClick={() => setInspectingTask(task)} className="task-detail-trigger completion-title min-w-0 text-left text-xs font-medium text-foreground truncate hover:text-primary focus-visible:text-primary focus-visible:outline-none">
                                 {task.title}
                               </button>
                             </div>
@@ -362,14 +466,23 @@ export default function BoardsPage() {
 
       {/* ── VIEW 2: KANBAN BOARD ── */}
       {viewMode === 'kanban' && (
-        <div key={`${viewMode}-${range}`} className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-in fade-in slide-in-from-bottom-1 duration-200">
+        <div
+          ref={boardContainerRef}
+          data-keyboard-primary
+          data-keyboard-grid-2d
+          tabIndex={-1}
+          onKeyDown={handleBoardGridKeyDown}
+          key={`${viewMode}-${range}`}
+          className="grid grid-cols-1 md:grid-cols-3 gap-4 animate-in fade-in slide-in-from-bottom-1 duration-200"
+        >
           {[
             { id: 'todo', title: 'To Do', tasks: kanbanColumns.todo, color: 'text-sky-500' },
             { id: 'in_progress', title: 'In Progress (Active Today)', tasks: kanbanColumns.in_progress, color: 'text-amber-500' },
             { id: 'done', title: 'Done', tasks: kanbanColumns.done, color: 'text-emerald-500' },
-          ].map((col) => (
+          ].map((col, colIndex) => (
             <div
               key={col.id}
+              data-board-zone={colIndex}
               className="rounded-2xl border border-border/60 app-panel-fill p-4 flex flex-col justify-between min-h-[360px]"
             >
               <div>
@@ -388,13 +501,15 @@ export default function BoardsPage() {
                     const cat = categories.find((c) => c.id === task.categoryId);
                     return (
                       <motion.div
-                        {...completionMotion()} data-completing={completion.isCompleting(task.id)}
+                        {...completionMotion()}
+                        data-board-card
+                        data-completing={completion.isCompleting(task.id)}
                         key={task.id}
-                        className="app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 shadow-xs transition-all space-y-1.5"
+                        className="app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs transition-all space-y-1.5"
                       >
                         <div className="flex items-center gap-[0.8625rem]">
                           <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
-                          <button data-keyboard-item={task.id} type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger completion-title min-w-0 text-left text-xs font-semibold hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
+                          <button data-keyboard-item={task.id} type="button" onClick={() => setInspectingTask(task)} className={`task-detail-trigger completion-title min-w-0 text-left text-xs font-semibold hover:text-primary focus-visible:text-primary focus-visible:outline-none ${task.status === 'finished' ? 'line-through text-muted-foreground' : 'text-foreground'}`}>
                             {task.title}
                           </button>
                         </div>

@@ -30,6 +30,7 @@
 .task-reorder-list > [data-task-reorder-active] [data-task-reorder-content] {
   cursor: grabbing;
   pointer-events: none;
+  border-radius: var(--app-radius-item);
   background: hsl(var(--card));
   outline: 1px solid hsl(var(--primary) / .4);
 }
@@ -1671,11 +1672,11 @@ html.reduce-motion.neu-enabled :is(.ui-control, .ui-status-control, .app-button-
   box-shadow: none;
 }
 
-.app-row[data-active-block="true"] {
+.app-row:is([data-active-block="true"], [data-active-scheduled="true"]) {
   background-color: hsl(44 94% 56% / .13);
   box-shadow: inset 3px 0 hsl(43 92% 53% / .75);
 }
-html:not(.dark) .app-row[data-active-block="true"] {
+html:not(.dark) .app-row:is([data-active-block="true"], [data-active-scheduled="true"]) {
   background-color: transparent;
   background-image: linear-gradient(105deg, hsl(46 100% 82% / .72), hsl(0 0% 100% / .78));
 }
@@ -1689,10 +1690,13 @@ html:not(.dark) .task-completion-checkbox:not([aria-checked="true"], [data-check
 }
 
 .karmyatra-keyboard-prefix { pointer-events: none; }
-[data-keyboard-item]:focus-visible,
+[data-keyboard-item]:not([data-task-open], .task-detail-trigger):focus-visible,
 [data-keyboard-canvas]:focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
+}
+[data-keyboard-item]:is([data-task-open], .task-detail-trigger):focus-visible {
+  outline: none;
 }
 
 .journal-answer {

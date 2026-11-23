@@ -17,6 +17,8 @@ test('migration applies redesigned defaults once and preserves custom and cleare
   assert.equal(migrated['nav:n'], 'G then A');
   assert.equal(migrated['nav:,'], 'Ctrl+G then S');
   assert.equal(migrateKeyboardBindings(defaults, { ...migrated, 'focus:queue': 'T' })['focus:queue'], 'T');
+  assert.equal(migrateKeyboardBindings(defaults, { __version: '2', 'nav:list': 'G then L' })['nav:list'], 'W');
+  assert.equal(migrateKeyboardBindings(defaults, { __version: '2', 'nav:list': 'Ctrl+L' })['nav:list'], 'Ctrl+L');
 });
 
 test('a custom shortcut wins if a new default consumes the same input', () => {
@@ -35,6 +37,14 @@ test('conflict validation recognizes equivalent modifiers, shared prefixes and d
   assert.equal(bindingsConflict('G then C', 'G then E'), false);
   assert.equal(shortcutScopesOverlap('focus:toggle', 'tasks:search'), false);
   assert.equal(shortcutScopesOverlap('focus:toggle', 'quickAdd'), true);
+  assert.equal(shortcutScopesOverlap('nav:list', 'schedule:week'), false);
+  assert.equal(shortcutScopesOverlap('nav:list', 'quickAdd'), true);
+  assert.equal(shortcutScopesOverlap('view:new', 'schedule:next'), false);
+  assert.equal(shortcutScopesOverlap('view:new', 'quickAdd'), true);
+  assert.equal(shortcutScopesOverlap('view:search', 'tasks:search'), false);
+  assert.equal(shortcutScopesOverlap('view:search', 'archive:search'), false);
+  assert.equal(shortcutScopesOverlap('view:search', 'quickAdd'), true);
+  assert.equal(shortcutScopesOverlap('tasks:filter', 'quickAdd'), true);
 });
 
 test('default chords have no conflicts between commands that can be active together', () => {

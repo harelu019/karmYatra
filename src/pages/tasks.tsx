@@ -300,9 +300,23 @@ export default function TasksPage() {
         setFiltersOpen((previous) => !previous);
       }
     }
+    function onClearFilters() {
+      setFiltersOpen(false);
+      updateRoute({ search: '', categoryId: '', goalId: '', priority: null, status: null, sort: 'default', scope: 'view' });
+      setNotice('Filters cleared.');
+    }
+    function onNewItem() {
+      window.dispatchEvent(new Event('lumina_open_quick_add'));
+    }
     window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
+    window.addEventListener('karmyatra:clear-filters', onClearFilters);
+    window.addEventListener('karmyatra:new-item', onNewItem);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('karmyatra:clear-filters', onClearFilters);
+      window.removeEventListener('karmyatra:new-item', onNewItem);
+    };
+  }, [filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, updateRoute]);
 
   const run = useCallback(async (
     ids: string[], action: TaskRowAction, write: () => Promise<unknown>, failure: (message: string) => void = toast.error,
@@ -556,7 +570,6 @@ export default function TasksPage() {
   return (
     <div className="tasks-workspace app-glass-canvas min-h-full" data-bulk-open={selectedIds.length > 0 || undefined}>
       <div className="workspace-page space-y-4">
-        <div className="flex justify-end"><Button size="sm" variant="outline" onClick={() => setTrashOpen(true)}>Trash ({tasks.trashedTasks.length})</Button></div>
         <TaskTrash open={trashOpen} onOpenChange={setTrashOpen} />
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
           overdueCount={overdueCount} templateCount={tasks.taskTemplates.length}
@@ -568,7 +581,8 @@ export default function TasksPage() {
           searchShortcutHint={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'tasks:search') : ''}
           filterShortcutHint={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'tasks:filter') : ''}
           onToggleBulkMode={toggleBulkMode}
-          onChange={updateRoute} onDate={openDate} onTemplates={trigger => openModal({ kind: 'templates' }, trigger)} />
+          onChange={updateRoute} onDate={openDate} onTemplates={trigger => openModal({ kind: 'templates' }, trigger)}
+          onTrash={() => setTrashOpen(true)} trashOpen={trashOpen} />
         {tasks.error && <p role="alert" className="rounded-lg border border-destructive/30 p-3 text-sm text-destructive">{tasks.error} Saved tasks may still be available.</p>}
         {slowWrites > 0 && <p role="status" className="rounded-lg border border-border p-3 text-sm text-muted-foreground">Waiting for storage to confirm your changes.</p>}
         <div className="flex flex-wrap items-center gap-2 empty:hidden">

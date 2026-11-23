@@ -40,7 +40,21 @@
   transition: background-color 160ms ease, color 160ms ease;
 }
 .app-row:last-child { border-bottom-color: transparent; }
-.app-row:hover { background: hsl(var(--foreground) / .025); }
+.app-row:hover,
+.app-row:where(:has([data-task-open][data-keyboard-item]:focus-visible)) { background: hsl(var(--foreground) / .025); }
+.task-reorder-list.app-panel { overflow: clip; }
+.task-reorder-list.app-panel:has(> [data-task-reorder-active]) { overflow: visible; }
+:is(.task-reorder-list.app-panel, #today-completed-tasks) > :first-child:not([data-task-reorder-active]) > .app-row {
+  border-top-left-radius: calc(var(--app-radius-panel) - 1px);
+  border-top-right-radius: calc(var(--app-radius-panel) - 1px);
+}
+:is(.task-reorder-list.app-panel, #today-completed-tasks) > :last-child:not([data-task-reorder-active]) > .app-row {
+  border-bottom-left-radius: calc(var(--app-radius-panel) - 1px);
+  border-bottom-right-radius: calc(var(--app-radius-panel) - 1px);
+}
+.task-reorder-list.app-panel > [data-task-reorder-active] > .app-row {
+  border-radius: var(--app-radius-item);
+}
 .app-control {
   border: 1px solid hsl(var(--input) / .8);
   border-radius: var(--app-radius-control);
@@ -186,7 +200,8 @@ html.reduce-motion .page-glow { transition: none; }
   border-bottom-color: hsl(var(--foreground) / .1);
 }
 .lumina-app-frame[data-transparent-surfaces="true"] .app-row:last-child { border-bottom-color: transparent; }
-.lumina-app-frame[data-transparent-surfaces="true"] .app-row:hover { background: var(--app-task-hover-fill); }
+.lumina-app-frame[data-transparent-surfaces="true"] .app-row:hover,
+.lumina-app-frame[data-transparent-surfaces="true"] .app-row:where(:has([data-task-open][data-keyboard-item]:focus-visible)) { background: var(--app-task-hover-fill); }
 .lumina-app-frame[data-transparent-surfaces="true"] .app-panel-fill:focus-within {
   outline-color: hsl(var(--ring));
 }

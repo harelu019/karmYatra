@@ -167,6 +167,13 @@ export function GoalPyramid() {
     window.addEventListener('lumina_goal_open', handle);
     return () => window.removeEventListener('lumina_goal_open', handle);
   }, [goals, openEdit]);
+  useEffect(() => {
+    const onNew = () => {
+      if (!modalOpen && !checkInOpen) openAdd('short');
+    };
+    window.addEventListener('karmyatra:new-item', onNew);
+    return () => window.removeEventListener('karmyatra:new-item', onNew);
+  }, [checkInOpen, modalOpen]);
 
   const changeStatus = async (goal: Goal, status: 'active' | 'completed' | 'broken') => {
     await updateGoal(goal.id, commitmentStatusUpdate(status));
