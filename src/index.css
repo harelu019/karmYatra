@@ -15,10 +15,23 @@
   .workspace-page { padding-inline: 40px; }
 }
 
-/* Keep the quick schedule inside the viewport on narrow screens. */
-#today-agenda { width: min(420px, calc(100vw - 1rem)); }
-@media (min-width: 640px) {
-  #today-agenda { width: min(420px, calc(100vw - 2rem)); }
+/* Match the workspace edges while keeping only the timeline scrollable. */
+#today-agenda {
+  top: var(--navigation-header-height, 57px);
+  right: 0;
+  bottom: var(--navigation-bottom-height, calc(3.5rem + env(safe-area-inset-bottom)));
+  width: 100%;
+  border-inline: 0;
+  border-radius: 0;
+}
+@media (min-width: 768px) {
+  #today-agenda {
+    right: var(--navigation-workspace-edge, 8px);
+    bottom: var(--navigation-workspace-edge, 8px);
+    width: min(clamp(420px, 38vw, 640px), calc(100% - var(--navigation-sidebar-width, 0px) - var(--navigation-workspace-edge, 8px)));
+    border-inline: 1px solid hsl(var(--border));
+    border-radius: 1rem;
+  }
 }
 
 .task-reorder-list { position: relative; overflow-anchor: none; }
@@ -1730,15 +1743,4 @@ html:not(.dark) .task-completion-checkbox:not([aria-checked="true"], [data-check
   white-space: inherit;
   overflow-wrap: inherit;
   outline: none;
-}
-
-@media (max-width: 639px) {
-  #today-agenda {
-    inset: 0;
-    width: 100%;
-    height: 100dvh;
-    border: 0;
-    border-radius: 0;
-    padding-block: env(safe-area-inset-top) env(safe-area-inset-bottom);
-  }
 }

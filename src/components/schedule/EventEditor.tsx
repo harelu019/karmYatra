@@ -1,4 +1,4 @@
-import { scheduleColors } from './calendarColors';
+import { scheduleColors, validScheduleColor } from './calendarColors';
 import {AlertControl} from '@/components/alerts/AlertControl';
 import { DateField } from '@/components/ui/date-field';
 import { useEffect, useRef, useState } from 'react';
@@ -69,12 +69,21 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
               ...current, endTime: event.target.checked ? '24:00' : '23:59',
             }))} /> Ends at midnight
           </label>}
-          <label className="kc-label">Calendar color
-            <select className={field} value={draft.color ?? ''} onChange={event => setDraft(current => ({ ...current, color: event.target.value }))}>
-              <option value="">Calendar default</option>
-              {scheduleColors.map(color => <option key={color.value} value={color.value}>{color.name}</option>)}
-            </select>
-          </label>
+          <fieldset className="rounded-xl border border-border bg-muted/15 p-3">
+            <legend className="px-1 text-xs font-semibold">Calendar color</legend>
+            <div className="flex flex-wrap gap-2">
+              {[{ name: 'Default', value: '' }, ...scheduleColors,
+                ...(validScheduleColor(draft.color) && !scheduleColors.some(item => item.value === draft.color)
+                  ? [{ name: 'Saved color', value: draft.color! }] : [])].map(color => (
+                <label key={color.value} className="relative flex cursor-pointer select-none items-center gap-1.5 rounded-lg border border-border bg-card px-2.5 py-1.5 text-xs text-foreground transition-colors hover:bg-muted focus-within:ring-2 focus-within:ring-ring has-[:checked]:border-primary has-[:checked]:bg-primary/10 motion-reduce:transition-none">
+                  <input className="sr-only" type="radio" name="schedule-event-color" value={color.value}
+                    checked={(draft.color ?? '') === color.value} onChange={() => setDraft(current => ({ ...current, color: color.value }))} />
+                  <span aria-hidden="true" className="size-3 shrink-0 rounded-full border border-foreground/20 bg-primary"
+                    style={color.value ? { backgroundColor: color.value } : undefined} />{color.name}
+                </label>
+              ))}
+            </div>
+          </fieldset>
           <label className="kc-label">Notes<textarea rows={3} maxLength={8000} className={`${field} h-auto py-3`} value={draft.notes ?? ''} onChange={e => setDraft(d => ({ ...d, notes: e.target.value }))} placeholder="Location or anything to remember…" /></label>
           {goals.length > 0 && <div><p className="kc-eyebrow mb-2">Linked goals · optional</p><div className="flex max-h-36 flex-wrap gap-2 overflow-y-auto">{goals.filter(goal => goal.status === 'active' || draft.goalIds?.includes(goal.id)).map(goal => <label key={goal.id} className="flex max-w-full items-center gap-2 rounded-full border border-border px-3 py-2 text-xs"><input type="checkbox" checked={draft.goalIds?.includes(goal.id) ?? false} onChange={e => setDraft(d => ({ ...d, goalIds: e.target.checked ? [...(d.goalIds ?? []), goal.id] : (d.goalIds ?? []).filter(id => id !== goal.id) }))} /><span className="truncate">{goal.title}</span></label>)}</div></div>}
         </fieldset>

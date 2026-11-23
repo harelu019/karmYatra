@@ -70,6 +70,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
   if (cleanRoute === '/') {
     screenItems = compact([
       resolve('nav:list', 'Focus block or tasks'),
+      resolve('list:delete', 'Trash focused task'),
       resolve('tasks:filter', 'Category filters'),
       resolve('view:clearFilters', 'Clear filter'),
       resolve('quickSchedule', 'Quick schedule'),
@@ -80,6 +81,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
   } else if (cleanRoute === '/tasks') {
     screenItems = compact([
       resolve('nav:list', 'Focus task list'),
+      resolve('list:delete', 'Trash focused task'),
       resolve('tasks:search', 'Search tasks'),
       resolve('tasks:filter', 'Toggle filters'),
       resolve('view:clearFilters', 'Clear filters'),
@@ -107,6 +109,11 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('schedule:previous', 'Previous range'),
       resolve('schedule:next', 'Next range'),
       resolve('schedule:newEvent', 'New event'),
+      resolve('schedule:add', 'Open Add menu'),
+      resolve('schedule:tasks', 'Day’s Tasks'),
+      resolve('schedule:plans', 'Reusable Plans'),
+      resolve('schedule:dock', 'Move planning panel'),
+      resolve('list:delete', 'Delete focused item'),
       resolve('tasks:filter', 'Display options'),
     ]);
   } else if (cleanRoute === '/daily-blocks') {

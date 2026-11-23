@@ -49,6 +49,7 @@ interface TaskCommandOptions {
   spawnNext?: boolean;
   queuePatch?: TaskPatch;
   captureOccurrenceEdits?: boolean;
+  requireSaved?: boolean;
   writeRelated?: (transaction: ApplicationTransaction) => void;
 }
 
@@ -333,7 +334,7 @@ export async function commitTaskChanges(
     const found = await Promise.all(taskIds.map(reader.resolve));
     const records = new Map<string, TaskRecord>();
     found.forEach((record, index) => {
-      if (record && (!record.task.deletedAt || options.allowTrashed)) records.set(taskIds[index], record);
+      if (record && (!options.requireSaved || record.saved) && (!record.task.deletedAt || options.allowTrashed)) records.set(taskIds[index], record);
       else if (!options.skipUnavailable) {
         throw new Error(record?.task.deletedAt
           ? 'Restore this task from Trash first.'

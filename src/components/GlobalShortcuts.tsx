@@ -2,6 +2,7 @@ import { FEATURES } from '@/lib/features';
 import React from 'react';
 import { useLocation } from 'wouter';
 import { toast } from '@/lib/toast';
+import { FocusedDelete } from "@/components/FocusedDelete";
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
 import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
@@ -389,6 +390,7 @@ export function GlobalShortcuts() {
   }, [bindings, helpOpen, hints, holdHints, prefix, settings.enableCharacterShortcuts]);
 
   return <>
+    <FocusedDelete />
     {prefix && hints && <aside aria-label="Navigation shortcuts" role="status"
       className="karmyatra-keyboard-prefix fixed bottom-20 left-1/2 z-50 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 rounded-2xl border border-border bg-popover px-4 py-3 shadow-xl md:bottom-6">
       <p className="mb-2 text-sm font-semibold"><Kbd>{prefix}</Kbd> then…</p>

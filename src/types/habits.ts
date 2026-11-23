@@ -98,6 +98,7 @@ export interface HabitTrackerBackup {
 
 export interface TimeSegment {
   id: string;
+  sourceTemplateId?: string;
   name: string;
   startTime: string;
   endTime: string;

@@ -67,6 +67,7 @@ export interface SegmentTask {
    * template, so it can auto-attach to that day's matching segment once it arrives.
    * Cleared (left undefined) once resolved — either attached or given up as unlinked.
    */
+  segmentTemplateId?: string;
   linkedTemplateId?: string;
   linkedTemplateName?: string;
   /** True once a future task's segment link has been resolved (attached or left general) for its day. */

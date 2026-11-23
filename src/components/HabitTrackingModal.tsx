@@ -1,3 +1,8 @@
+import type { TaskStatus } from '@/types/tasks';
+import type { BlockTrackingTask } from '@/utils/blockTrackingTasks';
+import { useCategories } from '@/hooks/useCategories';
+import { validScheduleColor } from '@/components/schedule/calendarColors';
+import { toast } from '@/lib/toast';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
@@ -22,6 +27,8 @@ interface HabitTrackingModalProps {
   /** Current notes for the segment being tracked. Omit entirely (e.g. for all-day tracking) to hide the Notes section. */
   notes?: string;
   onUpdateNotes?: (notes: string) => Promise<void>;
+  tasks?: readonly BlockTrackingTask[];
+  onUpdateTaskStatus?: (taskId: string, status: TaskStatus) => Promise<void>;
 }
 
 function getHabitState(habit: HabitDefinition, historyLogs: HabitHistory | undefined, dateId: string): HabitState {
@@ -79,7 +86,7 @@ function NotesSection({
       const { draft: latestDraft, notes: latestNotes, onUpdateNotes: latestOnUpdateNotes } = latestRef.current;
       const trimmed = latestDraft.trim();
       if (trimmed !== latestNotes.trim()) {
-        latestOnUpdateNotes(trimmed);
+        void latestOnUpdateNotes(trimmed).catch(() => toast.error('Could not save block notes.'));
       }
     };
   }, []);
@@ -90,6 +97,8 @@ function NotesSection({
     setSaving(true);
     try {
       await onUpdateNotes(trimmed);
+    } catch {
+      toast.error('Could not save block notes. Try again.');
     } finally {
       setSaving(false);
     }
@@ -119,6 +128,51 @@ function NotesSection({
   );
 }
 
+function BlockTaskChecklist({ tasks, onUpdate }: {
+  tasks: readonly BlockTrackingTask[];
+  onUpdate: (id: string, status: TaskStatus) => Promise<void>;
+}) {
+  const { categories } = useCategories();
+  const inFlight = useRef(new Set<string>());
+  const [saving, setSaving] = useState<ReadonlySet<string>>(new Set());
+  async function update(id: string, status: TaskStatus) {
+    if (inFlight.current.has(id)) return;
+    inFlight.current.add(id);
+    setSaving(new Set(inFlight.current));
+    try { await onUpdate(id, status); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Could not update this task.'); }
+    finally { inFlight.current.delete(id); setSaving(new Set(inFlight.current)); }
+  }
+  return <section aria-label="Block tasks" className="mb-4 space-y-2 rounded-2xl border border-border bg-background/30 p-3">
+    <div className="flex items-center justify-between gap-2">
+      <h3 className="text-xs font-bold uppercase tracking-wider">Tasks</h3>
+      <span className="text-xs text-muted-foreground">{tasks.filter(({ task }) => task.status === 'finished').length} / {tasks.length} done</span>
+    </div>
+    {!tasks.length && <p className="text-xs text-muted-foreground">Link a task or schedule it during this block to see it here.</p>}
+    {tasks.map(({ task, reason }) => {
+      const done = task.status === 'finished';
+      const dropped = task.status === 'dropped';
+      const color = validScheduleColor(categories.find(category => category.id === task.categoryId)?.color);
+      return <div key={task.id} className="flex min-w-0 items-center gap-2 rounded-xl border border-border bg-card p-2.5">
+        <button type="button" role="checkbox" aria-checked={done}
+          aria-label={`${done ? 'Reopen' : dropped ? 'Restore' : 'Complete'} ${task.title}`}
+          disabled={saving.has(task.id)}
+          onClick={() => void update(task.id, done || dropped ? 'pending' : 'finished')}
+          className="completion-checkbox task-completion-checkbox size-6 shrink-0 disabled:opacity-50"><Check aria-hidden="true" /></button>
+        <div className="min-w-0 flex-1">
+          <p className={`break-words text-sm font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{task.title}</p>
+          <p className="mt-0.5 flex flex-wrap items-center gap-x-1.5 text-[11px] text-muted-foreground">
+            {color && <span className="size-2 rounded-full" style={{ backgroundColor: color }} aria-hidden="true" />}
+            {reason === 'linked' ? 'Linked' : 'Scheduled overlap'}
+            {task.scheduledTime ? ` · ${task.scheduledTime}` : ''}
+            {dropped ? ' · Dropped' : ''}
+          </p>
+        </div>
+      </div>;
+    })}
+  </section>;
+}
+
 export function HabitTrackingModal({
   isOpen,
   title,
@@ -130,6 +184,8 @@ export function HabitTrackingModal({
   onClose,
   notes,
   onUpdateNotes,
+  tasks,
+  onUpdateTaskStatus,
 }: HabitTrackingModalProps) {
   const { todayId } = useActivityDay();
   const dateId = requestedDateId ?? todayId;
@@ -138,6 +194,16 @@ export function HabitTrackingModal({
   const scheduleDate = new Date(`${dateId}T00:00:00`);
   const scheduledHabits = activeHabits.filter((habit) => isScheduledOnDate(habit, scheduleDate));
   const unscheduledHabits = activeHabits.filter((habit) => !isScheduledOnDate(habit, scheduleDate));
+  const closeButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!isOpen) return;
+    const opener = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    closeButton.current?.focus({ preventScroll: true });
+    return () => {
+      if (opener?.isConnected && panel.current?.contains(document.activeElement)) opener.focus({ preventScroll: true });
+    };
+  }, [isOpen]);
   const showNotesSection = notes !== undefined && Boolean(onUpdateNotes);
 
   return (
@@ -150,11 +216,22 @@ export function HabitTrackingModal({
             onClick={onClose}
           />
           <motion.div
+            ref={panel}
             role="dialog"
+            onKeyDown={event => {
+              if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); onClose(); }
+              if (event.key !== 'Tab') return;
+              const controls = [...event.currentTarget.querySelectorAll<HTMLElement>('button:not(:disabled), textarea:not(:disabled), input:not(:disabled)')];
+              const first = controls[0], last = controls[controls.length - 1];
+              if (event.shiftKey ? event.target === first : event.target === last) {
+                event.preventDefault();
+                (event.shiftKey ? last : first)?.focus();
+              }
+            }}
             data-state="open"
             aria-modal="true"
             aria-label={title}
-            className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
+            className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
             {...surfaceMotion()}
           >
             <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4">
@@ -163,19 +240,22 @@ export function HabitTrackingModal({
                 {subtitle && <p className="mt-0.5 text-xs text-muted-foreground">{subtitle}</p>}
               </div>
               <button
+                ref={closeButton}
                 type="button"
                 onClick={onClose}
-                aria-label="Close habit tracker"
+                aria-label="Close block tracker"
                 className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
               >
                 <X className="h-4 w-4" />
               </button>
             </div>
 
-            <div className="max-h-[calc(86vh-73px)] overflow-y-auto px-4 py-4">
+            <div className="max-h-[calc(86dvh-73px)] overflow-y-auto overscroll-contain px-4 py-4">
               {showNotesSection && (
                 <NotesSection notes={notes ?? ''} onUpdateNotes={onUpdateNotes!} />
               )}
+
+              {tasks && onUpdateTaskStatus && <BlockTaskChecklist tasks={tasks} onUpdate={onUpdateTaskStatus} />}
 
               {activeHabits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-6 text-center text-xs text-muted-foreground">

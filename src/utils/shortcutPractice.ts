@@ -102,6 +102,7 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'task:redo', track: 'tasks', guided: false, order: 21, prompt: 'Redo a task change that was just undone.', outcome: 'Task action redone.' },
   { id: 'tasks:search', track: 'tasks', guided: false, order: 22, prompt: 'Jump directly into the Tasks search box.', outcome: 'Tasks search input focused.' },
   { id: 'tasks:filter', track: 'tasks', guided: false, order: 23, prompt: 'Open or focus the filter controls on the current screen.', outcome: 'Screen filters toggled or focused.' },
+  { id: 'list:delete', track: 'tasks', guided: false, order: 26, prompt: 'Open the delete confirmation for a focused item.', outcome: 'Delete confirmation opened.' },
   { id: 'view:clearFilters', track: 'tasks', guided: false, order: 24, prompt: 'Clear active filters or search on the open screen.', outcome: 'Active filters cleared.' },
   { id: 'archive:search', track: 'tasks', guided: false, order: 25, prompt: 'Jump directly into the Archive search box.', outcome: 'Archive search input focused.' },
   { id: 'view:search', track: 'navigation', guided: false, order: 44, prompt: 'Focus the search bar on any searchable tab.', outcome: 'Tab search box focused.' },
@@ -133,6 +134,10 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'schedule:shorter', track: 'schedule', guided: true, order: 12, prompt: 'Shorten the duration of the selected calendar block.', outcome: 'Calendar item shortened.' },
 
   // Schedule (Additional row-click items)
+  { id: 'schedule:add', track: 'schedule', guided: false, order: 26, prompt: 'Open the Schedule Add menu.', outcome: 'Add menu opened.' },
+  { id: 'schedule:tasks', track: 'schedule', guided: false, order: 27, prompt: 'Toggle Day’s Tasks below the calendar header.', outcome: 'Day’s Tasks toggled.' },
+  { id: 'schedule:plans', track: 'schedule', guided: false, order: 28, prompt: 'Toggle Reusable Plans.', outcome: 'Reusable Plans toggled.' },
+  { id: 'schedule:dock', track: 'schedule', guided: false, order: 29, prompt: 'Move a planning panel between its horizontal and right-column layouts.', outcome: 'Planning panel moved.' },
   { id: 'schedule:dayEarlier', track: 'schedule', guided: false, order: 20, prompt: 'Move the selected calendar item one day earlier.', outcome: 'Moved item one day earlier.' },
   { id: 'schedule:dayLater', track: 'schedule', guided: false, order: 21, prompt: 'Move the selected calendar item one day later.', outcome: 'Moved item one day later.' },
   { id: 'schedule:previousDay', track: 'schedule', guided: false, order: 22, prompt: 'Move calendar selection to the previous day.', outcome: 'Selected previous day.' },

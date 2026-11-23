@@ -62,7 +62,7 @@ export function TodayTaskItem({
   const innerContent = <TaskRowBody task={task} category={category} recordedMinutes={recordedMinutes}
     completed={isCompleted} disabled={completion.isSaving(task.id)}
     onComplete={handleCheckboxClick} onFocus={handlePlayClick}
-    title={<button type="button" data-task-open data-keyboard-item={rowId} aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:startFocus', ...(canDrag ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
+    title={<button type="button" data-focused-delete-task={task.id} data-task-open data-keyboard-item={rowId} aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:startFocus', 'list:delete', ...(canDrag ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
       onKeyDown={event => {
         if (!canDrag || !event.altKey || event.key !== 'ArrowRight') return;
         event.preventDefault();

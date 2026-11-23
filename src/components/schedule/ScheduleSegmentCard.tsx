@@ -1,7 +1,8 @@
+import type { BlockTrackingTask } from '@/utils/blockTrackingTasks';
 import { shortcutHint, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
-import { ArrowRight, Check, Circle, Clock, Copy, Hourglass, ListChecks, MoreVertical, NotebookPen, Save, Scissors, Timer, Trash2 } from 'lucide-react';
-import type { CSSProperties } from 'react';
+import { ArrowRight, Check, Circle, Clock, Copy, Pencil, Hourglass, ListChecks, MoreVertical, NotebookPen, Save, Scissors, Timer, Trash2 } from 'lucide-react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import type { useScheduleGesture, ScheduleGestureItem } from '@/hooks/useScheduleGesture';
 import { DailyBlockAccent, DailyBlockCapacityFill, formatBlockClock } from '@/components/DailyBlockAppearance';
@@ -24,9 +25,12 @@ interface Props {
   target: ScheduleGestureItem;
   gesture: ReturnType<typeof useScheduleGesture>;
   onEdit: () => void;
+  onTrack: () => void;
   onAction: (action: BlockAction) => void;
   colorClass: string;
-  tasks: SegmentTask[];
+  tasks: BlockTrackingTask[];
+  showCompleted: boolean;
+  onDeleteKey?: (event: KeyboardEvent<HTMLButtonElement>) => void;
   onInspectTask: (task: SegmentTask) => void;
   onToggleTask: (id: string) => Promise<void>;
   habitStates: Readonly<Record<string, HabitState | undefined>>;
@@ -35,23 +39,25 @@ interface Props {
 }
 
 export function ScheduleSegmentCard({
-  segment, style, height, compact, target, gesture, onEdit, onAction, colorClass, tasks, onInspectTask, onToggleTask, habitStates, onToggleHabit, goalTitles,
+  segment, style, height, compact, target, gesture, onEdit, onTrack, onAction, colorClass, tasks, showCompleted, onDeleteKey, onInspectTask, onToggleTask, habitStates, onToggleHabit, goalTitles,
 }: Props) {
   const { settings } = useSettings();
   const showHints = useShortcutHints(settings);
-  const bindings = shortcutHint(settings, 'schedule:earlier', 'schedule:later', 'schedule:shorter', 'schedule:longer');
+  const bindings = shortcutHint(settings, 'schedule:earlier', 'schedule:later', 'schedule:shorter', 'schedule:longer', 'list:delete');
   const completion = useSmoothCompletion(segment.id);
   const habits = (segment.habits ?? []).filter(habit => !habit.archivedAt);
   const times = `${formatBlockClock(segment.startTime)} – ${formatBlockClock(segment.endTime)}${target.slot.end > DAY_MINUTES ? ' next day' : ''}`;
-  const capacity = getSegmentCapacity(segment, tasks);
+  const capacity = getSegmentCapacity(segment, tasks.map(({ task, reason, overlapMinutes }) =>
+    reason === 'overlap' && task.estimatedMinutes ? { ...task, estimatedMinutes: overlapMinutes } : task));
   const capacityLabel = !segment.isLogged && getCapacityLabel(capacity);
   const showCapacity = height >= 66 && Boolean(capacityLabel);
   const showHabits = height >= (showCapacity ? 90 : 73) && habits.length > 0;
   const rows = Math.max(0, Math.floor((height - 54 - (showCapacity ? 15 : 0) - (showHabits ? 22 : 0)) / 26));
-  const visibleTasks = tasks.slice(0, tasks.length > rows && rows > 1 ? rows - 1 : rows);
-  const hiddenTasks = tasks.length - visibleTasks.length;
+  const displayTasks = showCompleted ? tasks : tasks.filter(({ task }) => task.status !== 'finished');
+  const visibleTasks = displayTasks.slice(0, displayTasks.length > rows && rows > 1 ? rows - 1 : rows);
+  const hiddenTasks = displayTasks.length - visibleTasks.length;
   const details = [times, capacityLabel, habits.map(habit => habit.name).join(', '),
-    tasks.map(task => task.title).join(', '), goalTitles.join(', ')].filter(Boolean).join(' · ');
+    tasks.map(({ task }) => task.title).join(', '), goalTitles.join(', ')].filter(Boolean).join(' · ');
 
   return (
     <div className="schedule-entry schedule-positioned schedule-block schedule-movable" style={style}
@@ -62,15 +68,18 @@ export function ScheduleSegmentCard({
       onClickCapture={event => {
         if (gesture.consumeClick()) { event.preventDefault(); event.stopPropagation(); }
       }}
+      onClick={event => {
+        if (event.target instanceof Element && !event.target.closest('button, [data-block-control]')) (segment.isLogged ? onEdit : onTrack)();
+      }}
       onDoubleClick={event => event.stopPropagation()}>
       <DailyBlockAccent colorClass={colorClass} className="schedule-block-accent" />
       {!segment.isLogged && <DailyBlockCapacityFill capacity={capacity} />}
       <div className="schedule-block-content">
         <div className="flex min-w-0 items-center gap-1.5">
-          <button type="button" className="schedule-block-title task-detail-trigger" data-keyboard-item={`block:${segment.id}`} onClick={onEdit}
-            aria-label={`Edit ${segment.name}, ${times}`}
-            aria-keyshortcuts={bindings || undefined} title={showHints && bindings ? `Move or resize · ${bindings}` : undefined}
-            onKeyDown={event => gesture.onCardKey(event, target)}>{segment.name}</button>
+          <button type="button" className="schedule-block-title task-detail-trigger" data-keyboard-item={`block:${segment.id}`} onClick={segment.isLogged ? onEdit : onTrack}
+            aria-label={`${segment.isLogged ? 'Edit' : 'Track'} ${segment.name}, ${times}`}
+            aria-keyshortcuts={bindings || undefined} title={showHints && bindings ? `Block shortcuts · ${bindings}` : undefined}
+            onKeyDown={event => { onDeleteKey?.(event); if (!event.defaultPrevented) gesture.onCardKey(event, target); }}>{segment.name}</button>
           {segment.notes && !compact && <NotebookPen className="size-3 shrink-0 text-primary" aria-label="Has notes" />}
           <div className="schedule-block-actions ml-auto" data-block-control>
               <DropdownMenu>
@@ -78,6 +87,7 @@ export function ScheduleSegmentCard({
                   <MoreVertical className="size-3.5" />
                 </button></DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={onEdit}><Pencil aria-hidden="true" className="mr-2 size-4" />Edit block</DropdownMenuItem>
                   {([
                     ['track', ListChecks, 'Track habits and notes'],
                     ['duplicate', Copy, 'Duplicate block'],
@@ -120,7 +130,7 @@ export function ScheduleSegmentCard({
           {habits.length > 4 && <span>+{habits.length - 4}</span>}
         </div>}
         {visibleTasks.length > 0 && <div className="schedule-block-tasks">
-          {visibleTasks.map(task => {
+          {visibleTasks.map(({ task, reason }) => {
             const done = completion.isCompleting(task.id) || (!completion.isReopening(task.id) && task.status === 'finished');
             return <div key={task.id} className="schedule-block-task" data-block-control>
               <button type="button" className="grid size-5 shrink-0 place-items-center rounded-full" role="checkbox"
@@ -130,14 +140,15 @@ export function ScheduleSegmentCard({
                 {done ? <Check className="size-3 text-emerald-600 dark:text-emerald-300" aria-hidden="true" />
                   : <Circle className="size-3 text-muted-foreground" aria-hidden="true" />}
               </button>
-              <button type="button" title={task.title} onClick={() => onInspectTask(task)}
+              {task.scheduledTime && !compact && <time className="shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">{task.scheduledTime}</time>}
+              <button type="button" title={reason === 'overlap' ? `${task.title} · Scheduled overlap` : task.title} data-focused-delete-task={task.id} onClick={() => onInspectTask(task)}
                 className={`min-w-0 flex-1 truncate text-start hover:underline ${done ? 'line-through' : ''}`}>{task.title}</button>
               {Boolean(task.estimatedMinutes) && !compact && <span className="flex items-center gap-1 text-muted-foreground">
                 ~{task.estimatedMinutes}m <Timer className="size-3" aria-hidden="true" />
               </span>}
             </div>;
           })}
-          {hiddenTasks > 0 && rows > 1 && <span className="px-1 text-[10px] text-muted-foreground">+{hiddenTasks} more</span>}
+          {hiddenTasks > 0 && rows > 1 && <button type="button" data-block-control onClick={onTrack} className="w-fit rounded px-1 text-[10px] text-muted-foreground hover:text-primary">+{hiddenTasks} more</button>}
         </div>}
       </div>
       <span data-block-control aria-hidden="true" className="schedule-resize-edge schedule-resize-start"

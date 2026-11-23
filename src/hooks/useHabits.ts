@@ -64,6 +64,7 @@ interface UseHabitsReturn {
   updateSegment: (id: string, updates: Partial<TimeSegment>, links?: BlockTaskLinkChange[]) => Promise<void>;
   updateSegmentPlacement: (dateId: string, expected: TimeSegment, updates: Pick<TimeSegment, 'startTime' | 'endTime' | 'endsNextDay'>) => Promise<void>;
   deleteSegment: (id: string) => Promise<void>;
+  deleteSegmentOnDate: (id: string, targetDate: string) => Promise<void>;
   addHabit: (segmentId: string, habit: string) => Promise<void>;
   removeHabit: (segmentId: string, habitIndex: number) => Promise<void>;
   addAllDayHabit: (habit: HabitDefinition) => Promise<void>;
@@ -354,6 +355,7 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
 function cleanSegmentForFirestore(segment: TimeSegment): Record<string, unknown> {
   return {
     id: segment.id,
+    ...(segment.sourceTemplateId ? { sourceTemplateId: segment.sourceTemplateId } : {}),
     name: segment.name,
     startTime: segment.startTime,
     endTime: segment.endTime,
@@ -438,6 +440,7 @@ function normalizeSegment(segment: unknown): TimeSegment | null {
 
   return {
     id: typeof source.id === 'string' ? source.id : createSegmentId(),
+    ...(source.sourceTemplateId ? { sourceTemplateId: source.sourceTemplateId } : {}),
     name: source.name,
     startTime: source.startTime,
     endTime: source.endTime,
@@ -490,6 +493,7 @@ function dedupeHabitIds(habits: HabitDefinition[], seenIds: Set<string>): HabitD
 function templateToSegment(template: SegmentTemplate, seenIds: Set<string>): TimeSegment {
   return {
     id: createSegmentId(),
+    sourceTemplateId: template.id,
     name: template.name,
     startTime: template.startTime,
     endTime: template.endTime,
@@ -929,6 +933,18 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   };
 
   const deleteSegment = (id: string) => removeSegment(id);
+  const deleteSegmentOnDate = async (id: string, targetDate: string) => {
+    const links = getTasksForDate(targetDate)
+      .filter(task => task.segmentId === id && !task.deletedAt && !task.isInbox && task.status !== 'dropped')
+      .map(task => ({ taskId: task.id, previousBlockId: id, linked: false }));
+    const ref = doc(db, 'users', uid, 'dailyHabits', targetDate);
+    await saveBlockWithTaskLinks(targetDate, { id, name: '' }, links, async transaction => {
+      const snapshot = await transaction.get(ref);
+      const latest = normalizeSegments(snapshot.data()?.segments);
+      if (!latest.some(block => block.id === id)) throw new Error('This block has already been moved or deleted.');
+      return () => { transaction.set(ref, { segments: latest.filter(block => block.id !== id).map(cleanSegmentForFirestore), updatedAt: Timestamp.now() }, { merge: true }); };
+    });
+  };
 
   const addHabit = async (segmentId: string, habit: string): Promise<void> => {
     const trimmed = habit.trim();
@@ -1377,6 +1393,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     updateSegment,
     updateSegmentPlacement,
     deleteSegment,
+    deleteSegmentOnDate,
     addHabit,
     removeHabit,
     addAllDayHabit,

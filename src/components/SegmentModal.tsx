@@ -1,7 +1,7 @@
 import { fadeMotion } from '@/lib/uiMotion';
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { CheckCircle2, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
+import { CheckCircle2, Clock3, Layers3, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
 import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import type { SegmentTask } from '../types/tasks';
@@ -74,6 +74,13 @@ export function SegmentModal({
   const [habits, setHabits] = useState<HabitDefinition[]>([]);
   const [goalIds, setGoalIds] = useState<string[]>([]);
   const [step, setStep] = useState<1 | 2>(1);
+  const stepHeading = useRef<HTMLHeadingElement>(null);
+  const stepBody = useRef<HTMLDivElement>(null);
+  function goToStep(next: 1 | 2) {
+    setStep(next);
+    if (stepBody.current) stepBody.current.scrollTop = 0;
+    requestAnimationFrame(() => stepHeading.current?.focus({ preventScroll: true }));
+  }
   const [linkHabits, setLinkHabits] = useState(false);
   const [linkGoals, setLinkGoals] = useState(false);
   const [habitQuery, setHabitQuery] = useState('');
@@ -249,7 +256,7 @@ export function SegmentModal({
     }
     if (step === 1 && hasLinkStep && !isLoggedEvent) {
       setError('');
-      setStep(2);
+      goToStep(2);
       return;
     }
 
@@ -330,19 +337,24 @@ export function SegmentModal({
             data-state="open"
             aria-modal="true"
             aria-label={title ?? (isEditMode ? 'Edit daily block' : 'Create daily block')}
-            className="app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[92vh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-md sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-4xl lg:shadow-[0_30px_90px_-25px_rgba(15,23,42,0.55)] xl:max-w-5xl"
+            className="app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-3xl"
             {...fadeMotion()}
           >
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               {/* Sticky Header */}
-              <div className="shrink-0 flex items-center justify-between border-b border-border px-5 pb-4 pt-5 lg:px-10 lg:pb-6 lg:pt-7 bg-popover">
-                <div>
-                  <h2 className="text-base font-semibold text-foreground lg:text-xl">
+              <div className="shrink-0 flex items-start gap-3 border-b border-border bg-popover px-5 py-4 sm:px-6">
+                <span className="mt-1 grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary" aria-hidden="true"><Layers3 className="size-4" /></span>
+                <div className="min-w-0 flex-1">
+                  <h2 ref={stepHeading} tabIndex={-1} className="font-serif text-xl font-semibold text-foreground outline-none">
                     {title ?? (isLoggedEvent ? 'Edit Logged Event' : isEditMode ? 'Edit daily block' : 'New daily block')}
                   </h2>
                   <p className="mt-0.5 text-[11px] text-muted-foreground lg:mt-1.5 lg:text-sm">
                     {isLoggedEvent ? 'Update the name, time, or description of this logged event.' : step === 1 ? `Step 1 · ${description}` : 'Step 2 · Choose what to link'}
                   </p>
+                  {!isLoggedEvent && hasLinkStep && <ol aria-label="Block editor progress" className="mt-2 flex flex-wrap items-center gap-2 text-xs">
+                    <li aria-current={step === 1 ? 'step' : undefined} className={step === 1 ? 'rounded-md bg-primary/10 px-2 py-1 font-semibold text-primary' : 'px-2 text-muted-foreground'}>1 · Details</li>
+                    <li aria-current={step === 2 ? 'step' : undefined} className={step === 2 ? 'rounded-md bg-primary/10 px-2 py-1 font-semibold text-primary' : 'px-2 text-muted-foreground'}>2 · Links</li>
+                  </ol>}
                 </div>
                 <button
                   type="button"
@@ -356,8 +368,8 @@ export function SegmentModal({
               </div>
 
               {/* Scrollable Body */}
-              <div className="flex-1 overflow-y-auto px-5 py-4 lg:px-10 lg:py-7">
-                <div className="flex min-w-0 flex-col gap-4">
+              <div ref={stepBody} className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
+                <motion.div key={step} {...fadeMotion()} className="flex min-w-0 flex-col gap-4">
                 {error && (
                   <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-500 lg:col-span-2">
                     {error}
@@ -367,7 +379,7 @@ export function SegmentModal({
                 {step === 1 && <div className="flex flex-col gap-4 lg:gap-5">
                 <div className="flex flex-col gap-1.5">
                   <label htmlFor="segment-name" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
-                    Segment Name
+                    Block name
                   </label>
                   <input
                     id="segment-name"
@@ -406,9 +418,11 @@ export function SegmentModal({
                     />
                   </div>
                 </div>
-                {endsNextDay && (
-                  <p className="-mt-1 text-[11px] font-semibold text-primary">
-                    Ends tomorrow — this block runs past midnight.
+                {isValidTime(startTime) && isValidTime(endTime) && startTime !== endTime && (
+                  <p className="flex items-center gap-1.5 rounded-lg bg-muted/50 px-3 py-2 text-xs font-medium text-muted-foreground">
+                    <Clock3 className="size-3.5 text-primary" aria-hidden="true" />
+                    {timeToMinutes(endTime) - timeToMinutes(startTime) + (endsNextDay ? 1440 : 0)} min
+                    {endsNextDay ? ' · Ends tomorrow' : ''}
                   </p>
                 )}
 
@@ -427,17 +441,17 @@ export function SegmentModal({
                       value={notes}
                       onChange={(event) => setNotes(event.target.value.slice(0, 500))}
                       placeholder="Plans, reminders, or context for this block (optional)"
-                      rows={4}
+                      rows={3}
                       maxLength={500}
                       className="resize-none rounded-xl border border-dashed border-border bg-muted/40 px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
                     />
                   </div>
                 )}
-                {!isLoggedEvent && <fieldset className="space-y-2 rounded-xl border border-border/60 p-3">
-                  <legend className="px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">Link to this segment? (optional)</legend>
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linkHabits} onChange={(event) => setLinkHabits(event.target.checked)} className="accent-primary" /> Habits</label>
-                  {availableTasks && <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={showTaskPicker} onChange={(event) => setShowTaskPicker(event.target.checked)} className="accent-primary" /> Tasks</label>}
-                  <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={linkGoals} onChange={(event) => setLinkGoals(event.target.checked)} className="accent-primary" /> Goals</label>
+                {!isLoggedEvent && <fieldset className="flex flex-wrap gap-2 rounded-xl border border-border bg-muted/20 p-3">
+                  <legend className="px-1 text-xs font-bold uppercase tracking-wider text-muted-foreground">Choose what to link · optional</legend>
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm has-[:checked]:border-primary/50 has-[:checked]:bg-primary/10 focus-within:ring-2 focus-within:ring-ring"><input type="checkbox" checked={linkHabits} onChange={(event) => setLinkHabits(event.target.checked)} className="accent-primary" /> Habits</label>
+                  {availableTasks && <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm has-[:checked]:border-primary/50 has-[:checked]:bg-primary/10 focus-within:ring-2 focus-within:ring-ring"><input type="checkbox" checked={showTaskPicker} onChange={(event) => setShowTaskPicker(event.target.checked)} className="accent-primary" /> Tasks</label>}
+                  <label className="flex cursor-pointer items-center gap-2 rounded-lg border border-border bg-card px-3 py-2 text-sm has-[:checked]:border-primary/50 has-[:checked]:bg-primary/10 focus-within:ring-2 focus-within:ring-ring"><input type="checkbox" checked={linkGoals} onChange={(event) => setLinkGoals(event.target.checked)} className="accent-primary" /> Goals</label>
                 </fieldset>}
                 </div>}
 
@@ -451,7 +465,7 @@ export function SegmentModal({
                       value={eventDescription}
                       onChange={(event) => setEventDescription(event.target.value.slice(0, 240))}
                       placeholder="Short note for reference (optional)"
-                      rows={4}
+                      rows={3}
                       maxLength={240}
                       className="resize-none rounded-xl border border-dashed border-border bg-muted/40 px-3.5 py-2.5 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
                     />
@@ -474,8 +488,8 @@ export function SegmentModal({
                     <input id="segment-task-search" value={taskQuery} onChange={event => setTaskQuery(event.target.value)}
                       placeholder="Search this day's tasks" className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
                     <div className="max-h-52 space-y-1 overflow-y-auto overscroll-contain">
-                      {eligibleTasks.filter(task => task.title.toLowerCase().includes(taskQuery.trim().toLowerCase())).map(task => (
-                        <label key={task.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-border/50 px-3 py-2 text-sm hover:bg-muted/40">
+                      {eligibleTasks.filter(task => task.title.toLowerCase().includes(taskQuery.trim().toLowerCase())).sort((a, b) => Number(existingLink(b)) - Number(existingLink(a))).map(task => (
+                        <label key={task.id} className="flex min-w-0 cursor-pointer items-center gap-3 rounded-lg border border-border/60 px-3 py-2 text-sm hover:bg-muted/40 has-[:checked]:border-primary/40 has-[:checked]:bg-primary/10 focus-within:ring-2 focus-within:ring-ring">
                           <input type="checkbox" checked={isTaskSelected(task)} className="shrink-0 accent-primary"
                             onChange={event => {
                               const linked = event.target.checked;
@@ -485,7 +499,7 @@ export function SegmentModal({
                               }));
                             }} />
                           <span className="min-w-0 flex-1">
-                            <span className="block truncate">{task.title}</span>
+                            <span className="block break-words font-medium">{task.title}</span>
                             {task.segmentId && !existingLink(task) && <span className="block truncate text-xs text-muted-foreground">Linked to {task.segmentName || 'another block'} · selecting moves the link</span>}
                           </span>
                           {task.status === 'finished' && <span className="text-xs text-muted-foreground">Done</span>}
@@ -499,7 +513,7 @@ export function SegmentModal({
                     <label htmlFor="segment-goal-search" className="text-xs font-bold uppercase tracking-wider text-muted-foreground">Goals · {goalIds.length} selected</label>
                     <input id="segment-goal-search" value={goalQuery} onChange={(event) => setGoalQuery(event.target.value)} placeholder="Search goals" className="h-10 w-full rounded-lg border border-border bg-background px-3 text-sm" />
                     <div className="max-h-48 space-y-1 overflow-y-auto overscroll-contain">
-                      {availableGoals.filter((goal) => goal.status === 'active' && goal.title.toLowerCase().includes(goalQuery.toLowerCase())).map((goal) => <label key={goal.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 p-2 text-sm"><input type="checkbox" checked={goalIds.includes(goal.id)} onChange={() => setGoalIds((ids) => ids.includes(goal.id) ? ids.filter((id) => id !== goal.id) : [...ids, goal.id])} className="shrink-0 accent-primary" /><span className="min-w-0 truncate">{goal.title}</span></label>)}
+                      {availableGoals.filter((goal) => (goal.status === 'active' || goalIds.includes(goal.id)) && goal.title.toLowerCase().includes(goalQuery.toLowerCase())).sort((a, b) => Number(Boolean(segment?.goalIds?.includes(b.id))) - Number(Boolean(segment?.goalIds?.includes(a.id)))).map((goal) => <label key={goal.id} className="flex min-w-0 items-center gap-2 rounded-lg border border-border/50 p-2 text-sm"><input type="checkbox" checked={goalIds.includes(goal.id)} onChange={() => setGoalIds((ids) => ids.includes(goal.id) ? ids.filter((id) => id !== goal.id) : [...ids, goal.id])} className="shrink-0 accent-primary" /><span className="min-w-0 truncate">{goal.title}</span></label>)}
                     </div>
                   </section>}
                   {linkHabits && <>
@@ -647,7 +661,7 @@ export function SegmentModal({
                     </p>
                   ) : (
                     <div className="grid max-h-64 gap-2 overflow-y-auto overscroll-contain lg:grid-cols-2 lg:gap-3 xl:grid-cols-3">
-                      {availableHabits.filter((habit) => !habit.archivedAt && habit.name.toLowerCase().includes(habitQuery.toLowerCase())).map((habit) => {
+                      {availableHabits.filter((habit) => !habit.archivedAt && habit.name.toLowerCase().includes(habitQuery.toLowerCase())).sort((a, b) => Number(Boolean(segment?.habits.some(item => item.id === b.id))) - Number(Boolean(segment?.habits.some(item => item.id === a.id)))).map((habit) => {
                         const selected = habits.some((item) => item.id === habit.id);
                         return (
                           <button
@@ -684,7 +698,7 @@ export function SegmentModal({
                   </>}
                 </div>
                 ))}
-              </div>
+              </motion.div>
             </div>
 
             {/* Sticky Footer */}
@@ -708,7 +722,7 @@ export function SegmentModal({
               >
                 Cancel
               </button>
-              {step === 2 && <button type="button" onClick={() => setStep(1)} className="h-11 rounded-xl border border-border px-4 text-xs font-bold">Back</button>}
+              {step === 2 && <button type="button" onClick={() => goToStep(1)} className="h-11 rounded-xl border border-border px-4 text-xs font-bold">Back</button>}
               <button
                 type="submit"
                 disabled={saving || deleting}

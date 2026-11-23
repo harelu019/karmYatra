@@ -327,7 +327,7 @@ html.reduce-motion .page-glow { transition: none; }
 
 /* One painted navigation sheet avoids a double-alpha seam where the two arms
    meet. Its cutout follows the actual header height and animated sidebar width. */
-.connected-navigation { --navigation-header-height: 60px; --navigation-sidebar-width: 232px; }
+.connected-navigation { --navigation-header-height: 60px; --navigation-sidebar-width: 232px; --navigation-workspace-edge: 8px; }
 .navigation-frame {
   position: absolute;
   inset: 0;
@@ -340,7 +340,7 @@ html.reduce-motion .page-glow { transition: none; }
 .dark .connected-navigation .app-header.surface-tint { background: transparent; }
 @media (min-width: 768px) {
   .connected-navigation #workspace-main {
-    margin: 0 8px 8px 0;
+    margin: 0 var(--navigation-workspace-edge) var(--navigation-workspace-edge) 0;
     border-radius: 20px;
     position: relative;
   }

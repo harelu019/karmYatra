@@ -26,12 +26,14 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     const header = root.querySelector<HTMLElement>('.app-header');
     const sidebar = root.querySelector<HTMLElement>(':scope > .sidebar-shell');
     const sheet = root.querySelector<HTMLElement>('.navigation-frame');
+    const bottomNav = root.querySelector<HTMLElement>('[data-workspace-bottom-nav]');
     const measure = () => {
       const { width, height } = root.getBoundingClientRect();
       const top = header?.getBoundingClientRect().height ?? 60;
       const left = sidebar?.getBoundingClientRect().width ?? 0;
       root.style.setProperty('--navigation-header-height', `${top}px`);
       root.style.setProperty('--navigation-sidebar-width', `${left}px`);
+      root.style.setProperty('--navigation-bottom-height', `${bottomNav?.getBoundingClientRect().height ?? 0}px`);
       if (sheet) {
         // Cut the workspace out of one continuous navigation surface.
         const edge = 8;
@@ -47,6 +49,7 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     observer.observe(root);
     if (header) observer.observe(header);
     if (sidebar) observer.observe(sidebar);
+    if (bottomNav) observer.observe(bottomNav);
     return () => observer.disconnect();
   }, []);
   const pageTint = location === '/' ? 'hsl(var(--chart-3) / .40)'

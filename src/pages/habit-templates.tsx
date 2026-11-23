@@ -6,9 +6,10 @@ import { useHabits } from '@/hooks/useHabits';
 
 interface HabitTemplatesPanelProps {
   dateId: string;
+  embedded?: boolean;
 }
 
-export function HabitTemplatesPanel({ dateId: targetDate }: HabitTemplatesPanelProps) {
+export function HabitTemplatesPanel({ dateId: targetDate, embedded = false }: HabitTemplatesPanelProps) {
   const [dayTemplateName, setDayTemplateName] = useState('');
   const {
     segments, allDayHabits, segmentTemplates, dayTemplates, wishlistHabits,
@@ -41,7 +42,7 @@ export function HabitTemplatesPanel({ dateId: targetDate }: HabitTemplatesPanelP
   return (
     <div id="schedule-templates" className="flex w-full flex-col gap-5">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
-        <div><p className="font-serif text-xl font-semibold text-foreground">Reusable plans</p><p className="mt-1 max-w-2xl text-sm text-muted-foreground">Templates are blueprints. They only become part of your habit history after you apply and track them.</p></div>
+        <div>{!embedded && <p className="font-serif text-xl font-semibold text-foreground">Reusable plans</p>}<p className="mt-1 max-w-2xl text-sm text-muted-foreground">Templates are blueprints. They only become part of your habit history after you apply and track them.</p></div>
         <span className="rounded-xl border border-border bg-card/60 px-3 py-2 text-xs font-semibold text-muted-foreground">Selected day · {format(new Date(`${targetDate}T12:00:00`), 'MMM d')}</span>
       </div>
 

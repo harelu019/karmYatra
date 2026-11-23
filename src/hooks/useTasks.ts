@@ -1,4 +1,5 @@
 import { taskBlockPlacement } from '@/utils/taskBlockPlacement';
+import { toast } from "@/lib/toast";
 import { subMonths, subWeeks } from 'date-fns';
 import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
@@ -147,10 +148,11 @@ export interface UseTasksReturn {
   bulkLinkSegment: (taskIds: string[], segmentId: string, segmentName: string) => Promise<void>;
   saveBlockWithTaskLinks: (
     dateId: string,
-    block: Pick<TimeSegment, 'id' | 'name'>,
+    block: Pick<TimeSegment, 'id' | 'name' | 'sourceTemplateId'>,
     links: BlockTaskLinkChange[],
     prepareBlockWrite: (transaction: ApplicationTransaction) => Promise<() => void>,
   ) => Promise<void>;
+  applyRecurringBlockSuggestion: (taskIds: string[], dateId: string, blockId: string) => Promise<void>;
   bulkDelete: (taskIds: string[]) => Promise<void>;
   // Templates
   saveTaskAsTemplate: (taskId: string) => Promise<TaskTemplate>;
@@ -644,6 +646,28 @@ function useTasksState(): UseTasksReturn {
     }, { captureOccurrenceEdits: true, writeRelated: () => writeBlock?.() });
   };
 
+  const applyRecurringBlockSuggestion = async (taskIds: string[], dateId: string, blockId: string) => {
+    if (dateId < todayId) throw new Error('Past assignments are kept as history.');
+    const action = await commitTaskChanges(commandContext, taskIds, 'Recurring tasks linked to a block', async (current, _now, transaction) => {
+      const day = await transaction.get(doc(db, 'users', uid, 'dailyHabits', dateId));
+      const segments = day.data()?.segments;
+      const block = Array.isArray(segments) ? (segments as TimeSegment[]).find(item => item.id === blockId && !item.isLogged) : undefined;
+      if (!block) throw new Error('That block is no longer available.');
+      return new Map(current.flatMap(task => {
+        if (task.dateId !== dateId || task.isInbox || task.segmentId || task.status !== 'pending'
+          || !(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length)) return [];
+        return [[task.id, blockTaskLinkPatch(task, { taskId: task.id, previousBlockId: '', linked: true }, dateId, block)]];
+      }));
+    }, { skipUnavailable: true, requireSaved: true });
+    if (!action.changes.length) throw new Error('These tasks are no longer available to link.');
+    rememberUndo(action);
+    toast(`Linked ${action.changes.length} ${action.changes.length === 1 ? 'task' : 'tasks'} to a block`, {
+      action: { label: 'Undo', onClick: () => {
+        if (undoStack.current[undoStack.current.length - 1] !== action) { toast.error('Undo more recent task changes first.'); return; }
+        void undoLastTaskAction().catch(() => toast.error('Could not undo this assignment.'));
+      } },
+    });
+  };
   const bulkDelete = (taskIds: string[]) => trashTasks(taskIds, 'Tasks moved to Trash');
 
   // ── Task Templates ────────────────────────────────────────────────────
@@ -808,7 +832,7 @@ function useTasksState(): UseTasksReturn {
     if (!uid) return;
     const byDate = new Map<string, string[]>();
     for (const task of tasks) {
-      if (!task.linkedTemplateId || task.resolved || task.dateId > todayId) continue;
+      if (!task.linkedTemplateId || task.resolved || task.dateId > todayId || task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length) continue;
       const ids = byDate.get(task.dateId);
       if (ids) ids.push(task.id);
       else byDate.set(task.dateId, [task.id]);
@@ -837,7 +861,7 @@ function useTasksState(): UseTasksReturn {
             let count = 0;
             for (const taskId of ids.slice(start, start + 450)) {
               const task = storedById.get(taskId);
-              if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId) continue;
+              if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId || task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length) continue;
               const name = task.linkedTemplateName?.trim().toLowerCase();
               const segment = name && segments.find((item) => item.name.trim().toLowerCase() === name);
               batch.update(doc(db, 'users', uid, 'segmentTasks', taskId), {
@@ -865,7 +889,7 @@ function useTasksState(): UseTasksReturn {
                 ? raw.filter((segment) => typeof segment?.id === 'string' && typeof segment?.name === 'string') : [];
               saved.forEach((snapshot, index) => {
                 const task = snapshot.data() as SegmentTask | undefined;
-                if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId) return;
+                if (!task || task.dateId !== dateId || task.deletedAt || task.resolved || !task.linkedTemplateId || task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length) return;
                 const name = task.linkedTemplateName?.trim().toLowerCase();
                 const segment = name && segments.find((item) => item.name.trim().toLowerCase() === name);
                 transaction.update(refs[index], {
@@ -943,6 +967,7 @@ function useTasksState(): UseTasksReturn {
     bulkLinkSegment,
     saveBlockWithTaskLinks,
     bulkDelete,
+    applyRecurringBlockSuggestion,
     saveTaskAsTemplate,
     addTaskFromTemplate,
     deleteTaskTemplate,

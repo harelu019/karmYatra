@@ -99,7 +99,7 @@ export function TodayAgenda() {
         initial={{ opacity: 0, x: reduced ? 0 : 16 }} animate={{ opacity: 1, x: 0 }}
         exit={{ opacity: 0, x: reduced ? 0 : 12, pointerEvents: 'none' }}
         transition={{ duration: reduced ? 0 : .18, ease: [0.22, 1, 0.36, 1] }}
-        className="app-popup-surface fixed right-2 top-16 z-[45] flex h-[min(780px,calc(100dvh-5rem))] flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xl sm:right-4">
+        className="app-popup-surface fixed z-[45] flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xl">
         <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border/60 px-3 py-3">
           <div><h2 className="text-sm font-bold">Today’s schedule</h2>
             <p className="mt-1 text-xs text-muted-foreground">{format(new Date(`${todayId}T12:00:00`), 'EEEE, MMMM d')}</p>

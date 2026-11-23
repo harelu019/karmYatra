@@ -1,3 +1,4 @@
+import { requestFocusedDelete } from '@/components/FocusedDelete';
 import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
 import { useShortcutHints, shortcutBinding } from '@/hooks/useKeyboardShortcuts';
 import { journalFields } from '@/utils/journalMethods';
@@ -75,7 +76,7 @@ export default function HomePage() {
   const { sessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill } = useFocusTimer();
-  const { segments, previousDaySegments, historyLogs, updateHistoryState } = useHabits(todayId);
+  const { segments, previousDaySegments, historyLogs, updateHistoryState, deleteSegmentOnDate } = useHabits(todayId);
   const { user } = useAuth();
   const { reflections, saveReflection, isLoaded: journalLoaded } = useReflections();
   const [journalDate, setJournalDate] = useState<string | null>(null);
@@ -732,7 +733,12 @@ export default function HomePage() {
                 {currentBlockTasks.length + currentBlockHabits.length === 0 && <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">No tasks or habits linked to this block.</p>}
               </div>
               {currentBlockTasks.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{currentBlockTasks.length} linked {currentBlockTasks.length === 1 ? 'task' : 'tasks'} in the task list</p>}
-              <button type="button" onClick={() => setLocation(`/schedule?date=${currentBlock.dateId}`)} className="mt-3 text-xs font-semibold text-primary hover:underline">View in Schedule</button>
+              <button type="button"
+                onKeyDown={event => requestFocusedDelete(event, settings, {
+                  title: `Delete “${currentBlock.segment.name}”?`, description: 'Linked tasks will stay in your task list.',
+                  confirm: 'Delete block', run: () => deleteSegmentOnDate(currentBlock.segment.id, currentBlock.dateId),
+                })}
+                aria-label={`View ${currentBlock.segment.name} in Schedule`} onClick={() => setLocation(`/schedule?date=${currentBlock.dateId}`)} className="mt-3 text-xs font-semibold text-primary hover:underline">View in Schedule</button>
             </>
           ) : (
             <>

@@ -1,3 +1,6 @@
+import { blockTrackingTasks, SCHEDULE_TASK_FALLBACK_MINUTES } from '@/utils/blockTrackingTasks';
+import { requestFocusedDelete } from '@/components/FocusedDelete';
+import { recurringBlockSuggestions } from '@/utils/recurringBlockSuggestions';
 import { createPortal } from 'react-dom';
 import { TODAY_AGENDA_DRAG, type TodayAgendaDrag } from '@/utils/todayAgendaDrop';
 import { focusKeyboardElement, visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
@@ -37,7 +40,7 @@ import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, Plus, SlidersHorizontal, Timer,
+  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, PanelRightClose, PanelRightOpen, Plus, SlidersHorizontal, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useLocation, useSearch } from 'wouter';
@@ -123,6 +126,15 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('day');
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [dayTasksExpanded, setDayTasksExpanded] = useState(false);
+  const [legacyShelfExpanded, setLegacyShelfExpanded] = useState(false);
+  const [eventsExpanded, setEventsExpanded] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
+  const addTrigger = React.useRef<HTMLButtonElement>(null);
+  const addSelection = React.useRef<(() => void) | null>(null);
+  const workspaceRef = React.useRef<HTMLDivElement>(null);
+  const [canDock, setCanDock] = useState(false);
+  const [docked, setDocked] = useState<'tasks' | 'plans' | null>(null);
+  const [activePanel, setActivePanel] = useState<'tasks' | 'plans'>('tasks');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [showRecorded, setShowRecorded] = useState(true);
   const [showCompleted, setShowCompleted] = useState(true);
@@ -133,7 +145,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const [eventSeed, setEventSeed] = useState<NewCalendarEvent | null>(null);
   const scrollRef = React.useRef<HTMLDivElement>(null);
   const HOUR_HEIGHT = quick || density === 'compact' ? 48 : 66;
-  const shelfHeight = dayTasksExpanded ? (quick ? 112 : 172) : quick ? 38 : 54;
+  const shelfHeight = legacyShelfExpanded ? (quick ? 112 : 172) : quick ? 38 : 54;
   const [segmentModalOpen, setSegmentModalOpen] = useState(false);
   const [editingSegment, setEditingSegment] = useState<TimeSegment | null>(null);
   const [segmentToDelete, setSegmentToDelete] = useState<{ id: string; name: string; dateId: string } | null>(null);
@@ -168,12 +180,45 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     }
     if (block.kind === 'chill-running') setLocation('/focus?tab=break');
   };
-  const { allTasks, getTaskById, getTasksForDates, addTask, editTask, toggleTaskStatus } = useTasks();
+  const { allTasks, storedTasks, getTaskById, getTasksForDates, addTask, editTask, toggleTaskStatus, setTaskStatus, applyRecurringBlockSuggestion } = useTasks();
   const { categories } = useCategories();
   const { settings, updateSetting } = useSettings();
   const showShortcutHints = useShortcutHints(settings);
   const { calendar: calendarEventState } = useCalendarIntegration();
   const { events, removeEvent } = calendarEventState;
+  useEffect(() => {
+    if (quick || !workspaceRef.current) return;
+    const observer = new ResizeObserver(([entry]) => setCanDock(entry.contentRect.width >= 690));
+    observer.observe(workspaceRef.current);
+    return () => observer.disconnect();
+  }, [quick]);
+  const sidePanel = canDock && viewMode === 'day'
+    && ((docked === 'tasks' && dayTasksExpanded) || (docked === 'plans' && showTemplates)) ? docked : null;
+  const taskPanelTrigger = React.useRef<HTMLButtonElement>(null);
+  const plansPanelTrigger = React.useRef<HTMLButtonElement>(null);
+  function toggleTasksPanel() {
+    setShowPlannerSummary(false);
+    setActivePanel('tasks');
+    if (dayTasksExpanded) taskPanelTrigger.current?.focus({ preventScroll: true });
+    if (docked === 'plans' && showTemplates) { setShowTemplates(false); setDocked('tasks'); }
+    setDayTasksExpanded(value => !value);
+  }
+  function togglePlansPanel() {
+    setShowPlannerSummary(false);
+    setActivePanel('plans');
+    if (showTemplates) plansPanelTrigger.current?.focus({ preventScroll: true });
+    if (docked === 'tasks' && dayTasksExpanded) { setDayTasksExpanded(false); setDocked('plans'); }
+    setShowTemplates(value => !value);
+  }
+  function togglePanelDock() {
+    if (!canDock || viewMode !== 'day' || showPlannerSummary) return;
+    if (sidePanel) { setDocked(null); return; }
+    const next = activePanel === 'plans' && showTemplates ? 'plans' : dayTasksExpanded ? 'tasks' : showTemplates ? 'plans' : null;
+    if (!next) return;
+    setDocked(next);
+    if (next === 'plans') setDayTasksExpanded(false);
+    else setShowTemplates(false);
+  }
   const { goals } = useGoals();
   const todayId = toDateId(clock);
   const capacity = Math.max(1, settings.dailyFocusGoalMinutes);
@@ -263,9 +308,12 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         ['schedule:previous', () => stepRange(-1)], ['schedule:next', () => stepRange(1)],
         ['schedule:previousDay', () => setSelectedDate(date => addDays(date, -1))],
         ['schedule:nextDay', () => setSelectedDate(date => addDays(date, 1))],
+        ['schedule:add', () => { addTrigger.current?.focus({ preventScroll: true }); setAddOpen(true); }],
+        ['schedule:tasks', toggleTasksPanel], ['schedule:plans', togglePlansPanel], ['schedule:dock', togglePanelDock],
         ['schedule:now', () => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }], ['schedule:newEvent', () => openNewEvent()],
       ];
       const action = actions.find(([id]) => {
+        if ((id === 'schedule:tasks' && viewMode !== 'day') || (id === 'schedule:dock' && (!canDock || viewMode !== 'day' || showPlannerSummary || (!dayTasksExpanded && !showTemplates)))) return false;
         if (quick && id !== 'schedule:newEvent' && id !== 'schedule:now') return false;
         const binding = shortcutBinding(bindings, id);
         return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
@@ -276,7 +324,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     }
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, settings.reduceMotion, viewMode, selectedDate, todayId, nowMinutes, quick]);
+  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, settings.reduceMotion, viewMode, selectedDate, todayId, nowMinutes, quick, canDock, sidePanel, docked, activePanel, dayTasksExpanded, showTemplates, showPlannerSummary]);
 
   const weekDays = useMemo(() => {
     const start = startOfWeek(selectedDate, { weekStartsOn: weekStart });
@@ -291,24 +339,60 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const scheduleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : viewMode === 'week' ? weekDateIds : [toDateId(selectedDate)], [viewMode, monthDays, weekDateIds, selectedDate]);
   const segmentsByDate = useScheduleSegments(scheduleDateIds);
   const selectedDateId = toDateId(selectedDate);
-  const { savedHabits: habitLibrary, segments: selectedDaySegments, loading: blocksLoading, historyLogs, createSegment, updateSegment, updateSegmentPlacement, deleteSegment, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState, updateHistoryState } = useHabits(selectedDateId);
+  const { savedHabits: habitLibrary, segments: selectedDaySegments, loading: blocksLoading, historyLogs, createSegment, updateSegment, updateSegmentPlacement, deleteSegment, deleteSegmentOnDate, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState, updateHistoryState } = useHabits(selectedDateId);
   const trackingSegment = selectedDaySegments.find((segment) => segment.id === trackingSegmentId) ?? null;
+  const trackingTasks = useMemo(() => {
+    if (!trackingSegment) return [];
+    const next = toDateId(addDays(parseISO(selectedDateId), 1));
+    const dates = blockSlot(trackingSegment, selectedDateId).end > DAY_END_MINUTES ? [selectedDateId, next] : [selectedDateId];
+    return blockTrackingTasks(trackingSegment, selectedDateId, next, getTasksForDates(dates));
+  }, [trackingSegment, selectedDateId, getTasksForDates]);
   const savedHabits = useMemo(() => habitLibrary.filter(habit => !habit.archivedAt), [habitLibrary]);
 
   const tasksByDate = useMemo(() => {
     const result: Record<string, SegmentTask[]> = {};
-    for (const task of getTasksForDates(scheduleDateIds)) {
+    const lastDate = scheduleDateIds[scheduleDateIds.length - 1];
+    const displayDates = viewMode !== 'month' && lastDate
+      ? [...scheduleDateIds, toDateId(addDays(parseISO(lastDate), 1))] : scheduleDateIds;
+    for (const task of getTasksForDates(displayDates)) {
       if (!task.dateId || task.dateId === 'inbox') continue;
       (result[task.dateId] ??= []).push(task);
     }
     return result;
-  }, [getTasksForDates, scheduleDateIds]);
+  }, [getTasksForDates, scheduleDateIds, viewMode]);
   const eventsByDate = useMemo(() => {
     const result: Record<string, CalendarEvent[]> = {};
     for (const event of events) (result[event.dateId] ??= []).push(event);
     return result;
   }, [events]);
   const selectedDayTasks = (tasksByDate[selectedDateId] ?? []).filter((task) => task.status !== 'dropped');
+  const dayTaskGroups = useMemo(() => {
+    const groups: Record<'Pending' | 'Overdue' | 'Completed' | 'Dropped', SegmentTask[]> = { Pending: [], Overdue: [], Completed: [], Dropped: [] };
+    const overdueBefore = selectedDateId < todayId ? selectedDateId : todayId;
+    const dayTasks = tasksByDate[selectedDateId] ?? [];
+    const candidates = new Map([...storedTasks, ...dayTasks].map(task => [task.id, task]));
+    for (const task of candidates.values()) {
+      if (task.deletedAt) continue;
+      const scheduledDate = task.dateId && task.dateId !== 'inbox' && !task.isInbox ? task.dateId : undefined;
+      const due = task.dueDate || scheduledDate;
+      const belongs = scheduledDate === selectedDateId || task.dueDate === selectedDateId;
+      const overdue = task.status === 'pending' && Boolean(due && due < overdueBefore);
+      if (!belongs && !overdue) continue;
+      groups[task.status === 'finished' ? 'Completed' : task.status === 'dropped' ? 'Dropped' : overdue ? 'Overdue' : 'Pending'].push(task);
+    }
+    return groups;
+  }, [storedTasks, tasksByDate, selectedDateId, todayId]);
+  const suggestions = useMemo(() => selectedDateId >= todayId
+    ? recurringBlockSuggestions(storedTasks, selectedDaySegments, selectedDateId) : [],
+    [storedTasks, selectedDaySegments, selectedDateId, todayId]);
+  const [suggestionBusy, setSuggestionBusy] = useState(false);
+  async function applySuggestion(ids: string[], block: TimeSegment) {
+    if (suggestionBusy) return;
+    setSuggestionBusy(true);
+    try { await applyRecurringBlockSuggestion(ids, selectedDateId, block.id); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Could not link these tasks.'); }
+    finally { setSuggestionBusy(false); }
+  }
   const focusMinutesByDate = useMemo(() => {
     const ids = new Set([...scheduleDateIds, ...weekDateIds]);
     return Object.fromEntries([...ids].map(dateId => {
@@ -354,7 +438,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const minute = timeToMinutes(task.scheduledTime);
     const start = minute === null || minute >= 1440 ? 0 : minute;
     return { id: `task:${task.id}`, title: task.title, untimed: minute === null || minute >= 1440,
-      slot: { dateId: task.dateId, start, end: Math.min(1440, start + Math.max(1, task.estimatedMinutes ?? 45)) } };
+      slot: { dateId: task.dateId, start, end: Math.min(1440, start + Math.max(1, task.estimatedMinutes ?? SCHEDULE_TASK_FALLBACK_MINUTES)) } };
   };
 
   const changesInFlight = React.useRef(new Set<string>());
@@ -460,6 +544,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     return <button key={event.id} type="button"
       className={`schedule-entry schedule-event ${placement ? 'schedule-positioned' : ''} ${month ? 'schedule-month-entry' : ''} ${readOnly ? '' : 'schedule-movable'}`}
       data-keyboard-item={`event:${event.id}`}
+      onKeyDownCapture={readOnly ? undefined : key => requestFocusedDelete(key, settings, {
+        title: `Delete “${event.title}”?`, description: 'This removes the calendar event from karmyatra.',
+        confirm: 'Delete event', run: () => removeEvent(event.id),
+      })}
       style={{ ...calendarAccent(eventAccent(event)), ...(placement ? timelineStyle(placement) : {}) }}
       onPointerDown={readOnly ? undefined : pointer => gesture.start(pointer, item)}
       onKeyDown={readOnly || !settings.enableShortcuts ? undefined : key => gesture.onCardKey(key, item)}
@@ -470,7 +558,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         <span data-schedule-drag-grip className="schedule-entry-grip" aria-hidden="true"><GripVertical className="schedule-entry-icon" /></span>}
       <span className="min-w-0 flex-1">
         <span className="block truncate font-semibold">{event.title}</span>
-        {(!placement || placement.height >= 32) && !month && <span className="block truncate text-[10px] text-muted-foreground">{time}{event.isAllDay ? '' : `–${event.endTime}`}</span>}
+        {(!placement || placement.height >= 32) && !month && <span className="block truncate text-[10px] text-muted-foreground">{time}{event.isAllDay ? '' : `–${event.endTime}`}{event.source === 'google' ? ' · Google Calendar' : event.source === 'ics' ? ' · Imported calendar' : ''}</span>}
       </span>
       {!readOnly && placement && resizeHandles(item)}
     </button>;
@@ -499,7 +587,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         style={calendarAccent(validScheduleColor(category?.color) ?? '#8457d5')}
       >
         {task.status === 'pending' && <span data-schedule-drag-grip aria-hidden="true" className="schedule-entry-grip"><GripVertical className="schedule-entry-icon" /></span>}
-        <span className="mt-0.5 inline-flex shrink-0" onClick={(event) => event.stopPropagation()}>
+        {task.status !== 'dropped' && <span className="mt-0.5 inline-flex shrink-0" onClick={(event) => event.stopPropagation()}>
           <span
             role="checkbox"
             aria-checked={completed} aria-label={`${completed ? 'Reopen' : 'Complete'} ${task.title}`} aria-disabled={completion.isSaving(task.id)}
@@ -508,9 +596,9 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             onClick={(event) => { event.stopPropagation(); toggle(event.currentTarget); }}
             className={`completion-checkbox task-completion-checkbox ${compact ? 'size-3' : 'size-4'}`}
           ><Check aria-hidden="true" /></span>
-        </span>
+        </span>}
         <span className="min-w-0 flex-1">
-          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-keyboard-item={`task:${task.id}`} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:text-primary focus-visible:outline-none ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
+          <span className="block">{task.scheduledTime && !compact && <span className="mr-1.5 font-mono text-[10px] text-primary/80">{task.scheduledTime}</span>}<button type="button" onClick={(event) => { event.stopPropagation(); if (!gesture.consumeClick()) setInspectingTask(task); }} data-focused-delete-task={task.id} data-keyboard-item={`task:${task.id}`} className={`task-detail-trigger task-title completion-title max-w-full text-left font-medium hover:text-primary focus-visible:text-primary focus-visible:outline-none ${completed ? 'line-through' : ''}`}>{task.title}</button></span>
           {task.recurrence && <span className="text-[9px] text-primary/80">↻ Repeats{completed ? ' · Completed' : ''}</span>}
           {!compact && (category || task.estimatedMinutes || task.priority) && (
             <span className="mt-0.5 flex flex-wrap items-center gap-1.5 text-[10px] opacity-80">
@@ -566,6 +654,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     }
   };
 
+  const requestBlockDelete = (event: React.KeyboardEvent, block: TimeSegment, dateId: string) =>
+    requestFocusedDelete(event, settings, { title: `Delete “${block.name}”?`,
+      description: 'Linked tasks will stay in your task list.', confirm: 'Delete block', run: () => deleteSegmentOnDate(block.id, dateId) });
+
   const now = clock.getTime();
   const recordedFocus = useMemo(() => recordedFocusForCalendar(sessions, pendingFocusRecords, activeSession, now),
     [sessions, pendingFocusRecords, activeSession, now]);
@@ -574,9 +666,9 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const manualBreak = chill ?? remoteChill;
   const breakDeadline = manualBreak?.mode === 'countdown' && manualBreak.durationSeconds
     ? manualBreak.startedAt + manualBreak.durationSeconds * 1000 : now;
-  const forecast = useMemo(() => viewMode === 'day' && showRecorded
+  const forecast = useMemo(() => viewMode === 'day' && showRecorded && !sidePanel
     ? forecastFocusQueue(forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline)
-    : [], [viewMode, showRecorded, forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline]);
+    : [], [viewMode, showRecorded, sidePanel, forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline]);
   const rangeStart = viewMode === 'week' ? weekDateIds[0] : selectedDateId;
   const rangeHasToday = viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId);
   const startMinute = React.useRef(nowMinutes);
@@ -594,6 +686,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   type TimelineItem = { type: 'task'; value: SegmentTask } | { type: 'event'; value: CalendarEvent }
     | { type: 'recorded'; value: RecordedCalendarBlock } | { type: 'segment'; value: TimeSegment }
     | { type: 'forecast'; value: FocusForecastTile };
+  const anchorBlock = ({ item }: { item: TimelineItem }) => item.type === 'segment' && !item.value.isLogged;
   const renderTimelineColumn = (date: Date, compact: boolean) => {
     const dateId = toDateId(date);
     const tasks = (tasksByDate[dateId] ?? []).filter(task => task.status === 'pending' || showCompleted && task.status === 'finished');
@@ -602,7 +695,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const daySegments = compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments;
     const dayEvents = eventsByDate[dateId] ?? [];
     const allDayEvents = dayEvents.filter(allDayOrUntimed);
-    const timeline = showRecorded ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now) : [];
+    const timeline = showRecorded && !sidePanel ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now) : [];
     const geometry = (start: number, end: number, minimum = 16) => timelineTileBounds(start, end, HOUR_HEIGHT, minimum);
     const plan = [
       ...timedTasks.map(task => {
@@ -619,7 +712,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const logged = timeline.filter(block => block.start < 1440 && block.duration > 0).map(block => ({
       item: { type: 'recorded' as const, value: block }, key: `recorded:${block.id}`, ...geometry(block.start, block.start + block.duration, block.kind === 'break' ? 4 : 24),
     }));
-    const projected = compact ? [] : forecast.filter(tile => tile.from < selectedDayEnd && tile.to > selectedDayStart).map(tile => {
+    const projected = compact || sidePanel ? [] : forecast.filter(tile => tile.from < selectedDayEnd && tile.to > selectedDayStart).map(tile => {
       const from = Math.max(selectedDayStart, tile.from);
       const to = Math.min(selectedDayEnd, tile.to);
       const wallMinute = (ms: number) => {
@@ -630,9 +723,9 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       const end = to === selectedDayEnd ? DAY_END_MINUTES : Math.max(start + 1, wallMinute(to));
       return { item: { type: 'forecast' as const, value: tile }, key: tile.key, ...geometry(start, end, 24) };
     });
-    const split = !quick && !compact && settings.scheduleTimelineLayout === 'split';
-    const timelineItems = split ? layoutOverlappingCalendar<TimelineItem>(plan)
-      : layoutOverlappingCalendar<TimelineItem>([...plan, ...logged, ...projected]);
+    const split = !quick && !compact && !sidePanel && settings.scheduleTimelineLayout === 'split';
+    const timelineItems = split ? layoutOverlappingCalendar<TimelineItem>(plan, anchorBlock)
+      : layoutOverlappingCalendar<TimelineItem>([...plan, ...logged, ...projected], anchorBlock);
     const recordedItems = split ? layoutOverlappingCalendar<TimelineItem>([...logged, ...projected]) : [];
     const itemMinimum = HOUR_HEIGHT / 2;
     const planWidth = calendarLaneMinimumWidth(timelineItems, itemMinimum, 4);
@@ -670,17 +763,32 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       if (entry.type === 'recorded') return <RecordedTimeTile key={placement.key} placement={{ ...placement, item: entry.value }}
         style={timelineStyle(placement)} hourHeight={HOUR_HEIGHT} compact={compact || placement.widthPct < 50} onOpen={openRecordedBlock} />;
       const segment = entry.value;
-      return <ScheduleSegmentCard key={placement.key} segment={segment} style={timelineStyle(placement)}
+      const clearWidth = timelineItems.reduce((width, item) => (
+        item.zIndex > placement.zIndex && item.leftPct > placement.leftPct &&
+        item.top < placement.top + placement.height && placement.top < item.top + item.height
+          ? Math.min(width, item.leftPct - placement.leftPct) : width
+      ), placement.widthPct);
+      const nextDateId = toDateId(addDays(date, 1));
+      const blockTasks = segment.isLogged ? [] : blockTrackingTasks(segment, dateId, nextDateId, [
+        ...(tasksByDate[dateId] ?? []),
+        ...(blockSlot(segment, dateId).end > DAY_END_MINUTES ? tasksByDate[nextDateId] ?? [] : []),
+      ]).filter(({ task }) => task.status !== 'dropped');
+      return <ScheduleSegmentCard key={placement.key} segment={segment} style={{
+        ...timelineStyle(placement),
+        '--schedule-block-safe-width': `${clearWidth / placement.widthPct * 100}%`,
+      } as React.CSSProperties}
         height={placement.height} compact={compact || placement.widthPct < 40} gesture={gesture}
         target={{ id: placement.key, title: segment.name, slot: blockSlot(segment, dateId), dailyBlock: true }}
         goalTitles={goals.filter(goal => segment.goalIds?.includes(goal.id)).map(goal => goal.title)}
         colorClass={dailyBlockGradient(daySegments.indexOf(segment))}
-        tasks={(tasksByDate[dateId] ?? []).filter(task => task.segmentId === segment.id && task.status !== 'dropped')}
+        tasks={blockTasks} showCompleted={showCompleted}
+        onDeleteKey={event => requestBlockDelete(event, segment, dateId)}
         onInspectTask={setInspectingTask}
         onToggleTask={toggleTaskStatus}
         habitStates={Object.fromEntries(segment.habits.map(habit => [habit.id, historyLogs[habit.id]?.[dateId]]))}
         onToggleHabit={(habit, state) => updateHistoryState(habit.id, dateId, state)}
         onEdit={() => { setSelectedDate(date); setViewMode('day'); openSegmentModal(segment); }}
+        onTrack={() => { if (dateId !== selectedDateId) setSelectedDate(date); setTrackingSegmentId(segment.id); }}
         onAction={action => {
           if (action === 'delete') {
             if (dateId !== selectedDateId) setSelectedDate(date);
@@ -693,7 +801,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     return (
       <div key={dateId} data-schedule-date={dateId} className="schedule-day-column relative border-l border-border/55"
         style={{ "--schedule-day-width": `${dayMinimum}px` } as React.CSSProperties}>
-        <div data-selected={compact && dateId === selectedDateId || undefined}
+        {(compact || quick) && <div data-selected={compact && dateId === selectedDateId || undefined}
           className="schedule-day-header text-left flex items-center justify-between">
           <button type="button" onClick={() => { if (compact) { setSelectedDate(date); setViewMode('day'); } }}
             disabled={!compact} aria-current={isToday ? 'date' : undefined}
@@ -716,23 +824,23 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             </Button>
           )}
           {split && !quick && <span className="schedule-lane-label flex justify-end gap-2 text-[10px] text-muted-foreground"><span>Plan</span><span>Focus activity</span></span>}
-        </div>
+        </div>}
 
-        <div data-schedule-shelf={dateId} className="schedule-shelf"
+        {(compact || quick) && <div data-schedule-shelf={dateId} className="schedule-shelf"
           style={{ height: shelfHeight }} onDragOver={event => event.preventDefault()}
           onDrop={event => handleTaskDrop(event, dateId)}>
-          {dayTasksExpanded ? <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-items">
+          {legacyShelfExpanded ? <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-items">
             {allDayEvents.map(event => renderEvent(event))}
             {floatingTasks.map(task => renderCalendarTask(task, true))}
             {!allDayEvents.length && !floatingTasks.length && <span className="text-xs text-muted-foreground">No all-day items</span>}
           </div> : <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-preview">
             {allDayEvents[0] && renderEvent(allDayEvents[0], undefined, true)}
-            {(floatingTasks.length > 0 || allDayEvents.length > 1) && <button type="button" onClick={() => setDayTasksExpanded(true)}
+            {(floatingTasks.length > 0 || allDayEvents.length > 1) && <button type="button" onClick={() => setLegacyShelfExpanded(true)}
               className="shrink-0 rounded-md px-1.5 py-1 text-[10px] font-medium text-primary hover:bg-primary/10">
               {floatingTasks.length ? `${floatingTasks.length} unscheduled` : ''}{floatingTasks.length && allDayEvents.length > 1 ? ' · ' : ''}{allDayEvents.length > 1 ? `+${allDayEvents.length - 1} all-day` : ''}
             </button>}
           </div>}
-        </div>
+        </div>}
 
         <div data-schedule-timeline={dateId} className="schedule-time-grid"
           style={{ height: HOURS.length * HOUR_HEIGHT, '--schedule-hour': `${HOUR_HEIGHT}px` } as React.CSSProperties}
@@ -819,7 +927,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         </DialogContent>
       </Dialog>
       <AlertDialog open={Boolean(segmentToDelete)} onOpenChange={open => { if (!open && !deletingSegment) setSegmentToDelete(null); }}>
-        <AlertDialogContent>
+          <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete {segmentToDelete?.name}?</AlertDialogTitle>
             <AlertDialogDescription>Linked tasks will stay in your task list.</AlertDialogDescription>
@@ -832,25 +940,32 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         </AlertDialogContent>
       </AlertDialog>
       <SegmentModal isOpen={segmentModalOpen} segment={editingSegment} onSave={createSegment} onUpdate={updateSegment} onDelete={deleteSegment} availableHabits={savedHabits} availableGoals={goals} availableTasks={selectedDayTasks} onClose={() => { setSegmentModalOpen(false); setEditingSegment(null); }} />
-      <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} notes={trackingSegment?.notes} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
+      <HabitTrackingModal isOpen={Boolean(trackingSegment)} title={trackingSegment?.name ?? 'Track block'} subtitle={trackingSegment ? `${trackingSegment.startTime}–${trackingSegment.endTime}` : undefined} habits={trackingSegment?.habits ?? []} historyLogs={historyLogs} dateId={selectedDateId} onUpdateState={async (habitId, state) => { if (trackingSegment) await updateHabitState(trackingSegment.id, habitId, state); }} notes={trackingSegment?.notes ?? ''} tasks={trackingTasks} onUpdateTaskStatus={setTaskStatus} onUpdateNotes={trackingSegment ? (notes) => updateSegment(trackingSegment.id, { notes }) : undefined} onClose={() => setTrackingSegmentId(null)} />
       </>, document.body)}
 
-      <div className="schedule-workspace">
+      <div className="schedule-workspace" ref={workspaceRef}>
         {(!quick || chill) && <div className="schedule-action-bar">
           <div className="schedule-actions">
-          {!quick && <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button size="sm"><Plus className="mr-1 size-4" /> Add <ChevronDown className="ml-1 size-3" /></Button></DropdownMenuTrigger>
-            <DropdownMenuContent align="start">
-              <DropdownMenuItem onSelect={() => openNewEvent()}>Event</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setTaskSeed({ date: selectedDateId })}>Task</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { setViewMode('day'); openSegmentModal(); }}>Daily block</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => { setShowPlannerSummary(false); setShowTemplates(true); }}>Use a template</DropdownMenuItem>
+          {!quick && <DropdownMenu open={addOpen} onOpenChange={setAddOpen}>
+            <DropdownMenuTrigger asChild><Button ref={addTrigger} size="sm" aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:add')}><Plus className="mr-1 size-4" /> Add <ChevronDown className="ml-1 size-3" /></Button></DropdownMenuTrigger>
+            <DropdownMenuContent align="start" onCloseAutoFocus={() => {
+              const selection = addSelection.current;
+              addSelection.current = null;
+              if (selection) requestAnimationFrame(selection);
+            }}>
+              <DropdownMenuItem onSelect={() => { addSelection.current = () => setTaskSeed({ date: selectedDateId }); }}>Task</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { addSelection.current = () => openNewEvent(); }}>Event</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { if (!showTemplates) togglePlansPanel(); else setShowPlannerSummary(false); }}>Reusable plan</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => { addSelection.current = () => { setViewMode('day'); openSegmentModal(); }; }}>Daily block</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>}
             {!quick && viewMode !== 'month' && (viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId)) &&
               <Button size="sm" variant="ghost" onClick={() => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }} title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, 'schedule:now')}>Now</Button>}
             {!quick && <>
-            <Button size="sm" variant="ghost" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)}>Day’s tasks</Button>
+            {viewMode === 'day' && <Button ref={taskPanelTrigger} size="sm" variant="ghost" aria-expanded={dayTasksExpanded} aria-controls={`${calendarId}-day-tasks`}
+              aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:tasks')} onClick={toggleTasksPanel}>Day’s Tasks</Button>}
+            <Button ref={plansPanelTrigger} size="sm" variant="ghost" aria-expanded={showTemplates}
+              aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:plans')} onClick={togglePlansPanel}>Reusable Plans</Button>
             <Button size="sm" variant="ghost" onClick={() => setLocation(`/daily-blocks?date=${selectedDateId}`)}>Manage blocks</Button>
             <Button size="sm" variant="ghost" aria-expanded={showPlannerSummary} aria-controls={summaryId} onClick={() => setShowPlannerSummary(value => !value)}>{showPlannerSummary ? 'Back to calendar' : 'Summary'}</Button>
             </>}
@@ -868,12 +983,59 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           </div>)}
         </div>}
         {calendarEventState.eventError && <p role="status" className="px-4 py-2 text-xs text-destructive">{calendarEventState.eventError}</p>}
-        {showTemplates && !showPlannerSummary && <section aria-label="Block templates" className="border-b border-border bg-card p-3 sm:p-5">
-          <div className="mb-2 flex justify-end"><Button type="button" size="sm" variant="ghost" onClick={() => setShowTemplates(false)}>Close templates</Button></div>
-          <HabitTemplatesPanel dateId={selectedDateId} />
-        </section>}
         <div className="schedule-view-panel" data-open={!showPlannerSummary} ref={node => node?.toggleAttribute('inert', showPlannerSummary)} aria-hidden={showPlannerSummary}>
           <div className="schedule-view-panel-inner">
+          <div className="schedule-planning-grid" data-docked={sidePanel ?? undefined}>
+            {!quick && viewMode === 'day' && <div className="schedule-fixed-top">
+              <div className="schedule-fixed-controls" data-schedule-shelf={selectedDateId} data-schedule-event-shelf>
+                {canDock && (dayTasksExpanded || showTemplates) && <Button type="button" variant="ghost" size="icon"
+                  aria-label={sidePanel ? 'Return planning panel above timeline' : 'Move planning panel to right column'}
+                  aria-keyshortcuts={shortcutBinding(settings.keyboardBindings, 'schedule:dock')}
+                  title={sidePanel ? 'Return planning panel above timeline' : 'Move planning panel to right column'} onClick={togglePanelDock}>
+                  {sidePanel ? <PanelRightClose className="size-4" /> : <PanelRightOpen className="size-4" />}
+                </Button>}
+                <button type="button" className="schedule-panel-toggle" aria-expanded={eventsExpanded}
+                  aria-controls={`${calendarId}-all-day-events`} onClick={() => setEventsExpanded(value => !value)}>
+                  <ChevronDown className="size-4" /> All-day Events
+                  <span className="schedule-panel-count">{(eventsByDate[selectedDateId] ?? []).filter(allDayOrUntimed).length}</span>
+                </button>
+                <span className="ml-auto pr-3 text-[10px] text-muted-foreground">{!sidePanel && <>{formatMinutes(totalFocusMinutes)} focus · {formatMinutes(Math.floor(selectedChillSeconds / 60))} break · </>}{formatMinutes(plannedMinutes(selectedDateId))} planned</span>
+              </div>
+              <div id={`${calendarId}-all-day-events`} hidden={!eventsExpanded} className="schedule-panel-body schedule-event-strip">
+                {(eventsByDate[selectedDateId] ?? []).filter(allDayOrUntimed).map(event => renderEvent(event))}
+                {!(eventsByDate[selectedDateId] ?? []).some(allDayOrUntimed) && <p className="text-xs text-muted-foreground">No all-day events.</p>}
+              </div>
+            </div>}
+            {!quick && viewMode === 'day' && <section id={`${calendarId}-day-tasks`} aria-label="Day’s Tasks" className="schedule-planning-panel schedule-task-panel" hidden={!dayTasksExpanded}>
+              <div className="schedule-panel-heading">
+                <button type="button" className="schedule-panel-toggle" aria-expanded onClick={toggleTasksPanel}><ChevronDown className="size-4" /> Day’s Tasks</button>
+                <Button variant="ghost" size="sm" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)}>Open task list</Button>
+              </div>
+              <div className="schedule-panel-body schedule-task-panel-body"
+                data-schedule-shelf={selectedDateId} data-schedule-task-shelf onDragOver={event => event.preventDefault()} onDrop={event => handleTaskDrop(event, selectedDateId)}>
+                {!!suggestions.length && <div className="schedule-recurring-suggestions">
+                  <strong className="text-xs">Suggested block assignments</strong>
+                  {suggestions.map(({ taskIds, blocks }) => <div className="flex flex-wrap items-center gap-1.5" key={taskIds.join(',')}>
+                    {blocks.map(block => <Button key={block.id} type="button" size="sm" variant="outline" disabled={suggestionBusy}
+                      onClick={() => void applySuggestion(taskIds, block)}>Add {taskIds.length} to {block.name} · {block.startTime}</Button>)}
+                  </div>)}
+                </div>}
+                <div className="schedule-task-groups">
+                  {Object.entries(dayTaskGroups).map(([label, tasks]) => <section key={label} aria-label={label} className="schedule-task-group">
+                    <h3>{label} <span className="schedule-panel-count">{tasks.length}</span></h3>
+                    {tasks.map(task => <div key={task.id}>
+                      {renderCalendarTask(task)}
+                      {label === 'Overdue' && <span className="block px-2 text-[10px] text-muted-foreground">Due {task.dueDate || task.dateId}</span>}
+                    </div>)}
+                    {!tasks.length && <p className="px-2 text-[11px] text-muted-foreground">None</p>}
+                  </section>)}
+                </div>
+              </div>
+            </section>}
+            {!quick && showTemplates && <section aria-label="Reusable Plans" className="schedule-planning-panel schedule-plan-panel">
+              <div className="schedule-panel-heading"><button type="button" className="schedule-panel-toggle" aria-expanded onClick={togglePlansPanel}><ChevronDown className="size-4" /> Reusable Plans</button></div>
+              <div className="schedule-panel-body"><HabitTemplatesPanel dateId={selectedDateId} embedded /></div>
+            </section>}
         <section className="schedule-scroll" ref={scrollRef} data-today-agenda-drop={quick || undefined} data-keyboard-primary data-keyboard-canvas data-keyboard-calendar
           tabIndex={0} aria-label={`${viewMode} calendar`} onKeyDown={onCalendarKey}
           onBlur={event => { if (!(event.relatedTarget instanceof Node) || !event.currentTarget.contains(event.relatedTarget)) setCursorMinute(null); }}
@@ -881,14 +1043,14 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           key={viewMode === 'month' ? 'month' : 'timeline'}>
           {viewMode !== 'month' ? <div key={`${viewMode}-${rangeStart}`} className={`schedule-time-columns ${viewMode === 'week' ? 'schedule-time-columns-week' : ''}`}>
             <div className="schedule-time-gutter">
-              <div className="schedule-day-header justify-center"><span className="text-[10px] text-muted-foreground">Time</span></div>
+              {(viewMode === 'week' || quick) && <><div className="schedule-day-header justify-center"><span className="text-[10px] text-muted-foreground">Time</span></div>
               <div className="schedule-shelf flex items-start justify-center" style={{ height: shelfHeight }}>
-                <button type="button" aria-expanded={dayTasksExpanded} onClick={() => setDayTasksExpanded(value => !value)}
+                <button type="button" aria-expanded={legacyShelfExpanded} onClick={() => setLegacyShelfExpanded(value => !value)}
                   aria-controls={(viewMode === 'week' ? weekDateIds : [selectedDateId]).map(id => `${calendarId}-shelf-${id}`).join(' ')}
                   className="flex flex-col items-center gap-0.5 rounded text-[9px] text-muted-foreground hover:text-primary">
-                  <ChevronDown className={`size-3 transition-transform motion-reduce:transition-none ${dayTasksExpanded ? '' : '-rotate-90'}`} />All day
+                  <ChevronDown className={`size-3 transition-transform motion-reduce:transition-none ${legacyShelfExpanded ? '' : '-rotate-90'}`} />All day
                 </button>
-              </div>
+              </div></>}
               <div className="relative" style={{ height: HOURS.length * HOUR_HEIGHT }}>
                 {HOURS.map(hour => <div key={hour} className="schedule-hour-label" style={{ top: hour * HOUR_HEIGHT }}>
                   {clockLabel(hour * 60)}
@@ -916,14 +1078,14 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                     data-selected={date === selectedDateId || undefined} aria-label={format(day, 'EEEE, MMMM d, yyyy')} aria-current={date === todayId ? 'date' : undefined} onClick={openDay}>{format(day, 'd')}</button>
                   {items.slice(0, 3).map(item => {
                     if (item.type === 'event') return renderEvent(item.event, undefined, true);
-                    if (item.type === 'segment') return <button key={`segment:${item.segment.id}`} type="button" className="schedule-entry schedule-month-entry schedule-block" onClick={() => { openDay(); openSegmentModal(item.segment); }} title={item.segment.name}>
+                    if (item.type === 'segment') return <button key={`segment:${item.segment.id}`} type="button" className="schedule-entry schedule-month-entry schedule-block" onKeyDown={event => requestBlockDelete(event, item.segment, date)} onClick={() => { openDay(); if (item.segment.isLogged) openSegmentModal(item.segment); else setTrackingSegmentId(item.segment.id); }} title={item.segment.name}>
                       <DailyBlockAccent colorClass={dailyBlockGradient((segmentsByDate[date] ?? []).indexOf(item.segment))} className="schedule-block-accent" />
                       <span className="schedule-block-title task-detail-trigger">{item.segment.name}</span>
                     </button>;
                     const task = item.task;
                     const target = taskTarget(task);
                     const color = categories.find(category => category.id === task.categoryId)?.color;
-                    return <button key={`task:${task.id}`} type="button"
+                    return <button key={`task:${task.id}`} type="button" data-focused-delete-task={task.id}
                       className={`schedule-entry schedule-month-entry ${task.status === 'finished' ? 'line-through opacity-65' : 'schedule-movable'}`}
                       style={calendarAccent(validScheduleColor(color) ?? '#8457d5')} title={task.title}
                       onPointerDown={task.status === 'pending' ? event => gesture.start(event, target) : undefined}
@@ -939,6 +1101,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             </div>
           </div>}
         </section>
+          </div>
           </div>
         </div>
         <div id={summaryId} data-keyboard-primary tabIndex={-1} className="schedule-view-panel" data-open={showPlannerSummary} ref={node => node?.toggleAttribute('inert', !showPlannerSummary)} aria-hidden={!showPlannerSummary}>

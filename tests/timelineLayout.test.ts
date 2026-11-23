@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { layoutTimeline } from '../src/utils/timelineLayout';
+import { layoutOverlappingCalendar, layoutTimeline } from '../src/utils/timelineLayout';
 import { segmentTimelineBounds } from '../src/utils/dailyBlockTime';
 import type { TimeSegment } from '../src/types/habits';
 
@@ -78,3 +78,19 @@ assert.ok(mixed[2].zIndex > mixed[1].zIndex && mixed[1].zIndex > mixed[0].zIndex
 
 const midnight = segmentTimelineBounds({ startTime: '23:59', endTime: '00:30', endsNextDay: true } as TimeSegment, 60);
 assert.ok(midnight.top + midnight.height <= 24 * 60);
+
+
+// A task starting before a daily block does not take the block's lane.
+const anchored = layoutOverlappingCalendar([
+  interval('early-task', 10, 35), interval('block', 20, 100),
+  interval('later-task', 45, 45), interval('later-overlap', 60, 20),
+  interval('after-block', 120, 20),
+], item => item.key === 'block');
+const byKey = new Map(anchored.map(tile => [tile.key, tile]));
+assert.equal(byKey.get('block')?.layer, 0);
+assert.equal(byKey.get('early-task')?.layer, 1);
+assert.equal(byKey.get('later-task')?.layer, 1);
+assert.equal(byKey.get('later-overlap')?.layer, 2);
+assert.equal(byKey.get('after-block')?.leftPct, 0);
+assert.equal(byKey.get('early-task')?.top, 10);
+assert.ok(byKey.get('block')!.widthPct > byKey.get('early-task')!.leftPct);

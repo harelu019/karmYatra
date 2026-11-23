@@ -561,7 +561,7 @@ export function previewRecurringSeriesChange(
 
 export function createRecurringOccurrence(source: SegmentTask, seriesId: string, dateId: string, dueDate = source.dueDate ? dateId : undefined): SegmentTask {
   const { completedAt, completionDates, actualMinutes, attributedDayId, deletedAt, lastTaskMutationId, dueDate: sourceDeadline,
-    recurrenceRules, recurrenceFieldChanges, recurrenceFieldOverrides, recurrenceException, recurrenceCarry, updatedAt, resolved, ...template } = source;
+    segmentTemplateId, recurrenceRules, recurrenceFieldChanges, recurrenceFieldOverrides, recurrenceException, recurrenceCarry, updatedAt, resolved, ...template } = source;
   return {
     ...template, id: getRecurrenceOccurrenceId(seriesId, dateId), dateId, recurrenceDateId: dateId,
     recurrenceSeriesId: seriesId, status: 'pending', isInbox: false,

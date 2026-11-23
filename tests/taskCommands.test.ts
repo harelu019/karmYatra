@@ -546,3 +546,18 @@ test('deleting a goal unlinks stored children and tasks while preserving other c
     assert.deepEqual((await getDoc(goalRef(other))).data(),{title:'Keep other'});
   }
 });
+
+test('a saved-only assignment cannot write a projected occurrence or resurrect a deleted task', async () => {
+  const root = task('assign-existing-series', { recurrence: { type: 'daily' } });
+  const existing = task('assign-existing-task');
+  const deleted = task('assign-deleted-task', { deletedAt: todayId + 'T11:00:00Z' });
+  await create([root, existing, deleted]);
+  const projectedId = getRecurrenceOccurrenceId(root.id, nextDay);
+  const result = await commitTaskChanges(context([root, existing, deleted]), [existing.id, projectedId, deleted.id], 'Link saved tasks',
+    tasks => new Map(tasks.map(item => [item.id, { segmentId: 'block', segmentName: 'Study' }])),
+    { requireSaved: true, skipUnavailable: true });
+  assert.equal(result.changes.length, 1);
+  assert.equal((await snapshot(existing.id))?.segmentId, 'block');
+  assert.equal(await snapshot(projectedId), undefined);
+  assert.equal((await snapshot(deleted.id))?.segmentId, '');
+});

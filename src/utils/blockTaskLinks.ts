@@ -11,7 +11,7 @@ export function blockTaskLinkPatch(
   task: SegmentTask,
   change: BlockTaskLinkChange,
   dateId: string,
-  block: { id: string; name: string },
+  block: { id: string; name: string; sourceTemplateId?: string },
 ): TaskPatch {
   if (task.dateId !== dateId || task.isInbox || task.deletedAt || task.status === 'dropped') {
     throw new Error('A selected task is no longer on this day. Reopen the block to refresh its tasks.');
@@ -25,6 +25,8 @@ export function blockTaskLinkPatch(
   return {
     segmentId: nextBlockId,
     segmentName: change.linked ? block.name : '',
+    ...(task.segmentTemplateId || (change.linked && block.sourceTemplateId)
+      ? { segmentTemplateId: change.linked ? block.sourceTemplateId : undefined } : {}),
     ...(change.linked && currentBlockId !== block.id
       ? { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined }
       : {}),

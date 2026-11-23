@@ -57,7 +57,10 @@ export function useScheduleGesture(
     if (!next) return;
     const { dateId, start, end } = next.slot;
     const attr = next.shelf ? 'data-schedule-shelf' : 'data-schedule-timeline';
-    const destination = scrollRef.current?.querySelector<HTMLElement>(`[${attr}="${dateId}"]`);
+    const scope = next.shelf ? scrollRef.current?.closest('.schedule-planning-grid') ?? scrollRef.current : scrollRef.current;
+    const excludedShelf = !next.shelf ? '' : next.item.id.startsWith('event:')
+      ? ':not([data-schedule-task-shelf])' : ':not([data-schedule-event-shelf])';
+    const destination = scope?.querySelector<HTMLElement>(`[${attr}="${dateId}"]${excludedShelf}`);
     if (!destination) return;
     if (next.shelf) {
       destination.setAttribute('data-drop-target', 'true');
@@ -80,6 +83,8 @@ export function useScheduleGesture(
     const { x, y, item, kind, grabOffset } = gesture;
     const under = document.elementFromPoint(x, y);
     const shelf = under?.closest<HTMLElement>('[data-schedule-shelf]');
+    if (shelf?.hasAttribute('data-schedule-task-shelf') && item.id.startsWith('event:')) return null;
+    if (shelf?.hasAttribute('data-schedule-event-shelf') && !item.id.startsWith('event:')) return null;
     const timeline = under?.closest<HTMLElement>('[data-schedule-timeline]');
     if (!item.dailyBlock && kind === 'move' && (shelf || item.allDay && timeline)) {
       const dateId = shelf?.dataset.scheduleShelf ?? timeline?.dataset.scheduleTimeline;

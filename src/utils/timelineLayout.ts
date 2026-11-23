@@ -90,32 +90,48 @@ export function layoutTimeline<T>(intervals: TimelineInterval<T>[]): TimelinePla
 }
 
 /** Use non-overlapping widths, with room to expand when neighboring columns are empty. */
-export function layoutCalendarColumns<T>(intervals: TimelineInterval<T>[]): TimelinePlacement<T>[] {
+export function layoutCalendarColumns<T>(
+  intervals: TimelineInterval<T>[], isAnchor: (interval: TimelineInterval<T>) => boolean = () => false,
+): TimelinePlacement<T>[] {
   const sorted = [...intervals].sort((a, b) => a.top - b.top || b.height - a.height || a.key.localeCompare(b.key));
   const result: TimelinePlacement<T>[] = [];
-  let group: TimelinePlacement<T>[][] = [];
+  let collision: TimelineInterval<T>[] = [];
   let groupEnd = -Infinity;
   const overlaps = (a: TimelineInterval<T>, b: TimelineInterval<T>) =>
     a.top < b.top + b.height && b.top < a.top + a.height;
   const flush = () => {
-    for (const column of group) {
+    const anchors = collision.filter(isAnchor);
+    const other = collision.filter(item => !isAnchor(item));
+    const lanes: TimelinePlacement<T>[][] = [];
+    const pinned: TimelinePlacement<T>[] = [];
+    function place(item: TimelineInterval<T>, isPinned: boolean) {
+      let layer = 0;
+      if (!isPinned) {
+        for (const anchor of pinned) if (overlaps(anchor, item)) layer = Math.max(layer, anchor.layer + 1);
+      }
+      while (lanes[layer]?.some(placed => overlaps(placed, item))) layer++;
+      const entry = { ...item, layer, maxLayer: 0, zIndex: layer, leftPct: 0, widthPct: 100 };
+      (lanes[layer] ??= []).push(entry);
+      if (isPinned) pinned.push(entry);
+    }
+    for (const item of anchors) place(item, true);
+    for (const item of other) place(item, false);
+    for (const column of lanes) {
       for (const placement of column) {
         let end = placement.layer + 1;
-        while (end < group.length && !group[end].some(item => overlaps(item, placement))) end++;
-        placement.maxLayer = group.length - 1;
-        placement.leftPct = placement.layer / group.length * 100;
-        placement.widthPct = (end - placement.layer) / group.length * 100;
+        while (end < lanes.length && !lanes[end].some(item => overlaps(item, placement))) end++;
+        placement.maxLayer = lanes.length - 1;
+        placement.leftPct = placement.layer / lanes.length * 100;
+        placement.widthPct = (end - placement.layer) / lanes.length * 100;
         result.push(placement);
       }
     }
-    group = [];
+    collision = [];
     groupEnd = -Infinity;
   };
   for (const item of sorted) {
     if (item.top >= groupEnd) flush();
-    const available = group.findIndex(column => !overlaps(column[column.length - 1], item));
-    const layer = available === -1 ? group.length : available;
-    (group[layer] ??= []).push({ ...item, layer, maxLayer: 0, zIndex: layer, leftPct: 0, widthPct: 100 });
+    collision.push(item);
     groupEnd = Math.max(groupEnd, item.top + item.height);
   }
   flush();
@@ -143,8 +159,10 @@ export function timelineTileBounds(start: number, end: number, hourHeight: numbe
 }
 
 /** Let adjacent columns overlap while preserving a visible strip on every card. */
-export function layoutOverlappingCalendar<T>(intervals: TimelineInterval<T>[]): TimelinePlacement<T>[] {
-  return layoutCalendarColumns(intervals).map(placement => ({
+export function layoutOverlappingCalendar<T>(
+  intervals: TimelineInterval<T>[], isAnchor?: (interval: TimelineInterval<T>) => boolean,
+): TimelinePlacement<T>[] {
+  return layoutCalendarColumns(intervals, isAnchor).map(placement => ({
     ...placement,
     widthPct: Math.min(100 - placement.leftPct, placement.widthPct + 40 / (placement.maxLayer + 1)),
   }));

@@ -64,6 +64,7 @@ export function shortcutScope(id: string): string {
 export function shortcutScopesOverlap(a: string, b: string) {
   const first = shortcutScope(a), second = shortcutScope(b);
   if (first === second || first === 'workspace' || second === 'workspace') return true;
+  if ((a === 'list:delete' && second === 'schedule') || (b === 'list:delete' && first === 'schedule')) return true;
   if (first === 'create' || second === 'create') {
     const other = first === 'create' ? second : first;
     return other !== 'schedule';
