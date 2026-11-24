@@ -1,3 +1,4 @@
+import { TOGGLE_IMMERSIVE_INSPIRATION_EVENT } from '@/utils/breakInspiration';
 import { ImmersiveBreakLayout } from './BreakInspiration';
 import { AmbientSoundPill } from './AmbientSoundPill';
 import { FocusNotesPill } from './FocusNotesPill';
@@ -63,7 +64,8 @@ export function BreakImmersiveOverlay() {
         const binding = shortcutBinding(settings.keyboardBindings, id);
         return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
       };
-      if (matches('focus:zen')) { event.preventDefault(); leave(); }
+      if (matches('inspiration')) { event.preventDefault(); window.dispatchEvent(new Event(TOGGLE_IMMERSIVE_INSPIRATION_EVENT)); }
+      else if (matches('focus:zen')) { event.preventDefault(); leave(); }
       else if (matches('focus:toggle')) {
         event.preventDefault();
         if (standalone) {

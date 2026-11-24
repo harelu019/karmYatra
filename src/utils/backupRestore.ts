@@ -1,9 +1,13 @@
-import { collection, getDocs, writeBatch, doc } from '@/lib/dataStore';
+import { collection, getFullCollectionForBackup, writeBatch, doc } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { BACKUP_COLLECTIONS, chunks, type BackupCollection, type BackupItem } from './backupValidation';
 import { validateBackupText } from './backupValidationClient';
 import { saveTextFile } from '@/lib/platform/files';
 import { DAY_CHALLENGES_COLLECTION } from './dayChallenges';
+import { listOfflineIntents } from '@/lib/offlineIntentQueue';
+import { projectOfflineIntents } from './offlineIntentProjection';
+import { projectCheckInNotes } from './checkInNotesProjection';
+import { readAccountOutbox } from '@/lib/storage/localDatabase';
 
 export interface KarmyatraFullBackup {
   schemaVersion: 2;
@@ -16,16 +20,32 @@ export interface KarmyatraFullBackup {
 export async function exportAllUserData(uid: string): Promise<{ saved: boolean; cachedOffline: boolean }> {
   if (!uid) throw new Error('User not authenticated');
   const data: KarmyatraFullBackup['data'] = {};
-  let cachedOffline = false;
+  let cachedOffline = (await readAccountOutbox(uid)).length > 0;
   for (const name of BACKUP_COLLECTIONS) {
-    const snapshot = await getDocs(collection(db, 'users', uid, name)).catch((failure: unknown) => {
+    const snapshot = await getFullCollectionForBackup(collection(db, 'users', uid, name)).catch((failure: unknown) => {
       if (name === DAY_CHALLENGES_COLLECTION && failure && typeof failure === 'object' && 'code' in failure && failure.code === 'permission-denied') {
         throw new Error('The account could not read Challenges. A full backup cannot be verified until this workspace has access to its challenges.');
       }
       throw failure;
     });
-    if (snapshot.metadata.fromCache) cachedOffline = true;
+    if (snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) cachedOffline = true;
     data[name] = snapshot.docs.map(item => ({ ...item.data(), id: item.id })).filter(item => name !== 'calendarEvents' || (item as BackupItem).source !== 'google');
+  }
+  // Export the same locally visible values the workspace displays, including
+  // commands durably staged for server confirmation.
+  const intents = await listOfflineIntents(uid);
+  if (intents.length) {
+    cachedOffline = true;
+    data.promises = projectOfflineIntents(data.promises ?? [], intents, 'promise');
+    data[DAY_CHALLENGES_COLLECTION] = projectOfflineIntents(data[DAY_CHALLENGES_COLLECTION] ?? [], intents, 'challenge');
+    const reflections = (data.reflections ?? []).map(item => ({
+      ...item, date: typeof item.date === 'string' ? item.date : item.id,
+      good: typeof item.good === 'string' ? item.good : '',
+      wrong: typeof item.wrong === 'string' ? item.wrong : '',
+      improve: typeof item.improve === 'string' ? item.improve : '',
+      createdAt: typeof item.createdAt === 'string' ? item.createdAt : '',
+    }));
+    data.reflections = projectCheckInNotes(reflections, intents).map(item => ({ ...item, id: item.id || item.date }));
   }
   const payload: KarmyatraFullBackup = {
     schemaVersion: 2,

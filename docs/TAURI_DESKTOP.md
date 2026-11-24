@@ -23,6 +23,32 @@ including when the window is minimized or hidden to the tray. Closing the app
 process stops timer completion handling and scheduled notifications; no network
 connection is required while the app remains open.
 
+### Desktop recovery snapshots
+
+The main window debounces recovery saves after edits and also saves when it
+becomes hidden. Saves are serialized and coalesced; edits arriving during a save
+request a follow-up export. Snapshot v2 reads documents, pending device actions,
+account writes/deletes, and migration metadata in one IndexedDB transaction.
+Account replay history is preserved together with the values it will replay.
+Workspace-scoped localStorage caches and drafts accompany that recovery unit.
+
+Native snapshots live under the OS app-data directory in
+`snapshots/<sha256-workspace-id>/latest.json` and `previous.json`. The native layer
+accepts v1 and v2 recovery files, enforces a 64 MiB limit, and falls back to the
+previous file when the latest has invalid JSON, mismatched workspace metadata,
+or missing/wrongly typed recovery arrays. Snapshot v1 does not require the v2
+account outbox. Structural checks stream over document bodies without retaining
+another parsed history. File IO, JSON validation, durable writes, and rotation
+run on blocking workers, outside the native UI event loop. Atomic replacement
+uses write-through replacement on Windows and directory sync on Unix.
+
+Automatic recovery only runs for an empty workspace. Its write transaction
+rechecks documents, pending actions, account outbox, and migration metadata so
+an edit made while the file loads wins over stale recovery. Snapshot caches fill
+missing keys; they do not replace existing drafts. Recovery files stay plain
+JSON for existing-version compatibility. They are a local safety copy; the full
+backup/export flow remains available for a separately stored copy.
+
 ## Alarm presentation and background operation
 
 The break screen is mounted above the route switch, so it appears regardless of
@@ -82,10 +108,18 @@ remain inside the browser window.
 
 ## Native integration and permissions
 
-- Ambient focus sounds use a dedicated native audio worker on desktop rather
-  than the embedded WebView's suspendable Web Audio context. All seven sound
-  modes are generated offline, volume/start/stop operations stay ordered, and
-  the browser build retains Web Audio with the same controls.
+- The ambient mixer uses a dedicated native audio worker on desktop. Three
+  noise sources and seven original synthesized nature soundscapes work offline.
+  Active layers share one output stream; their gains are smoothed in place,
+  with coalesced slider updates. The bundled PCM nature loops play directly
+  from embedded bytes without copying a decoded buffer. The browser build
+  retains the same sounds and mixer controls using Web Audio. See
+  [ambient preset evidence and limitations](AMBIENT_SOUND_PRESETS.md).
+- One-shot native alarm streams release their audio device after playback. Alarm
+  ramps compute the existing gain envelope during playback and share the ringtone
+  buffer with the following loop, avoiding a separate 60-second PCM allocation
+  (about 10 MiB at the maximum ramp). The waveform, sample rate, stereo ambient
+  modes, ramp curve, and timer/alert policy are retained.
 - The platform layer uses native open/save dialogs and text-file access for
   settings, focus-session, habit, and full-workspace backup files. Browser
   builds continue to use browser download and file-selection flows.
@@ -137,8 +171,12 @@ subsequent app launches. No Google refresh token is requested or saved.
 This installation uses Desktop OAuth client
 `664744074166-ii0vgp26al0r0msmhd7musqol7kuae2e.apps.googleusercontent.com`
 in project `journalsabhitak`. Google requires its Desktop client secret for the
-token exchange. Download that client's JSON and save it privately at
-`~/.config/app.karmyatra.desktop/google-oauth-client.json` (mode 600). The app
+token exchange. In Google Cloud Console, select that project and open Google Auth Platform → Clients. Choose the matching Desktop app client. Download its JSON if available, or use your previously saved download. Save it under the following filename for the OS account that runs the app. Create the folder if needed.
+
+- Windows: `%APPDATA%\app.karmyatra.desktop\google-oauth-client.json` (paste the folder path into File Explorer).
+- Linux: `${XDG_CONFIG_HOME:-~/.config}/app.karmyatra.desktop/google-oauth-client.json` (mode 600).
+
+The app
 validates the JSON's `installed.client_id` before using it and reads the secret
 only in native code. Do not put the JSON in source control or a `VITE_` variable.
 A distributor may alternatively set `KARMYATRA_GOOGLE_CLIENT_SECRET` at build time;

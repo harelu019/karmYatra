@@ -1,4 +1,6 @@
 #[cfg(desktop)]
+mod ambient_audio;
+#[cfg(desktop)]
 mod google_oauth;
 #[cfg(desktop)]
 mod desktop_lifecycle;
@@ -9,14 +11,14 @@ mod desktop_snapshots;
 mod desktop {
     use rodio::{buffer::SamplesBuffer, OutputStream, Sink, Source};
     use std::sync::{
-        atomic::{AtomicBool, AtomicU64, Ordering},
+        atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering},
         Arc, Mutex,
     };
     use std::{
         collections::HashMap,
         sync::{mpsc, Condvar},
         thread,
-        time::{Duration, SystemTime, UNIX_EPOCH},
+        time::{Duration, Instant, SystemTime, UNIX_EPOCH},
     };
 
     use tauri::{
@@ -31,6 +33,47 @@ mod desktop {
     const QUICK_CAPTURE_SHORTCUT: &str = "Ctrl+Alt+Space";
     const AMBIENT_SAMPLE_RATE: u32 = 44_100;
     const AMBIENT_BUFFER_SECONDS: usize = 4;
+
+    /// A finite linear-gain prefix over a repeating source. Keeping the envelope
+    /// lazy avoids a second PCM allocation of up to 60 seconds (~10 MiB).
+    struct AlarmRamp<S> {
+        source: S,
+        sample_index: usize,
+        sample_count: usize,
+    }
+
+    impl<S: Source<Item = f32>> AlarmRamp<S> {
+        fn new(source: S, sample_count: usize) -> Self {
+            Self { source, sample_index: 0, sample_count }
+        }
+    }
+
+    impl<S: Source<Item = f32>> Iterator for AlarmRamp<S> {
+        type Item = f32;
+
+        fn next(&mut self) -> Option<Self::Item> {
+            if self.sample_index >= self.sample_count { return None; }
+            let sample = self.source.next()?;
+            let gain = 0.15 + 0.85 * self.sample_index as f32 / self.sample_count as f32;
+            self.sample_index += 1;
+            Some(sample * gain)
+        }
+    }
+
+    impl<S: Source<Item = f32>> Source for AlarmRamp<S> {
+        fn current_frame_len(&self) -> Option<usize> {
+            let remaining = self.sample_count.saturating_sub(self.sample_index);
+            Some(self.source.current_frame_len().map_or(remaining, |length| length.min(remaining)))
+        }
+
+        fn channels(&self) -> u16 { self.source.channels() }
+        fn sample_rate(&self) -> u32 { self.source.sample_rate() }
+        fn total_duration(&self) -> Option<Duration> {
+            Some(Duration::from_secs_f64(
+                self.sample_count as f64 / self.sample_rate() as f64 / self.channels() as f64,
+            ))
+        }
+    }
 
     #[derive(serde::Serialize)]
     #[serde(rename_all = "camelCase")]
@@ -135,13 +178,50 @@ mod desktop {
         Ok(())
     }
 
+    #[derive(serde::Deserialize)]
+    pub struct AmbientLayer { sound: String, gain: f32 }
+
+    impl Source for crate::ambient_audio::PcmLoop {
+        fn current_frame_len(&self) -> Option<usize> { None }
+        fn channels(&self) -> u16 { 2 }
+        fn sample_rate(&self) -> u32 { self.sample_rate }
+        fn total_duration(&self) -> Option<Duration> { None }
+    }
+
+    /// One-pole gain smoothing happens on the audio thread. Atomic targets do
+    /// not allocate or schedule timers; unchanged sources keep their position.
+    struct SmoothAmbient<S> { source: S, target: Arc<AtomicU32>, current: f32, coefficient: f32 }
+    impl<S: Source<Item = f32>> SmoothAmbient<S> {
+        fn new(source: S, target: Arc<AtomicU32>) -> Self {
+            let coefficient = 1.0 - (-1.0 / (0.04 * source.sample_rate() as f32 * source.channels() as f32)).exp();
+            Self { source, target, current: 0.0, coefficient }
+        }
+    }
+    impl<S: Source<Item = f32>> Iterator for SmoothAmbient<S> {
+        type Item = f32;
+        fn next(&mut self) -> Option<f32> {
+            let sample = self.source.next()?;
+            self.current += (f32::from_bits(self.target.load(Ordering::Relaxed)) - self.current) * self.coefficient;
+            Some(sample * self.current)
+        }
+    }
+    impl<S: Source<Item = f32>> Source for SmoothAmbient<S> {
+        fn current_frame_len(&self) -> Option<usize> { self.source.current_frame_len() }
+        fn channels(&self) -> u16 { self.source.channels() }
+        fn sample_rate(&self) -> u32 { self.source.sample_rate() }
+        fn total_duration(&self) -> Option<Duration> { self.source.total_duration() }
+    }
+
     /// Desktop ambient playback lives outside the embedded WebView. This avoids
     /// WebView autoplay and suspension behavior while keeping audio offline.
     pub(super) struct NativeAudioEngine {
         stream: Option<OutputStream>,
-        ambient_sink: Option<Sink>,
+        ambient_handle: Option<rodio::OutputStreamHandle>,
+        ambient_sinks: HashMap<String, (Sink, Arc<AtomicU32>, f32)>,
+        ambient_volume: f32,
         alarm_stream: Option<OutputStream>,
         alarm_sink: Option<Sink>,
+        alarm_cleanup_at: Option<Instant>,
         preview: bool,
         looping: bool,
     }
@@ -150,42 +230,99 @@ mod desktop {
         fn default() -> Self {
             Self {
                 stream: None,
-                ambient_sink: None,
+                ambient_handle: None,
+                ambient_sinks: HashMap::new(),
+                ambient_volume: 0.5,
                 alarm_stream: None,
                 alarm_sink: None, preview: false, looping: false,
+                alarm_cleanup_at: None,
             }
         }
     }
 
     impl NativeAudioEngine {
-        fn stop(&mut self) {
-            if let Some(sink) = self.ambient_sink.take() {
+        fn stop_alarm(&mut self) {
+            if let Some(sink) = self.alarm_sink.take() {
                 sink.stop();
             }
+            self.alarm_stream = None;
+            self.alarm_cleanup_at = None;
+            self.preview = false;
+            self.looping = false;
+        }
+
+        fn release_finished_alarm(&mut self) {
+            if self.alarm_cleanup_at.is_some_and(|deadline| deadline <= Instant::now()) {
+                if self.alarm_sink.as_ref().is_none_or(|sink| sink.empty()) {
+                    self.stop_alarm();
+                } else {
+                    // Device startup or an output interruption may delay completion.
+                    // Keep the stream alive until the sink actually finishes.
+                    self.alarm_cleanup_at = Some(Instant::now() + Duration::from_millis(250));
+                }
+            }
+        }
+
+        fn stop(&mut self) {
+            for (_, (sink, _, _)) in self.ambient_sinks.drain() { sink.stop(); }
+            self.ambient_handle = None;
             self.stream = None;
         }
 
-        fn start(&mut self, sound_type: &str, volume: f32) -> Result<(), String> {
-            let samples = generate_ambient_samples(sound_type)?;
-            self.stop();
-            let (stream, stream_handle) = OutputStream::try_default()
-                .map_err(|error| format!("No desktop audio output is available: {error}"))?;
-            let sink = Sink::try_new(&stream_handle)
-                .map_err(|error| format!("Desktop audio output could not be opened: {error}"))?;
-            sink.set_volume(volume.clamp(0.0, 1.0));
-            sink.append(SamplesBuffer::new(2, AMBIENT_SAMPLE_RATE, samples).repeat_infinite());
-            sink.play();
-            // OutputStream must remain owned for the full playback lifetime.
-            self.stream = Some(stream);
-            self.ambient_sink = Some(sink);
+        fn start(&mut self, layers: Vec<AmbientLayer>, volume: f32) -> Result<(), String> {
+            let mut wanted = HashMap::new();
+            for layer in layers {
+                if layer.sound == "none" { continue; }
+                if !["white", "pink", "brown", "rain", "ocean", "summer_night", "birds", "stream", "fireplace", "storm"].contains(&layer.sound.as_str()) {
+                    return Err(format!("Unsupported ambient sound: {}", layer.sound));
+                }
+                wanted.insert(layer.sound, if layer.gain.is_finite() { layer.gain.clamp(0.0, 1.0) } else { 0.0 });
+            }
+            if wanted.is_empty() { self.stop(); return Ok(()); }
+            let divisor = wanted.values().copied().sum::<f32>().max(1.0);
+            self.ambient_sinks.retain(|id, (sink, _, _)| { let keep = wanted.contains_key(id); if !keep { sink.stop(); } keep });
+            // All ambient layers share one output stream; layer changes retain
+            // existing sinks/cursors. The alert stream remains independent.
+            if self.stream.is_none() {
+                let (stream, handle) = OutputStream::try_default().map_err(|error| format!("No desktop audio output is available: {error}"))?;
+                self.stream = Some(stream);
+                self.open_ambient_layers(wanted, divisor, volume, &handle)?;
+            } else {
+                // rodio's stream handle can be retained without opening another device.
+                let handle = self.ambient_handle.as_ref().ok_or("Missing ambient output")?.clone();
+                self.open_ambient_layers(wanted, divisor, volume, &handle)?;
+            }
+            Ok(())
+        }
+
+        fn open_ambient_layers(&mut self, wanted: HashMap<String, f32>, divisor: f32, volume: f32, handle: &rodio::OutputStreamHandle) -> Result<(), String> {
+            self.ambient_handle = Some(handle.clone());
+            self.ambient_volume = if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 0.0 };
+            for (id, gain) in wanted {
+                let level = gain / divisor;
+                if let Some((_, target, previous)) = self.ambient_sinks.get_mut(&id) {
+                    *previous = level;
+                    target.store((level * self.ambient_volume).to_bits(), Ordering::Relaxed);
+                    continue;
+                }
+                let sink = Sink::try_new(handle).map_err(|error| format!("Desktop audio output could not be opened: {error}"))?;
+                let target = Arc::new(AtomicU32::new((level * self.ambient_volume).to_bits()));
+                if let Some(source) = crate::ambient_audio::embedded_loop(&id) {
+                    sink.append(SmoothAmbient::new(source?, target.clone()));
+                } else {
+                    sink.append(SmoothAmbient::new(SamplesBuffer::new(2, AMBIENT_SAMPLE_RATE, generate_ambient_samples(&id)?).repeat_infinite(), target.clone()));
+                }
+                sink.play();
+                self.ambient_sinks.insert(id, (sink, target, level));
+            }
             Ok(())
         }
 
         fn set_volume(&mut self, volume: f32) {
-            if let Some(sink) = &self.ambient_sink {
-                sink.set_volume(volume.clamp(0.0, 1.0));
+            self.ambient_volume = if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 0.0 };
+            for (_, target, level) in self.ambient_sinks.values() {
+                target.store((level * self.ambient_volume).to_bits(), Ordering::Relaxed);
             }
-
         }
 
         fn play_alarm_chime(
@@ -208,27 +345,34 @@ mod desktop {
             let is_alarm_ringtone = alarm_ringtone_pattern(preset).is_some();
             let mut samples = generate_chime_samples(preset, if is_alarm_ringtone { 1 } else { repeat_count.clamp(1, 5) });
             if continuous && !is_alarm_ringtone { samples.resize(samples.len() + AMBIENT_SAMPLE_RATE as usize / 2, 0.0); }
-            self.preview = preview;
-            self.looping = continuous;
-            if let Some(sink) = self.alarm_sink.take() {
-                sink.stop();
-            }
-            self.alarm_stream = None;
+            let playback_duration = Duration::from_secs_f64(samples.len() as f64 / AMBIENT_SAMPLE_RATE as f64);
+            self.stop_alarm();
             let (stream, stream_handle) = OutputStream::try_default()
                 .map_err(|error| format!("No desktop audio output is available: {error}"))?;
             let sink = Sink::try_new(&stream_handle)
                 .map_err(|error| format!("Desktop alarm audio could not be opened: {error}"))?;
             sink.pause();
             sink.set_volume(volume.clamp(0.0, 1.0));
-            if continuous && ramp_seconds > 0 {
-                let length = ramp_seconds as usize * AMBIENT_SAMPLE_RATE as usize;
-                let prefix: Vec<f32> = (0..length).map(|i| samples[i % samples.len()] * (0.15 + 0.85 * i as f32 / length as f32)).collect();
-                sink.append(SamplesBuffer::new(1, AMBIENT_SAMPLE_RATE, prefix));
-            }
             let source = SamplesBuffer::new(1, AMBIENT_SAMPLE_RATE, samples);
-            if continuous { sink.append(source.repeat_infinite()); } else { sink.append(source); }
+            if continuous {
+                let source = source.repeat_infinite();
+                if ramp_seconds > 0 {
+                    let length = ramp_seconds as usize * AMBIENT_SAMPLE_RATE as usize;
+                    // Both cursors share the buffered repeating PCM. The prefix
+                    // retains the original gain curve, then the loop restarts.
+                    sink.append(AlarmRamp::new(source.clone(), length));
+                }
+                sink.append(source);
+            } else {
+                sink.append(source);
+            }
             if fence.is_some_and(|(current, expected)| current.load(Ordering::Acquire) != expected) { sink.stop(); return Err("Alarm start was cancelled".into()); }
             sink.play();
+            self.preview = preview;
+            self.looping = continuous;
+            // One-shot streams otherwise retain the device and its mixing thread
+            // forever while the worker blocks waiting for another command.
+            self.alarm_cleanup_at = (!continuous).then(|| Instant::now() + playback_duration + Duration::from_millis(100));
             self.alarm_stream = Some(stream);
             self.alarm_sink = Some(sink);
             Ok(())
@@ -237,7 +381,7 @@ mod desktop {
 
     enum NativeAudioCommand {
         Start {
-            sound_type: String,
+            layers: Vec<AmbientLayer>,
             volume: f32,
             reply: mpsc::SyncSender<Result<(), String>>,
         },
@@ -279,14 +423,29 @@ mod desktop {
                 .name("karmyatra-ambient-audio".into())
                 .spawn(move || {
                     let mut engine = NativeAudioEngine::default();
-                    for command in receiver {
+                    loop {
+                        engine.release_finished_alarm();
+                        let command = if let Some(deadline) = engine.alarm_cleanup_at {
+                            match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
+                                Ok(command) => command,
+                                Err(mpsc::RecvTimeoutError::Timeout) => continue,
+                                Err(mpsc::RecvTimeoutError::Disconnected) => break,
+                            }
+                        } else {
+                            match receiver.recv() {
+                                Ok(command) => command,
+                                Err(_) => break,
+                            }
+                        };
                         match command {
                             NativeAudioCommand::Start {
-                                sound_type,
+                                layers,
                                 volume,
                                 reply,
                             } => {
-                                let _ = reply.send(engine.start(&sound_type, volume));
+                                let result = engine.start(layers, volume);
+                                if result.is_err() { engine.stop(); }
+                                let _ = reply.send(result);
                             }
                             NativeAudioCommand::Stop { reply } => {
                                 engine.stop();
@@ -300,9 +459,9 @@ mod desktop {
                                 let _ = reply.send(engine.play_alarm_chime(&preset, volume, 1, false, 0, true, None));
                             }
                             NativeAudioCommand::StopPreview => {
-                                if engine.preview { if let Some(sink) = engine.alarm_sink.take() { sink.stop(); } engine.alarm_stream = None; }
+                                if engine.preview { engine.stop_alarm(); }
                             }
-                            NativeAudioCommand::StopAlarm { reply } => { if let Some(sink) = engine.alarm_sink.take() { sink.stop(); } engine.alarm_stream = None; let _ = reply.send(Ok(())); }
+                            NativeAudioCommand::StopAlarm { reply } => { engine.stop_alarm(); let _ = reply.send(Ok(())); }
                             NativeAudioCommand::PlayAlarmChime {
                                 generation,
                                 continuous,
@@ -338,10 +497,10 @@ mod desktop {
                 .map_err(|_| "Desktop audio worker is unavailable".to_owned())
         }
 
-        fn start(&self, sound_type: String, volume: f32) -> Result<(), String> {
+        fn start(&self, layers: Vec<AmbientLayer>, volume: f32) -> Result<(), String> {
             let (reply, response) = mpsc::sync_channel(1);
             self.request(NativeAudioCommand::Start {
-                sound_type,
+                layers,
                 volume,
                 reply,
             })?;
@@ -536,8 +695,8 @@ mod desktop {
         samples
     }
 
-    /// Generates a four-second stereo buffer that is looped by the native audio
-    /// engine. It mirrors the web sounds without media files or decoder support.
+    /// Precomputes the three procedural noise sources once per new layer.
+    /// Nature sources instead read the shared embedded stereo PCM directly.
     fn generate_ambient_samples(sound_type: &str) -> Result<Vec<f32>, String> {
         let frame_count = AMBIENT_SAMPLE_RATE as usize * AMBIENT_BUFFER_SECONDS;
         let mut samples = Vec::with_capacity(frame_count * 2);
@@ -545,8 +704,7 @@ mod desktop {
         let mut pink = [0.0_f32; 7];
         let mut brown = 0.0_f32;
 
-        for frame in 0..frame_count {
-            let time = frame as f32 / AMBIENT_SAMPLE_RATE as f32;
+        for _ in 0..frame_count {
             random_state ^= random_state << 13;
             random_state ^= random_state >> 17;
             random_state ^= random_state << 5;
@@ -577,27 +735,12 @@ mod desktop {
                     let value = brown * 1.4;
                     (value, value)
                 }
-                "binaural_alpha" => binaural_sample(time, 200.0, 10.0),
-                "binaural_theta" => binaural_sample(time, 200.0, 6.0),
-                "binaural_gamma" => binaural_sample(time, 200.0, 40.0),
-                "isochronic_focus" => {
-                    let carrier = (std::f32::consts::TAU * 220.0 * time).sin();
-                    let pulse = ((std::f32::consts::TAU * 10.0 * time).sin() + 1.0) * 0.125;
-                    let value = carrier * pulse;
-                    (value, value)
-                }
                 _ => return Err(format!("Unsupported ambient sound: {sound_type}")),
             };
             samples.push(left.clamp(-1.0, 1.0));
             samples.push(right.clamp(-1.0, 1.0));
         }
         Ok(samples)
-    }
-
-    fn binaural_sample(time: f32, base_frequency: f32, beat_frequency: f32) -> (f32, f32) {
-        let left = (std::f32::consts::TAU * base_frequency * time).sin() * 0.2;
-        let right = (std::f32::consts::TAU * (base_frequency + beat_frequency) * time).sin() * 0.2;
-        (left, right)
     }
 
     #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -1084,9 +1227,10 @@ mod desktop {
     pub async fn start_ambient_sound(
         state: State<'_, DesktopState>,
         sound_type: String,
+        layers: Option<Vec<AmbientLayer>>,
         volume: f32,
     ) -> Result<(), String> {
-        state.native_audio.start(sound_type, volume)
+        state.native_audio.start(layers.unwrap_or_else(|| vec![AmbientLayer { sound: sound_type, gain: 1.0 }]), volume)
     }
 
     #[tauri::command]
@@ -1539,15 +1683,35 @@ mod desktop {
         use super::*;
 
         #[test]
+        fn lazy_alarm_ramp_preserves_the_original_pcm_envelope() {
+            let samples = vec![0.5, -0.25, 1.0];
+            let length = 11;
+            let expected: Vec<f32> = (0..length).map(|index| {
+                samples[index % samples.len()] * (0.15 + 0.85 * index as f32 / length as f32)
+            }).collect();
+            let source = SamplesBuffer::new(1, AMBIENT_SAMPLE_RATE, samples).repeat_infinite();
+            let mut ramp = AlarmRamp::new(source, length);
+            assert_eq!(ramp.channels(), 1);
+            assert_eq!(ramp.sample_rate(), AMBIENT_SAMPLE_RATE);
+            assert!(ramp.current_frame_len().is_some_and(|frame| frame > 0 && frame <= length));
+            assert_eq!(ramp.total_duration(), Some(Duration::from_secs_f64(length as f64 / AMBIENT_SAMPLE_RATE as f64)));
+            assert_eq!(ramp.by_ref().collect::<Vec<_>>(), expected);
+            assert_eq!(ramp.current_frame_len(), Some(0));
+            assert_eq!(ramp.next(), None);
+        }
+
+        #[test]
+        fn empty_alarm_ramp_does_not_read_or_divide_by_zero() {
+            let source = SamplesBuffer::new(1, AMBIENT_SAMPLE_RATE, vec![1.0]).repeat_infinite();
+            assert_eq!(AlarmRamp::new(source, 0).next(), None);
+        }
+
+        #[test]
         fn every_supported_ambient_sound_generates_valid_stereo_audio() {
             let sounds = [
                 "white",
                 "pink",
                 "brown",
-                "binaural_alpha",
-                "binaural_theta",
-                "binaural_gamma",
-                "isochronic_focus",
             ];
             let expected_samples = AMBIENT_SAMPLE_RATE as usize * AMBIENT_BUFFER_SECONDS * 2;
 
@@ -1564,12 +1728,6 @@ mod desktop {
                     "{sound}"
                 );
             }
-        }
-
-        #[test]
-        fn binaural_audio_preserves_distinct_left_and_right_channels() {
-            let samples = generate_ambient_samples("binaural_alpha").expect("binaural audio");
-            assert!(samples.chunks_exact(2).any(|frame| frame[0] != frame[1]));
         }
 
         #[test]

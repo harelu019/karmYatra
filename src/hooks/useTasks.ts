@@ -22,7 +22,7 @@ import {
   orderBy,
   deleteField,
   writeBatch,
-  runTransaction,
+  runLocalAccountTransaction,
   type ApplicationTransaction,
 } from '@/lib/dataStore';
 import { getFirestoreNetworkPaused, isTransientNetworkError, subscribeFirestoreNetwork } from '@/lib/firebaseNetwork';
@@ -879,7 +879,7 @@ function useTasksState(): UseTasksReturn {
           if (cancelled || activeUid.current !== uid) return;
           const refs = ids.slice(start, start + 450).map((id) => doc(db, 'users', uid, 'segmentTasks', id));
           try {
-            await runTransaction(db, async (transaction) => {
+            await runLocalAccountTransaction(db, async (transaction) => {
               const [day, saved] = await Promise.all([
                 transaction.get(dayRef), Promise.all(refs.map((ref) => transaction.get(ref))),
               ]);
@@ -896,7 +896,7 @@ function useTasksState(): UseTasksReturn {
                   resolved: true, ...(segment ? { segmentId: segment.id, segmentName: segment.name } : {}),
                 });
               });
-            }, { workspaceUid: uid });
+            }, { workspaceUid: uid, guardedReads: 'read-only' });
           } catch (error) {
             if (!isTransientNetworkError(error)) {
               console.warn('[useTasks] Could not resolve task time blocks', error);

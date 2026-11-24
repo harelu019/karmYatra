@@ -49,7 +49,7 @@ fn client_secret(app: &tauri::AppHandle) -> Result<String, String> {
         return Ok(secret.to_string());
     }
     let path = app.path().app_config_dir().map_err(|_| "Could not locate karmyatra.'s configuration folder.")?.join("google-oauth-client.json");
-    let bytes = std::fs::read(&path).map_err(|_| "Google sign-in needs its Desktop OAuth client configuration. Download the client JSON from Google Cloud and save it as ~/.config/app.karmyatra.desktop/google-oauth-client.json.")?;
+    let bytes = std::fs::read(&path).map_err(|_| format!("Google sign-in needs its Desktop OAuth client configuration. Save the downloaded Desktop client JSON at {}.", path.display()))?;
     let config: DesktopClientFile = serde_json::from_slice(&bytes).map_err(|_| "The Google client configuration is invalid. Use the downloaded Desktop app JSON file.")?;
     if config.installed.client_id != CLIENT_ID || config.installed.client_secret.is_empty() {
         return Err("The Google client configuration does not match karmyatra.'s Desktop client ID.".into());

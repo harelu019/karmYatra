@@ -63,8 +63,8 @@ export function isTypingTarget(target: EventTarget | null): boolean {
   );
 }
 
-export function canHandleFocusShortcut(event: Pick<KeyboardEvent, 'target' | 'code' | 'defaultPrevented' | 'repeat' | 'isComposing'>, immersive: boolean): boolean {
-  if (event.defaultPrevented || event.repeat || event.isComposing || isTypingTarget(event.target) ||
+export function canHandleFocusShortcut(event: Pick<KeyboardEvent, 'target' | 'code' | 'defaultPrevented' | 'repeat' | 'isComposing'> & { getModifierState?: (key: string) => boolean }, immersive: boolean): boolean {
+  if (event.defaultPrevented || event.repeat || event.isComposing || event.getModifierState?.('AltGraph') || isTypingTarget(event.target) ||
       (event.target as HTMLElement | null)?.closest?.('[data-keyboard-recorder]')) return false;
   const target = event.target as HTMLElement | null;
   const owner = target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
@@ -113,6 +113,7 @@ export const OPEN_SHORTCUTS_EVENT = 'lumina:open-shortcuts';
 /** Action catalog shared by the settings remapper and global dispatcher. */
 export const REMAPPABLE_SHORTCUTS = [
   { id: 'focus', label: 'Open Focus workspace', key: 'Shift+F' },
+  { id: 'inspiration', label: 'Open Break Inspiration or toggle its immersive panel', key: 'Shift+I' },
   { id: 'quickAdd', label: 'Add a task', key: 'Alt+Q' },
   { id: 'pomodoro', label: 'Select Pomodoro', key: 'Alt+1' },
   { id: 'ultradian', label: 'Select Ultradian', key: 'Alt+2' },
@@ -138,6 +139,9 @@ export const REMAPPABLE_SHORTCUTS = [
   { id: 'focus:prevTask', label: 'Previous queue task', key: '[' },
   { id: 'focus:nextTask', label: 'Next queue task', key: ']' },
   { id: 'focus:markDone', label: 'Mark focus task done', key: 'D' },
+  { id: 'focus:ambient', label: 'Open ambient sound options', key: 'A' },
+  { id: 'focus:notes', label: 'Write session notes', key: 'Shift+N' },
+  { id: 'focus:distraction', label: 'Park a distraction', key: 'Shift+D' },
   { id: 'list:previous', label: 'Move to previous item', key: 'ArrowUp' },
   { id: 'list:next', label: 'Move to next item', key: 'ArrowDown' },
   { id: 'list:complete', label: 'Toggle focused task', key: 'Space' },

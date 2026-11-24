@@ -3,8 +3,8 @@ import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { deleteApp, initializeApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { doc, getDoc, setDoc, updateDoc, writeBatch } from '../src/lib/dataStore';
-import { LOCAL_WORKSPACE_UID } from '../src/lib/storage/localDatabase';
+import { activateAccountSync, doc, getDoc, setDoc, updateDoc, writeBatch } from '../src/lib/dataStore';
+import { LOCAL_WORKSPACE_UID, readAccountOutbox } from '../src/lib/storage/localDatabase';
 import type { SegmentTask } from '../src/types/tasks';
 import {
   assertExpectedTaskFields,
@@ -292,12 +292,19 @@ test('the transaction limit includes generated repeats, with no partial completi
 });
 
 test('cloud and device task mutations run offline with workspace and availability guards', async () => {
+  activateAccountSync(database, 'cloud-user');
   await assert.rejects(commitTaskStatuses(context([], 'cloud-user'), ['unknown'], 'finished', 'Complete'), /no longer available/);
   const cloudItem = task('cloud-offline-item');
+  activateAccountSync(database, 'cloud-user');
+  const { id: cloudId, ...cloudData } = cloudItem;
+  const cloudRef = doc(database, 'users', 'cloud-user', 'segmentTasks', cloudId);
+  await setDoc(cloudRef, cloudData);
   const cloudCmds = context([cloudItem], 'cloud-user');
   const action = await commitTaskStatuses(cloudCmds, [cloudItem.id], 'finished', 'Complete');
   assert.equal(action.changes.length, 1);
   assert.equal(action.changes[0]?.after?.status, 'finished');
+  assert.equal((await getDoc(cloudRef)).data()?.status, 'finished');
+  activateAccountSync(database, null);
   const inactiveWorkspace = { ...context([]), isCurrentWorkspace: () => false };
   await assert.rejects(commitTaskStatuses(inactiveWorkspace, ['unknown'], 'finished', 'Complete'), /workspace changed/);
 });
@@ -560,4 +567,39 @@ test('a saved-only assignment cannot write a projected occurrence or resurrect a
   assert.equal((await snapshot(existing.id))?.segmentId, 'block');
   assert.equal(await snapshot(projectedId), undefined);
   assert.equal((await snapshot(deleted.id))?.segmentId, '');
+});
+
+
+test('account task transactions read current IDB data and serialize concurrent checklist edits', async () => {
+  const uid = 'atomic-task-account';
+  activateAccountSync(database, uid);
+  const item = task('concurrent-checklist', { subtasks: [] });
+  const accountRef = doc(database, 'users', uid, 'segmentTasks', item.id);
+  const { id, ...data } = item;
+  await setDoc(accountRef, data);
+  const commands = context([item], uid); // Deliberately unchanged UI snapshot.
+  await Promise.all(['first', 'second'].map(subtaskId => commitTaskChanges(commands, [item.id], 'Add checklist item', ([current]) =>
+    new Map([[current.id, { subtasks: [...current.subtasks ?? [], { id: subtaskId, title: subtaskId, completed: false }] }]]))));
+  const saved = (await getDoc(accountRef)).data();
+  assert.deepEqual(saved?.subtasks.map((subtask: any) => subtask.id).sort(), ['first', 'second']);
+  const queued = await readAccountOutbox(uid);
+  assert.equal(queued.length, 3);
+  assert.equal((queued[2].ops[0].baseline as any).subtasks.length, 1);
+  activateAccountSync(database, null);
+});
+
+test('account task and related block changes roll back together if any local write fails', async () => {
+  const uid = 'atomic-task-block';
+  activateAccountSync(database, uid);
+  const item = task('atomic-linked-task');
+  const accountRef = doc(database, 'users', uid, 'segmentTasks', item.id);
+  const { id, ...data } = item;
+  await setDoc(accountRef, data);
+  const before = (await readAccountOutbox(uid)).length;
+  await assert.rejects(commitTaskChanges(context([item], uid), [item.id], 'Link block', () => new Map([[item.id, { segmentId: 'block' }]]), {
+    writeRelated(transaction) { transaction.update(doc(database, 'users', uid, 'dailyHabits', todayId), { segments: [] }); },
+  }), /does not exist/);
+  assert.equal((await getDoc(accountRef)).data()?.segmentId, '');
+  assert.equal((await readAccountOutbox(uid)).length, before);
+  activateAccountSync(database, null);
 });

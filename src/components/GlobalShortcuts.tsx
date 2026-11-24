@@ -1,3 +1,4 @@
+import { OPEN_INSPIRATION_EVENT } from '@/utils/breakInspiration';
 import { FEATURES } from '@/lib/features';
 import React from 'react';
 import { useLocation } from 'wouter';
@@ -345,6 +346,7 @@ export function GlobalShortcuts() {
         if (location === '/focus') navigate(previousRoute.current);
         else { previousRoute.current = location; navigate('/focus'); }
       });
+      if (!overlay && matches('inspiration')) return trigger(() => window.dispatchEvent(new CustomEvent(OPEN_INSPIRATION_EVENT, { detail: target })));
       if (matches('help')) return trigger(showHelp);
       if (matches('task:undo') || matches('task:redo')) {
         const redo = matches('task:redo');

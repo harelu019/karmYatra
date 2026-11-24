@@ -251,6 +251,12 @@ test('offlineIntentQueue replays queued cloud edits sequentially and pauses on t
     label: 'Save reflection notes',
     payload: { tomorrowDate: '2026-11-12', noteBlock: 'Plan' },
   });
+  const conflict = await flushOfflineIntents('cloud-uid', {
+    canFlush: () => true,
+    executor: async () => { throw new Error('This challenge changed while offline. Review its latest date and outcome.'); },
+  });
+  assert.equal(conflict.failed, 1);
+  assert.equal((await listOfflineIntents('cloud-uid'))[0]?.state, 'failed');
   await dismissOfflineIntent('test-intent-3');
   assert.equal((await listOfflineIntents('cloud-uid')).length, 0);
 });
@@ -363,3 +369,43 @@ test('local queries handle relational bounds, null fields, and Timestamp compari
   assert.deepEqual(notOther.docs.map((d) => d.id).sort(), ['five-score', 'zero-score']);
 });
 
+
+test('failed intents block dependent command chains and allow unrelated commands to sync', async () => {
+  const { enqueueOfflineIntent, flushOfflineIntents, listOfflineIntents, dismissOfflineIntent } = await import('../src/lib/offlineIntentQueue');
+  const uid = 'dependency-intents';
+  for (const [id, kind, payload] of [
+    ['heal', 'promiseHeal', { promiseId: 'p' }],
+    ['archive', 'promiseStatus', { promiseId: 'p', status: 'archived' }],
+    ['other', 'promiseStatus', { promiseId: 'other', status: 'completed' }],
+    ['merge', 'categoryMerge', { sourceId: 'a', targetId: 'b' }],
+    ['merge-dependent', 'categoryMerge', { sourceId: 'b', targetId: 'c' }],
+    ['merge-chain', 'categoryMerge', { sourceId: 'c', targetId: 'd' }],
+  ] as const) await enqueueOfflineIntent({ uid, id, kind, label: id, payload });
+  const executed: string[] = [];
+  const executor = async (item: { id: string }) => {
+    executed.push(item.id);
+    if (item.id === 'heal' || item.id === 'merge') throw new Error('Remote precondition changed');
+  };
+  const first = await flushOfflineIntents(uid, { canFlush: () => true, executor });
+  assert.deepEqual(executed, ['heal', 'other', 'merge']);
+  assert.equal(first.failed, 2);
+  assert.equal(first.remaining, 5);
+  executed.length = 0;
+  await flushOfflineIntents(uid, { canFlush: () => true, executor });
+  assert.equal(executed.length, 0);
+  await flushOfflineIntents(uid, { canFlush: () => true, includeFailed: true, executor: async item => { executed.push(item.id); } });
+  assert.deepEqual(executed, ['heal', 'archive', 'merge', 'merge-dependent', 'merge-chain']);
+  for (const item of await listOfflineIntents(uid)) await dismissOfflineIntent(item.id);
+});
+
+test('recovered intent ordering survives clock rollback and concurrent enqueue calls', async () => {
+  const { enqueueOfflineIntent, listOfflineIntents, dismissOfflineIntent } = await import('../src/lib/offlineIntentQueue');
+  const { putOfflineIntentRecord } = await import('../src/lib/storage/localDatabase');
+  const uid = 'intent-clock-rollback';
+  await putOfflineIntentRecord({ id: 'recovered', uid, kind: 'promiseStatus', label: 'Recovered', state: 'pending', attempts: 0, payload: { promiseId: 'p' }, createdAt: '2099-01-01T10:00:00.000Z', updatedAt: '2099-01-01T10:00:00.000Z' });
+  await Promise.all(['first', 'second'].map(id => enqueueOfflineIntent({ id, uid, kind: 'promiseStatus', label: id, payload: { promiseId: 'p' } })));
+  const items = await listOfflineIntents(uid);
+  assert.deepEqual(items.map(item => item.id), ['recovered', 'first', 'second']);
+  assert.ok(items[2].createdAt > items[1].createdAt);
+  for (const item of items) await dismissOfflineIntent(item.id);
+});

@@ -203,3 +203,29 @@ test('Kaalchakra closure metadata and reflection survive queue persistence and r
   assert.deepEqual((await getDoc(ref('dayRecords', intent.dateId))).data()?.closureRitual, day.patch.closureRitual);
   assert.equal((await getDoc(ref('reflections', intent.dateId))).data()?.good, 'Kept going');
 });
+
+test('account day closure commits locally offline with guarded journal data and remains idempotent', async () => {
+  const { activateAccountSync } = await import('../src/lib/dataStore');
+  const { readAccountOutbox } = await import('../src/lib/storage/localDatabase');
+  Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
+  const uid = 'offline-day-owner';
+  activateAccountSync(database, uid);
+  const intent = { ...makeIntent('2037-02-14'), uid };
+  const root = { title: 'Guard series', recurrence: { type: 'daily' } };
+  const rootRef = doc(database, 'users', uid, 'segmentTasks', 'guarded-root');
+  try {
+    await setDoc(rootRef, root);
+    intent.writes.push({ collection: 'segmentTasks', id: rootRef.id, before: root, patch: {}, guard: true });
+    await commitDayClosure(intent, database, () => true);
+    const localDay = await getDoc(doc(database, 'users', uid, 'dayRecords', intent.dateId));
+    assert.equal(localDay.data()?.status, 'closed');
+    const queued = await readAccountOutbox(uid);
+    const closure = queued.find(record => record.ops.some(op => op.path === localDay.ref.path));
+    assert.ok(closure);
+    assert.equal(closure.ops.length, 3);
+    assert.ok(closure.guards?.some(guard => guard.path === rootRef.path));
+    assert.ok(closure.guards?.some(guard => guard.path === localDay.ref.path));
+    await commitDayClosure(intent, database, () => true);
+    assert.equal((await readAccountOutbox(uid)).length, queued.length);
+  } finally { activateAccountSync(database, null); }
+});

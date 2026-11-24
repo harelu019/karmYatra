@@ -4,6 +4,7 @@ import { recurringBlockSuggestions } from '@/utils/recurringBlockSuggestions';
 import { createPortal } from 'react-dom';
 import { TODAY_AGENDA_DRAG, type TodayAgendaDrag } from '@/utils/todayAgendaDrop';
 import { focusKeyboardElement, visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
+import { indexTaskSearch, matchesTaskSearch } from '@/utils/taskLists';
 import { DailyBlockAccent, dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
@@ -40,7 +41,7 @@ import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, PanelRightClose, PanelRightOpen, Plus, SlidersHorizontal, Timer,
+  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, PanelRightClose, PanelRightOpen, Plus, Search, SlidersHorizontal, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useLocation, useSearch } from 'wouter';
@@ -63,6 +64,8 @@ import type { FocusSession } from '@/types/focus';
 import { HabitTemplatesPanel } from '@/pages/habit-templates';
 import type { TimeSegment } from '@/types/habits';
 import { Button } from '@/components/ui/button';
+import { Input } from '@/components/ui/input';
+import { Kbd } from '@/components/ui/kbd';
 import { DateJump } from '@/components/ui/date-jump';
 import { calendarLaneMinimumWidth, type TimelinePlacement } from '@/utils/timelineLayout';
 
@@ -126,6 +129,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('day');
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [dayTasksExpanded, setDayTasksExpanded] = useState(false);
+  const [taskSearch, setTaskSearch] = useState('');
   const [legacyShelfExpanded, setLegacyShelfExpanded] = useState(false);
   const [eventsExpanded, setEventsExpanded] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
@@ -196,6 +200,12 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     && ((docked === 'tasks' && dayTasksExpanded) || (docked === 'plans' && showTemplates)) ? docked : null;
   const taskPanelTrigger = React.useRef<HTMLButtonElement>(null);
   const plansPanelTrigger = React.useRef<HTMLButtonElement>(null);
+  const taskSearchInput = React.useRef<HTMLInputElement>(null);
+  const pendingTaskSearchFocus = React.useRef(false);
+  const taskSearchBinding = shortcutBinding(settings.keyboardBindings, 'view:search');
+  const taskSearchShortcut = settings.enableShortcuts
+    && shortcutPermitted(taskSearchBinding, settings.enableCharacterShortcuts) ? taskSearchBinding : undefined;
+  const taskSearchHint = showShortcutHints ? taskSearchShortcut : undefined;
   function toggleTasksPanel() {
     setShowPlannerSummary(false);
     setActivePanel('tasks');
@@ -204,6 +214,28 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     if (docked === 'plans' && showTemplates) { setShowTemplates(false); setDocked('tasks'); }
     setDayTasksExpanded(value => !value);
   }
+  function focusTaskSearch() {
+    if (dayTasksExpanded && !showPlannerSummary) {
+      taskSearchInput.current?.focus();
+      taskSearchInput.current?.select();
+      return;
+    }
+    pendingTaskSearchFocus.current = true;
+    if (!dayTasksExpanded) toggleTasksPanel();
+    else setShowPlannerSummary(false);
+  }
+  React.useLayoutEffect(() => {
+    if (!pendingTaskSearchFocus.current || !dayTasksExpanded || showPlannerSummary || viewMode !== 'day') return;
+    pendingTaskSearchFocus.current = false;
+    taskSearchInput.current?.focus();
+    taskSearchInput.current?.select();
+  }, [dayTasksExpanded, showPlannerSummary, viewMode]);
+  useEffect(() => {
+    if (quick || !dayTasksExpanded || viewMode !== 'day') return;
+    const clearSearch = () => setTaskSearch('');
+    window.addEventListener('karmyatra:clear-filters', clearSearch);
+    return () => window.removeEventListener('karmyatra:clear-filters', clearSearch);
+  }, [quick, dayTasksExpanded, viewMode]);
   function togglePlansPanel() {
     setShowPlannerSummary(false);
     setActivePanel('plans');
@@ -312,10 +344,11 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         ['schedule:nextDay', () => setSelectedDate(date => addDays(date, 1))],
         ['schedule:add', () => { addTrigger.current?.focus({ preventScroll: true }); setAddOpen(true); }],
         ['schedule:tasks', toggleTasksPanel], ['schedule:plans', togglePlansPanel], ['schedule:dock', togglePanelDock],
+        ['view:search', focusTaskSearch],
         ['schedule:now', () => { setShowPlannerSummary(false); requestAnimationFrame(jumpNow); }], ['schedule:newEvent', () => openNewEvent()],
       ];
       const action = actions.find(([id]) => {
-        if ((id === 'schedule:tasks' && viewMode !== 'day') || (id === 'schedule:dock' && (!canDock || viewMode !== 'day' || showPlannerSummary || (!dayTasksExpanded && !showTemplates)))) return false;
+        if (((id === 'schedule:tasks' || id === 'view:search') && viewMode !== 'day') || (id === 'schedule:dock' && (!canDock || viewMode !== 'day' || showPlannerSummary || (!dayTasksExpanded && !showTemplates)))) return false;
         if (quick && id !== 'schedule:newEvent' && id !== 'schedule:now') return false;
         const binding = shortcutBinding(bindings, id);
         return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
@@ -384,6 +417,15 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     }
     return groups;
   }, [storedTasks, tasksByDate, selectedDateId, todayId]);
+  const taskSearchTerms = React.useMemo(() => taskSearch.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean), [taskSearch]);
+  const taskSearchIndex = React.useMemo(() => dayTasksExpanded
+    ? indexTaskSearch(Object.values(dayTaskGroups).flat()) : new Map<string, string>(), [dayTasksExpanded, dayTaskGroups]);
+  const visibleTaskGroups = React.useMemo(() => {
+    const groups = Object.entries(dayTaskGroups);
+    if (!dayTasksExpanded || !taskSearchTerms.length) return groups;
+    return groups.map(([label, tasks]) => [label, tasks.filter(task => matchesTaskSearch(task, taskSearchIndex, taskSearchTerms))] as const)
+      .filter(([, tasks]) => tasks.length > 0);
+  }, [dayTasksExpanded, dayTaskGroups, taskSearchTerms, taskSearchIndex]);
   const suggestions = useMemo(() => selectedDateId >= todayId
     ? recurringBlockSuggestions(storedTasks, selectedDaySegments, selectedDateId) : [],
     [storedTasks, selectedDaySegments, selectedDateId, todayId]);
@@ -1126,13 +1168,21 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
               </div>
             </div>}
             {!quick && viewMode === 'day' && <section id={`${calendarId}-day-tasks`} aria-label="Day’s Tasks" className="schedule-planning-panel schedule-task-panel" hidden={!dayTasksExpanded}>
-              <div className="schedule-panel-heading">
+              <div className="schedule-panel-heading schedule-task-heading">
                 <button type="button" className="schedule-panel-toggle" aria-expanded onClick={toggleTasksPanel}><ChevronDown className="size-4" /> Day’s Tasks</button>
+                <div className="schedule-task-search" data-filled={Boolean(taskSearch) || undefined}>
+                  <Search aria-hidden="true" className="schedule-task-search-icon size-3.5" />
+                  <Input ref={taskSearchInput} type="search" data-keyboard-search aria-label="Search day’s tasks"
+                    aria-keyshortcuts={taskSearchShortcut} title={taskSearchHint ? `Search tasks (${taskSearchHint})` : 'Search tasks'}
+                    placeholder="Search tasks" value={taskSearch} maxLength={200}
+                    onChange={event => setTaskSearch(event.target.value)} />
+                  {taskSearchHint && taskSearchHint.length <= 4 && <Kbd aria-hidden="true" className="schedule-task-search-hint">{taskSearchHint}</Kbd>}
+                </div>
                 <Button variant="ghost" size="sm" onClick={() => setLocation(`/tasks?date=${selectedDateId}`)}>Open task list</Button>
               </div>
               <div className="schedule-panel-body schedule-task-panel-body"
                 data-schedule-shelf={selectedDateId} data-schedule-task-shelf onDragOver={event => event.preventDefault()} onDrop={event => handleTaskDrop(event, selectedDateId)}>
-                {!!suggestions.length && <div className="schedule-recurring-suggestions">
+                {!taskSearchTerms.length && !!suggestions.length && <div className="schedule-recurring-suggestions">
                   <strong className="text-xs">Suggested block assignments</strong>
                   {suggestions.map(({ taskIds, blocks }) => <div className="flex flex-wrap items-center gap-1.5" key={taskIds.join(',')}>
                     {blocks.map(block => <Button key={block.id} type="button" size="sm" variant="outline" disabled={suggestionBusy}
@@ -1140,7 +1190,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                   </div>)}
                 </div>}
                 <div className="schedule-task-groups">
-                  {Object.entries(dayTaskGroups).map(([label, tasks]) => <section key={label} aria-label={label} className="schedule-task-group">
+                  {visibleTaskGroups.map(([label, tasks]) => <section key={label} aria-label={label} className="schedule-task-group">
                     <h3>{label} <span className="schedule-panel-count">{tasks.length}</span></h3>
                     {tasks.map(task => <div key={task.id}>
                       {renderCalendarTask(task)}
@@ -1148,6 +1198,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                     </div>)}
                     {!tasks.length && <p className="px-2 text-[11px] text-muted-foreground">None</p>}
                   </section>)}
+                  {!visibleTaskGroups.length && <p role="status" className="px-2 py-3 text-center text-xs text-muted-foreground">No matching tasks.</p>}
                 </div>
               </div>
             </section>}

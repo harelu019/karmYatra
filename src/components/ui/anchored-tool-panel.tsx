@@ -1,9 +1,12 @@
-import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from 'react';
 import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
 import { cn } from '@/lib/utils';
 
+export type ToolPanelOpenRequest = { token: number; focusSelector?: string; restoreFocusTo?: HTMLElement };
+
 export function AnchoredToolPanel({ label, trigger, children, description, width = 480, immersive = false,
-  previewOnHover = true, hideHeading = false, hideClose = false, alertEditor = false, unpadded = false }: {
+  previewOnHover = true, hideHeading = false, hideClose = false, alertEditor = false, unpadded = false,
+  triggerRef, openRequest, shortcutLabel }: {
   label: string;
   trigger: ReactNode;
   children: ReactNode;
@@ -15,13 +18,18 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
   hideClose?: boolean;
   alertEditor?: boolean;
   unpadded?: boolean;
+  triggerRef?: RefObject<HTMLButtonElement>;
+  openRequest?: ToolPanelOpenRequest;
+  shortcutLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
-  const opener = useRef<HTMLButtonElement>(null);
+  const ownOpener = useRef<HTMLButtonElement>(null);
+  const opener = triggerRef ?? ownOpener;
   const panel = useRef<HTMLDivElement>(null);
   const hoverPreview = useRef(false);
   const interactedOutside = useRef(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
+  const keyboardRequest = useRef<ToolPanelOpenRequest>();
   const allowHover = previewOnHover;
   const cancelClose = () => clearTimeout(closeTimer.current);
   const closePreview = () => {
@@ -32,14 +40,23 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
     }, 200);
   };
   useEffect(() => () => clearTimeout(closeTimer.current), []);
+  useEffect(() => {
+    if (!openRequest) return;
+    keyboardRequest.current = openRequest;
+    hoverPreview.current = false;
+    interactedOutside.current = false;
+    clearTimeout(closeTimer.current);
+    setOpen(true);
+  }, [openRequest]);
 
   return <Dialog open={open} modal={!allowHover} onOpenChange={next => {
     cancelClose();
-    if (next) { hoverPreview.current = false; interactedOutside.current = false; }
+    if (next) { hoverPreview.current = false; interactedOutside.current = false; keyboardRequest.current = undefined; }
     setOpen(next);
   }}>
     <DialogTrigger asChild>
       <button ref={opener} type="button" className="focus-utility-pill" data-immersive={immersive || undefined}
+        title={shortcutLabel ? `${label} (${shortcutLabel})` : label}
         onPointerEnter={event => {
           if (!allowHover || event.pointerType !== 'mouse') return;
           cancelClose();
@@ -77,10 +94,19 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
       onPointerLeave={event => { if (event.pointerType === 'mouse') closePreview(); }}
       onOpenAutoFocus={event => {
         event.preventDefault();
-        if (!hoverPreview.current) panel.current?.focus({ preventScroll: true });
+        if (!hoverPreview.current) {
+          const entry = keyboardRequest.current?.focusSelector;
+          const target = (entry ? panel.current?.querySelector<HTMLElement>(entry) : null) ?? panel.current;
+          target?.focus({ preventScroll: true });
+        }
       }}
       onCloseAutoFocus={event => {
-        if (hoverPreview.current || interactedOutside.current) event.preventDefault();
+        const previous = keyboardRequest.current?.restoreFocusTo;
+        if (previous?.isConnected && !interactedOutside.current) {
+          event.preventDefault();
+          previous.focus({ preventScroll: true });
+        } else if (hoverPreview.current || interactedOutside.current) event.preventDefault();
+        keyboardRequest.current = undefined;
       }}
       onInteractOutside={event => {
         if (allowHover && event.target instanceof Node && !opener.current?.contains(event.target)) {

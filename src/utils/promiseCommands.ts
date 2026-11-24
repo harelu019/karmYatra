@@ -6,9 +6,12 @@ import { getFirestoreNetworkPaused, isTransientNetworkError } from '@/lib/fireba
 import { enqueueOfflineIntent } from '@/lib/offlineIntentQueue';
 import { promiseBreakCount, promiseHealUpdate, promiseStatusUpdate } from './promiseHealing';
 import type { Promise as UserPromise } from '@/types/promises';
+import { validatePromiseIntentReplay, type PromiseReplayIntent } from './promiseIntentReplay';
+import { optimisticIntentPayload } from './offlineIntentProjection';
 
 export interface PromiseCommandOptions {
   bypassOfflineQueue?: boolean;
+  replayIntent?: PromiseReplayIntent;
 }
 
 function isCloudOffline(workspaceUid: string): boolean {
@@ -20,7 +23,7 @@ function isCloudOffline(workspaceUid: string): boolean {
 
 export function assertPromiseStatusConnection(workspaceUid: string) {
   if (isCloudOffline(workspaceUid)) {
-    throw new Error('Cloud promise status changes and healing need an internet connection. Reconnect and try again.');
+    throw Object.assign(new Error('This promise is not available offline. Load it with an internet connection and try again.'), { code: 'unavailable' });
   }
 }
 
@@ -55,7 +58,9 @@ async function lifecycleTransaction(
   } catch (failure) {
     const code = failure && typeof failure === 'object' && 'code' in failure ? String(failure.code) : '';
     if (workspaceUid !== LOCAL_WORKSPACE_UID && (['unavailable', 'deadline-exceeded'].includes(code) || isTransientNetworkError(failure))) {
-      throw new Error('The server could not confirm this promise change. Check your connection and try again.');
+      throw Object.assign(new Error('The server could not confirm this promise change. Check your connection and try again.'), {
+        code: code || 'unavailable', cause: failure,
+      });
     }
     throw failure;
   }
@@ -68,7 +73,7 @@ export async function commitPromiseHeal(
   promiseId: string,
   options?: PromiseCommandOptions,
 ) {
-  if (isCloudOffline(workspaceUid) && !options?.bypassOfflineQueue) {
+  if (!options?.bypassOfflineQueue && workspaceUid !== LOCAL_WORKSPACE_UID && (isCloudOffline(workspaceUid) || readCachedPromise(workspaceUid, promiseId))) {
     const cached = readCachedPromise(workspaceUid, promiseId);
     if (!cached) assertPromiseStatusConnection(workspaceUid);
     const now = new Date().toISOString();
@@ -77,13 +82,13 @@ export async function commitPromiseHeal(
     delete updated.archivedAt;
     delete updated.archivedStatus;
     delete updated.completedAt;
-    writeCachedPromise(workspaceUid, cached!.list, cached!.index, updated);
     await enqueueOfflineIntent({
       uid: workspaceUid,
       kind: 'promiseHeal',
       label: `Heal promise "${cached!.item.title || 'Commitment'}"`,
-      payload: { promiseId },
+      payload: { promiseId, commandAt: now, ...optimisticIntentPayload(cached!.item, updated) },
     });
+    writeCachedPromise(workspaceUid, cached!.list, cached!.index, updated);
     return;
   }
 
@@ -92,8 +97,10 @@ export async function commitPromiseHeal(
     await lifecycleTransaction(database, workspaceUid, async transaction => {
       const snapshot = await transaction.get(reference);
       if (!snapshot.exists()) throw new Error('This promise no longer exists.');
+      if (validatePromiseIntentReplay(snapshot.data(), options?.replayIntent) === 'already-saved') return;
       transaction.update(reference, {
-        ...promiseHealUpdate(snapshot.data(), new Date().toISOString()),
+        ...promiseHealUpdate(snapshot.data(), options?.replayIntent?.createdAt ?? new Date().toISOString()),
+        ...(options?.replayIntent ? { lastPromiseIntentId: options.replayIntent.id } : {}),
         archivedAt: deleteField(), archivedStatus: deleteField(), completedAt: deleteField(),
       });
     });
@@ -107,13 +114,13 @@ export async function commitPromiseHeal(
         delete updated.archivedAt;
         delete updated.archivedStatus;
         delete updated.completedAt;
-        writeCachedPromise(workspaceUid, cached.list, cached.index, updated);
         await enqueueOfflineIntent({
           uid: workspaceUid,
           kind: 'promiseHeal',
           label: `Heal promise "${cached.item.title || 'Commitment'}"`,
-          payload: { promiseId },
+          payload: { promiseId, commandAt: now, ...optimisticIntentPayload(cached.item, updated) },
         });
+        writeCachedPromise(workspaceUid, cached.list, cached.index, updated);
         return;
       }
     }
@@ -121,10 +128,10 @@ export async function commitPromiseHeal(
   }
 }
 
-function cleanSerializableUpdates(updates: Record<string, unknown>): Record<string, unknown> {
+export function cleanSerializableUpdates(updates: Record<string, unknown>): Record<string, unknown> {
   const safe: Record<string, unknown> = {};
   for (const [key, value] of Object.entries(updates)) {
-    if (value === undefined) continue;
+    if (value === undefined || ['healCount', 'healLimit', 'healedAt', 'breakCount'].includes(key)) continue;
     // Strip Firestore FieldValue sentinels (e.g. deleteField()); represent deletions as null for replay.
     if (value && typeof value === 'object' && '_methodName' in value) {
       safe[key] = null;
@@ -148,21 +155,21 @@ export async function commitPromiseStatus(
     const now = new Date().toISOString();
     const statusPatch = promiseStatusUpdate(cached.item as unknown as Record<string, unknown>, status, now);
     const serializable = cleanSerializableUpdates(updates);
-    const updated: UserPromise = { ...cached.item, ...serializable, updatedAt: now } as UserPromise;
-    for (const [key, value] of Object.entries(statusPatch)) {
+    const updated: UserPromise = { ...cached.item, updatedAt: now };
+    for (const [key, value] of Object.entries({ ...serializable, ...statusPatch })) {
       if (value === null) delete (updated as unknown as Record<string, unknown>)[key];
       else if (value !== undefined) (updated as unknown as Record<string, unknown>)[key] = value;
     }
-    writeCachedPromise(workspaceUid, cached.list, cached.index, updated);
     await enqueueOfflineIntent({
       uid: workspaceUid,
       kind: 'promiseStatus',
       label: `Update promise "${cached.item.title || 'Commitment'}"`,
-      payload: { promiseId, status, updates: serializable },
+      payload: { promiseId, commandAt: now, status, updates: serializable, ...optimisticIntentPayload(cached.item, updated) },
     });
+    writeCachedPromise(workspaceUid, cached.list, cached.index, updated);
   };
 
-  if (isCloudOffline(workspaceUid) && !options?.bypassOfflineQueue) {
+  if (!options?.bypassOfflineQueue && workspaceUid !== LOCAL_WORKSPACE_UID && (isCloudOffline(workspaceUid) || readCachedPromise(workspaceUid, promiseId))) {
     const cached = readCachedPromise(workspaceUid, promiseId);
     if (!cached) assertPromiseStatusConnection(workspaceUid);
     await queueOffline(cached!);
@@ -174,12 +181,14 @@ export async function commitPromiseStatus(
     await lifecycleTransaction(database, workspaceUid, async transaction => {
       const snapshot = await transaction.get(reference);
       if (!snapshot.exists()) throw new Error('This promise no longer exists.');
-      const now = new Date().toISOString();
+      if (validatePromiseIntentReplay(snapshot.data(), options?.replayIntent, Object.keys(cleanSerializableUpdates(updates))) === 'already-saved') return;
+      const now = options?.replayIntent?.createdAt ?? new Date().toISOString();
       const payload: Record<string, unknown> = {};
       for (const [key, value] of Object.entries(updates)) {
         payload[key] = value === null ? deleteField() : value;
       }
       payload.updatedAt = now;
+      if (options?.replayIntent) payload.lastPromiseIntentId = options.replayIntent.id;
       delete payload.healCount;
       delete payload.healLimit;
       delete payload.healedAt;
@@ -223,16 +232,17 @@ export async function commitPromiseRestore(
     return next;
   };
 
-  if (isCloudOffline(workspaceUid) && !options?.bypassOfflineQueue) {
+  if (!options?.bypassOfflineQueue && workspaceUid !== LOCAL_WORKSPACE_UID && (isCloudOffline(workspaceUid) || readCachedPromise(workspaceUid, promiseId))) {
     const cached = readCachedPromise(workspaceUid, promiseId);
     if (!cached) assertPromiseStatusConnection(workspaceUid);
-    writeCachedPromise(workspaceUid, cached!.list, cached!.index, applyRestoreOptimistic(cached!.item));
+    const restored = applyRestoreOptimistic(cached!.item);
     await enqueueOfflineIntent({
       uid: workspaceUid,
       kind: 'promiseRestore',
       label: `Restore promise "${cached!.item.title || 'Commitment'}"`,
-      payload: { promiseId },
+      payload: { promiseId, commandAt: restored.updatedAt, ...optimisticIntentPayload(cached!.item, restored) },
     });
+    writeCachedPromise(workspaceUid, cached!.list, cached!.index, restored);
     return;
   }
 
@@ -242,26 +252,29 @@ export async function commitPromiseRestore(
       const snapshot = await transaction.get(reference);
       if (!snapshot.exists()) throw new Error('This promise no longer exists.');
       const current = snapshot.data();
+      if (validatePromiseIntentReplay(current, options?.replayIntent) === 'already-saved') return;
       if (current.status !== 'archived') throw new Error('This promise is no longer archived.');
       const status = current.archivedStatus === 'broken' ? 'broken' : current.archivedStatus === 'completed' ? 'completed' : 'active';
       transaction.update(reference, {
         status,
         breakCount: promiseBreakCount(current),
         health: status === 'completed' ? 'completed' : status === 'broken' ? 'off-track' : current.health === 'completed' ? 'on-track' : current.health || 'on-track',
-        archivedAt: deleteField(), archivedStatus: deleteField(), updatedAt: new Date().toISOString(),
+        archivedAt: deleteField(), archivedStatus: deleteField(), updatedAt: options?.replayIntent?.createdAt ?? new Date().toISOString(),
+        ...(options?.replayIntent ? { lastPromiseIntentId: options.replayIntent.id } : {}),
       });
     });
   } catch (error) {
     if (!options?.bypassOfflineQueue && isTransientNetworkError(error)) {
       const cached = readCachedPromise(workspaceUid, promiseId);
       if (cached) {
-        writeCachedPromise(workspaceUid, cached.list, cached.index, applyRestoreOptimistic(cached.item));
+        const restored = applyRestoreOptimistic(cached.item);
         await enqueueOfflineIntent({
           uid: workspaceUid,
           kind: 'promiseRestore',
           label: `Restore promise "${cached.item.title || 'Commitment'}"`,
-          payload: { promiseId },
+          payload: { promiseId, commandAt: restored.updatedAt, ...optimisticIntentPayload(cached.item, restored) },
         });
+        writeCachedPromise(workspaceUid, cached.list, cached.index, restored);
         return;
       }
     }

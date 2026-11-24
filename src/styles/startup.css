@@ -29,6 +29,8 @@ html,body { margin:0; min-height:100%; }
 #startup-screen-recovery { font-size:12px; line-height:1.6; color:var(--startup-muted); }
 #startup-screen-recovery:empty { display:none; }
 #startup-screen-recovery button { font:inherit; }
+.startup-retry { margin-top:16px; padding:10px 16px; border:1px solid var(--startup-border); border-radius:12px; background:var(--startup-panel); color:var(--startup-ink); cursor:pointer; }
+.startup-retry:focus-visible { outline:2px solid var(--startup-accent); outline-offset:3px; }
 #startup-screen[data-state='leaving'] { pointer-events:none; animation:startup-reveal 400ms cubic-bezier(.22,1,.36,1) both; }
 #startup-screen[data-state='loading'] { opacity:1; transform:none; }
 @keyframes startup-arrive { from { opacity:0; transform:translateY(12px); } to { opacity:1; transform:translateY(0); } }

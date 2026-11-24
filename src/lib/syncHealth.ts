@@ -13,13 +13,14 @@ import {
   subscribeDayClosureQueue,
   type PendingDayClosure,
 } from './dayClosure';
-import { LOCAL_WORKSPACE_UID } from './storage/localDatabase';
+import { LOCAL_WORKSPACE_UID, readAccountOutbox } from './storage/localDatabase';
 import {
   getDesktopSnapshotState,
   subscribeDesktopSnapshotState,
   type DesktopSnapshotState,
 } from './platform/desktopSnapshots';
 import { auth } from './firebase';
+import { isActiveAccount } from './accountSync';
 
 export type SyncStatusMode = 'device' | 'offline' | 'scheduled' | 'syncing' | 'attention' | 'synced';
 
@@ -44,7 +45,10 @@ export async function retryWorkspaceSync(uid: string, includeFailed = true): Pro
   remaining: number;
 }> {
   if (!uid || uid === LOCAL_WORKSPACE_UID) return { flushed: 0, failed: 0, remaining: 0 };
-  resumeFirestoreNetwork(0);
+  if (!isActiveAccount(uid)) throw new Error('Sign in to this account to resume sync. Your device changes are still saved.');
+  if (typeof navigator !== 'undefined' && !navigator.onLine) throw new Error('Reconnect to the internet to sync.');
+  await resumeFirestoreNetwork(0);
+  if (getFirestoreNetworkPaused()) throw new Error('Cloud connectivity is unavailable. Your changes remain queued.');
   let bufferedFlushed = 0;
   let bufferedFailed = 0;
   try {
@@ -54,12 +58,14 @@ export async function retryWorkspaceSync(uid: string, includeFailed = true): Pro
   } catch {
     bufferedFailed += 1;
   }
-  const intentResult = await flushOfflineIntents(uid, { includeFailed });
+  const intentResult = bufferedFailed
+    ? { flushed: 0, failed: 0, remaining: (await listOfflineIntents(uid)).length }
+    : await flushOfflineIntents(uid, { includeFailed });
   const pendingClosures = await getPendingDayClosures(uid);
   for (const closure of pendingClosures) {
-    if (closure.state === 'pending' || closure.state === 'conflict') continue;
+    if (closure.state === 'conflict') continue;
     try {
-      await retryDayClosure(closure, () => auth.currentUser?.uid === uid);
+      await retryDayClosure(closure, () => isActiveAccount(uid) && auth.currentUser?.uid === uid);
     } catch {
       // Closure error state is persisted in dayClosureQueue for UI visibility.
     }
@@ -67,11 +73,11 @@ export async function retryWorkspaceSync(uid: string, includeFailed = true): Pro
   return {
     flushed: intentResult.flushed + bufferedFlushed,
     failed: intentResult.failed + bufferedFailed,
-    remaining: intentResult.remaining,
+    remaining: (await readAccountOutbox(uid)).length + intentResult.remaining + (await getPendingDayClosures(uid)).length,
   };
 }
 
-export function useWorkspaceSyncHealth(uid: string, isLocalWorkspace: boolean): WorkspaceSyncHealth {
+export function useWorkspaceSyncHealth(uid: string, isLocalWorkspace: boolean, isOfflineSession = false): WorkspaceSyncHealth {
   const [isOnline, setIsOnline] = React.useState(() =>
     typeof navigator === 'undefined' ? true : navigator.onLine,
   );
@@ -175,6 +181,10 @@ export function useWorkspaceSyncHealth(uid: string, isLocalWorkspace: boolean): 
       mode = 'attention';
       label = `${failedCount} need${failedCount === 1 ? 's' : ''} review`;
       detail = failedIntents[0]?.lastError || failedClosures[0]?.error || writeHealth.lastWriteError || 'Some queued changes need attention.';
+    } else if (isOfflineSession && isOnline) {
+      mode = 'offline';
+      label = 'Account reconnect required';
+      detail = 'Your workspace is available on this device. Sign in again to resume cloud sync.';
     } else if (!isOnline || firestorePaused) {
       mode = 'offline';
       label = pendingCount > 0 ? `Offline · ${pendingCount}` : 'Offline';
@@ -211,6 +221,7 @@ export function useWorkspaceSyncHealth(uid: string, isLocalWorkspace: boolean): 
     };
   }, [
     isLocalWorkspace,
+    isOfflineSession,
     isOnline,
     firestorePaused,
     writeHealth,

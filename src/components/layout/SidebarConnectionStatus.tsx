@@ -1,4 +1,7 @@
 import * as React from 'react';
+import { db } from '@/lib/firebase';
+import { readAccountOutbox, type AccountOutboxRecord } from '@/lib/storage/localDatabase';
+import { previewAccountSyncIssue, resolveAccountSyncIssue, type AccountSyncIssuePreview, type AccountSyncResolution } from '@/lib/accountSyncRecovery';
 import { Link } from 'wouter';
 import {
   AlertTriangle,
@@ -26,15 +29,49 @@ interface SidebarConnectionStatusProps {
 }
 
 export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnectionStatusProps) {
-  const { user, isLocalWorkspace, isOfflineSession } = useAuth();
+  const { user, isLocalWorkspace, isOfflineSession, signOut } = useAuth();
   const { settings } = useSettings();
   const systemReducedMotion = useReducedMotion();
   const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const uid = user?.uid ?? '';
-  const health = useWorkspaceSyncHealth(uid, isLocalWorkspace);
+  const health = useWorkspaceSyncHealth(uid, isLocalWorkspace, isOfflineSession);
   const [open, setOpen] = React.useState(false);
   const [retrying, setRetrying] = React.useState(false);
   const [savingSnapshot, setSavingSnapshot] = React.useState(false);
+  const [accountIssues, setAccountIssues] = React.useState<AccountOutboxRecord[]>([]);
+  const [review, setReview] = React.useState<{ id: string; rows: AccountSyncIssuePreview[] } | null>(null);
+  const [resolving, setResolving] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    setReview(null);
+    if (!uid || isLocalWorkspace) { setAccountIssues([]); return; }
+    void readAccountOutbox(uid).then(records => {
+      if (active) setAccountIssues(records.filter(item => item.state === 'failed' || item.state === 'conflict'));
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [uid, isLocalWorkspace, open, health.writeHealth.lastWriteError, health.writeHealth.bufferedWrites]);
+
+  const handleReviewAccountIssue = async (item: AccountOutboxRecord) => {
+    setResolving(item.id);
+    try { setReview({ id: item.id, rows: await previewAccountSyncIssue(db, uid, item) }); }
+    catch (error) { toast.error(error instanceof Error ? error.message : 'Cloud version could not load.'); }
+    finally { setResolving(null); }
+  };
+
+  const handleResolveAccountIssue = async (id: string, choice: AccountSyncResolution) => {
+    if (review?.id !== id) return;
+    setResolving(id);
+    try {
+      await resolveAccountSyncIssue(db, uid, id, choice, review.rows);
+      setAccountIssues((await readAccountOutbox(uid)).filter(item => item.state === 'failed' || item.state === 'conflict'));
+      setReview(null);
+      toast.success(choice === 'keep-local' ? 'This device version is queued for sync. Later edits are preserved.' : 'Cloud version restored. Later local edits are preserved.');
+    } catch (error) {
+      setReview(null);
+      toast.error(error instanceof Error ? error.message : 'The sync decision could not be saved.');
+    } finally { setResolving(null); }
+  };
 
   const nextSyncAt = health.writeHealth.nextSyncAt;
   const [nowMs, setNowMs] = React.useState(() => Date.now());
@@ -114,6 +151,8 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
       const result = await retryWorkspaceSync(uid, true);
       if (result.failed > 0) {
         toast.warning(`${result.failed} queued change${result.failed === 1 ? '' : 's'} still need attention.`);
+      } else if (result.remaining > 0) {
+        toast.info(`${result.remaining} change${result.remaining === 1 ? ' is' : 's are'} saved locally and still waiting to sync.`);
       } else if (result.flushed > 0) {
         toast.success(`Synced ${result.flushed} queued change${result.flushed === 1 ? '' : 's'}.`);
       } else {
@@ -209,7 +248,8 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
 
         {isOfflineSession && !isLocalWorkspace && (
           <div className="rounded-lg border border-amber-500/25 bg-amber-500/10 px-2.5 py-2 text-[11px] leading-snug text-amber-800 dark:text-amber-200">
-            Restored offline from this device. Your cloud session will re-verify automatically when online.
+            Your account workspace is restored from this device. Pending changes stay here until your account reconnects.
+            {health.isOnline && <button type="button" className="mt-2 block font-semibold underline underline-offset-2" onClick={() => { void signOut().catch(error => toast.error(error instanceof Error ? error.message : 'Could not return to sign-in.')); }}>Sign in again</button>}
           </div>
         )}
 
@@ -233,6 +273,36 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
                 {health.pendingDayClosures.length}
               </p>
             </div>
+          </div>
+        )}
+
+        {accountIssues.length > 0 && (
+          <div className="space-y-2">
+            <p className="text-[11px] font-semibold text-foreground">Saved changes needing review</p>
+            <p className="text-[10px] leading-relaxed text-muted-foreground">Compare this device with the latest cloud version. Any later edits stay queued.</p>
+            {accountIssues.map(item => (
+              <div key={item.id} className="space-y-2 rounded-lg border border-amber-500/30 bg-amber-500/5 p-2.5">
+                <p className="text-[11px] font-medium text-foreground">{[...new Set(item.ops.map(op => String(op.path).split('/')[2]))].join(', ')} · {item.ops.length} change{item.ops.length === 1 ? '' : 's'}</p>
+                <p className="text-[10px] leading-relaxed text-muted-foreground">{item.lastError || 'This saved change could not sync.'}</p>
+                {review?.id === item.id ? (
+                  <>
+                    {review.rows.map(row => (
+                      <details key={row.path} className="text-[10px] text-muted-foreground">
+                        <summary className="cursor-pointer font-medium text-foreground">{String(row.local?.title || row.server?.title || row.path.split('/').slice(-2).join('/'))}</summary>
+                        <p className="mt-2 font-semibold">This device</p>
+                        <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-1.5">{row.local ? JSON.stringify(row.local, null, 2) : 'Deleted on this device'}</pre>
+                        <p className="mt-2 font-semibold">Latest cloud version</p>
+                        <pre className="max-h-32 overflow-auto whitespace-pre-wrap break-all rounded bg-background p-1.5">{row.server ? JSON.stringify(row.server, null, 2) : 'Deleted from the cloud'}</pre>
+                      </details>
+                    ))}
+                    <div className="flex flex-wrap gap-1.5">
+                      <button type="button" disabled={Boolean(resolving) || !health.isOnline || isOfflineSession} onClick={() => { void handleResolveAccountIssue(item.id, 'keep-local'); }} className="rounded-md bg-primary px-2 py-1.5 text-[10px] font-semibold text-primary-foreground disabled:opacity-50">Keep this device version</button>
+                      <button type="button" disabled={Boolean(resolving) || !health.isOnline || isOfflineSession} onClick={() => { void handleResolveAccountIssue(item.id, 'use-server'); }} className="rounded-md border border-border bg-background px-2 py-1.5 text-[10px] font-semibold text-foreground disabled:opacity-50">Use cloud version</button>
+                    </div>
+                  </>
+                ) : <button type="button" disabled={Boolean(resolving) || !health.isOnline || isOfflineSession} onClick={() => { void handleReviewAccountIssue(item); }} className="rounded-md border border-border bg-background px-2 py-1.5 text-[10px] font-semibold text-foreground disabled:opacity-50">{resolving === item.id ? 'Loading cloud version…' : 'Compare versions'}</button>}
+              </div>
+            ))}
           </div>
         )}
 
@@ -302,7 +372,7 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
             <button
               type="button"
               onClick={() => { void handleRetrySync(); }}
-              disabled={retrying || !health.isOnline}
+              disabled={retrying || !health.isOnline || isOfflineSession}
               className="inline-flex h-8 shrink-0 items-center gap-1.5 whitespace-nowrap rounded-lg bg-primary px-2.5 text-[11px] font-semibold text-primary-foreground transition-opacity hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-50"
             >
               <RefreshCw className={`h-3 w-3 ${retrying && !reducedMotion ? 'animate-spin' : ''}`} />

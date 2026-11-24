@@ -1,3 +1,4 @@
+import { deviceStateStorage, flushDeviceState } from '@/lib/storage/deviceState';
 import { toast } from '@/lib/toast';
 import { useState, useEffect, useRef, useCallback } from 'react';
 
@@ -33,13 +34,15 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
     ? `lumina:${uid}:journal-draft:${dateKey}`
     : `lumina:${uid}:journal-draft`;
 
+  const activeKey = useRef(storageKey);
+  activeKey.current = storageKey;
   const isReady = loadedKey === storageKey;
 
   // Load draft on mount/uid/dateKey change
   useEffect(() => {
     const read = () => {
       let saved = '';
-      try { saved = uid ? localStorage.getItem(storageKey) ?? '' : ''; } catch { /* Storage is unavailable. */ }
+      try { saved = uid ? deviceStateStorage.getItem(storageKey) ?? '' : ''; } catch { /* Storage is unavailable. */ }
       currentDraft.current = saved;
       setDraftState(saved);
       setHasDraft(Boolean(saved));
@@ -69,8 +72,8 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
   const clearDraft = useCallback((expected?: string) => {
     if (expected !== undefined && currentDraft.current !== expected) return;
     try {
-      if (expected !== undefined && localStorage.getItem(storageKey) !== expected) return;
-      localStorage.removeItem(storageKey);
+      if (expected !== undefined && deviceStateStorage.getItem(storageKey) !== expected) return;
+      deviceStateStorage.removeItem(storageKey);
       notifyDraftWrite();
     } catch { /* Keep the in-memory state usable. */ }
     pendingWriteRef.current = null;
@@ -98,17 +101,20 @@ export function useDraftJournal(uid: string, dateKey?: string): UseDraftJournalR
       pendingWriteRef.current = null;
       try {
         if (text.length > 0) {
-          localStorage.setItem(storageKey, text);
+          deviceStateStorage.setItem(storageKey, text);
         } else {
-          localStorage.removeItem(storageKey);
+          deviceStateStorage.removeItem(storageKey);
         }
         notifyDraftWrite();
-        setSavingState('saved');
-        
-        if (savedStateTimerRef.current) clearTimeout(savedStateTimerRef.current);
-        savedStateTimerRef.current = setTimeout(() => {
-          setSavingState('idle');
-        }, 2000);
+        void flushDeviceState(storageKey).then(() => {
+          if (activeKey.current !== storageKey || currentDraft.current !== text) return;
+          setSavingState('saved');
+          if (savedStateTimerRef.current) clearTimeout(savedStateTimerRef.current);
+          savedStateTimerRef.current = setTimeout(() => setSavingState('idle'), 2000);
+        }, () => {
+          if (activeKey.current === storageKey && currentDraft.current === text) setSavingState('idle');
+          toast.error('Draft could not be saved durably on this device. Copy your text before leaving.');
+        });
       } catch {
         setSavingState('idle');
         toast.error('Draft could not be saved on this device. Copy your text before leaving.');

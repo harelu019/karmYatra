@@ -735,12 +735,6 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       defaultSleep: nextDefaultSleep,
       updatedAt: Timestamp.now(),
     };
-    setSegmentTemplates(nextSegmentTemplates);
-    setDayTemplates(nextDayTemplates);
-    setHistoryLogs(cleanedHistoryLogs);
-    setDefaultSleep(nextDefaultSleep);
-    localCache.set(uid, 'habitTemplates', nextTemplates);
-
     const templatesRef = doc(db, 'users', uid, 'habitTemplates', 'main');
     await setDoc(
       templatesRef,
@@ -753,6 +747,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       },
       { merge: true }
     );
+    // The durable document subscription updates the templates and cache for
+    // this workspace, including changes committed by another window.
   };
 
   /**

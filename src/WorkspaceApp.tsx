@@ -21,6 +21,8 @@ import { DesktopBridge } from "@/components/desktop/DesktopBridge";
 import { BreakImmersiveOverlay } from "@/components/focus/BreakImmersiveOverlay";
 import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
+import { BreakInspirationDialogHost } from '@/components/focus/BreakInspiration';
+import { toast } from '@/lib/toast';
 import { useWorkspaceConnectionNotice } from "@/hooks/useWorkspaceConnectionNotice";
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
@@ -220,6 +222,11 @@ function Router() {
 export default function WorkspaceApp({ uid }: { uid: string }) {
   const { isLocalWorkspace, isOfflineSession } = useAuth();
   useWorkspaceConnectionNotice(isLocalWorkspace, { isOfflineSession });
+  useEffect(() => {
+    const warn = () => toast.error('Device storage could not save your latest change. Keep this window open and retry.', { id: 'device-state-save' });
+    window.addEventListener('karmyatra:device-state-error', warn);
+    return () => window.removeEventListener('karmyatra:device-state-error', warn);
+  }, []);
   const [quickAddOpen, setQuickAddOpen] = useState(false);
   const [quickAddInitialText, setQuickAddInitialText] = useState("");
   const [quickAddDateId, setQuickAddDateId] = useState<string | undefined>();
@@ -251,6 +258,7 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
           <DayClosureRecovery />
           <TaskRecoveryControls />
           <BreakImmersiveOverlay />
+          <BreakInspirationDialogHost />
           <FocusSessionReview />
           <ChillSessionReview />
           <NotificationScheduler />

@@ -818,6 +818,7 @@ html.reduce-motion .focus-immersion-cloud {
 
 /* Keep the workspace at rest for the complete dialog lifetime, including exit. */
 html[data-focus-immersive="true"] .lumina-app-frame * { animation-play-state: paused !important; }
+.break-overtime-readout { font-size: min(1em, clamp(1.25rem, 5.5vw, 3.5rem)); }
 .focus-stage { color: hsl(var(--foreground)); }
 .focus-stage[data-resting="true"] { color: hsl(165 45% 42%); }
 .dark .focus-stage[data-resting="true"] { color: hsl(165 55% 76%); }
@@ -833,7 +834,7 @@ html[data-focus-immersive="true"] .lumina-app-frame * { animation-play-state: pa
   .focus-stage-emblem { display: none; }
   .focus-stage-content { gap: 8px; }
   .focus-stage-heading h2 { font-size: 22px; margin-top: 4px; }
-  .focus-stage-digits { font-size: clamp(36px, 10dvh, 72px); }
+  .focus-stage-digits:not([data-overtime]) { font-size: clamp(36px, 10dvh, 72px); }
 }
 @media (max-height: 480px) {
   .focus-stage-heading, .focus-stage-cycles { display: none; }
@@ -1068,7 +1069,7 @@ html.performance-mode .sidebar-glass {
 .focus-stage[data-density="compact"] .focus-stage-heading,
 .focus-stage[data-density="tight"] .focus-stage-heading { display: none; }
 .focus-stage[data-density="compact"] .focus-stage-digits,
-.focus-stage[data-density="tight"] .focus-stage-digits { font-size: clamp(36px, 10dvh, 72px); }
+.focus-stage[data-density="tight"] .focus-stage-digits:not([data-overtime]) { font-size: clamp(36px, 10dvh, 72px); }
 .focus-stage:not([data-density="relaxed"]) [role="progressbar"] { margin-top: 10px; }
 .focus-stage[data-density="tight"] .focus-stage-hint,
 .focus-stage[data-density="tight"] .focus-stage-extra { display: none; }

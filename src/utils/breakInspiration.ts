@@ -9,6 +9,8 @@ export interface BreakInspirationData {
   quote: string;
 }
 
+export const OPEN_INSPIRATION_EVENT = 'karmyatra:open-inspiration';
+export const TOGGLE_IMMERSIVE_INSPIRATION_EVENT = 'karmyatra:toggle-immersive-inspiration';
 export const BREAK_INSPIRATION_CHANGED_EVENT = 'karmyatra:break-inspiration';
 
 export function breakInspirationStorageKey(

@@ -180,7 +180,8 @@ test('standalone countdown keeps one original overtime origin through late dismi
     now = deadline;
     await tick(executor);
     assert.equal((await active())?.timerContext?.breakDeadline, deadline);
-    assert.equal(chillClockDisplay(getChill()!, now).text, '+00:00');
+    assert.equal((await active())?.timerContext?.breakDurationSeconds, 5);
+    assert.equal(chillClockDisplay(getChill()!, now).text, '00:05 + 00:00');
 
     now += 37_000;
     assert.equal(formatChillOvertime((await active())!.timerContext!.breakDeadline!, now), '+00:37');
@@ -198,7 +199,7 @@ test('standalone countdown keeps one original overtime origin through late dismi
     await executor.reconcile(plan(now));
     await tick(executor);
     assert.equal((await active())?.id, next.id);
-    assert.equal(chillClockDisplay(getChill()!, now).text, '+01:37');
+    assert.equal(chillClockDisplay(getChill()!, now).text, '00:05 + 01:37');
     now += 12_000;
     await executor.snooze(next.id, 5);
     next = (await pendingSnooze())!;
@@ -211,7 +212,7 @@ test('standalone countdown keeps one original overtime origin through late dismi
     await executor.acknowledge(next.id);
     await tick(executor);
     assert.equal(await active(), undefined);
-    assert.equal(chillClockDisplay(getChill()!, now).text, '+07:16');
+    assert.equal(chillClockDisplay(getChill()!, now).text, '00:05 + 07:16');
     assert.equal(log.length, 0);
     assert.ok(accepted.events.includes('stop'));
 

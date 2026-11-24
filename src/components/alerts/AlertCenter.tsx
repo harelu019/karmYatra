@@ -48,7 +48,7 @@ function AlertCard({ row, onOpen, spotlight = false }: { row: AlertRow; onOpen?:
     <p className="text-[11px] font-medium text-muted-foreground">{categoryName[row.category]} · <time dateTime={new Date(row.fireAt).toISOString()}>{time(row.fireAt)}</time></p>
     <h3 className={spotlight ? "mt-3 break-words font-serif text-2xl font-semibold sm:text-3xl" : "mt-1 break-words text-sm font-semibold"}>{row.title}</h3>
     <p className="mt-0.5 break-words text-xs text-muted-foreground">{row.body}</p>
-    {row.status === 'active' && context?.breakDeadline !== undefined && <p className="mt-2 font-mono text-lg font-semibold"><ChillOvertimeClock deadline={context.breakDeadline} /></p>}
+    {row.status === 'active' && context?.breakDeadline !== undefined && <p className="mt-2 font-mono text-lg font-semibold"><ChillOvertimeClock deadline={context.breakDeadline} plannedSeconds={context.breakDurationSeconds} /></p>}
     {context && (context.focusCycles !== undefined || context.breakCycles !== undefined || context.taskTitle) && <dl className="mt-3 flex flex-wrap gap-x-4 gap-y-2 rounded-xl border border-border/70 bg-muted/30 p-3 text-xs">
       {context.focusCycles !== undefined && <div><dt className="text-muted-foreground">Focus cycles</dt><dd className="font-semibold tabular-nums">{context.focusCycles}</dd></div>}
       {context.breakCycles !== undefined && <div><dt className="text-muted-foreground">Break cycles</dt><dd className="font-semibold tabular-nums">{context.breakCycles}</dd></div>}
@@ -217,7 +217,7 @@ export function AlarmPanel() {
       {active.length > 1 && <Button size="sm" variant="outline" onClick={() => void stopAll()}>Stop all</Button>}
     </div>
     {!collapsed ? <div className="mt-2 max-h-[min(50dvh,23rem)] space-y-2 overflow-y-auto">{active.map(row => <AlertCard key={row.id} row={row} />)}</div>
-      : <div className="mt-2 flex flex-wrap items-center gap-2">{active[0].timerContext?.breakDeadline !== undefined && <span className="font-mono text-sm font-semibold"><ChillOvertimeClock deadline={active[0].timerContext.breakDeadline} /></span>}<Button size="sm" onClick={() => { void acknowledgeAlert(active[0].id)?.catch(() => toast.error('Could not stop the alarm.')); }}>Stop {active.length > 1 ? 'first alert' : 'alert'}</Button>
+      : <div className="mt-2 flex flex-wrap items-center gap-2">{active[0].timerContext?.breakDeadline !== undefined && <span className="font-mono text-sm font-semibold"><ChillOvertimeClock deadline={active[0].timerContext.breakDeadline} plannedSeconds={active[0].timerContext.breakDurationSeconds} /></span>}<Button size="sm" onClick={() => { void acknowledgeAlert(active[0].id)?.catch(() => toast.error('Could not stop the alarm.')); }}>Stop {active.length > 1 ? 'first alert' : 'alert'}</Button>
         <SnoozeControl size="sm" onSnooze={(chosenMinutes) => { const pending = snoozeAlert(active[0].id, chosenMinutes); if (!pending) return; return pending.catch(() => { toast.error('Could not snooze the alert.'); }); }} /></div>}
   </aside>;
 }

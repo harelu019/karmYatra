@@ -176,6 +176,7 @@ function useDayCycleState() {
     dateId?: string;
     topPriorities?: string[];
   }): Promise<DayRecord> => {
+    if (!uid) throw new Error('Open a workspace before starting your day.');
     const targetDateId = options?.dateId || todayId;
     const now = new Date().toISOString();
 
@@ -189,21 +190,7 @@ function useDayCycleState() {
       updatedAt: now,
     };
 
-    const nextList = [
-      newRecord,
-      ...dayRecords.filter((r) => r.dateId !== targetDateId),
-    ];
-    setDayRecords(nextList);
-
-    if (uid) {
-      localCache.set(uid, "dayRecords", nextList);
-      try {
-        const docRef = doc(db, "users", uid, "dayRecords", targetDateId);
-        await setDoc(docRef, sanitizeFirestorePayload(newRecord));
-      } catch (e) {
-        console.error("[useDayCycle] Failed to start day:", e);
-      }
-    }
+    await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(newRecord), { merge: true });
 
     return newRecord;
   };
@@ -214,6 +201,7 @@ function useDayCycleState() {
     intentionsForTomorrow?: string;
     snapshot?: DaySummarySnapshot;
   }): Promise<void> => {
+    if (!uid) throw new Error('Open a workspace before closing your day.');
     const targetDateId = options?.dateId || openDay?.dateId || todayId;
     const now = new Date().toISOString();
 
@@ -232,57 +220,20 @@ function useDayCycleState() {
       updatedAt: now,
     };
 
-    const nextList = dayRecords.map((r) =>
-      r.dateId === targetDateId ? updatedRecord : r
-    );
-    if (!existing) nextList.unshift(updatedRecord);
-    setDayRecords(nextList);
-
-    if (uid) {
-      localCache.set(uid, "dayRecords", nextList);
-      try {
-        const docRef = doc(db, "users", uid, "dayRecords", targetDateId);
-        await setDoc(docRef, sanitizeFirestorePayload(updatedRecord), { merge: true });
-      } catch (e) {
-        console.error("[useDayCycle] Failed to end day:", e);
-        setDayRecords(dayRecords);
-        localCache.set(uid, "dayRecords", dayRecords);
-        throw e;
-      }
-    }
+    await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(existing ? {
+      status: updatedRecord.status, endedAt: now, updatedAt: now,
+      ...(options?.intentionsForTomorrow !== undefined ? { intentionsForTomorrow: options.intentionsForTomorrow } : {}),
+      ...(options?.snapshot !== undefined ? { summarySnapshot: options.snapshot } : {}),
+    } : updatedRecord), { merge: true });
   };
 
   // Reopen Day
   const reopenDay = async (dateId: string): Promise<void> => {
+    if (!uid) throw new Error('Open a workspace before reopening your day.');
     const now = new Date().toISOString();
-    const existing = dayRecords.find((r) => r.dateId === dateId);
-    if (!existing) return;
-
-    const updatedRecord: DayRecord = {
-      ...existing,
-      status: "open",
-      reopenedAt: now,
-      updatedAt: now,
-    };
-
-    const nextList = dayRecords.map((r) =>
-      r.dateId === dateId ? updatedRecord : r
-    );
-    setDayRecords(nextList);
-
-    if (uid) {
-      localCache.set(uid, "dayRecords", nextList);
-      try {
-        const docRef = doc(db, "users", uid, "dayRecords", dateId);
-        await updateDoc(docRef, {
-          status: "open",
-          reopenedAt: now,
-          updatedAt: now,
-        });
-      } catch (e) {
-        console.error("[useDayCycle] Failed to reopen day:", e);
-      }
-    }
+    await updateDoc(doc(db, "users", uid, "dayRecords", dateId), {
+      status: "open", reopenedAt: now, updatedAt: now,
+    });
   };
 
   // Quick close (for forgotten days)
@@ -292,6 +243,7 @@ function useDayCycleState() {
 
   // Set Top Priorities for today
   const setTopPriorities = async (priorities: string[]): Promise<void> => {
+    if (!uid) throw new Error('Open a workspace before saving priorities.');
     const targetDateId = openDay?.dateId || todayId;
     const now = new Date().toISOString();
     const existing = dayRecords.find((r) => r.dateId === targetDateId);
@@ -307,21 +259,9 @@ function useDayCycleState() {
           updatedAt: now,
         };
 
-    const nextList = dayRecords.some((r) => r.dateId === targetDateId)
-      ? dayRecords.map((r) => (r.dateId === targetDateId ? updatedRecord : r))
-      : [updatedRecord, ...dayRecords];
-
-    setDayRecords(nextList);
-
-    if (uid) {
-      localCache.set(uid, "dayRecords", nextList);
-      try {
-        const docRef = doc(db, "users", uid, "dayRecords", targetDateId);
-        await setDoc(docRef, sanitizeFirestorePayload(updatedRecord), { merge: true });
-      } catch (e) {
-        console.error("[useDayCycle] Failed to set top priorities:", e);
-      }
-    }
+    await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(existing
+      ? { topPriorities: priorities, updatedAt: now }
+      : updatedRecord), { merge: true });
   };
 
   return {

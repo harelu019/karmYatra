@@ -5,7 +5,6 @@ import { useSettings } from '@/context/SettingsContext';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useTasks } from '@/hooks/useTasks';
-import { useWorkspaceConnectionNotice } from '@/hooks/useWorkspaceConnectionNotice';
 import { persistRollbackLedger } from '@/lib/alerts/legacyLedger';
 import { retainAcceptedAlerts } from '@/lib/alerts/handoff';
 import { buildCalendarAlertPlan } from '@/lib/alerts/sources/calendar';
@@ -37,7 +36,6 @@ export function NotificationScheduler() {
   const {activeSession, chill, getChill, remoteTimerAlerts} = useFocusTimer();
   const {calendar, googleCalendar} = useCalendarIntegration();
   const [, navigate] = useLocation();
-  useWorkspaceConnectionNotice(isLocalWorkspace);
   const uid = user?.uid ?? '';
   const current = {settings, loading, allTasks, tasksLoading, activeSession, getChill, remoteTimerAlerts, calendar, googleCalendar, navigate};
   const latest = useRef(current);

@@ -31,8 +31,7 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
     setBusy(true); setError('');
     try { await onHeal(item); }
     catch (failure) {
-      const offline = failure instanceof Error && 'code' in failure && ['unavailable', 'failed-precondition'].includes(String(failure.code));
-      setError(offline ? 'Cloud promises need an internet connection to heal. Please reconnect and try again.' : failure instanceof Error ? failure.message : 'Could not heal this promise. Please try again.');
+      setError(failure instanceof Error ? failure.message : 'Could not heal this promise. Please try again.');
     }
     finally { setBusy(false); }
   };
@@ -62,7 +61,7 @@ export function CommitmentSpotlight<T extends WallItem>({ item, kind, onClose, o
           <div><dt className="mb-1 text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Finished</dt><dd className="text-sm leading-relaxed">{item.completedAt ? <time dateTime={item.completedAt}>{formatCommitmentDate(item.completedAt)}</time> : item.status === 'completed' ? 'Completion date not recorded' : 'Not finished yet'}</dd></div>
         </dl>
         {children}
-        {statusNeedsConnection && <p role="status" className="mt-4 text-xs leading-relaxed text-muted-foreground">{busy ? 'Confirming this change with the server…' : 'Status changes and healing require an internet connection.'}</p>}
+        {statusNeedsConnection && <p role="status" className="mt-4 text-xs leading-relaxed text-muted-foreground">{busy ? 'Saving this change…' : 'Offline status changes and healing are saved on this device and confirmed when you reconnect.'}</p>}
         {error && <p role="alert" className="mt-4 text-sm text-destructive">{error}</p>}
         <div className="mt-6 flex flex-wrap gap-2 border-t border-border pt-4">
           <button disabled={busy} type="button" onClick={() => { onClose(); onEdit(item); }} className="inline-flex items-center gap-2 rounded-xl border border-border px-4 py-2.5 text-xs font-semibold hover:bg-muted disabled:opacity-50"><Pencil className="h-4 w-4" />Edit {kind}</button>

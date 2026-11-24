@@ -29,6 +29,8 @@ export default function PromisesPage() {
   const {
     promises,
     statusNeedsConnection,
+    pendingChanges,
+    queuedChangeErrors,
     error: promisesError,
     reorderPromises,
     loading: promisesLoading,
@@ -182,6 +184,8 @@ export default function PromisesPage() {
               Promises and commitments you make to yourself. An optional access PIN can be added whenever you choose.
             </p>
             {canAccess && statusNeedsConnection && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">While offline, promise status changes and healing are saved locally and queued to confirm against your heal limit when you reconnect.</p>}
+            {canAccess && pendingChanges > 0 && <p role="status" className="mt-2 text-xs text-muted-foreground">{pendingChanges} promise {pendingChanges === 1 ? 'change is' : 'changes are'} saved on this device, awaiting confirmation.</p>}
+            {canAccess && queuedChangeErrors.map(message => <p role="alert" key={message} className="mt-2 text-xs text-destructive">{message} Review queued changes in Sync status.</p>)}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
           </motion.div>
 

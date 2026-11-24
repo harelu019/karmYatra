@@ -7,7 +7,7 @@ import { DayReviewGrid, DayReviewItem } from './DayReviewItem';
 import { DayReviewSection } from './DayReviewSection';
 
 export function DayReviewChallenges({ dateId, todayId, onBusyChange }: { dateId: string; todayId: string; onBusyChange: (busy: boolean) => void }) {
-  const { challenges, loading, error, reload } = useDayChallenges(dateId);
+  const { challenges, loading, error, reload, pendingChanges, queuedChangeErrors } = useDayChallenges(dateId);
   const actions = useChallengeActions();
   const [busy, setBusy] = useState(false);
   const [saveError, setSaveError] = useState('');
@@ -37,6 +37,8 @@ export function DayReviewChallenges({ dateId, todayId, onBusyChange }: { dateId:
 
   return <DayReviewSection title="Challenges" count={loading || error ? undefined : challenges.length} busy={busy}>
     {saveError && <p role="alert" className="text-xs text-destructive">{saveError}</p>}
+    {pendingChanges > 0 && <p role="status" className="text-xs text-muted-foreground">Challenge moves are saved on this device, awaiting confirmation.</p>}
+    {queuedChangeErrors.map(message => <p role="alert" key={message} className="text-xs text-destructive">{message} Review queued changes in Sync status.</p>)}
     <p role="status" ref={statusMessage} tabIndex={-1} className={feedback ? 'text-xs font-medium text-primary' : 'sr-only'}>{feedback}</p>
     {busy && <p role="status" className="text-xs text-muted-foreground">Saving challenge…</p>}
     {error ? <div className="flex flex-wrap items-center gap-2">

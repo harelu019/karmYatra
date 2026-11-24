@@ -1,6 +1,8 @@
 import { normalizeCommitmentImages, validateCommitmentImages, type CommitmentImage } from '@/utils/commitmentImages';
-import { commitPromiseHeal, commitPromiseRestore, commitPromiseStatus } from '@/utils/promiseCommands';
-import { useState, useEffect } from 'react';
+import { cleanSerializableUpdates, commitPromiseHeal, commitPromiseRestore, commitPromiseStatus } from '@/utils/promiseCommands';
+import { useState, useEffect, useMemo } from 'react';
+import { useOfflineIntentRecords } from './useOfflineIntentRecords';
+import { matchingIntents, optimisticIntentPayload, projectOfflineIntents } from '@/utils/offlineIntentProjection';
 import {
   collection,
   onSnapshot,
@@ -15,6 +17,7 @@ import {
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
+import { enqueueOfflineIntent, listOfflineIntents } from '@/lib/offlineIntentQueue';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { localCache } from '../lib/localCache';
 import { normalizePromiseHealLimit, promiseHealLimit, promiseHealCount, promiseBreakCount } from '@/utils/promiseHealing';
@@ -35,10 +38,22 @@ export function usePromises() {
   const cached = uid ? localCache.get<UserPromise[]>(uid, 'promises') : null;
 
   const [promises, setPromises] = useState<UserPromise[]>(cached ?? []);
+  const [baseUid, setBaseUid] = useState(uid);
   const [loading, setLoading] = useState(cached === null);
   const [error, setError] = useState<string | null>(null);
+  const [snapshotUid, setSnapshotUid] = useState('');
+  const queued = useOfflineIntentRecords(uid);
+  const visiblePromises = useMemo(() => baseUid === uid ? projectOfflineIntents(promises, queued.items, 'promise', snapshotUid !== uid) : [], [promises, queued.items, snapshotUid, uid, baseUid]);
+  const promiseIntents = matchingIntents(queued.items, 'promise');
+  const pendingChanges = promiseIntents.filter(item => item.state !== 'failed').length;
+  const failedChanges = promiseIntents.filter(item => item.state === 'failed');
 
   useEffect(() => {
+    if (uid && baseUid === uid && !loading) localCache.set(uid, 'promises', visiblePromises.map(({ images: _images, ...metadata }) => metadata));
+  }, [uid, baseUid, loading, visiblePromises]);
+
+  useEffect(() => {
+    setBaseUid(uid);
     if (!uid) {
       setPromises([]);
       setLoading(false);
@@ -46,6 +61,7 @@ export function usePromises() {
     }
 
     const freshCached = localCache.get<UserPromise[]>(uid, 'promises');
+    setSnapshotUid('');
     if (freshCached !== null) {
       setPromises(freshCached);
       setLoading(false);
@@ -118,7 +134,7 @@ export function usePromises() {
         });
 
         setPromises(sorted);
-        localCache.set(uid, 'promises', sorted.map(({ images: _images, ...metadata }) => metadata));
+        setSnapshotUid(uid);
         setLoading(false);
         setError(null);
       },
@@ -129,17 +145,8 @@ export function usePromises() {
       }
     );
 
-    const handleOptimistic = (event: Event) => {
-      const detail = (event as CustomEvent<{ uid?: string }>).detail;
-      if (detail?.uid && detail.uid !== uid) return;
-      const updated = localCache.get<UserPromise[]>(uid, 'promises');
-      if (updated !== null) setPromises(updated);
-    };
-    window.addEventListener('karmyatra:promises-optimistic', handleOptimistic);
-
     return () => {
       unsubscribe();
-      window.removeEventListener('karmyatra:promises-optimistic', handleOptimistic);
     };
   }, [uid]);
 
@@ -171,6 +178,27 @@ export function usePromises() {
       createdAt: nowISO,
       updatedAt: nowISO,
     });
+  };
+
+  const queueAfterLifecycle = async (promiseId: string, updates?: Record<string, unknown>): Promise<boolean> => {
+    if (uid === LOCAL_WORKSPACE_UID) return false;
+    const intents = (await listOfflineIntents(uid)).filter(intent => intent.kind.startsWith('promise') && intent.payload.promiseId === promiseId);
+    if (!intents.length) return false;
+    if (intents.some(intent => intent.state === 'failed')) throw new Error('Review this promise’s queued conflict in Sync status before editing it again.');
+    const cachedPromises = localCache.get<UserPromise[]>(uid, 'promises') ?? visiblePromises;
+    const current = projectOfflineIntents(cachedPromises, intents, 'promise', true).find(item => item.id === promiseId);
+    if (!current) throw new Error('This promise is not available on this device. Reopen it before editing.');
+    const patch = updates ? cleanSerializableUpdates(updates) : undefined;
+    const next = patch ? { ...current, updatedAt: new Date().toISOString() } : undefined;
+    if (next && patch) for (const [key, value] of Object.entries(patch)) {
+      if (value === null) delete (next as unknown as Record<string, unknown>)[key];
+      else (next as unknown as Record<string, unknown>)[key] = value;
+    }
+    await enqueueOfflineIntent({ uid, kind: patch ? 'promisePatch' : 'promiseDelete', label: `${patch ? 'Edit' : 'Delete'} promise "${current.title}"`,
+      payload: { promiseId, ...(patch ? { updates: patch, ...optimisticIntentPayload(current, next!) } : { optimisticBefore: current, optimisticDeleted: true }) },
+    });
+    localCache.set(uid, 'promises', [...cachedPromises.filter(item => item.id !== promiseId), ...(next ? [next] : [])]);
+    return true;
   };
 
   const updatePromise = async (promiseId: string, updates: PromiseUpdate): Promise<void> => {
@@ -205,6 +233,7 @@ export function usePromises() {
     if (updates.status !== undefined) {
       await commitPromiseStatus(db, uid, promiseId, updates.status, payload);
     } else {
+      if (await queueAfterLifecycle(promiseId, payload)) return;
       await updateDoc(promiseRef, payload);
     }
   };
@@ -226,6 +255,7 @@ export function usePromises() {
 
   const deletePromise = async (promiseId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    if (await queueAfterLifecycle(promiseId)) return;
     const promiseRef = doc(db, 'users', uid, 'promises', promiseId);
     await deleteDoc(promiseRef);
   };
@@ -248,13 +278,15 @@ export function usePromises() {
   };
 
   const getActivePromises = (): UserPromise[] =>
-    promises.filter((p) => p.status !== 'archived');
+    visiblePromises.filter((p) => p.status !== 'archived');
 
   const getArchivedPromises = (): UserPromise[] =>
-    promises.filter((p) => p.status === 'archived');
+    visiblePromises.filter((p) => p.status === 'archived');
 
   return {
-    promises,
+    promises: visiblePromises,
+    pendingChanges,
+    queuedChangeErrors: [...(queued.error ? [queued.error] : []), ...failedChanges.map(item => `${item.label}: ${item.lastError || 'This change needs review in Sync status.'}`)],
     statusNeedsConnection: Boolean(uid && uid !== LOCAL_WORKSPACE_UID),
     loading,
     error,

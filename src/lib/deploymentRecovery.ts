@@ -1,3 +1,5 @@
+import { activateWaitingWorker } from './pwa/activateWaitingWorker';
+
 const RECOVERY_ATTEMPT_KEY = "karmyatra:deployment-recovery-attempt";
 const RECOVERY_COOLDOWN_MS = 60_000;
 
@@ -30,42 +32,51 @@ function rememberAttempt(now: number): void {
   try { sessionStorage.setItem(RECOVERY_ATTEMPT_KEY, String(now)); } catch { /* A reload guard is best-effort. */ }
 }
 
-function waitForControllerChange(timeoutMs: number): Promise<void> {
-  return new Promise((resolve) => {
-    let settled = false;
-    const finish = () => {
-      if (settled) return;
-      settled = true;
-      window.clearTimeout(timeout);
-      navigator.serviceWorker.removeEventListener("controllerchange", finish);
-      resolve();
-    };
-    const timeout = window.setTimeout(finish, timeoutMs);
-    navigator.serviceWorker.addEventListener("controllerchange", finish, { once: true });
-  });
-}
-
-async function activateLatestServiceWorker(): Promise<void> {
-  if (!("serviceWorker" in navigator)) return;
-  const registration = await navigator.serviceWorker.getRegistration().catch(() => undefined);
+export async function activateLatestServiceWorker(
+  serviceWorker: ServiceWorkerContainer | undefined = navigator.serviceWorker,
+): Promise<void> {
+  if (!serviceWorker) return;
+  const registration = await serviceWorker.getRegistration();
   if (!registration) return;
 
-  // Ask the browser to check now instead of waiting for its normal update cadence.
-  await Promise.race([
-    registration.update().catch(() => undefined),
-    new Promise<void>((resolve) => window.setTimeout(resolve, 3_000)),
-  ]);
-
-  if (!registration.waiting) return;
-  const controllerChange = waitForControllerChange(3_000);
-  registration.waiting.postMessage({ type: "SKIP_WAITING" });
-  await controllerChange;
+  // An already waiting worker is a complete build and can be used immediately.
+  // Otherwise wait for the update check and its precache, rather than reloading
+  // the old shell while the new assets are still downloading.
+  if (!registration.waiting) {
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    try {
+      await Promise.race([
+        registration.update(),
+        new Promise<never>((_, reject) => {
+          timeout = setTimeout(() => reject(new Error('The update check timed out. Reconnect and try again.')), 10_000);
+        }),
+      ]);
+    } finally { clearTimeout(timeout); }
+    const installing = registration.installing;
+    if (installing && !registration.waiting) {
+      await new Promise<void>((resolve, reject) => {
+        const finish = (error?: Error) => {
+          clearTimeout(timeout);
+          installing.removeEventListener('statechange', onStateChange);
+          error ? reject(error) : resolve();
+        };
+        const onStateChange = () => {
+          if (installing.state === 'installed' || installing.state === 'activated') finish();
+          else if (installing.state === 'redundant') finish(new Error('The update could not be installed.'));
+        };
+        const timeout = setTimeout(() => finish(new Error('The update is still downloading. Try restarting again.')), 30_000);
+        installing.addEventListener('statechange', onStateChange);
+        onStateChange();
+      });
+    }
+  }
+  await activateWaitingWorker(registration, serviceWorker);
 }
 
 /**
  * Recover a web tab whose HTML and content-hashed chunks came from different
  * deployments. Vite emits `vite:preloadError` before React receives the lazy
- * import rejection. A single guarded reload moves the whole tab to one build.
+ * import rejection. Offer a guarded, explicit restart onto one complete build.
  */
 export function installDeploymentRecovery(): () => void {
   const onPreloadError = (rawEvent: Event) => {
@@ -79,12 +90,23 @@ export function installDeploymentRecovery(): () => void {
       now,
     })) return;
 
-    // Prevent this known deployment-skew failure from also reaching React's
-    // error boundary while recovery is in progress. A second failure inside
-    // the cooldown is allowed through so the user always gets a recovery UI.
-    event.preventDefault();
+    // Keep the regular error fallback available, and let the user decide when
+    // to restart. A chunk failure must never discard another form's draft or
+    // reload a timer merely because a deployment arrived.
     rememberAttempt(now);
-    void activateLatestServiceWorker().finally(() => window.location.reload());
+    void import('sonner').then(({ toast }) => {
+      toast.warning('This screen needs an app update. Save your work before restarting.', {
+        id: 'app-update', duration: Infinity,
+        action: {
+          label: 'Restart to recover',
+          onClick: () => { void activateLatestServiceWorker().then(() => window.location.reload()).catch(() => {
+            toast.error('The update could not be prepared. Reconnect and try again.');
+          }); },
+        },
+      });
+    }).catch(() => {
+      // The visible section/startup error fallback still offers manual retry.
+    });
   };
 
   window.addEventListener("vite:preloadError", onPreloadError);

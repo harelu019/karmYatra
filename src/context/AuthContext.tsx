@@ -10,17 +10,26 @@ import {
   signOut as firebaseSignOut,
   type User,
 } from "firebase/auth";
-import { auth, googleProvider } from "@/lib/firebase";
+import { auth, db, googleProvider } from "@/lib/firebase";
 import { authenticateGoogle } from "@/lib/platform/googleAuth";
-import { LOCAL_WORKSPACE_UID, openLocalDatabase } from "@/lib/storage/localDatabase";
+import { LOCAL_WORKSPACE_UID, openLocalDatabase, readAccountOutbox } from "@/lib/storage/localDatabase";
 import { localCache, type CachedSession } from "@/lib/localCache";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { adoptStartupWorkspace, beginStartupRun, completeStartupRun, getStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
-import { isTransientNetworkError, subscribeFirestoreNetwork, getFirestoreNetworkPaused } from "@/lib/firebaseNetwork";
-import { flushOfflineIntents } from "@/lib/offlineIntentQueue";
-import { clearBufferedCloudWrites, flushBufferedCloudWrites } from "@/lib/dataStore";
+import { isTransientNetworkError, subscribeFirestoreNetwork, getFirestoreNetworkPaused, setFirestoreWorkspaceEnabled } from "@/lib/firebaseNetwork";
+import { flushOfflineIntents, subscribeOfflineIntents } from "@/lib/offlineIntentQueue";
+import { activateAccountSync, clearBufferedCloudWrites, subscribeCloudWriteHealth } from "@/lib/dataStore";
 import { restoreDesktopWorkspaceSnapshotIfNeeded } from "@/lib/platform/desktopSnapshots";
+import { migrateWorkspaceCache } from '@/lib/storage/workspaceMigration';
+import { hydrateDeviceState } from '@/lib/storage/deviceState';
 import { toast } from "@/lib/toast";
+
+async function prepareWorkspaceStorage(uid: string) {
+  await openLocalDatabase();
+  await restoreDesktopWorkspaceSnapshotIfNeeded(uid);
+  if (uid !== LOCAL_WORKSPACE_UID) await migrateWorkspaceCache(uid, db);
+  await hydrateDeviceState(uid);
+}
 
 async function releaseAlerts(uid?: string) {
   if (uid) await (await import('@/lib/alerts/service')).revokeWorkspaceAlerts(uid);
@@ -86,15 +95,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return null;
   }, [isLocalWorkspace]);
 
-  const [user, setUser] = React.useState<AppUser | null>(() =>
-    isLocalWorkspace ? DEVICE_USER : initialOfflineCached ? sessionToAppUser(initialOfflineCached) : null,
-  );
+  const [user, setUser] = React.useState<AppUser | null>(null);
   const [isOfflineSession, setIsOfflineSession] = React.useState<boolean>(() => Boolean(initialOfflineCached));
-  // A new browser session has no workspace to restore. Show sign-in immediately
-  // while Firebase checks persistence; a returning offline cached account opens right away.
-  const [loading, setLoading] = React.useState(() =>
-    isLocalWorkspace ? true : initialOfflineCached ? false : Boolean(localCache.getCachedUid()),
-  );
+  // Mount workspace providers after durable timer state and documents hydrate.
+  const [loading, setLoading] = React.useState(true);
   const [authError, setAuthError] = React.useState<string | null>(null);
   const [pinSession, setPINSession] = React.useState<PromisePINSession | null>(null);
   const pinUserRef = React.useRef(user?.uid);
@@ -108,6 +112,16 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   }, []);
   const startupRunId = React.useRef(0);
   const startupWorkspaceKey = React.useRef('');
+  const preparedStorage = React.useRef<{ uid: string; promise: Promise<void> } | null>(null);
+  const prepareStorage = React.useCallback((uid: string) => {
+    if (preparedStorage.current?.uid === uid) return preparedStorage.current.promise;
+    const promise = prepareWorkspaceStorage(uid);
+    preparedStorage.current = { uid, promise };
+    void promise.catch(() => {
+      if (preparedStorage.current?.promise === promise) preparedStorage.current = null;
+    });
+    return promise;
+  }, []);
 
   const ensureStartupRun = React.useCallback((workspaceKey: string) => {
     const current = getStartupProgress();
@@ -117,22 +131,20 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     return startupRunId.current;
   }, []);
 
+  React.useLayoutEffect(() => {
+    activateAccountSync(db, !isLocalWorkspace && user ? user.uid : null);
+    setFirestoreWorkspaceEnabled(Boolean(!isLocalWorkspace && user && auth.currentUser?.uid === user.uid));
+  }, [user?.uid, isLocalWorkspace, isOfflineSession]);
+
   React.useEffect(() => {
     if (isLocalWorkspace) {
       const runId = ensureStartupRun('device');
       reportStartupStep('identity', 'complete', 'On-device workspace selected', runId);
       reportStartupStep('storage', 'running', 'Opening your local database', runId);
       let cancelled = false;
-      openLocalDatabase()
-        .then(() => restoreDesktopWorkspaceSnapshotIfNeeded(LOCAL_WORKSPACE_UID))
-        .then((snapshotResult) => {
+      prepareStorage(LOCAL_WORKSPACE_UID)
+        .then(() => {
           if (cancelled) return;
-          if (snapshotResult.restored) {
-            toast('Workspace recovered', {
-              id: 'desktop-snapshot-restored',
-              description: 'Restored on-device workspace from your local desktop snapshot.',
-            });
-          }
           setIsOfflineSession(false);
           setAuthError(null);
           setUser(DEVICE_USER);
@@ -156,30 +168,49 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     const isOfflineAtBoot = typeof navigator !== 'undefined' && navigator.onLine === false;
     let runId = ensureStartupRun(cachedAtBoot && isOfflineAtBoot ? `account:${cachedAtBoot.uid}` : 'account');
 
+    let cancelled = false;
+    let identityRevision = 0;
+    const prepareIdentity = async (uid: string, revision: number) => {
+      try {
+        await prepareStorage(uid);
+        return !cancelled && revision === identityRevision && !explicitSignOutRef.current;
+      } catch (failure) {
+        if (!cancelled && revision === identityRevision) {
+          setAuthError(failure instanceof Error ? failure.message : 'Your local workspace could not open.');
+          setUser(null);
+          setLoading(false);
+          reportStartupStep('storage', 'fallback', 'Local workspace storage could not open', runId);
+        }
+        return false;
+      }
+    };
     if (cachedAtBoot && isOfflineAtBoot) {
-      setIsOfflineSession(true);
-      setUser(sessionToAppUser(cachedAtBoot));
-      setLoading(false);
-      setAuthError(null);
       reportStartupStep('identity', 'complete', 'Restored last signed-in workspace offline', runId);
-      reportStartupStep('storage', 'complete', 'Offline workspace cache is ready', runId);
-      void openLocalDatabase()
-        .then(() => restoreDesktopWorkspaceSnapshotIfNeeded(cachedAtBoot.uid))
-        .catch(() => {});
+      reportStartupStep('storage', 'running', 'Opening your saved workspace', runId);
+      void prepareIdentity(cachedAtBoot.uid, identityRevision).then(available => {
+        if (!available) return;
+        localCache.setCachedUid(cachedAtBoot.uid);
+        activateAccountSync(db, cachedAtBoot.uid);
+        setIsOfflineSession(true); setUser(sessionToAppUser(cachedAtBoot)); setLoading(false); setAuthError(null);
+        reportStartupStep('storage', 'complete', 'Offline workspace is ready', runId);
+      });
     } else {
       reportStartupStep('identity', 'running', 'Checking your account session', runId);
     }
 
-    let cancelled = false;
     let sessionTimedOut = false;
-    const authTimeout = window.setTimeout(() => {
+    const authTimeout = window.setTimeout(async () => {
       if (cancelled) return;
       const latestCached = localCache.getCachedSession();
       if (latestCached) {
+        const revision = ++identityRevision;
+        if (!(await prepareIdentity(latestCached.uid, revision))) return;
         const offlineKey = `account:${latestCached.uid}`;
         startupWorkspaceKey.current = offlineKey;
         runId = adoptStartupWorkspace(offlineKey, getStartupProgress().runId);
         startupRunId.current = runId;
+        localCache.setCachedUid(latestCached.uid);
+        activateAccountSync(db, latestCached.uid);
         setIsOfflineSession(true);
         setAuthError(null);
         setUser(sessionToAppUser(latestCached));
@@ -196,14 +227,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       reportStartupStep('identity', 'fallback', 'Account session is taking longer than expected', runId);
       reportStartupStep('storage', 'complete', 'Sign-in options are available', runId);
       completeStartupRun('Sign-in options are ready', runId);
-    }, 15_000);
+    }, cachedAtBoot ? 3_000 : 15_000);
 
-    const unsubscribe = onAuthStateChanged(auth, (firebaseUser) => {
+    const unsubscribe = onAuthStateChanged(auth, async (firebaseUser) => {
       if (cancelled) return;
       window.clearTimeout(authTimeout);
+      const revision = ++identityRevision;
 
       if (firebaseUser) {
-        explicitSignOutRef.current = false;
+        if (explicitSignOutRef.current) return;
+        if (!(await prepareIdentity(firebaseUser.uid, revision))) return;
+        if (auth.currentUser?.uid !== firebaseUser.uid) return;
         const resolvedWorkspace = `account:${firebaseUser.uid}`;
         const currentProgress = getStartupProgress();
         if (currentProgress.workspaceKey === 'account' && currentProgress.status === 'loading') {
@@ -220,13 +254,12 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           photoURL: firebaseUser.photoURL,
           isAnonymous: firebaseUser.isAnonymous,
         });
-        void openLocalDatabase()
-          .then(() => restoreDesktopWorkspaceSnapshotIfNeeded(firebaseUser.uid))
-          .catch(() => {});
+        activateAccountSync(db, firebaseUser.uid);
+        setFirestoreWorkspaceEnabled(true);
         setIsOfflineSession(false);
         setAuthError(null);
+        if (pinUserRef.current !== firebaseUser.uid) clearPINVerification();
         setUser(firebaseUser);
-        clearPINVerification();
         setLoading(false);
         reportStartupStep('identity', 'complete', 'Account session restored', runId);
         reportStartupStep('storage', 'complete', 'Cloud workspace is ready', runId);
@@ -238,10 +271,13 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       const fallbackCached = !explicitSignOutRef.current ? localCache.getCachedSession() : null;
       const offlineNow = typeof navigator !== 'undefined' && navigator.onLine === false;
       if (fallbackCached && offlineNow) {
+        if (!(await prepareIdentity(fallbackCached.uid, revision))) return;
         const offlineKey = `account:${fallbackCached.uid}`;
         startupWorkspaceKey.current = offlineKey;
         runId = adoptStartupWorkspace(offlineKey, getStartupProgress().runId);
         startupRunId.current = runId;
+        localCache.setCachedUid(fallbackCached.uid);
+        activateAccountSync(db, fallbackCached.uid);
         setIsOfflineSession(true);
         setAuthError(null);
         setUser(sessionToAppUser(fallbackCached));
@@ -253,6 +289,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
       // Genuine signed-out state while online (or explicit offline sign-out)
       const prev = localCache.getCachedUid();
+      activateAccountSync(db, null);
+      setFirestoreWorkspaceEnabled(false);
       if (prev) {
         void releaseAlerts(prev).catch(err => console.error('[alerts] Workspace revocation failed', err));
         localCache.clear(prev);
@@ -266,15 +304,19 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       reportStartupStep('identity', 'complete', 'Sign-in options are ready', runId);
       reportStartupStep('storage', 'complete', 'Waiting for a workspace choice', runId);
       completeStartupRun('Sign-in options are ready', runId);
-    }, (error) => {
+    }, async (error) => {
       if (cancelled) return;
       window.clearTimeout(authTimeout);
-      const fallbackCached = localCache.getCachedSession();
+      const revision = ++identityRevision;
+      const fallbackCached = !explicitSignOutRef.current ? localCache.getCachedSession() : null;
       if (fallbackCached && isTransientNetworkError(error)) {
+        if (!(await prepareIdentity(fallbackCached.uid, revision))) return;
         const offlineKey = `account:${fallbackCached.uid}`;
         startupWorkspaceKey.current = offlineKey;
         runId = adoptStartupWorkspace(offlineKey, getStartupProgress().runId);
         startupRunId.current = runId;
+        localCache.setCachedUid(fallbackCached.uid);
+        activateAccountSync(db, fallbackCached.uid);
         setIsOfflineSession(true);
         setAuthError(null);
         setUser(sessionToAppUser(fallbackCached));
@@ -293,18 +335,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     });
 
     return () => { cancelled = true; window.clearTimeout(authTimeout); unsubscribe(); };
-  }, [isLocalWorkspace, ensureStartupRun, clearPINVerification]);
+  }, [isLocalWorkspace, ensureStartupRun, clearPINVerification, prepareStorage]);
 
   // Flush queued transactional offline intents whenever a live cloud auth session
   // is online and Firestore network is active.
   React.useEffect(() => {
     if (!user?.uid || isLocalWorkspace || isOfflineSession) return;
     const uid = user.uid;
+    let disposed = false;
+    let flushing = false;
+    let flushRequested = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const triggerFlush = () => {
+      if (disposed) return;
+      if (flushing) { flushRequested = true; return; }
       if (typeof navigator !== 'undefined' && navigator.onLine === false) return;
       if (getFirestoreNetworkPaused()) return;
       if (auth.currentUser?.uid !== uid) return;
-      void flushOfflineIntents(uid).then((result) => {
+      flushing = true;
+      void readAccountOutbox(uid).then(records => {
+        if (disposed || records.some(record => record.state === 'conflict' || record.state === 'failed')) return { flushed: 0, failed: 0 };
+        return flushOfflineIntents(uid);
+      }).then((result) => {
+        if (disposed) return;
         if (result.flushed > 0) {
           toast.success(
             `Synced ${result.flushed} queued offline change${result.flushed === 1 ? '' : 's'}`,
@@ -317,14 +370,38 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             { id: 'offline-intents-failed' },
           );
         }
-      }).catch(() => {});
+      }).catch(() => {}).finally(() => {
+        flushing = false;
+        if (flushRequested) {
+          flushRequested = false;
+          scheduleFlush();
+        }
+      });
+    };
+    const scheduleFlush = () => {
+      if (disposed || navigator.onLine === false || getFirestoreNetworkPaused()) return;
+      clearTimeout(timer);
+      // New actions are already durable. A short window groups rapid changes
+      // and also lets freshly committed account documents reach the outbox.
+      timer = setTimeout(triggerFlush, 1000);
     };
     triggerFlush();
     const stopFirestore = subscribeFirestoreNetwork((paused) => {
       if (!paused) triggerFlush();
     });
     window.addEventListener('online', triggerFlush);
+    const stopIntents = subscribeOfflineIntents(scheduleFlush);
+    let hadAccountWork = false;
+    const stopAccountHealth = subscribeCloudWriteHealth(health => {
+      const busy = health.bufferedWrites + health.pendingWrites > 0;
+      if (hadAccountWork && !busy) scheduleFlush();
+      hadAccountWork = busy;
+    });
     return () => {
+      disposed = true;
+      clearTimeout(timer);
+      stopIntents();
+      stopAccountHealth();
       stopFirestore();
       window.removeEventListener('online', triggerFlush);
     };
@@ -335,8 +412,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     reportStartupStep('identity', 'complete', 'On-device workspace selected', runId);
     reportStartupStep('storage', 'running', 'Opening your local database', runId);
     try {
-      await openLocalDatabase();
-      await restoreDesktopWorkspaceSnapshotIfNeeded(LOCAL_WORKSPACE_UID);
+      await prepareStorage(LOCAL_WORKSPACE_UID);
     } catch (error) {
       reportStartupStep('storage', 'fallback', 'On-device storage could not open', runId);
       throw error;
@@ -346,7 +422,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       localStorage.removeItem(LEGACY_LOCAL_MODE_KEY);
     } catch { /* The current session can still use the durable IndexedDB workspace. */ }
     if (!isLocalWorkspace && user?.uid) {
-      await flushBufferedCloudWrites().catch(() => {});
+      activateAccountSync(db, null);
+      setFirestoreWorkspaceEnabled(false);
       clearBufferedCloudWrites();
     }
     if (user?.uid !== LOCAL_WORKSPACE_UID) await releaseAlerts(user?.uid);
@@ -360,12 +437,18 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const switchToAccountWorkspace = async () => {
+    explicitSignOutRef.current = false;
+    activateAccountSync(db, null);
     await releaseAlerts(user?.uid);
     try {
       localStorage.removeItem(LOCAL_MODE_KEY);
       localStorage.removeItem(LEGACY_LOCAL_MODE_KEY);
     } catch { /* Auth state still determines the account workspace for this session. */ }
-    localCache.clearCachedUid();
+    // The account was not signed out when switching to the device workspace.
+    // Preserve the previous identity so it can still open without a network.
+    const lastAccount = localCache.getCachedSession();
+    if (lastAccount) localCache.setCachedUid(lastAccount.uid);
+    else localCache.clearCachedUid();
     setLocalWorkspace(false);
     setIsOfflineSession(false);
     setAuthError(null);
@@ -375,14 +458,17 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInWithGoogle = async () => {
+    explicitSignOutRef.current = false;
     await authenticateGoogle(auth, googleProvider);
   };
 
   const signInWithEmail = async (email: string, pass: string) => {
+    explicitSignOutRef.current = false;
     await signInWithEmailAndPassword(auth, email, pass);
   };
 
   const signUpWithEmail = async (email: string, pass: string, displayName?: string) => {
+    explicitSignOutRef.current = false;
     const cred = await createUserWithEmailAndPassword(auth, email, pass);
     if (displayName && cred.user) {
       await updateProfile(cred.user, { displayName });
@@ -394,17 +480,29 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
   };
 
   const signInAsGuest = async () => {
+    explicitSignOutRef.current = false;
     await signInAnonymously(auth);
   };
 
   const signOut = async () => {
     const uid = user?.uid;
     explicitSignOutRef.current = true;
+    preparedStorage.current = null;
+    setFirestoreWorkspaceEnabled(false);
     if (!isLocalWorkspace) {
-      await flushBufferedCloudWrites().catch(() => {});
+      activateAccountSync(db, null);
       clearBufferedCloudWrites();
     }
-    await releaseAlerts(uid);
+    try {
+      await releaseAlerts(uid);
+    } catch (error) {
+      explicitSignOutRef.current = false;
+      if (!isLocalWorkspace && uid) {
+        activateAccountSync(db, uid);
+        setFirestoreWorkspaceEnabled(auth.currentUser?.uid === uid);
+      }
+      throw error;
+    }
     if (isLocalWorkspace) {
       try {
         localStorage.removeItem(LOCAL_MODE_KEY);

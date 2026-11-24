@@ -329,7 +329,7 @@ export function PromiseEditModal({
                     <option value="completed" disabled={mustHeal} className="bg-[hsl(var(--popover))] text-foreground">Completed</option>
                     <option value="archived" className="bg-[hsl(var(--popover))] text-foreground">Archived</option>
                   </select>
-                  {statusNeedsConnection && <p className="text-xs leading-relaxed text-muted-foreground">Changing status requires an internet connection. Other edits can be saved offline.</p>}
+                  {statusNeedsConnection && <p className="text-xs leading-relaxed text-muted-foreground">Offline status changes are saved on this device and confirmed when you reconnect.</p>}
                   {mustHeal && <p className="text-xs leading-relaxed text-muted-foreground">{promiseHealCount(promise!) >= promiseHealLimit(promise!) ? 'This promise has reached its lifetime heal limit. Settings changes apply only to new promises.' : 'To try again, open this promise on the wall and choose Heal promise.'}</p>}
                 </div>
               )}

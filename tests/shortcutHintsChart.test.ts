@@ -80,3 +80,13 @@ test('buildContextualHintsChart omits focus actions that do not apply to boards 
   assert.ok(focused?.items.some(item => item.id === 'list:complete'));
   assert.ok(focused?.items.some(item => item.id === 'list:startFocus'));
 });
+
+test('Schedule exposes the remappable universal search for its day-task panel', () => {
+  const chart = (binding: string, characterShortcuts: boolean) => buildContextualHintsChart({
+    route: '/schedule', hasFocusedItem: false, bindings: { 'view:search': binding },
+    enableCharacterShortcuts: characterShortcuts,
+  });
+  assert.ok(chart('/', true)[0].items.some(item => item.id === 'view:search' && item.binding === '/'));
+  assert.ok(chart('Ctrl+/', false)[0].items.some(item => item.id === 'view:search' && item.binding === 'Ctrl+/'));
+  assert.ok(!chart('/', false)[0].items.some(item => item.id === 'view:search'));
+});

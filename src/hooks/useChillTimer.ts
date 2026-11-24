@@ -1,3 +1,6 @@
+import { readStoredAmbientMix } from '@/lib/ambientMixer';
+import { normalizeAmbientMix, type AmbientMix } from '@/lib/ambientSounds';
+import { deviceStateStorage } from '@/lib/storage/deviceState';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useChillSessions } from './useChillSessions';
 import { toast } from '@/lib/toast';
@@ -24,19 +27,19 @@ export function useChillTimer(uid: string) {
   }, [key]);
   const soundKey = `${key}:sound`;
   const read = (storageKey: string) => {
-    try { return readActiveChill(localStorage.getItem(storageKey)); }
+    try { return readActiveChill(deviceStateStorage.getItem(storageKey)); }
     catch { return null; }
   };
   const [chill, setChill] = useState(() => read(key));
   const [breakStartError, setBreakStartError] = useState<string | null>(null);
   const [chillPreferences, setChillPreferences] = useState(() => {
-    try { return readChillPreferences(localStorage.getItem(alertKey)); }
+    try { return readChillPreferences(deviceStateStorage.getItem(alertKey)); }
     catch { return readChillPreferences(null); }
   });
   const preferencesRef = useRef(chillPreferences);
   const updateChillPreferences = (patch: Partial<ChillOptions>) => {
     const next = { ...preferencesRef.current, ...patch };
-    try { localStorage.setItem(alertKey, JSON.stringify(next)); }
+    try { deviceStateStorage.setItem(alertKey, JSON.stringify(next)); }
     catch {
       toast.error('Break preferences could not be saved on this device.', { id: 'chill-preferences-save' });
       return false;
@@ -46,22 +49,23 @@ export function useChillTimer(uid: string) {
     return true;
   };
 
-  const [chillSound, setChillSound] = useState(() => {
-    try { return localStorage.getItem(soundKey) ?? 'none'; }
-    catch { return 'none'; }
+  const [chillMix, setChillMix] = useState<AmbientMix>(() => {
+    try { return readStoredAmbientMix(deviceStateStorage.getItem(soundKey)); }
+    catch { return []; }
   });
+  const chillSound = chillMix.length ? 'mix' : 'none';
   const [chillSoundPlaying, setChillSoundPlaying] = useState(false);
   const [chillOwnedHere, setChillOwnedHere] = useState(false);
   const current = useRef(chill);
   const getChill = useCallback(() => {
-    try { return readActiveChill(localStorage.getItem(key)); }
+    try { return readActiveChill(deviceStateStorage.getItem(key)); }
     catch { return current.current; }
   }, [key]);
 
   const pendingRatingKey = `karmyatra:chill-pending-rating:${uid}`;
   const [pendingRatingChill, setPendingRatingChill] = useState<ChillSession | null>(() => {
     try {
-      const raw = localStorage.getItem(pendingRatingKey);
+      const raw = deviceStateStorage.getItem(pendingRatingKey);
       return raw ? (JSON.parse(raw) as ChillSession) : null;
     } catch { return null; }
   });
@@ -69,8 +73,8 @@ export function useChillTimer(uid: string) {
   const setPendingRatingChillWithStorage = useCallback((session: ChillSession | null) => {
     setPendingRatingChill(session);
     try {
-      if (session) localStorage.setItem(pendingRatingKey, JSON.stringify(session));
-      else localStorage.removeItem(pendingRatingKey);
+      if (session) deviceStateStorage.setItem(pendingRatingKey, JSON.stringify(session));
+      else deviceStateStorage.removeItem(pendingRatingKey);
     } catch {}
   }, [pendingRatingKey]);
 
@@ -101,7 +105,7 @@ export function useChillTimer(uid: string) {
   const stopChill = useCallback(async (now = Date.now(), expectedId = getChill()?.id) => {
     if (!expectedId) return true;
     const finish = () => {
-      const record = finishStoredChill(localStorage, key, now, save, expectedId);
+      const record = finishStoredChill(deviceStateStorage, key, now, save, expectedId);
       if (record === undefined) return;
       if (record) setPendingRatingChillWithStorage(record);
       advanceUntrackedIdleSince(uid, now, Date.now());
@@ -131,6 +135,7 @@ export function useChillTimer(uid: string) {
           setChillSoundPlaying(false);
         }
       }
+      if (event.key === soundKey) setChillMix(readStoredAmbientMix(event.newValue));
       if (event.key === alertKey) {
         const updated = readChillPreferences(event.newValue);
         preferencesRef.current = updated;
@@ -139,7 +144,7 @@ export function useChillTimer(uid: string) {
     };
     window.addEventListener('storage', onStorage);
     return () => window.removeEventListener('storage', onStorage);
-  }, [key, alertKey, getChill, setCurrent]);
+  }, [key, alertKey, soundKey, getChill, setCurrent]);
 
   const startChill = (options: ChillOptions, now: number) => {
     const decision = decideChillStart(uid, getChill(), options);
@@ -153,7 +158,7 @@ export function useChillTimer(uid: string) {
     }
     const session: ActiveChill = { ...options, id: `${WINDOW_ID}_${newId()}`, startedAt: now, notes: '' };
     try {
-      localStorage.setItem(key, JSON.stringify(session));
+      deviceStateStorage.setItem(key, JSON.stringify(session));
     } catch {
       const error = 'Break could not start because the timer cannot be saved on this device.';
       setBreakStartError(error);
@@ -176,7 +181,7 @@ export function useChillTimer(uid: string) {
       if (session?.id !== id || !updateChillPreferences(patch)) return null;
       if (!session) return preferencesRef.current;
       const updated = configureChillAlert(session, patch, Date.now());
-      try { localStorage.setItem(key, JSON.stringify(updated)); }
+      try { deviceStateStorage.setItem(key, JSON.stringify(updated)); }
       catch {
         toast.error('Preferences saved. The current timer’s alert could not be updated.');
         return null;
@@ -195,16 +200,19 @@ export function useChillTimer(uid: string) {
         const session = getChill();
         if (session?.id !== id) return;
         const updated = { ...session, notes };
-        localStorage.setItem(key, JSON.stringify(updated));
+        deviceStateStorage.setItem(key, JSON.stringify(updated));
         setCurrent(updated);
       })).catch(failed);
     } catch { failed(); }
   };
 
-  const selectChillSound = (sound: string) => {
-    setChillSound(sound);
-    try { localStorage.setItem(soundKey, sound); } catch { /* Keep the sound selection for this window. */ }
+  const selectChillMix = (layers: AmbientMix, _selection?: string, persist = true) => {
+    const mix = normalizeAmbientMix(layers);
+    try { if (persist) deviceStateStorage.setItem(soundKey, JSON.stringify(mix)); }
+    catch { toast.error('The Break mix could not be saved on this device.'); }
+    setChillMix(mix);
   };
+  const selectChillSound = (sound: string) => selectChillMix(readStoredAmbientMix(sound));
 
   const toggleChillSound = (playing: boolean) => {
     if (playing && !getChill()) return;
@@ -229,9 +237,11 @@ export function useChillTimer(uid: string) {
     submitChillRating,
     skipChillRating,
     chillSound,
+    chillMix,
     chillSoundPlaying,
     chillOwnedHere,
     selectChillSound,
+    selectChillMix,
     toggleChillSound,
   };
 }

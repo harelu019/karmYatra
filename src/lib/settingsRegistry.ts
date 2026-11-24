@@ -1,3 +1,5 @@
+import { AMBIENT_SOUNDS, BUILTIN_AMBIENT_MIXES } from './ambientSounds';
+import { ambientMixForSelection, normalizeAmbientPresets } from './ambientMixer';
 import { KEYBOARD_LAYOUT_VERSION, migrateKeyboardBindings } from '@/utils/keyboardPolicy';
 import { defaultJournalMethod, normalizeJournalMethod, normalizeSavedJournalMethods } from "@/utils/journalMethods";
 import { ALARM_PRESET_OPTIONS, CHIME_PRESET_OPTIONS, DEFAULT_ALARM_PRESET } from '@/lib/alerts/presets';
@@ -108,6 +110,8 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   autoAdvanceTimer: false,
   showFloatingFocusStarter: true,
   soundDefault: "none",
+  ambientMix: [],
+  ambientPresets: [],
   soundVolume: 50,
   soundFollowsTimer: true,
   playAmbientOnlyInSession: false,
@@ -461,18 +465,13 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "soundDefault",
     category: "focus",
     label: "Default Background Audio",
-    description: "Procedural soundscape generator for focus.",
+    description: "Choose a sound or saved mix. Adjust layers and save your own presets in the Focus ambient mixer.",
     type: "select",
     defaultValue: "none",
     options: [
-      { value: "none", label: "None (Silent)" },
-      { value: "white", label: "White Noise (Uniform spectral density)" },
-      { value: "pink", label: "Pink Noise (Deep waterfall frequency)" },
-      { value: "brown", label: "Brown Noise (Warm deep rumble)" },
-      { value: "binaural_alpha", label: "Binaural Alpha (10 Hz Relaxed Focus)" },
-      { value: "binaural_theta", label: "Binaural Theta (6 Hz Deep Flow)" },
-      { value: "binaural_gamma", label: "Binaural Gamma (40 Hz Peak Concentration)" },
-      { value: "isochronic_focus", label: "Isochronic Tone (Pulsed Attention)" },
+      ...AMBIENT_SOUNDS.map(sound => ({ value: sound.id, label: sound.label })),
+      ...BUILTIN_AMBIENT_MIXES.map(preset => ({ value: `preset:${preset.id}`, label: preset.name })),
+      { value: "mix", label: "Current custom mix" },
     ],
   },
   {
@@ -943,6 +942,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
 
 export function validateSettingValue(def: SettingDefinition, val: unknown): unknown {
   if (val === undefined || val === null) return def.defaultValue;
+  if (def.id === 'soundDefault' && typeof val === 'string' && val.startsWith('preset:')) return val;
   if (def.id === 'promiseHealLimit') return normalizePromiseHealLimit(val);
   if (def.type === "journal-method") return normalizeJournalMethod(val);
   if (def.type === "day-review-sections") return normalizeDayReviewSections(val);
@@ -974,6 +974,10 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
       (result as any)[key] = validateSettingValue(def, (raw as any)[key]);
     }
   }
+  result.ambientPresets = normalizeAmbientPresets(raw.ambientPresets);
+  result.ambientMix = ambientMixForSelection(result.soundDefault, raw.ambientMix, result.ambientPresets);
+  // A removed preset keeps its recoverable mix rather than discarding layers.
+  if (result.soundDefault.startsWith('preset:') && ![...BUILTIN_AMBIENT_MIXES, ...result.ambientPresets].some(preset => `preset:${preset.id}` === result.soundDefault)) result.soundDefault = result.ambientMix.length ? 'mix' : 'none';
   result.customJournalMethods = normalizeSavedJournalMethods(raw.customJournalMethods);
   result.alertVolume = 100;
   result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);

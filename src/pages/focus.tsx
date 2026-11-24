@@ -4,7 +4,7 @@ import { canHandleFocusShortcut, openKeyboardOverlay, shortcutBinding, shortcutM
 import { canChangeFocusMode } from '@/utils/focusTimerRules';
 import { Maximize2 } from 'lucide-react';
 import { openImmersion } from '@/components/focus/FocusStage';
-import { BreakInspirationSettings } from '@/components/focus/BreakInspiration';
+import { BreakInspirationButton } from '@/components/focus/BreakInspiration';
 import { ChillTimerView } from '@/components/chill/ChillTimerView';
 import { Coffee } from 'lucide-react';
 import * as React from "react";
@@ -165,7 +165,7 @@ export default function FocusPage() {
                   className="focus-utility-pill disabled:opacity-50 relative group">
                   <Maximize2 aria-hidden="true" className="size-3.5" />Immersion
                 </button>
-                <BreakInspirationSettings />
+                <BreakInspirationButton />
               </>}
             </div>
           </div>

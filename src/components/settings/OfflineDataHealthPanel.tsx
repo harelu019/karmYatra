@@ -37,9 +37,9 @@ export function OfflineDataHealthPanel({
   lastBackupAt: number | null;
   backupReminderEnabled: boolean;
 }) {
-  const { user, isLocalWorkspace, isOfflineSession } = useAuth();
+  const { user, isLocalWorkspace, isOfflineSession, signOut } = useAuth();
   const uid = user?.uid ?? '';
-  const health = useWorkspaceSyncHealth(uid, isLocalWorkspace);
+  const health = useWorkspaceSyncHealth(uid, isLocalWorkspace, isOfflineSession);
   const [storageInfo, setStorageInfo] = React.useState<StorageInfo>({
     available: false,
     usage: null,
@@ -106,6 +106,8 @@ export function OfflineDataHealthPanel({
       const result = await retryWorkspaceSync(uid, true);
       if (result.failed > 0) {
         toast.warning(`${result.failed} queued action${result.failed === 1 ? '' : 's'} need attention.`);
+      } else if (result.remaining > 0) {
+        toast.info(`${result.remaining} change${result.remaining === 1 ? ' is' : 's are'} saved locally and still waiting to sync.`);
       } else if (result.flushed > 0) {
         toast.success(`Synced ${result.flushed} queued action${result.flushed === 1 ? '' : 's'}.`);
       } else {
@@ -212,7 +214,7 @@ export function OfflineDataHealthPanel({
               <button
                 type="button"
                 onClick={() => { void handleRetrySync(); }}
-                disabled={retryingSync || !health.isOnline}
+                disabled={retryingSync || !health.isOnline || isOfflineSession}
                 className="inline-flex shrink-0 items-center gap-1 whitespace-nowrap rounded-lg border border-border/70 px-2.5 py-1 text-[10px] font-semibold text-foreground transition hover:bg-muted disabled:cursor-not-allowed disabled:opacity-50"
               >
                 <RefreshCw className={`h-3 w-3 ${retryingSync ? 'animate-spin' : ''}`} />
@@ -222,9 +224,10 @@ export function OfflineDataHealthPanel({
           </div>
           <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{saveStatus.detail}</p>
           {isOfflineSession && !isLocalWorkspace && (
-            <p className="mt-2 text-[11px] leading-relaxed text-amber-300">
-              Restored offline from this device. Authentication will refresh automatically once back online.
-            </p>
+            <div className="mt-2 text-[11px] leading-relaxed text-amber-300">
+              Your account workspace is restored from this device. Pending changes stay here until the account reconnects.
+              {health.isOnline && <button type="button" className="mt-2 block font-semibold underline underline-offset-2" onClick={() => { void signOut().catch(error => toast.error(error instanceof Error ? error.message : 'Could not return to sign-in.')); }}>Sign in again</button>}
+            </div>
           )}
           {!isLocalWorkspace && (
             <div className="mt-3 flex flex-wrap gap-3 text-[10px] tabular-nums text-muted-foreground">

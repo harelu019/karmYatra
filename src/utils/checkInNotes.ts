@@ -1,7 +1,7 @@
 import { doc, runTransaction } from '@/lib/dataStore';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { localCache } from '@/lib/localCache';
-import { getFirestoreNetworkPaused, isTransientNetworkError } from '@/lib/firebaseNetwork';
+import { isTransientNetworkError } from '@/lib/firebaseNetwork';
 import { enqueueOfflineIntent } from '@/lib/offlineIntentQueue';
 import type { Firestore } from 'firebase/firestore';
 import type { CheckInEntry } from '@/types/goals';
@@ -51,21 +51,17 @@ export async function appendCheckInNotesBlock(
   options?: { bypassOfflineQueue?: boolean },
 ): Promise<void> {
   if (!noteBlock.trim()) return;
-  const isCloudOffline =
-    uid !== LOCAL_WORKSPACE_UID
-    && ((typeof navigator !== 'undefined' && navigator.onLine === false) || getFirestoreNetworkPaused());
-
   const queueOffline = async () => {
-    appendToLocalReflectionCache(uid, tomorrowDate, noteBlock);
     await enqueueOfflineIntent({
       uid,
       kind: 'checkInNotes',
       label: `Append check-in notes for ${tomorrowDate}`,
       payload: { tomorrowDate, noteBlock },
     });
+    appendToLocalReflectionCache(uid, tomorrowDate, noteBlock);
   };
 
-  if (isCloudOffline && !options?.bypassOfflineQueue) {
+  if (uid !== LOCAL_WORKSPACE_UID && !options?.bypassOfflineQueue) {
     await queueOffline();
     return;
   }

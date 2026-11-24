@@ -4,13 +4,19 @@ import { collection, doc, getDocs, runTransaction, FieldPath, deleteField } from
 import { db } from '@/lib/firebase';
 import type { ActiveFocusSession, FocusSession } from '@/types/focus';
 import type { SegmentTask } from '@/types/tasks';
+import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
+import { getFirestoreNetworkPaused } from '@/lib/firebaseNetwork';
+import { deviceStateStorage } from '@/lib/storage/deviceState';
 
 export async function purgeTrashedTask(uid: string, id: string, expectedDeletedAt: string) {
+  if (uid !== LOCAL_WORKSPACE_UID && ((typeof navigator !== 'undefined' && !navigator.onLine) || getFirestoreNetworkPaused())) {
+    throw new Error('Reconnect before permanently deleting an account task. It remains safely in Trash on this device.');
+  }
   let local: ActiveFocusSession | null = null;
   let pending: NewFocusSessionInput[] = [];
   try {
-    local = readActiveSession(localStorage.getItem(`lumina:focusActiveSession:${uid}`));
-    const value = JSON.parse(localStorage.getItem(`lumina:pendingFocusRating:${uid}`) ?? 'null');
+    local = readActiveSession(deviceStateStorage.getItem(`lumina:focusActiveSession:${uid}`));
+    const value = JSON.parse(deviceStateStorage.getItem(`lumina:pendingFocusRating:${uid}`) ?? 'null');
     pending = value ? (Array.isArray(value) ? value : [value]) : [];
   } catch { /* The workspace may be running without persistent browser storage. */ }
   if (local?.taskId === id || local?.taskWork?.some(part => part.taskId === id) ||
@@ -60,5 +66,5 @@ export async function purgeTrashedTask(uid: string, id: string, expectedDeletedA
         ...(task.recurrenceDateId ? { recurrenceDateId: task.recurrenceDateId } : {}),
       });
     } else tx.delete(taskRef);
-  });
+  }, { workspaceUid: uid });
 }

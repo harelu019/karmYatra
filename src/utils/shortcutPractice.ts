@@ -118,6 +118,11 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'focus:prevTask', track: 'focus', guided: true, order: 7, prompt: 'Step back to the previous task in your Focus queue.', outcome: 'Switched to previous queued task.' },
   { id: 'focus:markDone', track: 'focus', guided: true, order: 8, prompt: 'Mark your current Focus task complete without leaving the timer.', outcome: 'Current Focus task marked done.' },
   { id: 'focus:end', track: 'focus', guided: true, order: 9, prompt: 'End the current Focus session early and log recorded time.', outcome: 'Focus session ended and recorded.' },
+  { id: 'focus:ambient', track: 'focus', guided: false, order: 10, prompt: 'Open ambient sound options in the visible Focus or Break view.', outcome: 'Ambient sound options opened.' },
+  { id: 'focus:notes', track: 'focus', guided: false, order: 11, prompt: 'Open session notes and focus the writing field.', outcome: 'Session notes opened.' },
+  { id: 'focus:distraction', track: 'focus', guided: false, order: 12, prompt: 'Open the distraction parking field in the visible Focus session.', outcome: 'Distraction parking field focused.' },
+
+  { id: 'inspiration', track: 'focus', guided: false, order: 13, prompt: 'Open Break inspiration, or toggle the panel during immersion.', outcome: 'Break inspiration toggled.' },
 
   // Schedule (Guided drills first)
   { id: 'schedule:week', track: 'schedule', guided: true, order: 1, prompt: 'Switch the schedule grid to Week view.', outcome: 'Switched to Week view.' },

@@ -1,11 +1,13 @@
 import { createContext, createElement, useContext, type ReactNode } from "react";
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useMemo } from "react";
 import {
   collection, doc, onSnapshot, setDoc, query, orderBy
 } from "@/lib/dataStore";
 import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
+import { useOfflineIntentRecords } from "./useOfflineIntentRecords";
+import { projectCheckInNotes } from "@/utils/checkInNotesProjection";
 
 export interface ReflectionEntry {
   date: string;
@@ -31,6 +33,9 @@ function useReflectionsState() {
   const cached = uid ? localCache.get<ReflectionEntry[]>(uid, 'reflections') : null;
 
   const [reflections, setReflections] = useState<ReflectionEntry[]>(cached ?? []);
+  const [baseUid, setBaseUid] = useState(uid);
+  const queued = useOfflineIntentRecords(uid);
+  const visibleReflections = useMemo(() => baseUid === uid ? projectCheckInNotes(reflections, queued.items) : [], [baseUid, uid, reflections, queued.items]);
   // isLoaded=true immediately when we have cached data — no skeleton on repeat visits
   const [isLoaded, setIsLoaded] = useState(cached !== null);
   // isFetching=true while the background Firebase fetch is in-flight
@@ -38,6 +43,7 @@ function useReflectionsState() {
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
+    setBaseUid(uid);
     if (!uid) {
       setReflections([]);
       setIsLoaded(false);
@@ -98,11 +104,11 @@ function useReflectionsState() {
   );
 
   const getReflectionByDate = useCallback(
-    (date: string) => reflections.find((e) => e.date === date),
-    [reflections]
+    (date: string) => visibleReflections.find((e) => e.date === date),
+    [visibleReflections]
   );
 
-  return { reflections, isLoaded, isFetching, error, saveReflection, getReflectionByDate };
+  return { reflections: visibleReflections, isLoaded, isFetching, error, saveReflection, getReflectionByDate };
 }
 
 const ReflectionsContext = createContext<ReturnType<typeof useReflectionsState> | null>(null);

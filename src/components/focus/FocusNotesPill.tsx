@@ -2,11 +2,16 @@ import { FileText } from 'lucide-react';
 import { DistractionParkingLot } from './DistractionParkingLot';
 import type { FocusTimer } from './FocusStage';
 import { AnchoredToolPanel } from '@/components/ui/anchored-tool-panel';
+import { useFocusToolShortcuts } from '@/hooks/useFocusToolShortcuts';
 
 export function FocusNotesPill({ timer, immersive = false }: { timer: FocusTimer; immersive?: boolean }) {
   const session = timer.activeSession;
+  const shortcuts = useFocusToolShortcuts(immersive, [
+    { id: 'focus:notes', focusSelector: 'textarea' },
+    { id: 'focus:distraction', focusSelector: '[data-focus-distraction-input]' },
+  ]);
   const trigger = <><FileText className="size-3.5" aria-hidden="true" />Notes &amp; distractions</>;
-  return <AnchoredToolPanel label="Notes & distractions" description="Keep a note or park a thought for later." trigger={trigger} immersive={immersive}>
+  return <AnchoredToolPanel {...shortcuts} label="Notes & distractions" description="Keep a note or park a thought for later." trigger={trigger} immersive={immersive}>
     <div className="space-y-5">
       <label className="block">
         <span className="mb-2 block text-xs font-semibold">Session notes</span>

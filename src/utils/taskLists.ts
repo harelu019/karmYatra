@@ -140,6 +140,12 @@ function taskSearchText(task: SegmentTask): string {
     .join(' ').toLocaleLowerCase();
 }
 
+export function matchesTaskSearch(task: SegmentTask, searchIndex: ReadonlyMap<string, string>, terms: readonly string[]): boolean {
+  if (!terms.length) return true;
+  const text = searchIndex.get(task.id) ?? taskSearchText(task);
+  return terms.every(term => text.includes(term));
+}
+
 export function matchesTaskListFilters(
   task: SegmentTask,
   route: TaskListRoute,
@@ -149,9 +155,7 @@ export function matchesTaskListFilters(
   if (route.categoryId && task.categoryId !== route.categoryId) return false;
   if (route.goalId && task.goalId !== route.goalId) return false;
   if (route.priority && task.priority !== route.priority) return false;
-  if (!terms.length) return true;
-  const text = searchIndex.get(task.id) ?? taskSearchText(task);
-  return terms.every((term) => text.includes(term));
+  return matchesTaskSearch(task, searchIndex, terms);
 }
 
 export type TaskListEntry =

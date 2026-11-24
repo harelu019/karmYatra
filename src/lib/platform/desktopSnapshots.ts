@@ -1,22 +1,18 @@
 import { invoke } from '@tauri-apps/api/core';
 import { isDesktopApp } from './runtime';
 import {
-  countLocalDocuments,
+  exportWorkspaceSnapshotData,
+  hasWorkspaceSnapshotData,
   LOCAL_WORKSPACE_UID,
-  readAllLocalDocuments,
-  restoreLocalDocuments,
-  restoreOfflineIntentRecords,
-  type StoredDocument,
+  restoreWorkspaceSnapshotDataIfEmpty,
+  type WorkspaceSnapshotData,
 } from '../storage/localDatabase';
-import { listOfflineIntents } from '../offlineIntentQueue';
 import { localCache } from '../localCache';
 
-export interface DesktopWorkspaceSnapshot {
-  version: 1;
+export interface DesktopWorkspaceSnapshot extends WorkspaceSnapshotData {
+  version: 2;
   workspaceUid: string;
   savedAt: number;
-  documents: StoredDocument[];
-  offlineIntents: Record<string, unknown>[];
   cacheEntries: Record<string, string>;
 }
 
@@ -44,6 +40,7 @@ let state: DesktopSnapshotState = {
 const listeners = new Set<() => void>();
 let autoSaveTimer: ReturnType<typeof setTimeout> | undefined;
 let saveQueue: Promise<boolean> = Promise.resolve(false);
+const saveRequests = new Map<string, { promise: Promise<boolean>; dirty: boolean }>();
 
 function publish(next: Partial<DesktopSnapshotState>) {
   state = { ...state, ...next };
@@ -67,9 +64,8 @@ function docPrefixesForWorkspace(workspaceUid: string): string[] {
     `deviceGoogleCalendar/${encodedUid}/`,
     `dayClosureQueue/${encodedUid}/`,
   ];
-  if (workspaceUid === LOCAL_WORKSPACE_UID) {
-    prefixes.unshift(`users/${LOCAL_WORKSPACE_UID}/`);
-  }
+  // Account workspaces now use the same durable document store as device workspaces.
+  prefixes.unshift(`users/${workspaceUid}/`);
   return prefixes;
 }
 
@@ -88,38 +84,51 @@ export async function getDesktopSnapshotMeta(workspaceUid: string): Promise<Desk
 
 export async function saveDesktopWorkspaceSnapshot(workspaceUid: string): Promise<boolean> {
   if (!isDesktopApp() || !workspaceUid) return false;
+  const existing = saveRequests.get(workspaceUid);
+  if (existing) {
+    // Calls while queued share one export. Edits arriving during an active save
+    // request at most one follow-up export, so the last edit is still protected.
+    existing.dirty = true;
+    return existing.promise;
+  }
+  const request = { promise: Promise.resolve(false), dirty: true };
   const run = async (): Promise<boolean> => {
-    publish({ supported: true, saving: true });
+    let saved = false;
     try {
-      const prefixes = docPrefixesForWorkspace(workspaceUid);
-      const docGroups = await Promise.all(prefixes.map((prefix) => readAllLocalDocuments(prefix)));
-      const documents = docGroups.flat();
-      const offlineIntents = (await listOfflineIntents(workspaceUid)) as unknown as Record<string, unknown>[];
-      const cacheEntries = localCache.exportUserEntries(workspaceUid);
-      const savedAt = Date.now();
-      const snapshot: DesktopWorkspaceSnapshot = {
-        version: 1,
-        workspaceUid,
-        savedAt,
-        documents,
-        offlineIntents,
-        cacheEntries,
-      };
-      const payload = JSON.stringify(snapshot);
-      await invoke('save_workspace_snapshot', { workspaceUid, payload });
-      publish({ supported: true, saving: false, lastSavedAt: savedAt, lastError: null });
-      return true;
+      while (request.dirty) {
+        request.dirty = false;
+        publish({ supported: true, saving: true });
+        const recoveryData = await exportWorkspaceSnapshotData(workspaceUid, docPrefixesForWorkspace(workspaceUid));
+        const savedAt = Date.now();
+        const snapshot: DesktopWorkspaceSnapshot = {
+          version: 2,
+          workspaceUid,
+          savedAt,
+          ...recoveryData,
+          cacheEntries: localCache.exportUserEntries(workspaceUid),
+        };
+        // Only one serialization of recovery data. The journal is read in the
+        // same IDB transaction as its document values, including pending deletes.
+        await invoke('save_workspace_snapshot', { workspaceUid, payload: JSON.stringify(snapshot) });
+        publish({ supported: true, lastSavedAt: savedAt, lastError: null });
+        saved = true;
+      }
+      return saved;
     } catch (error) {
       publish({
         supported: true,
-        saving: false,
         lastError: error instanceof Error ? error.message : 'Could not save desktop snapshot',
       });
       return false;
+    } finally {
+      saveRequests.delete(workspaceUid);
+      publish({ saving: false });
     }
   };
-  saveQueue = saveQueue.then(run, run);
-  return saveQueue;
+  request.promise = saveQueue.then(run, run);
+  saveRequests.set(workspaceUid, request);
+  saveQueue = request.promise;
+  return request.promise;
 }
 
 export function scheduleDesktopWorkspaceSnapshot(workspaceUid: string, delayMs = 8_000): void {
@@ -149,16 +158,7 @@ export async function restoreDesktopWorkspaceSnapshotIfNeeded(workspaceUid: stri
   }
   try {
     const prefixes = docPrefixesForWorkspace(workspaceUid);
-    const existingCounts = await Promise.all(prefixes.map((prefix) => countLocalDocuments(prefix)));
-    const totalExistingDocs = existingCounts.reduce((sum, count) => sum + count, 0);
-    const existingCacheCount = Object.keys(localCache.exportUserEntries(workspaceUid)).length;
-
-    // Only hydrate automatically when WebView storage looks freshly wiped or missing for this workspace.
-    const needsHydration = workspaceUid === LOCAL_WORKSPACE_UID
-      ? totalExistingDocs === 0
-      : totalExistingDocs === 0 && existingCacheCount === 0;
-
-    if (!needsHydration) {
+    if (await hasWorkspaceSnapshotData(workspaceUid, prefixes)) {
       await getDesktopSnapshotMeta(workspaceUid);
       return { restored: false, restoredDocs: 0, restoredCacheEntries: 0, savedAt: null };
     }
@@ -166,31 +166,39 @@ export async function restoreDesktopWorkspaceSnapshotIfNeeded(workspaceUid: stri
     const raw = await invoke<string | null>('load_workspace_snapshot', { workspaceUid });
     if (!raw) return { restored: false, restoredDocs: 0, restoredCacheEntries: 0, savedAt: null };
 
-    const parsed = JSON.parse(raw) as Partial<DesktopWorkspaceSnapshot>;
-    if (parsed.version !== 1 || parsed.workspaceUid !== workspaceUid) {
+    const parsed = JSON.parse(raw) as Partial<WorkspaceSnapshotData> & {
+      version?: number; workspaceUid?: string; savedAt?: number; cacheEntries?: Record<string, string>;
+    };
+    if ((parsed.version !== 1 && parsed.version !== 2) || parsed.workspaceUid !== workspaceUid) {
       return { restored: false, restoredDocs: 0, restoredCacheEntries: 0, savedAt: null };
     }
-
-    const allowedPrefixes = docPrefixesForWorkspace(workspaceUid);
-    const safeDocs = Array.isArray(parsed.documents)
-      ? parsed.documents.filter((doc): doc is StoredDocument =>
-          Boolean(doc && typeof doc.path === 'string' && allowedPrefixes.some((prefix) => doc.path.startsWith(prefix))),
-        )
-      : [];
-
-    const restoredDocs = await restoreLocalDocuments(safeDocs, 'if-empty');
-    if (Array.isArray(parsed.offlineIntents) && parsed.offlineIntents.length) {
-      const safeIntents = parsed.offlineIntents.filter(
-        (intent): intent is Record<string, unknown> =>
-          Boolean(intent && typeof intent === 'object' && intent.uid === workspaceUid),
-      );
-      await restoreOfflineIntentRecords(safeIntents);
+    // v1 account snapshots held mostly localStorage caches. Keep their original
+    // empty-cache guard; v2 can repair a wiped IDB even when legacy caches survive.
+    if (parsed.version === 1 && workspaceUid !== LOCAL_WORKSPACE_UID
+      && Object.keys(localCache.exportUserEntries(workspaceUid)).length > 0) {
+      return { restored: false, restoredDocs: 0, restoredCacheEntries: 0, savedAt: null };
     }
+    if (!Array.isArray(parsed.documents) || !Array.isArray(parsed.offlineIntents)
+      || (parsed.version === 2 && !Array.isArray(parsed.accountOutbox))) {
+      throw new Error('Desktop snapshot is missing workspace recovery data');
+    }
+    const restoredData = await restoreWorkspaceSnapshotDataIfEmpty(workspaceUid, prefixes, {
+      documents: parsed.documents,
+      offlineIntents: parsed.offlineIntents,
+      accountOutbox: parsed.accountOutbox ?? [],
+      ...(parsed.workspaceMetadata ? { workspaceMetadata: parsed.workspaceMetadata } : {}),
+    });
+    // The transaction repeats the emptiness check after loading/parsing the file.
+    // If another window has edited in the meantime, skip all automatic recovery.
+    if (!restoredData.restored) {
+      return { restored: false, restoredDocs: 0, restoredCacheEntries: 0, savedAt: null };
+    }
+    const restoredDocs = restoredData.documents;
     const restoredCacheEntries = parsed.cacheEntries
       ? localCache.importUserEntries(workspaceUid, parsed.cacheEntries, true)
       : 0;
-
-    const restoredAny = restoredDocs > 0 || restoredCacheEntries > 0;
+    const restoredAny = restoredDocs > 0 || restoredData.offlineIntents > 0
+      || restoredData.accountOutbox > 0 || restoredCacheEntries > 0 || Boolean(parsed.workspaceMetadata);
     const savedAt = typeof parsed.savedAt === 'number' ? parsed.savedAt : null;
     if (restoredAny) {
       publish({ supported: true, lastSavedAt: savedAt, lastRestoredAt: Date.now(), lastError: null });

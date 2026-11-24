@@ -89,7 +89,10 @@ function ChallengeLoadState({ results }: { results: ChallengeResults }) {
     <Button type="button" variant="outline" size="sm" onClick={results.reload}>Retry</Button>
   </div>;
   if (results.loading) return <p role="status" className="py-3 text-sm text-muted-foreground">Loading challenges…</p>;
-  return null;
+  return <>
+    {results.pendingChanges > 0 && <p role="status" className="py-2 text-xs text-muted-foreground">Challenge moves are saved on this device, awaiting confirmation.</p>}
+    {results.queuedChangeErrors.map(message => <p role="alert" key={message} className="py-2 text-xs text-destructive">{message} Review queued changes in Sync status.</p>)}
+  </>;
 }
 
 function ChallengeHistory({ todayId, onReuse, reusing, active }: {

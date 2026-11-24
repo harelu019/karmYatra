@@ -598,6 +598,64 @@ button.schedule-date-number:hover { background: hsl(var(--muted)); }
   background: hsl(var(--muted) / .2);
 }
 .schedule-panel-heading .schedule-panel-toggle { font-size: .75rem; }
+.schedule-task-heading {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+}
+.schedule-task-heading > .schedule-panel-toggle { grid-column: 1; grid-row: 1; white-space: nowrap; }
+.schedule-task-heading > button:last-child { grid-column: 3; grid-row: 1; }
+.schedule-task-search {
+  position: relative;
+  grid-column: 2;
+  grid-row: 1;
+  justify-self: end;
+  width: min(100%, 8rem);
+  min-width: 0;
+  transition: width var(--ui-motion-expand) var(--ui-motion-ease);
+}
+.schedule-task-search:is(:focus-within, [data-filled]) { width: min(100%, 24rem); }
+.schedule-task-search input {
+  height: 2rem;
+  padding-inline-start: 1.85rem;
+  font-size: .75rem;
+  background: hsl(var(--background) / .45);
+  box-shadow: none;
+}
+.schedule-task-search-icon {
+  position: absolute;
+  inset-inline-start: .55rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: hsl(var(--muted-foreground));
+  pointer-events: none;
+}
+.schedule-task-search-hint {
+  position: absolute;
+  inset-inline-end: .4rem;
+  top: 50%;
+  transform: translateY(-50%);
+  font-size: .625rem;
+  pointer-events: none;
+  opacity: .8;
+  transition: opacity var(--ui-motion-fast) var(--ui-motion-ease);
+}
+.schedule-task-search:has(.schedule-task-search-hint):not(:focus-within):not([data-filled]) input { padding-inline-end: 1.6rem; }
+.schedule-task-search:is(:focus-within, [data-filled]) .schedule-task-search-hint { opacity: 0; }
+.schedule-planning-grid[data-docked="tasks"] .schedule-task-heading {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+.schedule-planning-grid[data-docked="tasks"] .schedule-task-heading > button:last-child { grid-column: 2; }
+.schedule-planning-grid[data-docked="tasks"] .schedule-task-search {
+  grid-column: 1 / -1;
+  grid-row: 2;
+}
+@media (max-width: 640px) {
+  .schedule-task-heading { grid-template-columns: minmax(0, 1fr) auto; }
+  .schedule-task-heading > button:last-child { grid-column: 2; }
+  .schedule-task-search { grid-column: 1 / -1; grid-row: 2; }
+}
+@media (prefers-reduced-motion: reduce) { .schedule-task-search, .schedule-task-search-hint { transition: none; } }
+:root.reduce-motion :is(.schedule-task-search, .schedule-task-search-hint) { transition: none; }
 .schedule-planning-grid[data-docked] .schedule-planning-panel { background: hsl(var(--card)); }
 .schedule-entry[data-schedule-selected] {
   outline: 2px solid hsl(var(--primary));

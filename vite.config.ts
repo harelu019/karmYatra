@@ -18,28 +18,15 @@ export default defineConfig({
     { name: "theme-registry-bootstrap", transformIndexHtml: { order: "pre", handler: injectThemeRegistry } },
     react(),
     tailwindcss(),
-    // vite-plugin-pwa intentionally omits its virtual registration module from
-    // dev when its dev service worker is disabled. Keep the production import
-    // resolvable in development without registering a worker or polluting caches.
-    {
-      name: "pwa-registration-dev-stub",
-      apply: "serve",
-      enforce: "pre",
-      resolveId(id) {
-        return id === "virtual:pwa-register" ? "\0virtual:pwa-register-dev-stub" : null;
-      },
-      load(id) {
-        return id === "\0virtual:pwa-register-dev-stub"
-          ? "export function registerSW() { return () => {}; }"
-          : null;
-      },
-    },
     VitePWA({
       disable: tauriBuild,
       strategies: "injectManifest",
       srcDir: "src",
       filename: "sw.js",
       registerType: "prompt",
+      // Registration is owned by registerAppShell so accepting in one tab never
+      // reloads another tab's unfinished form.
+      injectRegister: false,
       manifestFilename: "manifest.webmanifest",
 
       devOptions: {
@@ -195,7 +182,7 @@ export default defineConfig({
       },
 
       injectManifest: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2,wav}"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),

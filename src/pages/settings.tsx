@@ -829,7 +829,7 @@ export default function SettingsPage() {
                                 }}
                                 className="app-control px-3 py-1.5 text-xs text-foreground focus:outline-none"
                               >
-                                {def.options.map((opt) => (
+                                {[...def.options, ...(def.id === 'soundDefault' ? settings.ambientPresets.map(preset => ({ value: `preset:${preset.id}`, label: preset.name })) : [])].map((opt) => (
                                   <option key={opt.value} value={opt.value}>
                                     {opt.label}
                                   </option>

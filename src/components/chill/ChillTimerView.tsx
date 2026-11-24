@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
-import { canHandleFocusShortcut, shortcutMatches } from '@/hooks/useKeyboardShortcuts';
+import { canHandleFocusShortcut, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
 import { openImmersion } from '@/components/focus/FocusStage';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -103,19 +103,19 @@ export function ChillTimerView() {
       if (
         !settings.enableShortcuts ||
         !canHandleFocusShortcut(event, false) ||
-        document.querySelector('[role="dialog"], [role="alertdialog"]')
+        openKeyboardOverlay()
       ) {
         return;
       }
-      const bindings = settings.keyboardBindings || {};
-      if (shortcutMatches(event, bindings['focus:zen'] || 'Z')) {
+      const binding = shortcutBinding(settings.keyboardBindings, 'focus:zen');
+      if (shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding)) {
         event.preventDefault();
         openImmersion('standalone-break');
       }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [settings.enableShortcuts, settings.keyboardBindings]);
+  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
 
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
     <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">

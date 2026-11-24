@@ -1,3 +1,5 @@
+import { deviceStateStorage } from './storage/deviceState';
+
 // ── karmyatra. Local Cache ──────────────────────────────────────────────
 // Stores per-user data in localStorage so the app loads instantly for
 // returning users. Keyed by uid so switching accounts never shows
@@ -110,22 +112,28 @@ function getCacheSize(uid: string): number {
 
 function set<T>(uid: string, key: CacheKey, data: T): void {
   try {
-    const envelope: CacheEnvelope<T> = { uid, data, savedAt: Date.now() };
-    localStorage.setItem(storageKey(uid, key), JSON.stringify(envelope));
+    const target = key.startsWith('endDayDraft:') ? deviceStateStorage : localStorage;
+    const fullKey = storageKey(uid, key);
+    // Retain the existing envelope when a subscription only refreshes metadata.
+    // Avoid repeated synchronous Web Storage writes and desktop snapshots.
+    const prefix = JSON.stringify({ uid, data }).slice(0, -1) + ',"savedAt":';
+    if (target.getItem(fullKey)?.startsWith(prefix)) return;
+    target.setItem(fullKey, prefix + Date.now() + '}');
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'localCache', uid, key } }));
     }
   } catch {
     if (!storageWarningShown) {
       storageWarningShown = true;
-      console.warn('[karmyatra.] Local cache unavailable. Firestore remains responsible for offline writes.');
+      console.warn('[karmyatra.] Local cache unavailable. Workspace documents are stored separately in IndexedDB.');
     }
   }
 }
 
 function get<T>(uid: string, key: CacheKey): T | null {
   try {
-    const raw = localStorage.getItem(storageKey(uid, key));
+    const target = key.startsWith('endDayDraft:') ? deviceStateStorage : localStorage;
+    const raw = target.getItem(storageKey(uid, key));
     if (!raw) return null;
     const memoized = parsedValues.get(storageKey(uid, key));
     if (memoized?.raw === raw) return memoized.data as T;

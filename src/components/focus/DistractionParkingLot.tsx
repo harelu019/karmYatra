@@ -44,6 +44,8 @@ export function DistractionParkingLot({
 
       <form onSubmit={handleAdd} className="flex gap-2">
         <input
+          data-focus-distraction-input
+          aria-label="Thought to park for later"
           type="text"
           value={thought}
           onChange={(e) => setThought(e.target.value)}
@@ -76,6 +78,7 @@ export function DistractionParkingLot({
                   type="button"
                   onClick={() => onRemove(idx)}
                   className="text-muted-foreground hover:text-destructive transition-opacity"
+                  aria-label={`Remove parked thought: ${item}`}
                   title="Remove thought"
                 >
                   <Trash2 className="w-3.5 h-3.5" />

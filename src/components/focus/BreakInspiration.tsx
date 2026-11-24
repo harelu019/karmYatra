@@ -1,12 +1,14 @@
-import { useEffect, useRef, useState } from 'react';
-import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
+import { deviceStateStorage } from '@/lib/storage/deviceState';
+import { shortcutHint, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
+import { useEffect, useId, useRef, useState } from 'react';
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, Copy, ImagePlus, Settings2, X } from 'lucide-react';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { prepareCommitmentImage, type CommitmentImage } from '@/utils/commitmentImages';
 import {
-  BREAK_INSPIRATION_CHANGED_EVENT,
+  OPEN_INSPIRATION_EVENT, TOGGLE_IMMERSIVE_INSPIRATION_EVENT, BREAK_INSPIRATION_CHANGED_EVENT,
   breakInspirationStorageKey,
   hasInspirationContent,
   readBreakInspiration,
@@ -19,7 +21,7 @@ import { toast } from '@/lib/toast';
 
 function readFromStorage(key: string): BreakInspirationData {
   try {
-    return readBreakInspiration(localStorage.getItem(key));
+    return readBreakInspiration(deviceStateStorage.getItem(key));
   } catch {
     return { images: [], quote: '' };
   }
@@ -50,7 +52,7 @@ function useInspiration(scope: BreakInspirationScope) {
   const save = (next: BreakInspirationData) => {
     if (currentKey.current !== key) return false;
     try {
-      localStorage.setItem(key, JSON.stringify(next));
+      deviceStateStorage.setItem(key, JSON.stringify(next));
       setStored({ key, value: next });
       window.dispatchEvent(new Event(BREAK_INSPIRATION_CHANGED_EVENT));
       return true;
@@ -63,7 +65,28 @@ function useInspiration(scope: BreakInspirationScope) {
   return { value, save, key };
 }
 
-export function BreakInspirationSettings() {
+export function BreakInspirationButton() {
+  const { settings } = useSettings();
+  const showHints = useShortcutHints(settings);
+  const binding = showHints ? shortcutHint(settings, 'inspiration') : '';
+  return <button type="button" aria-haspopup="dialog" title={binding ? `Break inspiration (${binding})` : 'Break inspiration'}
+    onClick={event => window.dispatchEvent(new CustomEvent(OPEN_INSPIRATION_EVENT, { detail: event.currentTarget }))}
+    className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+    <Settings2 className="h-4 w-4" />Break inspiration
+  </button>;
+}
+
+export function BreakInspirationDialogHost() {
+  const [opener, setOpener] = useState<HTMLElement | null>(null);
+  useEffect(() => {
+    const show = (event: Event) => setOpener((event as CustomEvent<HTMLElement>).detail ?? document.body);
+    window.addEventListener(OPEN_INSPIRATION_EVENT, show);
+    return () => window.removeEventListener(OPEN_INSPIRATION_EVENT, show);
+  }, []);
+  return opener ? <BreakInspirationSettings opener={opener} close={() => setOpener(null)} /> : null;
+}
+
+function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; close: () => void }) {
   const { settings, updateSetting } = useSettings();
   const inspirationEnabled = settings.breakInspirationEnabled !== false;
   const inspirationMode = settings.breakInspirationMode === 'separate' ? 'separate' : 'shared';
@@ -72,8 +95,6 @@ export function BreakInspirationSettings() {
 
   const { value, save, key } = useInspiration(activeScope);
   const { value: sharedValue } = useInspiration('shared');
-  const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLButtonElement>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
   const latest = useRef(value);
@@ -85,18 +106,9 @@ export function BreakInspirationSettings() {
     hasInspirationContent(sharedValue);
 
   return (
-    <Dialog open={open} onOpenChange={setOpen}>
-      <DialogTrigger asChild>
-        <button
-          ref={triggerRef}
-          type="button"
-          className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-        >
-          <Settings2 className="h-4 w-4" />
-          Break inspiration
-        </button>
-      </DialogTrigger>
-      <DialogContent contextual hideClose anchorElement={triggerRef.current} overlayClassName="z-[10030] bg-black/60"
+    <Dialog open onOpenChange={next => { if (!next) close(); }}>
+      <DialogContent contextual={opener !== document.body} hideClose anchorElement={opener}
+        onCloseAutoFocus={event => { event.preventDefault(); if (opener.isConnected) opener.focus({ preventScroll: true }); }} overlayClassName="z-[10030] bg-black/60"
         className="z-[10031] block max-h-[90dvh] w-[min(94vw,620px)] max-w-none overflow-y-auto rounded-3xl [--contextual-max-width:620px]">
           <div className="flex items-start justify-between gap-4">
             <div>
@@ -104,7 +116,7 @@ export function BreakInspirationSettings() {
                 A moment to recharge
               </DialogTitle>
               <DialogDescription className="mt-2 text-sm text-muted-foreground">
-                Add 1–3 pictures, a quote, or both. They appear beside your timer during immersive session breaks and manual breaks. Saved on this device for your account.
+                Add 1–3 pictures, a quote, or both. They appear beside your timer during immersive session breaks and manual breaks. You can also show them during Focus immersion. Saved on this device for your account.
               </DialogDescription>
             </div>
             <DialogClose aria-label="Close break settings" className="rounded-full p-2 hover:bg-muted">
@@ -115,14 +127,15 @@ export function BreakInspirationSettings() {
           <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3.5">
             <div className="flex items-center justify-between gap-4">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground">Show during immersive breaks</p>
+                <p className="text-xs font-semibold text-foreground">Show automatically during immersive breaks</p>
                 <p className="mt-0.5 text-[11px] text-muted-foreground">
                   Turn off anytime to keep a minimal break timer screen.
                 </p>
               </div>
-              <label className="relative inline-flex shrink-0 cursor-pointer items-center" aria-label="Show break inspiration">
+              <label className="relative inline-flex shrink-0 cursor-pointer items-center">
                 <input
                   type="checkbox"
+                  aria-label="Show break inspiration automatically during immersive breaks"
                   checked={inspirationEnabled}
                   onChange={(event) => void updateSetting('breakInspirationEnabled', event.target.checked)}
                   className="sr-only peer"
@@ -163,11 +176,10 @@ export function BreakInspirationSettings() {
 
             {inspirationMode === 'separate' && (
               <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5">
-                <div role="tablist" aria-label="Select break type to edit" className="inline-flex gap-1.5">
+                <div role="group" aria-label="Select break type to edit" className="inline-flex gap-1.5">
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={separateTab === 'cycle-break'}
+                    aria-pressed={separateTab === 'cycle-break'}
                     onClick={() => setSeparateTab('cycle-break')}
                     className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                       separateTab === 'cycle-break'
@@ -179,8 +191,7 @@ export function BreakInspirationSettings() {
                   </button>
                   <button
                     type="button"
-                    role="tab"
-                    aria-selected={separateTab === 'standalone-break'}
+                    aria-pressed={separateTab === 'standalone-break'}
                     onClick={() => setSeparateTab('standalone-break')}
                     className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
                       separateTab === 'standalone-break'
@@ -295,52 +306,58 @@ export function ImmersiveBreakLayout({
   children: React.ReactNode;
 }) {
   const { settings } = useSettings();
+  const showHints = useShortcutHints(settings);
   const activeScope = resolveActiveInspirationScope(settings.breakInspirationMode, mode);
   const { value } = useInspiration(activeScope);
   const reduced = useReducedMotion() || settings.reduceMotion;
-  const enabled = resting && settings.breakInspirationEnabled !== false && hasInspirationContent(value);
-  const [expanded, setExpanded] = useState(true);
+  const automatic = resting && settings.breakInspirationEnabled !== false && hasInspirationContent(value);
+  const [override, setOverride] = useState<boolean | null>(null);
+  const expanded = override ?? automatic;
+  const panelId = useId();
   const [index, setIndex] = useState(0);
 
   useEffect(() => {
-    if (!resting) setExpanded(true);
-  }, [resting]);
+    setOverride(null);
+  }, [resting, mode]);
+  useEffect(() => {
+    const toggle = () => setOverride(current => !(current ?? automatic));
+    window.addEventListener(TOGGLE_IMMERSIVE_INSPIRATION_EVENT, toggle);
+    return () => window.removeEventListener(TOGGLE_IMMERSIVE_INSPIRATION_EVENT, toggle);
+  }, [automatic]);
 
   useEffect(() => {
     setIndex(0);
-    if (!enabled || !expanded || reduced || value.images.length < 2) return;
+    if (!expanded || reduced || value.images.length < 2) return;
     const id = window.setInterval(() => {
       if (!document.hidden) setIndex((current) => (current + 1) % value.images.length);
     }, 12000);
     return () => window.clearInterval(id);
-  }, [enabled, expanded, reduced, value.images.length, activeScope]);
+  }, [expanded, reduced, value.images.length, activeScope]);
 
   const image = value.images[index % Math.max(1, value.images.length)];
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      {enabled && (
-        <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-8">
+      <div className="flex shrink-0 justify-end px-4 pt-2 sm:px-8">
           <button
             type="button"
-            onClick={() => setExpanded((current) => !current)}
+            onClick={() => setOverride(!expanded)}
+            title={showHints ? shortcutHint(settings, 'inspiration') || undefined : undefined}
             aria-expanded={expanded}
-            aria-controls="break-inspiration-panel"
+            aria-controls={panelId}
             className="inline-flex items-center gap-1 rounded-lg border border-[var(--immersion-border)] px-3 py-1.5 text-xs text-[var(--immersion-ink-muted)] transition-colors hover:bg-white/5 hover:text-[var(--immersion-ink)] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-current"
           >
             {expanded ? 'Hide inspiration' : 'Show inspiration'}{' '}
             {expanded ? <ChevronRight className="h-4 w-4" /> : <ChevronLeft className="h-4 w-4" />}
           </button>
         </div>
-      )}
       <div
-        data-inspiration={enabled && expanded}
+        data-inspiration={expanded}
         className="immersive-break-layout flex min-h-0 flex-1 flex-col overflow-y-auto md:flex-row md:overflow-hidden"
       >
         <div className="immersive-break-timer flex min-h-[260px] flex-1 flex-col">{children}</div>
-        {enabled && (
           <aside
-            id="break-inspiration-panel"
+            id={panelId}
             aria-label="Break inspiration"
             aria-hidden={!expanded}
             className={`shrink-0 overflow-hidden ${
@@ -348,6 +365,7 @@ export function ImmersiveBreakLayout({
             } ${expanded ? 'max-h-[1000px] opacity-100 md:w-[42%]' : 'max-h-0 opacity-0 md:w-0'} md:min-w-0 md:max-h-none`}
           >
             <div className="flex min-h-[220px] flex-col justify-center gap-6 px-6 pb-6 md:h-full md:py-8 md:pr-10">
+              {!hasInspirationContent(value) && <p className="text-sm">Add a quote or picture in Focus → Break inspiration.</p>}
               {image && (
                 <div className="relative min-h-[180px] flex-1 overflow-hidden rounded-3xl border border-[var(--immersion-border)] bg-white/5 md:max-h-[65dvh]">
                   <AnimatePresence initial={false}>
@@ -371,7 +389,6 @@ export function ImmersiveBreakLayout({
               )}
             </div>
           </aside>
-        )}
       </div>
     </div>
   );

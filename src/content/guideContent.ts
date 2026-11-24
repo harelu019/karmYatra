@@ -322,7 +322,7 @@ export const GUIDE_SECTIONS: GuideSection[] = [
     shortDescription:
       "Distraction-free Pomodoro, Ultradian, and Break timer workspace with task linking, ambient audio, notes, and session analytics.",
     overview:
-      "Focus gives you a dedicated focus and break environment. Link any task directly, play procedural ambient sounds (pink noise, brown noise, or binaural beats), jot down distractions in the Parking Lot, and analyze your focus habits in Focus Stats.",
+      "Focus gives you a dedicated focus and break environment. Link any task directly, layer offline ambient sounds (white, pink, or brown noise and nature soundscapes), jot down distractions in the Parking Lot, and analyze your focus habits in Focus Stats.",
     tips: [
       {
         title: "Match the mode to the cognitive demand",
@@ -333,8 +333,8 @@ export const GUIDE_SECTIONS: GuideSection[] = [
         body: "Whenever a random thought strikes ('check email', 'look up a reference'), tap the Distraction Parking Lot, type it in 5 seconds, and return to flow. Your thought is safely saved without breaking focus.",
       },
       {
-        title: "Procedural noise works 100% offline",
-        body: "The built-in white, pink, and brown noise synthesizers run directly in your browser with zero network streaming. Binaural beats (Alpha 10Hz, Theta 6Hz, Gamma 40Hz) require stereo headphones.",
+        title: "Build a mix that works offline",
+        body: "The ambient mixer combines white, pink, and brown noise with rain, ocean, summer night, birds, stream, fireplace, and storm. Nature layers are original generated soundscapes bundled for offline use. Set each sound’s dominance and the master volume independently. Deep Focus 1, Deep Focus 2, Mood Refresh, and Sleep / Wind Down are research-informed starting mixes, with individual effects varying. Built-in presets stay unchanged: customize a working mix, then save your own preset. Your presets can be updated, renamed, or deleted; deleting one keeps the current working mix. Focus and Break remember separate mixes across restarts, including offline. Retired experimental tones migrate to silence.",
       },
       {
         title: "Use global shortcuts everywhere",

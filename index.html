@@ -84,10 +84,41 @@
         <p id="startup-screen-detail">Opening karmyatra.</p>
       </div>
       <div id="startup-screen-recovery"></div>
+      <noscript>Enable JavaScript to open your karmyatra. workspace.</noscript>
     </div>
   </div>
   <div id="root" inert></div>
-  <script type="module" src="/src/main.tsx"></script>
+  <script id="startup-file-recovery">
+    // This must run before the module graph: an unavailable entry chunk cannot
+    // run React's recovery UI. Never reload without an explicit user action.
+    (() => {
+      let finished = false;
+      const slot = document.getElementById('startup-screen-recovery');
+      const detail = document.getElementById('startup-screen-detail');
+      const show = () => {
+        if (finished || !slot || slot.childElementCount) return;
+        if (detail) detail.textContent = 'App files could not finish loading. Reconnect and try again.';
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.className = 'startup-retry';
+        button.textContent = 'Retry opening app';
+        button.addEventListener('click', () => window.location.reload());
+        slot.append(button);
+      };
+      const onError = event => {
+        if (event.target === window || event.target?.matches?.('script[data-app-entry]')) show();
+      };
+      const timeout = window.setTimeout(show, 25000);
+      window.addEventListener('error', onError, true);
+      window.addEventListener('karmyatra:runtime-ready', () => {
+        finished = true;
+        window.clearTimeout(timeout);
+        window.removeEventListener('error', onError, true);
+        slot?.replaceChildren();
+      }, { once: true });
+    })();
+  </script>
+  <script type="module" data-app-entry src="/src/main.tsx"></script>
 </body>
 
 </html>

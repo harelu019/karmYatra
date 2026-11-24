@@ -2,11 +2,12 @@ import { useState, useEffect, useRef } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { motion, AnimatePresence } from 'framer-motion';
 import { X, Lock, ShieldCheck, AlertTriangle, RefreshCw, Key } from 'lucide-react';
-import { doc, getDoc, setDoc, collection, getDocs, deleteDoc, writeBatch } from '@/lib/dataStore';
+import { doc, getDoc, setDoc } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
 import { useAuth } from '../context/AuthContext';
 import { hashPIN, verifyPIN } from '../utils/pinHash';
 import { localCache } from '../lib/localCache';
+import { resetPromisePIN } from '@/utils/resetPromisePIN';
 
 type PINModalProps = {
   isOpen: boolean;
@@ -19,6 +20,8 @@ type PINModalProps = {
 export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }: PINModalProps) {
   const { user, clearPINVerification, verifyPINForSession } = useAuth();
   const uid = user?.uid ?? '';
+  const currentUid = useRef(uid);
+  currentUid.current = uid;
   const viewOnly = mode === 'verify' && Boolean(onVerifiedForView);
   const live = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
@@ -267,24 +270,11 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
     if (!resetConfirmChecked) return;
     setLoading(true);
     try {
-      // 1. Delete all promises from Firestore
-      const promisesRef = collection(db, 'users', uid, 'promises');
-      const snap = await getDocs(promisesRef);
-      const batch = writeBatch(db);
-      snap.docs.forEach((docSnap) => {
-        batch.delete(docSnap.ref);
-      });
-      await batch.commit();
-
-      // 2. Delete PIN security settings
-      await deleteDoc(docRef);
-
-      // 3. Clear cache
-      localCache.clear(uid);
-
-      // 4. Reset local userPreferences
+      await resetPromisePIN(db, uid, () => live.current && currentUid.current === uid);
+      // Clear only the reset data; other journal and workspace caches remain useful.
+      localCache.set(uid, 'promises', []);
       const prefs = localCache.get<any>(uid, 'userPreferences') ?? {};
-      delete prefs.hasPIN;
+      prefs.hasPIN = false;
       localCache.set(uid, 'userPreferences', prefs);
 
       clearPINVerification();
@@ -296,7 +286,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
       if (onClose) onClose();
     } catch (err) {
       console.error(err);
-      setError('Failed to reset PIN.');
+      setError(err instanceof Error ? err.message : 'The reset could not finish. Your PIN is kept; reconnect and retry.');
     } finally {
       setLoading(false);
     }

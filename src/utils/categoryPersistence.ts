@@ -29,7 +29,6 @@ async function queueCategoryMergeOffline(uid: string, sourceId: string, targetId
     throw new Error(!source ? 'The source category no longer exists.' : 'Choose an active destination category.');
   }
   await enqueueOfflineIntent({
-    id: `categoryMerge:${sourceId}->${targetId}`,
     uid,
     kind: 'categoryMerge',
     label: `Merge category "${source?.name || 'Source'}" into "${target?.name || 'Target'}"`,

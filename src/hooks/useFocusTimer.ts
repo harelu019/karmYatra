@@ -1,3 +1,6 @@
+import { ambientMixForSelection, ambientSelectionForMix, focusAmbientPlaybackBlock } from '@/lib/ambientMixer';
+import { normalizeAmbientMix, type AmbientMix } from '@/lib/ambientSounds';
+import { deviceStateStorage } from '@/lib/storage/deviceState';
 import { breakAfterFocus, focusCycleSeconds } from '@/utils/focusCycleTiming';
 import { finalizeHabitWork } from '@/utils/focusHabitWork';
 import type { FocusHabitTarget } from '@/types/focus';
@@ -20,8 +23,10 @@ import { ActiveFocusSession, FocusMode, FocusPhase, FocusSubject } from "../type
 import { useSettings } from "../context/SettingsContext";
 import { useAuth } from "../context/AuthContext";
 import { focusAudio } from "../utils/focusSound";
-import { deleteDoc, doc, getDoc, onSnapshot, setDoc } from "@/lib/dataStore";
-import { getFirestoreNetworkPaused, isTransientNetworkError, subscribeFirestoreNetwork } from "@/lib/firebaseNetwork";
+import { doc, onSnapshot } from "@/lib/dataStore";
+import { synchronizeTimerLease } from "@/lib/timerLease";
+import { TIMER_LEASE_HEARTBEAT_MS } from "@/utils/timerLeasePolicy";
+import { getFirestoreNetworkPaused, isTransientNetworkError, subscribeFirestoreNetwork, reportFirestoreNetworkFailure } from "@/lib/firebaseNetwork";
 import { db } from "../lib/firebase";
 import { toast } from "@/lib/toast";
 import { NewFocusSessionInput } from "./useFocusSessions";
@@ -52,25 +57,25 @@ const STORAGE_KEY = "lumina:focusActiveSession";
 const PENDING_RATING_KEY = "lumina:pendingFocusRating";
 function readPendingRatings(key: string, fallback: NewFocusSessionInput[] = []): NewFocusSessionInput[] {
   try {
-    const saved = JSON.parse(localStorage.getItem(key) || 'null');
+    const saved = JSON.parse(deviceStateStorage.getItem(key) || 'null');
     return saved ? (Array.isArray(saved) ? saved : [saved]) : [];
   } catch { return fallback; }
 }
 const LEGACY_OWNER_UID = (() => {
-  try { return localStorage.getItem("lumina:cachedUid"); } catch { return null; }
+  try { return deviceStateStorage.getItem("lumina:cachedUid"); } catch { return null; }
 })();
 const CLIENT_DEVICE_ID = (() => {
   const fallback = `dev_${Math.random().toString(36).slice(2)}`;
   try {
-    const existing = localStorage.getItem("lumina:deviceId");
+    const existing = deviceStateStorage.getItem("lumina:deviceId");
     if (existing) return existing;
-    localStorage.setItem("lumina:deviceId", fallback);
+    deviceStateStorage.setItem("lumina:deviceId", fallback);
   } catch { /* A restricted WebView can still run the timer in memory. */ }
   return fallback;
 })();
 
 function useFocusTimerEngine() {
-  const { settings } = useSettings();
+  const { settings, updateSettings } = useSettings();
   const { user } = useAuth();
   const uid = user?.uid ?? "";
   const { getAttributedDayId } = useDayCycle();
@@ -86,21 +91,21 @@ function useFocusTimerEngine() {
   const lastModeKey = `lumina:lastFocusMode:${uid}`;
   const [lastFocusMode, setLastFocusMode] = useState<FocusMode>(() => {
     try {
-      const mode = localStorage.getItem(lastModeKey);
+      const mode = deviceStateStorage.getItem(lastModeKey);
       return mode === 'flow' || mode === 'ultradian' ? mode : 'pomodoro';
     } catch { return 'pomodoro'; }
   });
   // The provider is keyed by authenticated uid; state never crosses accounts.
   const [activeSession, setActiveSession] = useState<ActiveFocusSession | null>(() => {
     try {
-      const current = readActiveSession(localStorage.getItem(storageKey));
+      const current = readActiveSession(deviceStateStorage.getItem(storageKey));
       if (current) return current;
       if (uid && uid !== LOCAL_WORKSPACE_UID && LEGACY_OWNER_UID === uid) {
-        const legacy = readActiveSession(localStorage.getItem(STORAGE_KEY));
+        const legacy = readActiveSession(deviceStateStorage.getItem(STORAGE_KEY));
         if (legacy) {
           try {
-            localStorage.setItem(storageKey, JSON.stringify(legacy));
-            localStorage.removeItem(STORAGE_KEY);
+            deviceStateStorage.setItem(storageKey, JSON.stringify(legacy));
+            deviceStateStorage.removeItem(STORAGE_KEY);
           } catch { /* Keep using the recoverable legacy clock when storage is full. */ }
           return legacy;
         }
@@ -114,14 +119,14 @@ function useFocusTimerEngine() {
   const queuePause = useRef<{ owner: string; phase?: string }>();
   const getActiveSession = useCallback(() => {
     try {
-      const stored = localStorage.getItem(storageKey);
-      return readActiveSession(stored ?? (activeSessionRef.current && LEGACY_OWNER_UID === uid ? localStorage.getItem(STORAGE_KEY) : null));
+      const stored = deviceStateStorage.getItem(storageKey);
+      return readActiveSession(stored ?? (activeSessionRef.current && LEGACY_OWNER_UID === uid ? deviceStateStorage.getItem(STORAGE_KEY) : null));
     } catch { return activeSessionRef.current; }
   }, [storageKey, uid]);
   useEffect(() => {
     if (!activeSession) return;
     setLastFocusMode(activeSession.mode);
-    try { localStorage.setItem(lastModeKey, activeSession.mode); } catch { /* Remember in memory when storage is unavailable. */ }
+    try { deviceStateStorage.setItem(lastModeKey, activeSession.mode); } catch { /* Remember in memory when storage is unavailable. */ }
   }, [activeSession?.mode, lastModeKey]);
 
   // Displayed countdown ticks
@@ -140,18 +145,22 @@ function useFocusTimerEngine() {
   })()));
   const setRemainingSeconds = clockStore.set;
 
-  // Selected ambient sound
-  const [currentSound, setCurrentSound] = useState<string>(settings.soundDefault);
+  // Focus selection is an account preference, stored offline with settings.
+  const [currentMix, setCurrentMix] = useState<AmbientMix>(settings.ambientMix);
+  const currentSound = currentMix.length ? 'mix' : 'none';
+  const pendingMixEditRef = useRef(false);
+  const currentMixSignature = JSON.stringify(currentMix);
+  const savedMixSignature = JSON.stringify(settings.ambientMix);
   const [soundPlaying, setSoundPlaying] = useState<boolean>(() =>
-    shouldStartAmbientInitially(settings.soundDefault, settings.soundEnabled, settings.playAmbientOnlyInSession, activeSession)
+    shouldStartAmbientInitially(settings.ambientMix.length ? 'mix' : 'none', settings.soundEnabled, settings.playAmbientOnlyInSession, activeSession)
   );
-  // Once this window has made an explicit selection, late account snapshots
-  // must not replace it with an older value while that selection is saving.
-  const hasLocalSoundSelectionRef = useRef(false);
-  const setCurrentSoundFromUser = (sound: string) => {
-    hasLocalSoundSelectionRef.current = true;
-    setCurrentSound(sound);
+  const setCurrentMixFromUser = (layers: AmbientMix, selection?: string, persist = true) => {
+    const mix = normalizeAmbientMix(layers);
+    pendingMixEditRef.current = !persist;
+    setCurrentMix(mix);
+    if (persist) void updateSettings({ ambientMix: mix, soundDefault: ambientSelectionForMix(mix, settings.ambientPresets, selection) });
   };
+  const setCurrentSoundFromUser = (sound: string) => setCurrentMixFromUser(ambientMixForSelection(sound, currentMix, settings.ambientPresets), sound);
   const ambientMutedRef = useRef(false);
   const setSoundPlayingFromUser = (playing: boolean) => {
     ambientMutedRef.current = !playing;
@@ -176,8 +185,8 @@ function useFocusTimerEngine() {
     pendingRatingsRef.current = next;
     setPendingRatings(next);
     try {
-      if (next.length) localStorage.setItem(ratingKey, JSON.stringify(next));
-      else localStorage.removeItem(ratingKey);
+      if (next.length) deviceStateStorage.setItem(ratingKey, JSON.stringify(next));
+      else deviceStateStorage.removeItem(ratingKey);
     } catch {
       toast.error("Completed focus time could not be saved on this device. Keep this window open and export your data.");
     }
@@ -213,7 +222,7 @@ function useFocusTimerEngine() {
 
   const clockStorageWarningRef = useRef(false);
 
-  // Save active session to localStorage and emit cross-tab event
+  // Save a durable device journal with a synchronous cross-tab mirror
   const persistActiveSession = useCallback((sess: ActiveFocusSession | null, now = Date.now()) => {
     if (sess?.status === 'running') {
       if (getChill() || remoteChillRef.current) return false;
@@ -245,8 +254,8 @@ function useFocusTimerEngine() {
     }
     if (typeof window !== "undefined") {
       try {
-        if (sess) localStorage.setItem(storageKey, JSON.stringify(sess));
-        else localStorage.removeItem(storageKey);
+        if (sess) deviceStateStorage.setItem(storageKey, JSON.stringify(sess));
+        else deviceStateStorage.removeItem(storageKey);
       } catch {
         if (!clockStorageWarningRef.current) {
           clockStorageWarningRef.current = true;
@@ -286,7 +295,7 @@ function useFocusTimerEngine() {
   const assertPausedTimerForDayReview = (expected: ActiveFocusSession | null) => {
     let current = activeSessionRef.current;
     try {
-      const saved = localStorage.getItem(storageKey);
+      const saved = deviceStateStorage.getItem(storageKey);
       if (saved) current = readActiveSession(saved);
     } catch { /* The in-memory clock still protects this window. */ }
     if (current?.status === 'running') throw new Error('Your focus timer is running. Pause it before finishing your day.');
@@ -342,7 +351,7 @@ function useFocusTimerEngine() {
         // A takeover moved this exact run. Retiring the local copy prevents it
         // from becoming a second owner when the other device ends the session.
         try {
-          localStorage.removeItem(storageKey);
+          deviceStateStorage.removeItem(storageKey);
           activeSessionRef.current = null;
           setActiveSession(null);
           setSoundPlaying(false);
@@ -393,114 +402,85 @@ function useFocusTimerEngine() {
     ? activeSession : null;
   const activeCloudRun = chill?.id ?? (cloudFocus ? `${cloudFocus.sessionId}:${cloudFocus.startedAt}` : null);
   const cloudRunNeedsHeartbeat = Boolean(chill || cloudFocus?.status === 'running');
-  const activeSyncSignature = chill
-    ? JSON.stringify([chill.id, chill.mode, chill.startedAt, chill.durationSeconds, chill.reminderAt, chill.reminderSeconds,
-        chill.chime, chill.notification, chill.alertPolicy])
-    : cloudFocus
-      ? `focus:${cloudFocus.sessionId}:${cloudFocus.startedAt}:${cloudFocus.status}:${cloudFocus.phase}:${cloudFocus.targetDurationSeconds}:${cloudFocus.taskId ?? ''}`
-      : null;
+  // Domain changes publish immediately; elapsed display ticks do not change
+  // this signature. A heartbeat only updates the lease timestamp on the server.
+  const activeSyncSignature = JSON.stringify([chill ? { ...chill, notes: '' } : cloudFocus,
+    settings.flowAlertIntervalMinutes]);
+  const currentSyncSignature = useRef(activeSyncSignature);
+  currentSyncSignature.current = activeSyncSignature;
 
   useEffect(() => {
     if (!uid || uid === LOCAL_WORKSPACE_UID) {
       requestLeaseCleanupRef.current = null;
       return;
     }
-    const activeDoc = doc(db, 'users', uid, 'focusActive', 'current');
     const previous = lastCloudRun.current;
-    lastCloudRun.current = activeCloudRun;
+    // Keep an unfinished stop transition across unrelated renders while offline.
+    // Clear it only after the server has observed this run ending.
+    if (activeCloudRun) lastCloudRun.current = activeCloudRun;
     const sameCurrentRun = () => {
       const currentChill = getChill();
       const focus = getActiveSession();
       const owner = hasStartedFocus(focus) && (focus?.status === 'running' || !remoteFocusRef.current && !remoteChillRef.current)
         ? focus : null;
-      return activeCloudRun === (currentChill?.id ?? (owner ? `${owner.sessionId}:${owner.startedAt}` : null)) &&
+      return currentSyncSignature.current === activeSyncSignature && activeCloudRun === (currentChill?.id ?? (owner ? `${owner.sessionId}:${owner.startedAt}` : null)) &&
         (!activeCloudRun || Boolean(currentChill) || owner?.status === cloudFocus?.status);
     };
     let disposed = false;
     let syncing = false;
-    let retryMs = 15_000;
+    let retryMs = TIMER_LEASE_HEARTBEAT_MS;
     let nextTimer: number | undefined;
     let transitionPending = !activeCloudRun && previous !== null;
 
     const scheduleNext = (delayMs: number) => {
       window.clearTimeout(nextTimer);
-      if (disposed || !activeCloudRun && !transitionPending) return;
+      if (disposed || !navigator.onLine || getFirestoreNetworkPaused() || !activeCloudRun && !transitionPending) return;
       nextTimer = window.setTimeout(() => { void synchronize(); }, delayMs);
     };
 
     const synchronize = async () => {
       window.clearTimeout(nextTimer);
       if (disposed || syncing || !sameCurrentRun()) return;
-      if (!navigator.onLine || getFirestoreNetworkPaused()) {
-        if (activeCloudRun) scheduleNext(retryMs);
-        return;
-      }
+      if (!navigator.onLine || getFirestoreNetworkPaused()) return;
       syncing = true;
       try {
-        const existingSnap = await getDoc(activeDoc);
-        const existing = existingSnap.data();
-        if (disposed || !sameCurrentRun()) return;
-        let other: Record<string, any> | null = null;
-        if (!activeCloudRun) {
-          if (existing?.deviceId === CLIENT_DEVICE_ID && (existing.status === 'running' || existing.status === 'paused' || previous) &&
-              (!previous || existing.timerRunId === previous || `${existing.sessionId}:${existing.startedAt}` === previous)) {
-            const completedRunId = previous ?? existing.timerRunId ?? `${existing.sessionId}:${existing.startedAt}`;
-            const completedFocus = existing.timerKind !== 'chill' ? retainedTimerAlert(completedFocusAlertRef.current, Date.now()) : null;
-            if (completedFocus) {
-              await setDoc(activeDoc, {
-                timerRunId: completedRunId,
-                status: 'idle',
-                deviceId: CLIENT_DEVICE_ID,
-                lastHeartbeat: Date.now(),
-                alertSnapshot: createTimerAlertSnapshot({
-                  ownerDeviceId: CLIENT_DEVICE_ID,
-                  ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
-                  runId: completedRunId,
-                  focus: null,
-                  chill: null,
-                  completedFocus,
-                  flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current,
-                  now: Date.now(),
-                }),
-              });
-            } else {
-              await deleteDoc(activeDoc);
-            }
-          }
-          // A completed occurrence remains available briefly to installations
-          // reconnecting around the deadline, then the owner removes it.
-          if (existing?.deviceId === CLIENT_DEVICE_ID && existing.status === 'idle' &&
-              existing.alertSnapshot?.updatedAt < Date.now() - 5 * 60_000) {
-            await deleteDoc(activeDoc);
-          }
-        } else {
+        const decision = await synchronizeTimerLease(db, uid, () => {
+          const now = Date.now();
           const localChill = getChill();
-          const force = !localChill && forceFocusTakeover.current && existing?.timerKind !== 'chill';
-          if (!force && existing?.deviceId && existing.deviceId !== CLIENT_DEVICE_ID && ownsCloudTimer(existing, Date.now())) {
-            other = existing;
-          } else {
-            const focus = getActiveSession();
-            const lease = { timerRunId: activeCloudRun, status: localChill ? 'running' : focus?.status, deviceId: CLIENT_DEVICE_ID, lastHeartbeat: Date.now() };
-            const alertSnapshot = createTimerAlertSnapshot({
-              ownerDeviceId: CLIENT_DEVICE_ID,
-              ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
-              runId: activeCloudRun,
-              focus: localChill ? null : focus,
-              chill: localChill,
-              completedFocus: completedFocusAlertRef.current,
-              flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current,
-              now: Date.now(),
-            });
-            if (localChill) {
-              await setDoc(activeDoc, { ...lease, timerKind: 'chill', chill: JSON.parse(JSON.stringify({ ...localChill, notes: '' })), alertSnapshot });
-            } else if (focus) {
-              await setDoc(activeDoc, { ...JSON.parse(JSON.stringify(focus)), ...lease, timerKind: 'focus', alertSnapshot });
-            }
-          }
-        }
-        if (disposed || !sameCurrentRun()) return;
-        retryMs = 15_000;
+          const focus = getActiveSession();
+          const completedFocus = retainedTimerAlert(completedFocusAlertRef.current, now);
+          const alertSnapshot = (runId: string, active: boolean) => createTimerAlertSnapshot({
+            ownerDeviceId: CLIENT_DEVICE_ID,
+            ownerRuntime: isDesktopApp() ? 'desktop' : 'web',
+            runId,
+            focus: active && !localChill ? focus : null,
+            chill: active ? localChill : null,
+            completedFocus,
+            flowAlertIntervalMinutes: flowAlertIntervalMinutesRef.current,
+            now,
+          });
+          const desired = !activeCloudRun ? null : {
+            ...(localChill
+              ? { timerKind: 'chill', chill: JSON.parse(JSON.stringify({ ...localChill, notes: '' })) }
+              : { ...JSON.parse(JSON.stringify(focus)), timerKind: 'focus' }),
+            timerRunId: activeCloudRun,
+            status: localChill ? 'running' : focus?.status,
+            syncRevision: activeSyncSignature,
+            alertSnapshot: alertSnapshot(activeCloudRun, true),
+          };
+          return {
+            desired,
+            idle: completedFocus ? { status: 'idle', alertSnapshot: alertSnapshot(previous ?? `${completedFocus.sessionId}:${completedFocus.startedAt}`, false) } : null,
+            previousRun: previous,
+            deviceId: CLIENT_DEVICE_ID,
+            force: !localChill && forceFocusTakeover.current,
+          };
+        }, () => !disposed && sameCurrentRun());
+        const other = decision.kind === 'conflict' ? decision.owner : null;
+        if (disposed || !sameCurrentRun() || !navigator.onLine || getFirestoreNetworkPaused()) return;
+        retryMs = TIMER_LEASE_HEARTBEAT_MS;
         transitionPending = false;
+        if (!activeCloudRun && lastCloudRun.current === previous) lastCloudRun.current = null;
         forceFocusTakeover.current = false;
         if (other) {
           const localChill = getChill();
@@ -517,12 +497,14 @@ function useFocusTimerEngine() {
           }
           toast.info('A timer was already running on another device. This device stopped tracking at the overlap.', { id: 'timer-overlap' });
         }
-      } catch {
-        // Offline timers remain recoverable locally; back off up to 2 minutes before retrying.
+      } catch (error) {
+        reportFirestoreNetworkFailure(error);
+        // Only an online transport failure needs another attempt. Connectivity
+        // events resume the current state after an offline interval.
         retryMs = Math.min(120_000, retryMs * 2);
       } finally {
         syncing = false;
-        if (cloudRunNeedsHeartbeat || retryMs !== 15_000) scheduleNext(retryMs);
+        if (cloudRunNeedsHeartbeat || retryMs !== TIMER_LEASE_HEARTBEAT_MS) scheduleNext(retryMs);
       }
     };
 
@@ -538,21 +520,25 @@ function useFocusTimerEngine() {
     }
 
     const handleOnline = () => {
-      retryMs = 15_000;
+      retryMs = TIMER_LEASE_HEARTBEAT_MS;
       if (activeCloudRun || transitionPending) void synchronize();
     };
+    const handleOffline = () => window.clearTimeout(nextTimer);
     const unsubscribeNetwork = subscribeFirestoreNetwork((paused) => {
+      if (paused) handleOffline();
       if (!paused && (activeCloudRun || transitionPending)) {
-        retryMs = 15_000;
+        retryMs = TIMER_LEASE_HEARTBEAT_MS;
         void synchronize();
       }
     });
     window.addEventListener('online', handleOnline);
+    window.addEventListener('offline', handleOffline);
     return () => {
       disposed = true;
       requestLeaseCleanupRef.current = null;
       window.clearTimeout(nextTimer);
       window.removeEventListener('online', handleOnline);
+      window.removeEventListener('offline', handleOffline);
       unsubscribeNetwork();
     };
   }, [uid, activeCloudRun, activeSyncSignature, cloudRunNeedsHeartbeat, getChill, getActiveSession]);
@@ -678,14 +664,14 @@ function useFocusTimerEngine() {
     };
   }, [activeSession, settings, soundPlaying]);
 
-  // Account settings can arrive after the provider mounts. Apply the saved
-  // default until this window makes its own selection, without undoing Stop.
+  // Apply account/default changes without interrupting an in-progress slider
+  // gesture or undoing an explicit Stop.
   useEffect(() => {
-    if (hasLocalSoundSelectionRef.current) return;
-    setCurrentSound(settings.soundDefault);
-    setSoundPlaying(shouldStartAmbient(settings.soundDefault, settings.soundEnabled, ambientMutedRef.current) &&
+    if (!pendingMixEditRef.current) setCurrentMix(settings.ambientMix);
+    const selectedMix = pendingMixEditRef.current ? currentMix : settings.ambientMix;
+    setSoundPlaying(shouldStartAmbient(selectedMix.length ? 'mix' : 'none', settings.soundEnabled, ambientMutedRef.current) &&
       (!settings.playAmbientOnlyInSession || (activeSessionRef.current?.status === "running" && activeSessionRef.current.phase === "focus")));
-  }, [settings.soundDefault, settings.soundEnabled, settings.playAmbientOnlyInSession]);
+  }, [savedMixSignature, settings.soundEnabled, settings.playAmbientOnlyInSession]);
 
   // Ambient sound automatic control based on playAmbientOnlyInSession setting
   useEffect(() => {
@@ -697,37 +683,37 @@ function useFocusTimerEngine() {
         setSoundPlaying(false);
       }
     }
-  }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, settings.soundEnabled, currentSound]);
+  }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, settings.soundEnabled, currentSound, currentMixSignature]);
 
   useEffect(() => () => focusAudio.stop(), []);
 
-  // Audio player synchronization
+  // Timer-owned playback keeps state and audio aligned if the mixer closes
+  // while loops are loading. Old requests cannot report deliberate cancellation.
+  const chillMixSignature = JSON.stringify(chillTimer.chillMix);
   useEffect(() => {
+    let cancelled = false;
+    const startMix = (mix: AmbientMix, resting: boolean) => {
+      void focusAudio.playMix(mix, settings.soundVolume).then(started => {
+        if (started || cancelled) return;
+        if (resting) chillTimer.toggleChillSound(false);
+        else setSoundPlaying(false);
+        toast.error('Audio could not start. Check your output device and try Play again.', { id: 'ambient-playback-error' });
+      });
+    };
     if (chill) {
       if (chillTimer.chillOwnedHere && chillTimer.chillSoundPlaying && chillTimer.chillSound !== 'none' && settings.soundEnabled) {
-        void focusAudio.playSound(chillTimer.chillSound, settings.soundVolume);
+        startMix(chillTimer.chillMix, true);
       } else { focusAudio.stop(); }
-      return;
+      return () => { cancelled = true; };
     }
-    if (!soundPlaying || currentSound === "none" || !settings.soundEnabled) {
+    if (!soundPlaying || currentSound === "none" || focusAmbientPlaybackBlock(activeSession, settings, false)) {
       focusAudio.stop();
-      return;
+      return () => { cancelled = true; };
     }
-
-    // Check if break and should silence
-    const isBreak =
-      activeSession &&
-      (activeSession.phase === "shortBreak" ||
-        activeSession.phase === "longBreak" ||
-        activeSession.phase === "recovery");
-
-    if (isBreak && settings.soundFollowsTimer) {
-      focusAudio.stop();
-    } else {
-      focusAudio.playSound(currentSound, settings.soundVolume);
-    }
-  }, [soundPlaying, currentSound, activeSession?.phase, settings.soundFollowsTimer, settings.soundVolume, settings.soundEnabled,
-    chill?.id, chillTimer.chillSound, chillTimer.chillSoundPlaying, chillTimer.chillOwnedHere]);
+    startMix(currentMix, false);
+    return () => { cancelled = true; };
+  }, [soundPlaying, currentMixSignature, currentSound, activeSession?.phase, activeSession?.status, settings.soundFollowsTimer, settings.playAmbientOnlyInSession, settings.soundVolume, settings.soundEnabled,
+    chill?.id, chillMixSignature, chillTimer.chillSound, chillTimer.chillSoundPlaying, chillTimer.chillOwnedHere]);
 
   // Phase completion logic
   const handlePhaseComplete = (expectedPhase: string, automatic: boolean) => {
@@ -838,7 +824,7 @@ function useFocusTimerEngine() {
     if (!shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) return;
     void focusAudio.resumeFromUserGesture().then((ready) => {
       if (ready && shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) {
-        focusAudio.playSound(currentSound, settings.soundVolume);
+        focusAudio.playMix(currentMix, settings.soundVolume);
       }
     });
   };
@@ -1576,6 +1562,7 @@ function useFocusTimerEngine() {
     clockStore,
     getRemainingSeconds: clockStore.getSnapshot,
     currentSound,
+    currentMix,
     soundPlaying,
     pendingRatingSession,
     pendingFocusRecords: pendingRatings,
@@ -1583,6 +1570,7 @@ function useFocusTimerEngine() {
     remoteChill,
     remoteTimerAlerts,
     setCurrentSound: setCurrentSoundFromUser,
+    setCurrentMix: setCurrentMixFromUser,
     setSoundPlaying: setSoundPlayingFromUser,
     startTimer: (mode?: FocusMode, targetMins?: number) => runTimerAction(() => startTimer(mode, targetMins)),
     pauseTimer: () => runTimerAction(pauseTimer),

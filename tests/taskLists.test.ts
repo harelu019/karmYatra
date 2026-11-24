@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { activityDateId } from '../src/utils/activityDay';
 import { projectRecurringTasks } from '../src/utils/taskRecurrence';
 import {
-  indexTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
+  indexTaskSearch, matchesTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
   taskDateWindow, taskListHref, visibleTaskSelection, type TaskListRoute,
 } from '../src/utils/taskLists';
 import type { SegmentTask } from '../src/types/tasks';
@@ -81,6 +81,16 @@ test('workspace search, goal, category, priority and status compose on the same 
   ];
   const results = sections('search=lab%20optics&goalId=exam&categoryId=science&priority=1&status=pending', tasks);
   assert.deepEqual(results[0].entries.map(({ task }) => task.id), ['lab']);
+});
+
+test('panel search uses every term across the task title, notes and tags, including projected tasks', () => {
+  const saved = task('revision', { title: 'Revise Optics', notes: 'Ray diagrams', tags: ['Physics'] });
+  const projected = task('rec_study_2026-11-12', { title: 'Practise integrals', notes: 'Definite integration' });
+  const index = indexTaskSearch([saved]);
+  assert.equal(matchesTaskSearch(saved, index, ['optics', 'physics', 'ray']), true);
+  assert.equal(matchesTaskSearch(saved, index, ['optics', 'chemistry']), false);
+  assert.equal(matchesTaskSearch(projected, index, ['integral', 'definite']), true);
+  assert.equal(matchesTaskSearch(projected, index, []), true);
 });
 
 test('overdue includes missed plans and deadlines once, while a future plan still appears on its day', () => {

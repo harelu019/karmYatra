@@ -2,14 +2,21 @@
  * Keep platform storage choices here rather than in productivity components.
  */
 import * as cloud from 'firebase/firestore';
-import { LOCAL_WORKSPACE_UID, commitLocalMutations, transactLocalDocuments, readLocalCollection, readLocalDocument, type LocalMutation } from './storage/localDatabase';
+import { getAuth, onAuthStateChanged } from 'firebase/auth';
+import { hydrateAccountDocuments, LOCAL_WORKSPACE_UID, commitLocalMutations, transactLocalDocuments, readLocalCollection, readLocalDocument, readAccountLocalSnapshot, readAccountOutbox, type LocalMutation } from './storage/localDatabase';
 import { mergeLocalValues, updateLocalFields, type LocalTransform } from './storage/localValues';
-import { getFirestoreNetworkPaused, isTransientNetworkError, reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy } from './firebaseNetwork';
+import { getFirestoreNetworkPaused, subscribeFirestoreNetwork, isTransientNetworkError, reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy } from './firebaseNetwork';
+import { activateAccountSync as selectAccountSync, configureAccountSync, flushAccountWrites, isActiveAccount, isSelectedAccount, prepareAccountStorage, saveAccountWrites, transactAccountWrites, subscribeAccountSyncHealth } from './accountSync';
 import { createCloudWriteBuffer, CLOUD_SYNC_DEBOUNCE_MS, type BufferedCloudOp } from './cloudWriteBuffer';
 export { Timestamp } from 'firebase/firestore';
 export type { DocumentReference } from 'firebase/firestore';
 export { collection, doc } from 'firebase/firestore';
 export { CLOUD_SYNC_DEBOUNCE_MS };
+export function activateAccountSync(db: cloud.Firestore, uid: string | null): void {
+  accountDataRevision += 1;
+  confirmedCloudPaths.clear(); confirmedCloudQueries.clear();
+  selectAccountSync(db, uid);
+}
 
 type Constraint = { kind: 'where'; field: string; op: string; value: unknown } | { kind: 'order'; field: string; direction: string } | { kind: 'limit'; count: number };
 type Selection = { path: string; constraints: Constraint[] };
@@ -29,10 +36,14 @@ let cloudWriteHealth: CloudWriteHealth = {
   lastWriteError: null,
   lastSuccessfulWriteAt: null,
 };
+let accountBufferedWrites = 0;
+let accountNextSyncAt: number | null = null;
+let accountPendingWrites = 0;
+let trackedCloudWrites = 0;
 const pendingWriteSnapshotIds = new Set<number>();
 const cloudWriteListeners = new Set<(health: CloudWriteHealth) => void>();
 function publishCloudWriteHealth() {
-  const snapshot = { ...cloudWriteHealth, pendingSnapshotWrites: pendingWriteSnapshotIds.size };
+  const snapshot = { ...cloudWriteHealth, pendingWrites: trackedCloudWrites + accountPendingWrites, pendingSnapshotWrites: pendingWriteSnapshotIds.size };
   cloudWriteHealth = snapshot;
   for (const listener of cloudWriteListeners) listener(snapshot);
 }
@@ -96,10 +107,11 @@ function isCloudWriteOffline(): boolean {
 }
 
 function trackCloudWrite<T>(promise: Promise<T>, queueable = false): Promise<T> {
-  cloudWriteHealth = { ...cloudWriteHealth, pendingWrites: cloudWriteHealth.pendingWrites + 1 };
+  trackedCloudWrites += 1;
   publishCloudWriteHealth();
   const tracked = promise.then((result) => {
     reportFirestoreNetworkHealthy();
+    trackedCloudWrites = Math.max(0, trackedCloudWrites - 1);
     cloudWriteHealth = {
       ...cloudWriteHealth,
       pendingWrites: Math.max(0, cloudWriteHealth.pendingWrites - 1),
@@ -110,6 +122,7 @@ function trackCloudWrite<T>(promise: Promise<T>, queueable = false): Promise<T> 
     return result;
   }, (error: unknown) => {
     reportFirestoreNetworkFailure(error);
+    trackedCloudWrites = Math.max(0, trackedCloudWrites - 1);
     cloudWriteHealth = {
       ...cloudWriteHealth,
       pendingWrites: Math.max(0, cloudWriteHealth.pendingWrites - 1),
@@ -135,6 +148,17 @@ const transforms = new WeakMap<object, LocalTransform>();
 const fields = new WeakMap<object, string[]>();
 const TIMESTAMP_TAG = '__karmyatra_timestamp_v1';
 const localPath = (path: string) => path.startsWith(`users/${LOCAL_WORKSPACE_UID}/`);
+const accountUid = (path: string): string | undefined => path.startsWith('users/') && !localPath(path) ? path.split('/')[1] : undefined;
+let accountDataRevision = 0;
+const confirmedCloudPaths = new Set<string>();
+const confirmedCloudQueries = new Map<string, Set<string>>();
+function invalidateQueryMembership(paths: string[]) {
+  for (const key of confirmedCloudQueries.keys()) if (paths.some(path => key.startsWith(`${path.slice(0, path.lastIndexOf('/'))}:`))) confirmedCloudQueries.delete(key);
+}
+const queryKey = (path: string, selection?: Selection) => `${path}:${JSON.stringify(selection?.constraints ?? [])}`;
+function invalidateCloudConfirmation() { confirmedCloudPaths.clear(); confirmedCloudQueries.clear(); }
+subscribeFirestoreNetwork(paused => { if (paused) invalidateCloudConfirmation(); });
+if (typeof window !== 'undefined') window.addEventListener('offline', invalidateCloudConfirmation);
 
 export const where: typeof cloud.where = (field, op, value) => {
   if (typeof field !== 'string') throw new Error('Query field must be a string');
@@ -192,10 +216,10 @@ function revive(value: unknown): any {
 function fieldValue(data: Record<string, any>, field: string): any {
   return field.split('.').reduce((value, key) => value?.[key], data);
 }
-function documentSnapshot(ref: cloud.DocumentReference, data: Record<string, unknown> | undefined) {
+function documentSnapshot(ref: cloud.DocumentReference, data: Record<string, unknown> | undefined, pending = false) {
   return { id: ref.id, ref, exists: () => data !== undefined, data: () => data ? revive(data) : undefined,
     get: (field: string) => data ? fieldValue(revive(data), field) : undefined,
-    metadata: { fromCache: false, hasPendingWrites: false, isEqual: () => false } };
+    metadata: { fromCache: !localPath(ref.path) && (isCloudWriteOffline() || !confirmedCloudPaths.has(ref.path)), hasPendingWrites: pending, isEqual: () => false } };
 }
 function normalizeCloudRecord(value: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   if (!value) return undefined;
@@ -287,26 +311,31 @@ function sortAndLimitSnapshots(docs: any[], constraintsList: Constraint[]): any[
 }
 
 async function readSnapshot(reference: cloud.Query | cloud.DocumentReference): Promise<any> {
+  const path = selections.get(reference)?.path ?? (reference as cloud.DocumentReference).path;
+  const uid = accountUid(path);
+  if (uid) await prepareAccountStorage(uid);
+  const local = uid ? await readAccountLocalSnapshot(uid, path, reference.type === 'document') : undefined;
   if (reference.type === 'document') {
     const docRef = reference as cloud.DocumentReference;
-    const stored = await readLocalDocument(docRef.path);
-    return documentSnapshot(docRef, stored?.data);
+    const stored = local ? local.documents[0] : await readLocalDocument(docRef.path);
+    return documentSnapshot(docRef, stored?.data, local?.pendingPaths.has(docRef.path));
   }
   const selection = selections.get(reference);
   const collectionPath = selection?.path ?? (reference as cloud.CollectionReference).path;
   const firestore = (reference as cloud.CollectionReference).firestore;
   const constraintsList = selection?.constraints ?? [];
-  const rows = await readLocalCollection(collectionPath);
+  const rows = local ? local.documents : await readLocalCollection(collectionPath);
+  const confirmedRows = !isCloudWriteOffline() ? confirmedCloudQueries.get(queryKey(path, selection)) : undefined;
   const matching = rows
-    .filter((row) => matchesConstraints(row.data, constraintsList))
-    .map((row) => documentSnapshot(cloud.doc(firestore, row.path), row.data));
+    .filter((row) => (!confirmedRows || confirmedRows.has(row.path) || local?.pendingPaths.has(row.path)) && matchesConstraints(row.data, constraintsList))
+    .map((row) => documentSnapshot(cloud.doc(firestore, row.path), row.data, local?.pendingPaths.has(row.path)));
   const docs = sortAndLimitSnapshots(matching, constraintsList);
   return {
     docs,
     empty: docs.length === 0,
     size: docs.length,
     forEach: (fn: (value: unknown) => void) => docs.forEach(fn),
-    metadata: { fromCache: false, hasPendingWrites: false, isEqual: () => false },
+    metadata: { fromCache: !localPath(path) && (isCloudWriteOffline() || !(constraintsList.length ? confirmedRows : confirmedCloudPaths.has(path))), hasPendingWrites: Boolean(local && rows.some(row => local.pendingPaths.has(row.path))), isEqual: () => false },
     docChanges: () => [],
     query: reference,
   };
@@ -361,7 +390,7 @@ const cloudWriteBuffer = createCloudWriteBuffer({
     }
   },
   onHealthChange: ({ bufferedWrites, nextSyncAt }) => {
-    cloudWriteHealth = { ...cloudWriteHealth, bufferedWrites, nextSyncAt };
+    cloudWriteHealth = { ...cloudWriteHealth, bufferedWrites: bufferedWrites + accountBufferedWrites, nextSyncAt: accountNextSyncAt ?? nextSyncAt };
     publishCloudWriteHealth();
   },
   onOverlayChange: (paths) => {
@@ -369,8 +398,13 @@ const cloudWriteBuffer = createCloudWriteBuffer({
   },
 });
 
-export function flushBufferedCloudWrites(): Promise<{ flushed: number; failed: number }> {
-  return cloudWriteBuffer.flush();
+configureAccountSync({ normalize: normalizeCloudRecord, revive, onDocumentsChanged: paths => { accountDataRevision += 1; invalidateQueryMembership(paths); notify(paths); getChannel()?.postMessage(paths); if (typeof window !== 'undefined') window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'accountDb', paths } })); } });
+subscribeAccountSyncHealth(update => { accountBufferedWrites = update.bufferedWrites; accountNextSyncAt = update.nextSyncAt; accountPendingWrites = update.pendingWrites; const other = cloudWriteBuffer.getHealth(); cloudWriteHealth = { ...cloudWriteHealth, ...update, bufferedWrites: update.bufferedWrites + other.bufferedWrites, nextSyncAt: update.nextSyncAt ?? other.nextSyncAt }; publishCloudWriteHealth(); });
+
+export async function flushBufferedCloudWrites(): Promise<{ flushed: number; failed: number }> {
+  const account = await flushAccountWrites();
+  const other = await cloudWriteBuffer.flush();
+  return { flushed: account.flushed + other.flushed, failed: account.failed + other.failed };
 }
 
 export function clearBufferedCloudWrites(): void {
@@ -440,8 +474,47 @@ function overlayCloudSnapshot(ref: cloud.Query | cloud.DocumentReference, select
   };
 }
 
+async function hydrateServerSnapshot(ref: cloud.Query | cloud.DocumentReference, selection: Selection | undefined, snapshot: any, revision = accountDataRevision): Promise<void> {
+  const path = selection?.path ?? (ref as cloud.DocumentReference).path;
+  const uid = accountUid(path);
+  if (revision !== accountDataRevision || !uid || !isActiveAccount(uid) || snapshot.metadata.fromCache || snapshot.metadata.hasPendingWrites) return;
+  await prepareAccountStorage(uid);
+  if (!isActiveAccount(uid)) return;
+  const isDoc = ref.type === 'document';
+  const docs = isDoc ? snapshot.exists() ? [snapshot] : [] : snapshot.docs;
+  const rows = docs.map((snap: any) => ({ path: snap.ref.path, data: normalizeCloudRecord(snap.data())! }));
+  const scope = isDoc ? { documentPath: path } : !(selection?.constraints.length) ? { collectionPath: path } : {};
+  const changed = await hydrateAccountDocuments(uid, rows, scope, () => revision === accountDataRevision && isActiveAccount(uid));
+  if (!isActiveAccount(uid) || revision !== accountDataRevision) return;
+  if (isDoc || !selection?.constraints.length) confirmedCloudPaths.add(path);
+  if (!isDoc) confirmedCloudQueries.set(queryKey(path, selection), new Set(rows.map((row: { path: string }) => row.path)));
+  for (const row of rows) confirmedCloudPaths.add(row.path);
+  notify([...changed, path]); if (changed.length) getChannel()?.postMessage(changed);
+}
+
+async function refreshAccountRead(ref: cloud.Query | cloud.DocumentReference, selection?: Selection): Promise<void> {
+  const path = selection?.path ?? (ref as cloud.DocumentReference).path;
+  const uid = accountUid(path);
+  if (!uid || !isActiveAccount(uid) || isCloudWriteOffline()) return;
+  const revision = accountDataRevision;
+  const snapshot = ref.type === 'document' ? await trackCloudRead(cloud.getDocFromServer(ref)) : await trackCloudRead(cloud.getDocsFromServer(ref));
+  await hydrateServerSnapshot(ref, selection, snapshot, revision);
+}
+async function boundedAccountRefresh(refresh: Promise<void>): Promise<void> {
+  let timeout: ReturnType<typeof setTimeout> | undefined;
+  try { await Promise.race([refresh.catch(() => {}), new Promise<void>(resolve => { timeout = setTimeout(resolve, 2500); })]); }
+  finally { if (timeout !== undefined) clearTimeout(timeout); }
+}
+
 export const getDoc = (async (ref: cloud.DocumentReference) => {
   if (localPath(ref.path)) return readSnapshot(ref);
+  if (accountUid(ref.path)) {
+    const local = await readSnapshot(ref);
+    const refresh = refreshAccountRead(ref);
+    if (!local.exists()) { await boundedAccountRefresh(refresh); return readSnapshot(ref); }
+    void refresh.catch(() => {});
+    return local;
+  }
   const buffered = cloudWriteBuffer.getOverlay(ref.path);
   if (buffered) return documentSnapshot(ref, buffered.exists ? buffered.data : undefined);
   const snap = await trackCloudRead(cloud.getDoc(ref));
@@ -450,7 +523,7 @@ export const getDoc = (async (ref: cloud.DocumentReference) => {
 }) as typeof cloud.getDoc;
 
 export const getDocFromCache = (async (ref: cloud.DocumentReference) => {
-  if (localPath(ref.path)) return readSnapshot(ref);
+  if (localPath(ref.path) || accountUid(ref.path)) return readSnapshot(ref);
   const buffered = cloudWriteBuffer.getOverlay(ref.path);
   if (buffered) return documentSnapshot(ref, buffered.exists ? buffered.data : undefined);
   const snap = await cloud.getDocFromCache(ref);
@@ -462,10 +535,34 @@ export const getDocs = (async (ref: cloud.Query) => {
   const selection = selections.get(ref);
   const path = selection?.path ?? (ref as cloud.CollectionReference).path;
   if (localPath(path)) return readSnapshot(ref);
+  if (accountUid(path)) {
+    const local = await readSnapshot(ref);
+    const refresh = refreshAccountRead(ref, selection);
+    if (local.empty) { await boundedAccountRefresh(refresh); return readSnapshot(ref); }
+    void refresh.catch(() => {});
+    return local;
+  }
   const raw = await trackCloudRead(cloud.getDocs(ref));
   seedRawSnapshot(raw, false);
   return overlayCloudSnapshot(ref, selection, raw);
 }) as typeof cloud.getDocs;
+
+/** Backups explicitly refresh a whole collection, bounded for intermittent
+ * connectivity. An old successful listener is insufficient to verify this read.
+ */
+export async function getFullCollectionForBackup(ref: cloud.CollectionReference): Promise<cloud.QuerySnapshot> {
+  const uid = accountUid(ref.path);
+  if (!uid) return getDocs(ref);
+  let verified = false;
+  let failure: unknown;
+  const revision = accountDataRevision;
+  if (isActiveAccount(uid) && !isCloudWriteOffline()) {
+    await boundedAccountRefresh(refreshAccountRead(ref).then(() => { verified = revision === accountDataRevision && isActiveAccount(uid) && !isCloudWriteOffline(); }, error => { failure = error; }));
+  }
+  if (failure && !isTransientNetworkError(failure)) throw failure;
+  const snapshot = await readSnapshot(ref);
+  return { ...snapshot, metadata: { ...snapshot.metadata, fromCache: !verified } };
+}
 
 type Listener = { next: (snapshot: any) => void; error?: (error: Error) => void };
 type Subscription = { path: string; refresh: () => void; listeners: Set<Listener>; snapshot?: any };
@@ -478,7 +575,7 @@ function getChannel() {
   if (!channel && typeof BroadcastChannel !== 'undefined') {
     try {
       channel = new BroadcastChannel('karmyatra-local-data');
-      channel.onmessage = event => { if (Array.isArray(event.data) && event.data.every(path => typeof path === 'string')) notify(event.data); };
+      channel.onmessage = event => { if (Array.isArray(event.data) && event.data.every(path => typeof path === 'string')) { accountDataRevision += 1; invalidateQueryMembership(event.data); notify(event.data); } };
     } catch {
       // IndexedDB remains usable when the WebView/browser blocks cross-tab messaging.
       channel = undefined;
@@ -489,63 +586,62 @@ function getChannel() {
 export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Listener['next'], error?: Listener['error']) => {
   const selection = selections.get(ref);
   const path = selection?.path ?? (ref as cloud.DocumentReference).path;
-  if (!localPath(path)) {
+  let stopCloud = () => {};
+  if (accountUid(path)) {
+    const uid = accountUid(path)!;
     const readId = ++nextCloudReadId;
-    cloudReadStates.set(readId, 'pending');
-    publishCloudReadHealth();
-    let latestRawSnapshot: any;
+    let disposed = false;
+    let stopListener = () => {};
+    let listeningUid: string | null = null;
+    let hydrationQueue = Promise.resolve();
     const isDoc = ref.type === 'document';
-    const subEntry: CloudSubscriptionEntry = {
-      path,
-      isDoc,
-      reemit: () => {
-        if (!latestRawSnapshot) return;
-        next(overlayCloudSnapshot(ref, selection, latestRawSnapshot));
-      },
+    const startCloud = () => {
+      const authUid = getAuth(ref.firestore.app).currentUser?.uid ?? null;
+      if (disposed || (listeningUid === authUid && isSelectedAccount(uid))) return;
+      stopListener(); stopListener = () => {}; listeningUid = authUid;
+      if (authUid !== uid || !isSelectedAccount(uid)) {
+        if (cloudReadStates.delete(readId)) publishCloudReadHealth();
+        return;
+      }
+      cloudReadStates.set(readId, 'pending'); publishCloudReadHealth();
+      try {
+        stopListener = (cloud.onSnapshot as (...args: any[]) => () => void)(ref, { includeMetadataChanges: true }, (snapshot: any) => {
+          if (disposed || !isActiveAccount(uid) || getAuth(ref.firestore.app).currentUser?.uid !== uid) return;
+          const revision = accountDataRevision;
+          hydrationQueue = hydrationQueue.then(async () => {
+            if (disposed) return;
+            const authoritative = !snapshot.metadata.fromCache && !snapshot.metadata.hasPendingWrites;
+            if (!authoritative) { cloudReadStates.set(readId, 'pending'); publishCloudReadHealth(); return; }
+            await hydrateServerSnapshot(ref, selection, snapshot, revision);
+            if (disposed || !isActiveAccount(uid)) return;
+            cloudReadStates.delete(readId); reportFirestoreNetworkHealthy(); publishCloudReadHealth();
+            // Removed filtered-query rows can mean deletion or a changed predicate.
+            // Fetch each removed document so local queries receive its actual state.
+            if (!isDoc && selection?.constraints.length) {
+              for (const change of snapshot.docChanges?.() ?? []) {
+                if (change.type !== 'removed' || disposed || !isActiveAccount(uid)) continue;
+                const removedRevision = accountDataRevision;
+                const latest = await cloud.getDocFromServer(change.doc.ref);
+                if (disposed || !isActiveAccount(uid)) return;
+                await hydrateServerSnapshot(change.doc.ref, undefined, latest, removedRevision);
+              }
+            }
+          }).catch(failure => { if (!disposed) { cloudReadStates.set(readId, 'failed'); publishCloudReadHealth(); error?.(failure); } });
+        }, (failure: Error) => {
+          if (disposed) return;
+          reportFirestoreNetworkFailure(failure); cloudReadStates.set(readId, 'failed'); publishCloudReadHealth();
+          if (!isTransientNetworkError(failure)) error?.(failure);
+        });
+      } catch (failure) {
+        cloudReadStates.set(readId, 'failed'); publishCloudReadHealth();
+        error?.(failure instanceof Error ? failure : new Error('Cloud data listener could not start.'));
+      }
     };
-    cloudSubscriptions.add(subEntry);
-    let unsubscribe = () => {};
-    try {
-      unsubscribe = (cloud.onSnapshot as (...args: any[]) => () => void)(
-        ref,
-        { includeMetadataChanges: true },
-        (snapshot: any) => {
-          latestRawSnapshot = snapshot;
-          seedRawSnapshot(snapshot, isDoc);
-          const hadPending = pendingWriteSnapshotIds.has(readId);
-          const hasPending = Boolean(snapshot?.metadata?.hasPendingWrites);
-          if (hasPending) pendingWriteSnapshotIds.add(readId);
-          else pendingWriteSnapshotIds.delete(readId);
-          if (hadPending !== hasPending) publishCloudWriteHealth();
-
-          if (snapshot?.metadata?.fromCache) {
-            cloudReadStates.set(readId, 'pending');
-          } else {
-            cloudReadStates.delete(readId);
-            reportFirestoreNetworkHealthy();
-          }
-          publishCloudReadHealth();
-          next(overlayCloudSnapshot(ref, selection, snapshot));
-        },
-        (failure: Error) => {
-          reportFirestoreNetworkFailure(failure);
-          cloudReadStates.set(readId, 'failed');
-          publishCloudReadHealth();
-          error?.(failure);
-        },
-      );
-    } catch (failure) {
-      reportFirestoreNetworkFailure(failure);
-      cloudReadStates.set(readId, 'failed');
-      publishCloudReadHealth();
-      error?.(failure instanceof Error ? failure : new Error('Cloud data listener could not start.'));
-    }
-    return () => {
-      cloudSubscriptions.delete(subEntry);
-      unsubscribe();
-      if (pendingWriteSnapshotIds.delete(readId)) publishCloudWriteHealth();
-      if (cloudReadStates.delete(readId)) publishCloudReadHealth();
-    };
+    const stopAuth = onAuthStateChanged(getAuth(ref.firestore.app), startCloud);
+    startCloud();
+    stopCloud = () => { disposed = true; stopListener(); stopAuth(); if (cloudReadStates.delete(readId)) publishCloudReadHealth(); };
+  } else if (!localPath(path)) {
+    return cloud.onSnapshot(ref as cloud.DocumentReference, next, error);
   }
   const readId = ++nextLocalReadId;
   localReadStates.set(readId, 'pending');
@@ -598,6 +694,7 @@ export const onSnapshot = ((ref: cloud.Query | cloud.DocumentReference, next: Li
   if (current.snapshot) queueMicrotask(() => { if (current.listeners.has(listener)) listener.next(current.snapshot); });
   else current.refresh();
   return () => {
+    stopCloud();
     current.listeners.delete(listener);
     if (!current.listeners.size) subscriptions.delete(key);
     if (localReadStates.delete(readId)) publishCloudReadHealth();
@@ -626,6 +723,7 @@ async function commit(mutations: LocalMutation[]) {
 }
 export const setDoc = (async (ref: cloud.DocumentReference, data: unknown, options?: cloud.SetOptions) => {
   if (localPath(ref.path)) return commit([mutation(ref, 'set', data, options)]);
+  if (accountUid(ref.path)) return saveAccountWrites([{ kind: 'set', ref, data: data as Record<string, unknown>, options }], decode);
   cloudWriteBuffer.enqueue([{ kind: 'set', ref, data: data as Record<string, unknown>, options }]);
 }) as typeof cloud.setDoc;
 function updateArgs(args: unknown[]): Array<[string[], unknown]> {
@@ -641,10 +739,12 @@ function updateArgs(args: unknown[]): Array<[string[], unknown]> {
 }
 export const updateDoc = (async (ref: cloud.DocumentReference, ...args: unknown[]) => {
   if (localPath(ref.path)) return commit([mutation(ref, 'update', updateArgs(args))]);
+  if (accountUid(ref.path)) return saveAccountWrites([{ kind: 'update', ref, fields: updateArgs(args) }], decode);
   cloudWriteBuffer.enqueue([{ kind: 'update', ref, fields: updateArgs(args) }]);
 }) as typeof cloud.updateDoc;
 export const deleteDoc = (async (ref: cloud.DocumentReference) => {
   if (localPath(ref.path)) return commit([mutation(ref, 'delete')]);
+  if (accountUid(ref.path)) return saveAccountWrites([{ kind: 'delete', ref }], decode);
   cloudWriteBuffer.enqueue([{ kind: 'delete', ref }]);
 }) as typeof cloud.deleteDoc;
 export const addDoc = (async (ref: cloud.CollectionReference, data: cloud.DocumentData) => {
@@ -684,6 +784,7 @@ export const writeBatch = ((db: cloud.Firestore) => {
       if (committed) return Promise.reject(new Error('Batch has already been committed'));
       committed = true;
       if (mode === 'local') return commit(pendingLocal);
+      if (pendingCloud.some(op => accountUid(op.ref.path))) return saveAccountWrites(pendingCloud, decode);
       cloudWriteBuffer.enqueue(pendingCloud);
       return Promise.resolve();
     },
@@ -693,6 +794,40 @@ export const writeBatch = ((db: cloud.Firestore) => {
 
 export type ApplicationTransaction = Pick<cloud.Transaction, 'get' | 'set' | 'update' | 'delete'>;
 export type ApplicationTransactionOptions = cloud.TransactionOptions & { workspaceUid?: string };
+
+/** Ordinary account edits use the same immediate, atomic local behavior as the
+ * device workspace, with their journal uploaded later by accountSync.
+ */
+export async function runLocalAccountTransaction<T>(
+  db: cloud.Firestore,
+  update: (transaction: ApplicationTransaction) => Promise<T>,
+  options: { workspaceUid: string; guardedReads?: boolean | 'read-only' },
+): Promise<T> {
+  const { workspaceUid } = options;
+  if (workspaceUid === LOCAL_WORKSPACE_UID) return runTransaction(db, update, options);
+  return transactAccountWrites(db, workspaceUid, async read => {
+    const ops: BufferedCloudOp[] = [];
+    let writing = false;
+    const validate = (ref: cloud.DocumentReference) => {
+      if (ref.firestore !== db || !ref.path.startsWith(`users/${workspaceUid}/`)) throw new Error('Transaction belongs to another workspace');
+    };
+    const transaction = {
+      async get(ref: cloud.DocumentReference) {
+        validate(ref);
+        if (writing) throw new Error('Transaction reads must precede writes');
+        return documentSnapshot(ref, await read(ref.path));
+      },
+      set(ref: cloud.DocumentReference, data: cloud.DocumentData, setOptions?: cloud.SetOptions) {
+        validate(ref); writing = true; ops.push({ kind: 'set', ref, data, options: setOptions }); return transaction;
+      },
+      update(ref: cloud.DocumentReference, ...args: unknown[]) {
+        validate(ref); writing = true; ops.push({ kind: 'update', ref, fields: updateArgs(args) }); return transaction;
+      },
+      delete(ref: cloud.DocumentReference) { validate(ref); writing = true; ops.push({ kind: 'delete', ref }); return transaction; },
+    };
+    return { value: await update(transaction as unknown as ApplicationTransaction), ops };
+  }, decode, options.guardedReads);
+}
 
 /** Cloud transactions are server-confirmed; device transactions are fully offline. */
 export async function runTransaction<T>(
@@ -706,8 +841,13 @@ export async function runTransaction<T>(
     if (workspaceUid && !ref.path.startsWith(`users/${workspaceUid}/`)) throw new Error('Transaction belongs to another workspace');
   };
   if (workspaceUid !== LOCAL_WORKSPACE_UID) {
-    await cloudWriteBuffer.flush();
+    if (isCloudWriteOffline()) throw new Error('Connect to the internet before applying this action.');
+    if (workspaceUid && getAuth(db.app).currentUser?.uid !== workspaceUid) throw new Error('Reconnect to this account before applying this action.');
+    const flushed = await flushBufferedCloudWrites();
+    if (flushed.failed > 0) throw new Error('Review the queued sync conflict before applying this action.');
+    if (workspaceUid && (await readAccountOutbox(workspaceUid)).length) throw new Error('Wait for your saved changes to sync before applying this action.');
     return trackCloudWrite(cloud.runTransaction(db, async (native) => {
+      if (workspaceUid && getAuth(db.app).currentUser?.uid !== workspaceUid) throw new Error('The account changed before this action could be applied.');
       let writing = false;
       const transaction = {
         get(ref: cloud.DocumentReference) {

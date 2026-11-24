@@ -1,0 +1,295 @@
+import * as cloud from 'firebase/firestore';
+import { getAuth } from 'firebase/auth';
+import { applyJournalOp, coalesceJournalOps, planAccountAcknowledgement, reconcileJournalOp, sameDocumentValue, serializeJournalOp, type JournalOp } from './accountJournal';
+import { CLOUD_SYNC_DEBOUNCE_MS, type BufferedCloudOp } from './cloudWriteBuffer';
+import { getFirestoreNetworkPaused, isTransientNetworkError, reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy, subscribeFirestoreNetwork } from './firebaseNetwork';
+import { commitAccountMutations, transactAccountDocuments, readAccountOutbox, rewriteAccountOutbox, updateAccountOutbox, type AccountOutboxRecord } from './storage/localDatabase';
+import { migrateWorkspaceCache } from './storage/workspaceMigration';
+import type { LocalTransform } from './storage/localValues';
+
+export type AccountSyncHealth = { bufferedWrites: number; pendingWrites: number; nextSyncAt: number | null; lastWriteError: string | null; lastSuccessfulWriteAt: number | null };
+const listeners = new Set<(health: AccountSyncHealth) => void>();
+let health: AccountSyncHealth = { bufferedWrites: 0, pendingWrites: 0, nextSyncAt: null, lastWriteError: null, lastSuccessfulWriteAt: null };
+let current: { uid: string; db: cloud.Firestore; generation: number } | null = null;
+let generation = 0;
+let timer: ReturnType<typeof setTimeout> | undefined;
+let activeFlush: Promise<{ flushed: number; failed: number }> | null = null;
+const ready = new Map<string, Promise<unknown>>();
+let normalize: (value: Record<string, unknown> | undefined) => Record<string, unknown> | undefined;
+let revive: (value: unknown) => any;
+let onDocumentsChanged: (paths: string[]) => void = () => {};
+
+let queuedRecordCount = 0;
+function publish(patch: Partial<AccountSyncHealth>) {
+  if (patch.bufferedWrites !== undefined) queuedRecordCount = patch.bufferedWrites;
+  health = { ...health, ...patch };
+  health.bufferedWrites = Math.max(0, queuedRecordCount - health.pendingWrites);
+  for (const listener of listeners) listener({ ...health });
+}
+export function subscribeAccountSyncHealth(listener: (health: AccountSyncHealth) => void): () => void {
+  listeners.add(listener); listener({ ...health }); return () => { listeners.delete(listener); };
+}
+export function configureAccountSync(options: { normalize: typeof normalize; revive: typeof revive; onDocumentsChanged: typeof onDocumentsChanged }) {
+  normalize = options.normalize; revive = options.revive; onDocumentsChanged = options.onDocumentsChanged;
+}
+export function prepareAccountStorage(uid: string): Promise<unknown> {
+  if (!ready.has(uid)) {
+    const migration = migrateWorkspaceCache(uid, current?.uid === uid ? current.db : undefined).catch(error => { ready.delete(uid); throw error; });
+    ready.set(uid, migration);
+  }
+  return ready.get(uid)!;
+}
+export function isSelectedAccount(uid: string): boolean {
+  const authUid = current ? getAuth(current.db.app).currentUser?.uid : null;
+  return Boolean(current?.uid === uid && (!authUid || authUid === uid));
+}
+export function isActiveAccount(uid: string): boolean {
+  return Boolean(current && current.uid === uid && getAuth(current.db.app).currentUser?.uid === uid);
+}
+export async function refreshAccountSync(): Promise<void> {
+  const selected = current;
+  if (!selected) return;
+  await refreshHealth(selected);
+  if (current === selected && !health.lastWriteError) schedule();
+}
+function connected(): boolean {
+  return Boolean(current && getAuth(current.db.app).currentUser?.uid === current.uid && (typeof navigator === 'undefined' || navigator.onLine !== false) && !getFirestoreNetworkPaused());
+}
+function cancelTimer() {
+  if (timer !== undefined) clearTimeout(timer);
+  timer = undefined;
+}
+function schedule() {
+  cancelTimer();
+  if (!current || !health.bufferedWrites || !connected()) { publish({ nextSyncAt: null }); return; }
+  publish({ nextSyncAt: Date.now() + CLOUD_SYNC_DEBOUNCE_MS });
+  timer = setTimeout(() => { timer = undefined; void flushAccountWrites().catch(() => {}); }, CLOUD_SYNC_DEBOUNCE_MS);
+}
+async function refreshHealth(selected: NonNullable<typeof current>) {
+  const records = await readAccountOutbox(selected.uid);
+  if (current !== selected) return;
+  publish({ bufferedWrites: records.length, lastWriteError: records.find(record => record.state === 'conflict' || record.state === 'failed')?.lastError ?? null });
+}
+
+let outboxChannel: BroadcastChannel | undefined;
+function getOutboxChannel() {
+  if (!outboxChannel && typeof BroadcastChannel !== 'undefined') {
+    try {
+      outboxChannel = new BroadcastChannel('karmyatra-account-outbox');
+      outboxChannel.onmessage = event => {
+        const selected = current;
+        if (selected && event.data?.uid === selected.uid) void refreshHealth(selected).then(() => {
+          if (current === selected && !health.lastWriteError && timer === undefined && !activeFlush) schedule();
+        }).catch(() => {});
+      };
+    } catch { /* Cross-window messaging is optional; the journal remains durable. */ }
+  }
+  return outboxChannel;
+}
+function broadcastOutboxChange(uid: string) { try { getOutboxChannel()?.postMessage({ uid }); } catch { /* Optional notification. */ } }
+
+export function activateAccountSync(db: cloud.Firestore, uid: string | null): void {
+  if (current?.uid === uid && current?.db === db) { if (connected() && health.bufferedWrites && timer === undefined) schedule(); return; }
+  cancelTimer(); generation += 1;
+  current = uid ? { db, uid, generation } : null;
+  activeFlush = null;
+  publish({ bufferedWrites: 0, pendingWrites: 0, nextSyncAt: null, lastWriteError: null, lastSuccessfulWriteAt: null });
+  const selected = current;
+  getOutboxChannel();
+  if (selected) void prepareAccountStorage(selected.uid).then(() => refreshHealth(selected)).then(() => { if (current === selected) schedule(); }).catch(error => {
+    if (current === selected) publish({ lastWriteError: error instanceof Error ? error.message : 'Local account storage could not open.' });
+  });
+}
+
+export async function saveAccountWrites(ops: BufferedCloudOp[], decode: (value: unknown) => LocalTransform | undefined): Promise<void> {
+  if (!ops.length) return;
+  const selected = current;
+  if (!selected || !isSelectedAccount(selected.uid) || ops.some(op => op.ref.firestore !== selected.db || !op.ref.path.startsWith(`users/${selected.uid}/`))) throw new Error('This change belongs to another workspace. Reopen that account before editing.');
+  if (ops.length > 450) throw new Error('Save at most 450 records in one batch.');
+  await prepareAccountStorage(selected.uid);
+  if (current !== selected || !isSelectedAccount(selected.uid)) throw new Error('The workspace changed before this edit could be saved.');
+  const encoded = ops.map(op => serializeJournalOp(op, decode));
+  const record: AccountOutboxRecord = { id: `write_${crypto.randomUUID()}`, uid: selected.uid, createdAt: Date.now(), ops: encoded };
+  const mutations = encoded.map(op => ({ path: op.path, apply(previous: Record<string, unknown> | undefined) {
+    if (current !== selected || !isSelectedAccount(selected.uid)) throw new Error('The workspace changed before this edit could be saved.');
+    op.baseline = previous;
+    return applyJournalOp(previous, op);
+  } }));
+  await commitAccountMutations(selected.uid, mutations, [record]);
+  onDocumentsChanged(encoded.map(op => op.path));
+  if (current !== selected) return;
+  const before = health.bufferedWrites;
+  await refreshHealth(selected);
+  // Metadata-only snapshots, rerenders and repeated saves never postpone sync.
+  if (health.bufferedWrites > before) schedule();
+  broadcastOutboxChange(selected.uid);
+}
+
+/** Read/modify/write ordinary account data from a single local revision. The
+ * resulting documents and replay preconditions commit together before resolving.
+ */
+export async function transactAccountWrites<T>(
+  db: cloud.Firestore, uid: string,
+  update: (read: (path: string) => Promise<Record<string, unknown> | undefined>) => Promise<{ value: T; ops: BufferedCloudOp[] }>,
+  decode: (value: unknown) => LocalTransform | undefined,
+  guardedReads: boolean | 'read-only' = false,
+): Promise<T> {
+  const selected = current;
+  const assertSelected = () => {
+    if (!selected || current !== selected || selected.db !== db || selected.uid !== uid || !isSelectedAccount(uid)) {
+      throw new Error('The workspace changed before this edit could be saved.');
+    }
+  };
+  assertSelected();
+  await prepareAccountStorage(uid);
+  assertSelected();
+  let paths: string[] = [];
+  const value = await transactAccountDocuments(uid, async read => {
+    assertSelected();
+    const reads = new Map<string, Record<string, unknown> | undefined>();
+    const result = await update(async path => { assertSelected(); const data = (await read(path))?.data; reads.set(path, data); return data; });
+    assertSelected();
+    if (result.ops.length > 450) throw new Error('Save at most 450 records in one batch.');
+    if (result.ops.some(op => op.ref.firestore !== db || !op.ref.path.startsWith(`users/${uid}/`))) throw new Error('Transaction belongs to another workspace');
+    const encoded = result.ops.map(op => serializeJournalOp(op, decode));
+    paths = encoded.map(op => op.path);
+    const record: AccountOutboxRecord = { id: `write_${crypto.randomUUID()}`, uid, createdAt: Date.now(), ops: encoded, ...(guardedReads ? { guards: [...reads].filter(([path]) => guardedReads !== 'read-only' || !encoded.some(op => op.path === path)).map(([path, data]) => ({ path, data })) } : {}) };
+    return {
+      value: result.value,
+      mutations: encoded.map(op => ({ path: op.path, apply(previous: Record<string, unknown> | undefined) {
+        assertSelected(); op.baseline = previous; return applyJournalOp(previous, op);
+      } })),
+      outboxRecords: encoded.length ? [record] : [],
+    };
+  });
+  if (paths.length) onDocumentsChanged(paths);
+  if (current === selected) {
+    const before = health.bufferedWrites;
+    await refreshHealth(selected!);
+    if (health.bufferedWrites > before) schedule();
+    broadcastOutboxChange(uid);
+  }
+  return value;
+}
+
+export async function flushAccountWrites(): Promise<{ flushed: number; failed: number }> {
+  cancelTimer(); publish({ nextSyncAt: null });
+  if (activeFlush) return activeFlush;
+  const selected = current;
+  if (!selected || !connected()) return { flushed: 0, failed: 0 };
+  const canCommit = () => current === selected && connected();
+  const run = async () => {
+    let flushed = 0;
+    let failed = 0;
+    await prepareAccountStorage(selected.uid);
+    // Timer leases are ephemeral server coordination. Never replay a lease
+    // saved by an older app version after the session has already expired.
+    const obsoleteLeasePath = `users/${selected.uid}/focusActive/current`;
+    await rewriteAccountOutbox(selected.uid, records => ({
+      records: records.map(record => ({ ...record, ops: record.ops.filter(op => op.path !== obsoleteLeasePath) })).filter(record => record.ops.length), mutations: [],
+    }));
+    let records = await readAccountOutbox(selected.uid);
+    for (let index = 0; index < records.length;) {
+      if (!canCommit()) break;
+      if (records[index].state === 'conflict' || records[index].state === 'failed') { failed += 1; break; }
+      const group: AccountOutboxRecord[] = [];
+      const groupPaths = new Set<string>();
+      while (index < records.length && records[index].state !== 'conflict' && records[index].state !== 'failed') {
+        const record = records[index];
+        const nextPaths = new Set([...groupPaths, ...record.ops.map(op => String(op.path)), ...(record.guards ?? []).map(guard => guard.path)]);
+        if (group.length && nextPaths.size > 450) break;
+        for (const path of nextPaths) groupPaths.add(path);
+        group.push(record); index += 1;
+      }
+      const combined = coalesceJournalOps(group.flatMap(record => record.ops as JournalOp[]));
+      let conflictingPath: string | undefined;
+      publish({ pendingWrites: group.length });
+      try {
+        const committed = await cloud.runTransaction(selected.db, async transaction => {
+          conflictingPath = undefined;
+          if (!canCommit()) throw new Error('Account changed before queued changes could sync.');
+          const paths = [...groupPaths];
+          if (paths.some(path => !path.startsWith(`users/${selected.uid}/`))) throw new Error('Queued change belongs to another account.');
+          const references = paths.map(path => cloud.doc(selected.db, path));
+          const snapshots = await Promise.all(references.map(ref => transaction.get(ref)));
+          if (!canCommit()) throw new Error('Account changed before queued changes could sync.');
+          const documents = new Map(paths.map((path, i) => [path, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined]));
+          for (const op of combined) {
+            try { documents.set(op.path, reconcileJournalOp(documents.get(op.path), op)); }
+            catch (failure) { conflictingPath = op.path; throw failure; }
+          }
+          const alreadyApplied = [...groupPaths].every(path => sameDocumentValue(documents.get(path), snapshots[paths.indexOf(path)].exists() ? normalize(snapshots[paths.indexOf(path)].data()) : undefined));
+          if (!alreadyApplied) {
+            const guarded = new Map(paths.map((path, i) => [path, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined]));
+            for (const record of group) {
+              for (const guard of record.guards ?? []) {
+                if (!sameDocumentValue(guarded.get(guard.path), guard.data)) {
+                  conflictingPath = guard.path;
+                  throw new Error('A record used by this action changed on another device. Your local action is saved; review the latest cloud version before retrying.');
+                }
+              }
+              for (const raw of record.ops) { const op = raw as JournalOp; guarded.set(op.path, applyJournalOp(guarded.get(op.path), op)); }
+            }
+          }
+          for (let i = 0; i < references.length; i += 1) {
+            const ref = references[i];
+            const next = documents.get(ref.path);
+            if (sameDocumentValue(next, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined)) continue;
+            if (next === undefined) transaction.delete(ref);
+            else transaction.set(ref, revive(next));
+          }
+          return documents;
+        });
+        const changed = await rewriteAccountOutbox(selected.uid, latest => {
+          const planned = planAccountAcknowledgement(latest, group.map(record => record.id), committed);
+          return { records: planned.records, mutations: [...planned.documents].map(([path, data]) => ({ path, apply: () => data })) };
+        });
+        onDocumentsChanged(changed);
+        broadcastOutboxChange(selected.uid);
+        // Re-read after acknowledgement: another window may have saved an edit
+        // during the network request, and its rebased baseline is authoritative.
+        records = await readAccountOutbox(selected.uid);
+        index = 0;
+        flushed += group.length;
+        if (current === selected) publish({ lastSuccessfulWriteAt: Date.now(), lastWriteError: null });
+        reportFirestoreNetworkHealthy();
+      } catch (error) {
+        if (!canCommit() || isTransientNetworkError(error)) { reportFirestoreNetworkFailure(error); break; }
+        failed += 1;
+        const record = group.find(item => item.ops.some(op => op.path === conflictingPath) || item.guards?.some(guard => guard.path === conflictingPath)) ?? group[0];
+        const message = error instanceof Error ? error.message : 'A queued cloud change could not sync.';
+        const stillQueued = (await readAccountOutbox(selected.uid)).find(item => item.id === record.id);
+        if (stillQueued) await updateAccountOutbox({ ...stillQueued, state: conflictingPath ? 'conflict' : 'failed', lastError: message });
+        if (current === selected) publish({ lastWriteError: message });
+        break;
+      } finally {
+        if (current === selected) publish({ pendingWrites: 0 });
+      }
+    }
+    await refreshHealth(selected);
+    return { flushed, failed };
+  };
+  const locks = typeof navigator === 'undefined' ? undefined : navigator.locks;
+  const promise = (locks ? locks.request(`karmyatra-account-sync:${selected.uid}`, run) : run()).finally(() => {
+    if (current === selected) {
+      activeFlush = null;
+      if (connected() && health.bufferedWrites && !health.lastWriteError) schedule();
+    }
+  });
+  activeFlush = promise;
+  return promise;
+}
+
+subscribeFirestoreNetwork(paused => { if (!paused && current && health.bufferedWrites && !health.lastWriteError) schedule(); });
+if (typeof window !== 'undefined') {
+  window.addEventListener('online', () => { if (current && health.bufferedWrites) schedule(); });
+  window.addEventListener('offline', () => { cancelTimer(); publish({ nextSyncAt: null }); });
+  // Every edit is durable before resolving. These events only accelerate upload.
+  window.addEventListener('pagehide', () => { void flushAccountWrites().catch(() => {}); });
+  window.addEventListener('karmyatra:account-outbox-changed', event => {
+    const detail = (event as CustomEvent).detail;
+    if (Array.isArray(detail?.paths) && detail.uid === current?.uid) onDocumentsChanged(detail.paths);
+    const selected = current;
+    if (selected) void refreshHealth(selected).then(() => { if (current === selected && !health.lastWriteError) schedule(); }).catch(() => {});
+  });
+}

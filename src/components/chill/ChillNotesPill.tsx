@@ -1,6 +1,7 @@
 import { NotebookPen } from 'lucide-react';
 import { useState } from 'react';
 import { AnchoredToolPanel } from '@/components/ui/anchored-tool-panel';
+import { useFocusToolShortcuts } from '@/hooks/useFocusToolShortcuts';
 
 export function ChillNotesPill({ notes, onChange, immersive = false }: {
   notes: string;
@@ -8,7 +9,8 @@ export function ChillNotesPill({ notes, onChange, immersive = false }: {
   immersive?: boolean;
 }) {
   const [draft, setDraft] = useState<string | null>(null);
-  return <AnchoredToolPanel label="Session notes & remarks" immersive={immersive}
+  const shortcuts = useFocusToolShortcuts(immersive, [{ id: 'focus:notes', focusSelector: 'textarea' }]);
+  return <AnchoredToolPanel {...shortcuts} label="Session notes & remarks" immersive={immersive}
     trigger={<><NotebookPen aria-hidden="true" className="size-3.5" /> Session notes &amp; remarks</>}>
     <textarea aria-label="Session notes and remarks" rows={4} maxLength={5000} value={draft ?? notes}
       onChange={event => { const value = event.target.value; setDraft(value); onChange(value); }} onBlur={() => setDraft(null)}

@@ -8,7 +8,9 @@ const ONLINE_SETTLE_MS = 450;
 
 let firestoreInstance: Firestore | null = null;
 let installed = false;
+let workspaceEnabled = false;
 let networkPaused = false;
+let networkRevision = 0;
 let backoffMs = INITIAL_BACKOFF_MS;
 let retryTimer: ReturnType<typeof setTimeout> | null = null;
 let transitionQueue: Promise<void> = Promise.resolve();
@@ -76,12 +78,13 @@ function setPausedState(paused: boolean) {
 export function pauseFirestoreNetwork(reason: 'offline' | 'backoff' = 'offline') {
   const db = firestoreInstance;
   if (!db) return;
+  networkRevision += 1;
   clearRetryTimer();
   setPausedState(true);
   void enqueueTransition(async () => {
     try { await disableNetwork(db); } catch { /* Ignore if already offline or terminated. */ }
   });
-  if (reason === 'backoff' && typeof navigator !== 'undefined' && navigator.onLine) {
+  if (workspaceEnabled && reason === 'backoff' && typeof navigator !== 'undefined' && navigator.onLine) {
     const delay = backoffMs;
     backoffMs = Math.min(MAX_BACKOFF_MS, backoffMs * 2);
     retryTimer = setTimeout(() => {
@@ -95,16 +98,23 @@ export function pauseFirestoreNetwork(reason: 'offline' | 'backoff' = 'offline')
 
 export function resumeFirestoreNetwork(delayMs = 0) {
   const db = firestoreInstance;
-  if (!db) return;
+  if (!db || !workspaceEnabled) return;
   clearRetryTimer();
+  const revision = ++networkRevision;
   const activate = () => {
+    if (!workspaceEnabled || revision !== networkRevision) return;
     if (typeof navigator !== 'undefined' && !navigator.onLine) {
       pauseFirestoreNetwork('offline');
       return;
     }
-    setPausedState(false);
-    void enqueueTransition(async () => {
-      try { await enableNetwork(db); } catch { /* Ignore if already online or terminated. */ }
+    return enqueueTransition(async () => {
+      if (!workspaceEnabled || revision !== networkRevision) return;
+      try {
+        await enableNetwork(db);
+        if (workspaceEnabled && revision === networkRevision) setPausedState(false);
+      } catch {
+        if (workspaceEnabled && revision === networkRevision) pauseFirestoreNetwork('backoff');
+      }
     });
   };
   if (delayMs > 0) {
@@ -113,19 +123,24 @@ export function resumeFirestoreNetwork(delayMs = 0) {
       activate();
     }, delayMs);
   } else {
-    activate();
+    return activate();
   }
+}
+
+/** Stop Firestore traffic whenever the selected workspace lacks live account authorization. */
+export function setFirestoreWorkspaceEnabled(enabled: boolean): void {
+  if (workspaceEnabled === enabled) return;
+  workspaceEnabled = enabled;
+  if (enabled) void resumeFirestoreNetwork();
+  else pauseFirestoreNetwork();
 }
 
 export function reportFirestoreNetworkHealthy() {
   backoffMs = INITIAL_BACKOFF_MS;
-  if (networkPaused && (typeof navigator === 'undefined' || navigator.onLine)) {
-    setPausedState(false);
-  }
 }
 
 export function reportFirestoreNetworkFailure(error: unknown) {
-  if (!isTransientNetworkError(error)) return;
+  if (!workspaceEnabled || !isTransientNetworkError(error)) return;
   if (typeof navigator !== 'undefined' && !navigator.onLine) {
     pauseFirestoreNetwork('offline');
     return;
@@ -157,7 +172,7 @@ export function installFirebaseNetworkResilience(db: Firestore) {
   if (installed || typeof window === 'undefined') return;
   installed = true;
 
-  if (typeof navigator !== 'undefined' && !navigator.onLine) {
+  if (!workspaceEnabled || (typeof navigator !== 'undefined' && !navigator.onLine)) {
     pauseFirestoreNetwork('offline');
   }
 

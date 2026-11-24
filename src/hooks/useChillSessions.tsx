@@ -1,3 +1,4 @@
+import { deviceStateStorage } from '@/lib/storage/deviceState';
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useAuth } from '@/context/AuthContext';
 import { collection, deleteDoc, doc, onSnapshot, orderBy, query, setDoc } from '@/lib/dataStore';
@@ -20,8 +21,8 @@ function useChillSessionStore() {
 
   const syncPending = useCallback(() => {
     try {
-      const records = Object.keys(localStorage).filter(key => key.startsWith(pendingKey)).flatMap(key => {
-        try { return [JSON.parse(localStorage.getItem(key) ?? '') as ChillSession]; }
+      const records = deviceStateStorage.keys().filter(key => key.startsWith(pendingKey)).flatMap(key => {
+        try { return [JSON.parse(deviceStateStorage.getItem(key) ?? '') as ChillSession]; }
         catch { return []; }
       }).filter(record => record && typeof record.id === 'string');
       setPending(records);
@@ -37,7 +38,7 @@ function useChillSessionStore() {
             localCache.set(uid, 'chillSessions', next);
             return next;
           });
-          if (localStorage.getItem(key) === raw) localStorage.removeItem(key);
+          if (deviceStateStorage.getItem(key) === raw) deviceStateStorage.removeItem(key);
           writing.current.delete(key);
           syncPending();
         }, () => {
@@ -77,12 +78,12 @@ function useChillSessionStore() {
 
   const save = useCallback((record: ChillSession) => {
     if (!uid) throw new Error('Open a workspace before saving Break time.');
-    localStorage.setItem(pendingKey + record.id, JSON.stringify(record));
+    deviceStateStorage.setItem(pendingKey + record.id, JSON.stringify(record));
     syncPending();
   }, [uid, pendingKey, syncPending]);
 
   const remove = useCallback(async (id: string) => {
-    if (localStorage.getItem(pendingKey + id)) throw new Error('Wait for this session to sync before deleting it.');
+    if (deviceStateStorage.getItem(pendingKey + id)) throw new Error('Wait for this session to sync before deleting it.');
     await deleteDoc(doc(db, 'users', uid, 'chillSessions', id));
     setSaved(previous => previous.filter(record => record.id !== id));
   }, [uid, pendingKey]);

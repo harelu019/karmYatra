@@ -68,6 +68,8 @@ export interface LuminaSettings {
   autoAdvanceTimer: boolean;
   showFloatingFocusStarter: boolean;
   soundDefault: string;
+  ambientMix: import("@/lib/ambientSounds").AmbientMix;
+  ambientPresets: import("@/lib/ambientMixer").SavedAmbientPreset[];
   soundVolume: number;
   soundFollowsTimer: boolean;
   playAmbientOnlyInSession: boolean;

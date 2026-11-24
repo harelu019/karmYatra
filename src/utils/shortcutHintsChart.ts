@@ -111,6 +111,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('schedule:newEvent', 'New event'),
       resolve('schedule:add', 'Open Add menu'),
       resolve('schedule:tasks', 'Day’s Tasks'),
+      resolve('view:search', 'Search day’s tasks'),
       resolve('schedule:plans', 'Reusable Plans'),
       resolve('schedule:dock', 'Panel row / column'),
       resolve('list:delete', 'Delete focused item'),
@@ -134,6 +135,12 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('focus:markDone', 'Mark task done'),
       resolve('focus:zen', 'Zen display'),
       resolve('focus:end', 'End session'),
+      resolve('inspiration', 'Break inspiration'),
+      resolve('focus:ambient', 'Ambient sound'),
+      resolve('focus:notes', 'Session notes'),
+      resolve('focus:distraction', 'Park distraction'),
+      resolve('tab:previous', 'Previous Focus view'),
+      resolve('tab:next', 'Next Focus view'),
     ]);
   } else if (cleanRoute === '/goals') {
     screenItems = compact([
@@ -207,6 +214,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     resolve('commandPalette', 'Command palette'),
     resolve('quickAdd', 'Quick add task'),
     resolve('focus', 'Toggle Focus'),
+    ...(cleanRoute === '/focus' ? [] : [resolve('inspiration', 'Break inspiration')]),
     resolve('nav:t', 'Go to Today'),
     resolve('nav:k', 'Go to Tasks'),
     resolve('nav:calendar', 'Go to Schedule'),

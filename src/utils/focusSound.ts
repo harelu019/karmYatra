@@ -1,203 +1,185 @@
-// Procedural Audio Engine for Focus Sounds & Chimes
-// Native Tauri playback with a browser Web Audio implementation/fallback.
-// Both backends are 100% offline; no media downloads or codecs are required.
-
+// Offline layered ambient engine. The nature loops are original synthesis.
 import { webAlertAudio } from "@/lib/alerts/web/audio";
 import { toast } from "@/lib/toast";
 import { invoke } from "@tauri-apps/api/core";
+import { ambientAssetUrl, ambientLayerLevels, normalizeAmbientMix, normalizeAmbientSound, type AmbientMix, type AmbientSoundId } from '@/lib/ambientSounds';
 
-class FocusAudioEngine {
+type WebLayer = { source: AudioBufferSourceNode; gain: GainNode };
+export class FocusAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
-  private currentSourceNode: AudioNode | null = null;
-  private currentInterval: number | null = null;
-  private currentType: string = "none";
-  private currentVolume: number = 0.5;
-  private backend: "none" | "web" | "native" = "none";
-  private pendingType: string | null = null;
+  private webLayers = new Map<AmbientSoundId, WebLayer>();
+  private desired: AmbientMix = [];
+  private currentVolume = .5;
+  private backend: 'none' | 'web' | 'native' = 'none';
   private operation = 0;
+  private fadeOperation = 0;
+  private nativeMixRevision = 0;
+  private nativeSignature = '';
+  private nativeVolumeRequest: Promise<void> | null = null;
+  private nativeVolumeRevision = 0;
+  private pendingKey: string | null = null;
+  private pending: Promise<boolean> | null = null;
+  private loadAbort: AbortController | null = null;
   private nativeQueue: Promise<unknown> = Promise.resolve();
 
   private isTauriRuntime() {
-    return typeof window !== "undefined" && "__TAURI_INTERNALS__" in window;
+    return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
   }
-
-  private queueNative<T>(command: string, args?: Record<string, unknown>): Promise<T> {
-    const request = this.nativeQueue.then(() => invoke<T>(command, args));
-    // Preserve command ordering after a failed request so Stop/Play recovery works.
+  private queueNative<T>(command: string, args?: Record<string, unknown>, operation?: number): Promise<T> {
+    const request = this.nativeQueue.then(() => {
+      if (operation !== undefined && operation !== this.operation) throw new Error('Ambient selection cancelled');
+      return invoke<T>(command, args);
+    });
     this.nativeQueue = request.catch(() => undefined);
     return request;
   }
-
   private initContext(): AudioContext | null {
-    if (typeof window === "undefined") return null;
+    if (typeof window === 'undefined') return null;
     if (!this.ctx) {
       const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
       if (!AudioCtx) return null;
       this.ctx = new AudioCtx();
     }
-    if (!this.masterGain && this.ctx) {
-      this.masterGain = this.ctx.createGain();
-      this.masterGain.gain.setValueAtTime(this.currentVolume, this.ctx.currentTime);
-      this.masterGain.connect(this.ctx.destination);
+    if (!this.masterGain) {
+      this.masterGain = this.ctx!.createGain();
+      this.masterGain.gain.setValueAtTime(this.currentVolume, this.ctx!.currentTime);
+      this.masterGain.connect(this.ctx!.destination);
     }
     return this.ctx;
   }
-
-  /** Resume synchronously from a play-button gesture before React effects run. */
   public async resumeFromUserGesture(): Promise<boolean> {
-    // Desktop playback is native and intentionally does not depend on a WebView
-    // user-activation token. The browser path still explicitly resumes Web Audio.
     if (this.isTauriRuntime()) return true;
     const ctx = this.initContext();
     if (!ctx) return false;
-    if ((ctx.state as AudioContextState) === "running") return true;
-    try {
-      await ctx.resume();
-      return (ctx.state as AudioContextState) === "running";
-    } catch {
-      return false;
-    }
+    try { if (ctx.state !== 'running') await ctx.resume(); return (ctx.state as AudioContextState) === 'running'; }
+    catch { return false; }
   }
-
-  public setVolume(volumePercent: number) {
-    this.currentVolume = Math.max(0, Math.min(1, volumePercent / 100));
-    if (this.ctx && this.masterGain) {
-      this.masterGain.gain.setTargetAtTime(
-        this.currentVolume,
-        this.ctx.currentTime,
-        0.05
-      );
-    }
-    if (this.backend === "native" || this.pendingType) {
-      void this.queueNative("set_ambient_sound_volume", { volume: this.currentVolume });
-    }
-  }
-
-  public stop() {
-    this.operation += 1;
-    this.pendingType = null;
-    if (this.backend === "native" || this.isTauriRuntime()) {
-      void this.queueNative("stop_ambient_sound").catch(() => {});
-    }
-    this.stopWebAudio();
-    this.backend = "none";
-    this.currentType = "none";
-  }
-
-  private stopWebAudio() {
-    if (this.currentInterval) {
-      window.clearInterval(this.currentInterval);
-      this.currentInterval = null;
-    }
-    if (this.currentSourceNode) {
-      try {
-        (this.currentSourceNode as any).stop?.();
-        this.currentSourceNode.disconnect();
-      } catch {
-        // ignore
+  public setVolume(volumePercent: number) { this.fadeOperation++; this.updateVolume(volumePercent, true); }
+  private updateVolume(volumePercent: number, syncNative: boolean) {
+    this.currentVolume = Number.isFinite(volumePercent) ? Math.max(0, Math.min(1, volumePercent / 100)) : .5;
+    if (this.ctx && this.masterGain) this.ramp(this.masterGain.gain, this.currentVolume);
+    if (syncNative && (this.backend === 'native' || (this.isTauriRuntime() && this.pendingKey))) {
+      this.nativeVolumeRevision++;
+      if (!this.nativeVolumeRequest) {
+        this.nativeVolumeRequest = (async () => {
+          let revision: number;
+          do {
+            revision = this.nativeVolumeRevision;
+            await this.queueNative('set_ambient_sound_volume', { volume: this.currentVolume });
+          } while (revision !== this.nativeVolumeRevision && (this.backend === 'native' || this.pendingKey));
+        })().catch(() => {}).finally(() => { this.nativeVolumeRequest = null; });
       }
-      this.currentSourceNode = null;
     }
   }
-
-  public async playSound(soundType: string, volumePercent?: number): Promise<boolean> {
-    if (volumePercent !== undefined) {
-      this.setVolume(volumePercent);
+  private ramp(param: AudioParam, value: number) {
+    const now = this.ctx!.currentTime;
+    param.cancelScheduledValues(now);
+    param.setTargetAtTime(value, now, .04);
+  }
+  private applyWebGains() {
+    const levels = ambientLayerLevels(this.desired);
+    for (const [sound, layer] of this.webLayers) this.ramp(layer.gain.gain, levels.get(sound) ?? 0);
+  }
+  private stopWebLayer(sound: AmbientSoundId) {
+    const layer = this.webLayers.get(sound);
+    if (!layer) return;
+    try { layer.source.stop(); } catch { /* Already stopped. */ }
+    layer.source.disconnect(); layer.gain.disconnect(); this.webLayers.delete(sound);
+  }
+  private stopWebAudio() { for (const sound of this.webLayers.keys()) this.stopWebLayer(sound); }
+  public stop() {
+    this.operation++; this.fadeOperation++; this.nativeSignature = ''; this.desired = []; this.pendingKey = null; this.pending = null;
+    this.loadAbort?.abort(); this.loadAbort = null;
+    if (this.backend === 'native' || this.isTauriRuntime()) void this.queueNative('stop_ambient_sound').catch(() => {});
+    this.stopWebAudio(); this.backend = 'none';
+  }
+  public playSound(soundType: string, volumePercent?: number): Promise<boolean> {
+    const sound = normalizeAmbientSound(soundType);
+    return this.playMix(sound === 'none' ? [] : [{ sound, gain: 1 }], volumePercent);
+  }
+  public playMix(input: AmbientMix, volumePercent?: number): Promise<boolean> {
+    this.fadeOperation++; this.nativeMixRevision++;
+    this.desired = normalizeAmbientMix(input);
+    if (volumePercent !== undefined) this.updateVolume(volumePercent, false);
+    else if (this.ctx && this.masterGain) this.ramp(this.masterGain.gain, this.currentVolume);
+    if (!this.desired.length) { this.stop(); return Promise.resolve(true); }
+    const key = this.desired.map(layer => layer.sound).sort().join('|');
+    this.applyWebGains();
+    // Slider movement during a slow decode updates desired levels without
+    // restarting the request. Completion reads the latest levels and volume.
+    if (this.pendingKey === key && this.pending) return this.pending;
+    if (this.pendingKey && this.pendingKey !== key) {
+      this.operation++; this.loadAbort?.abort(); this.loadAbort = null;
+      this.pendingKey = null; this.pending = null;
     }
-    if (soundType === this.currentType && this.backend !== "none") {
-      return true; // already playing
+    if (this.backend === 'native' && this.nativeSignature === JSON.stringify([this.desired, this.currentVolume])) return Promise.resolve(true);
+    if (this.backend === 'web' && key === [...this.webLayers.keys()].sort().join('|')) {
+      return Promise.resolve(true);
     }
-
-    if (soundType === "none") {
-      this.stop();
-      return true;
-    }
-
     const operation = ++this.operation;
-    this.pendingType = soundType;
-    this.stopWebAudio();
-    this.backend = "none";
-
+    this.loadAbort?.abort(); this.loadAbort = new AbortController();
+    this.pendingKey = key;
+    const wanted = new Set(this.desired.map(layer => layer.sound));
+    for (const sound of this.webLayers.keys()) if (!wanted.has(sound)) this.stopWebLayer(sound);
+    const request = this.startMix(operation, this.loadAbort.signal).catch(() => {
+      if (operation === this.operation) { this.stopWebAudio(); this.backend = 'none'; }
+      return false;
+    }).finally(() => {
+      if (operation === this.operation) { this.pendingKey = null; this.pending = null; this.loadAbort = null; }
+    });
+    this.pending = request;
+    return request;
+  }
+  private async startMix(operation: number, signal: AbortSignal): Promise<boolean> {
     if (this.isTauriRuntime()) {
       try {
-        await this.queueNative("start_ambient_sound", {
-          soundType,
-          volume: this.currentVolume,
-        });
-        if (operation !== this.operation) {
-          return false;
-        }
-        this.pendingType = null;
-        this.currentType = soundType;
-        this.backend = "native";
-        return true;
+        // Keep the existing restricted ambient command; only its payload grows.
+        let revision: number;
+        do {
+          revision = this.nativeMixRevision;
+          const layers = this.desired, volume = this.currentVolume;
+          await this.queueNative('start_ambient_sound', { soundType: 'mix', layers, volume }, operation);
+          if (operation !== this.operation) return false;
+          this.nativeSignature = JSON.stringify([layers, volume]);
+        } while (revision !== this.nativeMixRevision);
+        // Coalesce rapid slider input to the latest mix, one request in flight.
+        this.stopWebAudio(); this.backend = 'native'; return true;
       } catch (error) {
-        // A browser-quality fallback is useful on systems without an available
-        // native output device, and keeps future Tauri platforms functional.
         if (operation !== this.operation) return false;
-        // A timed-out worker may still finish opening the device. Confirm that
-        // it has stopped before falling back, otherwise both backends could play.
-        if (String(error).includes("did not respond")) {
-          try {
-            await this.queueNative("stop_ambient_sound");
-          } catch {
-            return false;
-          }
-        }
+        // A failed/slow native update can leave an older or partial mix alive.
+        // Confirm complete teardown before the browser takes ownership.
+        try { await this.queueNative('stop_ambient_sound'); } catch { return false; }
+        if (operation !== this.operation) return false;
+        this.nativeSignature = ''; this.backend = 'none';
       }
     }
-
-    return this.playWebSound(soundType, operation);
-  }
-
-  private async playWebSound(soundType: string, operation: number): Promise<boolean> {
     const ctx = this.initContext();
     if (!ctx || !this.masterGain) return false;
-    if (ctx.state !== "running") {
-      try {
-        await ctx.resume();
-      } catch {
-        return false;
-      }
+    try { if (ctx.state !== 'running') await ctx.resume(); } catch { return false; }
+    if (ctx.state !== 'running' || operation !== this.operation) return false;
+    const missing = this.desired.filter(layer => !this.webLayers.has(layer.sound));
+    const buffers = await Promise.all(missing.map(async layer => {
+      const asset = ambientAssetUrl(layer.sound);
+      if (!asset) return { sound: layer.sound, buffer: this.noiseBuffer(ctx, layer.sound as 'white' | 'pink' | 'brown') };
+      const response = await fetch(asset, { signal });
+      if (!response.ok) throw new Error('Ambient audio is unavailable');
+      const data = await response.arrayBuffer();
+      if (signal.aborted) throw new Error('Cancelled');
+      return { sound: layer.sound, buffer: await ctx.decodeAudioData(data) };
+    }));
+    if (operation !== this.operation || signal.aborted) return false;
+    for (const { sound, buffer } of buffers) {
+      const source = ctx.createBufferSource(); source.buffer = buffer; source.loop = true;
+      const gain = ctx.createGain(); gain.gain.setValueAtTime(0, ctx.currentTime);
+      source.connect(gain); gain.connect(this.masterGain); source.start();
+      this.webLayers.set(sound, { source, gain });
     }
-    if (ctx.state !== "running" || operation !== this.operation) return false;
-
-    this.currentType = soundType;
-    this.pendingType = null;
-    this.backend = "web";
-
-    switch (soundType) {
-      case "white":
-        this.playNoise(ctx, "white");
-        break;
-      case "pink":
-        this.playNoise(ctx, "pink");
-        break;
-      case "brown":
-        this.playNoise(ctx, "brown");
-        break;
-      case "binaural_alpha":
-        this.playBinauralBeat(ctx, 200, 10); // 10 Hz difference (Alpha)
-        break;
-      case "binaural_theta":
-        this.playBinauralBeat(ctx, 200, 6); // 6 Hz difference (Theta)
-        break;
-      case "binaural_gamma":
-        this.playBinauralBeat(ctx, 200, 40); // 40 Hz difference (Gamma)
-        break;
-      case "isochronic_focus":
-        this.playIsochronic(ctx, 220, 10); // 10 Hz pulses
-        break;
-      default:
-        this.backend = "none";
-        this.currentType = "none";
-        return false;
-    }
+    this.backend = 'web';
+    this.ramp(this.masterGain.gain, this.currentVolume); this.applyWebGains();
     return true;
   }
-
-  private playNoise(ctx: AudioContext, type: "white" | "pink" | "brown") {
+  private noiseBuffer(ctx: AudioContext, type: "white" | "pink" | "brown"): AudioBuffer {
     const bufferSize = 2 * ctx.sampleRate; // 2 seconds buffer
     const buffer = ctx.createBuffer(1, bufferSize, ctx.sampleRate);
     const output = buffer.getChannelData(0);
@@ -226,125 +208,31 @@ class FocusAudioEngine {
       }
     }
 
-    const whiteNoise = ctx.createBufferSource();
-    whiteNoise.buffer = buffer;
-    whiteNoise.loop = true;
-    whiteNoise.connect(this.masterGain!);
-    whiteNoise.start();
-    this.currentSourceNode = whiteNoise;
+    return buffer;
   }
 
-  private playBinauralBeat(ctx: AudioContext, baseFreq: number, beatFreq: number) {
-    // Stereo merger to send baseFreq to Left and (baseFreq + beatFreq) to Right
-    const merger = ctx.createChannelMerger(2);
-
-    const oscLeft = ctx.createOscillator();
-    oscLeft.type = "sine";
-    oscLeft.frequency.setValueAtTime(baseFreq, ctx.currentTime);
-
-    const oscRight = ctx.createOscillator();
-    oscRight.type = "sine";
-    oscRight.frequency.setValueAtTime(baseFreq + beatFreq, ctx.currentTime);
-
-    const gainL = ctx.createGain();
-    const gainR = ctx.createGain();
-    gainL.gain.setValueAtTime(0.2, ctx.currentTime);
-    gainR.gain.setValueAtTime(0.2, ctx.currentTime);
-
-    oscLeft.connect(gainL);
-    oscRight.connect(gainR);
-
-    gainL.connect(merger, 0, 0); // Left channel
-    gainR.connect(merger, 0, 1); // Right channel
-
-    merger.connect(this.masterGain!);
-
-    oscLeft.start();
-    oscRight.start();
-
-    // Group for cleanup
-    this.currentSourceNode = {
-      stop: () => {
-        try {
-          oscLeft.stop();
-          oscRight.stop();
-        } catch {}
-      },
-      disconnect: () => {
-        merger.disconnect();
-      },
-    } as any;
-  }
-
-  private playIsochronic(ctx: AudioContext, carrierFreq: number, pulseRate: number) {
-    const carrier = ctx.createOscillator();
-    carrier.type = "sine";
-    carrier.frequency.setValueAtTime(carrierFreq, ctx.currentTime);
-
-    const pulseGain = ctx.createGain();
-    pulseGain.gain.setValueAtTime(0, ctx.currentTime);
-
-    carrier.connect(pulseGain);
-    pulseGain.connect(this.masterGain!);
-    carrier.start();
-
-    // Pulsing modulation using Web Audio API schedule
-    const pulsePeriod = 1 / pulseRate;
-    const schedulePulses = () => {
-      const now = ctx.currentTime;
-      for (let t = 0; t < 1; t += pulsePeriod) {
-        pulseGain.gain.setValueAtTime(0, now + t);
-        pulseGain.gain.linearRampToValueAtTime(0.25, now + t + pulsePeriod * 0.25);
-        pulseGain.gain.linearRampToValueAtTime(0, now + t + pulsePeriod * 0.75);
-      }
-    };
-    schedulePulses();
-    const interval = window.setInterval(schedulePulses, 800);
-    this.currentInterval = interval;
-
-    this.currentSourceNode = {
-      stop: () => {
-        try {
-          carrier.stop();
-        } catch {}
-      },
-      disconnect: () => {
-        pulseGain.disconnect();
-      },
-    } as any;
-  }
-
-  public async fadeAmbientSound(durationSeconds: number = 3): Promise<void> {
-    if (this.currentType === "none" || this.backend === "none") return;
-
-    const durationMs = Math.max(0, durationSeconds * 1000);
-    const operation = ++this.operation;
-
-    if (this.backend === "native") {
+  public async fadeAmbientSound(durationSeconds = 3): Promise<void> {
+    if (this.backend === 'none') { if (this.pendingKey) this.stop(); return; }
+    const durationMs = Number.isFinite(durationSeconds) ? Math.max(0, durationSeconds * 1000) : 3000;
+    this.nativeSignature = '';
+    const operation = ++this.fadeOperation;
+    this.operation++;
+    this.loadAbort?.abort(); this.pendingKey = null; this.pending = null;
+    if (this.backend === 'native') {
       const steps = Math.max(1, Math.ceil(durationMs / 100));
-      for (let step = 1; step <= steps; step += 1) {
-        await new Promise((resolve) => window.setTimeout(resolve, durationMs / steps));
-        if (operation !== this.operation || this.backend !== "native") return;
-        const volume = this.currentVolume * (1 - step / steps);
-        try {
-          await this.queueNative("set_ambient_sound_volume", { volume });
-        } catch {
-          break;
-        }
+      for (let step = 1; step <= steps; step++) {
+        await new Promise(resolve => window.setTimeout(resolve, durationMs / steps));
+        if (operation !== this.fadeOperation || this.backend !== 'native') return;
+        try { await this.queueNative('set_ambient_sound_volume', { volume: this.currentVolume * (1 - step / steps) }); } catch { break; }
       }
     } else if (this.ctx && this.masterGain) {
-      try {
-        const now = this.ctx.currentTime;
-        this.masterGain.gain.cancelScheduledValues(now);
-        this.masterGain.gain.setValueAtTime(this.currentVolume, now);
-        this.masterGain.gain.linearRampToValueAtTime(0.0001, now + durationMs / 1000);
-      } catch {}
-      await new Promise((resolve) => window.setTimeout(resolve, durationMs));
+      const now = this.ctx.currentTime;
+      this.masterGain.gain.cancelScheduledValues(now);
+      this.masterGain.gain.setValueAtTime(this.currentVolume, now);
+      this.masterGain.gain.linearRampToValueAtTime(0, now + durationMs / 1000);
+      await new Promise(resolve => window.setTimeout(resolve, durationMs));
     }
-
-    // A newly-started sound invalidates this fade, preventing a stale timer
-    // from stopping playback after the user has already selected another sound.
-    if (operation === this.operation) this.stop();
+    if (operation === this.fadeOperation) this.stop();
   }
 
   public stopChimePreview() {

@@ -6,6 +6,7 @@ import { useFocusTimer, useFocusTimerDisplay } from '@/hooks/useFocusTimer';
 import { useSettings } from '@/context/SettingsContext';
 import { useWallClock } from '@/hooks/useWallClock';
 import { formatDigitalTimer } from '@/utils/focusTime';
+import { formatBreakOvertime } from '@/utils/chillTime';
 import { canChangeFocusMode } from '@/utils/focusTimerRules';
 
 export type FocusTimer = ReturnType<typeof useFocusTimer>;
@@ -14,12 +15,13 @@ export function openImmersion(mode: ImmersionRequest = 'focus') { window.dispatc
 
 function FocusClockReadout({ flow, resting, targetSeconds, immersive = false }: { flow: boolean; resting: boolean; targetSeconds: number; immersive?: boolean }) {
   const seconds = useFocusTimerDisplay();
-  const breakOvertime = resting && seconds < 0 ? Math.abs(seconds) : 0;
+  const breakTargetReached = resting && seconds <= 0;
+  const breakOvertime = breakTargetReached ? Math.abs(seconds) : 0;
   const remaining = resting ? Math.max(0, seconds) : Math.max(0, targetSeconds - seconds);
-  const progress = flow ? 0 : resting && breakOvertime > 0 ? 100 : Math.min(100, Math.max(0, 100 * (1 - remaining / targetSeconds)));
-  return <><div className={`focus-stage-digits font-mono text-[clamp(42px,min(12vw,13dvh),112px)] font-light leading-none tabular-nums tracking-tighter ${breakOvertime > 0 ? (immersive ? 'text-[var(--immersion-overtime,#fcd34d)]' : 'text-amber-600 dark:text-amber-400') : ''}`}>{breakOvertime > 0 ? `+${formatDigitalTimer(breakOvertime)}` : formatDigitalTimer(seconds)}</div>
+  const progress = flow ? 0 : resting && breakTargetReached ? 100 : Math.min(100, Math.max(0, 100 * (1 - remaining / targetSeconds)));
+  return <><div role="timer" aria-label={resting ? breakTargetReached ? 'Break duration plus overtime' : 'Break time remaining' : 'Focus time elapsed'} data-overtime={breakTargetReached || undefined} className={`focus-stage-digits font-mono ${breakTargetReached ? 'text-[clamp(22px,min(6vw,8dvh),64px)]' : 'text-[clamp(42px,min(12vw,13dvh),112px)]'} font-light leading-none tabular-nums tracking-tighter ${breakTargetReached ? (immersive ? 'text-[var(--immersion-overtime,#fcd34d)]' : 'text-amber-600 dark:text-amber-400') : ''}`}>{breakTargetReached ? formatBreakOvertime(targetSeconds, breakOvertime) : formatDigitalTimer(seconds)}</div>
     {!flow && !resting && <p className={`mt-2 text-xs font-medium ${immersive ? 'opacity-70' : 'text-muted-foreground'}`}>{remaining > 0 ? `${formatDigitalTimer(remaining)} remaining` : 'Focus target reached · time still counting'}</p>}
-    {!flow && resting && breakOvertime > 0 && <p className={`mt-2 text-xs font-medium ${immersive ? 'text-[var(--immersion-overtime,#fcd34d)] opacity-90' : 'text-amber-600 dark:text-amber-400'}`}>Break target reached · counting overtime</p>}
+    {!flow && resting && breakTargetReached && <p className={`mt-2 text-xs font-medium ${immersive ? 'text-[var(--immersion-overtime,#fcd34d)] opacity-90' : 'text-amber-600 dark:text-amber-400'}`}>Break target reached · counting overtime</p>}
     {!flow && <div role="progressbar" aria-label="Phase progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} className="mx-auto mt-5 h-1 max-w-64 overflow-hidden rounded-full bg-current/10"><div className="h-full origin-left rounded-full bg-current opacity-60 transition-transform duration-500" style={{ transform: `scaleX(${progress / 100})` }} /></div>}</>;
 }
 

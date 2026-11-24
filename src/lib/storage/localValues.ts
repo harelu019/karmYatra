@@ -4,6 +4,23 @@ export type ValueDecoder = (value: unknown) => LocalTransform | undefined;
 const isMap = (value: unknown): value is Record<string, unknown> => Boolean(value && typeof value === 'object' && !Array.isArray(value));
 const blocked = new Set(['__proto__', 'prototype', 'constructor']);
 
+function normalizedArrayValue(value: unknown, decode: ValueDecoder): unknown {
+  if (value === undefined) throw new Error('Undefined array value');
+  const transform = decode(value);
+  if (transform?.kind === 'timestamp') return transform.value;
+  if (transform) throw new Error('Field transforms are not supported inside array values');
+  if (Array.isArray(value)) return value.map(item => normalizedArrayValue(item, decode));
+  return isMap(value) ? mergeLocalValues({}, value, decode, false) : value;
+}
+
+function sameValue(left: unknown, right: unknown): boolean {
+  if (left === right) return true;
+  if (Array.isArray(left) || Array.isArray(right)) return Array.isArray(left) && Array.isArray(right) && left.length === right.length && left.every((item, index) => sameValue(item, right[index]));
+  if (!isMap(left) || !isMap(right)) return false;
+  const keys = Object.keys(left);
+  return keys.length === Object.keys(right).length && keys.every(key => Object.prototype.hasOwnProperty.call(right, key) && sameValue(left[key], right[key]));
+}
+
 export function mergeLocalValues(previous: Record<string, unknown>, patch: Record<string, unknown>, decode: ValueDecoder, recursive: boolean): Record<string, unknown> {
   const result = { ...previous };
   for (const [key, value] of Object.entries(patch)) {
@@ -14,14 +31,17 @@ export function mergeLocalValues(previous: Record<string, unknown>, patch: Recor
     else if (transform?.kind === 'timestamp') result[key] = transform.value;
     else if (transform?.kind === 'union') {
       const values = Array.isArray(result[key]) ? [...result[key] as unknown[]] : [];
-      for (const item of transform.values) if (!values.some(existing => JSON.stringify(existing) === JSON.stringify(item))) values.push(item);
+      for (const raw of transform.values) {
+        const item = normalizedArrayValue(raw, decode);
+        if (!values.some(existing => sameValue(existing, item))) values.push(item);
+      }
       result[key] = values;
     } else if (transform?.kind === 'remove') {
-      result[key] = (Array.isArray(result[key]) ? result[key] as unknown[] : []).filter(item => !transform.values.some(removed => JSON.stringify(removed) === JSON.stringify(item)));
+      result[key] = (Array.isArray(result[key]) ? result[key] as unknown[] : []).filter(item => !transform.values.some(removed => sameValue(normalizedArrayValue(removed, decode), item)));
     } else if (isMap(value)) {
-      result[key] = mergeLocalValues(recursive && isMap(result[key]) ? result[key] as Record<string, unknown> : {}, value, decode, recursive);
+      result[key] = mergeLocalValues(recursive && Object.keys(value).length > 0 && isMap(result[key]) ? result[key] as Record<string, unknown> : {}, value, decode, recursive);
     } else if (Array.isArray(value)) {
-      result[key] = value.map(item => isMap(item) ? mergeLocalValues({}, item, decode, false) : item);
+      result[key] = value.map(item => normalizedArrayValue(item, decode));
     } else result[key] = value;
   }
   return result;

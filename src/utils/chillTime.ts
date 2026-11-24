@@ -58,11 +58,16 @@ export function chillClockDisplay(session: ActiveChill, now: number) {
   };
   return now < deadline
     ? { label: 'Break time remaining', text: formatChillClock(Math.ceil((deadline - now) / 1000)) }
-    : { label: 'Break overtime', text: formatChillOvertime(deadline, now) };
+    : { label: 'Break overtime', text: formatChillOvertime(deadline, now, session.durationSeconds) };
 }
 
-export function formatChillOvertime(deadline: number, now: number): string {
-  return '+' + formatChillClock(chillOvertimeSeconds(deadline, now));
+export function formatBreakOvertime(plannedSeconds: number, overtimeSeconds: number): string {
+  return `${formatChillClock(plannedSeconds)} + ${formatChillClock(overtimeSeconds)}`;
+}
+
+export function formatChillOvertime(deadline: number, now: number, plannedSeconds?: number): string {
+  const overtime = chillOvertimeSeconds(deadline, now);
+  return plannedSeconds === undefined ? '+' + formatChillClock(overtime) : formatBreakOvertime(plannedSeconds, overtime);
 }
 
 export function makeChillRecord(

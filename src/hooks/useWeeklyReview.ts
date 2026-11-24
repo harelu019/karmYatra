@@ -111,6 +111,8 @@ export function useWeeklyReview() {
   const createOrUpdateReview = useCallback(
     async (weekId: string, responses: WeeklyReviewResponses) => {
       if (!uid) throw new Error('User not authenticated');
+      const isCurrent = requestGate.begin(scope);
+      if (!isCurrent) throw new Error('Your workspace changed. Reopen the review before saving.');
 
       const weekDates = getWeekDates(weekId);
       const existing = allReviews.find((review) => review.weekId === weekId);
@@ -129,9 +131,6 @@ export function useWeeklyReview() {
         optimisticEntry,
         ...allReviews.filter((item) => item.weekId !== weekId),
       ].sort((a, b) => b.weekId.localeCompare(a.weekId));
-      localCache.set(uid, 'weeklyReviews', nextReviews);
-      setReviewState({ uid, reviews: nextReviews });
-
       const payload = {
         weekId,
         weekStartDate: weekDates.start,
@@ -143,21 +142,23 @@ export function useWeeklyReview() {
       };
 
       await setDoc(reviewRef, payload, { merge: true });
-      await fetchAllReviews();
+      localCache.set(uid, 'weeklyReviews', nextReviews);
+      if (isCurrent()) setReviewState({ uid, reviews: nextReviews });
     },
-    [uid, allReviews, fetchAllReviews]
+    [uid, allReviews, requestGate, scope]
   );
 
   const deleteReview = useCallback(
     async (weekId: string) => {
       if (!uid) throw new Error('User not authenticated');
+      const isCurrent = requestGate.begin(scope);
+      if (!isCurrent) throw new Error('Your workspace changed. Reopen the review before deleting.');
       const nextReviews = allReviews.filter((item) => item.weekId !== weekId);
-      localCache.set(uid, 'weeklyReviews', nextReviews);
-      setReviewState({ uid, reviews: nextReviews });
       await deleteDoc(doc(db, 'users', uid, 'weeklyReviews', weekId));
-      await fetchAllReviews();
+      localCache.set(uid, 'weeklyReviews', nextReviews);
+      if (isCurrent()) setReviewState({ uid, reviews: nextReviews });
     },
-    [uid, allReviews, fetchAllReviews]
+    [uid, allReviews, requestGate, scope]
   );
 
   return {

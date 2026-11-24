@@ -54,7 +54,11 @@
       const hours = Math.floor(seconds / 3600);
       const minutes = Math.floor(seconds / 60) % 60;
       const pad = value => String(value).padStart(2, "0");
-      const display = `+${hours ? `${hours}:` : ""}${pad(minutes)}:${pad(seconds % 60)}`;
+      const overtimeDisplay = `${hours ? `${hours}:` : ""}${pad(minutes)}:${pad(seconds % 60)}`;
+      const planned = Number(clock.dataset.breakDurationSeconds);
+      const plannedHours = Math.floor(planned / 3600);
+      const plannedDisplay = `${plannedHours ? `${plannedHours}:` : ""}${pad(Math.floor(planned / 60) % 60)}:${pad(planned % 60)}`;
+      const display = Number.isSafeInteger(planned) && planned > 0 ? `${plannedDisplay} + ${overtimeDisplay}` : `+${overtimeDisplay}`;
       if (clock.textContent !== display) clock.textContent = display;
       delay = Math.min(delay, 1000 - elapsed % 1000);
     }
@@ -186,6 +190,7 @@
     if (Number.isSafeInteger(alert.timerContext?.breakDeadline)) {
       const overtime = document.createElement("time");
       overtime.dataset.breakDeadline = String(alert.timerContext.breakDeadline);
+      if (Number.isSafeInteger(alert.timerContext.breakDurationSeconds)) overtime.dataset.breakDurationSeconds = String(alert.timerContext.breakDurationSeconds);
       overtime.className = "break-overtime";
       overtime.setAttribute("role", "timer");
       overtime.setAttribute("aria-label", "Break overtime");

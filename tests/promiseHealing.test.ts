@@ -7,6 +7,9 @@ import { doc, getDoc, setDoc, updateDoc } from '../src/lib/dataStore';
 import { LOCAL_WORKSPACE_UID } from '../src/lib/storage/localDatabase';
 import { DEFAULT_PROMISE_HEAL_LIMIT, normalizePromiseHealLimit, promiseHealLimit, promiseBreakCount, promiseCrackCount, promiseHealCount, promiseHealUpdate, promiseStatusUpdate } from '../src/utils/promiseHealing';
 import { assertPromiseStatusConnection, commitPromiseHeal, commitPromiseRestore, commitPromiseStatus } from '../src/utils/promiseCommands';
+import { localCache } from '../src/lib/localCache';
+import { listOfflineIntents } from '../src/lib/offlineIntentQueue';
+import { isTransientNetworkError } from '../src/lib/firebaseNetwork';
 
 Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
 const app = initializeApp({ projectId: 'promise-healing-tests', apiKey: 'test', appId: 'test' }, 'promise-healing-tests');
@@ -89,10 +92,13 @@ test('live transactional status guards preserve broken state through archive, re
   await assert.rejects(commitPromiseHeal(database, LOCAL_WORKSPACE_UID, reference.id), /allowed heals/);
 });
 
-test('cloud lifecycle commands fail immediately offline while the device workspace still works', async () => {
+test('uncached cloud lifecycle commands fail immediately offline while the device workspace still works', async () => {
   Object.defineProperty(globalThis, 'navigator', { value: { onLine: false }, configurable: true });
   assert.throws(() => assertPromiseStatusConnection('cloud-user'), /internet connection/);
   assert.doesNotThrow(() => assertPromiseStatusConnection(LOCAL_WORKSPACE_UID));
+  try { assertPromiseStatusConnection('cloud-user'); } catch (failure) {
+    assert.equal(isTransientNetworkError(failure), true, 'a connection loss between the offline check and transaction stays queueable');
+  }
   await assert.rejects(commitPromiseHeal(database, 'cloud-user', 'promise'), /internet connection/);
   await assert.rejects(commitPromiseStatus(database, 'cloud-user', 'promise', 'broken'), /internet connection/);
   await assert.rejects(commitPromiseRestore(database, 'cloud-user', 'promise'), /internet connection/);
@@ -101,6 +107,49 @@ test('cloud lifecycle commands fail immediately offline while the device workspa
   await commitPromiseStatus(database, LOCAL_WORKSPACE_UID, reference.id, 'broken');
   await commitPromiseHeal(database, LOCAL_WORKSPACE_UID, reference.id);
   assert.equal((await getDoc(reference)).data()?.status, 'active');
+});
+
+test('cached cloud promise edits queue locally online and offline and preserve lifetime counters and field deletions', async () => {
+  const values = new Map<string, string>();
+  const storage = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { configurable: true, value: {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => values.set(key, value),
+    removeItem: (key: string) => values.delete(key),
+  } });
+  Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: false } });
+  const uid = 'offline-cached-promise';
+  try {
+    localCache.set(uid, 'promises', [{
+      id: 'cached', title: 'My promise', status: 'active', description: 'Remove me',
+      healLimit: 2, healCount: 0, breakCount: 0, healedAt: [],
+    }]);
+    await commitPromiseStatus(database, uid, 'cached', 'broken', { description: null, healCount: 100, healLimit: 100 });
+    let saved = localCache.get<Record<string, unknown>[]>(uid, 'promises')![0];
+    assert.equal(saved.status, 'broken');
+    assert.equal(saved.healLimit, 2);
+    assert.equal(saved.healCount, 0);
+    assert.equal(saved.breakCount, 1);
+    assert.equal('description' in saved, false);
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: { onLine: true } });
+    await commitPromiseHeal(database, uid, 'cached');
+    saved = localCache.get<Record<string, unknown>[]>(uid, 'promises')![0];
+    assert.equal(saved.status, 'active');
+    assert.equal(saved.healCount, 1);
+    assert.equal(saved.breakCount, 1);
+    await commitPromiseStatus(database, uid, 'cached', 'archived');
+    await commitPromiseRestore(database, uid, 'cached');
+    saved = localCache.get<Record<string, unknown>[]>(uid, 'promises')![0];
+    assert.equal(saved.status, 'active');
+    assert.equal(saved.healCount, 1);
+    assert.equal('archivedAt' in saved, false);
+    const intents = await listOfflineIntents(uid);
+    assert.deepEqual(intents.map(item => item.kind), ['promiseStatus', 'promiseHeal', 'promiseStatus', 'promiseRestore']);
+    assert.deepEqual(intents[0].payload.updates, { description: null });
+  } finally {
+    if (storage) Object.defineProperty(globalThis, 'localStorage', storage);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
 });
 
 test('promise budgets default to two and support zero and large creation allowances', () => {
@@ -192,4 +241,20 @@ test('restoring an archived broken promise always restores off-track health', as
     assert.equal(saved.health, 'off-track');
     assert.equal(saved.breakCount, 1);
   }
+});
+
+test('durable promise replay receipts make acknowledgement loss harmless and reject a stale lifetime budget', async () => {
+  const reference = ref('replay-once');
+  const before = { status: 'broken', title: 'Practice', healCount: 0, healLimit: 2, breakCount: 1, healedAt: [] };
+  await setDoc(reference, before);
+  const replayIntent = { id: 'offline-heal-once', createdAt: '2026-11-24T10:00:00Z', before };
+  await commitPromiseHeal(database, LOCAL_WORKSPACE_UID, reference.id, { bypassOfflineQueue: true, replayIntent });
+  await updateDoc(reference, { title: 'Edited since server commit' });
+  await commitPromiseHeal(database, LOCAL_WORKSPACE_UID, reference.id, { bypassOfflineQueue: true, replayIntent });
+  const healed = (await getDoc(reference)).data()!;
+  assert.equal(healed.healCount, 1);
+  assert.deepEqual(healed.healedAt, [replayIntent.createdAt]);
+  assert.equal(healed.title, 'Edited since server commit');
+  assert.equal(healed.lastPromiseIntentId, replayIntent.id);
+  await assert.rejects(commitPromiseHeal(database, LOCAL_WORKSPACE_UID, reference.id, { bypassOfflineQueue: true, replayIntent: { ...replayIntent, id: 'different-action' } }), /changed after your action/);
 });

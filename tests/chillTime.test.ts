@@ -5,7 +5,7 @@ import type { ActiveFocusSession, FocusSession } from '../src/types/focus';
 import { activeFocusIntervals } from '../src/utils/focusIntervals';
 import { focusSecondsWithin, getReviewDayBounds } from '../src/utils/dayReviewSummary';
 import { calendarFocusBlocks } from '../src/utils/calendarFocusBlocks';
-import { chillAlertId, chillAlertTime, configureChillAlert, chillClockDisplay, finishStoredChill, finishChillRecord, makeChillRecord, readActiveChill, readChillPreferences, totalChillSeconds } from '../src/utils/chillTime';
+import { chillAlertId, chillAlertTime, configureChillAlert, chillClockDisplay, formatBreakOvertime, formatChillOvertime, finishStoredChill, finishChillRecord, makeChillRecord, readActiveChill, readChillPreferences, totalChillSeconds } from '../src/utils/chillTime';
 
 const minutes = (value: number) => value * 60_000;
 const at = (hour: number, minute: number) => new Date(2026, 10, 12, hour, minute).getTime();
@@ -19,10 +19,10 @@ test('a restored countdown continues past its original deadline and logs actual 
   const deadline = start + minutes(15);
   assert.equal(chillClockDisplay(timer, start + minutes(3)).text, '12:00');
   assert.deepEqual(chillClockDisplay(timer, deadline - 1), { label: 'Break time remaining', text: '00:01' });
-  assert.deepEqual(chillClockDisplay(timer, deadline), { label: 'Break overtime', text: '+00:00' });
-  assert.equal(chillClockDisplay(timer, deadline + 999).text, '+00:00');
-  assert.equal(chillClockDisplay(timer, deadline + 1000).text, '+00:01');
-  assert.equal(chillClockDisplay(restored!, start + minutes(40)).text, '+25:00');
+  assert.deepEqual(chillClockDisplay(timer, deadline), { label: 'Break overtime', text: '15:00 + 00:00' });
+  assert.equal(chillClockDisplay(timer, deadline + 999).text, '15:00 + 00:00');
+  assert.equal(chillClockDisplay(timer, deadline + 1000).text, '15:00 + 00:01');
+  assert.equal(chillClockDisplay(restored!, start + minutes(40)).text, '15:00 + 25:00');
   const record = finishChillRecord(timer, start + minutes(40));
   assert.equal(record?.endedAt, new Date(start + minutes(40)).toISOString());
   assert.equal(record?.durationSeconds, 2400);
@@ -125,4 +125,11 @@ test('Schedule extends the active Break through overtime and retains its deadlin
   assert.equal(block.to, now);
   assert.equal(block.duration, 17);
   assert.equal(block.deadline, 14 * 60 + 25);
+});
+
+ test('overtime readouts preserve the intended duration through hour boundaries', () => {
+  assert.equal(formatBreakOvertime(300, 17), '05:00 + 00:17');
+  assert.equal(formatBreakOvertime(3600, 3601), '1:00:00 + 1:00:01');
+  assert.equal(formatChillOvertime(start + minutes(15), start + minutes(16), 900), '15:00 + 01:00');
+  assert.equal(formatChillOvertime(start + minutes(15), start + minutes(16)), '+01:00');
 });

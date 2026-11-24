@@ -147,14 +147,18 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
       keptTaskIds: input.tasks.filter(task => input.triage[task.id] === 'keep').map(task => task.id),
     },
   });
+  if (writes.filter(write => !write.guard).length > 450) throw new Error('This review has too many changes to save together on this device. Move or drop some tasks first; a review can safely include up to 450 changes.');
   return { version: 1, id, uid, dateId: input.dateId, createdAt: now, state: 'pending', triage: input.triage, writes };
 }
 
 export async function commitDayClosure(intent: PendingDayClosure, database: Firestore, isCurrentUser: () => boolean): Promise<void> {
   validateClosureWriteCount(intent);
   validateClosureTaskCount(intent.writes.filter(write => write.collection === 'segmentTasks' && !write.guard).length);
-  const { doc, runTransaction, deleteField } = await import('./dataStore');
-  await runTransaction(database, async transaction => {
+  const { doc, runTransaction, runLocalAccountTransaction, deleteField } = await import('./dataStore');
+  // Older saved queues may exceed the durable account journal's 450-write limit.
+  // Keep their original server transaction path until they can be confirmed.
+  const execute = intent.writes.filter(write => !write.guard).length > 450 ? runTransaction : runLocalAccountTransaction;
+  await execute(database, async transaction => {
     if (!isCurrentUser()) throw new Error('Your workspace changed; this review is kept for its owner.');
     const references = intent.writes.map(write => doc(database, 'users', intent.uid, write.collection, write.id));
     const snapshots = await Promise.all(references.map(reference => transaction.get(reference)));
@@ -175,7 +179,7 @@ export async function commitDayClosure(intent: PendingDayClosure, database: Fire
         transaction.set(references[index], create);
       } else transaction.set(references[index], patch, { merge: true });
     });
-  }, { workspaceUid: intent.uid });
+  }, { workspaceUid: intent.uid, guardedReads: true });
 }
 
 /** A transaction confirms preconditions and commits triage + reflection + day together. */
