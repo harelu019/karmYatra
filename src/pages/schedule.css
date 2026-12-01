@@ -327,6 +327,96 @@ button.schedule-date-number:hover { background: hsl(var(--muted)); }
 }
 .schedule-recorded-deadline { position: absolute; pointer-events: none; border-top: 1px dashed #078b75; }
 
+.schedule-activity-capsule {
+  position: absolute;
+  inset-inline: 6px;
+  pointer-events: auto;
+  overflow: hidden;
+  border-radius: 1.25rem;
+  border: 1px solid hsl(var(--border) / 0.88);
+  background: hsl(var(--card) / 0.9);
+  box-shadow: 0 2px 12px -4px rgb(0 0 0 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+
+.schedule-capsule-band {
+  position: absolute;
+  inset-inline: 0;
+  min-height: 2px;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  overflow: hidden;
+  padding-inline: 0.65rem;
+  font-size: 0.72rem;
+  line-height: 1.2;
+  color: hsl(var(--foreground));
+  transition: background-color 140ms ease;
+}
+
+.schedule-capsule-band:not([data-last="true"]) {
+  box-shadow: inset 0 -1px 0 hsl(var(--border) / 0.48);
+}
+
+.schedule-capsule-band[data-kind="focus"] {
+  background-color: color-mix(in srgb, #d97706 16%, hsl(var(--card)));
+}
+.schedule-capsule-band[data-kind="focus"] .schedule-capsule-icon {
+  color: #d97706;
+}
+.schedule-capsule-band-interactive[data-kind="focus"]:hover,
+.schedule-capsule-band-interactive[data-kind="focus"]:focus-visible {
+  background-color: color-mix(in srgb, #d97706 25%, hsl(var(--card)));
+}
+
+.schedule-capsule-band[data-kind="chill"],
+.schedule-capsule-band[data-kind="chill-running"] {
+  background-color: color-mix(in srgb, #0d9488 16%, hsl(var(--card)));
+}
+.schedule-capsule-band[data-kind="chill"] .schedule-capsule-icon,
+.schedule-capsule-band[data-kind="chill-running"] .schedule-capsule-icon {
+  color: #0d9488;
+}
+.schedule-capsule-band-interactive[data-kind="chill"]:hover,
+.schedule-capsule-band-interactive[data-kind="chill"]:focus-visible,
+.schedule-capsule-band-interactive[data-kind="chill-running"]:hover,
+.schedule-capsule-band-interactive[data-kind="chill-running"]:focus-visible {
+  background-color: color-mix(in srgb, #0d9488 25%, hsl(var(--card)));
+}
+.schedule-capsule-band[data-running="true"] {
+  background-image: linear-gradient(90deg, rgb(13 148 136 / 0.12), transparent);
+}
+
+.schedule-capsule-band[data-kind="untracked"] {
+  background: repeating-linear-gradient(
+    135deg,
+    hsl(var(--muted) / 0.34) 0 8px,
+    hsl(var(--muted) / 0.52) 8px 9px
+  );
+  color: hsl(var(--muted-foreground));
+}
+
+.schedule-capsule-band-interactive {
+  cursor: pointer;
+  width: 100%;
+  text-align: left;
+}
+.schedule-capsule-band-interactive:focus-visible {
+  outline: 2px solid hsl(var(--primary));
+  outline-offset: -2px;
+  z-index: 2;
+}
+
+.schedule-capsule-icon {
+  width: 0.72rem;
+  height: 0.72rem;
+  flex: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .schedule-capsule-band { transition: none; }
+}
+:root.reduce-motion .schedule-capsule-band { transition: none; }
+
 .schedule-toolbar-heading,
 .schedule-toolbar-views,
 .schedule-date-controls,

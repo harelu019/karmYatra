@@ -60,7 +60,7 @@ const DialogContent = React.forwardRef<
       className={cn(
         "app-popup-surface ky-overlay",
         contextual
-          ? "ui-dialog fixed z-50 grid w-full border bg-background shadow-lg"
+          ? "ui-dialog fixed z-50 grid w-full gap-4 border bg-background p-6 shadow-lg"
           : "ui-dialog fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200",
         className
       )}

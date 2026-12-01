@@ -410,7 +410,7 @@ export default function SettingsPage() {
           {/* Main 2-Column Layout */}
           <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
             {/* Category Sidebar Navigation */}
-            <div className="md:col-span-4 lg:col-span-3 flex flex-row md:flex-col gap-1.5 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
+            <div role="tablist" data-keyboard-tabs data-keyboard-tabs-primary aria-label="Settings categories" className="md:col-span-4 lg:col-span-3 flex flex-row md:flex-col gap-1.5 overflow-x-auto pb-2 md:pb-0 scrollbar-none">
               {categories.map((catKey) => {
                 const meta = CATEGORY_METADATA[catKey];
                 const isActive = activeCategory === catKey && !searchQuery;
@@ -418,6 +418,8 @@ export default function SettingsPage() {
                   <button
                     key={catKey}
                     type="button"
+                    role="tab"
+                    aria-selected={isActive}
                     onClick={() => {
                       setActiveCategory(catKey);
                       setSearchQuery("");

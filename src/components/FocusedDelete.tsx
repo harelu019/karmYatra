@@ -1,81 +1,147 @@
-import { useEffect, useRef, useState, type KeyboardEvent } from 'react';
+import * as React from 'react';
+import { toast } from '@/lib/toast';
 import { useSettings } from '@/context/SettingsContext';
+import type { LuminaSettings } from '@/types/settings';
 import { useTasks } from '@/hooks/useTasks';
-import { isTypingTarget, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
-import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '@/components/ui/alert-dialog';
-import { Button } from '@/components/ui/button';
+import {
+  isTypingTarget,
+  openKeyboardOverlay,
+  shortcutBinding,
+  shortcutMatches,
+  shortcutPermitted,
+} from '@/hooks/useKeyboardShortcuts';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog';
 
-const requestEvent = 'karmyatra:focused-delete';
-type Request = { title: string; description: string; confirm: string; run: () => Promise<void> | void };
-
-function matches(event: globalThis.KeyboardEvent, settings: ReturnType<typeof useSettings>['settings']) {
-  const binding = shortcutBinding(settings.keyboardBindings, 'list:delete');
-  return settings.enableShortcuts && !event.defaultPrevented && !event.repeat && !event.isComposing
-    && !isTypingTarget(event.target) && !openKeyboardOverlay()
-    && shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
+export interface FocusedDeleteTarget {
+  title: string;
+  description: string;
+  confirm: string;
+  run: () => Promise<void> | void;
 }
 
-export function requestFocusedDelete(event: KeyboardEvent, settings: ReturnType<typeof useSettings>['settings'], request: Request) {
-  if (event.target !== event.currentTarget || !matches(event.nativeEvent, settings)) return;
+interface FocusedDeleteDetail extends FocusedDeleteTarget {
+  opener: HTMLElement | null;
+}
+
+const FOCUSED_DELETE_EVENT = 'karmyatra:focused-delete';
+
+function matchesDeleteShortcut(
+  event: KeyboardEvent,
+  target: EventTarget | null,
+  settings: Pick<LuminaSettings, 'enableShortcuts' | 'enableCharacterShortcuts' | 'keyboardBindings'>,
+): boolean {
+  if (!settings.enableShortcuts || event.defaultPrevented || event.isComposing || event.repeat) return false;
+  if (openKeyboardOverlay() || isTypingTarget(target)) return false;
+  const binding = shortcutBinding(settings.keyboardBindings, 'list:delete');
+  return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
+}
+
+export function requestFocusedDelete(
+  event: React.KeyboardEvent,
+  settings: Pick<LuminaSettings, 'enableShortcuts' | 'enableCharacterShortcuts' | 'keyboardBindings'>,
+  target: FocusedDeleteTarget,
+): boolean {
+  if (!matchesDeleteShortcut(event.nativeEvent, event.target, settings)) return false;
   event.preventDefault();
   event.stopPropagation();
-  window.dispatchEvent(new CustomEvent(requestEvent, { detail: request }));
+  const opener =
+    event.currentTarget instanceof HTMLElement
+      ? event.currentTarget
+      : document.activeElement instanceof HTMLElement
+        ? document.activeElement
+        : null;
+  window.dispatchEvent(new CustomEvent<FocusedDeleteDetail>(FOCUSED_DELETE_EVENT, {
+    detail: { ...target, opener },
+  }));
+  return true;
 }
 
 export function FocusedDelete() {
   const { settings } = useSettings();
   const { getTaskById, deleteTask } = useTasks();
-  const [request, setRequest] = useState<Request | null>(null);
-  const [error, setError] = useState('');
-  const [saving, setSaving] = useState(false);
-  const busy = useRef(false);
-  const opener = useRef<HTMLElement | null>(null);
-  const confirm = useRef<HTMLButtonElement>(null);
-  useEffect(() => {
-    function open(next: Request) {
-      opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
-      setError('');
-      setRequest(next);
-    }
-    function fromControl(event: Event) { open((event as CustomEvent<Request>).detail); }
-    function fromTask(event: globalThis.KeyboardEvent) {
-      if (!matches(event, settings) || !(event.target instanceof HTMLElement)) return;
-      const id = event.target.dataset.focusedDeleteTask;
-      const task = id && getTaskById(id);
+  const [pending, setPending] = React.useState<FocusedDeleteDetail | null>(null);
+  const [busy, setBusy] = React.useState(false);
+
+  React.useEffect(() => {
+    const onRequest = (event: Event) => {
+      const detail = (event as CustomEvent<FocusedDeleteDetail>).detail;
+      if (!detail) return;
+      setPending(detail);
+    };
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!matchesDeleteShortcut(event, event.target, settings)) return;
+      const target = event.target instanceof HTMLElement
+        ? event.target.closest<HTMLElement>('[data-focused-delete-task]')
+        : null;
+      const taskId = target?.getAttribute('data-focused-delete-task');
+      if (!taskId) return;
+      const task = getTaskById(taskId);
       if (!task || task.deletedAt) return;
       event.preventDefault();
-      open({ title: `Move “${task.title}” to Trash?`, description: 'You can restore it from the task list’s Trash.', confirm: 'Move to Trash', run: () => deleteTask(task.id) });
-    }
-    window.addEventListener(requestEvent, fromControl);
-    window.addEventListener('keydown', fromTask);
-    return () => {
-      window.removeEventListener(requestEvent, fromControl);
-      window.removeEventListener('keydown', fromTask);
+      event.stopPropagation();
+      setPending({
+        title: `Move “${task.title}” to Trash?`,
+        description: task.recurrence || task.recurrenceSeriesId
+          ? 'This moves this occurrence to Trash. You can restore it later from Trash.'
+          : 'This moves the task to Trash. You can restore it later from Trash.',
+        confirm: 'Move to Trash',
+        opener: target,
+        run: () => deleteTask(task.id),
+      });
     };
-  }, [settings, getTaskById, deleteTask]);
-  async function remove() {
-    if (!request || busy.current) return;
-    busy.current = true;
-    setSaving(true);
-    setError('');
-    try { await request.run(); setRequest(null); }
-    catch (cause) { setError(cause instanceof Error ? cause.message : 'Could not delete this item. Try again.'); }
-    finally { busy.current = false; setSaving(false); }
-  }
-  return <AlertDialog open={Boolean(request)} onOpenChange={open => { if (!open && !busy.current) setRequest(null); }}>
-    <AlertDialogContent onOpenAutoFocus={event => { event.preventDefault(); confirm.current?.focus(); }}
-      onCloseAutoFocus={event => {
-        event.preventDefault();
-        const target = opener.current?.isConnected ? opener.current : document.querySelector<HTMLElement>('[data-keyboard-primary]:not([inert] *)');
-        target?.focus({ preventScroll: true });
-      }}
-      onKeyDown={event => { if (event.key === 'Enter' && event.repeat) event.preventDefault(); }}
-      onEscapeKeyDown={event => { if (busy.current) event.preventDefault(); }}>
-      <AlertDialogHeader><AlertDialogTitle>{request?.title}</AlertDialogTitle><AlertDialogDescription>{request?.description}</AlertDialogDescription></AlertDialogHeader>
-      {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-      <AlertDialogFooter><AlertDialogCancel disabled={saving}>Cancel</AlertDialogCancel>
-        <Button ref={confirm} variant="destructive" disabled={saving} onClick={() => void remove()}>{saving ? 'Deleting…' : request?.confirm}</Button>
-      </AlertDialogFooter>
-    </AlertDialogContent>
-  </AlertDialog>;
+
+    window.addEventListener(FOCUSED_DELETE_EVENT, onRequest);
+    window.addEventListener('keydown', onKeyDown);
+    return () => {
+      window.removeEventListener(FOCUSED_DELETE_EVENT, onRequest);
+      window.removeEventListener('keydown', onKeyDown);
+    };
+  }, [deleteTask, getTaskById, settings]);
+
+  const confirmDelete = async () => {
+    if (!pending || busy) return;
+    setBusy(true);
+    try {
+      await pending.run();
+      setPending(null);
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not delete this item.');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <AlertDialog open={Boolean(pending)} onOpenChange={open => { if (!open && !busy) setPending(null); }}>
+      <AlertDialogContent anchorElement={pending?.opener}>
+        <AlertDialogHeader>
+          <AlertDialogTitle>{pending?.title ?? 'Delete item?'}</AlertDialogTitle>
+          <AlertDialogDescription>{pending?.description ?? ''}</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+          <AlertDialogAction
+            disabled={busy}
+            className="bg-destructive text-destructive-foreground hover:bg-destructive/90"
+            onClick={event => {
+              event.preventDefault();
+              void confirmDelete();
+            }}
+          >
+            {busy ? 'Deleting…' : pending?.confirm ?? 'Delete'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
 }

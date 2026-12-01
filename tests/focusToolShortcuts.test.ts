@@ -76,9 +76,12 @@ test('Focus shortcut guards yield to typing, native Space controls, nested dialo
 
 test('global inspiration hints respect custom, cleared and overlapping bindings', () => {
   const defaults = Object.fromEntries(REMAPPABLE_SHORTCUTS.map(item => [item.id, item.key]));
-  const migrated = migrateKeyboardBindings(defaults, { __version: '2', 'focus:ambient': 'Shift+I' });
-  assert.equal(migrated['focus:ambient'], 'Shift+I');
+  const migrated = migrateKeyboardBindings(defaults, { __version: '2', 'focus:ambient': '\\' });
+  assert.equal(migrated['focus:ambient'], '\\');
   assert.equal(migrated.inspiration, '');
+  assert.equal(shortcutMatches({ key: '\\', code: 'Backslash', ctrlKey: false, metaKey: false, shiftKey: false, altKey: false } as KeyboardEvent, defaults.inspiration), true);
+  assert.equal(shortcutMatches({ key: '<', code: 'Comma', ctrlKey: false, metaKey: false, shiftKey: true, altKey: false } as KeyboardEvent, defaults['tab:previous']), true);
+  assert.equal(shortcutMatches({ key: '>', code: 'Period', ctrlKey: false, metaKey: false, shiftKey: true, altKey: false } as KeyboardEvent, defaults['tab:next']), true);
   const chart = (binding: string) => buildContextualHintsChart({
     route: '/tasks', hasFocusedItem: false, enableCharacterShortcuts: false, bindings: { inspiration: binding },
   }).find(group => group.id === 'global')!.items;

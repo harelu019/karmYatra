@@ -47,7 +47,7 @@ export function hasStartedFocus(session: ActiveFocusSession | null): boolean {
 }
 
 export const END_FOCUS_BEFORE_BREAK = 'End your focus session before starting a standalone Break.';
-export const END_BREAK_BEFORE_FOCUS = 'End Break before starting or resuming Focus or opening Focus Immersion.';
+export const END_BREAK_BEFORE_FOCUS = 'End Break before starting or resuming Focus or opening Focus Zen.';
 
 /** Paused Focus stays owned until the session is ended or explicitly taken over. */
 export function ownsCloudTimer(timer: { status?: string; lastHeartbeat?: number; timerKind?: string }, now: number): boolean {

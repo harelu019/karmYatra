@@ -285,12 +285,14 @@ export default function BoardsPage() {
         className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-border/60 app-panel-fill p-2.5"
       >
         <div className="flex flex-wrap items-center gap-2">
-          <div className="app-glass-surface flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" aria-label="Matrix task range">
+          <div data-keyboard-tabs className="app-glass-surface flex flex-wrap gap-1 rounded-xl bg-background/50 p-1" role="group" aria-label="Matrix task range">
             {(['week', 'today', 'all'] as MatrixRange[]).map((item) => <button key={item} type="button" aria-pressed={range === item} onClick={() => setRange(item)} className={`rounded-lg px-3 py-2 text-xs font-semibold capitalize transition ${range === item ? 'bg-primary text-primary-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'}`}>{item === 'all' ? 'All open' : item === 'week' ? 'This week' : 'Today'}</button>)}
           </div>
-          <div className="app-glass-surface flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold">
+          <div role="tablist" data-keyboard-tabs data-keyboard-tabs-primary aria-label="Board view" className="app-glass-surface flex rounded-xl bg-muted/60 p-1 border border-border/50 text-xs font-semibold">
             <button
               type="button"
+              role="tab"
+              aria-selected={viewMode === 'eisenhower'}
               onClick={() => setViewMode('eisenhower')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
                 viewMode === 'eisenhower'
@@ -303,6 +305,8 @@ export default function BoardsPage() {
             </button>
             <button
               type="button"
+              role="tab"
+              aria-selected={viewMode === 'kanban'}
               onClick={() => setViewMode('kanban')}
               className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
                 viewMode === 'kanban'

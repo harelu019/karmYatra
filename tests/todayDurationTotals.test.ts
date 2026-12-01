@@ -5,6 +5,7 @@ import type { ActiveFocusSession, FocusSession } from '../src/types/focus';
 import {
   computeTodayBreakSummary,
   computeTodayFocusSummary,
+  computeTodayWakingTimelineSummary,
   msUntilNextTodayDurationMinute,
 } from '../src/utils/todayDurationTotals';
 
@@ -187,4 +188,65 @@ test('msUntilNextTodayDurationMinute returns exact rollover delay only when a ti
     ),
     45_050,
   );
+});
+
+test('computeTodayWakingTimelineSummary calculates waking elapsed since sleep end and deduplicates overlapping focus/break intervals', () => {
+  const settings = {
+    dayBoundaryHour: 4,
+    sleepBlockEnabled: true,
+    sleepBlockStart: '23:00',
+    sleepBlockEnd: '07:00',
+  };
+
+  // Before configured wake-up time (06:15): 0m elapsed, 0m untracked
+  const earlyNow = new Date(2026, 10, 20, 6, 15, 0).getTime();
+  const early = computeTodayWakingTimelineSummary({
+    sessions: [],
+    pendingFocusRecords: [],
+    chillSessions: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: earlyNow,
+  });
+  assert.equal(early.beforeWakeWindow, true);
+  assert.equal(early.elapsedWakingMinutes, 0);
+  assert.equal(early.untrackedMinutes, 0);
+  assert.equal(early.dayStartHour, 7);
+  assert.equal(early.dayStartMinute, 0);
+
+  // At 10:00 (3h = 180m after 07:00 wake-up), with 50m focus + 15m break where 5m overlap
+  const now10 = new Date(2026, 10, 20, 10, 0, 0).getTime();
+  const focus = focusRecord('f1', new Date(2026, 10, 20, 7, 30, 0).toISOString(), 50 * 60);
+  const brk = chillRecord('b1', new Date(2026, 10, 20, 8, 15, 0).toISOString(), 15 * 60); // overlaps 08:15-08:20 (5m)
+  const mid = computeTodayWakingTimelineSummary({
+    sessions: [focus],
+    pendingFocusRecords: [],
+    chillSessions: [brk],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: now10,
+  });
+  assert.equal(mid.beforeWakeWindow, false);
+  assert.equal(mid.elapsedWakingMinutes, 180);
+  assert.equal(mid.trackedWakingMinutes, 60); // 50 + 15 - 5 overlap = 60m union
+  assert.equal(mid.untrackedMinutes, 120);
+
+  // With sleep block disabled, elapsed starts at dayBoundaryHour (04:00)
+  const noSleep = computeTodayWakingTimelineSummary({
+    sessions: [],
+    pendingFocusRecords: [],
+    chillSessions: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings: { ...settings, sleepBlockEnabled: false },
+    now: now10,
+  });
+  assert.equal(noSleep.dayStartHour, 4);
+  assert.equal(noSleep.elapsedWakingMinutes, 360);
+  assert.equal(noSleep.untrackedMinutes, 360);
 });

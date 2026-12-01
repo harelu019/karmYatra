@@ -114,7 +114,7 @@ export default function FocusPage() {
   const tabPanelMotion = surfaceMotion(reducedMotion);
 
   const viewSwitcher = (
-    <div className="flex flex-wrap items-center gap-3"><div data-keyboard-tabs role="group" aria-label="Focus views" className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
+    <div className="flex flex-wrap items-center gap-3"><div data-keyboard-tabs data-keyboard-tabs-primary role="group" aria-label="Focus views" className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
       <button
         type="button"
         aria-pressed={activeTab === "timer"}
@@ -161,9 +161,9 @@ export default function FocusPage() {
               {(activeTab === 'timer' || activeTab === 'break') && <>
                 <button type="button" onClick={() => openImmersion(activeTab === 'break' ? 'standalone-break' : 'focus')}
                   disabled={activeTab === 'timer' && Boolean(timer.chill || timer.remoteChill)}
-                  title={activeTab === 'timer' && (timer.chill || timer.remoteChill) ? "End Break to enter Focus Immersion" : "Enter Immersion"}
-                  className="focus-utility-pill disabled:opacity-50 relative group">
-                  <Maximize2 aria-hidden="true" className="size-3.5" />Immersion
+                  title={activeTab === 'timer' && (timer.chill || timer.remoteChill) ? "End Break to enter Focus Zen" : "Enter Zen"}
+                  className="focus-utility-pill whitespace-nowrap shrink-0 disabled:opacity-50 relative group">
+                  <Maximize2 aria-hidden="true" className="size-3.5" />Zen
                 </button>
                 <BreakInspirationButton />
               </>}

@@ -1,48 +1,59 @@
-import type { TimeSegment } from '../types/habits';
-import type { SegmentTask } from '../types/tasks';
+import type { TimeSegment } from '@/types/habits';
+import type { SegmentTask } from '@/types/tasks';
 import { blockMinutes, blockSlot } from './dailyBlockTime';
 
-export const SCHEDULE_TASK_FALLBACK_MINUTES = 45;
-
-export function compareBlockTaskTime(a: SegmentTask, b: SegmentTask): number {
-  const minute = (task: SegmentTask) => {
-    const value = blockMinutes(task.scheduledTime ?? '');
-    return value >= 0 && value < 1440 ? value : 1440;
-  };
-  const am = minute(a), bm = minute(b);
-  if (am === 1440 || bm === 1440) return am - bm;
-  return a.dateId.localeCompare(b.dateId) || am - bm;
-}
+const DAY_MINUTES = 1440;
+export const SCHEDULE_TASK_FALLBACK_MINUTES = 30;
 
 export interface BlockTrackingTask {
   task: SegmentTask;
   reason: 'linked' | 'overlap';
-  /** Number of displayed schedule minutes inside the block, for overlap-only tasks. */
-  overlapMinutes?: number;
+  overlapMinutes: number;
 }
 
-/** Match actual time intersections, retaining explicitly linked tasks even without a start time. */
 export function blockTrackingTasks(
-  segment: TimeSegment, dateId: string, nextDateId: string, tasks: readonly SegmentTask[],
+  segment: TimeSegment,
+  dateId: string,
+  nextDateId: string,
+  tasks: readonly SegmentTask[],
 ): BlockTrackingTask[] {
   const slot = blockSlot(segment, dateId);
-  const result = new Map<string, BlockTrackingTask>();
+  const blockValid = Number.isFinite(slot.start) && Number.isFinite(slot.end) && slot.end > slot.start;
+  const blockDuration = blockValid ? slot.end - slot.start : 0;
+  const spansNextDay = blockValid && slot.end > DAY_MINUTES;
+  const byId = new Map<string, BlockTrackingTask>();
+
   for (const task of tasks) {
-    if (task.isInbox || task.deletedAt || result.has(task.id)) continue;
-    if (task.dateId === dateId && task.segmentId === segment.id) {
-      result.set(task.id, { task, reason: 'linked' });
-      continue;
+    if (!task || task.deletedAt || task.isInbox) continue;
+    const isLinked = task.segmentId === segment.id && task.dateId === dateId;
+
+    let overlapMinutes = 0;
+    if (blockValid && task.scheduledTime && (task.dateId === dateId || (spansNextDay && task.dateId === nextDateId))) {
+      const baseStart = blockMinutes(task.scheduledTime);
+      if (Number.isFinite(baseStart)) {
+        const start = baseStart + (task.dateId === nextDateId ? DAY_MINUTES : 0);
+        const duration = Math.max(1, task.estimatedMinutes ?? SCHEDULE_TASK_FALLBACK_MINUTES);
+        const end = start + duration;
+        overlapMinutes = Math.max(0, Math.min(slot.end, end) - Math.max(slot.start, start));
+      }
     }
-    const offset = task.dateId === dateId ? 0 : task.dateId === nextDateId ? 1440 : null;
-    if (offset === null || !task.scheduledTime) continue;
-    const start = blockMinutes(task.scheduledTime);
-    if (!Number.isFinite(start) || start >= 1440) continue;
-    const duration = task.estimatedMinutes;
-    const length = Number.isFinite(duration) ? Math.max(1, duration!) : SCHEDULE_TASK_FALLBACK_MINUTES;
-    const end = Math.min(1440, start + length);
-    const overlapMinutes = Math.min(end + offset, slot.end) - Math.max(start + offset, slot.start);
-    if (overlapMinutes > 0) result.set(task.id, { task, reason: 'overlap', overlapMinutes });
+
+    if (!isLinked && overlapMinutes <= 0) continue;
+    const existing = byId.get(task.id);
+    if (existing && existing.reason === 'linked') continue;
+
+    byId.set(task.id, {
+      task,
+      reason: isLinked ? 'linked' : 'overlap',
+      overlapMinutes: isLinked ? Math.min(task.estimatedMinutes ?? blockDuration, blockDuration) : overlapMinutes,
+    });
   }
-  return [...result.values()].sort((a, b) =>
-    compareBlockTaskTime(a.task, b.task));
+
+  return Array.from(byId.values()).sort((a, b) => {
+    if (a.reason !== b.reason) return a.reason === 'linked' ? -1 : 1;
+    const aDone = a.task.status === 'finished' ? 1 : 0;
+    const bDone = b.task.status === 'finished' ? 1 : 0;
+    if (aDone !== bDone) return aDone - bDone;
+    return (a.task.scheduledTime ?? '99:99').localeCompare(b.task.scheduledTime ?? '99:99');
+  });
 }

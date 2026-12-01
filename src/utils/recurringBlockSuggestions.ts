@@ -1,33 +1,83 @@
-import type { TimeSegment } from '../types/habits';
-import type { SegmentTask } from '../types/tasks';
+import type { TimeSegment } from '@/types/habits';
+import type { SegmentTask } from '@/types/tasks';
+import { blockMinutes, blockSlot } from './dailyBlockTime';
+import { SCHEDULE_TASK_FALLBACK_MINUTES } from './blockTrackingTasks';
 import { getTaskSeriesId } from './taskRecurrence';
 
-const blockName = (value?: string) => value?.trim().toLowerCase() || '';
+export interface RecurringBlockSuggestion {
+  taskIds: string[];
+  blocks: TimeSegment[];
+}
 
-export function recurringBlockSuggestions(tasks: readonly SegmentTask[], blocks: readonly TimeSegment[], date: string) {
-  const available = blocks.filter(block => !block.isLogged);
-  const bySeries = new Map<string, SegmentTask>();
-  for (const task of tasks) {
-    if (task.deletedAt || task.status === 'dropped' || task.isInbox || !task.segmentId || !task.segmentName || task.dateId >= date) continue;
-    const series = getTaskSeriesId(task);
-    if ((bySeries.get(series)?.dateId ?? '') < task.dateId) bySeries.set(series, task);
+function isRecurringTask(task: SegmentTask): boolean {
+  return Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length);
+}
+
+export function recurringBlockSuggestions(
+  storedTasks: readonly SegmentTask[],
+  segments: readonly TimeSegment[],
+  dateId: string,
+): RecurringBlockSuggestion[] {
+  const candidateBlocks = segments.filter(segment => !segment.isLogged && !segment.isDefaultSleep);
+  if (!candidateBlocks.length) return [];
+
+  const templateMap = new Map<string, { templateIds: Set<string>; names: Set<string> }>();
+  for (const task of storedTasks) {
+    if (task.deletedAt || task.isInbox || !isRecurringTask(task)) continue;
+    if (!task.segmentId && !task.segmentName && !task.segmentTemplateId && !task.linkedTemplateId) continue;
+    const seriesId = getTaskSeriesId(task);
+    let entry = templateMap.get(seriesId);
+    if (!entry) {
+      entry = { templateIds: new Set(), names: new Set() };
+      templateMap.set(seriesId, entry);
+    }
+    if (task.segmentTemplateId) entry.templateIds.add(task.segmentTemplateId);
+    if (task.linkedTemplateId) entry.templateIds.add(task.linkedTemplateId);
+    const normalizedName = (task.segmentName || task.linkedTemplateName || '').trim().toLocaleLowerCase();
+    if (normalizedName) entry.names.add(normalizedName);
   }
-  const groups = new Map<string, { taskIds: string[]; blocks: TimeSegment[] }>();
-  const seen = new Set<string>();
-  for (const task of tasks) {
-    if (seen.has(task.id) || task.dateId !== date || task.deletedAt || task.isInbox || task.segmentId || task.status !== 'pending'
-      || !(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules?.length)) continue;
-    seen.add(task.id);
-    const previous = bySeries.get(getTaskSeriesId(task));
-    const identity = previous?.segmentTemplateId || task.linkedTemplateId;
-    const name = blockName(previous?.segmentName || task.linkedTemplateName);
-    const matches = identity ? available.filter(block => block.sourceTemplateId === identity) : [];
-    const choices = matches.length ? matches : name ? available.filter(block => blockName(block.name) === name && (!identity || !block.sourceTemplateId)) : [];
-    if (!choices.length) continue;
-    const key = JSON.stringify(choices.map(block => block.id));
-    const group = groups.get(key);
-    if (group) group.taskIds.push(task.id);
-    else groups.set(key, { taskIds: [task.id], blocks: choices });
+
+  const grouped = new Map<string, { taskIds: string[]; blocks: TimeSegment[] }>();
+
+  for (const task of storedTasks) {
+    if (
+      task.dateId !== dateId
+      || task.deletedAt
+      || task.isInbox
+      || task.segmentId
+      || task.status !== 'pending'
+      || !isRecurringTask(task)
+    ) {
+      continue;
+    }
+
+    const seriesHints = templateMap.get(getTaskSeriesId(task));
+    const taskMinute = task.scheduledTime ? blockMinutes(task.scheduledTime) : NaN;
+    const taskDuration = Math.max(1, task.estimatedMinutes ?? SCHEDULE_TASK_FALLBACK_MINUTES);
+
+    const matchedBlocks = candidateBlocks.filter(block => {
+      if (task.segmentTemplateId && block.sourceTemplateId === task.segmentTemplateId) return true;
+      if (task.linkedTemplateId && block.sourceTemplateId === task.linkedTemplateId) return true;
+      if (seriesHints) {
+        if (block.sourceTemplateId && seriesHints.templateIds.has(block.sourceTemplateId)) return true;
+        if (seriesHints.names.has(block.name.trim().toLocaleLowerCase())) return true;
+      }
+      if (Number.isFinite(taskMinute)) {
+        const slot = blockSlot(block, dateId);
+        if (Number.isFinite(slot.start) && Number.isFinite(slot.end)) {
+          const overlap = Math.min(slot.end, taskMinute + taskDuration) - Math.max(slot.start, taskMinute);
+          if (overlap > 0) return true;
+        }
+      }
+      return false;
+    });
+
+    if (!matchedBlocks.length) continue;
+    const signature = matchedBlocks.map(block => block.id).join('|');
+    const existing = grouped.get(signature);
+    if (existing) existing.taskIds.push(task.id);
+    else grouped.set(signature, { taskIds: [task.id], blocks: matchedBlocks });
   }
-  return [...groups.values()];
+
+  return Array.from(grouped.values());
 }

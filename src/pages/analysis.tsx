@@ -283,7 +283,7 @@ export default function Analysis() {
             <div className="flex flex-col gap-2.5 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <div
                 role="group"
-                aria-label="Analysis time range" data-keyboard-primary data-keyboard-filter-bar tabIndex={-1}
+                aria-label="Analysis time range" data-keyboard-primary data-keyboard-filter-bar data-keyboard-tabs tabIndex={-1}
                 onKeyDown={event => {
                   if (event.key === 'Escape' && event.target instanceof HTMLElement) {
                     event.target.blur();
@@ -485,7 +485,7 @@ export default function Analysis() {
 
           {/* Sub-Navigation Tabs: Overview | Trends | Reports */}
           <div className="flex items-center justify-between border-b border-border/60">
-            <nav role="tablist" data-keyboard-tabs aria-label="Analysis views" className="flex items-center gap-1">
+            <nav role="tablist" data-keyboard-tabs data-keyboard-tabs-primary aria-label="Analysis views" className="flex items-center gap-1">
               {(
                 [
                   { id: 'overview', label: 'Overview', icon: Activity },

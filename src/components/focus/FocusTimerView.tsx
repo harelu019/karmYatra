@@ -19,7 +19,7 @@ export function FocusTechniquePicker({ timer }: { timer: FocusTimer }) {
   const techniqueGroup = React.useId();
   const mode = timer.activeSession?.mode ?? timer.lastFocusMode;
   const modeChangeAllowed = canChangeFocusMode(timer.activeSession);
-  return <LayoutGroup id={techniqueGroup}><div role="group" aria-label="Focus mode" className="app-glass-surface flex w-fit max-w-full flex-wrap items-center gap-1 rounded-2xl border border-border/40 bg-muted/25 p-1">
+  return <LayoutGroup id={techniqueGroup}><div role="group" data-keyboard-tabs aria-label="Focus mode" className="app-glass-surface flex w-fit max-w-full flex-wrap items-center gap-1 rounded-2xl border border-border/40 bg-muted/25 p-1">
         {([{ id: 'pomodoro', label: 'Pomodoro', Icon: Flame }, { id: 'ultradian', label: 'Ultradian', Icon: Zap }, { id: 'flow', label: 'Flow', Icon: Sparkles }] as const).map(({ id, label, Icon }) => <button key={id} type="button" aria-pressed={mode === id} disabled={!modeChangeAllowed} onClick={() => timer.switchMode(id)} className={`relative isolate inline-flex items-center gap-1.5 rounded-xl px-2 py-2 text-xs sm:px-3 font-semibold transition-colors ${mode === id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'} disabled:opacity-40 disabled:cursor-not-allowed`}>
           {mode === id && <motion.span layoutId="technique-highlight" aria-hidden="true" className="pointer-events-none absolute inset-0 -z-10 rounded-xl border border-border/50 bg-card/70 shadow-sm" transition={reduceMotion ? { duration: 0 } : { type: 'spring', stiffness: 420, damping: 34 }} />}
           <Icon className="h-3.5 w-3.5 text-primary" />{label}</button>)}

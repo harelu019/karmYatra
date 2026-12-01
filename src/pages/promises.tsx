@@ -231,8 +231,11 @@ export default function PromisesPage() {
             >
               {/* Tab Selector & Add button */}
               <div className="flex items-center justify-between gap-3 flex-wrap">
-                <div className="app-glass-surface flex items-center gap-1.5 bg-muted/50 border border-border/40 p-1 rounded-xl">
+                <div role="tablist" data-keyboard-tabs data-keyboard-tabs-primary aria-label="Promises views" className="app-glass-surface flex items-center gap-1.5 bg-muted/50 border border-border/40 p-1 rounded-xl">
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'active'}
                     onClick={() => setTab('active')}
                     className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-all ${
                       tab === 'active' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
@@ -241,6 +244,9 @@ export default function PromisesPage() {
                     The Promises Wall
                   </button>
                   <button
+                    type="button"
+                    role="tab"
+                    aria-selected={tab === 'archived'}
                     onClick={() => setTab('archived')}
                     className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-all flex items-center gap-1 ${
                       tab === 'archived' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'

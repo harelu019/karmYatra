@@ -120,7 +120,7 @@ export function ChillTimerView() {
   return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
     <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">
       <div className="flex items-center gap-2 text-sm font-semibold text-teal-700 dark:text-teal-300"><Coffee aria-hidden="true" size={17} /> Break Time</div>
-      <AnimatePresence initial={false}>{!chill && <motion.div key="mode" {...collapseMotion(reducedMotion)}><div role="group" aria-label="Timer mode" className="inline-flex gap-1 rounded-xl bg-muted p-1">
+      <AnimatePresence initial={false}>{!chill && <motion.div key="mode" {...collapseMotion(reducedMotion)}><div role="group" data-keyboard-tabs aria-label="Timer mode" className="inline-flex gap-1 rounded-xl bg-muted p-1">
         {(['count-up', 'countdown'] as const).map(item => <Button key={item} size="sm" variant={mode === item ? 'secondary' : 'ghost'} aria-pressed={mode === item} onClick={() => updateChillPreferences({ mode: item })}>{item === 'count-up' ? 'Count up' : 'Countdown'}</Button>)}
       </div></motion.div>}</AnimatePresence>
       <div className="font-mono text-5xl font-semibold tracking-tight text-foreground tabular-nums sm:text-7xl">

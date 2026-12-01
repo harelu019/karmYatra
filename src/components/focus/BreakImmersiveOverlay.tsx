@@ -85,10 +85,13 @@ export function BreakImmersiveOverlay() {
   }, [visible, leave, activeSession, standalone, timer, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
   const immersionMode: ImmersionMode = standalone ? 'standalone-break' : breakPhase ? 'cycle-break' : 'focus';
   const resting = immersionMode !== 'focus';
+  const breakKey = standalone ? `standalone:${timer.chill?.id ?? 'idle'}` : phaseKey;
   return (
     <ImmersionDialog open={visible} onLeave={leave} mode={immersionMode}>
       <ImmersiveBreakLayout
         resting={resting}
+        open={visible}
+        breakKey={breakKey}
         mode={immersionMode === 'standalone-break' ? 'standalone-break' : 'cycle-break'}
       >
         {standalone ? (

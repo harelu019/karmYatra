@@ -246,13 +246,16 @@ export function GlobalShortcuts() {
       if (!settings.enableShortcuts || isTypingTarget(target) || (overlay && !overlay.hasAttribute('data-keyboard-primary-overlay'))) return;
 
       const tabDirection = matches('tab:previous') ? -1 : matches('tab:next') ? 1 : 0;
-      const inlineTabBar = target?.closest<HTMLElement>('[data-keyboard-tabs]');
+      const inlineTabBar = target?.closest<HTMLElement>('[data-keyboard-tabs], [role="tablist"]');
       const focusArrow = inlineTabBar && !inlineTabBar.hasAttribute('data-keyboard-radix-tabs') &&
         !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
         ? event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0 : 0;
       if (tabDirection || focusArrow) {
         const root = overlay ?? document.getElementById('workspace-main');
-        const bar = inlineTabBar ?? (root ? visibleKeyboardElements(root, '[data-keyboard-tabs], [role="tablist"]')[0] : undefined);
+        const bar = inlineTabBar ?? (root
+          ? visibleKeyboardElements(root, '[data-keyboard-tabs-primary]')[0]
+            ?? visibleKeyboardElements(root, '[data-keyboard-tabs], [role="tablist"]')[0]
+          : undefined);
         if (bar) {
           const tabs = visibleKeyboardElements(bar, 'button, [role="tab"], a[href]');
           const current = tabs.findIndex(tab => tab === target || tab.contains(target));

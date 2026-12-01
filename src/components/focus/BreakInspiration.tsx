@@ -71,8 +71,8 @@ export function BreakInspirationButton() {
   const binding = showHints ? shortcutHint(settings, 'inspiration') : '';
   return <button type="button" aria-haspopup="dialog" title={binding ? `Break inspiration (${binding})` : 'Break inspiration'}
     onClick={event => window.dispatchEvent(new CustomEvent(OPEN_INSPIRATION_EVENT, { detail: event.currentTarget }))}
-    className="inline-flex items-center gap-2 rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
-    <Settings2 className="h-4 w-4" />Break inspiration
+    className="focus-utility-pill whitespace-nowrap shrink-0">
+    <Settings2 aria-hidden="true" className="size-3.5" />Break inspiration
   </button>;
 }
 
@@ -109,49 +109,49 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
     <Dialog open onOpenChange={next => { if (!next) close(); }}>
       <DialogContent contextual={opener !== document.body} hideClose anchorElement={opener}
         onCloseAutoFocus={event => { event.preventDefault(); if (opener.isConnected) opener.focus({ preventScroll: true }); }} overlayClassName="z-[10030] bg-black/60"
-        className="z-[10031] block max-h-[90dvh] w-[min(94vw,620px)] max-w-none overflow-y-auto rounded-3xl [--contextual-max-width:620px]">
-          <div className="flex items-start justify-between gap-4">
-            <div>
-              <DialogTitle className="font-serif text-2xl font-semibold">
+        className="z-[10031] flex max-h-[88dvh] w-[calc(100vw-1.5rem)] max-w-[620px] flex-col gap-4 overflow-y-auto overscroll-contain rounded-3xl p-4 sm:gap-5 sm:p-6 [--contextual-max-width:620px]">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <DialogTitle className="font-serif text-xl font-semibold leading-tight sm:text-2xl">
                 A moment to recharge
               </DialogTitle>
-              <DialogDescription className="mt-2 text-sm text-muted-foreground">
-                Add 1–3 pictures, a quote, or both. They appear beside your timer during immersive session breaks and manual breaks. You can also show them during Focus immersion. Saved on this device for your account.
+              <DialogDescription className="mt-1.5 text-xs leading-relaxed text-muted-foreground sm:mt-2 sm:text-sm">
+                Add 1–3 pictures, a quote, or both. They appear beside your timer during session breaks and manual breaks in Zen mode. You can also view them during Focus Zen. Saved on this device for your account.
               </DialogDescription>
             </div>
-            <DialogClose aria-label="Close break settings" className="rounded-full p-2 hover:bg-muted">
+            <DialogClose aria-label="Close break inspiration settings" className="inline-flex size-10 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
               <X className="h-4 w-4" />
             </DialogClose>
           </div>
 
-          <div className="mt-5 flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3.5">
-            <div className="flex items-center justify-between gap-4">
+          <div className="flex flex-col gap-3 rounded-2xl border border-border/70 bg-muted/25 p-3.5 sm:p-4">
+            <div className="flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <p className="text-xs font-semibold text-foreground">Show automatically during immersive breaks</p>
-                <p className="mt-0.5 text-[11px] text-muted-foreground">
+                <p className="text-xs font-semibold text-foreground">Show automatically during Break Zen</p>
+                <p className="mt-0.5 text-[11px] leading-snug text-muted-foreground">
                   Turn off anytime to keep a minimal break timer screen.
                 </p>
               </div>
-              <label className="relative inline-flex shrink-0 cursor-pointer items-center">
+              <label className="relative inline-flex min-h-[44px] shrink-0 cursor-pointer items-center pl-2">
                 <input
                   type="checkbox"
-                  aria-label="Show break inspiration automatically during immersive breaks"
+                  aria-label="Show break inspiration automatically during Break Zen"
                   checked={inspirationEnabled}
                   onChange={(event) => void updateSetting('breakInspirationEnabled', event.target.checked)}
                   className="sr-only peer"
                 />
-                <span className="h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-border after:bg-background after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
+                <span className="relative h-6 w-11 rounded-full bg-muted transition-colors after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-border after:bg-background after:transition-transform peer-checked:bg-primary peer-checked:after:translate-x-5 peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
               </label>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/50 pt-3">
+            <div className="flex flex-col gap-2 border-t border-border/50 pt-3 sm:flex-row sm:items-center sm:justify-between">
               <span className="text-xs font-semibold text-foreground">Break scope</span>
-              <div role="group" aria-label="Break inspiration mode" className="inline-flex rounded-xl border border-border/70 bg-background/60 p-0.5 text-[11px] font-semibold">
+              <div role="group" aria-label="Break inspiration mode" className="grid w-full grid-cols-2 rounded-xl border border-border/70 bg-background/60 p-0.5 text-xs font-semibold sm:inline-flex sm:w-auto sm:text-[11px]">
                 <button
                   type="button"
                   aria-pressed={inspirationMode === 'shared'}
                   onClick={() => void updateSetting('breakInspirationMode', 'shared')}
-                  className={`rounded-lg px-2.5 py-1 transition-colors ${
+                  className={`min-h-[38px] rounded-lg px-3 py-1.5 transition-colors sm:min-h-[30px] sm:px-2.5 sm:py-1 ${
                     inspirationMode === 'shared'
                       ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
@@ -163,7 +163,7 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
                   type="button"
                   aria-pressed={inspirationMode === 'separate'}
                   onClick={() => void updateSetting('breakInspirationMode', 'separate')}
-                  className={`rounded-lg px-2.5 py-1 transition-colors ${
+                  className={`min-h-[38px] rounded-lg px-3 py-1.5 transition-colors sm:min-h-[30px] sm:px-2.5 sm:py-1 ${
                     inspirationMode === 'separate'
                       ? 'bg-primary text-primary-foreground shadow-xs'
                       : 'text-muted-foreground hover:text-foreground'
@@ -175,13 +175,13 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
             </div>
 
             {inspirationMode === 'separate' && (
-              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-2.5">
-                <div role="group" aria-label="Select break type to edit" className="inline-flex gap-1.5">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border/40 pt-3">
+                <div role="group" aria-label="Select break type to edit" className="flex flex-wrap gap-1.5">
                   <button
                     type="button"
                     aria-pressed={separateTab === 'cycle-break'}
                     onClick={() => setSeparateTab('cycle-break')}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-[32px] ${
                       separateTab === 'cycle-break'
                         ? 'border-primary/45 bg-primary/12 text-primary'
                         : 'border-border/60 text-muted-foreground hover:text-foreground'
@@ -193,7 +193,7 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
                     type="button"
                     aria-pressed={separateTab === 'standalone-break'}
                     onClick={() => setSeparateTab('standalone-break')}
-                    className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors ${
+                    className={`min-h-[38px] rounded-xl border px-3 py-1.5 text-xs font-semibold transition-colors sm:min-h-[32px] ${
                       separateTab === 'standalone-break'
                         ? 'border-primary/45 bg-primary/12 text-primary'
                         : 'border-border/60 text-muted-foreground hover:text-foreground'
@@ -206,7 +206,7 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
                   <button
                     type="button"
                     onClick={() => save(sharedValue)}
-                    className="inline-flex items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                    className="inline-flex min-h-[36px] items-center gap-1.5 rounded-lg border border-border/70 px-2.5 py-1 text-[11px] font-medium text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
                   >
                     <Copy className="h-3 w-3" />
                     Copy from shared
@@ -216,17 +216,17 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
             )}
           </div>
 
-          <div className={`mt-5 transition-opacity ${inspirationEnabled ? 'opacity-100' : 'opacity-65'}`}>
-            <div className="grid grid-cols-3 gap-3">
+          <div className={`flex flex-col gap-4 transition-opacity ${inspirationEnabled ? 'opacity-100' : 'opacity-65'}`}>
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 sm:gap-3">
               {value.images.map((image) => (
-                <div key={image.id} className="relative aspect-square overflow-hidden rounded-2xl border border-border">
+                <div key={image.id} className="relative aspect-square overflow-hidden rounded-2xl border border-border bg-muted/20">
                   <img src={image.src} alt={image.alt} className="h-full w-full object-cover" />
                   <button
                     disabled={busy}
                     type="button"
                     onClick={() => save({ ...value, images: value.images.filter((item) => item.id !== image.id) })}
                     aria-label={`Remove ${image.alt || 'picture'}`}
-                    className="absolute right-1 top-1 rounded-full bg-black/70 p-1.5 text-white"
+                    className="absolute right-1.5 top-1.5 inline-flex size-8 items-center justify-center rounded-full bg-black/75 text-white shadow-sm transition-colors hover:bg-black/90 sm:size-7"
                   >
                     <X className="h-3.5 w-3.5" />
                   </button>
@@ -234,12 +234,12 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
               ))}
               {value.images.length < 3 && (
                 <label
-                  className={`flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/40 bg-primary/5 text-center text-xs font-semibold text-primary ${
+                  className={`flex aspect-square cursor-pointer flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-primary/40 bg-primary/5 p-3 text-center text-xs font-semibold text-primary transition-colors ${
                     busy ? 'pointer-events-none opacity-50' : 'hover:bg-primary/10'
                   }`}
                 >
                   <ImagePlus className="h-6 w-6" />
-                  {busy ? 'Preparing…' : 'Add pictures'}
+                  <span>{busy ? 'Preparing…' : 'Add pictures'}</span>
                   <input
                     disabled={busy}
                     type="file"
@@ -270,8 +270,8 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
                 </label>
               )}
             </div>
-            {error && <p role="alert" className="mt-3 text-xs text-destructive">{error}</p>}
-            <label className="mt-5 block text-sm font-semibold">
+            {error && <p role="alert" className="text-xs text-destructive">{error}</p>}
+            <label className="block text-sm font-semibold">
               {inspirationMode === 'separate'
                 ? separateTab === 'cycle-break'
                   ? 'Session break quote'
@@ -287,7 +287,7 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
                 className="mt-2 w-full resize-y rounded-2xl border border-border bg-background/50 p-3 text-sm font-medium outline-none focus:border-primary"
               />
             </label>
-            <p className="mt-2 text-xs text-muted-foreground">
+            <p className="text-xs leading-relaxed text-muted-foreground">
               {value.quote.length}/600 · Images are compressed for offline use. Remove all pictures and clear the quote to restore the usual break view.
             </p>
           </div>
@@ -298,10 +298,14 @@ function BreakInspirationSettings({ opener, close }: { opener: HTMLElement; clos
 
 export function ImmersiveBreakLayout({
   resting,
+  open = true,
+  breakKey = '',
   mode = 'cycle-break',
   children,
 }: {
   resting: boolean;
+  open?: boolean;
+  breakKey?: string;
   mode?: BreakType;
   children: React.ReactNode;
 }) {
@@ -318,7 +322,7 @@ export function ImmersiveBreakLayout({
 
   useEffect(() => {
     setOverride(null);
-  }, [resting, mode]);
+  }, [resting, mode, breakKey, open]);
   useEffect(() => {
     const toggle = () => setOverride(current => !(current ?? automatic));
     window.addEventListener(TOGGLE_IMMERSIVE_INSPIRATION_EVENT, toggle);

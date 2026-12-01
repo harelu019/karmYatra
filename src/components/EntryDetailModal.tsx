@@ -97,7 +97,7 @@ export function EntryDetailModal({
 
   return (
     <Dialog open={isOpen && Boolean(requestedEntry)} onOpenChange={(open) => !open && onClose()}>
-      <DialogContent anchorElement={anchorElement} className="app-popup-surface w-[92vw] max-w-lg rounded-3xl p-0 overflow-hidden border border-border/60 bg-background shadow-2xl gap-0 max-h-[88vh] flex flex-col">
+      <DialogContent aria-describedby={undefined} anchorElement={anchorElement} className="app-popup-surface w-[92vw] max-w-lg rounded-3xl p-0 overflow-hidden border border-border/60 bg-background shadow-2xl gap-0 max-h-[88vh] flex flex-col">
         {/* Header */}
         <DialogHeader className="px-6 pt-6 pb-5 border-b border-border/50 bg-card shrink-0">
           <div className="flex items-center justify-between gap-2.5 mb-2 w-full">

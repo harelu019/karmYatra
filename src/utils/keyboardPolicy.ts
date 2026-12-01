@@ -1,22 +1,31 @@
-export const KEYBOARD_LAYOUT_VERSION = '2';
+export const KEYBOARD_LAYOUT_VERSION = '3';
 export const splitBinding = (binding: string) => binding.trim().split(/\s+then\s+/i);
 export const WORKSPACE_ACTION_EVENT = 'karmyatra:workspace-keyboard-action';
 export type WorkspaceAction = 'start-day' | 'close-day' | 'challenges';
 
-const legacyDefaults: Record<string, string> = {
+const v1LegacyDefaults: Record<string, string> = {
   quickAdd: 'Q', 'focus:queue': 'T', 'sidebar:collapse': '[', 'sidebar:expand': ']',
   'nav:b': 'G then b', 'nav:g': 'G then g', 'nav:c': 'G then c', 'nav:n': 'G then n',
   'nav:o': 'G then o', 'nav:f': 'G then f', 'nav:l': 'G then l',
 };
+const v2LegacyDefaults: Record<string, string> = {
+  inspiration: 'Shift+I',
+  'tab:previous': 'Alt+PageUp',
+  'tab:next': 'Alt+PageDown',
+};
 export function migrateKeyboardBindings(defaults: Record<string, string>, saved: Record<string, unknown>) {
   const next: Record<string, string> = { ...defaults, __version: KEYBOARD_LAYOUT_VERSION };
+  const fromV1 = !saved.__version || saved.__version === '1';
+  const fromOlderVersion = saved.__version !== KEYBOARD_LAYOUT_VERSION;
   for (const [id, binding] of Object.entries(saved)) {
     if (!Object.prototype.hasOwnProperty.call(defaults, id) || id === '__version' ||
       typeof binding !== 'string' || binding.length > 80) continue;
-    if (saved.__version !== KEYBOARD_LAYOUT_VERSION && legacyDefaults[id]?.toLowerCase() === binding.toLowerCase()) continue;
+    const lower = binding.toLowerCase();
+    if (fromV1 && v1LegacyDefaults[id]?.toLowerCase() === lower) continue;
+    if (fromOlderVersion && v2LegacyDefaults[id]?.toLowerCase() === lower) continue;
     next[id] = binding;
   }
-  if (saved.__version !== KEYBOARD_LAYOUT_VERSION && next['nav:,'] === defaults['nav:,'] &&
+  if (fromOlderVersion && next['nav:,'] === defaults['nav:,'] &&
       typeof saved['nav:s'] === 'string' && saved['nav:s'].length <= 80 && saved['nav:s'].toLowerCase() !== 'g then s') {
     next['nav:,'] = saved['nav:s'];
   }

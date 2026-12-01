@@ -100,12 +100,12 @@ export function ImmersionDialog({
                 className="inline-flex items-center justify-self-end gap-2 rounded-xl border border-[var(--immersion-border)] px-3 py-2 text-xs text-[var(--immersion-ink-muted)] transition-colors hover:bg-current/5 hover:text-[var(--immersion-ink)]"
               >
                 <Minimize2 className="h-3.5 w-3.5" />
-                Leave immersion
+                Leave Zen
               </button>
             </header>
             {scene.children}
             <p id="immersion-hint" className="shrink-0 px-4 py-3 text-center text-[10px] text-[var(--immersion-ink-subtle)]">
-              Esc leaves this screen. Your timer keeps its saved time.
+              Esc leaves Zen mode. Your timer keeps its saved time.
             </p>
           </ImmersionScene>
         </Dialog.Content>

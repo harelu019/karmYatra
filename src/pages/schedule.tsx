@@ -24,7 +24,8 @@ import { useChillSessions } from '@/hooks/useChillSessions';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { ChillClock } from '@/components/chill/ChillClock';
 import { ChillSessionDialog } from '@/components/chill/ChillSessionDialog';
-import { RecordedTimeTile } from '@/components/chill/RecordedTimeLane';
+import { RecordedActivityCapsuleView, RecordedTimeTile } from '@/components/chill/RecordedTimeLane';
+import { buildRecordedActivityCapsule } from '@/utils/recordedActivityCapsule';
 import { calendarDayBounds, calendarFocusBlocks, type RecordedCalendarBlock } from '@/utils/calendarFocusBlocks';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { focusSecondsWithin } from '@/utils/dayReviewSummary';
@@ -864,16 +865,24 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       return { item: { type: 'forecast' as const, value: tile }, key: tile.key, ...geometry(start, end, 24) };
     });
     const split = !quick && !compact && !sidePanel && settings.scheduleTimelineLayout === 'split';
+    const isToday = dateId === todayId;
+    const activityCapsule = split && showRecorded
+      ? buildRecordedActivityCapsule({ blocks: timeline, dateId, isToday, now })
+      : null;
     const timelineItems = split ? layoutOverlappingCalendar<TimelineItem>(plan, anchorBlock)
       : layoutOverlappingCalendar<TimelineItem>([...plan, ...logged, ...projected], anchorBlock);
-    const recordedItems = split ? layoutOverlappingCalendar<TimelineItem>([...logged, ...projected]) : [];
+    const forecastAfterCapsule = activityCapsule
+      ? projected.filter((tile) => tile.item.type === 'forecast' && tile.item.value.from >= activityCapsule.to)
+      : projected;
+    const recordedItems = split ? layoutOverlappingCalendar<TimelineItem>(forecastAfterCapsule) : [];
     const itemMinimum = HOUR_HEIGHT / 2;
     const planWidth = calendarLaneMinimumWidth(timelineItems, itemMinimum, 4);
-    const recordedWidth = calendarLaneMinimumWidth(recordedItems, itemMinimum, 4);
+    const recordedWidth = split
+      ? Math.max(activityCapsule ? Math.max(96, itemMinimum * 1.5) : 0, calendarLaneMinimumWidth(recordedItems, itemMinimum, 4))
+      : 0;
     const dayMinimum = Math.ceil(split ? Math.max(planWidth / 0.63, (recordedWidth + 1) / 0.37) : planWidth) + 1;
     const [dayStart, dayEnd] = calendarDayBounds(dateId);
     const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
-    const isToday = dateId === todayId;
     const minutes = plannedMinutes(dateId);
     const sleepStart = timeToMinutes(settings.sleepBlockStart);
     const sleepEnd = timeToMinutes(settings.sleepBlockEnd);
@@ -994,7 +1003,18 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             style={{ top: cursorMinute / 60 * HOUR_HEIGHT, height: HOUR_HEIGHT / 2 }}
             role="status">{clockLabel(cursorMinute)} · Enter to add event</span>}
           <div className={`schedule-plan-lane ${split ? 'schedule-plan-lane-split' : ''}`}>{timelineItems.map(renderPlacement)}</div>
-          {split && <div className="schedule-recorded-lane">{recordedItems.map(renderPlacement)}</div>}
+          {split && (
+            <div className="schedule-recorded-lane">
+              {activityCapsule && (
+                <RecordedActivityCapsuleView
+                  capsule={activityCapsule}
+                  hourHeight={HOUR_HEIGHT}
+                  onOpen={openRecordedBlock}
+                />
+              )}
+              {recordedItems.map(renderPlacement)}
+            </div>
+          )}
           {isToday && <div ref={nowMarker} className="schedule-now" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span>{clockLabel(nowMinutes)}</span></div>}
         </div>
       </div>
@@ -1027,7 +1047,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             title={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'schedule:next') : undefined}><ChevronRight className="size-4" /></Button>
         </div>
         <div className="schedule-toolbar-views">
-          <div className="schedule-view-control" role="group" data-keyboard-tabs aria-label="Schedule view">
+          <div className="schedule-view-control" role="group" data-keyboard-tabs data-keyboard-tabs-primary aria-label="Schedule view">
             {(['day', 'week', 'month'] as ScheduleViewMode[]).map(mode =>
               <button key={mode} type="button" aria-pressed={viewMode === mode} onClick={() => setViewMode(mode)}
                 title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, `schedule:${mode}`)}>{mode}</button>)}

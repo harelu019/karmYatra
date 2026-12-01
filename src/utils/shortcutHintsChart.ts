@@ -97,6 +97,8 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('tasks:filter', 'Range & filters'),
       resolve('view:clearFilters', 'Reset filters'),
       resolve('view:new', 'Add task'),
+      resolve('tab:previous', 'Previous view / range'),
+      resolve('tab:next', 'Next view / range'),
       { id: 'boards:arrows', label: 'Move across cards', binding: 'Arrow keys' },
     ]);
   } else if (cleanRoute === '/schedule') {
@@ -180,6 +182,8 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     screenItems = compact([
       resolve('view:search', 'Search settings'),
       resolve('view:clearFilters', 'Clear search'),
+      resolve('tab:previous', 'Previous category'),
+      resolve('tab:next', 'Next category'),
     ]);
   } else {
     screenItems = compact([

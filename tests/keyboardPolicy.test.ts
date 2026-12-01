@@ -19,6 +19,25 @@ test('migration applies redesigned defaults once and preserves custom and cleare
   assert.equal(migrateKeyboardBindings(defaults, { ...migrated, 'focus:queue': 'T' })['focus:queue'], 'T');
   assert.equal(migrateKeyboardBindings(defaults, { __version: '2', 'nav:list': 'G then L' })['nav:list'], 'W');
   assert.equal(migrateKeyboardBindings(defaults, { __version: '2', 'nav:list': 'Ctrl+L' })['nav:list'], 'Ctrl+L');
+  const v3 = migrateKeyboardBindings(defaults, {
+    __version: '2',
+    inspiration: 'Shift+I',
+    'tab:previous': 'Alt+PageUp',
+    'tab:next': 'Alt+PageDown',
+  });
+  assert.equal(v3.inspiration, '\\');
+  assert.equal(v3['tab:previous'], '<');
+  assert.equal(v3['tab:next'], '>');
+  assert.equal(v3.__version, '3');
+  const v3Custom = migrateKeyboardBindings(defaults, {
+    __version: '2',
+    inspiration: 'Alt+I',
+    'tab:previous': 'Alt+Left',
+    'tab:next': 'Alt+Right',
+  });
+  assert.equal(v3Custom.inspiration, 'Alt+I');
+  assert.equal(v3Custom['tab:previous'], 'Alt+Left');
+  assert.equal(v3Custom['tab:next'], 'Alt+Right');
 });
 
 test('a custom shortcut wins if a new default consumes the same input', () => {
