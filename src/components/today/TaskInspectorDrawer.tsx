@@ -122,6 +122,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const [durationOpen, setDurationOpen] = useState(false);
   const [categoryOpen, setCategoryOpen] = useState(false);
   const [repeatScope, setRepeatScope] = useState<RecurrenceEditScope>('future');
+  const [confirmAction, setConfirmAction] = useState<'discard' | 'trash' | null>(null);
   const savingRef = useRef(false);
   const openingControl = useRef<HTMLElement | null>(null);
   const titleInput = useRef<HTMLInputElement | null>(null);
@@ -154,6 +155,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       setRepeatOpen(false);
       setDurationOpen(false);
       setCategoryOpen(false);
+      setConfirmAction(null);
       return;
     }
     if (!task) return;
@@ -184,7 +186,6 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     });
     setError('');
   };
-  const [confirmAction, setConfirmAction] = useState<'discard' | 'trash' | null>(null);
 
   const performClose = () => {
     savedDrafts.current.delete(task.id);

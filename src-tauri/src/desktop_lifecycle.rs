@@ -450,7 +450,7 @@ pub fn handle_window_event(window: &Window, event: &WindowEvent) {
                             height: (size.height as f64 / scale) as u32,
                             maximized,
                         });
-                    }
+                    };
                 }
             }
         }

@@ -1,1 +1,0 @@
-import{e as a,l as e}from"./vendor-react-CeJU_ISU.js";function t(){return a.jsxDEV(e,{to:"/goals?tab=calendar",replace:!0},void 0,!1,{fileName:"/app/applet/src/pages/kaalchakra.tsx",lineNumber:4,columnNumber:10},this)}export{t as default};
