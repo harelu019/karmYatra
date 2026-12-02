@@ -1,22 +1,21 @@
 import { EveningReviewShell } from './EveningReviewShell';
-import React, { useRef, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
   SunMedium,
   CheckCircle2,
   Clock,
   ArrowRight,
-  Sparkles,
   Target,
   X,
   Star,
-  BookOpen,
 } from "lucide-react";
 import { useDayCycle } from "../../hooks/useDayCycle";
 import { useTasks } from "../../hooks/useTasks";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
+import { useSettings } from "../../context/SettingsContext";
+import { computeDayTimingStatus, formatVarianceLabel } from "../../utils/dayScheduleTiming";
 import { formatDurationSeconds } from "../../utils/focusTime";
 import { toast } from "@/lib/toast";
-import { SegmentTask } from "../../types/tasks";
 
 interface StartDayModalProps {
   isOpen: boolean;
@@ -27,13 +26,32 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const { yesterdayRecord, startDay, todayId } = useDayCycle();
   const { todayTasks, overdueTasks } = useTasks();
   const { reflections } = useReflections();
+  const { settings } = useSettings();
 
   const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
+  const [nowIso, setNowIso] = useState(() => new Date().toISOString());
+
+  useEffect(() => {
+    if (!isOpen) return;
+    setNowIso(new Date().toISOString());
+    const id = window.setInterval(() => setNowIso(new Date().toISOString()), 30000);
+    return () => window.clearInterval(id);
+  }, [isOpen]);
 
   const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
 
   if (!isOpen) return null;
+
+  const startTimingPreview = computeDayTimingStatus({
+    dateId: todayId,
+    timestampIso: nowIso,
+    expectedTime: settings.dayStartTime,
+    dayStartTime: settings.dayStartTime,
+    graceMinutes: settings.dayScheduleGraceMinutes,
+    kind: 'start',
+  });
+  const startTimingLabel = formatVarianceLabel(startTimingPreview.varianceMinutes, startTimingPreview.status);
 
   // Find yesterday's reflection if available
   const yesterdayReflection = reflections.find(
@@ -73,28 +91,40 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
     <EveningReviewShell open={isOpen} onClose={onClose} busy={starting} title="Start your day">
       <div className="app-popup-surface relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
         {/* Header */}
-        <div className="flex items-center justify-between pb-3 border-b border-border/50">
-          <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-2xl bg-amber-500/15 text-amber-500">
-              <SunMedium className="w-5 h-5" />
+        <div className="space-y-2 pb-3 border-b border-border/50">
+          <div className="flex items-center justify-between">
+            <div className="flex items-center gap-2.5">
+              <div className="p-2 rounded-2xl bg-amber-500/15 text-amber-500">
+                <SunMedium className="w-5 h-5" />
+              </div>
+              <div>
+                <h2 className="text-lg font-bold text-foreground">
+                  Start Your Day
+                </h2>
+                <p className="text-xs text-muted-foreground">
+                  Review yesterday, align today&apos;s plan, and choose top
+                  priorities
+                </p>
+              </div>
             </div>
-            <div>
-              <h2 className="text-lg font-bold text-foreground">
-                Start Your Day
-              </h2>
-              <p className="text-xs text-muted-foreground">
-                Review yesterday, align today&apos;s plan, and choose top
-                priorities
-              </p>
-            </div>
+            <button
+              disabled={starting}
+              onClick={onClose}
+              aria-label="Close Start Day"
+              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
+            >
+              <X className="w-4 h-4" />
+            </button>
           </div>
-          <button
-            disabled={starting}
-            onClick={onClose}
-            className="p-1.5 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
-          >
-            <X className="w-4 h-4" />
-          </button>
+          <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
+            <span>Expected wake-up <strong className="font-semibold text-foreground">{startTimingPreview.expectedTime}</strong></span>
+            <span aria-hidden="true">·</span>
+            <span>{startTimingPreview.graceMinutes}m grace</span>
+            <span aria-hidden="true">·</span>
+            <span className={startTimingPreview.status === 'on_time' ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'font-semibold text-amber-600 dark:text-amber-400'}>
+              Now: {startTimingLabel}
+            </span>
+          </p>
         </div>
 
         {/* Yesterday at a Glance */}

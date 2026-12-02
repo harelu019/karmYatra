@@ -84,13 +84,29 @@ export function taskMoveFields(
   templates: Pick<SegmentTemplate, 'id' | 'name'>[],
   explicitSegment: boolean,
   targetDayArrived: boolean,
+  nowIso: string = new Date().toISOString(),
+  reason: 'manual' | 'day_closure' | 'bulk' = 'manual',
 ): TaskPatch {
   if (task.dateId === dateId) return {
     ...(task.isInbox ? { isInbox: false } : {}),
     ...(explicitSegment ? { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined } : {}),
   };
-  const patch: TaskPatch = { dateId, isInbox: false, segmentId: '', segmentName: '' };
-  if (task.recurrence || task.recurrenceSeriesId || task.recurrenceRules) {
+  const isRepeatingTask = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+  const fromDate = task.dateId || (isRepeatingTask ? getOccurrenceDate(task) : dateId);
+  const originalDateId = task.originalDateId || (isRepeatingTask ? getOccurrenceDate(task) : fromDate);
+  const nextMove = { from: fromDate, to: dateId, at: nowIso, reason };
+  const moveHistory = [...(task.moveHistory ?? []), nextMove].slice(-15);
+
+  const patch: TaskPatch = {
+    dateId,
+    isInbox: false,
+    segmentId: '',
+    segmentName: '',
+    originalDateId,
+    rescheduleCount: (task.rescheduleCount ?? 0) + 1,
+    moveHistory,
+  };
+  if (isRepeatingTask) {
     // The original slot stays occupied and its rule still starts on its original date.
     patch.recurrenceDateId = getOccurrenceDate(task);
     patch.recurrenceException = true;

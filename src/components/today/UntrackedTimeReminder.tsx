@@ -1,5 +1,5 @@
 import { useChillSessions } from '@/hooks/useChillSessions';
-import { useEffect, useMemo, useState } from 'react';
+import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { useAuth } from '@/context/AuthContext';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
@@ -13,7 +13,8 @@ import { formatDurationSeconds } from '@/utils/focusTime';
 import { resolveDayBoundaryTimes } from '@/utils/dayWindow';
 import { untrackedWorkInterval } from '@/utils/untrackedWorkInterval';
 import { cn } from '@/lib/utils';
-import { AssignUntrackedModal } from './AssignUntrackedModal';
+
+const AssignUntrackedModal = lazy(() => import('./AssignUntrackedModal').then((module) => ({ default: module.AssignUntrackedModal })));
 
 export function UntrackedTimeReminder() {
   const { settings } = useSettings();
@@ -111,9 +112,13 @@ export function UntrackedTimeReminder() {
           </motion.section>
         )}
       </AnimatePresence>
-      <AssignUntrackedModal anchorElement={assignmentOpener} isOpen={Boolean(assignment)} onClose={() => setAssignment(null)} startedAt={assignment?.startedAt ?? 0} endedAt={assignment?.endedAt ?? 0}
-        canAssign={() => Boolean(assignment) && !remoteChill && !getChill() && activeSession?.status !== 'running' && readUntrackedIdleSince(uid) <= (assignment?.startedAt ?? 0)}
-        onAssigned={() => { if (assignment) consumeThrough(assignment.endedAt); setAssignment(null); }} />
+      {assignment && (
+        <Suspense fallback={null}>
+          <AssignUntrackedModal anchorElement={assignmentOpener} isOpen onClose={() => setAssignment(null)} startedAt={assignment.startedAt} endedAt={assignment.endedAt}
+            canAssign={() => Boolean(assignment) && !remoteChill && !getChill() && activeSession?.status !== 'running' && readUntrackedIdleSince(uid) <= assignment.startedAt}
+            onAssigned={() => { consumeThrough(assignment.endedAt); setAssignment(null); }} />
+        </Suspense>
+      )}
     </>
   );
 }

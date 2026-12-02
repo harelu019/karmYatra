@@ -58,11 +58,18 @@ export function taskTriagePatch(task: SegmentTask, action: TaskTriageAction, tom
   if (action === 'keep') return {};
   if (action === 'drop') return { status: 'dropped', updatedAt: now };
   const occurrenceDate = getOccurrenceDate(task);
+  const isRepeatingTask = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+  const fromDate = task.dateId || occurrenceDate;
+  const originalDateId = task.originalDateId || (isRepeatingTask ? occurrenceDate : fromDate);
+  const moveHistory = [...(task.moveHistory ?? []), { from: fromDate, to: tomorrowId, at: now, reason: 'day_closure' as const }].slice(-15);
   const rootSchedule = (task.recurrence || task.recurrenceRules) && getTaskSeriesId(task) === task.id && task.scheduledTime
     ? captureBaselineFieldChanges(task, occurrenceDate, ['scheduledTime']) : undefined;
   return {
     dateId: tomorrowId, isInbox: false, segmentId: '', segmentName: '', scheduledTime: null, updatedAt: now,
-    ...((task.recurrence || task.recurrenceSeriesId || task.recurrenceRules) ? {
+    originalDateId,
+    rescheduleCount: (task.rescheduleCount ?? 0) + 1,
+    moveHistory,
+    ...(isRepeatingTask ? {
       recurrenceDateId: occurrenceDate, recurrenceCarry: action === 'carry-both' ? 'keep' : 'replace',
     } : {}),
     ...(rootSchedule && { recurrenceFieldChanges: rootSchedule }),
@@ -97,6 +104,9 @@ export function validateClosureReplay(intent: PendingDayClosure, documents: Arra
 
 export interface DayReviewInput {
   dayBoundaryHour?: number;
+  dayStartTime?: string;
+  dayEndTime?: string;
+  dayScheduleGraceMinutes?: number;
   dateId: string;
   tasks: SegmentTask[];
   triage: Record<string, TaskTriageAction>;

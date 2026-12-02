@@ -1,5 +1,7 @@
+import { Suspense, lazy } from 'react';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
-import { BreakRatingModal } from './BreakRatingModal';
+
+const BreakRatingModal = lazy(() => import('./BreakRatingModal').then((module) => ({ default: module.BreakRatingModal })));
 
 export function ChillSessionReview() {
   const timer = useFocusTimer();
@@ -8,15 +10,17 @@ export function ChillSessionReview() {
   if (!pendingSession) return null;
 
   return (
-    <BreakRatingModal
-      key={pendingSession.id}
-      session={pendingSession}
-      onSubmit={(rating, note) => {
-        timer.submitChillRating(rating, note);
-      }}
-      onSkip={() => {
-        timer.skipChillRating();
-      }}
-    />
+    <Suspense fallback={null}>
+      <BreakRatingModal
+        key={pendingSession.id}
+        session={pendingSession}
+        onSubmit={(rating, note) => {
+          timer.submitChillRating(rating, note);
+        }}
+        onSkip={() => {
+          timer.skipChillRating();
+        }}
+      />
+    </Suspense>
   );
 }

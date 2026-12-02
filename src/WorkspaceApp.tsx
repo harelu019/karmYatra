@@ -15,7 +15,6 @@ import { FocusTimerProvider } from "@/hooks/useFocusTimer";
 import { GlobalFloatingTimer } from "@/components/focus/GlobalFloatingTimer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CommandPalette } from "@/components/capture/CommandPalette";
-import { GlobalQuickAddModal } from "@/components/capture/GlobalQuickAddModal";
 import { MainLayout } from "@/components/layout/MainLayout";
 import { DesktopBridge } from "@/components/desktop/DesktopBridge";
 import { BreakImmersiveOverlay } from "@/components/focus/BreakImmersiveOverlay";
@@ -26,6 +25,8 @@ import { toast } from '@/lib/toast';
 import { useWorkspaceConnectionNotice } from "@/hooks/useWorkspaceConnectionNotice";
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
+
+const GlobalQuickAddModal = lazy(() => import("@/components/capture/GlobalQuickAddModal").then((module) => ({ default: module.GlobalQuickAddModal })));
 
 function trackedLazyPage(
   title: string,
@@ -206,7 +207,7 @@ function Router() {
                 <Route path="/habit-tracker"   component={HabitTracker} />
                 <Route path="/analysis"        component={Analysis} />
                 <Route path="/flashback"       component={Flashback} />
-                <Route path="/trophies"        component={Trophies} />
+                <Route path="/trophies">{settings.showTrophiesTab ? <Trophies /> : <Redirect to="/accomplishments" />}</Route>
                 <Route path="/focus"           component={Focus} />
                 <Route path="/settings"        component={Settings} />
                 <Route path="/guide"           component={Guide} />
@@ -268,7 +269,11 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
           <GlobalShortcuts />
           <GlobalFloatingTimer />
           <CommandPalette onOpenQuickAdd={handleOpenQuickAdd} />
-          <GlobalQuickAddModal isOpen={quickAddOpen} onClose={() => setQuickAddOpen(false)} initialText={quickAddInitialText} defaultDateId={quickAddDateId} />
+          {quickAddOpen && (
+            <Suspense fallback={null}>
+              <GlobalQuickAddModal isOpen onClose={() => setQuickAddOpen(false)} initialText={quickAddInitialText} defaultDateId={quickAddDateId} />
+            </Suspense>
+          )}
           <MainLayout onOpenQuickAdd={handleOpenQuickAdd}><Router /></MainLayout>
         </FocusTimerProvider>
       </AppDataProviders>

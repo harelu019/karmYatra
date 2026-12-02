@@ -204,7 +204,10 @@ export function CommandPalette({ onOpenQuickAdd, onStartDay, onEndDay }: Command
     { label: 'Keyboard shortcuts', icon: Settings, action: () => openKeyboardHelp(opener.current ?? undefined) },
   ].filter(item => matchesWorkspaceSearch(terms, item.label, 'keywords' in item ? item.keywords : ''));
   const navigation = [
-    ...NAV_SHORTCUTS.filter(item => item.href !== '/boards' || (FEATURES.taskBoards && settings.showMatrixTab))
+    ...NAV_SHORTCUTS.filter(item =>
+      (item.href !== '/boards' || (FEATURES.taskBoards && settings.showMatrixTab)) &&
+      (item.href !== '/trophies' || settings.showTrophiesTab)
+    )
       .map(item => ({ label: item.label, path: item.href, keywords: item.key, icon: Calendar })),
     { label: 'Break timer', path: '/focus?tab=break', keywords: 'rest timer', icon: Coffee },
     { label: 'How to use karmyatra.', path: '/guide', keywords: 'guide help docs', icon: Search },

@@ -55,6 +55,11 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
     createdOnDate: typeof candidate.createdOnDate === 'string' ? candidate.createdOnDate : undefined,
     archivedOnDate: typeof candidate.archivedOnDate === 'string' ? candidate.archivedOnDate : null,
     restDays: Array.isArray(candidate.restDays) ? candidate.restDays.filter((day): day is string => typeof day === 'string') : undefined,
+    isSystemHabit: candidate.isSystemHabit ? true : undefined,
+    systemHabitKind:
+      candidate.systemHabitKind === 'start_on_time' || candidate.systemHabitKind === 'end_on_time'
+        ? candidate.systemHabitKind
+        : undefined,
     createdAt: candidate.createdAt,
     updatedAt: candidate.updatedAt,
   };

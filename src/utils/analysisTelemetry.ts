@@ -20,9 +20,11 @@ import type { ReflectionEntry } from '@/hooks/useReflections';
 import type { WeeklyReview } from '@/hooks/useWeeklyReview';
 import { totalChillSeconds } from './chillTime';
 import { focusSecondsWithin, getReviewDayBounds } from './dayReviewSummary';
+import type { HabitLibraryRecords } from './habitLibrary';
 import { getHabitStreakStats, isScheduledOnDate } from './habitSchedule';
 import { getHabitTargetBounds, isHabitTargetMet } from './habitTargets';
 import { parseLocalDateId, toLocalDateId } from './localDate';
+import { taskTimestamp } from './taskLists';
 import { projectRecurringTasks } from './taskRecurrence';
 
 export interface ResolvedAnalysisWindow {
@@ -208,6 +210,18 @@ export interface AnalysisTelemetrySnapshot {
     pending: number;
     overduePending: number;
     completionRate: number | null;
+    trashedInWindowCount: number;
+    trashedTitlesSample: string[];
+    movedAwayInWindowCount: number;
+    totalReschedulesInWindow: number;
+    chronicallyDeferredTasks: Array<{
+      taskId: string;
+      title: string;
+      rescheduleCount: number;
+      originalDateId?: string;
+      currentDateId?: string;
+      status: string;
+    }>;
     byPriority: Record<1 | 2 | 3, { planned: number; finished: number }>;
     estimation: {
       calibratedCount: number;
@@ -220,6 +234,8 @@ export interface AnalysisTelemetrySnapshot {
   };
   habits: {
     activeCount: number;
+    archivedCount: number;
+    deletedHistoricalCount: number;
     scheduledOpportunities: number;
     completedCount: number;
     skippedCount: number;
@@ -235,9 +251,24 @@ export interface AnalysisTelemetrySnapshot {
     onTrackCount: number;
     atRiskCount: number;
     completedInWindowCount: number;
+    brokenCount: number;
+    archivedCount: number;
     checkInsInWindowCount: number;
     checkInWinRate: number | null;
     recentCheckInNotes: Array<{ goalId: string; goalTitle: string; date: string; health: string; note: string }>;
+  };
+  dayDiscipline: {
+    recordedDaysCount: number;
+    startedCount: number;
+    closedCount: number;
+    startOnTimeCount: number;
+    startLateCount: number;
+    endOnTimeCount: number;
+    endLateCount: number;
+    avgStartVarianceMinutes: number | null;
+    avgEndVarianceMinutes: number | null;
+    reopenedCount: number;
+    unclosedForgottenCount: number;
   };
   reflections: {
     entriesInWindow: ReflectionEntry[];
@@ -260,7 +291,9 @@ export interface ComputeAnalysisTelemetryInput {
   focusSessions: FocusSession[];
   chillSessions: ChillSession[];
   tasks: SegmentTask[];
+  trashedTasks?: SegmentTask[];
   habits: HabitDefinition[];
+  allHabitRecords?: HabitLibraryRecords;
   habitHistory: HabitHistory;
   goals: Goal[];
   reflections: ReflectionEntry[];
@@ -705,7 +738,9 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
     focusSessions,
     chillSessions,
     tasks,
+    trashedTasks = [],
     habits,
+    allHabitRecords = {},
     habitHistory,
     goals,
     reflections,
@@ -988,7 +1023,7 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
       ? [...eligibleRankedHabits].sort((a, b) => a.adherenceRate - b.adherenceRate || b.scheduled - a.scheduled)[0]
       : null;
 
-  // ── 3. Tasks Pillar ─────────────────────────────────────────────────────
+  // ── 3. Tasks Pillar + Honest Deferral & Trash Signals ───────────────────
   const currentTaskSummary = summarizeTasksInRange(
     tasks,
     window.dayIds,
@@ -999,12 +1034,65 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
     windowEndMs,
   );
 
+  const inWinDate = (d?: string) => Boolean(d && d >= window.startDateId && d <= window.endDateId);
+  const trashedInWindow = trashedTasks.filter((t) => {
+    const delMs = taskTimestamp(t.deletedAt);
+    const deletedInWinMs = delMs ? delMs >= windowStartMs && delMs < windowEndMs : false;
+    return deletedInWinMs || (!t.isInbox && inWinDate(t.dateId));
+  });
+  const trashedTitlesSample = trashedInWindow.slice(0, 8).map((t) => t.title);
+
+  let movedAwayInWindowCount = 0;
+  let totalReschedulesInWindow = 0;
+  const deferredMap = new Map<string, {
+    taskId: string;
+    title: string;
+    rescheduleCount: number;
+    originalDateId?: string;
+    currentDateId?: string;
+    status: string;
+  }>();
+
+  for (const task of [...tasks, ...trashedTasks]) {
+    if (task.isInbox) continue;
+    const historyInWin = (task.moveHistory ?? []).filter((m) => inWinDate(m.from) || inWinDate(m.to));
+    const movedFromWin =
+      historyInWin.some((m) => inWinDate(m.from) && task.dateId !== m.from) ||
+      (Boolean(task.originalDateId) && inWinDate(task.originalDateId) && task.dateId !== task.originalDateId);
+    const hasDeferredSignal =
+      movedFromWin ||
+      historyInWin.length > 0 ||
+      (inWinDate(task.dateId) && (task.rescheduleCount ?? 0) > 0);
+    if (!hasDeferredSignal) continue;
+    if (movedFromWin) movedAwayInWindowCount += 1;
+    const movesCount = historyInWin.length > 0 ? historyInWin.length : Math.max(1, task.rescheduleCount ?? 0);
+    totalReschedulesInWindow += movesCount;
+    const existing = deferredMap.get(task.id);
+    const count = Math.max(existing?.rescheduleCount ?? 0, task.rescheduleCount ?? movesCount);
+    deferredMap.set(task.id, {
+      taskId: task.id,
+      title: task.title,
+      rescheduleCount: count,
+      originalDateId: task.originalDateId,
+      currentDateId: task.dateId,
+      status: task.deletedAt ? 'trashed' : task.status,
+    });
+  }
+  const chronicallyDeferredTasks = [...deferredMap.values()]
+    .sort((a, b) => b.rescheduleCount - a.rescheduleCount)
+    .slice(0, 10);
+
+  const archivedHabitsCount = habits.filter((h) => Boolean(h.archivedAt)).length;
+  const deletedHistoricalHabitsCount = Object.values(allHabitRecords).filter((r) => Boolean(r?.deletedAt)).length;
+
   // ── 4. Goals Pillar ─────────────────────────────────────────────────────
   const activeGoals = goals.filter((goal) => goal.status === 'active');
   const shortTermCount = activeGoals.filter((goal) => goal.term === 'short').length;
   const longTermCount = activeGoals.filter((goal) => goal.term === 'long').length;
   const onTrackCount = activeGoals.filter((goal) => goal.health === 'on-track').length;
   const atRiskCount = activeGoals.filter((goal) => goal.health === 'at-risk').length;
+  const brokenGoalsCount = goals.filter((goal) => goal.status === 'broken').length;
+  const archivedGoalsCount = goals.filter((goal) => goal.status === 'archived').length;
   const completedInWindowCount = goals.filter((goal) => {
     if (goal.status !== 'completed' || !goal.completedAt) return false;
     const completedDayId = toLocalDateId(new Date(goal.completedAt));
@@ -1028,6 +1116,34 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
     }
   }
   recentCheckInNotes.sort((a, b) => b.date.localeCompare(a.date));
+
+  // ── 4b. Day Start / End Discipline Pillar ───────────────────────────────
+  const windowDayRecords = dayRecords.filter((r) => inWinDate(r.dateId));
+  const startVariances = windowDayRecords
+    .map((r) => r.startVarianceMinutes)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const endVariances = windowDayRecords
+    .map((r) => r.endVarianceMinutes)
+    .filter((v): v is number => typeof v === 'number' && Number.isFinite(v));
+  const dayDiscipline: AnalysisTelemetrySnapshot['dayDiscipline'] = {
+    recordedDaysCount: windowDayRecords.length,
+    startedCount: windowDayRecords.filter((r) => Boolean(r.startedAt)).length,
+    closedCount: windowDayRecords.filter((r) => r.status === 'closed' || Boolean(r.endedAt)).length,
+    startOnTimeCount: windowDayRecords.filter((r) => r.startStatus === 'on_time').length,
+    startLateCount: windowDayRecords.filter((r) => r.startStatus === 'late').length,
+    endOnTimeCount: windowDayRecords.filter((r) => r.endStatus === 'on_time').length,
+    endLateCount: windowDayRecords.filter((r) => r.endStatus === 'late').length,
+    avgStartVarianceMinutes:
+      startVariances.length > 0
+        ? Math.round(startVariances.reduce((s, v) => s + v, 0) / startVariances.length)
+        : null,
+    avgEndVarianceMinutes:
+      endVariances.length > 0
+        ? Math.round(endVariances.reduce((s, v) => s + v, 0) / endVariances.length)
+        : null,
+    reopenedCount: windowDayRecords.filter((r) => Boolean(r.reopenedAt)).length,
+    unclosedForgottenCount: windowDayRecords.filter((r) => r.dateId < todayId && r.status === 'open').length,
+  };
 
   // ── 5. Reflections & Reviews Pillar ─────────────────────────────────────
   const currentReflections = summarizeReflectionsInRange(reflections, dayRecords, window.dayIds, weeklyReviews);
@@ -1257,11 +1373,18 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
       pending: currentTaskSummary.pending,
       overduePending: currentTaskSummary.overduePending,
       completionRate: currentTaskSummary.completionRate,
+      trashedInWindowCount: trashedInWindow.length,
+      trashedTitlesSample,
+      movedAwayInWindowCount,
+      totalReschedulesInWindow,
+      chronicallyDeferredTasks,
       byPriority: currentTaskSummary.byPriority,
       estimation: currentTaskSummary.estimation,
     },
     habits: {
       activeCount: nonDeletedHabits.length,
+      archivedCount: archivedHabitsCount,
+      deletedHistoricalCount: deletedHistoricalHabitsCount,
       scheduledOpportunities: currentHabitSummary.scheduledOpportunities,
       completedCount: currentHabitSummary.completedCount,
       skippedCount: currentHabitSummary.skippedCount,
@@ -1277,11 +1400,14 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
       onTrackCount,
       atRiskCount,
       completedInWindowCount,
+      brokenCount: brokenGoalsCount,
+      archivedCount: archivedGoalsCount,
       checkInsInWindowCount: recentCheckInNotes.length,
       checkInWinRate:
         recentCheckInNotes.length > 0 ? Math.round((onTrackCheckIns / recentCheckInNotes.length) * 100) : null,
       recentCheckInNotes: recentCheckInNotes.slice(0, 8),
     },
+    dayDiscipline,
     reflections: {
       entriesInWindow: currentReflections.entriesInWindow,
       daysJournaled: currentReflections.daysJournaled,

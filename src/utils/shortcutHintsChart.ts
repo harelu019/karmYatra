@@ -19,6 +19,7 @@ export interface ContextualHintsOptions {
   bindings: Record<string, string>;
   enableCharacterShortcuts: boolean;
   includeTaskBoards?: boolean;
+  includeTrophies?: boolean;
 }
 
 const ROUTE_TITLES: Record<string, string> = {
@@ -51,11 +52,13 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     bindings,
     enableCharacterShortcuts,
     includeTaskBoards = FEATURES.taskBoards,
+    includeTrophies = false,
   } = options;
   const cleanRoute = route.split('?')[0] || '/';
 
   const resolve = (id: string, label: string): ShortcutHintItem | null => {
     if (id === 'nav:b' && !includeTaskBoards) return null;
+    if (id === 'nav:y' && !includeTrophies) return null;
     const binding = shortcutBinding(bindings, id);
     if (!binding || !shortcutPermitted(binding, enableCharacterShortcuts)) return null;
     return { id, label, binding };

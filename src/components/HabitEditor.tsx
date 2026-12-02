@@ -6,6 +6,7 @@ import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitSchedule, HabitTargetOperator, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
 import { getHabitBacklog } from '../utils/habitSchedule';
+import { isSystemHabit } from '../utils/dayScheduleTiming';
 import { HabitIconPicker } from './habits/HabitIcon';
 
 interface HabitEditorProps {
@@ -193,6 +194,11 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
             <div className="min-w-0">
               <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">Edit Habit</p>
               <h2 className="truncate text-base font-bold text-foreground">{habit.name}</h2>
+              {isSystemHabit(habit) && (
+                <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
+                  Built-in day-timing habit · Auto-logged · Archive only
+                </p>
+              )}
             </div>
             <button
               type="button"

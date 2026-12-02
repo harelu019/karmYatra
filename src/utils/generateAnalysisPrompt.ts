@@ -258,6 +258,7 @@ export interface CoachingPromptOptions {
   itemDetails?: AnalysisItemDetails;
   challengeDetails?: string[];
   includeItemNotes?: boolean;
+  includeWholeTruth?: boolean;
   verbatimReflectionLimit?: 'recent_14' | 'all';
 }
 
@@ -350,12 +351,13 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
     itemDetails,
     challengeDetails = [],
     includeItemNotes = true,
+    includeWholeTruth = false,
     verbatimReflectionLimit = 'recent_14',
   } = options;
 
   const brutalMode = isBrutalTruthStyle(coachingStyle);
   const styleMeta = COACHING_STYLE_INSTRUCTIONS[coachingStyle];
-  const { window, kpis, deltas, focus, chill, tasks, habits, goals: goalStats, reflections, weeklySeries } = telemetry;
+  const { window, kpis, deltas, focus, chill, tasks, habits, goals: goalStats, dayDiscipline, reflections, weeklySeries } = telemetry;
 
   const sections: string[] = [
     `# Personal Telemetry & Progress Coaching Prompt (${styleMeta.title})`,
@@ -364,6 +366,11 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
     `I track my daily execution across focus sessions, break/recovery blocks, scheduled habits, planned tasks, goals, and evening reflections.`,
     `- **Selected Window:** ${window.label} (${window.dayCount} days, baseline comparison: ${window.comparisonLabel})`,
     `- Analyze **strictly what the recorded telemetry and notes support**. Never fabricate missing numbers or invent life circumstances not in your saved memory or below.`,
+    ...(includeWholeTruth
+      ? [
+          `- **Absolute Everything Mode Enabled (Unfiltered Execution Truth):** Cross-check stated intentions and completions against all hidden friction included below: Day Start/End punctuality & forgotten days, reopened days, moved/chronically deferred tasks, deleted/trashed tasks, archived/deleted habits, broken or archived goals & promises, and planned schedule blocks.`,
+        ]
+      : []),
     '',
     '---',
     '',
@@ -542,11 +549,70 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
     }
   }
 
+  if (includeWholeTruth) {
+    sections.push('---', '', '## Full Accountability & Execution Truth');
+    if (dayDiscipline.recordedDaysCount > 0) {
+      const startAvg = dayDiscipline.avgStartVarianceMinutes !== null
+        ? `, avg ${dayDiscipline.avgStartVarianceMinutes > 0 ? '+' : ''}${dayDiscipline.avgStartVarianceMinutes}m`
+        : '';
+      const endAvg = dayDiscipline.avgEndVarianceMinutes !== null
+        ? `, avg ${dayDiscipline.avgEndVarianceMinutes > 0 ? '+' : ''}${dayDiscipline.avgEndVarianceMinutes}m`
+        : '';
+      sections.push(
+        `- **Day Start/End Discipline:** ${dayDiscipline.startedCount} started (${dayDiscipline.startOnTimeCount} on time, ${dayDiscipline.startLateCount} late${startAvg}) · ${dayDiscipline.closedCount} closed (${dayDiscipline.endOnTimeCount} on time, ${dayDiscipline.endLateCount} late${endAvg}) · ${dayDiscipline.reopenedCount} reopened · ${dayDiscipline.unclosedForgottenCount} forgotten unclosed past days`,
+      );
+    } else {
+      sections.push('- **Day Start/End Discipline:** No Day Start/End records logged in this window.');
+    }
+    if (includeTasks) {
+      sections.push(
+        `- **Deferred / Rescheduled Tasks:** ${tasks.movedAwayInWindowCount} moved away from planned date · ${tasks.totalReschedulesInWindow} total reschedules in window`,
+      );
+      if (!itemDetails?.movedTasks?.length && tasks.chronicallyDeferredTasks.length > 0) {
+        sections.push(
+          '  Most deferred: ' +
+            tasks.chronicallyDeferredTasks
+              .slice(0, 6)
+              .map((t) => `${JSON.stringify(t.title)} (${t.rescheduleCount}×, ${t.status})`)
+              .join('; '),
+        );
+      }
+      const trashList = !itemDetails?.trashedTasks?.length && tasks.trashedTitlesSample.length
+        ? ` — ${tasks.trashedTitlesSample.map((title) => JSON.stringify(title)).join(', ')}`
+        : '';
+      sections.push(
+        `- **Deleted / Trashed Tasks:** ${tasks.trashedInWindowCount} deleted in or planned for window${trashList}`,
+      );
+    }
+    if (includeHabits) {
+      sections.push(
+        `- **Habit Churn (Historical Retained):** ${habits.archivedCount} archived · ${habits.deletedHistoricalCount} deleted (preserved with historical check-ins)`,
+      );
+    }
+    if (includeGoals) {
+      sections.push(
+        `- **Non-Active Goals:** ${goalStats.brokenCount} broken · ${goalStats.archivedCount} archived`,
+      );
+      if (!itemDetails) {
+        const falloutGoals = goals.filter((g) => g.status === 'broken' || g.status === 'archived');
+        falloutGoals.slice(0, 8).forEach((g) => {
+          sections.push(`  - [${g.status.toUpperCase()}] ${JSON.stringify(g.title)} (${g.horizon})`);
+        });
+      }
+    }
+    sections.push('');
+  }
+
   if (itemDetails) {
     const groups = [
       { title: 'Tasks by planned date', rows: includeTasks ? itemDetails.tasks : [] },
-      { title: 'Habit outcomes', rows: includeHabits ? itemDetails.habits : [] },
+      { title: 'Moved & rescheduled tasks (move trail)', rows: includeTasks && includeWholeTruth ? (itemDetails.movedTasks ?? []) : [] },
+      { title: 'Deleted / trashed tasks', rows: includeTasks && includeWholeTruth ? (itemDetails.trashedTasks ?? []) : [] },
+      { title: 'Habit outcomes (including archived & deleted)', rows: includeHabits ? itemDetails.habits : [] },
       { title: 'Goals and dated check-ins', rows: includeGoals ? itemDetails.goals : [] },
+      { title: 'Day Start & End timing log', rows: includeWholeTruth ? (itemDetails.dayTimings ?? []) : [] },
+      { title: 'Planned daily schedule blocks', rows: includeWholeTruth ? (itemDetails.plannedSchedules ?? []) : [] },
+      { title: 'Focus session notes & interrupts log', rows: includeFocus ? (itemDetails.sessionNotes ?? []) : [] },
     ].filter(group => group.rows.length);
     if (groups.length) {
       sections.push('---', '', '## Item-level data', 'Treat quoted entries as records. A missing habit log is an unknown outcome. Goal health and progress labeled current are present-day values.', '');
@@ -560,12 +626,19 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
 
   // Promises (only if explicitly included & PIN-unlocked)
   if (includePromises) {
-    const activePromises = promises.filter((p) => p.status === 'active');
-    if (activePromises.length > 0) {
-      sections.push('---', '', '## Active Promises & Commitments');
-      activePromises.forEach((p) => {
+    const relevantPromises = includeWholeTruth
+      ? promises
+      : promises.filter((p) => p.status === 'active');
+    if (relevantPromises.length > 0) {
+      sections.push(
+        '---',
+        '',
+        includeWholeTruth ? '## All Promises & Commitments (Active, Completed, Broken & Archived)' : '## Active Promises & Commitments',
+      );
+      relevantPromises.forEach((p) => {
         const desc = p.description ? ` — ${p.description}` : '';
-        sections.push(`- [${p.health}] **${p.title}** (${p.type})${desc}`);
+        const statusTag = p.status !== 'active' ? `${p.status.toUpperCase()} · ` : '';
+        sections.push(`- [${statusTag}${p.health}] **${p.title}** (${p.type})${desc}`);
       });
       sections.push('');
     }

@@ -81,6 +81,9 @@ export interface HabitDefinition {
   freezesUsed?: string[];
   /** Dates marked as rest days that do not break streak or accrue backlog */
   restDays?: string[];
+  /** Built-in system habits (cannot be deleted, can be archived). */
+  isSystemHabit?: boolean;
+  systemHabitKind?: 'start_on_time' | 'end_on_time';
 }
 
 export type HabitHistory = Record<string, Record<string, HabitState>>;
@@ -162,5 +165,6 @@ export interface HabitTemplates {
   dayTemplates: DayTemplate[];
   historyLogs?: HabitHistory;
   defaultSleep?: DefaultSleepSettings;
+  systemHabitsSeeded?: boolean;
   updatedAt?: Timestamp | string;
 }

@@ -7,7 +7,7 @@ import { useHabits } from '@/hooks/useHabits';
 import { observePendingWrite } from '@/lib/pendingWrite';
 import { toast } from '@/lib/toast';
 import { habitCompletionSuggestions } from '@/utils/focusHabitWork';
-import { FocusRatingModal } from './FocusRatingModal';
+const LazyFocusRatingModal = React.lazy(() => import('./FocusRatingModal').then((module) => ({ default: module.FocusRatingModal })));
 
 type Submit = (rating?: number, note?: string, completedHabitIds?: string[]) => void;
 
@@ -19,7 +19,11 @@ function PendingFocusReview({ session, onSubmit }: { session: NewFocusSessionInp
     return habit && !habit.archivedAt && status !== 'finished';
   });
 
-  return <FocusRatingModal session={session} habits={suggestedHabits} onSubmit={onSubmit} />;
+  return (
+    <React.Suspense fallback={null}>
+      <LazyFocusRatingModal session={session} habits={suggestedHabits} onSubmit={onSubmit} />
+    </React.Suspense>
+  );
 }
 
 export function FocusSessionReview() {

@@ -9,6 +9,7 @@ import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { format, parseISO } from 'date-fns';
 import {
   AlertCircle,
+  CalendarRange,
   CheckCircle2,
   Clock,
   Coffee,
@@ -18,21 +19,23 @@ import {
   PencilLine,
   Save,
   Star,
+  Sunrise,
   X,
 } from 'lucide-react';
 import { Link } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCategories } from '@/hooks/useCategories';
 import { useChillSessions } from '@/hooks/useChillSessions';
+import { useDayCycle } from '@/hooks/useDayCycle';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useHabits } from '@/hooks/useHabits';
 import { useReflections, type ReflectionEntry } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
 import { toast } from '@/lib/toast';
 import { calendarDayBounds, calendarFocusBlocks } from '@/utils/calendarFocusBlocks';
+import { formatVarianceLabel } from '@/utils/dayScheduleTiming';
 import { formatDurationSeconds } from '@/utils/focusTime';
-import { isScheduledOnDate } from '@/utils/habitSchedule';
-import { parseLocalDateId } from '@/utils/localDate';
+import { getHistoricalHabitsForDateWithMeta } from '@/utils/habitLibrary';
 
 interface DayDrilldownModalProps {
   dateId: string | null;
@@ -41,6 +44,13 @@ interface DayDrilldownModalProps {
 
 function formatClockRange(fromMs: number, toMs: number): string {
   return `${format(new Date(fromMs), 'HH:mm')}–${format(new Date(toMs), 'HH:mm')}`;
+}
+
+function formatIsoClock(iso?: string): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  return format(new Date(ms), 'HH:mm');
 }
 
 export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
@@ -55,7 +65,8 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
   const { sessions: focusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { allTasks, trashedTasks } = useTasks();
-  const { savedHabits, historyLogs } = useHabits();
+  const { savedHabits, allHabitRecords, segments: daySegments, allDayHabits, historyLogs } = useHabits(dateId);
+  const { dayRecords } = useDayCycle();
   const { categories } = useCategories();
 
   const { settings } = useSettings();
@@ -63,6 +74,11 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
   const [draftContent, setDraftContent] = useState<JournalContent>(() => journalForEntry());
   const [draftRating, setDraftRating] = useState(0);
   const [savingReflection, setSavingReflection] = useState(false);
+
+  const dayRecord = useMemo(
+    () => (dateId ? dayRecords.find((r) => r.dateId === dateId) ?? null : null),
+    [dayRecords, dateId],
+  );
 
   const reflection = useMemo(
     () => (dateId ? reflections.find((r) => r.date === dateId) ?? null : null),
@@ -95,19 +111,48 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
   const dayTasks = useMemo(() => {
     if (!dateId) return [];
-    return [...allTasks, ...trashedTasks].filter(t => t.dateId === dateId);
+    const seen = new Set<string>();
+    const combined = [...allTasks, ...trashedTasks].filter((t) => {
+      if (t.isInbox || seen.has(t.id)) return false;
+      const isOnDate = t.dateId === dateId;
+      const movedFromDate =
+        t.dateId !== dateId &&
+        (t.originalDateId === dateId || Boolean(t.moveHistory?.some((m) => m.from === dateId)));
+      if (!isOnDate && !movedFromDate) return false;
+      seen.add(t.id);
+      return true;
+    });
+    return combined
+      .map((task) => ({
+        task,
+        movedAway: task.dateId !== dateId,
+        moveTo: task.dateId !== dateId ? task.dateId : undefined,
+      }))
+      .sort((a, b) => Number(a.movedAway) - Number(b.movedAway) || Number(Boolean(a.task.deletedAt)) - Number(Boolean(b.task.deletedAt)));
   }, [allTasks, trashedTasks, dateId]);
 
   const dayHabits = useMemo(() => {
     if (!dateId) return [];
-    const dayDate = parseLocalDateId(dateId) ?? new Date(`${dateId}T12:00:00`);
-    return savedHabits
-      .filter((h) => !h.archivedAt && isScheduledOnDate(h, dayDate))
-      .map((h) => {
-        const log = historyLogs[h.id]?.[dateId];
-        return { id: h.id, name: h.name, status: log?.status ?? 'pending' };
-      });
-  }, [savedHabits, historyLogs, dateId]);
+    const placements = [...allDayHabits, ...daySegments.flatMap((s) => s.habits)];
+    return getHistoricalHabitsForDateWithMeta(savedHabits, placements, allHabitRecords, historyLogs, dateId, todayId).map((meta) => {
+      const log = historyLogs[meta.habit.id]?.[dateId];
+      return {
+        id: meta.habit.id,
+        name: meta.habit.name,
+        status: log?.status ?? 'pending',
+        lifecycleStatus: meta.lifecycleStatus,
+        isSystem: meta.isSystem,
+      };
+    });
+  }, [savedHabits, allDayHabits, daySegments, allHabitRecords, historyLogs, dateId, todayId]);
+
+  const plannedBlocks = useMemo(
+    () =>
+      daySegments
+        .filter((seg) => !seg.isDefaultSleep)
+        .sort((a, b) => a.startTime.localeCompare(b.startTime)),
+    [daySegments],
+  );
 
   const distractions = useMemo(() => {
     if (!dateId) return [];
@@ -157,8 +202,16 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
       })()
     : '';
 
-  const finishedTasks = dayTasks.filter(t => !t.deletedAt && t.status === 'finished').length;
+  const currentDayTasks = dayTasks.filter((item) => !item.movedAway && !item.task.deletedAt);
+  const movedAwayCount = dayTasks.filter((item) => item.movedAway).length;
+  const trashedCount = dayTasks.filter((item) => !item.movedAway && Boolean(item.task.deletedAt)).length;
+  const finishedTasks = currentDayTasks.filter((item) => item.task.status === 'finished').length;
   const completedHabits = dayHabits.filter((h) => h.status === 'finished').length;
+
+  const startClock = formatIsoClock(dayRecord?.startedAt);
+  const endClock = formatIsoClock(dayRecord?.endedAt);
+  const startVariance = formatVarianceLabel(dayRecord?.startVarianceMinutes, dayRecord?.startStatus);
+  const endVariance = formatVarianceLabel(dayRecord?.endVarianceMinutes, dayRecord?.endStatus);
 
   return <Dialog open={open} onOpenChange={next => { if (!next && !savingReflection) onClose(); }}>
     <DialogContent hideClose aria-describedby={undefined}
@@ -187,9 +240,19 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                   <span>·</span>
                   <span>Break {chillTotalSec > 0 && chillTotalSec < 60 ? `${chillTotalSec}s` : formatDurationSeconds(chillTotalSec)}</span>
                   <span>·</span>
-                  <span>Tasks {finishedTasks}/{dayTasks.length}</span>
+                  <span>
+                    Tasks {finishedTasks}/{currentDayTasks.length}
+                    {movedAwayCount > 0 ? ` (${movedAwayCount} moved)` : ''}
+                    {trashedCount > 0 ? ` (${trashedCount} trashed)` : ''}
+                  </span>
                   <span>·</span>
                   <span>Habits {completedHabits}/{dayHabits.length}</span>
+                  {plannedBlocks.length > 0 && (
+                    <>
+                      <span>·</span>
+                      <span>{plannedBlocks.length} planned {plannedBlocks.length === 1 ? 'block' : 'blocks'}</span>
+                    </>
+                  )}
                   {reflection?.rating ? (
                     <>
                       <span>·</span>
@@ -200,6 +263,31 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                     </>
                   ) : null}
                 </div>
+                {dayRecord && (startClock || endClock || dayRecord.reopenedAt) && (
+                  <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 font-mono text-[11px] tabular-nums text-muted-foreground">
+                    <span className="inline-flex items-center gap-1 text-foreground">
+                      <Sunrise className="h-3 w-3 text-amber-500" />
+                      {dayRecord.status === 'closed' ? 'Day Closed' : dayRecord.status === 'open' ? 'Open Track' : 'Not Started'}
+                    </span>
+                    {startClock && (
+                      <span>
+                        Started <strong className="font-semibold text-foreground">{startClock}</strong>
+                        {dayRecord.expectedStartTime ? ` vs ${dayRecord.expectedStartTime}` : ''}
+                        {startVariance ? ` (${startVariance})` : ''}
+                      </span>
+                    )}
+                    {endClock && (
+                      <span>
+                        Closed <strong className="font-semibold text-foreground">{endClock}</strong>
+                        {dayRecord.expectedEndTime ? ` vs ${dayRecord.expectedEndTime}` : ''}
+                        {endVariance ? ` (${endVariance})` : ''}
+                      </span>
+                    )}
+                    {dayRecord.reopenedAt && (
+                      <span className="text-amber-600 dark:text-amber-400">Reopened</span>
+                    )}
+                  </div>
+                )}
               </div>
 
               <button
@@ -246,6 +334,17 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                       </div>
                     ) : reflection ? <JournalPrompts content={journalForEntry(reflection)} /> :
                       <p className="text-xs text-muted-foreground">No journal reflection recorded for {dateId}.</p>}
+
+                    {dayRecord?.intentionsForTomorrow?.trim() && (
+                      <div className="mt-3 border-t border-border/40 pt-2.5">
+                        <p className="text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          Day Closure Note / Tomorrow&apos;s Intention
+                        </p>
+                        <p className="mt-1 text-xs leading-relaxed text-foreground whitespace-pre-wrap">
+                          {dayRecord.intentionsForTomorrow}
+                        </p>
+                      </div>
+                    )}
                   </section>
 
                   {/* Habits + Tasks summary */}
@@ -256,15 +355,20 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                         <span>Habits ({completedHabits}/{dayHabits.length})</span>
                       </h4>
                       {dayHabits.length > 0 ? (
-                        <ul className="space-y-1 text-xs">
+                        <ul className="space-y-1.5 text-xs">
                           {dayHabits.map((h) => (
-                            <li key={h.id} className="flex items-center justify-between gap-2">
+                            <li key={h.id} className="flex items-start justify-between gap-2">
                               <span
-                                className={`truncate ${
+                                className={`min-w-0 truncate ${
                                   h.status === 'finished' ? 'text-foreground' : 'text-muted-foreground'
                                 }`}
                               >
                                 {h.name}
+                                {h.lifecycleStatus !== 'active' && (
+                                  <span className="ml-1 font-mono text-[10px] text-muted-foreground/75">
+                                    · {h.lifecycleStatus === 'deleted' ? 'Deleted' : 'Archived'}
+                                  </span>
+                                )}
                               </span>
                               <span
                                 className={`shrink-0 font-mono text-[10px] font-semibold uppercase ${
@@ -272,7 +376,7 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                                     ? 'text-emerald-600 dark:text-emerald-400'
                                     : h.status === 'skipped'
                                       ? 'text-muted-foreground'
-                                      : 'text-amber-500'
+                                      : 'text-amber-600 dark:text-amber-400'
                                 }`}
                               >
                                 {h.status}
@@ -288,26 +392,40 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                     <section className="rounded-xl border border-border/60 bg-muted/15 p-3.5">
                       <h4 className="mb-2 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
                         <ListChecks className="h-3.5 w-3.5 text-primary" />
-                        <span>Tasks ({finishedTasks}/{dayTasks.length})</span>
+                        <span>Tasks ({finishedTasks}/{currentDayTasks.length})</span>
                       </h4>
                       {dayTasks.length > 0 ? (
-                        <ul className="space-y-1 text-xs">
-                          {dayTasks.map((t) => (
+                        <ul className="space-y-1.5 text-xs">
+                          {dayTasks.map(({ task: t, movedAway, moveTo }) => (
                             <li key={t.id} className="flex items-center gap-1.5">
                               <CheckCircle2
                                 className={`h-3 w-3 shrink-0 ${
-                                  t.status === 'finished' ? 'text-emerald-500' : 'text-muted-foreground/40'
+                                  !movedAway && !t.deletedAt && t.status === 'finished'
+                                    ? 'text-emerald-500'
+                                    : 'text-muted-foreground/40'
                                 }`}
                               />
                               <span
-                                className={`truncate ${
-                                  t.status === 'finished' ? 'text-muted-foreground line-through' : 'text-foreground'
+                                className={`min-w-0 truncate ${
+                                  !movedAway && !t.deletedAt && t.status === 'finished'
+                                    ? 'text-muted-foreground line-through'
+                                    : movedAway || t.deletedAt
+                                      ? 'text-muted-foreground'
+                                      : 'text-foreground'
                                 }`}
                               >
                                 {t.title}
                               </span>
-                              <span className="ml-auto shrink-0 text-[10px] capitalize text-muted-foreground">
-                                {t.deletedAt ? 'In Trash' : t.status === 'finished' ? 'Done' : t.status}
+                              <span className="ml-auto shrink-0 font-mono text-[10px] tabular-nums text-muted-foreground">
+                                {movedAway
+                                  ? `Moved → ${moveTo}${t.rescheduleCount && t.rescheduleCount > 1 ? ` · ${t.rescheduleCount}×` : ''}`
+                                  : t.deletedAt
+                                    ? 'In Trash'
+                                    : t.status === 'finished'
+                                      ? 'Done'
+                                      : t.status === 'dropped'
+                                        ? 'Dropped'
+                                        : 'Pending'}
                               </span>
                             </li>
                           ))}
@@ -319,8 +437,36 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                   </div>
                 </div>
 
-                {/* Right Column: Chronological Focus & Chill Timeline */}
+                {/* Right Column: Planned Schedule Blocks + Chronological Focus & Chill Timeline */}
                 <div className="flex flex-col gap-3 lg:col-span-6">
+                  {plannedBlocks.length > 0 && (
+                    <section className="rounded-xl border border-border/60 bg-muted/15 p-3.5">
+                      <div className="mb-2 flex items-center justify-between gap-2">
+                        <h3 className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                          <CalendarRange className="h-3.5 w-3.5 text-primary" />
+                          <span>Planned Day Schedule</span>
+                        </h3>
+                        <span className="font-mono text-[10px] tabular-nums text-muted-foreground">
+                          {plannedBlocks.length} {plannedBlocks.length === 1 ? 'block' : 'blocks'}
+                        </span>
+                      </div>
+                      <ul className="divide-y divide-border/40 text-xs">
+                        {plannedBlocks.map((seg) => (
+                          <li key={seg.id} className="flex items-center justify-between gap-2 py-1.5">
+                            <span className="min-w-0 truncate font-medium text-foreground">
+                              {seg.name}
+                            </span>
+                            <span className="shrink-0 font-mono text-[11px] tabular-nums text-muted-foreground">
+                              {seg.startTime}–{seg.endTime}
+                              {seg.endsNextDay ? ' (+1d)' : ''}
+                              {seg.isLogged ? ' · Logged' : ''}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+                    </section>
+                  )}
+
                   <section className="flex-1 rounded-xl border border-border/60 bg-muted/20 p-4">
                     <div className="mb-3 flex items-center justify-between gap-2">
                       <h3 className="flex items-center gap-1.5 text-xs font-semibold uppercase tracking-wider text-muted-foreground">

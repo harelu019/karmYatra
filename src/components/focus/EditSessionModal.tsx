@@ -1,103 +1,204 @@
+import * as React from 'react';
+import { Check, Star, Timer, Trash2, X } from 'lucide-react';
+import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
-import * as React from "react";
-import { X, Check, Trash2, Edit } from "lucide-react";
-import { FocusMode, FocusSession, FocusSubject } from "@/types/focus";
-import { useTasks } from "@/hooks/useTasks";
-import { toast } from "@/lib/toast";
+import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
+import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
+import { useTasks } from '@/hooks/useTasks';
+import { toast } from '@/lib/toast';
+import { FocusSession, FocusSubject } from '@/types/focus';
+import { formatDurationSeconds } from '@/utils/focusTime';
 
 interface EditSessionModalProps {
   session: FocusSession | null;
   onClose: () => void;
   onSave: (sessionId: string, edits: Partial<FocusSession>) => Promise<void>;
   onDelete: (sessionId: string) => Promise<void>;
+  anchorElement?: HTMLElement | null;
 }
 
 function toLocalDateTimeInput(value: string): string {
   const date = new Date(value);
   if (!Number.isFinite(date.getTime())) return '';
-  const pad = (part: number) => String(part).padStart(2, '0');
-  return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
+  const local = new Date(date.getTime() - date.getTimezoneOffset() * 60_000);
+  return local.toISOString().slice(0, 19);
 }
 
-function SessionDateTime({ value, onChange, label }: { value: string; onChange: (value: string) => void; label: string }) {
+function SessionDateTime({
+  value,
+  onChange,
+  label,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  label: string;
+}) {
   const [date = '', time = ''] = value.split('T');
-  const fieldClass = 'w-full rounded-lg border border-border bg-muted/30 px-2 py-1.5 text-xs';
-  return <div role="group" aria-label={label} className="space-y-1">
-    <span className="text-xs text-muted-foreground">{label}</span>
-    <DateField aria-label={label + ' date'} value={date} onChange={(event) => onChange(event.target.value + 'T' + time)} className={fieldClass} required />
-    <input type="time" aria-label={label + ' time'} value={time} onChange={(event) => onChange(date + 'T' + event.target.value)} className={fieldClass} required />
-  </div>;
+  const fieldClass =
+    'h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 text-xs text-foreground tabular-nums transition-colors focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary';
+
+  return (
+    <div role="group" aria-label={label} className="space-y-1.5">
+      <span className="block text-xs font-medium text-muted-foreground">{label}</span>
+      <DateField
+        aria-label={`${label} date`}
+        value={date}
+        onChange={(event) => onChange(`${event.target.value}T${time}`)}
+        className={fieldClass}
+        required
+      />
+      <input
+        type="time"
+        step="1"
+        aria-label={`${label} time`}
+        value={time}
+        onChange={(event) => onChange(`${date}T${event.target.value}`)}
+        className={fieldClass}
+        required
+      />
+    </div>
+  );
 }
+
+const RATING_LABELS: Record<number, string> = {
+  1: 'Struggled',
+  2: 'Distracted',
+  3: 'Moderate',
+  4: 'Strong focus',
+  5: 'Peak flow',
+};
 
 export function EditSessionModal({
   session,
   onClose,
   onSave,
   onDelete,
+  anchorElement,
 }: EditSessionModalProps) {
+  const renderedSession = useExitRetainedValue(session);
+  return renderedSession ? (
+    <EditSessionDialogContent
+      key={renderedSession.id}
+      session={renderedSession}
+      open={Boolean(session)}
+      onClose={onClose}
+      onSave={onSave}
+      onDelete={onDelete}
+      anchorElement={anchorElement}
+    />
+  ) : null;
+}
+
+function EditSessionDialogContent({
+  session,
+  open,
+  onClose,
+  onSave,
+  onDelete,
+  anchorElement,
+}: {
+  session: FocusSession;
+  open: boolean;
+  onClose: () => void;
+  onSave: (sessionId: string, edits: Partial<FocusSession>) => Promise<void>;
+  onDelete: (sessionId: string) => Promise<void>;
+  anchorElement?: HTMLElement | null;
+}) {
   const { allTasks } = useTasks();
 
-  const [startedAt, setStartedAt] = React.useState('');
-  const [endedAt, setEndedAt] = React.useState('');
-  const [subject, setSubject] = React.useState<FocusSubject>("other");
-  const [taskId, setTaskId] = React.useState<string>("");
-  const [rating, setRating] = React.useState<number>(4);
-  const [notes, setNotes] = React.useState<string>("");
+  const [startedAt, setStartedAt] = React.useState(() => toLocalDateTimeInput(session.startedAt));
+  const [endedAt, setEndedAt] = React.useState(() => toLocalDateTimeInput(session.endedAt));
+  const [subject, setSubject] = React.useState<FocusSubject>((session.subject as FocusSubject) || 'other');
+  const [taskId, setTaskId] = React.useState<string>(session.taskId || '');
+  const [rating, setRating] = React.useState<number | undefined>(
+    typeof session.rating === 'number' && session.rating >= 1 && session.rating <= 5 ? session.rating : undefined,
+  );
+  const [notes, setNotes] = React.useState<string>(session.notes || session.ratingNote || '');
   const [submitting, setSubmitting] = React.useState(false);
+  const [deleting, setDeleting] = React.useState(false);
   const [confirmDelete, setConfirmDelete] = React.useState(false);
+  const [error, setError] = React.useState('');
 
   React.useEffect(() => {
-    if (session) {
-      setStartedAt(toLocalDateTimeInput(session.startedAt));
-      setEndedAt(toLocalDateTimeInput(session.endedAt));
-      setSubject((session.subject as FocusSubject) || "other");
-      setTaskId(session.taskId || "");
-      setRating(session.rating || 4);
-      setNotes(session.notes || session.ratingNote || "");
-      setConfirmDelete(false);
-    }
+    setStartedAt(toLocalDateTimeInput(session.startedAt));
+    setEndedAt(toLocalDateTimeInput(session.endedAt));
+    setSubject((session.subject as FocusSubject) || 'other');
+    setTaskId(session.taskId || '');
+    setRating(
+      typeof session.rating === 'number' && session.rating >= 1 && session.rating <= 5
+        ? session.rating
+        : undefined,
+    );
+    setNotes(session.notes || session.ratingNote || '');
+    setConfirmDelete(false);
+    setError('');
   }, [session]);
 
-  if (!session) return null;
+  const oldStart = Date.parse(session.startedAt);
+  const oldEnd = Date.parse(session.endedAt);
+  const previewStart = startedAt === toLocalDateTimeInput(session.startedAt) ? oldStart : Date.parse(startedAt);
+  const previewEnd = endedAt === toLocalDateTimeInput(session.endedAt) ? oldEnd : Date.parse(endedAt);
+  const changedTime = previewStart !== oldStart || previewEnd !== oldEnd;
+  const scale = oldEnd > oldStart ? (previewEnd - previewStart) / (oldEnd - oldStart) : 1;
+  const derivedSeconds =
+    Number.isFinite(previewStart) && Number.isFinite(previewEnd) && previewEnd > previewStart
+      ? Math.max(
+          1,
+          changedTime
+            ? Math.round(
+                session.activeIntervals?.length && Number.isFinite(scale)
+                  ? session.durationSeconds * scale
+                  : (previewEnd - previewStart) / 1000,
+              )
+            : session.durationSeconds,
+        )
+      : 0;
+  const derivedLabel = derivedSeconds < 60 ? `${derivedSeconds}s` : formatDurationSeconds(derivedSeconds);
 
-  const handleSave = async (e: React.FormEvent) => {
-    e.preventDefault();
-    const oldStart = Date.parse(session.startedAt), oldEnd = Date.parse(session.endedAt);
-    const startMs = startedAt === toLocalDateTimeInput(session.startedAt) ? oldStart : Date.parse(startedAt);
-    const endMs = endedAt === toLocalDateTimeInput(session.endedAt) ? oldEnd : Date.parse(endedAt);
-    const changedTime = startMs !== oldStart || endMs !== oldEnd;
-    const scale = (endMs - startMs) / (oldEnd - oldStart);
-    const durationSeconds = changedTime ? Math.round(session.activeIntervals?.length && Number.isFinite(scale)
-      ? session.durationSeconds * scale : (endMs - startMs) / 1000) : session.durationSeconds;
-    if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs <= startMs) {
-      toast.error("End time must be after start time");
+  const modeLabel =
+    session.mode === 'ultradian'
+      ? 'Ultradian sprint'
+      : session.mode === 'flow'
+        ? 'Flow state'
+        : 'Pomodoro focus';
+  const subtitle = session.isManual ? `${modeLabel} · Added manually` : `${modeLabel} · Recorded focus`;
+
+  const handleSave = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setError('');
+    if (!Number.isFinite(previewStart) || !Number.isFinite(previewEnd) || previewEnd <= previewStart) {
+      setError('End time must be at least one second after start time.');
       return;
     }
     setSubmitting(true);
     try {
       const linked = allTasks.find((t) => t.id === taskId);
+      const trimmedNotes = notes.trim();
       await onSave(session.id, {
-        startedAt: new Date(startMs).toISOString(),
-        endedAt: new Date(endMs).toISOString(),
-        durationSeconds,
-        ...(changedTime && session.activeIntervals?.length && Number.isFinite(scale) ? {
-          activeIntervals: session.activeIntervals.map(interval => ({
-            start: startMs + (interval.start - oldStart) * scale,
-            end: startMs + (interval.end - oldStart) * scale,
-          })),
-        } : {}),
+        startedAt: new Date(previewStart).toISOString(),
+        endedAt: new Date(previewEnd).toISOString(),
+        durationSeconds: derivedSeconds,
+        ...(changedTime && session.activeIntervals?.length && Number.isFinite(scale)
+          ? {
+              activeIntervals: session.activeIntervals.map((interval) => ({
+                start: previewStart + (interval.start - oldStart) * scale,
+                end: previewStart + (interval.end - oldStart) * scale,
+              })),
+            }
+          : {}),
         subject,
         taskId: linked ? linked.id : null,
         taskTitle: linked ? linked.title : null,
-        rating,
-        notes: notes.trim(),
-        ratingNote: notes.trim() || undefined,
+        rating: rating ?? undefined,
+        notes: trimmedNotes,
+        ratingNote: trimmedNotes || undefined,
       });
-      toast.success("Session updated");
+      toast.success('Focus session updated');
       onClose();
     } catch (err: unknown) {
-      console.error("[EditSessionModal] Error updating session:", err);
-      const msg = err instanceof Error ? err.message : "Failed to update session";
+      console.error('[EditSessionModal] Error updating session:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to update session';
+      setError(msg);
       toast.error(`Failed to update session: ${msg}`);
     } finally {
       setSubmitting(false);
@@ -105,151 +206,212 @@ export function EditSessionModal({
   };
 
   const handleDelete = async () => {
+    setDeleting(true);
+    setError('');
     try {
       await onDelete(session.id);
-      toast.success("Session deleted");
+      toast.success('Session deleted');
       onClose();
     } catch (err: unknown) {
-      console.error("[EditSessionModal] Error deleting session:", err);
-      const msg = err instanceof Error ? err.message : "Failed to delete session";
+      console.error('[EditSessionModal] Error deleting session:', err);
+      const msg = err instanceof Error ? err.message : 'Failed to delete session';
+      setError(msg);
       toast.error(`Failed to delete session: ${msg}`);
+    } finally {
+      setDeleting(false);
     }
   };
 
   return (
-    <div className="fixed inset-0 z-50 bg-black/60 surface-tint flex items-center justify-center p-4">
-      <div role="dialog" aria-modal="true" aria-label="Edit Focus Session" className="app-popup-surface w-full max-w-md rounded-2xl border border-border bg-card p-6 shadow-2xl flex flex-col gap-4">
-        <div className="flex items-center justify-between pb-3 border-b border-border/50">
-          <div className="flex items-center gap-2">
-            <div className="w-8 h-8 rounded-xl bg-primary/10 text-primary flex items-center justify-center">
-              <Edit className="w-4 h-4" />
+    <Dialog open={open} onOpenChange={(nextOpen) => { if (!nextOpen && !submitting && !deleting) onClose(); }}>
+      <DialogContent
+        contextual
+        hideClose
+        anchorElement={anchorElement}
+        style={{ '--contextual-max-width': '500px' } as React.CSSProperties}
+        className="flex max-h-[calc(100dvh-2rem)] w-[min(94vw,500px)] flex-col overflow-hidden rounded-2xl border border-border/80 p-0 shadow-2xl"
+      >
+        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-6 py-4">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-primary/12 text-primary">
+              <Timer className="h-4 w-4" aria-hidden="true" />
             </div>
-            <h3 className="font-semibold text-base text-foreground">Edit Focus Session</h3>
+            <div className="min-w-0">
+              <DialogTitle className="text-base font-semibold leading-tight text-foreground">Focus session</DialogTitle>
+              <DialogDescription className="mt-0.5 truncate text-xs text-muted-foreground">
+                {subtitle}
+              </DialogDescription>
+            </div>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="text-muted-foreground hover:text-foreground rounded-lg p-1 transition"
+          <DialogClose
+            aria-label="Close focus session dialog"
+            className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
           >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
+            <X className="h-4 w-4" />
+          </DialogClose>
+        </header>
 
-        <form onSubmit={handleSave} className="flex flex-col gap-3">
-          <div className="grid grid-cols-2 gap-3">
-            <SessionDateTime value={startedAt} onChange={setStartedAt} label="Started" />
-            <SessionDateTime value={endedAt} onChange={setEndedAt} label="Ended" />
-          </div>
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Duration (derived)</label>
-              <p className="rounded-xl border border-border bg-muted/30 px-3 py-2 text-xs font-mono text-foreground">{Math.max(0, Math.round((new Date(endedAt).getTime() - new Date(startedAt).getTime()) / 60000))} minutes</p>
+        <form onSubmit={(e) => void handleSave(e)} className="flex min-h-0 flex-1 flex-col">
+          <div className="min-h-0 flex-1 overflow-y-auto px-6 py-5 space-y-5">
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-border/60 bg-muted/20 px-3.5 py-2.5 text-xs">
+              <span className="text-muted-foreground">Total focus</span>
+              <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
+                <span className="font-semibold text-foreground">{derivedLabel}</span>
+                {session.subject && (
+                  <>
+                    <span aria-hidden="true" className="text-muted-foreground/50">·</span>
+                    <span className="font-sans text-muted-foreground capitalize">
+                      {session.subject === 'other' ? 'General' : session.subject}
+                    </span>
+                  </>
+                )}
+              </div>
             </div>
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Focus category</label>
-              <input
-                type="text"
-                value={subject === 'other' ? '' : subject}
-                onChange={(e) => setSubject(e.target.value.trimStart() || 'other')}
-                placeholder="General, work, learning..."
-                className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
-              />
-            </div>
-          </div>
 
-          <div className="grid grid-cols-2 gap-3">
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Rating</label>
-              <select
-                value={rating}
-                onChange={(e) => setRating(Number(e.target.value))}
-                className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
-              >
-                <option value={5}>5 ★ - Peak flow</option>
-                <option value={4}>4 ★ - Strong focus</option>
-                <option value={3}>3 ★ - Moderate</option>
-                <option value={2}>2 ★ - Distracted</option>
-                <option value={1}>1 ★ - Struggled</option>
-              </select>
-            </div>
-            <div className="space-y-1">
-              <label className="text-xs text-muted-foreground">Linked Task</label>
-              <select
-                value={taskId}
-                onChange={(e) => setTaskId(e.target.value)}
-                className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
-              >
-                <option value="">None (Unlinked)</option>
-                {allTasks.map((t) => (
-                  <option key={t.id} value={t.id}>
-                    {t.title}
-                  </option>
+            <div className="space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">Quality rating</span>
+              <div className="flex items-center gap-1">
+                {[1, 2, 3, 4, 5].map((val) => (
+                  <button
+                    key={val}
+                    type="button"
+                    onClick={() => setRating(rating === val ? undefined : val)}
+                    className="flex h-9 w-9 items-center justify-center rounded-xl transition-transform hover:scale-105 hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    aria-label={`${val} star${val > 1 ? 's' : ''}`}
+                    aria-pressed={rating === val}
+                  >
+                    <Star
+                      className={`h-5 w-5 transition-colors ${
+                        typeof rating === 'number' && rating >= val
+                          ? 'fill-amber-400 text-amber-500 dark:fill-amber-400 dark:text-amber-400'
+                          : 'text-muted-foreground/35 hover:text-muted-foreground/70'
+                      }`}
+                    />
+                  </button>
                 ))}
-              </select>{Boolean(session?.taskAttributions?.length) && <p className="mt-1 text-[10px] text-muted-foreground">Time is split across {session?.taskAttributions?.length} tasks. Changing this task replaces that breakdown; changing duration keeps the same proportions.</p>}
+                <span className="ml-2 text-xs font-medium text-muted-foreground tabular-nums">
+                  {rating ? `${rating}/5 · ${RATING_LABELS[rating]}` : 'Not rated'}
+                </span>
+              </div>
             </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <SessionDateTime value={startedAt} onChange={setStartedAt} label="Start" />
+              <SessionDateTime value={endedAt} onChange={setEndedAt} label="End" />
+            </div>
+
+            <div className="grid gap-4 sm:grid-cols-2">
+              <label className="block space-y-1.5">
+                <span className="block text-xs font-medium text-muted-foreground">Focus category</span>
+                <input
+                  type="text"
+                  value={subject === 'other' ? '' : subject}
+                  onChange={(event) => setSubject(event.target.value.trimStart() || 'other')}
+                  placeholder="General, work, learning..."
+                  className="h-9 w-full rounded-xl border border-border/80 bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-colors"
+                />
+              </label>
+
+              <label className="block space-y-1.5">
+                <span className="block text-xs font-medium text-muted-foreground">Linked task</span>
+                <select
+                  value={taskId}
+                  onChange={(event) => setTaskId(event.target.value)}
+                  className="h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-colors"
+                >
+                  <option value="">None (Unlinked)</option>
+                  {allTasks.map((t) => (
+                    <option key={t.id} value={t.id}>
+                      {t.title}
+                    </option>
+                  ))}
+                </select>
+                {Boolean(session.taskAttributions?.length) && (
+                  <p className="text-[11px] leading-snug text-muted-foreground">
+                    Time is split across {session.taskAttributions?.length} tasks. Changing this replaces that split.
+                  </p>
+                )}
+              </label>
+            </div>
+
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-medium text-muted-foreground">Session notes &amp; remarks</span>
+              <textarea
+                rows={3}
+                maxLength={5000}
+                value={notes}
+                onChange={(event) => setNotes(event.target.value)}
+                placeholder="What moved forward, friction noticed, or next pick-up point…"
+                className="w-full resize-none rounded-xl border border-border/80 bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-colors"
+              />
+            </label>
+
+            {error && (
+              <p role="alert" className="rounded-xl border border-destructive/30 bg-destructive/10 px-3 py-2 text-xs font-medium text-destructive">
+                {error}
+              </p>
+            )}
           </div>
 
-          <div className="space-y-1">
-            <label className="text-xs text-muted-foreground">Notes</label>
-            <textarea
-              rows={3}
-              value={notes}
-              onChange={(e) => setNotes(e.target.value)}
-              placeholder="Session notes..."
-              className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground resize-none"
-            />
-          </div>
-
-          <div className="flex items-center justify-between pt-2 border-t border-border/40">
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-3 border-t border-border/60 bg-muted/20 px-6 py-4">
             {confirmDelete ? (
               <div className="flex items-center gap-2">
-                <span className="text-xs text-destructive font-semibold">Delete?</span>
-                <button
+                <span className="text-xs font-semibold text-destructive">Delete?</span>
+                <Button
                   type="button"
-                  onClick={handleDelete}
-                  className="px-2.5 py-1 rounded bg-destructive text-destructive-foreground text-xs font-semibold"
+                  variant="destructive"
+                  size="sm"
+                  disabled={deleting || submitting}
+                  onClick={() => void handleDelete()}
                 >
-                  Yes
-                </button>
-                <button
+                  Delete session
+                </Button>
+                <Button
                   type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={deleting || submitting}
                   onClick={() => setConfirmDelete(false)}
-                  className="text-xs text-muted-foreground"
                 >
-                  No
-                </button>
+                  Keep
+                </Button>
               </div>
             ) : (
               <button
                 type="button"
+                disabled={deleting || submitting}
                 onClick={() => setConfirmDelete(true)}
-                className="flex items-center gap-1 text-xs text-destructive hover:underline"
+                className="inline-flex h-9 items-center gap-1.5 rounded-xl px-2.5 text-xs font-medium text-destructive transition-colors hover:bg-destructive/10 disabled:opacity-50"
               >
-                <Trash2 className="w-3.5 h-3.5" />
+                <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
                 Delete
               </button>
             )}
 
-            <div className="flex items-center gap-2">
-              <button
+            <div className="ml-auto flex items-center gap-2">
+              <Button
                 type="button"
+                variant="outline"
+                size="sm"
+                disabled={deleting || submitting}
                 onClick={onClose}
-                className="px-3.5 py-2 text-xs font-medium text-muted-foreground hover:text-foreground"
+                className="rounded-xl"
               >
                 Cancel
-              </button>
-              <button
+              </Button>
+              <Button
                 type="submit"
-                disabled={submitting}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-primary text-primary-foreground text-xs font-semibold hover:bg-primary/95 transition shadow-sm"
+                size="sm"
+                disabled={deleting || submitting}
+                className="gap-1.5 rounded-xl"
               >
-                <Check className="w-3.5 h-3.5" />
-                Save Changes
-              </button>
+                <Check className="h-3.5 w-3.5" aria-hidden="true" />
+                Save
+              </Button>
             </div>
-          </div>
+          </footer>
         </form>
-      </div>
-    </div>
+      </DialogContent>
+    </Dialog>
   );
 }

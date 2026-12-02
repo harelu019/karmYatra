@@ -174,9 +174,18 @@ export function getPracticeMeta(id: string): PracticeShortcutMeta {
   );
 }
 
-export function getGuidedStepsForTrack(track: PracticeTrackId, includeTaskBoards: boolean = FEATURES.taskBoards): PracticeShortcutMeta[] {
-  return METADATA_LIST.filter(item => item.track === track && item.guided && (item.id !== 'nav:b' || includeTaskBoards))
-    .sort((a, b) => a.order - b.order);
+export function getGuidedStepsForTrack(
+  track: PracticeTrackId,
+  includeTaskBoards: boolean = FEATURES.taskBoards,
+  includeTrophies: boolean = false,
+): PracticeShortcutMeta[] {
+  return METADATA_LIST.filter(
+    item =>
+      item.track === track &&
+      item.guided &&
+      (item.id !== 'nav:b' || includeTaskBoards) &&
+      (item.id !== 'nav:y' || includeTrophies),
+  ).sort((a, b) => a.order - b.order);
 }
 
 export interface PracticeMatchEvaluation {

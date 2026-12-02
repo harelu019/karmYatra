@@ -16,6 +16,8 @@ export interface DaySummarySnapshot {
   rating?: number | null;
 }
 
+export type DayTimingStatus = 'on_time' | 'late';
+
 export interface DayRecord {
   id: string; // "YYYY-MM-DD"
   dateId: string; // "YYYY-MM-DD"
@@ -24,6 +26,13 @@ export interface DayRecord {
   endedAt?: string;
   closureRitual?: { kind: 'kaalchakra'; acknowledgedAt: string } | null; // ISO; null explicitly opts out
   reopenedAt?: string; // ISO
+  expectedStartTime?: string; // HH:mm snapshot at start
+  expectedEndTime?: string; // HH:mm snapshot at close
+  graceMinutesApplied?: number;
+  startVarianceMinutes?: number;
+  endVarianceMinutes?: number;
+  startStatus?: DayTimingStatus;
+  endStatus?: DayTimingStatus;
   topPriorities?: string[]; // Up to 3 task IDs or priority texts
   intentionsForTomorrow?: string;
   summarySnapshot?: DaySummarySnapshot;

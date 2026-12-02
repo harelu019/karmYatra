@@ -139,6 +139,7 @@ export function AppSidebar({
 
   const pendingTodayCount = todayTasks.filter((t) => t.status === 'pending').length;
   const matrixVisible = FEATURES.taskBoards && settings.showMatrixTab;
+  const trophiesVisible = settings.showTrophiesTab;
 
   const PRIMARY_NAV: Array<{
     href: string;
@@ -166,7 +167,7 @@ export function AppSidebar({
     { href: '/analysis', label: 'Analysis', icon: BarChart2 },
     { href: '/flashback', label: 'Flashback', icon: Sparkles },
     { href: '/accomplishments', label: 'Archive', icon: Archive },
-    { href: '/trophies', label: 'Trophies', icon: Trophy },
+    ...(trophiesVisible ? [{ href: '/trophies', label: 'Trophies', icon: Trophy }] : []),
   ];
 
   const renderNavLink = (item: { href: string; label: string; renderLabel?: () => React.ReactNode; icon: any; badge?: number; badgeColor?: string }, collapsed = isCollapsed) => {

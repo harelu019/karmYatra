@@ -36,6 +36,7 @@ import {
 } from "../utils/habitSchedule";
 import { useSmoothCompletion } from "@/hooks/useSmoothCompletion";
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from "../utils/habitTargets";
+import { isSystemHabit } from "../utils/dayScheduleTiming";
 import { HabitIcon } from "./habits/HabitIcon";
 import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
 
@@ -1069,6 +1070,11 @@ export function LoopHabitTracker({
                     {getHabitTargetLabel(selectedHabit)}
                   </p>
                 )}
+                {isSystemHabit(selectedHabit) && (
+                  <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
+                    Built-in · Archive only
+                  </p>
+                )}
               </div>
               <div className="flex shrink-0 items-center gap-2">
                 {onEdit && (
@@ -1097,7 +1103,7 @@ export function LoopHabitTracker({
                     <Archive className="h-4 w-4" />
                   </button>
                 )}
-                {onDelete && (
+                {onDelete && !isSystemHabit(selectedHabit) && (
                   <button
                     type="button"
                     onClick={() => setConfirmingDelete(true)}

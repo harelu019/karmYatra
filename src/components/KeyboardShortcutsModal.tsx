@@ -120,6 +120,7 @@ export function KeyboardShortcutsModal({
     () =>
       REMAPPABLE_SHORTCUTS.filter(action => {
         if (action.id === 'nav:b' && (!FEATURES.taskBoards || !settings.showMatrixTab)) return false;
+        if (action.id === 'nav:y' && !settings.showTrophiesTab) return false;
         const text = query.toLowerCase().trim();
         const boundKeys = shortcutBinding(bindings, action.id);
         if (text) return `${action.label} ${boundKeys}`.toLowerCase().includes(text);
@@ -139,7 +140,7 @@ export function KeyboardShortcutsModal({
           (route === '/' && ['nav:challenges', 'nav:start-day', 'nav:close-day'].includes(action.id))
         );
       }),
-    [bindings, query, route, scope, settings.showMatrixTab, view],
+    [bindings, query, route, scope, settings.showMatrixTab, settings.showTrophiesTab, view],
   );
 
   const resetSession = React.useCallback(() => {
@@ -322,6 +323,7 @@ export function KeyboardShortcutsModal({
                 resetError={actionAlert}
                 stageRef={practiceStageRef}
                 includeTaskBoards={FEATURES.taskBoards && settings.showMatrixTab}
+                includeTrophies={settings.showTrophiesTab}
               />
             </div>
           ) : (

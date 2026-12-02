@@ -39,10 +39,10 @@ export function ForgottenDayBanner({ onOpenEndDay }: ForgottenDayBannerProps) {
             <div className="flex items-center gap-2">
               <AlertCircle className="w-4 h-4 text-amber-500 shrink-0" />
               <span>
-                <strong className="font-semibold text-amber-500">
-                  Previous day still open:
+                <strong className="font-semibold text-amber-600 dark:text-amber-400">
+                  Yesterday&apos;s track ({openDay.dateId}) is still open:
                 </strong>{" "}
-                Your day for <span className="font-mono font-medium">{openDay.dateId}</span> was not ended.
+                Close it to wrap up carried tasks and transition into Today (<span className="font-mono font-medium">{todayId}</span>).
               </span>
             </div>
 
@@ -50,14 +50,14 @@ export function ForgottenDayBanner({ onOpenEndDay }: ForgottenDayBannerProps) {
               <button
                 type="button"
                 onClick={handleQuickClose}
-                className="px-2.5 py-1 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-500 font-semibold transition text-[11px]"
+                className="min-h-9 px-3 py-1.5 rounded-lg bg-amber-500/20 hover:bg-amber-500/30 text-amber-700 dark:text-amber-300 font-semibold transition text-[11px]"
               >
                 Quick Close
               </button>
               <button
                 type="button"
                 onClick={() => onOpenEndDay(openDay.dateId)}
-                className="px-2.5 py-1 rounded-lg bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition text-[11px] flex items-center gap-1"
+                className="min-h-9 px-3 py-1.5 rounded-lg bg-primary text-primary-foreground font-semibold hover:bg-primary/90 transition text-[11px] flex items-center gap-1"
               >
                 <span>Review &amp; Close</span>
                 <ArrowRight className="w-3 h-3" />

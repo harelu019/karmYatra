@@ -14,6 +14,7 @@ import { toast } from '@/lib/toast';
 import { coerceHabitDefinition } from '@/utils/habitNormalization';
 import type { HabitDefinition } from '@/types/habits';
 import { getHabitTargetLabel } from '@/utils/habitTargets';
+import { isSystemHabit } from '@/utils/dayScheduleTiming';
 
 export default function HabitTrackerPage() {
   const {
@@ -152,7 +153,10 @@ export default function HabitTrackerPage() {
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-semibold text-foreground">{habit.name}</span>
-                          <span className="block truncate text-[11px] font-semibold text-muted-foreground">{getHabitTargetLabel(habit)}</span>
+                          <span className="block truncate text-[11px] font-semibold text-muted-foreground">
+                            {getHabitTargetLabel(habit)}
+                            {isSystemHabit(habit) ? ' · Built-in · Archive only' : ''}
+                          </span>
                         </span>
                         <button type="button" onClick={() => setEditingHabit(habit)} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-muted hover:text-foreground" aria-label={`Edit ${habit.name}`} title="Edit">
                           <Pencil className="h-3.5 w-3.5" />
@@ -160,13 +164,15 @@ export default function HabitTrackerPage() {
                         <button type="button" onClick={async () => { try { await unarchiveHabit(habit.id); toast.success('Habit restored'); } catch (error) { toast.error(error instanceof Error ? error.message : 'Could not restore habit'); } }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-emerald-500/10 hover:text-emerald-600" aria-label={`Restore ${habit.name}`} title="Restore">
                           <RotateCcw className="h-3.5 w-3.5" />
                         </button>
-                        <button type="button" onClick={async () => {
-                          if (!confirm(`Delete “${habit.name}” from your habits? Saved check-ins will remain in past day reviews.`)) return;
-                          try { await deleteHabit(habit.id); toast.success('Archived habit deleted'); }
-                          catch (error) { toast.error(error instanceof Error ? error.message : 'Could not delete habit'); }
-                        }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete habit">
-                          <Trash2 className="h-3.5 w-3.5" />
-                        </button>
+                        {!isSystemHabit(habit) && (
+                          <button type="button" onClick={async () => {
+                            if (!confirm(`Delete “${habit.name}” from your habits? Saved check-ins will remain in past day reviews.`)) return;
+                            try { await deleteHabit(habit.id); toast.success('Archived habit deleted'); }
+                            catch (error) { toast.error(error instanceof Error ? error.message : 'Could not delete habit'); }
+                          }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete habit">
+                            <Trash2 className="h-3.5 w-3.5" />
+                          </button>
+                        )}
                       </div>
                     ))}
                   </div>

@@ -1,27 +1,162 @@
 import { surfaceMotion } from '@/lib/uiMotion';
 import { Skeleton } from '@/components/ui/skeleton';
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { motion } from "framer-motion";
 import { addDays, format } from "date-fns";
 import { ArrowUpRight, CalendarDays, Dice5, Sparkles } from "lucide-react";
 import { Link } from "wouter";
 import { DayDrilldownModal } from "@/components/analysis/DayDrilldownModal";
-import { EntryCompareView } from "@/components/EntryCompareView";
+import { EntryCompareView, type DayContextSummary } from "@/components/EntryCompareView";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
+import { useAuth } from "@/context/AuthContext";
+import { useActivityDay } from "@/hooks/useActivityDay";
+import { useChillSessions } from "@/hooks/useChillSessions";
+import { useDayCycle } from "@/hooks/useDayCycle";
+import { useFocusSessions } from "@/hooks/useFocusSessions";
+import { useHabits } from "@/hooks/useHabits";
 import { useRandomEntry } from "@/hooks/useRandomEntry";
 import { useReflections, type ReflectionEntry } from "@/hooks/useReflections";
-import { getLocalTodayId, getMonthDay } from "@/utils/localDate";
+import { useTasks } from "@/hooks/useTasks";
+import { doc, getDoc } from "@/lib/dataStore";
+import { db } from "@/lib/firebase";
+import type { HabitDefinition, TimeSegment } from "@/types/habits";
+import { buildDayReviewSummary } from "@/utils/dayReviewSummary";
+import { getHistoricalHabitsForDateWithMeta } from "@/utils/habitLibrary";
+import { coerceHabitDefinition } from "@/utils/habitNormalization";
+import { getMonthDay } from "@/utils/localDate";
 
 const MIN_TOTAL_ENTRIES = 30;
 
+interface DailyPlanSnapshot {
+  blocksCount: number;
+  placements: HabitDefinition[];
+}
+
 export default function Flashback() {
+  const { user } = useAuth();
+  const uid = user?.uid ?? '';
+  const { todayId: today, boundaryHour } = useActivityDay();
   const { reflections, getReflectionByDate, error, isLoaded } = useReflections();
   const { oldEntries, totalEntries, currentPick, pickRandom } = useRandomEntry(reflections, isLoaded);
+  const { dayRecords } = useDayCycle();
+  const { sessions: focusSessions } = useFocusSessions();
+  const { sessions: chillSessions } = useChillSessions();
+  const { allTasks } = useTasks();
+  const { savedHabits, allHabitRecords, historyLogs } = useHabits();
+
   const [entryOpener, setEntryOpener] = useState<HTMLElement | null>(null);
   const [jumpEntry, setJumpEntry] = useState<ReflectionEntry | null>(null);
   const [inspectDateId, setInspectDateId] = useState<string | null>(null);
+  const [dayPlanCache, setDayPlanCache] = useState<Record<string, DailyPlanSnapshot>>({});
 
-  const today = getLocalTodayId();
+  const targetDatesKey = [currentPick?.date ?? '', today].filter(Boolean).join(',');
+
+  useEffect(() => {
+    if (!uid || !targetDatesKey) return;
+    const dateIds = [...new Set(targetDatesKey.split(',').filter(Boolean))];
+    let cancelled = false;
+    Promise.all(
+      dateIds.map(async (dateId) => {
+        try {
+          const snap = await getDoc(doc(db, 'users', uid, 'dailyHabits', dateId));
+          if (!snap.exists()) return [dateId, { blocksCount: 0, placements: [] }] as const;
+          const data = snap.data() as { segments?: TimeSegment[]; allDayHabits?: unknown[] };
+          const segments = Array.isArray(data.segments) ? data.segments : [];
+          const blocksCount = segments.filter((s) => !s?.isDefaultSleep).length;
+          const placements: HabitDefinition[] = [];
+          if (Array.isArray(data.allDayHabits)) {
+            data.allDayHabits.forEach((raw) => {
+              const h = coerceHabitDefinition(raw);
+              if (h) placements.push(h);
+            });
+          }
+          segments.forEach((seg) => {
+            if (Array.isArray(seg?.habits)) {
+              seg.habits.forEach((raw) => {
+                const h = coerceHabitDefinition(raw);
+                if (h) placements.push(h);
+              });
+            }
+          });
+          return [dateId, { blocksCount, placements }] as const;
+        } catch {
+          return [dateId, { blocksCount: 0, placements: [] }] as const;
+        }
+      }),
+    ).then((entries) => {
+      if (cancelled) return;
+      setDayPlanCache((prev) => ({
+        ...prev,
+        ...Object.fromEntries(entries),
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [uid, targetDatesKey]);
+
+  const buildDayContext = useMemo(() => {
+    return (dateId: string | undefined): DayContextSummary | null => {
+      if (!dateId) return null;
+      const dayRecord = dayRecords.find((r) => r.dateId === dateId);
+      const dayPlan = dayPlanCache[dateId];
+      const dayTasks = allTasks.filter((t) => t.dateId === dateId && !t.isInbox && !t.deletedAt);
+      const historicalHabits = getHistoricalHabitsForDateWithMeta(
+        savedHabits,
+        dayPlan?.placements ?? [],
+        allHabitRecords,
+        historyLogs,
+        dateId,
+        today,
+      );
+      const summary = buildDayReviewSummary({
+        dateId,
+        todayId: today,
+        dayBoundaryHour: boundaryHour,
+        sessions: focusSessions,
+        chillSessions,
+        tasks: dayTasks,
+        habits: historicalHabits.map((item) => item.habit),
+        history: historyLogs,
+        priorities: dayRecord?.topPriorities ?? [],
+        rating: dayRecord?.summarySnapshot?.rating ?? 0,
+      });
+
+      const habitsCompleted = historicalHabits.filter(
+        (item) => historyLogs[item.habit.id]?.[dateId]?.status === 'finished',
+      ).length;
+
+      return {
+        dateId,
+        focusSeconds: summary.totalFocusSeconds || dayRecord?.summarySnapshot?.totalFocusSeconds || 0,
+        chillSeconds: summary.totalChillSeconds ?? dayRecord?.summarySnapshot?.totalChillSeconds ?? 0,
+        habitsCompleted: historicalHabits.length > 0 ? habitsCompleted : (dayRecord?.summarySnapshot?.habitsCompleted ?? 0),
+        habitsTotal: historicalHabits.length > 0 ? historicalHabits.length : (dayRecord?.summarySnapshot?.habitsTotal ?? 0),
+        tasksCompleted: summary.tasksCompleted,
+        tasksPlanned: summary.tasksPlanned,
+        blocksCount: dayPlan?.blocksCount,
+        dayStatus: dayRecord?.status,
+        startedAt: dayRecord?.startedAt,
+        endedAt: dayRecord?.endedAt,
+        expectedStartTime: dayRecord?.expectedStartTime,
+        expectedEndTime: dayRecord?.expectedEndTime,
+        startStatus: dayRecord?.startStatus,
+        endStatus: dayRecord?.endStatus,
+        startVarianceMinutes: dayRecord?.startVarianceMinutes,
+        endVarianceMinutes: dayRecord?.endVarianceMinutes,
+      };
+    };
+  }, [dayRecords, dayPlanCache, allTasks, savedHabits, allHabitRecords, historyLogs, today, boundaryHour, focusSessions, chillSessions]);
+
+  const oldContext = useMemo(
+    () => (currentPick ? buildDayContext(currentPick.date) : null),
+    [buildDayContext, currentPick],
+  );
+  const todayContext = useMemo(
+    () => buildDayContext(today),
+    [buildDayContext, today],
+  );
+
   const todayEntry = getReflectionByDate(today) ?? null;
   const monthDay = getMonthDay(today);
   const onThisDayEntry = useMemo(() => reflections
@@ -75,7 +210,7 @@ export default function Flashback() {
               </p>
             </div>
             <p className="text-base text-muted-foreground mt-1.5 font-normal">
-              See how far you've come — compare an old entry with today.
+              See how far you've come — compare an old entry, its full schedule, habits, and timing against today.
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
@@ -130,7 +265,7 @@ export default function Flashback() {
                   />
                 ))}
               </div>
-              <p className="mt-2 text-[10px] text-muted-foreground">{reflections.length} saved {reflections.length === 1 ? 'day' : 'days'} · Click any square to inspect journal + focus timeline</p>
+              <p className="mt-2 text-[10px] text-muted-foreground">{reflections.length} saved {reflections.length === 1 ? 'day' : 'days'} · Click any square to inspect journal + schedule + focus timeline</p>
             </div>
           </section>
 
@@ -179,7 +314,14 @@ export default function Flashback() {
 
             {currentPick && (
               <>
-                <EntryCompareView oldEntry={currentPick} todayEntry={todayEntry} />
+                <EntryCompareView
+                  oldEntry={currentPick}
+                  todayEntry={todayEntry}
+                  todayId={today}
+                  oldContext={oldContext}
+                  todayContext={todayContext}
+                  onInspectDay={(dateId) => setInspectDateId(dateId)}
+                />
 
                 <p className="text-center text-sm text-muted-foreground italic">
                   See how far you've come?

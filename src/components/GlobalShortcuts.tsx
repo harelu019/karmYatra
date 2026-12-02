@@ -48,10 +48,11 @@ export function GlobalShortcuts() {
   const sequences = React.useMemo(() => REMAPPABLE_SHORTCUTS.filter(item => item.id.startsWith('nav:'))
     .flatMap(item => {
       if (item.id === 'nav:b' && (!FEATURES.taskBoards || !settings.showMatrixTab)) return [];
+      if (item.id === 'nav:y' && !settings.showTrophiesTab) return [];
       const binding = shortcutBinding(bindings, item.id);
       const [first, second] = splitBinding(binding);
       return second && shortcutPermitted(binding, settings.enableCharacterShortcuts) ? [{ ...item, first, second }] : [];
-    }), [bindings, settings.enableCharacterShortcuts, settings.showMatrixTab]);
+    }), [bindings, settings.enableCharacterShortcuts, settings.showMatrixTab, settings.showTrophiesTab]);
 
   const disarm = React.useCallback(() => {
     if (timeout.current !== undefined) clearTimeout(timeout.current);
@@ -269,7 +270,8 @@ export function GlobalShortcuts() {
             return;
           }
           const orphaned = isOrphanedKeyboardFocus(active);
-          if (orphaned || (!wasPrevented && isTrappedKeyboardFocus(active, main))) {
+          const expandableOpen = Boolean(active instanceof HTMLElement && active.closest('[aria-expanded="true"]'));
+          if (orphaned || ((!wasPrevented || !expandableOpen) && isTrappedKeyboardFocus(active, main))) {
             if (active instanceof HTMLElement && active !== document.body && active !== main) {
               active.blur();
             }
@@ -328,12 +330,44 @@ export function GlobalShortcuts() {
           const index = nextWorkspaceTab(tabs.length, current, selected, tabDirection || focusArrow);
           const next = index === undefined ? undefined : tabs[index];
           if (next) return trigger(() => {
-            next.focus();
             if (tabDirection) {
+              const previousNonTabFocus =
+                target && !bar.contains(target) && target !== document.body ? target : null;
               if (next.matches('[role="tab"]') && bar.matches('[data-keyboard-radix-tabs]')) {
                 // Radix tabs activate through Enter, including those using manual activation.
+                next.focus({ preventScroll: true });
                 next.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true }));
-              } else next.click();
+                next.click();
+              } else {
+                next.click();
+              }
+              requestAnimationFrame(() => {
+                if (document.visibilityState === 'hidden' || !document.hasFocus()) return;
+                if (openKeyboardOverlay() && !overlay?.hasAttribute('data-keyboard-primary-overlay')) return;
+                const activeNow = document.activeElement;
+                if (
+                  activeNow === next ||
+                  (activeNow instanceof HTMLElement && bar.contains(activeNow)) ||
+                  isOrphanedKeyboardFocus(activeNow)
+                ) {
+                  if (
+                    previousNonTabFocus &&
+                    previousNonTabFocus.isConnected &&
+                    previousNonTabFocus.getClientRects().length > 0 &&
+                    !bar.contains(previousNonTabFocus) &&
+                    !isOrphanedKeyboardFocus(previousNonTabFocus)
+                  ) {
+                    previousNonTabFocus.focus({ preventScroll: true });
+                  } else {
+                    if (activeNow instanceof HTMLElement && activeNow !== document.body) {
+                      activeNow.blur();
+                    }
+                    focusWorkspaceShell();
+                  }
+                }
+              });
+            } else {
+              next.focus();
             }
           });
         }
@@ -457,8 +491,9 @@ export function GlobalShortcuts() {
       bindings,
       enableCharacterShortcuts: settings.enableCharacterShortcuts,
       includeTaskBoards: FEATURES.taskBoards && settings.showMatrixTab,
+      includeTrophies: settings.showTrophiesTab,
     });
-  }, [bindings, helpOpen, hints, holdHints, prefix, settings.enableCharacterShortcuts, settings.showMatrixTab]);
+  }, [bindings, helpOpen, hints, holdHints, prefix, settings.enableCharacterShortcuts, settings.showMatrixTab, settings.showTrophiesTab]);
 
   return <>
     <FocusedDelete />

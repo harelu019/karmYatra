@@ -55,28 +55,35 @@ export function recurringBlockSuggestions(
     const taskMinute = task.scheduledTime ? blockMinutes(task.scheduledTime) : NaN;
     const taskDuration = Math.max(1, task.estimatedMinutes ?? SCHEDULE_TASK_FALLBACK_MINUTES);
 
-    const matchedBlocks = candidateBlocks.filter(block => {
+    const matchedByTemplate = candidateBlocks.filter(block => {
       if (task.segmentTemplateId && block.sourceTemplateId === task.segmentTemplateId) return true;
       if (task.linkedTemplateId && block.sourceTemplateId === task.linkedTemplateId) return true;
-      if (seriesHints) {
-        if (block.sourceTemplateId && seriesHints.templateIds.has(block.sourceTemplateId)) return true;
-        if (seriesHints.names.has(block.name.trim().toLocaleLowerCase())) return true;
-      }
-      if (Number.isFinite(taskMinute)) {
-        const slot = blockSlot(block, dateId);
-        if (Number.isFinite(slot.start) && Number.isFinite(slot.end)) {
-          const overlap = Math.min(slot.end, taskMinute + taskDuration) - Math.max(slot.start, taskMinute);
-          if (overlap > 0) return true;
-        }
-      }
+      if (seriesHints && block.sourceTemplateId && seriesHints.templateIds.has(block.sourceTemplateId)) return true;
       return false;
     });
+
+    const matchedBlocks = matchedByTemplate.length > 0
+      ? matchedByTemplate
+      : candidateBlocks.filter(block => {
+          if (seriesHints && seriesHints.names.has(block.name.trim().toLocaleLowerCase())) return true;
+          if (Number.isFinite(taskMinute)) {
+            const slot = blockSlot(block, dateId);
+            if (Number.isFinite(slot.start) && Number.isFinite(slot.end)) {
+              const overlap = Math.min(slot.end, taskMinute + taskDuration) - Math.max(slot.start, taskMinute);
+              if (overlap > 0) return true;
+            }
+          }
+          return false;
+        });
 
     if (!matchedBlocks.length) continue;
     const signature = matchedBlocks.map(block => block.id).join('|');
     const existing = grouped.get(signature);
-    if (existing) existing.taskIds.push(task.id);
-    else grouped.set(signature, { taskIds: [task.id], blocks: matchedBlocks });
+    if (existing) {
+      if (!existing.taskIds.includes(task.id)) existing.taskIds.push(task.id);
+    } else {
+      grouped.set(signature, { taskIds: [task.id], blocks: matchedBlocks });
+    }
   }
 
   return Array.from(grouped.values());

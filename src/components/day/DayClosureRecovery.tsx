@@ -1,11 +1,12 @@
-import { useState } from 'react';
+import { Suspense, lazy, useState } from 'react';
 import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
 import { RotateCcw, BookOpen } from 'lucide-react';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { useSettings } from '@/context/SettingsContext';
 import { notificationMotion } from '@/lib/uiMotion';
-import { EndDayModal } from './EndDayModal';
 import { toast } from '@/lib/toast';
+
+const EndDayModal = lazy(() => import('./EndDayModal').then((module) => ({ default: module.EndDayModal })));
 
 /** Mounted below the focus timer provider, independently of the current page. */
 export function DayClosureRecovery() {
@@ -42,7 +43,11 @@ export function DayClosureRecovery() {
         </motion.aside>
       )}
     </AnimatePresence>
-    {reviewDate && <EndDayModal isOpen dateId={reviewDate} onClose={() => setReviewDate(null)} />}
+    {reviewDate && (
+      <Suspense fallback={null}>
+        <EndDayModal isOpen dateId={reviewDate} onClose={() => setReviewDate(null)} />
+      </Suspense>
+    )}
   </>;
 }
 

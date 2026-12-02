@@ -124,6 +124,19 @@ export interface SegmentTask {
   matrixQuadrant?: 'do_first' | 'schedule' | 'delegate' | 'eliminate';
   /** Day record attribution for analytics / day cycle */
   attributedDayId?: string;
+  /** First scheduled dateId before the task was carried/moved to another day. */
+  originalDateId?: string;
+  /** Number of times this task was rescheduled across dates. */
+  rescheduleCount?: number;
+  /** Bounded move trail across dates for Flashback, Drilldown, and honest analysis. */
+  moveHistory?: TaskMoveEntry[];
+}
+
+export interface TaskMoveEntry {
+  from: string;
+  to: string;
+  at: string;
+  reason?: 'manual' | 'day_closure' | 'bulk';
 }
 
 export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'dateId' | 'title'> &

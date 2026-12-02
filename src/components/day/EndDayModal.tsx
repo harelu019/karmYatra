@@ -51,6 +51,7 @@ import { isDaySaving } from "../../lib/dayClosure";
 import { carriesTask, planTaskTriage, restoreTaskTriage, type TaskTriageAction } from '@/lib/dayClosureIntent';
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from "../../utils/dayReviewSummary";
 import { useSettings } from "../../context/SettingsContext";
+import { computeDayTimingStatus, formatVarianceLabel } from "@/utils/dayScheduleTiming";
 import { doc, onSnapshot } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
 import type { DayRecord } from '@/types/dayCycle';
@@ -388,6 +389,25 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     formattedDate = format(parseISO(targetDateId), "EEEE, MMMM d, yyyy");
   } catch {}
 
+  const endTimingPreview = computeDayTimingStatus({
+    dateId: targetDateId,
+    timestampIso: new Date().toISOString(),
+    expectedTime: settings.dayEndTime,
+    dayStartTime: settings.dayStartTime,
+    graceMinutes: settings.dayScheduleGraceMinutes,
+    kind: 'end',
+  });
+  const endTimingLabel = formatVarianceLabel(endTimingPreview.varianceMinutes, endTimingPreview.status);
+  let startedClockText = '';
+  if (targetDayRecord?.startedAt) {
+    try {
+      startedClockText = format(new Date(targetDayRecord.startedAt), 'HH:mm');
+    } catch {}
+  }
+  const startVarianceLabel = targetDayRecord?.startVarianceMinutes != null
+    ? formatVarianceLabel(targetDayRecord.startVarianceMinutes, targetDayRecord.startStatus)
+    : '';
+
   const tomorrowRows = [...planned.map(task => ({ task, carry: false })), ...carried.map(task => ({ task, carry: true }))];
   const sections: Record<DayReviewSection, React.ReactNode> = {
     summary: (
@@ -641,6 +661,19 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               <p className="text-xs text-muted-foreground">
                 {formattedDate}
               </p>
+              <p className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+                {startedClockText && (
+                  <>
+                    <span>Started {startedClockText}{startVarianceLabel ? ` (${startVarianceLabel})` : ''}</span>
+                    <span aria-hidden="true">·</span>
+                  </>
+                )}
+                <span>Expected close {endTimingPreview.expectedTime} ({endTimingPreview.graceMinutes}m grace)</span>
+                <span aria-hidden="true">·</span>
+                <span className={endTimingPreview.status === 'on_time' ? 'font-semibold text-emerald-600 dark:text-emerald-400' : 'font-semibold text-amber-600 dark:text-amber-400'}>
+                  Closing now: {endTimingLabel}
+                </span>
+              </p>
             </div>
           </div>
           <button
@@ -648,7 +681,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             onClick={closeReview}
             disabled={isSubmitting || reviewItemSaving}
             aria-label="Close Day Closure"
-            className="p-2 rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
+            className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70 transition-colors"
           >
             <X className="w-4 h-4" />
           </button>

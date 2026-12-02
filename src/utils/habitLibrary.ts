@@ -1,4 +1,5 @@
 import type { HabitDefinition, HabitHistory } from '@/types/habits';
+import { isSystemHabit } from './dayScheduleTiming';
 import { coerceHabitDefinition } from './habitNormalization';
 import { isScheduledOnDate } from './habitSchedule';
 import { parseLocalDateId, toLocalDateId } from './localDate';
@@ -93,4 +94,41 @@ export function resolveHabitsForDate(library: HabitDefinition[], placements: Hab
     else habits.delete(id);
   }
   return getHabitsScheduledForDate([...habits.values()], history, dateId, todayId);
+}
+
+export interface HistoricalHabitMeta {
+  habit: HabitDefinition;
+  lifecycleStatus: 'active' | 'archived' | 'deleted';
+  isSystem: boolean;
+  deletedAt?: string;
+  deletedOnDate?: string;
+}
+
+/** Resolve all habits relevant to a past/current date with lifecycle badges (active, archived, deleted). */
+export function getHistoricalHabitsForDateWithMeta(
+  library: HabitDefinition[],
+  placements: HabitDefinition[],
+  definitions: HabitLibraryRecords,
+  history: HabitHistory,
+  dateId: string,
+  todayId: string,
+): HistoricalHabitMeta[] {
+  const resolved = resolveHabitsForDate(library, placements, definitions, history, dateId, todayId);
+  return resolved.map((habit) => {
+    const defRecord = definitions[habit.id];
+    const deletedAt = defRecord?.deletedAt;
+    const deletedOnDate = defRecord?.deletedOnDate;
+    const lifecycleStatus: HistoricalHabitMeta['lifecycleStatus'] = deletedAt
+      ? 'deleted'
+      : habit.archivedAt
+        ? 'archived'
+        : 'active';
+    return {
+      habit,
+      lifecycleStatus,
+      isSystem: isSystemHabit(habit),
+      ...(deletedAt ? { deletedAt } : {}),
+      ...(deletedOnDate ? { deletedOnDate } : {}),
+    };
+  });
 }

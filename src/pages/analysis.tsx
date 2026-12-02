@@ -82,8 +82,8 @@ export default function Analysis() {
   const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
   const { sessions: focusSessions, loading: focusLoading } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks, loading: tasksLoading } = useTasks();
-  const { savedHabits, historyLogs, savedHabitsLoading } = useHabits();
+  const { allTasks, trashedTasks, loading: tasksLoading } = useTasks();
+  const { savedHabits, allHabitRecords, historyLogs, savedHabitsLoading } = useHabits();
   const { goals, loading: goalsLoading } = useGoals();
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
@@ -142,7 +142,9 @@ export default function Analysis() {
         focusSessions,
         chillSessions,
         tasks: allTasks,
+        trashedTasks,
         habits: savedHabits,
+        allHabitRecords,
         habitHistory: historyLogs,
         goals,
         reflections,
@@ -158,7 +160,9 @@ export default function Analysis() {
       focusSessions,
       chillSessions,
       allTasks,
+      trashedTasks,
       savedHabits,
+      allHabitRecords,
       historyLogs,
       goals,
       reflections,

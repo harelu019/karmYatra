@@ -70,6 +70,7 @@ export function FocusStatsView({
   const [granularity, setGranularity] = React.useState<"day" | "week" | "month" | "year" | "all">("day");
   const [anchorDate, setAnchorDate] = React.useState<Date>(() => parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
   const [selectedSessionToEdit, setSelectedSessionToEdit] = React.useState<FocusSession | null>(null);
+  const [editOpener, setEditOpener] = React.useState<HTMLElement | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = React.useState(false);
 
   // Filters for session history
@@ -652,7 +653,10 @@ export function FocusStatsView({
                     <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition">
                       <button
                         type="button"
-                        onClick={() => setSelectedSessionToEdit(s)}
+                        onClick={(event) => {
+                          setEditOpener(event.currentTarget);
+                          setSelectedSessionToEdit(s);
+                        }}
                         className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition"
                         title="Edit session"
                       >
@@ -686,6 +690,7 @@ export function FocusStatsView({
       {/* Edit Session Modal */}
       <EditSessionModal
         session={selectedSessionToEdit}
+        anchorElement={editOpener}
         onClose={() => setSelectedSessionToEdit(null)}
         onSave={onEditSession}
         onDelete={onDeleteSession}

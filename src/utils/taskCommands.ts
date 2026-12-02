@@ -314,7 +314,9 @@ export async function getTaskMoveFields(
     ? rawSegments.filter((item) => typeof item?.id === 'string' && typeof item?.name === 'string') : [];
   const data = templates?.data() as HabitTemplates | undefined;
   const allTemplates = [...(data?.segmentTemplates ?? []), ...(data?.dayTemplates ?? []).flatMap((day) => day.segments)];
-  return new Map(tasks.map((task) => [task.id, taskMoveFields(task, dateId, segments, allTemplates, explicitSegment, dateId <= context.todayId)]));
+  const nowIso = new Date().toISOString();
+  const reason = tasks.length > 1 ? 'bulk' : 'manual';
+  return new Map(tasks.map((task) => [task.id, taskMoveFields(task, dateId, segments, allTemplates, explicitSegment, dateId <= context.todayId, nowIso, reason)]));
 }
 
 export async function persistProjectedTask(context: TaskCommandContext, taskId: string): Promise<SegmentTask> {

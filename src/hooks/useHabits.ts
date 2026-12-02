@@ -12,6 +12,7 @@ import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
 import { getLocalTodayId } from '../utils/localDate';
 import { coerceHabitDefinition } from '../utils/habitNormalization';
+import { createDefaultSystemHabits, isSystemHabit } from '../utils/dayScheduleTiming';
 import type {
   DailyHabits,
   DayTemplate,
@@ -44,6 +45,7 @@ function normalizeDefaultSleep(raw: unknown): DefaultSleepSettings {
 
 interface UseHabitsReturn {
   savedHabits: HabitDefinition[];
+  allHabitRecords: HabitLibraryRecords;
   savedHabitsLoading: boolean;
   savedHabitsError: string | null;
   /** Recurring habits due on the selected day, including its saved historical check-ins. */
@@ -261,6 +263,11 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
     createdOnDate: typeof source.createdOnDate === 'string' ? source.createdOnDate : undefined,
     archivedOnDate: typeof source.archivedOnDate === 'string' ? source.archivedOnDate : null,
     restDays: Array.isArray(source.restDays) ? source.restDays.filter((day): day is string => typeof day === 'string') : undefined,
+    isSystemHabit: source.isSystemHabit ? true : undefined,
+    systemHabitKind:
+      source.systemHabitKind === 'start_on_time' || source.systemHabitKind === 'end_on_time'
+        ? source.systemHabitKind
+        : undefined,
     createdAt: source.createdAt,
     updatedAt: source.updatedAt,
   };
@@ -320,6 +327,8 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
   if (habit.createdOnDate) nextHabit.createdOnDate = habit.createdOnDate;
   nextHabit.archivedOnDate = habit.archivedOnDate ?? null;
   if (habit.restDays) nextHabit.restDays = habit.restDays;
+  if (habit.isSystemHabit) nextHabit.isSystemHabit = true;
+  if (habit.systemHabitKind) nextHabit.systemHabitKind = habit.systemHabitKind;
 
   const schedule = habit.schedule ?? { type: 'daily' as const };
   const nextSchedule: Record<string, unknown> = { type: schedule.type };
@@ -531,6 +540,9 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   const [historyLogs, setHistoryLogs] = useState<HabitHistory>(normalizeHistory(cachedTemplates?.historyLogs));
   const effectiveHistory = useMemo(() => mergeHabitFocusHistory(historyLogs, habitCredits), [historyLogs, habitCredits]);
   const [defaultSleep, setDefaultSleep] = useState<DefaultSleepSettings>(normalizeDefaultSleep(cachedTemplates?.defaultSleep));
+  const [systemHabitsSeeded, setSystemHabitsSeeded] = useState<boolean>(Boolean(cachedTemplates?.systemHabitsSeeded));
+  const [templatesSnapshotConfirmedUid, setTemplatesSnapshotConfirmedUid] = useState<string>('');
+  const seededSystemForUidRef = useRef<string>('');
   const [loading, setLoading] = useState(cached === null);
   const [templatesLoading, setTemplatesLoading] = useState(cachedTemplates === null);
   const [error, setError] = useState<string | null>(null);
@@ -648,6 +660,9 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       setDayTemplates([]);
       setHistoryLogs({});
       setDefaultSleep(DEFAULT_SLEEP_SETTINGS);
+      setSystemHabitsSeeded(false);
+      setTemplatesSnapshotConfirmedUid('');
+      seededSystemForUidRef.current = '';
       setTemplatesLoading(false);
       setTemplatesError(null);
       return;
@@ -657,6 +672,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     setTemplatesError(null);
     setDefinitionsUid(uid);
     setHabitDefinitions(freshCached?.habitDefinitions ?? {});
+    setSystemHabitsSeeded(Boolean(freshCached?.systemHabitsSeeded));
     if (freshCached !== null) {
       setSegmentTemplates(freshCached.segmentTemplates ?? []);
       setDayTemplates(freshCached.dayTemplates ?? []);
@@ -672,19 +688,22 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       templatesRef,
       (snapshot) => {
         const data = snapshot.data() as HabitTemplates | undefined;
-        const nextTemplates = {
+        const nextTemplates: HabitTemplates = {
           habitDefinitions: data?.habitDefinitions ?? {},
           segmentTemplates: data?.segmentTemplates ?? [],
           dayTemplates: data?.dayTemplates ?? [],
           historyLogs: normalizeHistory(data?.historyLogs),
           defaultSleep: normalizeDefaultSleep(data?.defaultSleep),
+          systemHabitsSeeded: Boolean(data?.systemHabitsSeeded),
           updatedAt: data?.updatedAt,
         };
-        setHabitDefinitions(nextTemplates.habitDefinitions);
+        setHabitDefinitions(nextTemplates.habitDefinitions ?? {});
         setSegmentTemplates(nextTemplates.segmentTemplates);
         setDayTemplates(nextTemplates.dayTemplates);
-        setHistoryLogs(nextTemplates.historyLogs);
-        setDefaultSleep(nextTemplates.defaultSleep);
+        setHistoryLogs(nextTemplates.historyLogs ?? {});
+        setDefaultSleep(nextTemplates.defaultSleep ?? DEFAULT_SLEEP_SETTINGS);
+        setSystemHabitsSeeded(Boolean(nextTemplates.systemHabitsSeeded));
+        setTemplatesSnapshotConfirmedUid(uid);
         localCache.set(uid, 'habitTemplates', nextTemplates);
         setTemplatesLoading(false);
         setTemplatesError(null);
@@ -698,6 +717,30 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
 
     return () => unsubscribe();
   }, [uid]);
+
+  useEffect(() => {
+    if (!uid || templatesSnapshotConfirmedUid !== uid) return;
+    if (seededSystemForUidRef.current === uid) return;
+    seededSystemForUidRef.current = uid;
+    if (systemHabitsSeeded) return;
+
+    const defaults = createDefaultSystemHabits(todayId, new Date().toISOString());
+    const missing = Object.entries(defaults).filter(([id]) => !habitDefinitions[id]);
+    if (missing.length === 0) {
+      void setDoc(doc(db, 'users', uid, 'habitTemplates', 'main'), { systemHabitsSeeded: true }, { merge: true }).catch(() => {});
+      return;
+    }
+    const cleanedMissing = Object.fromEntries(
+      missing.map(([id, def]) => [id, cleanHabitDefinitionForFirestore(def)])
+    );
+    void setDoc(
+      doc(db, 'users', uid, 'habitTemplates', 'main'),
+      { systemHabitsSeeded: true, habitDefinitions: cleanedMissing, updatedAt: Timestamp.now() },
+      { merge: true }
+    ).catch((err) => {
+      console.warn('[useHabits] Failed to seed built-in Start/End On Time habits:', err);
+    });
+  }, [uid, templatesSnapshotConfirmedUid, systemHabitsSeeded, habitDefinitions, todayId]);
 
   const persistDailyHabits = async (
     nextSegments: TimeSegment[],
@@ -733,6 +776,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       dayTemplates: nextDayTemplates,
       historyLogs: cleanedHistoryLogs,
       defaultSleep: nextDefaultSleep,
+      systemHabitsSeeded,
       updatedAt: Timestamp.now(),
     };
     const templatesRef = doc(db, 'users', uid, 'habitTemplates', 'main');
@@ -811,6 +855,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
       dayTemplates: nextDayTemplates,
       historyLogs: cleanedHistoryLogs,
       defaultSleep: nextDefaultSleep,
+      systemHabitsSeeded,
       updatedAt: templatesUpdatedAt,
     });
   };
@@ -1048,6 +1093,8 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
         ...updates,
         id: habit.id,
         type: habit.type,
+        ...(habit.isSystemHabit ? { isSystemHabit: true } : {}),
+        ...(habit.systemHabitKind ? { systemHabitKind: habit.systemHabitKind } : {}),
         name: typeof updates.name === 'string' ? updates.name.trim() : habit.name,
         unit: typeof updates.unit === 'string' && updates.unit.trim() ? updates.unit.trim() : undefined,
         updatedAt: Timestamp.now(),
@@ -1076,6 +1123,10 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
 
   const deleteHabit = async (habitId: string): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
+    const targetHabit = savedHabits.find((habit) => habit.id === habitId) ?? habitDefinitions[habitId];
+    if (isSystemHabit(targetHabit) || isSystemHabit({ id: habitId })) {
+      throw new Error('Built-in Start/End On Time habits cannot be deleted. Archive them if you do not want to track them.');
+    }
     // Preserve the goal connection and all past check-ins when retiring a definition.
     const past = await getDocs(collection(db, 'users', uid, 'dailyHabits'));
     const linkedSegments = [...segments, ...segmentTemplates, ...dayTemplates.flatMap(day => day.segments), ...past.docs.flatMap(snapshot => (snapshot.data().segments ?? []) as TimeSegment[])];
@@ -1371,6 +1422,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
 
   return {
     savedHabits,
+    allHabitRecords: definitionsUid === uid ? habitDefinitions : {},
     scheduledHabits,
     savedHabitsLoading: historical.loading || templatesLoading,
     savedHabitsError: historical.error || templatesError,

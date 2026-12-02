@@ -51,6 +51,7 @@ interface ShortcutPracticeStudioProps {
   resetError: string;
   stageRef: React.RefObject<HTMLDivElement>;
   includeTaskBoards?: boolean;
+  includeTrophies?: boolean;
 }
 
 interface SampleTaskItem {
@@ -97,9 +98,10 @@ export function ShortcutPracticeStudio({
   resetError,
   stageRef,
   includeTaskBoards = true,
+  includeTrophies = false,
 }: ShortcutPracticeStudioProps) {
   const effectiveTrack: PracticeTrackId = targetShortcutId ? getPracticeMeta(targetShortcutId).track : track;
-  const guidedSteps = React.useMemo(() => getGuidedStepsForTrack(effectiveTrack, includeTaskBoards), [effectiveTrack, includeTaskBoards]);
+  const guidedSteps = React.useMemo(() => getGuidedStepsForTrack(effectiveTrack, includeTaskBoards, includeTrophies), [effectiveTrack, includeTaskBoards, includeTrophies]);
   const [armedFirstKey, setArmedFirstKey] = React.useState('');
   const [feedback, setFeedback] = React.useState<{ tone: 'neutral' | 'success' | 'warn'; text: string }>({
     tone: 'neutral',
@@ -580,7 +582,7 @@ export function ShortcutPracticeStudio({
         <div className="space-y-1.5">
           <div className="grid grid-cols-2 gap-1 rounded-xl bg-muted p-1 sm:grid-cols-4" role="group" aria-label="Practice tracks">
             {PRACTICE_TRACKS.map(item => {
-              const steps = getGuidedStepsForTrack(item.id, includeTaskBoards);
+              const steps = getGuidedStepsForTrack(item.id, includeTaskBoards, includeTrophies);
               const doneInTrack = steps.filter(step => completedIds.has(step.id)).length;
               const selected = effectiveTrack === item.id;
               return (

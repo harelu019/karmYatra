@@ -5,19 +5,24 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import {
   collection,
   doc,
+  FieldPath,
+  getDoc,
   onSnapshot,
   setDoc,
+  Timestamp,
   updateDoc,
+  writeBatch,
   query,
   orderBy,
   limit,
 } from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
+import { useSettings } from "../context/SettingsContext";
 import { localCache } from "../lib/localCache";
-import { getTodayId } from "./useHabits";
 import { DayRecord, DayState, DaySummarySnapshot } from "../types/dayCycle";
 import { getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
+import { computeDayTimingStatus, SYS_HABIT_END_ON_TIME_ID, SYS_HABIT_START_ON_TIME_ID } from '@/utils/dayScheduleTiming';
 
 function sanitizeFirestorePayload<T>(obj: T): T {
   if (obj === undefined) return null as unknown as T;
@@ -41,8 +46,46 @@ function useDayCycleState() {
   activeUid.current = uid;
   useEffect(() => { activeUid.current = uid; return () => { activeUid.current = ''; }; }, [uid]);
   const { todayId, boundaryHour } = useActivityDay();
+  const { settings } = useSettings();
   const [pendingReviews, setPendingReviews] = useState<PendingDayClosure[]>([]);
   const [reviewRecoveryError, setReviewRecoveryError] = useState<string | null>(null);
+
+  const autoLogSystemHabit = useCallback(async (
+    habitId: string,
+    dateId: string,
+    status: 'finished' | 'pending',
+    nowIso: string,
+  ): Promise<void> => {
+    if (!uid) return;
+    try {
+      const templatesRef = doc(db, 'users', uid, 'habitTemplates', 'main');
+      const snap = await getDoc(templatesRef);
+      if (!snap.exists()) return;
+      const data = snap.data() as {
+        habitDefinitions?: Record<string, { archivedAt?: unknown; deletedAt?: unknown; restDays?: string[] }>;
+        historyLogs?: Record<string, Record<string, { status?: string }>>;
+      } | undefined;
+      const def = data?.habitDefinitions?.[habitId];
+      if (!def || def.archivedAt || def.deletedAt) return;
+      if (Array.isArray(def.restDays) && def.restDays.includes(dateId)) return;
+      const existingStatus = data?.historyLogs?.[habitId]?.[dateId]?.status;
+      // Preserve an existing finished status on reopen/re-close unless updating to finished.
+      if (existingStatus === 'finished' && status !== 'finished') return;
+
+      const batch = writeBatch(db);
+      batch.set(templatesRef, {}, { merge: true });
+      batch.update(
+        templatesRef,
+        new FieldPath('historyLogs', habitId, dateId),
+        { status, updatedAt: nowIso },
+        'updatedAt',
+        Timestamp.now(),
+      );
+      await batch.commit();
+    } catch (err) {
+      console.warn('[useDayCycle] Could not auto-log lifecycle habit:', habitId, err);
+    }
+  }, [uid]);
 
   useEffect(() => {
     let cancelled = false;
@@ -75,11 +118,27 @@ function useDayCycleState() {
   const queueDayReview = async (input: DayReviewInput, validateTimer?: () => void): Promise<void> => {
     const owner = uid;
     const current = () => Boolean(owner) && activeUid.current === owner;
-    const intent = await prepareDayClosure(owner, { ...input, dayBoundaryHour: boundaryHour }, current);
+    const intent = await prepareDayClosure(owner, {
+      ...input,
+      dayBoundaryHour: boundaryHour,
+      dayStartTime: settings.dayStartTime,
+      dayEndTime: settings.dayEndTime,
+      dayScheduleGraceMinutes: settings.dayScheduleGraceMinutes,
+    }, current);
     if (!current()) throw new Error('Your workspace changed. Open the review again.');
     validateTimer?.();
     if (input.ritual) assertTodayRitual(input.ritual.dateId, new Date(), boundaryHour);
     await persistDayClosure(intent);
+    const dayWrite = intent.writes.find(write => write.collection === 'dayRecords');
+    const endStatus = dayWrite?.patch?.endStatus;
+    if (endStatus === 'on_time' || endStatus === 'late') {
+      void autoLogSystemHabit(
+        SYS_HABIT_END_ON_TIME_ID,
+        input.dateId,
+        endStatus === 'on_time' ? 'finished' : 'pending',
+        intent.createdAt,
+      );
+    }
     if (current()) void retryDayClosure(intent, current).catch(() => {});
   };
 
@@ -179,18 +238,36 @@ function useDayCycleState() {
     if (!uid) throw new Error('Open a workspace before starting your day.');
     const targetDateId = options?.dateId || todayId;
     const now = new Date().toISOString();
+    const startTiming = computeDayTimingStatus({
+      dateId: targetDateId,
+      timestampIso: now,
+      expectedTime: settings.dayStartTime,
+      dayStartTime: settings.dayStartTime,
+      graceMinutes: settings.dayScheduleGraceMinutes,
+      kind: 'start',
+    });
 
     const newRecord: DayRecord = {
       id: targetDateId,
       dateId: targetDateId,
       status: "open",
       startedAt: now,
+      expectedStartTime: startTiming.expectedTime,
+      graceMinutesApplied: startTiming.graceMinutes,
+      startVarianceMinutes: startTiming.varianceMinutes,
+      startStatus: startTiming.status,
       topPriorities: options?.topPriorities || [],
       createdAt: now,
       updatedAt: now,
     };
 
     await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(newRecord), { merge: true });
+    void autoLogSystemHabit(
+      SYS_HABIT_START_ON_TIME_ID,
+      targetDateId,
+      startTiming.status === 'on_time' ? 'finished' : 'pending',
+      now,
+    );
 
     return newRecord;
   };
@@ -204,6 +281,14 @@ function useDayCycleState() {
     if (!uid) throw new Error('Open a workspace before closing your day.');
     const targetDateId = options?.dateId || openDay?.dateId || todayId;
     const now = new Date().toISOString();
+    const endTiming = computeDayTimingStatus({
+      dateId: targetDateId,
+      timestampIso: now,
+      expectedTime: settings.dayEndTime,
+      dayStartTime: settings.dayStartTime,
+      graceMinutes: settings.dayScheduleGraceMinutes,
+      kind: 'end',
+    });
 
     const existing = dayRecords.find((r) => r.dateId === targetDateId);
     const updatedRecord: DayRecord = {
@@ -214,6 +299,10 @@ function useDayCycleState() {
       }),
       status: "closed",
       endedAt: now,
+      expectedEndTime: endTiming.expectedTime,
+      graceMinutesApplied: endTiming.graceMinutes,
+      endVarianceMinutes: endTiming.varianceMinutes,
+      endStatus: endTiming.status,
       intentionsForTomorrow:
         options?.intentionsForTomorrow ?? existing?.intentionsForTomorrow,
       summarySnapshot: options?.snapshot ?? existing?.summarySnapshot,
@@ -221,10 +310,22 @@ function useDayCycleState() {
     };
 
     await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(existing ? {
-      status: updatedRecord.status, endedAt: now, updatedAt: now,
+      status: updatedRecord.status,
+      endedAt: now,
+      expectedEndTime: endTiming.expectedTime,
+      graceMinutesApplied: endTiming.graceMinutes,
+      endVarianceMinutes: endTiming.varianceMinutes,
+      endStatus: endTiming.status,
+      updatedAt: now,
       ...(options?.intentionsForTomorrow !== undefined ? { intentionsForTomorrow: options.intentionsForTomorrow } : {}),
       ...(options?.snapshot !== undefined ? { summarySnapshot: options.snapshot } : {}),
     } : updatedRecord), { merge: true });
+    void autoLogSystemHabit(
+      SYS_HABIT_END_ON_TIME_ID,
+      targetDateId,
+      endTiming.status === 'on_time' ? 'finished' : 'pending',
+      now,
+    );
   };
 
   // Reopen Day

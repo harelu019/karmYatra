@@ -97,7 +97,7 @@ export function isTrappedKeyboardFocus(
     active.tagName === 'SELECT' ||
     (active as any).isContentEditable ||
     active.closest?.(
-      '[contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"], [role="slider"], [role="tablist"], [role="radiogroup"], button, a[href], select, summary, [tabindex]',
+      '[contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"], [role="slider"], [role="tab"], [role="tablist"], [data-keyboard-tabs], [role="radiogroup"], button, a[href], select, summary, [tabindex]',
     ),
   );
 }

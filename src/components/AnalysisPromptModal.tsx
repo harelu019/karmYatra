@@ -31,18 +31,22 @@ import { useReflections } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
 import { useWeeklyReview } from '@/hooks/useWeeklyReview';
 import { useCoreWhyNote } from '@/hooks/useCoreWhyNote';
+import { collection, getDocs } from '@/lib/dataStore';
+import { db } from '@/lib/firebase';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { toast } from '@/lib/toast';
 import { collapseMotion, fadeMotion, surfaceMotion } from '@/lib/uiMotion';
+import type { HabitDefinition, TimeSegment } from '@/types/habits';
 import type { AnalysisRangePreset, AnalyticalCoachingStyle, BrutalTruthStyle, CoachingStyle } from '@/types/reports';
 import {
   computeAnalysisTelemetry,
   resolveAnalysisWindow,
   type AnalysisTelemetrySnapshot,
 } from '@/utils/analysisTelemetry';
-import { buildAnalysisChallengeDetails, buildAnalysisItemDetails } from '@/utils/analysisItemDetails';
+import { buildAnalysisChallengeDetails, buildAnalysisItemDetails, type DailyScheduleDocSummary } from '@/utils/analysisItemDetails';
+import { coerceHabitDefinition } from '@/utils/habitNormalization';
 import {
   generateCoachingPrompt,
   generateMemorySnapshot,
@@ -129,8 +133,8 @@ export function CoachingStudioPanel({
   const { reflections } = useReflections();
   const { sessions: focusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks, getTasksForDates, loading: tasksLoading, error: tasksError } = useTasks();
-  const { savedHabits, historyLogs, loading: habitsLoading, error: habitsError, savedHabitsLoading, savedHabitsError } = useHabits();
+  const { allTasks, trashedTasks, getTasksForDates, loading: tasksLoading, error: tasksError } = useTasks();
+  const { savedHabits, allHabitRecords, historyLogs, loading: habitsLoading, error: habitsError, savedHabitsLoading, savedHabitsError } = useHabits();
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
   const { categories } = useCategories();
@@ -156,7 +160,13 @@ export function CoachingStudioPanel({
   const [includeChallenges, setIncludeChallenges] = useState(false);
   const [includeItemDetails, setIncludeItemDetails] = useState(false);
   const [includeItemNotes, setIncludeItemNotes] = useState(false);
+  const [includeWholeTruth, setIncludeWholeTruth] = useState(false);
   const [verbatimScope, setVerbatimScope] = useState<'recent_14' | 'all'>('recent_14');
+  const [dailyScheduleCache, setDailyScheduleCache] = useState<{
+    uid: string;
+    data: Record<string, DailyScheduleDocSummary>;
+  } | null>(null);
+  const [loadingSchedules, setLoadingSchedules] = useState(false);
 
   const [copied, setCopied] = useState(false);
   const [copiedCard, setCopiedCard] = useState(false);
@@ -179,6 +189,45 @@ export function CoachingStudioPanel({
 
   const promisesLocked = !promisesUnlocked;
   const brutalMode = isBrutalTruthStyle(coachingStyle);
+
+  useEffect(() => {
+    if (!includeWholeTruth || !uid) return;
+    if (dailyScheduleCache?.uid === uid) return;
+    let cancelled = false;
+    setLoadingSchedules(true);
+    getDocs(collection(db, 'users', uid, 'dailyHabits'))
+      .then((snap) => {
+        if (cancelled) return;
+        const map: Record<string, DailyScheduleDocSummary> = {};
+        snap.docs.forEach((docSnap) => {
+          const raw = docSnap.data() as { segments?: TimeSegment[]; allDayHabits?: unknown[] };
+          const segments = Array.isArray(raw.segments) ? raw.segments : [];
+          const allDayHabits: HabitDefinition[] = [];
+          if (Array.isArray(raw.allDayHabits)) {
+            raw.allDayHabits.forEach((item) => {
+              const coerced = coerceHabitDefinition(item);
+              if (coerced) allDayHabits.push(coerced);
+            });
+          }
+          map[docSnap.id] = { segments, allDayHabits };
+        });
+        setDailyScheduleCache({ uid, data: map });
+      })
+      .catch(() => {
+        if (!cancelled) setDailyScheduleCache({ uid, data: {} });
+      })
+      .finally(() => {
+        if (!cancelled) setLoadingSchedules(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [includeWholeTruth, uid, dailyScheduleCache?.uid]);
+
+  const allDayHabitsMap = useMemo(
+    () => (dailyScheduleCache?.uid === uid ? dailyScheduleCache.data : {}),
+    [dailyScheduleCache, uid],
+  );
 
   const telemetry = useMemo(() => {
     if (
@@ -204,7 +253,9 @@ export function CoachingStudioPanel({
       focusSessions,
       chillSessions,
       tasks: allTasks,
+      trashedTasks,
       habits: savedHabits,
+      allHabitRecords,
       habitHistory: historyLogs,
       goals,
       reflections,
@@ -223,7 +274,9 @@ export function CoachingStudioPanel({
     focusSessions,
     chillSessions,
     allTasks,
+    trashedTasks,
     savedHabits,
+    allHabitRecords,
     historyLogs,
     goals,
     reflections,
@@ -232,14 +285,17 @@ export function CoachingStudioPanel({
     categories,
   ]);
 
-  const detailedExport = includeItemDetails && (includeTasks || includeHabits || includeGoals);
+  const detailedExport = includeItemDetails && (includeTasks || includeHabits || includeGoals || includeFocus || includeWholeTruth);
   const challengeResults = useDayChallenges(telemetry.window.startDateId, telemetry.window.endDateId, includeChallenges);
   const challengeDetails = useMemo(() => includeChallenges && !challengeResults.loading && !challengeResults.error
     ? buildAnalysisChallengeDetails(challengeResults.challenges, includeItemNotes) : undefined,
   [includeChallenges, challengeResults.loading, challengeResults.error, challengeResults.challenges, includeItemNotes]);
-  const canIncludeNotes = (detailedExport && (includeTasks || includeGoals)) || includeChallenges;
+  const canIncludeNotes = (detailedExport && (includeTasks || includeGoals || includeFocus || includeWholeTruth)) || includeChallenges;
   const itemDetailsLoading = detailedExport && (
-    (includeTasks && tasksLoading) || (includeHabits && (habitsLoading || savedHabitsLoading)) || (includeGoals && goalsLoading)
+    (includeTasks && tasksLoading) ||
+    (includeHabits && (habitsLoading || savedHabitsLoading)) ||
+    (includeGoals && goalsLoading) ||
+    (includeWholeTruth && loadingSchedules)
   );
   const itemDetailsError = detailedExport && (
     (includeTasks && tasksError) || (includeHabits && (habitsError || savedHabitsError)) || (includeGoals && goalsError)
@@ -250,27 +306,47 @@ export function CoachingStudioPanel({
       todayId,
       dayBoundaryHour: boundaryHour,
       tasks: includeTasks ? getTasksForDates(telemetry.window.dayIds) : [],
+      trashedTasks: includeTasks && includeWholeTruth ? trashedTasks : [],
       habits: includeHabits ? savedHabits : [],
+      allHabitRecords: includeHabits && includeWholeTruth ? allHabitRecords : {},
+      allDayHabitsMap: includeWholeTruth ? allDayHabitsMap : {},
       habitHistory: historyLogs,
       goals: includeGoals ? goals : [],
+      dayRecords: includeWholeTruth ? dayRecords : [],
+      focusSessions: includeFocus ? focusSessions : [],
       categories: includeTasks ? categories : [],
       includeGoalLinks: includeGoals,
       includeNotes: includeItemNotes,
-    }) : undefined, [detailedExport, itemDetailsLoading, itemDetailsError, telemetry.window, todayId, boundaryHour,
-      includeTasks, getTasksForDates, includeHabits, savedHabits, historyLogs, includeGoals, goals, categories, includeItemNotes]);
+      includeWholeTruth,
+    }) : undefined, [
+      detailedExport, itemDetailsLoading, itemDetailsError, telemetry.window, todayId, boundaryHour,
+      includeTasks, getTasksForDates, trashedTasks, includeWholeTruth, includeHabits, savedHabits,
+      allHabitRecords, allDayHabitsMap, historyLogs, includeGoals, goals, dayRecords, includeFocus,
+      focusSessions, categories, includeItemNotes,
+    ]);
 
   const hasAnySignal = useMemo(() => {
     return (
-      Boolean(itemDetails && (itemDetails.tasks.length || itemDetails.habits.length || itemDetails.goals.length)) ||
+      Boolean(itemDetails && (
+        itemDetails.tasks.length ||
+        itemDetails.trashedTasks?.length ||
+        itemDetails.movedTasks?.length ||
+        itemDetails.habits.length ||
+        itemDetails.goals.length ||
+        itemDetails.dayTimings?.length ||
+        itemDetails.plannedSchedules?.length ||
+        itemDetails.sessionNotes?.length
+      )) ||
       Boolean(challengeDetails?.length) ||
       (includeFocus && telemetry.kpis.focusSeconds > 0) ||
       (includeChill && telemetry.kpis.chillSeconds > 0) ||
-      (includeHabits && telemetry.habits.scheduledOpportunities > 0) ||
-      (includeTasks && telemetry.tasks.planned > 0) ||
-      (includeGoals && telemetry.goals.activeCount > 0) ||
+      (includeHabits && (telemetry.habits.scheduledOpportunities > 0 || (includeWholeTruth && telemetry.habits.deletedHistoricalCount > 0))) ||
+      (includeTasks && (telemetry.tasks.planned > 0 || (includeWholeTruth && (telemetry.tasks.trashedInWindowCount > 0 || telemetry.tasks.movedAwayInWindowCount > 0)))) ||
+      (includeGoals && (telemetry.goals.activeCount > 0 || (includeWholeTruth && (telemetry.goals.brokenCount > 0 || telemetry.goals.archivedCount > 0)))) ||
       (includeReflections && telemetry.reflections.daysJournaled > 0) ||
       (includeWeeklyReviews && telemetry.reflections.weeklyReviewsInWindow.length > 0) ||
-      (includePromises && !promisesLocked && promises.some((p) => p.status === 'active'))
+      (includeWholeTruth && telemetry.dayDiscipline.recordedDaysCount > 0) ||
+      (includePromises && !promisesLocked && (includeWholeTruth ? promises.length > 0 : promises.some((p) => p.status === 'active')))
     );
   }, [
     itemDetails,
@@ -283,10 +359,46 @@ export function CoachingStudioPanel({
     includeGoals,
     includeReflections,
     includeWeeklyReviews,
+    includeWholeTruth,
     includePromises,
     promisesLocked,
     promises,
   ]);
+
+  const isAbsoluteEverythingSelected =
+    includeWholeTruth &&
+    includeFocus &&
+    includeChill &&
+    includeHabits &&
+    includeTasks &&
+    includeGoals &&
+    includeReflections &&
+    includeWeeklyReviews &&
+    includeChallenges &&
+    includeItemDetails &&
+    includeItemNotes &&
+    verbatimScope === 'all' &&
+    (promisesLocked || includePromises);
+
+  function handleToggleAbsoluteEverything(checked: boolean) {
+    if (checked) {
+      setIncludeWholeTruth(true);
+      setIncludeFocus(true);
+      setIncludeChill(true);
+      setIncludeHabits(true);
+      setIncludeTasks(true);
+      setIncludeGoals(true);
+      setIncludeReflections(true);
+      setIncludeWeeklyReviews(true);
+      setIncludeChallenges(true);
+      setIncludeItemDetails(true);
+      setIncludeItemNotes(true);
+      setVerbatimScope('all');
+      if (!promisesLocked) setIncludePromises(true);
+    } else {
+      setIncludeWholeTruth(false);
+    }
+  }
 
   const prompt = useMemo(() => {
     return generateCoachingPrompt({
@@ -306,6 +418,7 @@ export function CoachingStudioPanel({
       itemDetails,
       challengeDetails,
       includeItemNotes: detailedExport && includeItemNotes,
+      includeWholeTruth,
       verbatimReflectionLimit: verbatimScope,
     });
   }, [
@@ -327,6 +440,7 @@ export function CoachingStudioPanel({
     challengeDetails,
     detailedExport,
     includeItemNotes,
+    includeWholeTruth,
     verbatimScope,
   ]);
 
@@ -586,7 +700,7 @@ export function CoachingStudioPanel({
 
       {/* Signal Pillar Checkboxes */}
       <div className="rounded-xl border border-border/60 bg-muted/25 p-3.5">
-        <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
           <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
             Signals Included
           </span>
@@ -613,6 +727,37 @@ export function CoachingStudioPanel({
             </div>
           )}
         </div>
+
+        <label
+          className={`mb-3 flex cursor-pointer items-start justify-between gap-3 rounded-xl border px-3 py-2.5 transition-colors ${
+            isAbsoluteEverythingSelected
+              ? 'border-primary/45 bg-primary/10'
+              : 'border-border/60 bg-card/65 hover:border-primary/35'
+          }`}
+        >
+          <span className="flex items-start gap-2.5 min-w-0">
+            <input
+              type="checkbox"
+              checked={isAbsoluteEverythingSelected}
+              onChange={(e) => handleToggleAbsoluteEverything(e.target.checked)}
+              className="mt-0.5 h-4 w-4 shrink-0 accent-primary"
+            />
+            <span className="min-w-0">
+              <span className="block text-xs font-semibold text-foreground">
+                Absolute Everything (Whole Truth — Unfiltered)
+              </span>
+              <span className="mt-0.5 block text-[11px] leading-snug text-muted-foreground">
+                Selects all domains, all verbatim journals, notes, moved/deleted tasks, archived/deleted habits, Start/End timing punctuality, planned schedules, and broken/archived goals & promises.
+              </span>
+              {isAbsoluteEverythingSelected && promisesLocked && (
+                <span className="mt-1 flex items-center gap-1 text-[11px] font-medium text-amber-600 dark:text-amber-400">
+                  <Lock className="h-3 w-3 shrink-0" />
+                  Promises excluded while PIN-locked — unlock in Promises to include them.
+                </span>
+              )}
+            </span>
+          </span>
+        </label>
 
         <div className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-4">
           <label className="flex cursor-pointer items-center gap-2 text-xs text-foreground">
@@ -670,16 +815,20 @@ export function CoachingStudioPanel({
           </label>
         </div>
         <div className="mt-4 flex flex-wrap items-center gap-x-5 gap-y-2 border-t border-border/60 pt-3">
-          <label className="flex items-center gap-2 text-xs font-medium text-foreground">
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
             <input type="checkbox" checked={detailedExport} onChange={event => {
               setIncludeItemDetails(event.target.checked);
-            }} disabled={!includeTasks && !includeHabits && !includeGoals} className="size-3.5 accent-primary" />
+            }} disabled={!includeTasks && !includeHabits && !includeGoals && !includeFocus && !includeWholeTruth} className="size-3.5 accent-primary" />
             Include individual tasks, habits and goals
           </label>
-          <label className="flex items-center gap-2 text-xs text-muted-foreground has-[:disabled]:opacity-50">
+          <label className="flex cursor-pointer items-center gap-2 text-xs text-muted-foreground has-[:disabled]:opacity-50">
             <input type="checkbox" checked={canIncludeNotes && includeItemNotes} onChange={event => setIncludeItemNotes(event.target.checked)}
               disabled={!canIncludeNotes} className="size-3.5 accent-primary" />
             Include notes and descriptions for selected details
+          </label>
+          <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-foreground">
+            <input type="checkbox" checked={includeWholeTruth} onChange={event => setIncludeWholeTruth(event.target.checked)} className="size-3.5 accent-primary" />
+            Include deletions, reschedules, Start/End discipline & schedules
           </label>
         </div>
       </div>

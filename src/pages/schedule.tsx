@@ -1076,7 +1076,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
 
       {createPortal(<>
       <ChillSessionDialog anchorElement={chillOpener} session={editingChill} onClose={() => setEditingChill(null)} />
-      {editingFocusSession && <EditSessionModal session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />}
+      <EditSessionModal anchorElement={chillOpener} session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />
       <EventEditor open={Boolean(editingEvent || eventSeed)} event={editingEvent}
         initial={eventSeed ?? { title: '', dateId: selectedDateId, startTime: '09:00', endTime: '09:30', isAllDay: false }}
         goals={goals} onClose={() => { setEditingEvent(null); setEventSeed(null); }}

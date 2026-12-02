@@ -1,4 +1,5 @@
 import { assertTodayRitual } from '@/utils/kaalchakra';
+import { computeDayTimingStatus } from '@/utils/dayScheduleTiming';
 import type { Firestore } from 'firebase/firestore';
 import { startBackgroundActivity } from './backgroundActivities';
 import { commitLocalMutations, readLocalCollection } from './storage/localDatabase';
@@ -135,11 +136,23 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
     before: reflectionSnapshot.exists() ? closureData(reflectionSnapshot.data()) : null,
     patch: { ...input.reflection, date: input.dateId, createdAt: reflectionSnapshot.data()?.createdAt || input.reflection.createdAt || now },
   });
+  const endTiming = computeDayTimingStatus({
+    dateId: input.dateId,
+    timestampIso: now,
+    expectedTime: input.dayEndTime ?? '23:00',
+    dayStartTime: input.dayStartTime ?? '07:00',
+    graceMinutes: input.dayScheduleGraceMinutes ?? 30,
+    kind: 'end',
+  });
   writes.push({
     collection: 'dayRecords', id: input.dateId,
     before: daySnapshot.exists() ? closureData(daySnapshot.data()) : null,
     patch: {
       id: input.dateId, dateId: input.dateId, status: 'closed', endedAt: now, updatedAt: now,
+      expectedEndTime: endTiming.expectedTime,
+      graceMinutesApplied: endTiming.graceMinutes,
+      endVarianceMinutes: endTiming.varianceMinutes,
+      endStatus: endTiming.status,
       ...(!daySnapshot.exists() ? { createdAt: now } : {}),
       // Clear an earlier gesture when a reopened review is saved without opting in.
       closureRitual: input.ritual ? { kind: 'kaalchakra', acknowledgedAt: now } : null,

@@ -59,6 +59,7 @@ export interface LuminaSettings {
   preloadCommonScreens: boolean;
   compactDensity: boolean;
   showMatrixTab: boolean;
+  showTrophiesTab: boolean;
   // Focus
   pomodoroFocusDuration: number;
   pomodoroShortBreakDuration: number;
@@ -100,6 +101,7 @@ export interface LuminaSettings {
   // Day & Time
   dayStartTime: string;
   dayEndTime: string;
+  dayScheduleGraceMinutes: number;
   dayBoundaryHour: number;
   dayReviewSections: DayReviewSection[];
   weekStartsOn: "monday" | "sunday";
