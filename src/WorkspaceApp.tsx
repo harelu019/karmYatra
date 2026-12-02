@@ -192,7 +192,7 @@ function Router() {
               <Switch location={location}>
                 <Route path="/"                component={Home} />
                 <Route path="/inbox"><Redirect to="/tasks" /></Route>
-                <Route path="/boards">{FEATURES.taskBoards ? <Boards /> : <Redirect to="/tasks" />}</Route>
+                <Route path="/boards">{FEATURES.taskBoards && settings.showMatrixTab ? <Boards /> : <Redirect to="/tasks" />}</Route>
                 <Route path="/schedule"        component={Schedule} />
                 <Route path="/planner"         component={Planner} />
                 <Route path="/accomplishments" component={Accomplishments} />

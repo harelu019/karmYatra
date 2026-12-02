@@ -48,11 +48,11 @@ export function resolveAlertPolicy(settings: LuminaSettings, category: AlertCate
   const paused = settings.notificationsPaused && (category === 'task' || category === 'routine' || category === 'maintenance' || category === 'calendar');
   const suppressed = !enabled || paused || quietUntil !== null;
   const defaultChime = ['focus', 'cycleBreak', 'flow'].includes(category) && settings.alertChime;
-  const volume = 1;
+  const volume = Math.max(0, Math.min(1, Number.isFinite(settings.alertVolume) ? settings.alertVolume / 100 : 1));
   const soundMode = !suppressed && !settings.alertSoundPaused && settings.soundEnabled ? (policy.soundMode ?? (defaultChime ? 'chime' : 'silent')) : 'silent';
-  const sound = soundMode !== 'silent';
+  const sound = soundMode !== 'silent' && volume > 0;
   const focusCategory = ['focus','cycleBreak','flow'].includes(category);
-  const bannerEnabled = policy.banner ?? (focusCategory ? settings.alertSystemNotification : true);
+  const bannerEnabled = policy.banner ?? (focusCategory ? (settings.alertSystemNotification ?? true) : true);
   const banner = !suppressed && settings.notificationsEnabled && bannerEnabled;
   return { enabled, sound, soundMode, volume, banner, bannerEnabled, quietUntil, paused, rampSeconds: policy.rampSeconds ?? 0, attention: policy.attention ?? (soundMode === 'alarm' || policy.fullscreen === true), fullscreen: policy.fullscreen ?? false, graceMinutes: policy.graceMinutes ?? 5, privateBanner: policy.privateBanner ?? false, quietHoursEnabled: settings.quietHoursEnabled, quietHoursStart: settings.quietHoursStart, quietHoursEnd: settings.quietHoursEnd, quietException: policy.quietException ?? false, reason: !enabled ? 'disabled' : paused ? 'paused' : quietUntil !== null ? 'quiet-hours' : null } as const;
 }

@@ -10,6 +10,7 @@
     "fs:allow-write-text-file",
     "notification:default",
     "allow-google-oauth",
+    "allow-get-desktop-diagnostics",
     "allow-update-desktop-options",
     "allow-update-tray-focus-state",
     "allow-show-focus-overlay",

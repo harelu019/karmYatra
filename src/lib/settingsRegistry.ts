@@ -31,7 +31,7 @@ export const CATEGORY_METADATA: Record<
   },
   plannerTasks: {
     label: "Planner & Tasks",
-    description: "Task durations, history limit, and daily sleep block",
+    description: "Task durations, history limit, and schedule preferences",
     icon: "CalendarCheck",
   },
   promises: {
@@ -46,7 +46,7 @@ export const CATEGORY_METADATA: Record<
   },
   dayTime: {
     label: "Day & Time",
-    description: "Day boundary cutoff (4 AM rule) and week start",
+    description: "Wake-up time, day end time, late-night rollover hour, and week start",
     icon: "Clock",
   },
   keyboard: {
@@ -101,6 +101,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   neumorphism: false,
   preloadCommonScreens: false,
   compactDensity: false,
+  showMatrixTab: true,
   pomodoroFocusDuration: 25,
   pomodoroShortBreakDuration: 5,
   pomodoroLongBreakDuration: 15,
@@ -136,6 +137,8 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   sleepBlockEnd: "07:00",
   promiseHealLimit: DEFAULT_PROMISE_HEAL_LIMIT,
   draftAutoSaveIntervalMs: 2000,
+  dayStartTime: "07:00",
+  dayEndTime: "23:00",
   dayBoundaryHour: 4,
   weekStartsOn: "monday",
   timeFormat: "12h",
@@ -177,6 +180,8 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   defaultTriageAction: "carry",
   topPrioritiesCount: 3,
   enableHabitsV2: true,
+  launchAtStartup: false,
+  startMinimized: false,
   showSystemTray: false,
   closeToTray: true,
   globalQuickCaptureShortcut: false,
@@ -231,8 +236,8 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
   {
     id: "reduceMotion",
     category: "appearance",
-    label: "Animations",
-    description: "Allow decorative animations and celebrations. The system reduced-motion preference always takes precedence.",
+    label: "Reduce motion",
+    description: "Minimize decorative animations and celebrations across the app. Your operating system reduced-motion setting also applies.",
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
@@ -264,6 +269,14 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     defaultValue: false,
   },
   {
+    id: "showMatrixTab",
+    category: "appearance",
+    label: "Show Matrix tab",
+    description: "Include the Eisenhower Matrix view in sidebar navigation, keyboard shortcuts, and command search.",
+    type: "boolean",
+    defaultValue: true,
+  },
+  {
     id: "performanceMode",
     category: "performance",
     label: "Low resource mode",
@@ -293,10 +306,28 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     isAdvanced: true,
   },
   {
+    id: "launchAtStartup",
+    category: "desktop",
+    label: "Launch at startup",
+    description: "Automatically start karmyatra. when you sign in to Windows or your Linux desktop session.",
+    type: "boolean",
+    defaultValue: false,
+    isPerDevice: true,
+  },
+  {
+    id: "startMinimized",
+    category: "desktop",
+    label: "Start minimized",
+    description: "When launched at startup, open quietly in the system tray or minimized instead of showing the main window immediately.",
+    type: "boolean",
+    defaultValue: false,
+    isPerDevice: true,
+  },
+  {
     id: "showSystemTray",
     category: "desktop",
     label: "Show system tray icon",
-    description: "Keep karmyatra. available from the desktop panel. On Linux, this depends on the desktop shell providing a tray area.",
+    description: "Keep karmyatra. available from the desktop panel. On Linux, this depends on your desktop shell supporting StatusNotifier / AppIndicator.",
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
@@ -305,7 +336,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "closeToTray",
     category: "desktop",
     label: "Keep running after close",
-    description: "Keep reminders running. Reopen from the tray, taskbar or app launcher.",
+    description: "Hide to the system tray (or keep reminders running when a tray is available) when you close the window.",
     type: "boolean",
     defaultValue: true,
     isPerDevice: true,
@@ -314,7 +345,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "globalQuickCaptureShortcut",
     category: "desktop",
     label: "Global quick capture shortcut",
-    description: "Press Ctrl+Alt+Space to open quick capture while the app is running. Linux desktop shells may reserve or restrict global shortcuts, especially on Wayland.",
+    description: "Press Ctrl+Alt+Space to open quick capture while the app is running. Some Linux Wayland sessions restrict global hotkeys unless bound in system settings.",
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,
@@ -488,6 +519,18 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     isPerDevice: true,
   },
   {
+    id: "alertVolume",
+    category: "notificationsSound",
+    label: "Alert chime & ringtone volume",
+    description: "Playback volume for completion chimes, warnings, and alarm ringtones.",
+    type: "number",
+    defaultValue: 100,
+    min: 0,
+    max: 100,
+    step: 5,
+    unit: "%",
+  },
+  {
     id: "soundFollowsTimer",
     category: "focus",
     label: "Silence Audio on Breaks",
@@ -540,14 +583,6 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     max: 180,
     step: 15,
     unit: "mins",
-  },
-  {
-    id: "alertSystemNotification",
-    category: "notificationsSound",
-    label: "System Notifications",
-    description: "Send a system alert for focus and break transitions when the app is in the background. karmyatra. prioritizes these alarms; notification prominence and sound follow your operating system settings.",
-    type: "boolean",
-    defaultValue: true,
   },
 
   {
@@ -632,30 +667,6 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
       { value: "single", label: "Single timeline" },
     ],
   },
-  {
-    id: "sleepBlockEnabled",
-    category: "plannerTasks",
-    label: "Auto-add Daily Sleep Block",
-    description: "Automatically places a Sleep segment on new unvisited calendar days.",
-    type: "boolean",
-    defaultValue: true,
-  },
-  {
-    id: "sleepBlockStart",
-    category: "plannerTasks",
-    label: "Sleep Block Start Time",
-    description: "Default bedtime in 24h format (e.g. 23:00).",
-    type: "string",
-    defaultValue: "23:00",
-  },
-  {
-    id: "sleepBlockEnd",
-    category: "plannerTasks",
-    label: "Sleep Block End Time",
-    description: "Default wake-up time in 24h format (e.g. 07:00).",
-    type: "string",
-    defaultValue: "07:00",
-  },
 
   // ── Journal ───────────────────────────────────────────────────────────
   {
@@ -682,17 +693,41 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
 
   // ── Day & Time ────────────────────────────────────────────────────────
   {
+    id: "dayStartTime",
+    category: "dayTime",
+    label: "Wake-up time (Day start)",
+    description: "When your active day begins. Powers Today's Day Spent & Untracked metrics, waking capacity, and untracked reminders.",
+    type: "time",
+    defaultValue: "07:00",
+  },
+  {
+    id: "dayEndTime",
+    category: "dayTime",
+    label: "Day end time (Bedtime)",
+    description: "When you wrap up your active day. Used for remaining awake time, planning capacity, and optional schedule Sleep blocks.",
+    type: "time",
+    defaultValue: "23:00",
+  },
+  {
+    id: "sleepBlockEnabled",
+    category: "dayTime",
+    label: "Auto-add Sleep block on Schedule",
+    description: "Automatically place a Sleep segment from your Day end time to Wake-up time on new unvisited calendar days.",
+    type: "boolean",
+    defaultValue: true,
+  },
+  {
     id: "dayBoundaryHour",
     category: "dayTime",
-    label: "My day ends at",
-    description: "Before this hour, Today, tasks, habits, journals and calendar crosses belong to the previous day. Events and deadline countdowns keep their calendar dates. Choose 0 for midnight.",
+    label: "Late-night rollover hour",
+    description: "Before this hour, Today, tasks, habits, and journals still count as yesterday. Events keep calendar dates. Choose 0 AM for midnight.",
     type: "number",
     defaultValue: 4,
     min: 0,
     max: 6,
     step: 1,
     unit: "AM",
-    badge: "Late night",
+    badge: "Rollover",
   },
   {
     id: "weekStartsOn",
@@ -816,7 +851,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "untrackedReminderEnabled",
     category: "notificationsSound",
     label: "Untracked time reminder",
-    description: "Offer to assign untracked time between your saved wake-up time and bedtime while karmyatra. is open.",
+    description: "Offer to assign untracked time between your saved wake-up time and day end time while karmyatra. is open.",
     type: "boolean",
     defaultValue: true,
   },
@@ -979,7 +1014,19 @@ export function sanitizeSettings(raw: Partial<LuminaSettings> | null | undefined
   // A removed preset keeps its recoverable mix rather than discarding layers.
   if (result.soundDefault.startsWith('preset:') && ![...BUILTIN_AMBIENT_MIXES, ...result.ambientPresets].some(preset => `preset:${preset.id}` === result.soundDefault)) result.soundDefault = result.ambientMix.length ? 'mix' : 'none';
   result.customJournalMethods = normalizeSavedJournalMethods(raw.customJournalMethods);
-  result.alertVolume = 100;
+  // Migrate legacy sleepBlockStart/sleepBlockEnd <-> unified dayStartTime/dayEndTime cleanly.
+  const isClock = (v: unknown): v is string => typeof v === 'string' && /^([01]\d|2[0-3]):[0-5]\d$/.test(v);
+  if (!isClock(raw.dayStartTime) && isClock(raw.sleepBlockEnd)) result.dayStartTime = raw.sleepBlockEnd;
+  if (!isClock(raw.dayEndTime) && isClock(raw.sleepBlockStart)) result.dayEndTime = raw.sleepBlockStart;
+  result.sleepBlockEnd = result.dayStartTime;
+  result.sleepBlockStart = result.dayEndTime;
+
+  // Consolidate legacy alertSystemNotification into unified notificationsEnabled.
+  if (raw.notificationsEnabled === undefined && typeof raw.alertSystemNotification === 'boolean') {
+    result.notificationsEnabled = raw.alertSystemNotification;
+  }
+  result.alertSystemNotification = result.notificationsEnabled;
+
   result.alertCategoryPolicies = sanitizeAlertPolicies(raw.alertCategoryPolicies);
   if (raw.keyboardBindings && typeof raw.keyboardBindings === 'object' && !Array.isArray(raw.keyboardBindings)) {
     result.keyboardBindings = migrateKeyboardBindings(DEFAULT_SETTINGS.keyboardBindings, raw.keyboardBindings);

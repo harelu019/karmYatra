@@ -109,7 +109,7 @@ export interface UseTasksReturn {
   editTaskRecurrence: (taskId: string, recurrence: TaskRecurrence | null, scope: RecurrenceEditScope) => Promise<void>;
   editRecurringSeries: (seriesId: string, rule: TaskRecurrence | null, effectiveDate: string | 'series') => Promise<void>;
   getTaskById: (taskId: string) => SegmentTask | undefined;
-  prepareTaskForFocus: (taskId: string) => Promise<SegmentTask>;
+  prepareTaskForFocus: (taskId: string, options?: { allowFinished?: boolean }) => Promise<SegmentTask>;
   moveTaskDate: (taskId: string, dateId: string) => Promise<void>;
   getTasksForDate: (dateId: string) => SegmentTask[];
   getTasksForDates: (dateIds: string[]) => SegmentTask[];
@@ -415,10 +415,12 @@ function useTasksState(): UseTasksReturn {
     return addTask(taskDuplicateInput(task));
   };
 
-  const prepareTaskForFocus = async (taskId: string): Promise<SegmentTask> => {
+  const prepareTaskForFocus = async (taskId: string, options?: { allowFinished?: boolean }): Promise<SegmentTask> => {
     if (activeUid.current !== uid) throw new Error('Your workspace changed. Open the task again.');
     const task = getTaskById(taskId);
-    if (!task || task.status !== 'pending') throw new Error('This task is no longer pending.');
+    if (!task || (!options?.allowFinished && task.status !== 'pending') || (options?.allowFinished && task.deletedAt)) {
+      throw new Error(options?.allowFinished ? 'This task is no longer available.' : 'This task is no longer pending.');
+    }
     const stored = storedById.get(taskId);
     if (stored && (stored.recurrence || stored.recurrenceSeriesId || stored.recurrenceRules)
       && !projectRecurringTasks(storedTasks, [stored.dateId], todayId, false).some((item) => item.id === taskId)) {

@@ -58,6 +58,7 @@ export interface LuminaSettings {
   neumorphism: boolean;
   preloadCommonScreens: boolean;
   compactDensity: boolean;
+  showMatrixTab: boolean;
   // Focus
   pomodoroFocusDuration: number;
   pomodoroShortBreakDuration: number;
@@ -97,6 +98,8 @@ export interface LuminaSettings {
   // Journal
   draftAutoSaveIntervalMs: number;
   // Day & Time
+  dayStartTime: string;
+  dayEndTime: string;
   dayBoundaryHour: number;
   dayReviewSections: DayReviewSection[];
   weekStartsOn: "monday" | "sunday";
@@ -143,6 +146,8 @@ export interface LuminaSettings {
   topPrioritiesCount: number;
   enableHabitsV2: boolean;
   // Desktop conveniences (kept per device by the settings provider)
+  launchAtStartup: boolean;
+  startMinimized: boolean;
   showSystemTray: boolean;
   closeToTray: boolean;
   globalQuickCaptureShortcut: boolean;

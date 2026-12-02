@@ -2,8 +2,8 @@ import type { LuminaSettings } from '@/types/settings';
 
 export const deviceSettingKeys = [
   'reduceMotion', 'performanceMode', 'colorfulBackgroundMode', 'transparentSurfaces',
-  'neumorphism', 'preloadCommonScreens', 'showSystemTray', 'closeToTray',
-  'globalQuickCaptureShortcut', 'backupReminderEnabled',
+  'neumorphism', 'preloadCommonScreens', 'launchAtStartup', 'startMinimized',
+  'showSystemTray', 'closeToTray', 'globalQuickCaptureShortcut', 'backupReminderEnabled',
 ] as const satisfies ReadonlyArray<keyof LuminaSettings>;
 
 const deviceKeys = new Set<string>(deviceSettingKeys);

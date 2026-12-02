@@ -7,6 +7,7 @@ import { getElapsedSeconds } from './activeFocusSession';
 import { finishChillRecord, totalChillSeconds } from './chillTime';
 import { mergeBreakSessions } from './cycleBreaks';
 import { focusSecondsWithin, getReviewDayBounds } from './dayReviewSummary';
+import { resolveRestCutouts, type DayWindowSettings } from './dayWindow';
 import { recordedFocusForCalendar } from './recordedFocusForCalendar';
 
 export type TodayTimerStatus = 'idle' | 'running' | 'paused';
@@ -80,35 +81,6 @@ function sumIntervalMs(spans: FocusInterval[]): number {
   return spans.reduce((total, span) => total + Math.max(0, span.end - span.start), 0);
 }
 
-function resolveSleepCutouts(
-  dayStartMs: number,
-  dayEndMs: number,
-  settings: Pick<LuminaSettings, 'sleepBlockEnabled' | 'sleepBlockStart' | 'sleepBlockEnd'>,
-): FocusInterval[] {
-  const sleepStart = parseClockMinutes(settings.sleepBlockStart);
-  const sleepEnd = parseClockMinutes(settings.sleepBlockEnd);
-  if (!settings.sleepBlockEnabled || sleepStart === null || sleepEnd === null || sleepStart === sleepEnd) {
-    return [];
-  }
-  const cutouts: FocusInterval[] = [];
-  const first = new Date(dayStartMs);
-  first.setHours(0, 0, 0, 0);
-  first.setDate(first.getDate() - 1);
-  for (let offset = 0; offset < 4; offset++) {
-    const date = new Date(first);
-    date.setDate(first.getDate() + offset);
-    const a = new Date(date);
-    a.setHours(Math.floor(sleepStart / 60), sleepStart % 60, 0, 0);
-    const b = new Date(date);
-    b.setHours(Math.floor(sleepEnd / 60), sleepEnd % 60, 0, 0);
-    if (sleepEnd < sleepStart) b.setDate(b.getDate() + 1);
-    const start = Math.max(dayStartMs, a.getTime());
-    const end = Math.min(dayEndMs, b.getTime());
-    if (end > start) cutouts.push({ start, end });
-  }
-  return mergeFocusIntervals(cutouts);
-}
-
 export function computeTodayWakingTimelineSummary(input: {
   sessions: FocusSession[];
   pendingFocusRecords: NewFocusSessionInput[];
@@ -118,7 +90,7 @@ export function computeTodayWakingTimelineSummary(input: {
   remoteChill?: ActiveChill | null;
   remoteConflict?: ActiveFocusSession | null;
   todayId: string;
-  settings: Pick<LuminaSettings, 'dayBoundaryHour' | 'sleepBlockEnabled' | 'sleepBlockStart' | 'sleepBlockEnd'>;
+  settings: DayWindowSettings;
   now: number;
 }): TodayWakingTimelineSummary {
   const {
@@ -133,8 +105,8 @@ export function computeTodayWakingTimelineSummary(input: {
     settings,
     now,
   } = input;
-  const [dayStartMs, dayEndMs] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
-  const sleepCutouts = resolveSleepCutouts(dayStartMs, dayEndMs, settings);
+  const [dayStartMs, dayEndMs] = getReviewDayBounds(todayId, settings.dayBoundaryHour ?? 4);
+  const sleepCutouts = resolveRestCutouts(dayStartMs, dayEndMs, settings);
   const wakingSpans = subtractIntervals([{ start: dayStartMs, end: dayEndMs }], sleepCutouts);
   const availableWakingMinutes = Math.round(sumIntervalMs(wakingSpans) / 60_000);
   const wakingStartMs = wakingSpans[0]?.start ?? dayStartMs;

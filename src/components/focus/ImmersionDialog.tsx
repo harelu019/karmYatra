@@ -82,7 +82,11 @@ export function ImmersionDialog({
           onCloseAutoFocus={(event) => {
             // Immersion is opened by a shared event, so there is no Radix Trigger.
             event.preventDefault();
-            if (opener.current?.isConnected) opener.current.focus({ preventScroll: true });
+            if (opener.current?.isConnected && opener.current !== document.body) {
+              opener.current.focus({ preventScroll: true });
+            } else {
+              document.getElementById('workspace-main')?.focus({ preventScroll: true });
+            }
           }}
           className="focus-immersion fixed inset-0 z-[10001] h-screen h-[100dvh] min-h-0 overflow-hidden outline-none"
         >

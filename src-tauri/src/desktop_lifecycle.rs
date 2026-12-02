@@ -144,64 +144,127 @@ pub struct AttentionBackend {
 }
 
 pub struct LifecycleState {
-    close_to_background: AtomicBool,
-    tray_available: AtomicBool,
+    pub(crate) close_to_background: AtomicBool,
+    pub(crate) launch_at_startup: AtomicBool,
+    pub(crate) start_minimized: AtomicBool,
+    pub(crate) tray_available: AtomicBool,
     backend: Mutex<Option<AttentionBackend>>,
     presented: Mutex<Vec<String>>,
     next_request: AtomicU64,
     pending_request: AtomicU64,
+    saved_bounds: Mutex<Option<SavedWindowBounds>>,
+    focus_overlay_pos: Mutex<Option<(f64, f64)>>,
 }
 
 impl Default for LifecycleState {
     fn default() -> Self {
         Self {
-            // React must not be required for close-to-background to work.
             close_to_background: AtomicBool::new(true),
+            launch_at_startup: AtomicBool::new(false),
+            start_minimized: AtomicBool::new(false),
             tray_available: AtomicBool::new(false),
             backend: Mutex::new(None),
             presented: Mutex::new(Vec::new()),
             next_request: AtomicU64::new(0),
             pending_request: AtomicU64::new(0),
+            saved_bounds: Mutex::new(None),
+            focus_overlay_pos: Mutex::new(None),
         }
     }
 }
 
-#[derive(serde::Serialize, serde::Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]
-struct SavedOptions { close_to_background: bool }
+pub struct SavedWindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: u32,
+    pub height: u32,
+    pub maximized: bool,
+}
+
+fn default_true() -> bool { true }
+
+#[derive(Clone, Debug, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SavedOptions {
+    #[serde(default = "default_true")]
+    pub close_to_background: bool,
+    #[serde(default)]
+    pub launch_at_startup: bool,
+    #[serde(default)]
+    pub start_minimized: bool,
+    #[serde(default)]
+    pub window_bounds: Option<SavedWindowBounds>,
+    #[serde(default)]
+    pub focus_overlay_pos: Option<(f64, f64)>,
+}
+
+impl Default for SavedOptions {
+    fn default() -> Self {
+        Self {
+            close_to_background: true,
+            launch_at_startup: false,
+            start_minimized: false,
+            window_bounds: None,
+            focus_overlay_pos: None,
+        }
+    }
+}
+
+pub fn read_saved_options(app: &AppHandle) -> SavedOptions {
+    if let Ok(path) = app.path().app_config_dir() {
+        if let Ok(bytes) = std::fs::read(path.join("desktop-lifecycle.json")) {
+            if let Ok(options) = serde_json::from_slice::<SavedOptions>(&bytes) {
+                return options;
+            }
+        }
+    }
+    SavedOptions::default()
+}
+
+pub fn persist_lifecycle_options(app: &AppHandle, updater: impl FnOnce(&mut SavedOptions)) -> Result<SavedOptions, String> {
+    let folder = app.path().app_config_dir().map_err(|error| error.to_string())?;
+    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
+    let mut options = read_saved_options(app);
+    updater(&mut options);
+    let bytes = serde_json::to_vec(&options).map_err(|error| error.to_string())?;
+    use std::io::Write;
+    let temporary = folder.join("desktop-lifecycle.json.tmp");
+    let mut file = std::fs::File::create(&temporary)
+        .map_err(|error| format!("Desktop options could not be saved: {error}"))?;
+    file.write_all(&bytes).and_then(|_| file.sync_all())
+        .map_err(|error| format!("Desktop options could not be saved: {error}"))?;
+    drop(file);
+    std::fs::rename(&temporary, folder.join("desktop-lifecycle.json"))
+        .map_err(|error| format!("Desktop options could not be saved: {error}"))?;
+
+    let state = app.state::<LifecycleState>();
+    state.close_to_background.store(options.close_to_background, Ordering::Release);
+    state.launch_at_startup.store(options.launch_at_startup, Ordering::Release);
+    state.start_minimized.store(options.start_minimized, Ordering::Release);
+    if let Ok(mut lock) = state.saved_bounds.lock() {
+        *lock = options.window_bounds;
+    }
+    if let Ok(mut lock) = state.focus_overlay_pos.lock() {
+        *lock = options.focus_overlay_pos;
+    }
+    Ok(options)
+}
 
 pub fn initialize(app: &AppHandle, backend: AttentionBackend) -> Result<(), String> {
     let state = app.state::<LifecycleState>();
     *state.backend.lock().map_err(|_| "Alert controls are unavailable".to_owned())? = Some(backend);
-    if let Ok(path) = app.path().app_config_dir() {
-        if let Ok(bytes) = std::fs::read(path.join("desktop-lifecycle.json")) {
-            match serde_json::from_slice::<SavedOptions>(&bytes) {
-                Ok(options) => state.close_to_background.store(options.close_to_background, Ordering::Release),
-                Err(error) => eprintln!("[desktop] Could not read saved background preference: {error}"),
-            }
-        }
+    let options = read_saved_options(app);
+    state.close_to_background.store(options.close_to_background, Ordering::Release);
+    state.launch_at_startup.store(options.launch_at_startup, Ordering::Release);
+    state.start_minimized.store(options.start_minimized, Ordering::Release);
+    if let Ok(mut lock) = state.saved_bounds.lock() {
+        *lock = options.window_bounds;
     }
-    Ok(())
-}
-
-/// Persist before acknowledging the renderer settings update. A failed write
-/// must be surfaced, rather than falsely claiming restart-safe behavior.
-pub fn persist_options(app: &AppHandle, close_to_background: bool) -> Result<(), String> {
-    let folder = app.path().app_config_dir().map_err(|error| error.to_string())?;
-    std::fs::create_dir_all(&folder).map_err(|error| error.to_string())?;
-    let bytes = serde_json::to_vec(&SavedOptions { close_to_background }).map_err(|error| error.to_string())?;
-    // A tiny preference file; sync before returning so window closure does not
-    // depend on the WebView's settings hydration or write debounce.
-    use std::io::Write;
-    let temporary = folder.join("desktop-lifecycle.json.tmp");
-    let mut file = std::fs::File::create(&temporary)
-        .map_err(|error| format!("Background preference could not be saved: {error}"))?;
-    file.write_all(&bytes).and_then(|_| file.sync_all())
-        .map_err(|error| format!("Background preference could not be saved: {error}"))?;
-    drop(file);
-    std::fs::rename(&temporary, folder.join("desktop-lifecycle.json"))
-        .map_err(|error| format!("Background preference could not be saved: {error}"))?;
-    app.state::<LifecycleState>().close_to_background.store(close_to_background, Ordering::Release);
+    if let Ok(mut lock) = state.focus_overlay_pos.lock() {
+        *lock = options.focus_overlay_pos;
+    }
     Ok(())
 }
 
@@ -209,10 +272,119 @@ pub fn set_tray_available(app: &AppHandle, available: bool) {
     app.state::<LifecycleState>().tray_available.store(available, Ordering::Release);
 }
 
-fn can_hide_to_tray(app: &AppHandle) -> bool {
-    // Linux tray creation does not establish shell visibility (notably GNOME).
-    // Keep a taskbar/window-list entry without requiring a shell extension.
-    !cfg!(target_os = "linux") && app.state::<LifecycleState>().tray_available.load(Ordering::Acquire)
+pub fn can_hide_to_tray(app: &AppHandle) -> bool {
+    // If tray icon is available on the system, hide cleanly to tray.
+    app.state::<LifecycleState>().tray_available.load(Ordering::Acquire)
+}
+
+pub fn sync_launch_at_startup(enabled: bool, start_minimized: bool) -> Result<(), String> {
+    #[cfg(target_os = "windows")]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let mut cmd = std::process::Command::new("reg");
+        if enabled {
+            let flag = if start_minimized { " --autostart --minimized" } else { " --autostart" };
+            let value = format!("\"{}\"{}", exe.display(), flag);
+            cmd.args(&["add", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "karmyatra", "/t", "REG_SZ", "/d", &value, "/f"]);
+        } else {
+            cmd.args(&["delete", "HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Run", "/v", "karmyatra", "/f"]);
+        }
+        #[cfg(windows)]
+        {
+            use std::os::windows::process::CommandExt;
+            cmd.creation_flags(0x0800_0000);
+        }
+        let output = cmd.output().map_err(|e| format!("Windows Registry command failed: {e}"))?;
+        if !output.status.success() && enabled {
+            let err = String::from_utf8_lossy(&output.stderr);
+            return Err(format!("Could not register Windows startup: {err}"));
+        }
+    }
+    #[cfg(target_os = "linux")]
+    {
+        let autostart_dir = std::env::var_os("XDG_CONFIG_HOME")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                let home = std::env::var_os("HOME").unwrap_or_default();
+                std::path::PathBuf::from(home).join(".config")
+            })
+            .join("autostart");
+        let desktop_file = autostart_dir.join("app.karmyatra.desktop.desktop");
+        if enabled {
+            std::fs::create_dir_all(&autostart_dir).map_err(|e| e.to_string())?;
+            let exe_path = std::env::var_os("APPIMAGE")
+                .map(std::path::PathBuf::from)
+                .or_else(|| std::env::current_exe().ok())
+                .ok_or_else(|| "Could not determine application executable path".to_owned())?;
+            let flag = if start_minimized { " --autostart --minimized" } else { " --autostart" };
+            let exec = format!("\"{}\"{}", exe_path.display(), flag);
+            let content = format!(
+                "[Desktop Entry]\n\
+                Type=Application\n\
+                Name=karmyatra.\n\
+                Comment=Offline-first planning, focus, and reflection\n\
+                Exec={exec}\n\
+                Icon=app.karmyatra.desktop\n\
+                Terminal=false\n\
+                Categories=Utility;Productivity;\n"
+            );
+            let tmp = desktop_file.with_extension("desktop.tmp");
+            std::fs::write(&tmp, content).map_err(|e| format!("Could not write autostart entry: {e}"))?;
+            std::fs::rename(&tmp, &desktop_file).map_err(|e| format!("Could not commit autostart entry: {e}"))?;
+        } else if desktop_file.exists() {
+            let _ = std::fs::remove_file(desktop_file);
+        }
+    }
+    #[cfg(not(any(target_os = "windows", target_os = "linux")))]
+    {
+        let _ = (enabled, start_minimized);
+    }
+    Ok(())
+}
+
+pub fn apply_saved_window_geometry(window: &WebviewWindow) {
+    let app = window.app_handle();
+    let options = read_saved_options(app);
+    if let Some(bounds) = options.window_bounds {
+        let monitors = window.available_monitors().unwrap_or_default();
+        let fits_monitor = monitors.iter().any(|m| {
+            let pos = m.position();
+            let size = m.size();
+            let scale = m.scale_factor();
+            let mx = (pos.x as f64 / scale) as i32;
+            let my = (pos.y as f64 / scale) as i32;
+            let mw = (size.width as f64 / scale) as i32;
+            let mh = (size.height as f64 / scale) as i32;
+
+            bounds.x + 100 > mx
+                && bounds.x < mx + mw - 100
+                && bounds.y + 60 > my
+                && bounds.y < my + mh - 60
+        });
+
+        if fits_monitor {
+            let width = bounds.width.max(900);
+            let height = bounds.height.max(640);
+            let _ = window.set_size(tauri::LogicalSize::new(width, height));
+            let _ = window.set_position(tauri::LogicalPosition::new(bounds.x, bounds.y));
+            if bounds.maximized {
+                let _ = window.maximize();
+            }
+            return;
+        }
+    }
+    let _ = window.set_size(tauri::LogicalSize::new(1280.0, 800.0));
+    let _ = window.center();
+}
+
+pub fn save_focus_overlay_position(app: &AppHandle, pos: (f64, f64)) {
+    let _ = persist_lifecycle_options(app, |opts| {
+        opts.focus_overlay_pos = Some(pos);
+    });
+}
+
+pub fn get_saved_focus_overlay_position(app: &AppHandle) -> Option<(f64, f64)> {
+    read_saved_options(app).focus_overlay_pos
 }
 
 pub fn open_main(app: &AppHandle) {
@@ -224,28 +396,65 @@ pub fn open_main(app: &AppHandle) {
 }
 
 pub fn handle_window_event(window: &Window, event: &WindowEvent) {
-    let WindowEvent::CloseRequested { api, .. } = event else { return; };
-    if window.label() == "focus-overlay" {
-        api.prevent_close();
-        let _ = window.hide();
-        return;
-    }
     let app = window.app_handle();
-    let state = app.state::<LifecycleState>();
-    if window.label() == ATTENTION_WINDOW {
-        // Closing the view never acknowledges/stops an occurrence.
-        api.prevent_close();
-        if can_hide_to_tray(app) { let _ = window.hide(); }
-        else { let _ = window.minimize(); }
-    } else if window.label() == "main" && state.close_to_background.load(Ordering::Acquire) {
-        api.prevent_close();
-        if can_hide_to_tray(app) { let _ = window.hide(); }
-        else { let _ = window.minimize(); }
-    } else if window.label() == "main" {
-        // Auxiliary hidden windows must not accidentally retain a process when
-        // the user explicitly disabled background operation.
-        crate::desktop::silence_before_exit(app);
-        app.exit(0);
+    match event {
+        WindowEvent::CloseRequested { api, .. } => {
+            if window.label() == "focus-overlay" {
+                api.prevent_close();
+                if let Ok(pos) = window.outer_position() {
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    save_focus_overlay_position(app, (pos.x as f64 / scale, pos.y as f64 / scale));
+                }
+                let _ = window.destroy();
+                return;
+            }
+            let state = app.state::<LifecycleState>();
+            if window.label() == ATTENTION_WINDOW {
+                api.prevent_close();
+                if can_hide_to_tray(app) { let _ = window.hide(); }
+                else { let _ = window.minimize(); }
+            } else if window.label() == "main" {
+                // Record geometry before closing/hiding
+                if let (Ok(pos), Ok(size), Ok(maximized)) = (window.outer_position(), window.inner_size(), window.is_maximized()) {
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let _ = persist_lifecycle_options(app, |opts| {
+                        opts.window_bounds = Some(SavedWindowBounds {
+                            x: (pos.x as f64 / scale) as i32,
+                            y: (pos.y as f64 / scale) as i32,
+                            width: (size.width as f64 / scale) as u32,
+                            height: (size.height as f64 / scale) as u32,
+                            maximized,
+                        });
+                    });
+                }
+                if state.close_to_background.load(Ordering::Acquire) {
+                    api.prevent_close();
+                    if can_hide_to_tray(app) { let _ = window.hide(); }
+                    else { let _ = window.minimize(); }
+                } else {
+                    crate::desktop::silence_before_exit(app);
+                    app.exit(0);
+                }
+            }
+        }
+        WindowEvent::Moved(_) | WindowEvent::Resized(_) => {
+            if window.label() == "main" {
+                if let (Ok(pos), Ok(size), Ok(maximized)) = (window.outer_position(), window.inner_size(), window.is_maximized()) {
+                    let scale = window.scale_factor().unwrap_or(1.0);
+                    let state = app.state::<LifecycleState>();
+                    if let Ok(mut lock) = state.saved_bounds.lock() {
+                        *lock = Some(SavedWindowBounds {
+                            x: (pos.x as f64 / scale) as i32,
+                            y: (pos.y as f64 / scale) as i32,
+                            width: (size.width as f64 / scale) as u32,
+                            height: (size.height as f64 / scale) as u32,
+                            maximized,
+                        });
+                    }
+                }
+            }
+        }
+        _ => {}
     }
 }
 

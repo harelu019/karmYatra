@@ -4,6 +4,7 @@ fn main() {
     tauri_build::try_build(
         tauri_build::Attributes::new().app_manifest(tauri_build::AppManifest::new().commands(&[
             "google_oauth",
+            "get_desktop_diagnostics",
             "update_desktop_options", "update_tray_focus_state", "show_focus_overlay",
             "set_focus_overlay_pinned", "get_focus_overlay_status", "hide_focus_overlay",
             "start_ambient_sound", "stop_ambient_sound", "set_ambient_sound_volume",

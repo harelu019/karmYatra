@@ -904,7 +904,7 @@ function useFocusTimerEngine() {
     persistActiveSession(newSession);
 
     // Request notification permission if not yet decided
-    if (settings.alertSystemNotification && settings.notificationsEnabled) {
+    if (settings.notificationsEnabled) {
       void requestFocusNotificationPermission().catch(() => {});
     }
   };
@@ -1012,7 +1012,7 @@ function useFocusTimerEngine() {
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
       return;
     }
-    if (settings.alertSystemNotification && settings.notificationsEnabled) void requestFocusNotificationPermission().catch(() => {});
+    if (settings.notificationsEnabled) void requestFocusNotificationPermission().catch(() => {});
     if (activeSession.phase === "focus") {
       if (shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) setSoundPlaying(true);
       activateSessionAmbientFromGesture();

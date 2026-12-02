@@ -1,23 +1,21 @@
 import type { SegmentTask } from '@/types/tasks';
-import { compareTaskManualOrder, overdueTaskReason } from './taskLists';
+import { compareTaskManualOrder, overdueTaskReason, taskTimestamp } from './taskLists';
 
-export type UntrackedTaskTab = 'today' | 'overdue' | 'tomorrow';
+export type UntrackedTaskTab = 'today' | 'overdue' | 'completed';
 
 export interface UntrackedTaskBuckets {
   today: SegmentTask[];
   overdue: SegmentTask[];
-  tomorrow: SegmentTask[];
+  completed: SegmentTask[];
 }
 
 export function buildUntrackedTaskBuckets({
   todayTasks,
   overdueTasks,
-  tomorrowTasks,
   todayId,
 }: {
   todayTasks: readonly SegmentTask[];
   overdueTasks: readonly SegmentTask[];
-  tomorrowTasks: readonly SegmentTask[];
   todayId: string;
 }): UntrackedTaskBuckets {
   const today = todayTasks
@@ -37,12 +35,16 @@ export function buildUntrackedTaskBuckets({
       compareTaskManualOrder(a, b)
     );
 
-  const tomorrow = tomorrowTasks
-    .filter((task) => task.status === 'pending')
+  const completed = todayTasks
+    .filter((task) => task.status === 'finished')
     .slice()
-    .sort(compareTaskManualOrder);
+    .sort((a, b) =>
+      taskTimestamp(b.completedAt ?? b.updatedAt ?? b.createdAt) -
+      taskTimestamp(a.completedAt ?? a.updatedAt ?? a.createdAt) ||
+      compareTaskManualOrder(a, b)
+    );
 
-  return { today, overdue, tomorrow };
+  return { today, overdue, completed };
 }
 
 export function filterUntrackedTasks(
@@ -71,6 +73,6 @@ export function filterUntrackedTasks(
 export function pickInitialUntrackedTab(buckets: UntrackedTaskBuckets): UntrackedTaskTab {
   if (buckets.today.length > 0) return 'today';
   if (buckets.overdue.length > 0) return 'overdue';
-  if (buckets.tomorrow.length > 0) return 'tomorrow';
+  if (buckets.completed.length > 0) return 'completed';
   return 'today';
 }

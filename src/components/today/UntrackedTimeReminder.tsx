@@ -10,6 +10,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useWallClock } from '@/hooks/useWallClock';
 import { formatDurationSeconds } from '@/utils/focusTime';
+import { resolveDayBoundaryTimes } from '@/utils/dayWindow';
 import { untrackedWorkInterval } from '@/utils/untrackedWorkInterval';
 import { cn } from '@/lib/utils';
 import { AssignUntrackedModal } from './AssignUntrackedModal';
@@ -59,8 +60,9 @@ export function UntrackedTimeReminder() {
     setSavedIdleSince(advanceUntrackedIdleSince(uid, boundary));
   }
 
+  const { wakeTime, endTime } = resolveDayBoundaryTimes(settings);
   const currentInterval = enabled && !running
-    ? untrackedWorkInterval(now, idleSince, settings.sleepBlockEnd, settings.sleepBlockStart)
+    ? untrackedWorkInterval(now, idleSince, wakeTime, endTime)
     : null;
   const seconds = currentInterval ? Math.floor((currentInterval.endedAt - currentInterval.startedAt) / 1000) : 0;
   const threshold = settings.untrackedReminderMinutes * 60;
@@ -68,7 +70,7 @@ export function UntrackedTimeReminder() {
 
   function openAssignment() {
     // A late click can occur between the last visible clock tick and bedtime.
-    const interval = untrackedWorkInterval(Date.now(), idleSince, settings.sleepBlockEnd, settings.sleepBlockStart);
+    const interval = untrackedWorkInterval(Date.now(), idleSince, wakeTime, endTime);
     if (interval && interval.endedAt - interval.startedAt >= threshold * 1000) setAssignment(interval);
   }
 

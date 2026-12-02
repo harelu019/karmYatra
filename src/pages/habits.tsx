@@ -583,7 +583,7 @@ export default function Habits() {
                         onStartFocusTask={(task) => setLocation(`/focus?taskId=${task.id}`)}
                         onQuickAddTask={(segId, segName) => { setQuickAddSegment({ id: segId, name: segName }); setQuickAddOpen(true); }}
                       />
-                      {segment.isDefaultSleep && <button type="button" onClick={() => setLocation('/settings?category=plannerTasks#sleep-block-settings')} className="mt-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-indigo-300 transition hover:bg-indigo-400/10 hover:text-indigo-200">Default sleep settings →</button>}
+                      {segment.isDefaultSleep && <button type="button" onClick={() => setLocation('/settings?category=dayTime#sleep-block-settings')} className="mt-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-indigo-300 transition hover:bg-indigo-400/10 hover:text-indigo-200">Day & sleep settings →</button>}
                     </div>
                   ))}
                 </div>

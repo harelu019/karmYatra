@@ -29,6 +29,7 @@ import { buildRecordedActivityCapsule } from '@/utils/recordedActivityCapsule';
 import { calendarDayBounds, calendarFocusBlocks, type RecordedCalendarBlock } from '@/utils/calendarFocusBlocks';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { focusSecondsWithin } from '@/utils/dayReviewSummary';
+import { resolveDayBoundaryTimes } from '@/utils/dayWindow';
 import { recordedFocusForCalendar } from '@/utils/recordedFocusForCalendar';
 import type { ChillSession } from '@/types/chill';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
@@ -884,8 +885,9 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const [dayStart, dayEnd] = calendarDayBounds(dateId);
     const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
     const minutes = plannedMinutes(dateId);
-    const sleepStart = timeToMinutes(settings.sleepBlockStart);
-    const sleepEnd = timeToMinutes(settings.sleepBlockEnd);
+    const { endTime: sleepStartStr, wakeTime: sleepEndStr } = resolveDayBoundaryTimes(settings);
+    const sleepStart = timeToMinutes(sleepStartStr);
+    const sleepEnd = timeToMinutes(sleepEndStr);
     const sleepRanges = dateId >= todayId && settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null && sleepStart !== sleepEnd
       ? sleepEnd <= sleepStart ? [[sleepStart, DAY_END_MINUTES], [0, sleepEnd]] : [[sleepStart, sleepEnd]]
       : [];
@@ -996,7 +998,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
           onDragOver={event => event.preventDefault()} onDrop={event => handleTaskDrop(event, dateId, slotMinute(event))}
           onDoubleClick={event => { if (event.target === event.currentTarget && !gesture.consumeClick()) openNewEvent(dateId, slotMinute(event)); }}>
           {sleepRanges.filter(([start, end]) => end > start).map(([start, end]) => <div key={start} className="schedule-sleep-range"
-            style={geometry(start, end, 0)}><button type="button" onClick={() => setLocation('/settings?category=plannerTasks#sleep-block-settings')} title="Sleep settings">Sleep</button></div>)}
+            style={geometry(start, end, 0)}><button type="button" onClick={() => setLocation('/settings?category=dayTime#sleep-block-settings')} title="Day & sleep window settings">Sleep</button></div>)}
           {quickDragMinute !== null && <div aria-hidden="true" className="schedule-drop-preview"
             style={{ top: quickDragMinute / 60 * HOUR_HEIGHT, minHeight: 18 }}>{clockLabel(quickDragMinute)}</div>}
           {dateId === selectedDateId && cursorMinute !== null && <span data-keyboard-time-cursor className="schedule-keyboard-cursor"

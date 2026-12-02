@@ -36,6 +36,8 @@ export function DesktopBridge() {
       showTray: settings.showSystemTray || settings.closeToTray,
       closeToTray: settings.closeToTray,
       globalQuickCapture: settings.globalQuickCaptureShortcut,
+      launchAtStartup: settings.launchAtStartup,
+      startMinimized: settings.startMinimized,
     }).then(() => {
       if (cancelled) return;
       lastDesktopError.current = null;
@@ -43,7 +45,7 @@ export function DesktopBridge() {
       const status = current.chill ? 'chill' : current.activeSession?.status === 'running'
         ? 'running'
         : current.activeSession?.status === 'paused' ? 'paused' : 'idle';
-      return invoke('update_tray_focus_state', { status }).catch(() => {});
+      return invoke('update_tray_focus_state', { status, countdown: null }).catch(() => {});
     }).catch((error: unknown) => {
       if (cancelled) return;
       const message = error instanceof Error ? error.message : String(error);
@@ -53,17 +55,43 @@ export function DesktopBridge() {
       }
     });
     return () => { cancelled = true; };
-  }, [loading, settings.showSystemTray, settings.closeToTray, settings.globalQuickCaptureShortcut]);
+  }, [loading, settings.showSystemTray, settings.closeToTray, settings.globalQuickCaptureShortcut, settings.launchAtStartup, settings.startMinimized]);
 
   React.useEffect(() => {
     if (!isDesktopApp() || loading) return;
-    const status = timer.chill ? 'chill' : timer.activeSession?.status === 'running'
-      ? 'running'
-      : timer.activeSession?.status === 'paused'
-        ? 'paused'
-        : 'idle';
-    void invoke('update_tray_focus_state', { status }).catch(() => {});
-  }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession?.status, timer.activeSession !== null, Boolean(timer.chill)]);
+    const computeCountdown = () => {
+      const status = timer.chill ? 'chill' : timer.activeSession?.status === 'running'
+        ? 'running'
+        : timer.activeSession?.status === 'paused'
+          ? 'paused'
+          : 'idle';
+
+      let countdown: string | null = null;
+      if (timer.chill) {
+        const remaining = timer.chill.mode === 'countdown' && timer.chill.durationSeconds
+          ? Math.max(0, Math.ceil((timer.chill.startedAt + timer.chill.durationSeconds * 1000 - Date.now()) / 1000))
+          : Math.floor((Date.now() - timer.chill.startedAt) / 1000);
+        const mins = Math.floor(remaining / 60);
+        const secs = remaining % 60;
+        countdown = `Break ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      } else if (timer.activeSession) {
+        const session = timer.activeSession;
+        const elapsed = (Date.now() - session.startedAt) / 1000;
+        const seconds = session.phase === 'focus'
+          ? Math.round(elapsed)
+          : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
+        const mins = Math.floor(seconds / 60);
+        const secs = seconds % 60;
+        const prefix = session.phase === 'focus' ? 'Focus' : 'Break';
+        countdown = `${prefix} ${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+      }
+      void invoke('update_tray_focus_state', { status, countdown }).catch(() => {});
+    };
+
+    computeCountdown();
+    const interval = window.setInterval(computeCountdown, 15_000);
+    return () => window.clearInterval(interval);
+  }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession?.status, timer.activeSession?.phase, timer.activeSession !== null, Boolean(timer.chill)]);
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;

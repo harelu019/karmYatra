@@ -2,8 +2,9 @@ import type { FocusSession } from '../types/focus';
 import type { SegmentTask } from '../types/tasks';
 import type { LuminaSettings } from '../types/settings';
 import { focusSecondsWithin, getReviewDayBounds } from './dayReviewSummary';
+import { resolveRestCutouts, type DayWindowSettings } from './dayWindow';
 
-type PlanningSettings = Pick<LuminaSettings, 'dailyFocusGoalMinutes' | 'dayBoundaryHour' | 'sleepBlockEnabled' | 'sleepBlockStart' | 'sleepBlockEnd'>;
+type PlanningSettings = Pick<LuminaSettings, 'dailyFocusGoalMinutes'> & DayWindowSettings;
 const recordedMinutes = new WeakMap<FocusSession[], Map<string, number>>();
 export function getRecordedMinutesByTask(sessions: FocusSession[]): Map<string, number> {
   const cached = recordedMinutes.get(sessions);
@@ -17,33 +18,22 @@ export function getRecordedMinutesByTask(sessions: FocusSession[]): Map<string, 
   recordedMinutes.set(sessions, result);
   return result;
 }
-const minuteOfDay = (value: string): number | null => {
-  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(value)) return null;
-  const [h, m] = value.split(':').map(Number); return h * 60 + m;
-};
 
 export function availablePlanningMinutes(dateId: string, settings: PlanningSettings, now: number): number {
-  const [start, end] = getReviewDayBounds(dateId, settings.dayBoundaryHour);
+  const [start, end] = getReviewDayBounds(dateId, settings.dayBoundaryHour ?? 4);
   const from = Math.max(start, now);
   if (from >= end) return 0;
   let available = end - from;
-  const sleepStart = minuteOfDay(settings.sleepBlockStart), sleepEnd = minuteOfDay(settings.sleepBlockEnd);
-  if (settings.sleepBlockEnabled && sleepStart !== null && sleepEnd !== null && sleepStart !== sleepEnd) {
-    const first = new Date(start); first.setHours(0, 0, 0, 0); first.setDate(first.getDate() - 1);
-    // Local calendar arithmetic keeps overnight sleep correct across DST.
-    for (let offset = 0; offset < 4; offset++) {
-      const date = new Date(first); date.setDate(first.getDate() + offset);
-      const a = new Date(date); a.setHours(Math.floor(sleepStart / 60), sleepStart % 60, 0, 0);
-      const b = new Date(date); b.setHours(Math.floor(sleepEnd / 60), sleepEnd % 60, 0, 0);
-      if (sleepEnd < sleepStart) b.setDate(b.getDate() + 1);
-      available -= Math.max(0, Math.min(end, b.getTime()) - Math.max(from, a.getTime()));
+  if (settings.sleepBlockEnabled !== false) {
+    for (const cut of resolveRestCutouts(start, end, settings)) {
+      available -= Math.max(0, Math.min(end, cut.end) - Math.max(from, cut.start));
     }
   }
   return Math.max(0, available / 60000);
 }
 
 export function getPlanningFeedback(tasks: SegmentTask[], sessions: FocusSession[], dateId: string, settings: PlanningSettings, now: number) {
-  const [start, end] = getReviewDayBounds(dateId, settings.dayBoundaryHour);
+  const [start, end] = getReviewDayBounds(dateId, settings.dayBoundaryHour ?? 4);
   const actualByTask = getRecordedMinutesByTask(sessions);
   let focusedMinutes = 0;
   for (const session of new Map(sessions.map((item) => [item.id, item])).values()) {
@@ -92,7 +82,7 @@ export function computeHistoricalPlanningInsights(options: {
   const { allTasks, dayTasks, sessions, todayId, settings, now, lookbackDays = 30 } = options;
   const actualByTask = getRecordedMinutesByTask(sessions);
 
-  const [todayStart] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
+  const [todayStart] = getReviewDayBounds(todayId, settings.dayBoundaryHour ?? 4);
   const lookbackStart = todayStart - lookbackDays * 86_400_000;
 
   let estSum = 0;
@@ -114,7 +104,7 @@ export function computeHistoricalPlanningInsights(options: {
 
     // Filter roughly to lookback window if dateId exists
     if (task.dateId) {
-      const [taskDayStart] = getReviewDayBounds(task.dateId, settings.dayBoundaryHour);
+      const [taskDayStart] = getReviewDayBounds(task.dateId, settings.dayBoundaryHour ?? 4);
       if (taskDayStart < lookbackStart) continue;
     }
 
@@ -139,7 +129,7 @@ export function computeHistoricalPlanningInsights(options: {
 
   // Determine peak 4-hour focus window over lookbackDays
   const blockSeconds = new Array<number>(6).fill(0);
-  const [, todayEnd] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
+  const [, todayEnd] = getReviewDayBounds(todayId, settings.dayBoundaryHour ?? 4);
   for (const session of sessions) {
     if (session.phase !== 'focus' || session.durationSeconds <= 0) continue;
     const ms = Date.parse(session.startedAt);

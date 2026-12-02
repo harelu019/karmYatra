@@ -138,6 +138,7 @@ export function AppSidebar({
   }, []);
 
   const pendingTodayCount = todayTasks.filter((t) => t.status === 'pending').length;
+  const matrixVisible = FEATURES.taskBoards && settings.showMatrixTab;
 
   const PRIMARY_NAV: Array<{
     href: string;
@@ -151,7 +152,7 @@ export function AppSidebar({
     { href: '/tasks', label: 'Tasks List', icon: BookOpen },
     { href: '/planner', label: 'Planner', icon: CalendarClock },
     { href: '/schedule', label: 'Schedule', icon: CalendarDays },
-    ...(FEATURES.taskBoards ? [{ href: '/boards', label: 'Matrix', icon: LayoutGrid }] : []),
+    ...(matrixVisible ? [{ href: '/boards', label: 'Matrix', icon: LayoutGrid }] : []),
     { href: '/focus', label: 'Focus', renderLabel: () => <FocusLabel />, icon: Timer },
   ];
 

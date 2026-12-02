@@ -54,7 +54,7 @@ function readDeviceSettings(uid: string): Partial<DeviceSettings> {
     const value: unknown = raw ? JSON.parse(raw) : null;
     if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
   } catch { /* Continue reading independent per-device preferences below. */ }
-  for (const key of ["reduceMotion", "transparentSurfaces", "neumorphism", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
+  for (const key of ["reduceMotion", "transparentSurfaces", "neumorphism", "launchAtStartup", "startMinimized", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
     if (typeof parsed[key] === "boolean") result[key] = parsed[key];
   }
   if (parsed.colorfulBackgroundMode === 'adaptive' || parsed.colorfulBackgroundMode === 'static') result.colorfulBackgroundMode = parsed.colorfulBackgroundMode;
@@ -84,6 +84,8 @@ async function saveDeviceSettings(uid: string, settings: LuminaSettings): Promis
     transparentSurfaces: settings.transparentSurfaces,
     neumorphism: settings.neumorphism,
     preloadCommonScreens: settings.preloadCommonScreens,
+    launchAtStartup: settings.launchAtStartup,
+    startMinimized: settings.startMinimized,
     showSystemTray: settings.showSystemTray,
     closeToTray: settings.closeToTray,
     globalQuickCaptureShortcut: settings.globalQuickCaptureShortcut,
@@ -271,15 +273,35 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     return result;
   };
 
+  const mirrorUnifiedFields = (partial: Partial<LuminaSettings>): Partial<LuminaSettings> => {
+    const nextPatch: Partial<LuminaSettings> = { ...partial };
+    if (partial.dayStartTime !== undefined && partial.sleepBlockEnd === undefined) {
+      nextPatch.sleepBlockEnd = partial.dayStartTime;
+    } else if (partial.sleepBlockEnd !== undefined && partial.dayStartTime === undefined) {
+      nextPatch.dayStartTime = partial.sleepBlockEnd;
+    }
+    if (partial.dayEndTime !== undefined && partial.sleepBlockStart === undefined) {
+      nextPatch.sleepBlockStart = partial.dayEndTime;
+    } else if (partial.sleepBlockStart !== undefined && partial.dayEndTime === undefined) {
+      nextPatch.dayEndTime = partial.sleepBlockStart;
+    }
+    if (partial.notificationsEnabled !== undefined) {
+      nextPatch.alertSystemNotification = partial.notificationsEnabled;
+    } else if (partial.alertSystemNotification !== undefined) {
+      nextPatch.notificationsEnabled = partial.alertSystemNotification;
+    }
+    return nextPatch;
+  };
+
   const updateSetting = async <K extends keyof LuminaSettings>(
     key: K,
     value: LuminaSettings[K]
   ) => {
     const prevValue = settingsRef.current[key];
-    const next = sanitizeSettings({ ...settingsRef.current, [key]: value });
+    const next = sanitizeSettings({ ...settingsRef.current, ...mirrorUnifiedFields({ [key]: value }) });
     if (!(await persist(next))) return;
     if (ownerRef.current !== uid) return;
-    undoStackRef.current.push({ prev: { [key]: prevValue }, label: key });
+    undoStackRef.current.push({ prev: mirrorUnifiedFields({ [key]: prevValue }), label: key });
 
     toast.success("Setting updated", {
       action: {
@@ -297,9 +319,9 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     for (const k of Object.keys(partial) as (keyof LuminaSettings)[]) {
       (prevSubset as any)[k] = settingsRef.current[k];
     }
-    const next = sanitizeSettings({ ...settingsRef.current, ...partial });
+    const next = sanitizeSettings({ ...settingsRef.current, ...mirrorUnifiedFields(partial) });
     if (await persist(next) && ownerRef.current === uid) {
-      undoStackRef.current.push({ prev: prevSubset, label: Object.keys(partial).join(", ") });
+      undoStackRef.current.push({ prev: mirrorUnifiedFields(prevSubset), label: Object.keys(partial).join(", ") });
     }
   };
 

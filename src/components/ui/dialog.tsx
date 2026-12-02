@@ -55,7 +55,16 @@ const DialogContent = React.forwardRef<
         if (!event.defaultPrevented && anchorElement?.isConnected && anchorElement !== document.body) {
           event.preventDefault()
           anchorElement.focus({ preventScroll: true })
+          return
         }
+        requestAnimationFrame(() => {
+          const active = document.activeElement
+          if (!active || active === document.body || !active.isConnected) {
+            const target = document.querySelector<HTMLElement>('[data-break-immersive-overlay]')
+              ?? document.getElementById('workspace-main')
+            target?.focus({ preventScroll: true })
+          }
+        })
       }}
       className={cn(
         "app-popup-surface ky-overlay",

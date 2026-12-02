@@ -40,8 +40,15 @@ export function openKeyboardHelp(opener?: HTMLElement) {
 
 export function openKeyboardOverlay(): Element | null {
   return Array.from(document.querySelectorAll('[role="dialog"], [role="alertdialog"], [role="menu"], [data-keyboard-overlay]'))
-    .reverse().find(element => element.getAttribute('data-state') !== 'closed' &&
-      !element.closest('[hidden], [inert], [aria-hidden="true"]') && element.getClientRects().length > 0) ?? null;
+    .reverse()
+    .find((element) => {
+      if (element.hasAttribute('data-hover-preview')) return false;
+      if (element.getAttribute('data-state') === 'closed') return false;
+      if (element.closest('[data-state="closed"], [hidden], [inert], [aria-hidden="true"]')) return false;
+      if (element.getClientRects().length === 0) return false;
+      const style = window.getComputedStyle(element);
+      return style.visibility !== 'hidden' && style.display !== 'none' && style.pointerEvents !== 'none';
+    }) ?? null;
 }
 
 

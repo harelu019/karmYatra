@@ -15,8 +15,9 @@ import {
 } from '@/hooks/useKeyboardShortcuts';
 import { nextWorkspaceTab, splitBinding } from '@/utils/keyboardPolicy';
 import { buildContextualHintsChart } from '@/utils/shortcutHintsChart';
-import { activeKeyboardItems, focusKeyboardElement, focusPrimaryWorkspace, openWorkspaceAction,
-  rememberKeyboardFocus, visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
+import { activeKeyboardItems, focusKeyboardElement, focusPrimaryWorkspace, focusWorkspaceShell,
+  isOrphanedKeyboardFocus, isTrappedKeyboardFocus, openWorkspaceAction, rememberKeyboardFocus,
+  visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
 
 const gridKey = (key: string) => ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key);
 const ownsArrows = (target: HTMLElement) => target.closest('[role="listbox"], [role="tablist"], [role="radiogroup"], [role="menu"], [role="grid"], [role="tree"], select');
@@ -46,11 +47,11 @@ export function GlobalShortcuts() {
   const bindings = settings.keyboardBindings;
   const sequences = React.useMemo(() => REMAPPABLE_SHORTCUTS.filter(item => item.id.startsWith('nav:'))
     .flatMap(item => {
-      if (item.id === 'nav:b' && !FEATURES.taskBoards) return [];
+      if (item.id === 'nav:b' && (!FEATURES.taskBoards || !settings.showMatrixTab)) return [];
       const binding = shortcutBinding(bindings, item.id);
       const [first, second] = splitBinding(binding);
       return second && shortcutPermitted(binding, settings.enableCharacterShortcuts) ? [{ ...item, first, second }] : [];
-    }), [bindings, settings.enableCharacterShortcuts]);
+    }), [bindings, settings.enableCharacterShortcuts, settings.showMatrixTab]);
 
   const disarm = React.useCallback(() => {
     if (timeout.current !== undefined) clearTimeout(timeout.current);
@@ -140,30 +141,52 @@ export function GlobalShortcuts() {
     disarm();
     taskAnchor.current = null;
     const main = document.getElementById('workspace-main');
-    if (!main) return;
+    let lastValidTarget: HTMLElement | null = document.activeElement instanceof HTMLElement ? document.activeElement : null;
     const remember = (event: FocusEvent) => {
       const element = event.target;
-      if (element instanceof HTMLElement && element.hasAttribute('data-keyboard-item')) {
+      if (element instanceof HTMLElement) {
+        lastValidTarget = element;
+      }
+      if (main && element instanceof HTMLElement && main.contains(element) && element.hasAttribute('data-keyboard-item')) {
         taskAnchor.current = element;
         rememberKeyboardFocus(location, main, element);
-      } else if (element instanceof HTMLElement && !element.closest('[data-task-reorder-row]')) taskAnchor.current = null;
+      } else if (element instanceof HTMLElement && !element.closest('[data-task-reorder-row]')) {
+        taskAnchor.current = null;
+      }
     };
     let restorationFrame = 0;
-    const mutations = new MutationObserver(() => {
-      if (!taskAnchor.current || taskAnchor.current.isConnected || restorationFrame) return;
-      const removed = taskAnchor.current;
+    const checkOrphanedFocus = () => {
+      const currentTarget = taskAnchor.current;
+      const orphanedListItem = Boolean(currentTarget && !currentTarget.isConnected);
+      const active = document.activeElement;
+      const orphanedActive = lastValidTarget !== null && isOrphanedKeyboardFocus(active);
+      if ((!orphanedListItem && !orphanedActive) || restorationFrame) return;
+      const removed = currentTarget;
       restorationFrame = requestAnimationFrame(() => {
         restorationFrame = 0;
-        if (taskAnchor.current !== removed || removed.isConnected || document.activeElement !== document.body ||
-          document.visibilityState === 'hidden' || !document.hasFocus() || openKeyboardOverlay()) return;
-        taskAnchor.current = null;
-        focusPrimaryWorkspace(location);
+        if (document.visibilityState === 'hidden' || !document.hasFocus()) return;
+        const overlay = openKeyboardOverlay();
+        if (overlay && !overlay.hasAttribute('data-break-immersive-overlay')) return;
+        if (orphanedListItem && taskAnchor.current === removed && removed && !removed.isConnected && document.activeElement === document.body) {
+          taskAnchor.current = null;
+          focusPrimaryWorkspace(location);
+          return;
+        }
+        if (isOrphanedKeyboardFocus(document.activeElement)) {
+          focusWorkspaceShell();
+        }
       });
+    };
+    const mutations = new MutationObserver(checkOrphanedFocus);
+    mutations.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      attributeFilter: ['disabled', 'hidden', 'inert', 'aria-hidden'],
     });
-    mutations.observe(main, { childList: true, subtree: true });
-    main.addEventListener('focusin', remember);
+    document.addEventListener('focusin', remember, true);
     return () => {
-      main.removeEventListener('focusin', remember);
+      document.removeEventListener('focusin', remember, true);
       mutations.disconnect();
       cancelAnimationFrame(restorationFrame);
     };
@@ -190,6 +213,16 @@ export function GlobalShortcuts() {
       const target = event.target instanceof HTMLElement ? event.target : null;
       const overlay = openKeyboardOverlay();
       const allowedOverlay = overlay?.hasAttribute('data-keyboard-primary-overlay');
+      if (event.key === 'Escape' && !event.isComposing && !event.getModifierState('AltGraph') && (armed.current || holdTimer.current !== undefined)) {
+        const hadArmed = Boolean(armed.current);
+        disarm();
+        clearHoldHints();
+        if (hadArmed) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
+        return;
+      }
       if (!settings.enableShortcuts || event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph') ||
         event.key === 'Escape' || isTypingTarget(target) || (overlay && !allowedOverlay)) {
         disarm();
@@ -213,7 +246,39 @@ export function GlobalShortcuts() {
     }
 
     function onKey(event: KeyboardEvent) {
-      if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')) return;
+      if (event.isComposing || event.getModifierState('AltGraph')) return;
+      if (event.key === 'Escape' && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (target?.closest('[data-keyboard-recorder]')) return;
+        const wasPrevented = event.defaultPrevented;
+        requestAnimationFrame(() => {
+          if (document.visibilityState === 'hidden' || !document.hasFocus()) return;
+          const openOverlay = openKeyboardOverlay();
+          if (openOverlay && !openOverlay.hasAttribute('data-break-immersive-overlay')) {
+            if (isOrphanedKeyboardFocus(document.activeElement)) {
+              focusKeyboardElement(openOverlay as HTMLElement);
+            }
+            return;
+          }
+          const active = document.activeElement;
+          const main = document.getElementById('workspace-main');
+          if (openOverlay?.hasAttribute('data-break-immersive-overlay')) {
+            if (isOrphanedKeyboardFocus(active)) {
+              focusKeyboardElement(openOverlay as HTMLElement);
+            }
+            return;
+          }
+          const orphaned = isOrphanedKeyboardFocus(active);
+          if (orphaned || (!wasPrevented && isTrappedKeyboardFocus(active, main))) {
+            if (active instanceof HTMLElement && active !== document.body && active !== main) {
+              active.blur();
+            }
+            focusWorkspaceShell();
+          }
+        });
+        return;
+      }
+      if (event.defaultPrevented) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
       const overlay = openKeyboardOverlay();
       if (event.key === 'Tab' && overlay?.getAttribute('aria-modal') === 'true' && !overlay.hasAttribute('data-state')) {
@@ -391,8 +456,9 @@ export function GlobalShortcuts() {
       hasFocusedItem: holdHints.hasFocusedItem,
       bindings,
       enableCharacterShortcuts: settings.enableCharacterShortcuts,
+      includeTaskBoards: FEATURES.taskBoards && settings.showMatrixTab,
     });
-  }, [bindings, helpOpen, hints, holdHints, prefix, settings.enableCharacterShortcuts]);
+  }, [bindings, helpOpen, hints, holdHints, prefix, settings.enableCharacterShortcuts, settings.showMatrixTab]);
 
   return <>
     <FocusedDelete />

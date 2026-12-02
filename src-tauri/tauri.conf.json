@@ -15,12 +15,13 @@
       {
         "label": "main",
         "title": "karmyatra.",
-        "width": 1440,
-        "height": 960,
+        "width": 1280,
+        "height": 800,
         "minWidth": 900,
         "minHeight": 640,
         "center": true,
-        "resizable": true
+        "resizable": true,
+        "visible": false
       }
     ],
     "security": {

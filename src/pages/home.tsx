@@ -59,6 +59,7 @@ import { useChallengeActions, useDayChallenges } from '@/hooks/useDayChallenges'
 import { OverdueTasksCard } from '@/components/day/OverdueTasksCard';
 import { currentDailyBlock, isScheduledTaskActiveNow } from '@/utils/dailyBlockTime';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
+import { formatShortClock, resolveDayBoundaryTimes } from '@/utils/dayWindow';
 
 function formatMinutesToHours(mins: number): string {
   if (mins <= 0) return '0m';
@@ -92,6 +93,7 @@ export default function HomePage() {
   const [showCompleted, setShowCompleted] = useState<boolean>(false);
   const [startDayModalOpen, setStartDayModalOpen] = useState(false);
   const [endDayModalOpen, setEndDayModalOpen] = useState(false);
+  const [endDayTargetDateId, setEndDayTargetDateId] = useState<string | null>(null);
   const [daySummaryOpen, setDaySummaryOpen] = useState(false);
   const [challengesDate, setChallengesDate] = useState<string | null>(null);
   const challengesOpen = challengesDate === todayId;
@@ -138,6 +140,7 @@ export default function HomePage() {
   const calendarDateId = format(now, 'yyyy-MM-dd');
   const previousDateId = format(subDays(now, 1), 'yyyy-MM-dd');
   const calendarBlocks = useScheduleSegments(calendarDateId === todayId ? [] : [calendarDateId]);
+  const { endTime } = resolveDayBoundaryTimes(settings);
   const [activityStart, activityEnd] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
   const dayMinutesLeft = Math.ceil(Math.max(0, activityEnd - now.getTime()) / 60000);
   const availableMinutes = availablePlanningMinutes(todayId, settings, activityStart);
@@ -262,6 +265,10 @@ export default function HomePage() {
   const wakingStartLabel = useMemo(
     () => format(new Date(wakingTimelineSummary.wakingStartMs), settings.timeFormat === '24h' ? 'HH:mm' : 'h:mm a'),
     [wakingTimelineSummary.wakingStartMs, settings.timeFormat],
+  );
+  const wakingEndLabel = useMemo(
+    () => formatShortClock(endTime, settings.timeFormat),
+    [endTime, settings.timeFormat],
   );
 
   const metricsTrackRef = React.useRef<HTMLDivElement>(null);
@@ -414,7 +421,7 @@ export default function HomePage() {
   return (
     <div className="workspace-page flex min-h-full w-full flex-col gap-5">
       {/* Forgotten Day Banner if night boundary passed without closing */}
-      <ForgottenDayBanner onOpenEndDay={() => setEndDayModalOpen(true)} />
+      <ForgottenDayBanner onOpenEndDay={(dateId) => { setEndDayTargetDateId(dateId); setEndDayModalOpen(true); }} />
 
       <div className="grid min-w-0 gap-5 xl:grid-cols-[minmax(0,1fr)_290px]">
       <div className="flex min-w-0 flex-col gap-5">
@@ -491,7 +498,7 @@ export default function HomePage() {
               {/* 2. Time Left in Day */}
               <div
                 className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-sky-500/30 hover:bg-card"
-                title="Time until the activity day ends. The waking time below excludes your configured sleep block."
+                title={`Time until the activity day ends. Awake time uses your Wake-up (${wakingStartLabel}) & Day end (${wakingEndLabel}) settings.`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <span className="truncate">Time Left</span>
@@ -503,7 +510,7 @@ export default function HomePage() {
                   </span>
                 </div>
                 <span className="text-[10px] text-muted-foreground truncate">
-                  {settings.sleepBlockEnabled && availableMinutes < (activityEnd - activityStart) / 60000
+                  {availableMinutes < (activityEnd - activityStart) / 60000
                     ? `${workHoursPercent(dayMinutesLeft, (activityEnd - activityStart) / 60000)} of day · ${formatMinutesToHours(Math.ceil(awakeMinutesLeft)).replace(/^~/, '')} awake`
                     : `${workHoursPercent(dayMinutesLeft, (activityEnd - activityStart) / 60000)} of day`}
                 </span>
@@ -655,7 +662,7 @@ export default function HomePage() {
               {/* 6. Untracked Waking Time */}
               <div
                 className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-amber-500/35 hover:bg-card"
-                title="Unlogged waking time since day start (excluding sleep, Focus, and Break sessions)"
+                title={`Unlogged waking time between ${wakingStartLabel} and ${wakingEndLabel} (excluding Focus and Break sessions)`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <span className="truncate">Untracked</span>
@@ -678,7 +685,7 @@ export default function HomePage() {
               {/* 7. Elapsed Time Since Day Start */}
               <div
                 className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-violet-500/35 hover:bg-card"
-                title={`Waking time spent since configured day start (${wakingStartLabel}) excluding sleep`}
+                title={`Waking time spent since Wake-up time (${wakingStartLabel}) within ${wakingStartLabel}–${wakingEndLabel}`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <span className="truncate">Day Spent</span>
@@ -921,7 +928,11 @@ export default function HomePage() {
       {daySummaryOpen && <DayDrilldownModal dateId={todayId} onClose={() => setDaySummaryOpen(false)} />}
       <EndDayModal
         isOpen={endDayModalOpen}
-        onClose={() => setEndDayModalOpen(false)}
+        onClose={() => {
+          setEndDayModalOpen(false);
+          setEndDayTargetDateId(null);
+        }}
+        dateId={endDayTargetDateId ?? undefined}
       />
 
       <TodayJournalModal

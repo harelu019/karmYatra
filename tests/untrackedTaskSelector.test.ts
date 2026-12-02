@@ -21,38 +21,35 @@ function task(id: string, overrides: Partial<SegmentTask> = {}): SegmentTask {
   };
 }
 
-test('preserves Today manual task arrangement order and excludes non-pending items', () => {
+test('preserves Today manual task arrangement order and places finished today tasks in completed bucket', () => {
   const t1 = task('a', { title: 'Third created, first ordered', order: 0 });
   const t2 = task('b', { title: 'Second ordered', order: 1 });
   const t3 = task('c', { title: 'Third ordered', order: 2 });
-  const done = task('d', { title: 'Done task', order: -1, status: 'finished' });
+  const doneOlder = task('d-old', { title: 'Done earlier', order: 0, status: 'finished', completedAt: '2026-11-20T09:00:00.000Z' });
+  const doneRecent = task('d-new', { title: 'Done recently', order: 1, status: 'finished', completedAt: '2026-11-20T11:30:00.000Z' });
 
   const buckets = buildUntrackedTaskBuckets({
-    todayTasks: [t3, done, t1, t2],
+    todayTasks: [t3, doneOlder, t1, doneRecent, t2],
     overdueTasks: [],
-    tomorrowTasks: [],
     todayId: '2026-11-20',
   });
 
   assert.deepEqual(buckets.today.map((item) => item.id), ['a', 'b', 'c']);
+  assert.deepEqual(buckets.completed.map((item) => item.id), ['d-new', 'd-old']);
 });
 
-test('sorts Overdue tasks by overdue date and Tomorrow tasks by manual order', () => {
+test('sorts Overdue tasks by overdue date and falls back cleanly on tie', () => {
   const odLate = task('od-late', { dateId: '2026-11-19', order: 0 });
   const odEarly = task('od-early', { dateId: '2026-11-17', order: 2 });
   const odTodayDue = task('od-due', { dateId: '2026-11-20', dueDate: '2026-11-18', order: 1 });
-  const tmSecond = task('tm-2', { dateId: '2026-11-21', order: 5 });
-  const tmFirst = task('tm-1', { dateId: '2026-11-21', order: 1 });
 
   const buckets = buildUntrackedTaskBuckets({
     todayTasks: [],
     overdueTasks: [odLate, odTodayDue, odEarly],
-    tomorrowTasks: [tmSecond, tmFirst],
     todayId: '2026-11-20',
   });
 
   assert.deepEqual(buckets.overdue.map((item) => item.id), ['od-early', 'od-due', 'od-late']);
-  assert.deepEqual(buckets.tomorrow.map((item) => item.id), ['tm-1', 'tm-2']);
 });
 
 test('filters tasks across title, block name, notes, tags, and category name', () => {
@@ -67,11 +64,11 @@ test('filters tasks across title, block name, notes, tags, and category name', (
   assert.deepEqual(filterUntrackedTasks(tasks, '', categoryName).map((t) => t.id), ['t1', 't2']);
 });
 
-test('picks initial tab gracefully based on available pending buckets', () => {
-  assert.equal(pickInitialUntrackedTab({ today: [task('a')], overdue: [task('b')], tomorrow: [task('c')] }), 'today');
-  assert.equal(pickInitialUntrackedTab({ today: [], overdue: [task('b')], tomorrow: [task('c')] }), 'overdue');
-  assert.equal(pickInitialUntrackedTab({ today: [], overdue: [], tomorrow: [task('c')] }), 'tomorrow');
-  assert.equal(pickInitialUntrackedTab({ today: [], overdue: [], tomorrow: [] }), 'today');
+test('picks initial tab gracefully based on available pending and completed today buckets', () => {
+  assert.equal(pickInitialUntrackedTab({ today: [task('a')], overdue: [task('b')], completed: [task('c')] }), 'today');
+  assert.equal(pickInitialUntrackedTab({ today: [], overdue: [task('b')], completed: [task('c')] }), 'overdue');
+  assert.equal(pickInitialUntrackedTab({ today: [], overdue: [], completed: [task('c')] }), 'completed');
+  assert.equal(pickInitialUntrackedTab({ today: [], overdue: [], completed: [] }), 'today');
 });
 
 test('untracked Break record persists optional rating and notes', () => {

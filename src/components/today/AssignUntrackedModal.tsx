@@ -18,7 +18,7 @@ import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { toast } from '@/lib/toast';
 import { UI_EASE } from '@/lib/uiMotion';
-import { formatTaskDate, formatTaskTime, overdueTaskReason, shiftTaskDate } from '@/utils/taskLists';
+import { formatTaskDate, formatTaskTime, overdueTaskReason } from '@/utils/taskLists';
 import {
   buildUntrackedTaskBuckets,
   filterUntrackedTasks,
@@ -48,7 +48,7 @@ const BREAK_RATING_LABELS: Record<number, string> = {
 const TAB_OPTIONS: ReadonlyArray<{ id: UntrackedTaskTab; label: string }> = [
   { id: 'today', label: 'Today' },
   { id: 'overdue', label: 'Overdue' },
-  { id: 'tomorrow', label: 'Tomorrow' },
+  { id: 'completed', label: 'Done today' },
 ];
 
 function formatRangeClock(startedAt: number, endedAt: number, is12h: boolean): string {
@@ -76,7 +76,6 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
   const {
     todayTasks,
     overdueTasks,
-    getTasksForDates,
     addTask,
     prepareTaskForFocus,
   } = useTasks();
@@ -84,26 +83,21 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
   const { save: saveChill } = useChillSessions();
   const { addSession, getFocusSecondsForTask } = useFocusSessions();
 
-  const tomorrowId = useMemo(() => shiftTaskDate(todayId, 1), [todayId]);
-  const tomorrowTasks = useMemo(
-    () => (tomorrowId ? getTasksForDates([tomorrowId]) : []),
-    [getTasksForDates, tomorrowId],
-  );
-
   const buckets = useMemo(
-    () => buildUntrackedTaskBuckets({ todayTasks, overdueTasks, tomorrowTasks, todayId }),
-    [todayTasks, overdueTasks, tomorrowTasks, todayId],
+    () => buildUntrackedTaskBuckets({ todayTasks, overdueTasks, todayId }),
+    [todayTasks, overdueTasks, todayId],
   );
 
-  const totalPendingCount = buckets.today.length + buckets.overdue.length + buckets.tomorrow.length;
+  const totalCandidateCount = buckets.today.length + buckets.overdue.length + buckets.completed.length;
   const initialTab = useMemo(() => pickInitialUntrackedTab(buckets), []);
   const initialList = buckets[initialTab];
 
-  const [mode, setMode] = useState<'existing' | 'new' | 'chill'>(totalPendingCount > 0 ? 'existing' : 'new');
+  const [mode, setMode] = useState<'existing' | 'new' | 'chill'>(totalCandidateCount > 0 ? 'existing' : 'new');
   const [taskTab, setTaskTab] = useState<UntrackedTaskTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [taskId, setTaskId] = useState<string>(initialList[0]?.id ?? '');
   const [title, setTitle] = useState('');
+  const [focusNotes, setFocusNotes] = useState('');
   const [breakRating, setBreakRating] = useState<number | undefined>(undefined);
   const [hoverRating, setHoverRating] = useState<number>(0);
   const [breakNotes, setBreakNotes] = useState('');
@@ -124,14 +118,14 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
     () => ({
       today: filterUntrackedTasks(buckets.today, searchQuery, categoryNameLookup),
       overdue: filterUntrackedTasks(buckets.overdue, searchQuery, categoryNameLookup),
-      tomorrow: filterUntrackedTasks(buckets.tomorrow, searchQuery, categoryNameLookup),
+      completed: filterUntrackedTasks(buckets.completed, searchQuery, categoryNameLookup),
     }),
     [buckets, searchQuery, categoryNameLookup],
   );
 
   const visibleTasks = filteredByTab[taskTab];
   const allCandidateTasks = useMemo(
-    () => [...buckets.today, ...buckets.overdue, ...buckets.tomorrow],
+    () => [...buckets.today, ...buckets.overdue, ...buckets.completed],
     [buckets],
   );
 
@@ -185,6 +179,9 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
       const refDate = task.dueDate && task.dueDate < todayId ? task.dueDate : task.dateId;
       if (refDate) parts.push(`${reason === 'Deadline passed' ? 'Due' : 'Planned'} ${formatTaskDate(refDate)}`);
     }
+    if (tab === 'completed') {
+      parts.push('Completed today');
+    }
     const loggedMins = Math.floor(getFocusSecondsForTask(task.id) / 60);
     if (task.estimatedMinutes && task.estimatedMinutes > 0) {
       parts.push(loggedMins > 0 ? `${loggedMins}/${task.estimatedMinutes}m` : `${task.estimatedMinutes}m est`);
@@ -235,7 +232,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
         setTaskId(created.id);
         setMode('existing');
       } else if (task) {
-        task = await prepareTaskForFocus(task.id);
+        task = await prepareTaskForFocus(task.id, { allowFinished: task.status === 'finished' });
       }
       if (!task) throw new Error('Please select a task');
       await addSession({
@@ -251,7 +248,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
         taskId: task.id,
         taskTitle: task.title,
         categoryId: task.categoryId || null,
-        notes: 'Assigned from untracked time',
+        notes: focusNotes.trim() || 'Assigned from untracked time',
       });
       onAssigned();
       toast.success('Time assigned to ' + task.title);
@@ -379,7 +376,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                   )}
                 </div>
 
-                {/* Today / Overdue / Tomorrow bucket tabs */}
+                {/* Today / Overdue / Done today bucket tabs */}
                 <div
                   className="flex items-center justify-between gap-2 border-b border-border/60 pb-2"
                   role="tablist"
@@ -421,9 +418,9 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                 {/* Task list preserving manual drag order */}
                 <div
                   role="listbox"
-                  aria-label={`${TAB_OPTIONS.find((item) => item.id === taskTab)?.label ?? 'Today'} pending tasks`}
+                  aria-label={`${TAB_OPTIONS.find((item) => item.id === taskTab)?.label ?? 'Today'} tasks`}
                   onKeyDown={handleTaskListKeyDown}
-                  className="neu-inset max-h-[min(38dvh,16.5rem)] space-y-1 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-muted/20 p-1.5"
+                  className="neu-inset max-h-[min(34dvh,15rem)] space-y-1 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-muted/20 p-1.5"
                 >
                   {visibleTasks.length > 0 ? (
                     visibleTasks.map((task) => {
@@ -480,8 +477,10 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                     <div className="px-4 py-7 text-center">
                       <p className="text-sm font-medium text-muted-foreground">
                         {searchQuery.trim()
-                          ? `No ${taskTab} tasks match "${searchQuery.trim()}".`
-                          : `No pending ${taskTab} tasks.`}
+                          ? `No ${taskTab === 'completed' ? 'completed today' : taskTab} tasks match "${searchQuery.trim()}".`
+                          : taskTab === 'completed'
+                            ? 'No tasks completed today yet.'
+                            : `No pending ${taskTab} tasks.`}
                       </p>
                       {otherTabMatches.length > 0 && (
                         <div className="mt-2 flex flex-wrap items-center justify-center gap-2 text-xs">
@@ -498,7 +497,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                           ))}
                         </div>
                       )}
-                      {!totalPendingCount && (
+                      {!totalCandidateCount && (
                         <button
                           type="button"
                           onClick={() => setMode('new')}
@@ -510,6 +509,22 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                     </div>
                   )}
                 </div>
+
+                {/* Optional Focus Notes & Remarks */}
+                <div className="space-y-1.5">
+                  <Label htmlFor="untracked-focus-notes" className="text-xs font-medium">
+                    Session notes &amp; remarks <span className="text-muted-foreground">(optional)</span>
+                  </Label>
+                  <textarea
+                    id="untracked-focus-notes"
+                    rows={2}
+                    maxLength={2000}
+                    value={focusNotes}
+                    onChange={(event) => setFocusNotes(event.target.value)}
+                    placeholder="What did you accomplish or want to note for this focus block?"
+                    className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
               </motion.div>
             ) : mode === 'new' ? (
               <motion.div
@@ -518,26 +533,43 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                 animate={{ opacity: 1, y: 0 }}
                 exit={reduceMotion ? undefined : { opacity: 0, y: -3 }}
                 transition={{ duration: reduceMotion ? 0 : 0.16, ease: UI_EASE }}
-                className="space-y-2"
+                className="space-y-3"
               >
-                <Label htmlFor="untracked-title">Task name</Label>
-                <Input
-                  ref={newTaskInputRef}
-                  id="untracked-title"
-                  value={title}
-                  onChange={(event) => setTitle(event.target.value)}
-                  onKeyDown={(event) => {
-                    if (event.key === 'Enter' && title.trim() && !saving) {
-                      event.preventDefault();
-                      void save();
-                    }
-                  }}
-                  placeholder="What were you working on?"
-                  maxLength={200}
-                />
-                <p className="text-xs text-muted-foreground">
-                  Creates a task for Today with an estimate of {Math.max(1, Math.round(seconds / 60))}m and logs this interval to it.
-                </p>
+                <div className="space-y-2">
+                  <Label htmlFor="untracked-title">Task name</Label>
+                  <Input
+                    ref={newTaskInputRef}
+                    id="untracked-title"
+                    value={title}
+                    onChange={(event) => setTitle(event.target.value)}
+                    onKeyDown={(event) => {
+                      if (event.key === 'Enter' && title.trim() && !saving) {
+                        event.preventDefault();
+                        void save();
+                      }
+                    }}
+                    placeholder="What were you working on?"
+                    maxLength={200}
+                  />
+                  <p className="text-xs text-muted-foreground">
+                    Creates a task for Today with an estimate of {Math.max(1, Math.round(seconds / 60))}m and logs this interval to it.
+                  </p>
+                </div>
+
+                <div className="space-y-1.5">
+                  <Label htmlFor="untracked-new-focus-notes" className="text-xs font-medium">
+                    Session notes &amp; remarks <span className="text-muted-foreground">(optional)</span>
+                  </Label>
+                  <textarea
+                    id="untracked-new-focus-notes"
+                    rows={2}
+                    maxLength={2000}
+                    value={focusNotes}
+                    onChange={(event) => setFocusNotes(event.target.value)}
+                    placeholder="Any notes or remarks to attach to this session?"
+                    className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
+                  />
+                </div>
               </motion.div>
             ) : (
               <motion.div

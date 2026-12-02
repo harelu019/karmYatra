@@ -118,19 +118,23 @@ mod desktop {
             .always_on_top(true)
             .visible_on_all_workspaces(true)
             .focused(false);
-            let monitor = app
-                .get_webview_window("main")
-                .and_then(|main| main.current_monitor().ok().flatten())
-                .or_else(|| app.primary_monitor().ok().flatten());
-            if let Some(monitor) = monitor {
-                let scale = monitor.scale_factor();
-                let position = monitor.position();
-                let size = monitor.size();
-                let x = position.x as f64 / scale + size.width as f64 / scale - 340.0 - 24.0;
-                let y = position.y as f64 / scale + size.height as f64 / scale - 78.0 - 48.0;
+            if let Some((x, y)) = crate::desktop_lifecycle::get_saved_focus_overlay_position(&app) {
                 builder = builder.position(x, y);
             } else {
-                builder = builder.center();
+                let monitor = app
+                    .get_webview_window("main")
+                    .and_then(|main| main.current_monitor().ok().flatten())
+                    .or_else(|| app.primary_monitor().ok().flatten());
+                if let Some(monitor) = monitor {
+                    let scale = monitor.scale_factor();
+                    let position = monitor.position();
+                    let size = monitor.size();
+                    let x = position.x as f64 / scale + size.width as f64 / scale - 340.0 - 24.0;
+                    let y = position.y as f64 / scale + size.height as f64 / scale - 78.0 - 48.0;
+                    builder = builder.position(x, y);
+                } else {
+                    builder = builder.center();
+                }
             }
             builder
                 .build()
@@ -171,9 +175,11 @@ mod desktop {
     #[tauri::command]
     pub fn hide_focus_overlay(app: AppHandle) -> Result<(), String> {
         if let Some(window) = app.get_webview_window("focus-overlay") {
-            window
-                .hide()
-                .map_err(|error| format!("The desktop focus pill could not be hidden: {error}"))?;
+            if let Ok(pos) = window.outer_position() {
+                let scale = window.scale_factor().unwrap_or(1.0);
+                crate::desktop_lifecycle::save_focus_overlay_position(&app, (pos.x as f64 / scale, pos.y as f64 / scale));
+            }
+            let _ = window.destroy();
         }
         Ok(())
     }
@@ -1598,6 +1604,53 @@ mod desktop {
         Ok(())
     }
 
+    #[derive(serde::Serialize)]
+    #[serde(rename_all = "camelCase")]
+    pub struct DesktopDiagnostics {
+        pub platform: String,
+        pub is_wayland: bool,
+        pub desktop_environment: String,
+        pub tray_available: bool,
+        pub autostart_enabled: bool,
+        pub start_minimized: bool,
+        pub shortcut_supported: bool,
+        pub notes: Vec<String>,
+    }
+
+    #[tauri::command]
+    pub fn get_desktop_diagnostics(app: AppHandle) -> Result<DesktopDiagnostics, String> {
+        let platform = std::env::consts::OS.to_string();
+        let is_wayland = std::env::var_os("WAYLAND_DISPLAY").is_some();
+        let desktop_environment = std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default();
+        let lifecycle = app.state::<crate::desktop_lifecycle::LifecycleState>();
+        let tray_available = lifecycle.tray_available.load(Ordering::Acquire);
+        let options = crate::desktop_lifecycle::read_saved_options(&app);
+        let mut notes = Vec::new();
+
+        if is_wayland {
+            notes.push("Linux Wayland session: global hotkeys may require custom keybinding in system desktop settings.".to_string());
+        }
+        if platform == "linux" && !tray_available {
+            if desktop_environment.to_ascii_lowercase().contains("gnome") {
+                notes.push("GNOME desktop without tray: install 'AppIndicator and KStatusNotifierItem Support' extension for system tray support.".to_string());
+            } else {
+                notes.push("No active StatusNotifier tray found on this session. Window will minimize to taskbar on close.".to_string());
+            }
+        }
+        let shortcut_supported = !is_wayland || platform != "linux";
+
+        Ok(DesktopDiagnostics {
+            platform,
+            is_wayland,
+            desktop_environment,
+            tray_available,
+            autostart_enabled: options.launch_at_startup,
+            start_minimized: options.start_minimized,
+            shortcut_supported,
+            notes,
+        })
+    }
+
     #[tauri::command]
     pub fn update_desktop_options(
         app: AppHandle,
@@ -1605,11 +1658,22 @@ mod desktop {
         show_tray: bool,
         close_to_tray: bool,
         global_quick_capture: bool,
+        launch_at_startup: Option<bool>,
+        start_minimized: Option<bool>,
     ) -> Result<(), String> {
-        crate::desktop_lifecycle::persist_options(&app, close_to_tray)?;
+        let launch_startup = launch_at_startup.unwrap_or(false);
+        let start_min = start_minimized.unwrap_or(false);
+        if let Err(error) = crate::desktop_lifecycle::sync_launch_at_startup(launch_startup, start_min) {
+            eprintln!("[desktop] Launch at startup sync warning: {error}");
+        }
+        crate::desktop_lifecycle::persist_lifecycle_options(&app, |opts| {
+            opts.close_to_background = close_to_tray;
+            opts.launch_at_startup = launch_startup;
+            opts.start_minimized = start_min;
+        })?;
         let show_tray = show_tray || close_to_tray;
         if show_tray {
-            create_tray(&app).map_err(|error| format!("System tray is unavailable: {error}"))?;
+            let _ = create_tray(&app);
         }
         if let Some(tray) = state
             .tray
@@ -1617,11 +1681,9 @@ mod desktop {
             .map_err(|_| "Tray state is unavailable".to_owned())?
             .as_ref()
         {
-            tray.set_visible(show_tray)
-                .map_err(|error| format!("System tray could not be updated: {error}"))?;
+            let _ = tray.set_visible(show_tray);
         }
         crate::desktop_lifecycle::set_tray_available(&app, show_tray);
-
 
         let currently_enabled = state.quick_capture_enabled.load(Ordering::Acquire);
         if global_quick_capture && !currently_enabled {
@@ -1650,6 +1712,7 @@ mod desktop {
     pub fn update_tray_focus_state(
         state: State<'_, DesktopState>,
         status: String,
+        countdown: Option<String>,
     ) -> Result<(), String> {
         let has_session = status == "running" || status == "paused";
         let label = match status.as_str() {
@@ -1675,7 +1738,33 @@ mod desktop {
             item.set_enabled(has_session)
                 .map_err(|error| error.to_string())?;
         }
+        if let Some(tray) = state
+            .tray
+            .lock()
+            .ok()
+            .and_then(|slot| slot.as_ref().cloned())
+        {
+            let tooltip = if let Some(ref text) = countdown {
+                if !text.is_empty() {
+                    format!("karmyatra. · {text}")
+                } else {
+                    default_tray_tooltip(&status)
+                }
+            } else {
+                default_tray_tooltip(&status)
+            };
+            let _ = tray.set_tooltip(Some(tooltip));
+        }
         Ok(())
+    }
+
+    fn default_tray_tooltip(status: &str) -> String {
+        match status {
+            "chill" => "karmyatra. · On Break".to_string(),
+            "running" => "karmyatra. · Focusing".to_string(),
+            "paused" => "karmyatra. · Focus Paused".to_string(),
+            _ => "karmyatra. · Productivity".to_string(),
+        }
     }
 
     #[cfg(test)]
@@ -1774,6 +1863,7 @@ pub fn run() {
         .manage(desktop_lifecycle::LifecycleState::default())
         .invoke_handler(tauri::generate_handler![
             google_oauth::google_oauth,
+            desktop::get_desktop_diagnostics,
             desktop::update_desktop_options,
             desktop::update_tray_focus_state,
             desktop::show_focus_overlay,
@@ -1809,7 +1899,32 @@ pub fn run() {
             if !desktop_lifecycle::ensure_single_instance(app.handle()).map_err(std::io::Error::other)? { app.handle().exit(0); return Ok(()); }
             desktop_lifecycle::initialize(app.handle(), desktop_lifecycle::AttentionBackend { read_active: desktop::attention_read, acknowledge: desktop::attention_ack, snooze: Some(desktop::attention_snooze), stop_all: desktop::attention_stop_all }).map_err(std::io::Error::other)?;
             if let Err(error) = desktop::setup_banner_actions(app.handle()) { eprintln!("[alerts] Banner actions unavailable: {error}"); }
-            match desktop::create_tray(app.handle()) { Ok(()) => desktop_lifecycle::set_tray_available(app.handle(), true), Err(e) => eprintln!("[desktop] Tray unavailable: {e}") }
+
+            let saved = desktop_lifecycle::read_saved_options(app.handle());
+            if saved.close_to_background || saved.start_minimized {
+                match desktop::create_tray(app.handle()) {
+                    Ok(()) => desktop_lifecycle::set_tray_available(app.handle(), true),
+                    Err(e) => eprintln!("[desktop] Tray unavailable: {e}"),
+                }
+            }
+
+            let args: Vec<String> = std::env::args().collect();
+            let autostart_flag = args.iter().any(|a| a == "--autostart");
+            let minimized_flag = args.iter().any(|a| a == "--minimized");
+            let should_start_minimized = (autostart_flag && saved.start_minimized) || minimized_flag;
+
+            if let Some(main) = app.get_webview_window("main") {
+                desktop_lifecycle::apply_saved_window_geometry(&main);
+                if should_start_minimized {
+                    if !desktop_lifecycle::can_hide_to_tray(app.handle()) {
+                        let _ = main.minimize();
+                    }
+                } else {
+                    let _ = main.show();
+                    let _ = main.set_focus();
+                }
+            }
+
             let state = app.state::<desktop::DesktopState>();
             let queue = state.notification_alarms.clone();
             let journal_ready = app.path().app_data_dir().map_err(|e| e.to_string()).and_then(|path| queue.initialize(path.join("alerts-v1.json")));

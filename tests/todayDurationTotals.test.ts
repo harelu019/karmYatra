@@ -249,4 +249,23 @@ test('computeTodayWakingTimelineSummary calculates waking elapsed since sleep en
   assert.equal(noSleep.dayStartHour, 4);
   assert.equal(noSleep.elapsedWakingMinutes, 360);
   assert.equal(noSleep.untrackedMinutes, 360);
+  // With explicit dayStartTime/dayEndTime, waking window remains active even when visual Sleep block is off
+  const explicitWindow = computeTodayWakingTimelineSummary({
+    sessions: [focus],
+    pendingFocusRecords: [],
+    chillSessions: [brk],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings: {
+      dayBoundaryHour: 4,
+      dayStartTime: '07:00',
+      dayEndTime: '23:00',
+      sleepBlockEnabled: false,
+    },
+    now: now10,
+  });
+  assert.equal(explicitWindow.dayStartHour, 7);
+  assert.equal(explicitWindow.elapsedWakingMinutes, 180);
+  assert.equal(explicitWindow.untrackedMinutes, 120);
 });

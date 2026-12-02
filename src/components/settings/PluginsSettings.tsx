@@ -9,6 +9,7 @@ import { startBackgroundActivity } from '@/lib/backgroundActivities';
 import { getStartupProgress } from '@/lib/loadingCoordinator';
 import { parseIcsCalendarOffMainThread } from '@/utils/icsImportClient';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 
 export function PluginsSettings() {
   const { user, isLocalWorkspace } = useAuth();
@@ -137,17 +138,22 @@ export function PluginsSettings() {
           {googleCalendar.lastError && <p role="alert" className="mt-2 text-[11px] text-destructive">{googleCalendar.lastError}</p>}
           {googleCalendar.connection && <div className="mt-3 flex flex-wrap items-center gap-2">
             <label htmlFor="google-calendar-sync-frequency" className="text-xs text-muted-foreground">Auto-sync frequency</label>
-            <select
-              id="google-calendar-sync-frequency"
-              value={googleCalendar.connection.autoSyncIntervalMinutes ?? 5}
-              onChange={(event) => { void googleCalendar.setAutoSyncIntervalMinutes(Number(event.target.value)).catch((error) => toast.error(error instanceof Error ? error.message : 'Sync frequency could not be saved.')); }}
-              className="h-9 rounded-xl border border-border bg-background px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            <Select
+              value={String(googleCalendar.connection.autoSyncIntervalMinutes ?? 5)}
+              onValueChange={(nextValue) => {
+                void googleCalendar.setAutoSyncIntervalMinutes(Number(nextValue)).catch((error) => toast.error(error instanceof Error ? error.message : 'Sync frequency could not be saved.'));
+              }}
             >
-              <option value={0}>Manual only</option>
-              <option value={5}>Every 5 minutes</option>
-              <option value={15}>Every 15 minutes</option>
-              <option value={30}>Every 30 minutes</option>
-            </select>
+              <SelectTrigger id="google-calendar-sync-frequency" className="h-9 w-auto min-w-[160px] text-xs app-control" aria-label="Auto-sync frequency">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="0">Manual only</SelectItem>
+                <SelectItem value="5">Every 5 minutes</SelectItem>
+                <SelectItem value="15">Every 15 minutes</SelectItem>
+                <SelectItem value="30">Every 30 minutes</SelectItem>
+              </SelectContent>
+            </Select>
           </div>}
           {googleCalendar.connection && <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">Automatic sync runs while karmyatra. is open and online. Google access tokens stay in memory; reconnect after a restart or when Google expires the token. Cached events remain available offline.</p>}
           <div className="mt-3 flex flex-wrap items-center gap-2">

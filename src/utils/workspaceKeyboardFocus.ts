@@ -69,3 +69,45 @@ export function openWorkspaceAction(navigate: (href: string) => void, action: st
   params.set('keyboardAction', action);
   navigate(`/?${params}`);
 }
+
+function isElementNode(el: unknown): el is HTMLElement {
+  if (!el || typeof el !== 'object') return false;
+  return typeof HTMLElement !== 'undefined' ? el instanceof HTMLElement : 'tagName' in el;
+}
+
+export function isOrphanedKeyboardFocus(active: Element | null, doc: Document = document): boolean {
+  if (!active || active === doc.body || active === doc.documentElement) return true;
+  if (!isElementNode(active) || !(active as any).isConnected) return true;
+  if (active.matches?.(':disabled') || active.getAttribute?.('aria-disabled') === 'true') return true;
+  if (active.closest?.('[inert], [hidden], [aria-hidden="true"]')) return true;
+  return false;
+}
+
+export function isTrappedKeyboardFocus(
+  active: Element | null,
+  workspaceRoot: HTMLElement | null,
+  doc: Document = (typeof document !== 'undefined' ? document : null as any),
+): boolean {
+  if (!active || !isElementNode(active)) return false;
+  if (workspaceRoot && active === workspaceRoot) return false;
+  if (doc && (active === doc.body || active === doc.documentElement)) return true;
+  return Boolean(
+    active.tagName === 'INPUT' ||
+    active.tagName === 'TEXTAREA' ||
+    active.tagName === 'SELECT' ||
+    (active as any).isContentEditable ||
+    active.closest?.(
+      '[contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="searchbox"], [role="combobox"], [role="slider"], [role="tablist"], [role="radiogroup"], button, a[href], select, summary, [tabindex]',
+    ),
+  );
+}
+
+export function focusWorkspaceShell(): HTMLElement | null {
+  const immersion = document.querySelector<HTMLElement>('[data-break-immersive-overlay]');
+  const target = immersion && !immersion.closest('[data-state="closed"], [hidden], [inert], [aria-hidden="true"]')
+    ? immersion
+    : document.getElementById('workspace-main');
+  target?.focus({ preventScroll: true });
+  return target;
+}
+

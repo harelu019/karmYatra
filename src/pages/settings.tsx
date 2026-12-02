@@ -16,6 +16,137 @@ import { SettingDefinition, SettingsCategory } from "@/types/settings";
 import { REMAPPABLE_SHORTCUTS, shortcutBinding } from "@/hooks/useKeyboardShortcuts";
 import { DEFAULT_SETTINGS } from "@/lib/settingsRegistry";
 import { requestFocusNotificationPermission } from '@/lib/platform/notifications';
+import { isDesktopApp } from '@/lib/platform/runtime';
+import { Input } from '@/components/ui/input';
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import { Slider } from '@/components/ui/slider';
+import { Switch } from '@/components/ui/switch';
+import { TimePickerField } from '@/components/ui/time-picker';
+
+function SettingsNumberControl({
+  label,
+  value,
+  min,
+  max,
+  step = 1,
+  unit,
+  disabled,
+  onCommit,
+}: {
+  label: string;
+  value: number;
+  min?: number;
+  max?: number;
+  step?: number;
+  unit?: string;
+  disabled?: boolean;
+  onCommit: (next: number) => void;
+}) {
+  const [draft, setDraft] = React.useState(value);
+  const [text, setText] = React.useState(String(value));
+
+  React.useEffect(() => {
+    setDraft(value);
+    setText(String(value));
+  }, [value]);
+
+  const clamp = (raw: number) => {
+    let clamped = Number.isFinite(raw) ? raw : value;
+    if (min !== undefined) clamped = Math.max(min, clamped);
+    if (max !== undefined) clamped = Math.min(max, clamped);
+    return clamped;
+  };
+
+  const commitText = () => {
+    const parsed = Number(text.trim());
+    if (!Number.isFinite(parsed) || text.trim() === '') {
+      setText(String(value));
+      return;
+    }
+    const clamped = clamp(parsed);
+    setDraft(clamped);
+    setText(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
+  const stepBy = (delta: number) => {
+    const clamped = clamp(value + delta);
+    setDraft(clamped);
+    setText(String(clamped));
+    if (clamped !== value) onCommit(clamped);
+  };
+
+  return (
+    <div className="flex flex-wrap items-center gap-2.5">
+      {min !== undefined && max !== undefined && (
+        <Slider
+          value={[clamp(draft)]}
+          min={min}
+          max={max}
+          step={step}
+          disabled={disabled}
+          aria-label={label}
+          onValueChange={([next]) => {
+            setDraft(next);
+            setText(String(next));
+          }}
+          onValueCommit={([next]) => {
+            const clamped = clamp(next);
+            if (clamped !== value) onCommit(clamped);
+          }}
+          className="w-28 sm:w-32"
+        />
+      )}
+      <div className="app-control inline-flex h-8 items-center overflow-hidden p-0.5">
+        <button
+          type="button"
+          disabled={disabled || (min !== undefined && value <= min)}
+          onClick={() => stepBy(-step)}
+          aria-label={`Decrease ${label}`}
+          className="grid h-6 w-6 place-items-center rounded-[calc(var(--app-radius-control)-2px)] text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground disabled:opacity-40"
+        >
+          −
+        </button>
+        <input
+          type="text"
+          inputMode="numeric"
+          aria-label={label}
+          disabled={disabled}
+          value={text}
+          onChange={(e) => setText(e.target.value)}
+          onBlur={commitText}
+          onKeyDown={(e) => {
+            if (e.key === 'Enter') {
+              e.preventDefault();
+              commitText();
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              stepBy(step);
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              stepBy(-step);
+            }
+          }}
+          className="w-12 bg-transparent text-center font-mono text-xs font-semibold tabular-nums text-foreground focus:outline-none"
+        />
+        <button
+          type="button"
+          disabled={disabled || (max !== undefined && value >= max)}
+          onClick={() => stepBy(step)}
+          aria-label={`Increase ${label}`}
+          className="grid h-6 w-6 place-items-center rounded-[calc(var(--app-radius-control)-2px)] text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted/70 hover:text-foreground disabled:opacity-40"
+        >
+          +
+        </button>
+      </div>
+      {unit && (
+        <span className="text-[11px] text-muted-foreground font-mono">
+          {unit}
+        </span>
+      )}
+    </div>
+  );
+}
 
 function ShortcutRemapper({ bindings, onChange, target }: {
   bindings: Record<string, string>; onChange: (id: string, value: string) => void; target?: string | null;
@@ -45,8 +176,8 @@ function ShortcutRemapper({ bindings, onChange, target }: {
         <button type="button" onClick={() => { setResetError(''); onChange('__reset__', ''); }} className="text-xs text-primary hover:underline">Reset to new defaults</button>
       </div>
     </div>
-    <input type="search" aria-label="Filter key bindings" placeholder="Filter by action or key" value={query}
-      onChange={event => setQuery(event.target.value)} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm" />
+    <Input type="search" aria-label="Filter key bindings" placeholder="Filter by action or key" value={query}
+      onChange={event => setQuery(event.target.value)} className="h-9 text-xs" />
     {resetError && <p role="alert" className="text-xs text-destructive">{resetError}</p>}
     <div className="grid gap-x-5 lg:grid-cols-2">
       {visible.map(item => {
@@ -100,6 +231,7 @@ import {
   Volume2,
   Database,
   Info,
+  Monitor,
   Plug,
   Check,
   AlertCircle,
@@ -108,6 +240,7 @@ import {
   MonitorCog,
   Gauge,
 } from "lucide-react";
+import { invoke } from "@tauri-apps/api/core";
 import { toast } from "@/lib/toast";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
@@ -139,6 +272,67 @@ const CATEGORY_ICONS: Record<string, React.ReactNode> = {
   desktop: <MonitorCog className="w-4 h-4" />,
   plugins: <Plug className="w-4 h-4" />,
 };
+
+interface DesktopDiagnostics {
+  platform: string;
+  isWayland: boolean;
+  desktopEnvironment: string;
+  trayAvailable: boolean;
+  autostartEnabled: boolean;
+  startMinimized: boolean;
+  shortcutSupported: boolean;
+  notes: string[];
+}
+
+function DesktopEnvironmentCard() {
+  const [diagnostics, setDiagnostics] = React.useState<DesktopDiagnostics | null>(null);
+
+  React.useEffect(() => {
+    if (!isDesktopApp()) return;
+    invoke<DesktopDiagnostics>('get_desktop_diagnostics')
+      .then(setDiagnostics)
+      .catch(() => {});
+  }, []);
+
+  if (!diagnostics) return null;
+
+  return (
+    <div className="mb-3 mt-2 rounded-xl border border-border/70 bg-card/60 p-4 text-xs">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <Monitor className="h-4 w-4 text-primary" />
+          <span className="font-semibold capitalize text-foreground">
+            {diagnostics.platform} {diagnostics.isWayland ? '(Wayland)' : diagnostics.platform === 'linux' ? '(X11)' : ''}
+          </span>
+          {diagnostics.desktopEnvironment && (
+            <span className="rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              {diagnostics.desktopEnvironment}
+            </span>
+          )}
+        </div>
+        <div className="flex items-center gap-2">
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${diagnostics.trayAvailable ? 'bg-emerald-500/10 text-emerald-500' : 'bg-muted text-muted-foreground'}`}>
+            <span className={`h-1.5 w-1.5 rounded-full ${diagnostics.trayAvailable ? 'bg-emerald-500' : 'bg-muted-foreground'}`} />
+            {diagnostics.trayAvailable ? 'Tray active' : 'No tray indicator'}
+          </span>
+          <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[10px] font-semibold ${diagnostics.autostartEnabled ? 'bg-primary/10 text-primary' : 'bg-muted text-muted-foreground'}`}>
+            {diagnostics.autostartEnabled ? (diagnostics.startMinimized ? 'Startup (minimized)' : 'Startup enabled') : 'Startup off'}
+          </span>
+        </div>
+      </div>
+      {diagnostics.notes.length > 0 && (
+        <div className="mt-2.5 space-y-1.5 border-t border-border/50 pt-2.5 text-[11px] text-muted-foreground">
+          {diagnostics.notes.map((note, index) => (
+            <div key={index} className="flex items-start gap-1.5">
+              <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />
+              <span>{note}</span>
+            </div>
+          ))}
+        </div>
+      )}
+    </div>
+  );
+}
 
 export default function SettingsPage() {
   const {
@@ -185,7 +379,9 @@ export default function SettingsPage() {
   React.useEffect(() => {
     if (typeof window === "undefined") return;
     const searchParams = new URLSearchParams(window.location.search);
-    const catParam = searchParams.get("category") || window.location.hash.replace("#", "");
+    const catParam =
+      searchParams.get("category") ||
+      (window.location.hash === "#sleep-block-settings" ? "dayTime" : window.location.hash.replace("#", ""));
     if (
       catParam &&
       (Object.keys(CATEGORY_METADATA) as SettingsCategory[]).includes(catParam as SettingsCategory)
@@ -316,8 +512,9 @@ export default function SettingsPage() {
       transitionTheme(() => { void updateSetting('theme', value as ThemePreference); });
       return;
     }
-    if ((id === 'chimePreset' || id === 'alarmPreset') && typeof value === 'string') focusAudio.previewChime(value, settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0);
-    if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0);
+    const previewVol = settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0;
+    if ((id === 'chimePreset' || id === 'alarmPreset') && typeof value === 'string') focusAudio.previewChime(value, previewVol);
+    if (id === 'alertChime' && value === true) focusAudio.previewChime(settings.chimePreset, previewVol);
     if (id === "closeToTray" && value === true) {
       void updateSettings({ showSystemTray: true, closeToTray: true });
       return;
@@ -326,8 +523,12 @@ export default function SettingsPage() {
       void updateSettings({ showSystemTray: false, closeToTray: false });
       return;
     }
+    if (id === "launchAtStartup" && value === false && settings.startMinimized) {
+      void updateSettings({ launchAtStartup: false, startMinimized: false });
+      return;
+    }
     if ([
-      'notificationsEnabled', 'taskRemindersEnabled', 'alertSystemNotification',
+      'notificationsEnabled', 'taskRemindersEnabled',
       'breakOneMinuteWarning', 'routineRemindersEnabled', 'weeklyReviewEnabled',
       'syncAttentionNotifications', 'backupReminderEnabled',
     ].includes(id) && value === true) {
@@ -392,8 +593,8 @@ export default function SettingsPage() {
 
             {/* Search Input */}
             <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
-              <input
+              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Input
                 type="text"
                 data-keyboard-search
                 value={searchQuery}
@@ -402,7 +603,7 @@ export default function SettingsPage() {
                   if (e.key === 'Escape') e.currentTarget.blur();
                 }}
                 placeholder="Search settings..."
-                className="w-full pl-9 pr-3 py-2 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60"
+                className="w-full h-9 pl-9 pr-3 text-xs"
               />
             </div>
           </div>
@@ -549,10 +750,11 @@ export default function SettingsPage() {
 
                   <div className="app-panel flex items-center justify-between gap-4 p-4">
                     <div><p className="text-xs font-semibold">Backup reminder</p><p className="mt-1 text-[11px] text-muted-foreground">Show a quiet reminder here when no full backup has been recorded in the last 30 days.</p></div>
-                    <label className="relative inline-flex shrink-0 cursor-pointer items-center" aria-label="Backup reminder">
-                      <input type="checkbox" checked={settings.backupReminderEnabled} onChange={(event) => changeSetting('backupReminderEnabled', event.target.checked)} className="sr-only peer" />
-                      <span className="h-6 w-11 rounded-full bg-muted after:absolute after:left-[2px] after:top-[2px] after:h-5 after:w-5 after:rounded-full after:border after:border-border after:bg-background after:transition-all peer-checked:bg-primary peer-checked:after:translate-x-full peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-primary" />
-                    </label>
+                    <Switch
+                      checked={settings.backupReminderEnabled}
+                      onCheckedChange={(checked) => changeSetting('backupReminderEnabled', checked)}
+                      aria-label="Backup reminder"
+                    />
                   </div>
 
                   <div className="app-panel p-5 flex flex-col gap-4">
@@ -724,6 +926,16 @@ export default function SettingsPage() {
                 /* Dynamic registry settings */
                 <div className="app-panel flex flex-col px-5 py-2">
                   {activeCategory === 'notificationsSound' && !searchQuery && <AudioAlertsSettings />}
+                  {activeCategory === 'desktop' && !searchQuery && (
+                    isDesktopApp() ? (
+                      <DesktopEnvironmentCard />
+                    ) : (
+                      <div className="mb-2 mt-3 rounded-xl border border-border/60 bg-muted/30 px-4 py-3 text-xs text-muted-foreground">
+                        <p className="font-semibold text-foreground">Desktop-only controls</p>
+                        <p className="mt-1 leading-relaxed">You are currently using karmyatra. in the web or PWA runtime. Launch at startup, system tray, and global quick capture apply when running the Windows or Linux desktop app.</p>
+                      </div>
+                    )
+                  )}
                   {activeCategory === 'keyboard' && <ShortcutRemapper target={new URLSearchParams(locationSearch).get('shortcut')} bindings={settings.keyboardBindings || {}} onChange={(id, value) => updateSetting('keyboardBindings', id === '__reset__' ? DEFAULT_SETTINGS.keyboardBindings : { ...(settings.keyboardBindings || {}), [id]: value })} />}
                   {filteredDefinitions.length === 0 ? (
                     <p className="text-xs text-muted-foreground text-center py-10">
@@ -739,6 +951,13 @@ export default function SettingsPage() {
                       }
                       const val = (settings as any)[def.id];
                       const disabledByLowResource = def.id === "neumorphism" && settings.performanceMode;
+                      const disabledDesktopRuntime = def.category === "desktop" && !isDesktopApp();
+                      const disabledByStartupOff = def.id === "startMinimized" && !settings.launchAtStartup;
+                      const controlDisabled = disabledByLowResource || disabledDesktopRuntime || disabledByStartupOff;
+                      const selectOptions = def.options ? [
+                        ...def.options,
+                        ...(def.id === 'soundDefault' ? settings.ambientPresets.map(preset => ({ value: `preset:${preset.id}`, label: preset.name })) : []),
+                      ] : [];
                       return (
                         <div
                           key={def.id}
@@ -765,6 +984,7 @@ export default function SettingsPage() {
                             <p className="text-[11px] text-muted-foreground leading-relaxed">
                               {def.description}
                               {disabledByLowResource && <span id="neumorphism-low-resource" className="mt-1 block text-primary">Currently disabled by low resource mode.</span>}
+                              {disabledByStartupOff && !disabledDesktopRuntime && <span id="start-minimized-requires-startup" className="mt-1 block text-muted-foreground">Turn on Launch at startup above to use Start minimized.</span>}
                             </p>
                           </div>
 
@@ -773,76 +993,72 @@ export default function SettingsPage() {
                             {def.type === "day-review-sections" ? (
                               <DayReviewSectionsEditor value={settings.dayReviewSections} onChange={(sections) => { void updateSetting('dayReviewSections', sections); }} />
                             ) : def.type === "boolean" ? (
-                              <label className="relative inline-flex items-center cursor-pointer">
-                                <input
-                                  type="checkbox"
-                                  checked={def.id === "reduceMotion" ? !Boolean(val) : Boolean(val)}
-                                  disabled={disabledByLowResource}
-                                  aria-describedby={disabledByLowResource ? "neumorphism-low-resource" : undefined}
-                                  onChange={(e) => changeSetting(def.id, def.id === "reduceMotion" ? !e.target.checked : e.target.checked)}
-                                  aria-label={def.label}
-                                  className="sr-only peer"
-                                />
-                                <div className="neu-track w-11 h-6 bg-muted peer-focus-visible:outline-2 peer-focus-visible:outline-ring peer-focus-visible:outline-offset-2 rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-primary-foreground/50 after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-background after:border-border after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-primary peer-disabled:opacity-50 peer-disabled:cursor-not-allowed" />
-                              </label>
-                            ) : def.type === "number" ? (
-                              <div className="flex items-center gap-2">
-                                {def.min !== undefined && def.max !== undefined && (
-                                  <input
-                                    type="range"
-                                    min={def.min}
-                                    max={def.max}
-                                    step={def.step || 1}
-                                    value={Number(val)}
-                                    onChange={(e) => changeSetting(def.id, Number(e.target.value))}
-                                    className="w-24 accent-primary h-1.5 rounded-lg bg-muted cursor-pointer"
-                                  />
-                                )}
-                                <input
-                                  type="number"
-                                  aria-label={def.label}
-                                  min={def.min}
-                                  max={def.max}
-                                  step={def.step || 1}
-                                  value={Number(val)}
-                                  onChange={(e) => changeSetting(def.id, Number(e.target.value))}
-                                  className="app-control w-16 px-2.5 py-1 text-xs font-mono text-foreground focus:outline-none"
-                                />
-                                {def.unit && (
-                                  <span className="text-[11px] text-muted-foreground font-mono">
-                                    {def.unit}
-                                  </span>
-                                )}
-                              </div>
-                            ) : def.type === "time" ? (
-                              <input
-                                type="time"
-                                value={String(val)}
-                                onChange={(e) => changeSetting(def.id, e.target.value)}
-                                className="app-control px-3 py-1.5 text-xs font-mono text-foreground focus:outline-none"
+                              <Switch
+                                checked={Boolean(val)}
+                                disabled={controlDisabled}
+                                aria-describedby={disabledByLowResource ? "neumorphism-low-resource" : disabledByStartupOff ? "start-minimized-requires-startup" : undefined}
+                                onCheckedChange={(checked) => changeSetting(def.id, checked)}
                                 aria-label={def.label}
                               />
-                            ) : def.type === "select" && def.options ? (
-                              <div className="flex items-center gap-2"><select
+                            ) : def.type === "number" ? (
+                              <SettingsNumberControl
+                                label={def.label}
+                                value={Number(val)}
+                                min={def.min}
+                                max={def.max}
+                                step={def.step || 1}
+                                unit={def.unit}
+                                disabled={controlDisabled}
+                                onCommit={(next) => changeSetting(def.id, next)}
+                              />
+                            ) : def.type === "time" ? (
+                              <TimePickerField
                                 value={String(val)}
-                                onChange={(e) => {
-                                  const selected = def.options?.find((option) => String(option.value) === e.target.value);
-                                  changeSetting(def.id, selected?.value ?? e.target.value);
-                                }}
-                                className="app-control px-3 py-1.5 text-xs text-foreground focus:outline-none"
-                              >
-                                {[...def.options, ...(def.id === 'soundDefault' ? settings.ambientPresets.map(preset => ({ value: `preset:${preset.id}`, label: preset.name })) : [])].map((opt) => (
-                                  <option key={opt.value} value={opt.value}>
-                                    {opt.label}
-                                  </option>
-                                ))}
-                              </select>{(def.id === 'chimePreset' || def.id === 'alarmPreset') && <button type="button" onClick={() => focusAudio.previewChime(def.id === 'alarmPreset' ? settings.alarmPreset : settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? 100 : 0)} aria-label="Preview selected alert sound" title="Preview alert sound" className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10"><Volume2 className="h-4 w-4" /></button>}</div>
+                                timeFormat={settings.timeFormat}
+                                disabled={controlDisabled}
+                                ariaLabel={def.label}
+                                onChange={(next) => changeSetting(def.id, next)}
+                              />
+                            ) : def.type === "select" && def.options ? (
+                              <div className="flex items-center gap-2">
+                                <Select
+                                  value={String(val)}
+                                  disabled={controlDisabled}
+                                  onValueChange={(nextStr) => {
+                                    const selected = selectOptions.find((option) => String(option.value) === nextStr);
+                                    changeSetting(def.id, selected?.value ?? nextStr);
+                                  }}
+                                >
+                                  <SelectTrigger className="app-control h-9 w-auto min-w-[175px] text-xs" aria-label={def.label}>
+                                    <SelectValue />
+                                  </SelectTrigger>
+                                  <SelectContent>
+                                    {selectOptions.map((opt) => (
+                                      <SelectItem key={String(opt.value)} value={String(opt.value)}>
+                                        {opt.label}
+                                      </SelectItem>
+                                    ))}
+                                  </SelectContent>
+                                </Select>
+                                {(def.id === 'chimePreset' || def.id === 'alarmPreset') && (
+                                  <button
+                                    type="button"
+                                    onClick={() => focusAudio.previewChime(def.id === 'alarmPreset' ? settings.alarmPreset : settings.chimePreset, settings.soundEnabled && !settings.alertSoundPaused ? settings.alertVolume : 0)}
+                                    aria-label="Preview selected alert sound"
+                                    title="Preview alert sound"
+                                    className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-border text-primary transition hover:bg-primary/10"
+                                  >
+                                    <Volume2 className="h-4 w-4" />
+                                  </button>
+                                )}
+                              </div>
                             ) : (
-                              <input
+                              <Input
                                 type="text"
+                                disabled={controlDisabled}
                                 value={String(val || "")}
                                 onChange={(e) => changeSetting(def.id, e.target.value)}
-                                className="app-control px-3 py-1.5 text-xs text-foreground focus:outline-none"
+                                className="h-9 w-40 text-xs"
                               />
                             )}
 

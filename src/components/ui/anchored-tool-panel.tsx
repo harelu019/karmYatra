@@ -23,6 +23,7 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
   shortcutLabel?: string;
 }) {
   const [open, setOpen] = useState(false);
+  const [hoverPreviewActive, setHoverPreviewActive] = useState(false);
   const ownOpener = useRef<HTMLButtonElement>(null);
   const opener = triggerRef ?? ownOpener;
   const panel = useRef<HTMLDivElement>(null);
@@ -31,19 +32,26 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
   const closeTimer = useRef<ReturnType<typeof setTimeout>>();
   const keyboardRequest = useRef<ToolPanelOpenRequest>();
   const allowHover = previewOnHover;
+  const setHoverPreviewMode = (value: boolean) => {
+    hoverPreview.current = value;
+    setHoverPreviewActive(value);
+  };
   const cancelClose = () => clearTimeout(closeTimer.current);
   const closePreview = () => {
     cancelClose();
     if (!hoverPreview.current) return;
     closeTimer.current = setTimeout(() => {
-      if (!panel.current?.contains(document.activeElement) && document.activeElement !== opener.current) setOpen(false);
+      if (!panel.current?.contains(document.activeElement) && document.activeElement !== opener.current) {
+        setHoverPreviewMode(false);
+        setOpen(false);
+      }
     }, 200);
   };
   useEffect(() => () => clearTimeout(closeTimer.current), []);
   useEffect(() => {
     if (!openRequest) return;
     keyboardRequest.current = openRequest;
-    hoverPreview.current = false;
+    setHoverPreviewMode(false);
     interactedOutside.current = false;
     clearTimeout(closeTimer.current);
     setOpen(true);
@@ -51,7 +59,13 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
 
   return <Dialog open={open} modal={!allowHover} onOpenChange={next => {
     cancelClose();
-    if (next) { hoverPreview.current = false; interactedOutside.current = false; keyboardRequest.current = undefined; }
+    if (next) {
+      setHoverPreviewMode(false);
+      interactedOutside.current = false;
+      keyboardRequest.current = undefined;
+    } else {
+      setHoverPreviewMode(false);
+    }
     setOpen(next);
   }}>
     <DialogTrigger asChild>
@@ -60,21 +74,21 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
         onPointerEnter={event => {
           if (!allowHover || event.pointerType !== 'mouse') return;
           cancelClose();
-          if (!open) { hoverPreview.current = true; interactedOutside.current = false; setOpen(true); }
+          if (!open) { setHoverPreviewMode(true); interactedOutside.current = false; setOpen(true); }
         }}
         onPointerLeave={event => { if (event.pointerType === 'mouse') closePreview(); }}
         onBlur={closePreview}
         onClick={event => {
           if (!open || !hoverPreview.current) return;
           event.preventDefault();
-          hoverPreview.current = false;
+          setHoverPreviewMode(false);
           cancelClose();
           panel.current?.focus({ preventScroll: true });
         }}
         onKeyDown={event => {
           if (!allowHover || event.key !== 'ArrowDown') return;
           event.preventDefault();
-          hoverPreview.current = false;
+          setHoverPreviewMode(false);
           cancelClose();
           if (open) panel.current?.focus({ preventScroll: true });
           else setOpen(true);
@@ -85,6 +99,7 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
     <DialogContent ref={panel} contextual contextualSide={allowHover ? 'top' : 'bottom'}
       anchorElement={opener.current} portalContainer={immersive ? opener.current?.closest<HTMLElement>('[data-break-immersive-overlay]') ?? undefined : undefined}
       tabIndex={-1} hideClose={hideClose} {...(!description && { 'aria-describedby': undefined })}
+      data-hover-preview={hoverPreviewActive ? 'true' : undefined}
       data-alert-policy-editor={alertEditor || undefined}
       style={{ '--contextual-max-width': `${width}px` } as CSSProperties}
       overlayClassName="z-[10700] bg-black/45"
@@ -92,6 +107,7 @@ export function AnchoredToolPanel({ label, trigger, children, description, width
         immersive && 'immersive-popover', unpadded ? 'p-0' : 'p-4 sm:p-5')}
       onPointerEnter={event => { if (event.pointerType === 'mouse') cancelClose(); }}
       onPointerLeave={event => { if (event.pointerType === 'mouse') closePreview(); }}
+      onFocusCapture={() => { if (hoverPreview.current) setHoverPreviewMode(false); }}
       onOpenAutoFocus={event => {
         event.preventDefault();
         if (!hoverPreview.current) {

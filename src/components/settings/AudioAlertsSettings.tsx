@@ -3,7 +3,6 @@ import { webAlertAudio } from '@/lib/alerts/web/audio';
 import { invoke } from '@tauri-apps/api/core';
 import { isDesktopApp } from '@/lib/platform/runtime';
 import { Button } from '@/components/ui/button';
-import { useSettings } from '@/context/SettingsContext';
 import { toast } from '@/lib/toast';
 import { CalendarReminderSources } from '@/components/alerts/CalendarReminderSources';
 import { AlertTest } from '@/components/alerts/AlertTest';
@@ -17,7 +16,6 @@ const categories: [AlertCategory, string][] = [
   ['calendar', 'Calendar'], ['routine', 'Routines'], ['maintenance', 'Maintenance'],
 ];
 export function AudioAlertsSettings() {
-  const {settings,updateSetting} = useSettings();
   const [audioMessage, setAudioMessage] = useState('');
   return <div className="space-y-4 py-4">
     <NotificationPermissionStatus />
@@ -37,8 +35,7 @@ export function AudioAlertsSettings() {
     <CalendarReminderSources />
     {isDesktopApp() && <details className="rounded-xl border border-border/60 p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Desktop background delivery</summary>
-      <label className="mt-3 flex items-center gap-2"><input type="checkbox" checked={settings.closeToTray} onChange={e => void updateSetting('closeToTray', e.target.checked)} />Keep reminders running when I close the main window</label>
-      <p className="my-2 text-xs text-muted-foreground">Reopen karmyatra. from the launcher or taskbar. Quit ends desktop reminders until you reopen it.</p>
+      <p className="my-2 text-xs text-muted-foreground">Tray behavior and Keep running after close are configured under Settings → Desktop. Quitting ends desktop reminders until you reopen karmyatra.</p>
       <Button size="sm" variant="outline" onClick={() => void invoke('quit_desktop_app').catch(() => toast.error('Could not quit karmyatra.'))}>Quit karmyatra.</Button>
     </details>}
     {!isDesktopApp() && <p className="text-xs text-muted-foreground">Keep karmyatra. open for browser reminders. A sleeping computer or suspended tab can delay them.</p>}

@@ -12,6 +12,9 @@ import {
 } from "lucide-react";
 import { useCategories } from "../../hooks/useCategories";
 import { Category } from "../../types/categories";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import { Switch } from "@/components/ui/switch";
 import { toast } from "@/lib/toast";
 
 const PRESET_COLORS = [
@@ -120,12 +123,12 @@ export function CategoryManager() {
           Add New Category
         </span>
         <div className="flex flex-wrap items-center gap-2.5">
-          <input
+          <Input
             type="text"
             value={newName}
             onChange={(e) => setNewName(e.target.value)}
             placeholder="Category name (e.g. Work, Learning, Personal...)"
-            className="flex-1 min-w-[180px] h-9 px-3 rounded-xl border border-border/60 bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-primary"
+            className="flex-1 min-w-[180px] h-9 text-xs"
           />
 
           {/* Color Picker palette */}
@@ -134,6 +137,7 @@ export function CategoryManager() {
               <button
                 key={c}
                 type="button"
+                aria-label={`Color ${c}`}
                 onClick={() => setNewColor(c)}
                 className="w-5 h-5 rounded-full border border-black/20 flex items-center justify-center transition"
                 style={{ backgroundColor: c }}
@@ -143,12 +147,11 @@ export function CategoryManager() {
             ))}
           </div>
 
-          <label className="flex items-center gap-1.5 text-xs text-muted-foreground cursor-pointer select-none">
-            <input
-              type="checkbox"
+          <label className="flex items-center gap-2 text-xs text-muted-foreground cursor-pointer select-none">
+            <Switch
               checked={newIsSubject}
-              onChange={(e) => setNewIsSubject(e.target.checked)}
-              className="w-3.5 h-3.5 accent-primary rounded"
+              onCheckedChange={setNewIsSubject}
+              aria-label="Focus Area"
             />
             <span>Focus Area</span>
           </label>
@@ -185,7 +188,7 @@ export function CategoryManager() {
                   />
 
                   {isEditing ? (
-                    <input
+                    <Input
                       autoFocus
                       type="text"
                       value={editName}
@@ -195,7 +198,7 @@ export function CategoryManager() {
                         if (e.key === "Escape") setEditingId(null);
                       }}
                       onBlur={() => handleSaveEdit(cat.id)}
-                      className="h-7 px-2 rounded-lg border border-primary/50 bg-background text-xs font-semibold text-foreground outline-none"
+                      className="h-7 px-2 text-xs font-semibold"
                     />
                   ) : (
                     <div className="min-w-0">
@@ -302,22 +305,23 @@ export function CategoryManager() {
             </p>
 
             <div>
-              <label className="text-xs font-semibold text-foreground block mb-1">
+              <label className="text-xs font-semibold text-foreground block mb-1.5">
                 Target Category:
               </label>
-              <select
-                value={mergeTargetId}
-                onChange={(e) => setMergeTargetId(e.target.value)}
-                className="w-full h-9 rounded-xl border border-border/60 bg-muted/40 px-3 text-xs text-foreground focus:outline-none"
-              >
-                {activeCategories
-                  .filter((c) => c.id !== mergeSourceId)
-                  .map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-              </select>
+              <Select value={mergeTargetId} onValueChange={setMergeTargetId}>
+                <SelectTrigger className="w-full h-9 text-xs app-control" aria-label="Target Category">
+                  <SelectValue placeholder="Choose target category" />
+                </SelectTrigger>
+                <SelectContent>
+                  {activeCategories
+                    .filter((c) => c.id !== mergeSourceId && Boolean(c.id))
+                    .map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                </SelectContent>
+              </Select>
             </div>
 
             <div className="flex items-center justify-end gap-2 pt-2 border-t border-border/40">

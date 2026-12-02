@@ -174,8 +174,8 @@ export function getPracticeMeta(id: string): PracticeShortcutMeta {
   );
 }
 
-export function getGuidedStepsForTrack(track: PracticeTrackId): PracticeShortcutMeta[] {
-  return METADATA_LIST.filter(item => item.track === track && item.guided && (item.id !== 'nav:b' || FEATURES.taskBoards))
+export function getGuidedStepsForTrack(track: PracticeTrackId, includeTaskBoards: boolean = FEATURES.taskBoards): PracticeShortcutMeta[] {
+  return METADATA_LIST.filter(item => item.track === track && item.guided && (item.id !== 'nav:b' || includeTaskBoards))
     .sort((a, b) => a.order - b.order);
 }
 
