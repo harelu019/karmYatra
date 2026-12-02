@@ -684,15 +684,6 @@ export default function HomePage() {
                     'inline-flex items-center gap-1.5 truncate',
                     focusSummary.status !== 'idle' && 'text-emerald-700 dark:text-emerald-300',
                   )}>
-                    {focusSummary.status === 'running' && (
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'h-1.5 w-1.5 shrink-0 rounded-full bg-emerald-500',
-                          !reduceMotion && 'animate-pulse',
-                        )}
-                      />
-                    )}
                     <span className="truncate">Focus</span>
                   </span>
                   <Timer className="h-3 w-3 shrink-0 text-emerald-500" />
@@ -745,15 +736,6 @@ export default function HomePage() {
                     'inline-flex items-center gap-1.5 truncate',
                     breakSummary.status !== 'idle' && 'text-teal-700 dark:text-teal-300',
                   )}>
-                    {breakSummary.status === 'running' && (
-                      <span
-                        aria-hidden="true"
-                        className={cn(
-                          'h-1.5 w-1.5 shrink-0 rounded-full bg-teal-500',
-                          !reduceMotion && 'animate-pulse',
-                        )}
-                      />
-                    )}
                     <span className="truncate">Break</span>
                   </span>
                   <Coffee className="h-3 w-3 shrink-0 text-teal-600 dark:text-teal-300" />
@@ -1030,7 +1012,7 @@ export default function HomePage() {
         <section aria-live="polite" className="app-panel p-5">
           <div className="mb-3 flex items-center justify-between gap-2">
             <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Current block</p>
-            {currentBlock && <span className="inline-flex items-center gap-1 rounded-full bg-emerald-500/10 px-2 py-1 text-[10px] font-bold text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-400" /> Live</span>}
+            {currentBlock && <span className="inline-flex items-center gap-1.5 rounded-md bg-emerald-500/10 px-2 py-0.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400"><span className="h-1.5 w-1.5 rounded-full bg-emerald-500 dark:bg-emerald-400" /> Live</span>}
           </div>
           {currentBlock ? (
             <>
@@ -1039,7 +1021,7 @@ export default function HomePage() {
                   <h2 className="truncate font-serif text-lg font-semibold text-foreground">{currentBlock.segment.name}</h2>
                   <p className="mt-1 flex items-center gap-1 text-[11px] text-muted-foreground"><Clock className="h-3 w-3" />{currentBlock.segment.startTime}–{currentBlock.segment.endTime}{currentBlock.fromPreviousDay ? ' · from last night' : ''}</p>
                 </div>
-                {currentBlockHabits.length > 0 && <span className="shrink-0 font-mono text-xs font-bold text-emerald-400">{currentBlockDone} / {currentBlockHabits.length} habits</span>}
+                {currentBlockHabits.length > 0 && <span className="shrink-0 font-mono text-xs font-bold tabular-nums text-emerald-600 dark:text-emerald-400">{currentBlockDone} / {currentBlockHabits.length} habits</span>}
               </div>
               <div className="max-h-64 space-y-1.5 overflow-y-auto pr-1">
                 {currentBlockHabits.map((habit) => {
@@ -1075,7 +1057,7 @@ export default function HomePage() {
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground"><BookOpen className="h-4 w-4" /></span>
               <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Today’s journal</p>
             </div>
-            <span className={`shrink-0 rounded-full px-2 py-1 text-[10px] font-semibold ${todayReflection ? 'bg-emerald-500/10 text-emerald-400' : todayHasJournalDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
+            <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${todayReflection ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : todayHasJournalDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
               {todayReflection ? 'Saved' : todayHasJournalDraft ? 'Draft' : 'Open'}
             </span>
           </div>

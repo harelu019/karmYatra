@@ -1,6 +1,7 @@
 import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { collapseMotion, UI_TRANSITION } from '@/lib/uiMotion';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -21,6 +22,7 @@ interface AllDayHabitsProps {
 export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
   const activeHabits = habits.filter((habit) => !habit.archivedAt);
   const [expanded, setExpanded] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<HabitDefinition | null>(null);
 
   return (
     <section className="overflow-hidden rounded-2xl border border-border app-panel-fill">
@@ -119,9 +121,7 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
                               <DropdownMenuItem
                                 onClick={(event) => {
                                   event.stopPropagation();
-                                  if (confirm(`Delete all-day habit "${habit.name}"?`)) {
-                                    onRemove(habit.id);
-                                  }
+                                  setPendingDelete(habit);
                                 }}
                                 className="mx-1 cursor-pointer gap-2 rounded-xl text-rose-500 focus:text-rose-500"
                               >
@@ -140,6 +140,21 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title={pendingDelete ? `Delete all-day habit "${pendingDelete.name}"?` : 'Delete all-day habit?'}
+        description="This removes the habit from your all-day list."
+        confirmLabel="Remove"
+        destructive
+        onConfirm={() => {
+          if (!pendingDelete || !onRemove) return;
+          const id = pendingDelete.id;
+          setPendingDelete(null);
+          return onRemove(id);
+        }}
+      />
     </section>
   );
 }

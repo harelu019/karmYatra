@@ -13,6 +13,7 @@ import { SegmentCard } from '@/components/SegmentCard';
 import { SegmentModal } from '@/components/SegmentModal';
 import { GlobalQuickAddModal } from '@/components/capture/GlobalQuickAddModal';
 import { Kbd } from '@/components/ui/kbd';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useHabits } from '@/hooks/useHabits';
 import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
@@ -179,16 +180,25 @@ export default function Habits() {
     }
   }
 
-  async function handleDeleteSegment(id: string) {
+  type HabitsConfirmAction =
+    | { kind: 'delete-segment'; id: string; name: string }
+    | { kind: 'apply-day-template'; template: DayTemplate }
+    | { kind: 'delete-segment-template'; id: string; name: string }
+    | { kind: 'delete-day-template'; id: string; name: string };
+  const [confirmAction, setConfirmAction] = useState<HabitsConfirmAction | null>(null);
+
+  function handleDeleteSegment(id: string) {
     const segment = segments.find((item) => item.id === id);
-    if (!confirm(`Delete the segment "${segment?.name ?? 'this segment'}"?`)) {
-      return;
-    }
+    setConfirmAction({ kind: 'delete-segment', id, name: segment?.name ?? 'this segment' });
+  }
+
+  async function handleDeleteSegmentImmediate(id: string) {
     try {
       await deleteSegment(id);
       toast.success('Segment deleted');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete segment');
+      throw err;
     }
   }
 
@@ -269,7 +279,8 @@ export default function Habits() {
   }
 
   async function handleApplyDayTemplate(template: DayTemplate) {
-    if (segments.length > 0 && !confirm('Replace this day with the selected day template?')) {
+    if (segments.length > 0) {
+      setConfirmAction({ kind: 'apply-day-template', template });
       return;
     }
     try {
@@ -280,26 +291,49 @@ export default function Habits() {
     }
   }
 
-  async function handleDeleteSegmentTemplate(id: string) {
-    try {
-      const template = segmentTemplates.find((item) => item.id === id);
-      if (!confirm(`Delete the segment template "${template?.name ?? 'this template'}"?`)) {
-        return;
-      }
-      await deleteSegmentTemplate(id);
-      toast.success('Segment template deleted');
-    } catch (err) {
-      toast.error(err instanceof Error ? err.message : 'Could not delete segment template');
-    }
+  function handleDeleteSegmentTemplate(id: string) {
+    const template = segmentTemplates.find((item) => item.id === id);
+    setConfirmAction({ kind: 'delete-segment-template', id, name: template?.name ?? 'this template' });
   }
 
-  async function handleDeleteDayTemplate(id: string) {
-    try {
-      const template = dayTemplates.find((item) => item.id === id);
-      if (!confirm(`Delete the day template "${template?.name ?? 'this template'}"?`)) {
-        return;
+  function handleDeleteDayTemplate(id: string) {
+    const template = dayTemplates.find((item) => item.id === id);
+    setConfirmAction({ kind: 'delete-day-template', id, name: template?.name ?? 'this template' });
+  }
+
+  async function runConfirmedAction() {
+    if (!confirmAction) return;
+    const action = confirmAction;
+    setConfirmAction(null);
+    if (action.kind === 'delete-segment') {
+      try {
+        await deleteSegment(action.id);
+        toast.success('Segment deleted');
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not delete segment');
       }
-      await deleteDayTemplate(id);
+      return;
+    }
+    if (action.kind === 'apply-day-template') {
+      try {
+        await applyDayTemplate(action.template);
+        toast.success(`Applied ${action.template.name}`);
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not apply day template');
+      }
+      return;
+    }
+    if (action.kind === 'delete-segment-template') {
+      try {
+        await deleteSegmentTemplate(action.id);
+        toast.success('Segment template deleted');
+      } catch (err) {
+        toast.error(err instanceof Error ? err.message : 'Could not delete segment template');
+      }
+      return;
+    }
+    try {
+      await deleteDayTemplate(action.id);
       toast.success('Day template deleted');
     } catch (err) {
       toast.error(err instanceof Error ? err.message : 'Could not delete day template');
@@ -315,15 +349,11 @@ export default function Habits() {
             className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
           >
             <div className="min-w-0">
-              <div className="mb-3 flex items-center gap-2">
-                <div className="h-px w-5 rounded-full bg-primary/40" />
-                <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                  Schedule · Daily blocks
-                </p>
-              </div>
+              <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+                Schedule · Daily blocks
+              </p>
               <p className="font-serif text-xl font-semibold tracking-tight text-foreground">Daily blocks</p>
               <p className="mt-1.5 max-w-xl text-sm leading-relaxed text-muted-foreground">Manage today's blocks and habits. The daily timeline lives in Schedule.</p>
-              <div className="mt-3 h-1 w-12 rounded-full bg-gradient-to-r from-primary to-primary/25" />
             </div>
 
             <div className="flex flex-col items-end gap-1.5 sm:w-[260px]">
@@ -415,7 +445,7 @@ export default function Habits() {
                   </div>
                 </div>
                 <div className="flex shrink-0 items-center gap-2">
-                  <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">
+                  <span className="rounded-md bg-primary/12 px-2 py-0.5 text-[10px] font-bold tabular-nums text-primary">
                     {segmentTemplates.length + dayTemplates.length}
                   </span>
                   <motion.div animate={{ rotate: templatesExpanded ? 180 : 0 }} transition={UI_TRANSITION}>
@@ -594,7 +624,7 @@ export default function Habits() {
               {previousDaySegments.length > 0 && (
                 <div className="mt-5 border-t border-border/50 pt-4">
                   <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.14em] text-muted-foreground">Continuing from last night</p>
-                  <div className="flex flex-wrap gap-2">{previousDaySegments.map((segment) => <span key={segment.id} className="rounded-full border border-border/60 bg-background/45 px-3 py-1.5 text-xs text-muted-foreground">{segment.name} · until {segment.endTime}</span>)}</div>
+                  <div className="flex flex-wrap gap-2">{previousDaySegments.map((segment) => <span key={segment.id} className="rounded-lg border border-border/60 bg-background/45 px-2.5 py-1 text-xs tabular-nums text-muted-foreground">{segment.name} · until {segment.endTime}</span>)}</div>
                 </div>
               )}
             </section>
@@ -607,7 +637,7 @@ export default function Habits() {
         segment={editingSegment}
         onSave={handleCreateSegment}
         onUpdate={handleUpdateSegment}
-        onDelete={handleDeleteSegment}
+        onDelete={handleDeleteSegmentImmediate}
         availableTasks={getTasksForDate(selectedDateId)}
         availableHabits={savedHabits}
         availableGoals={goals}
@@ -672,6 +702,28 @@ export default function Habits() {
           setQuickAddOpen(false);
           setQuickAddSegment(null);
         }}
+      />
+
+      <ConfirmDialog
+        open={Boolean(confirmAction)}
+        onOpenChange={(open) => { if (!open) setConfirmAction(null); }}
+        title={
+          confirmAction?.kind === 'apply-day-template'
+            ? `Apply “${confirmAction.template.name}”?`
+            : confirmAction?.kind === 'delete-segment'
+              ? `Delete segment “${confirmAction.name}”?`
+              : confirmAction
+                ? `Delete template “${confirmAction.name}”?`
+                : ''
+        }
+        description={
+          confirmAction?.kind === 'apply-day-template'
+            ? 'Replace this day with the selected day template?'
+            : 'This action cannot be undone.'
+        }
+        confirmLabel={confirmAction?.kind === 'apply-day-template' ? 'Replace day' : 'Delete'}
+        destructive={confirmAction?.kind !== 'apply-day-template'}
+        onConfirm={runConfirmedAction}
       />
     </div>
   );

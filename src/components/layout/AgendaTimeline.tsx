@@ -91,7 +91,7 @@ export function AgendaTimeline({ tasks, events, segments, sessions, chillSession
         const ranges = b <= a ? [[0, b], [a, 1440]] : [[a, b]];
         return ranges.filter(([from, to]) => Number.isFinite(from) && to > from).map(([from, to], index) => <div key={`sleep:${index}`} className="pointer-events-none absolute inset-x-0 overflow-hidden border-y border-indigo-500/20 bg-indigo-500/10 px-1 text-[10px] font-semibold text-muted-foreground" style={{ top: from, height: to - from }}>Sleep</div>);
       })()}
-      {segments.map(block => { const start = minute(block.startTime), end = block.endsNextDay ? 1440 : minute(block.endTime); return Number.isFinite(start) && end > start ? <div key={block.id} className="pointer-events-none absolute inset-x-0 overflow-hidden border-l-2 border-emerald-500/40 bg-emerald-500/5 px-1 text-[9px] text-emerald-700 dark:text-emerald-300" style={{ top: start, height: end - start }}>{block.name}</div> : null; })}
+      {segments.map(block => { const start = minute(block.startTime), end = block.endsNextDay ? 1440 : minute(block.endTime); return Number.isFinite(start) && end > start ? <div key={block.id} className="pointer-events-none absolute inset-x-0 overflow-hidden rounded-md border border-emerald-500/25 bg-emerald-500/5 px-1.5 text-[9px] text-emerald-700 dark:text-emerald-300" style={{ top: start, height: end - start }}>{block.name}</div> : null; })}
       {positioned.map(placement => {
         const block = placement.item;
         const style: React.CSSProperties = {

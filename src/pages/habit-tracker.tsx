@@ -1,5 +1,6 @@
 import { useSearch } from 'wouter';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import { collapseMotion, surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
@@ -43,6 +44,7 @@ export default function HabitTrackerPage() {
   const [habitOpener, setHabitOpener] = useState<HTMLElement | null>(null);
   const [isCreatingHabit, setIsCreatingHabit] = useState(false);
   const [archivedExpanded, setArchivedExpanded] = useState(false);
+  const [pendingDeleteHabit, setPendingDeleteHabit] = useState<HabitDefinition | null>(null);
 
   const search = useSearch();
   const request = new URLSearchParams(search).get('habitId');
@@ -165,11 +167,7 @@ export default function HabitTrackerPage() {
                           <RotateCcw className="h-3.5 w-3.5" />
                         </button>
                         {!isSystemHabit(habit) && (
-                          <button type="button" onClick={async () => {
-                            if (!confirm(`Delete “${habit.name}” from your habits? Saved check-ins will remain in past day reviews.`)) return;
-                            try { await deleteHabit(habit.id); toast.success('Archived habit deleted'); }
-                            catch (error) { toast.error(error instanceof Error ? error.message : 'Could not delete habit'); }
-                          }} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete habit">
+                          <button type="button" onClick={() => setPendingDeleteHabit(habit)} className="ui-control flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground  hover:bg-rose-500/10 hover:text-rose-500" aria-label={`Delete ${habit.name}`} title="Delete habit">
                             <Trash2 className="h-3.5 w-3.5" />
                           </button>
                         )}
@@ -232,6 +230,25 @@ export default function HabitTrackerPage() {
               onCancel={() => setEditingHabit(null)}
             />
           )}
+          <ConfirmDialog
+            open={Boolean(pendingDeleteHabit)}
+            onOpenChange={(open) => { if (!open) setPendingDeleteHabit(null); }}
+            title={pendingDeleteHabit ? `Delete “${pendingDeleteHabit.name}”?` : 'Delete habit?'}
+            description="Saved check-ins will remain in past day reviews."
+            confirmLabel="Delete habit"
+            destructive
+            onConfirm={async () => {
+              if (!pendingDeleteHabit) return;
+              const target = pendingDeleteHabit;
+              setPendingDeleteHabit(null);
+              try {
+                await deleteHabit(target.id);
+                toast.success('Archived habit deleted');
+              } catch (error) {
+                toast.error(error instanceof Error ? error.message : 'Could not delete habit');
+              }
+            }}
+          />
         </div>
       </main>
     </div>

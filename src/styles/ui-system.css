@@ -73,6 +73,8 @@
 }
 @media (pointer: coarse) {
   .task-status-control::before { content: ''; position: absolute; inset: -8px; }
+  .touch-target-expand { position: relative; }
+  .touch-target-expand::before { content: ''; position: absolute; inset: -6px; }
 }
 .completion-title { transition: color var(--ui-motion-standard) var(--ui-motion-ease), opacity var(--ui-motion-standard) var(--ui-motion-ease); }
 [data-completing="true"] .completion-title, [data-finishing="true"] .completion-title { opacity: .65; text-decoration: line-through; }

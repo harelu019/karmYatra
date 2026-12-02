@@ -94,8 +94,18 @@ export function AppSidebar({
   const { settings } = useSettings();
   const showHints = useShortcutHints(settings);
   const helpTrigger = React.useRef<HTMLButtonElement>(null);
+  const asideRef = React.useRef<HTMLElement>(null);
   const systemReducedMotion = useReducedMotion();
   const { isCollapsed, setIsCollapsed, expandedWidth, isResizing, width, handleProps } = useResizableSidebar();
+
+  const syncFrameSidebarWidth = React.useCallback((nextWidth: number) => {
+    const frame = asideRef.current?.closest('.connected-navigation') as HTMLElement | null;
+    if (frame) frame.style.setProperty('--navigation-desktop-sidebar-width', `${nextWidth}px`);
+  }, []);
+
+  React.useLayoutEffect(() => {
+    syncFrameSidebarWidth(width);
+  }, [width, syncFrameSidebarWidth]);
   // Life & Mind dropdown open by default per user request
   const [isGrowthOpen, setIsGrowthOpen] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true;
@@ -219,7 +229,7 @@ export function AppSidebar({
               animate={{ opacity: 1 }}
               exit={{ opacity: 0 }}
               transition={UI_TRANSITION}
-              className={`sidebar-badge relative z-10 px-2 py-0.5 rounded-full text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}
+              className={`sidebar-badge relative z-10 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}
             >
               {item.badge}
             </motion.span>
@@ -236,7 +246,7 @@ export function AppSidebar({
             {item.renderLabel ? item.renderLabel() : item.label}
             {binding && <kbd className="ml-2 text-[10px] font-mono font-normal text-muted-foreground">{binding}</kbd>}
             {typeof item.badge === 'number' && item.badge > 0 && (
-              <span className="px-1.5 py-0.2 rounded-full bg-primary/20 text-primary text-[10px]">
+              <span className="px-1.5 py-0.2 rounded-md bg-primary/20 text-primary text-[10px] tabular-nums">
                 {item.badge}
               </span>
             )}
@@ -275,7 +285,7 @@ export function AppSidebar({
           type="button"
           onClick={onMobileClose}
           aria-label="Close navigation"
-          className="md:hidden p-1.5 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted/70"
+          className="md:hidden flex h-11 w-11 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted/70"
         >
           <X className="w-4 h-4" />
         </button>
@@ -392,7 +402,7 @@ export function AppSidebar({
           <div className="min-w-0 flex-1"><SidebarConnectionStatus collapsed={collapsed} onNavigate={onMobileClose} /></div>
           {!collapsed && <DropdownMenu>
             <DropdownMenuTrigger asChild><button ref={helpTrigger} type="button" aria-label="Help" title={showHints ? `Help · ${shortcutBinding(settings.keyboardBindings, 'help')}` : 'Help'}
-              className="grid size-8 shrink-0 place-items-center rounded-full border border-border/65 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary">
+              className="touch-target-expand grid size-9 shrink-0 place-items-center rounded-xl border border-border/65 text-muted-foreground transition-colors hover:border-primary/50 hover:bg-primary/10 hover:text-primary">
               <CircleHelp className="size-4" aria-hidden="true" />
             </button></DropdownMenuTrigger>
             <DropdownMenuContent align="end">
@@ -426,8 +436,12 @@ export function AppSidebar({
     <>
       {/* Resize follows the pointer; only snap and shortcut changes animate. */}
       <motion.aside
+        ref={asideRef}
         initial={false}
         animate={{ width }}
+        onUpdate={(latest) => {
+          if (typeof latest.width === 'number') syncFrameSidebarWidth(latest.width);
+        }}
         transition={{ duration: settings.reduceMotion || systemReducedMotion ? 0 : isResizing && width !== SIDEBAR_COLLAPSED_WIDTH && width !== SIDEBAR_MIN_WIDTH ? 0 : 0.2, ease: SIDEBAR_EASE }}
         aria-label="Main navigation"
         className="sidebar-shell relative hidden h-full shrink-0 flex-col overflow-visible select-none sticky top-0 z-30 md:flex"

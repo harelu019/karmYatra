@@ -1,6 +1,6 @@
 @font-face {
-  font-family: Inter;
-  src: url("fonts/inter-latin-wght-normal.woff2") format("woff2");
+  font-family: "DM Sans";
+  src: url("fonts/dm-sans-latin-wght-normal.woff2") format("woff2");
   font-display: swap;
 }
 
@@ -12,7 +12,7 @@
 
 :root {
   color-scheme: light dark;
-  font-family: Inter, system-ui, sans-serif;
+  font-family: "DM Sans", system-ui, sans-serif;
   color: #28213a;
   background: #f4effa;
   --backdrop: #f4effa;
@@ -216,7 +216,7 @@ button, select {
   border-radius: 10px;
   background: var(--panel);
   color: inherit;
-  font: 600 12px Inter, system-ui, sans-serif;
+  font: 600 12px "DM Sans", system-ui, sans-serif;
   cursor: pointer;
   transition: background-color 130ms ease, border-color 130ms ease;
 }

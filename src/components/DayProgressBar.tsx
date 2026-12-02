@@ -22,8 +22,8 @@ export function DayProgressBar() {
       aria-valuenow={Math.round(progress * 100)}
     >
       <div
-        className="h-full bg-gradient-to-r from-primary to-primary/60 transition-[width] duration-500 ease-linear"
-        style={{ width: `${progress * 100}%` }}
+        className="h-full w-full origin-left bg-gradient-to-r from-primary to-primary/60 transition-transform duration-500 ease-linear motion-reduce:transition-none"
+        style={{ transform: `scaleX(${progress})` }}
       />
     </div>
   );

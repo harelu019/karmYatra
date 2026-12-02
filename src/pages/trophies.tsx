@@ -13,16 +13,12 @@ export default function Trophies() {
           <motion.div
             {...surfaceMotion()}
           >
-            <div className="flex items-center gap-2 mb-3">
-              <div className="w-5 h-px bg-primary/40 rounded-full" />
-              <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                Milestones & Badges
-              </p>
-            </div>
-            <p className="text-sm sm:text-base text-muted-foreground mt-1.5 font-normal">
+            <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
+              Milestones &amp; Badges
+            </p>
+            <p className="mt-1.5 text-sm sm:text-base text-muted-foreground font-normal">
               Streaks, milestones, and small wins worth celebrating. Complete reflections, check goals, and log focus sessions to earn trophies.
             </p>
-            <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
           </motion.div>
 
 

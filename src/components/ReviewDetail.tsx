@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import { Edit3, Trash2, X } from 'lucide-react';
 import { ReviewForm } from '@/components/ReviewForm';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import type { WeeklyReview, WeeklyReviewResponses } from '@/hooks/useWeeklyReview';
 
 interface ReviewDetailProps {
@@ -20,6 +21,7 @@ const RESPONSE_LABELS: Array<{ key: keyof WeeklyReviewResponses; label: string }
 
 export function ReviewDetail({ review, onSave, onDelete, onClose }: ReviewDetailProps) {
   const [editing, setEditing] = useState(false);
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
   const range = `${format(parseISO(review.weekStartDate), 'MMM d')} - ${format(parseISO(review.weekEndDate), 'MMM d')}`;
 
   if (editing) {
@@ -79,15 +81,23 @@ export function ReviewDetail({ review, onSave, onDelete, onClose }: ReviewDetail
         </button>
         <button
           type="button"
-          onClick={() => {
-            if (confirm('Delete this weekly review?')) onDelete(review.weekId);
-          }}
+          onClick={() => setConfirmDeleteOpen(true)}
           className="flex h-11 w-12 items-center justify-center rounded-xl border border-rose-500/30 bg-rose-500/5 text-rose-500"
           aria-label="Delete review"
         >
           <Trash2 className="h-4 w-4" />
         </button>
       </div>
+
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Delete this weekly review?"
+        description="This review entry will be permanently removed."
+        confirmLabel="Delete review"
+        destructive
+        onConfirm={() => onDelete(review.weekId)}
+      />
     </div>
   );
 }

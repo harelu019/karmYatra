@@ -8,6 +8,7 @@ import type { SegmentTask } from '../types/tasks';
 import type { Goal } from '../types/goals';
 import { SchedulePicker } from './SchedulePicker';
 import { HabitIcon, HabitIconPicker } from './habits/HabitIcon';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 interface SegmentModalProps {
   isOpen: boolean;
@@ -108,6 +109,7 @@ export function SegmentModal({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [error, setError] = useState('');
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -152,11 +154,11 @@ export function SegmentModal({
 
   useEffect(() => {
     const handleKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && !saving && !deleting) onClose();
+      if (event.key === 'Escape' && !saving && !deleting && !confirmDeleteOpen) onClose();
     };
     if (isOpen) document.addEventListener('keydown', handleKey);
     return () => document.removeEventListener('keydown', handleKey);
-  }, [isOpen, onClose, saving, deleting]);
+  }, [isOpen, onClose, saving, deleting, confirmDeleteOpen]);
 
   function validate(): string | null {
     if (!name.trim()) return 'Segment name is required.';
@@ -305,9 +307,14 @@ export function SegmentModal({
     }
   }
 
-  async function handleDelete() {
+  function handleDelete() {
     if (!segment || !onDelete) return;
+    setConfirmDeleteOpen(true);
+  }
 
+  async function confirmDeleteSegment() {
+    if (!segment || !onDelete) return;
+    setConfirmDeleteOpen(false);
     setDeleting(true);
     setError('');
     try {
@@ -321,8 +328,9 @@ export function SegmentModal({
   }
 
   return (
-    <AnimatePresence>
-      {isOpen && (
+    <>
+      <AnimatePresence>
+        {isOpen && (
         <>
           <motion.div
             key="habits-backdrop"
@@ -742,6 +750,16 @@ export function SegmentModal({
         </motion.div>
         </>
       )}
-    </AnimatePresence>
+      </AnimatePresence>
+      <ConfirmDialog
+        open={confirmDeleteOpen}
+        onOpenChange={setConfirmDeleteOpen}
+        title="Delete this time segment?"
+        description={segment ? `"${segment.name}" and its schedule block links will be removed.` : undefined}
+        confirmLabel="Delete"
+        destructive
+        onConfirm={confirmDeleteSegment}
+      />
+    </>
   );
 }

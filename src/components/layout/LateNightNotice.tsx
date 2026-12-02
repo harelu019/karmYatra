@@ -17,7 +17,7 @@ export function LateNightNotice() {
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger asChild>
       <Button type="button" size="icon" variant="outline" aria-label="Late-night active day" title="Late-night active day"
-        className="shrink-0 rounded-full border-amber-500/45 bg-amber-400/15 text-amber-700 dark:text-amber-300">
+        className="touch-target-expand shrink-0 rounded-xl border-amber-500/45 bg-amber-400/15 text-amber-700 dark:text-amber-300">
         <Moon aria-hidden="true" className="fill-current" />
       </Button>
     </PopoverTrigger>

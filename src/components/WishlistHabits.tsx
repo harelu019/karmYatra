@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { collapseMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { ChevronDown, Star, Trash2 } from 'lucide-react';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 interface WishlistHabitsProps {
   habits: string[];
@@ -10,6 +11,7 @@ interface WishlistHabitsProps {
 
 export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
   const [expanded, setExpanded] = useState(false);
+  const [pendingDelete, setPendingDelete] = useState<{ index: number; item: string } | null>(null);
 
   return (
     <section className="app-glass-surface overflow-hidden rounded-2xl border border-border bg-card/45 surface-tint">
@@ -69,11 +71,7 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
                       </span>
                       <button
                         type="button"
-                        onClick={() => {
-                          if (confirm(`Delete wishlist habit "${item}"?`)) {
-                            onRemove(index);
-                          }
-                        }}
+                        onClick={() => setPendingDelete({ index, item })}
                         className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-rose-500/10 hover:text-rose-500"
                         aria-label="Remove wishlist habit"
                       >
@@ -87,6 +85,21 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
           </motion.div>
         )}
       </AnimatePresence>
+
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        onOpenChange={(open) => { if (!open) setPendingDelete(null); }}
+        title={pendingDelete ? `Delete "${pendingDelete.item}"?` : 'Delete wishlist habit?'}
+        description="This removes the item from your wishlist habits."
+        confirmLabel="Delete"
+        destructive
+        onConfirm={() => {
+          if (!pendingDelete) return;
+          const idx = pendingDelete.index;
+          setPendingDelete(null);
+          return onRemove(idx);
+        }}
+      />
     </section>
   );
 }

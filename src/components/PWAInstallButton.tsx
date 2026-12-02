@@ -28,7 +28,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
           onClick={install}
           title="Install karmyatra. App"
           aria-label="Install karmyatra. App"
-          className={`flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-primary/10 text-primary hover:bg-primary/20 transition-all ${className}`}
+          className={`touch-target-expand flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold bg-primary/10 text-primary hover:bg-primary/20 transition-all ${className}`}
         >
           <Download className="w-3.5 h-3.5" />
           <span>Install</span>
@@ -41,7 +41,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
         onClick={install}
         title="Install karmyatra. on your desktop or device"
         aria-label="Install karmyatra. App"
-        className={`h-8 sm:h-9 px-3 rounded-full text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/25 transition-all flex items-center gap-1.5 active:scale-95 ${className}`}
+        className={`touch-target-expand h-8 sm:h-9 px-3 rounded-xl text-xs font-semibold bg-primary text-primary-foreground hover:bg-primary/90 shadow-sm shadow-primary/25 transition-all flex items-center gap-1.5 active:scale-95 ${className}`}
       >
         <Download className="w-3.5 h-3.5" />
         <span className="hidden sm:inline">Install App</span>
@@ -58,7 +58,7 @@ export const PWAInstallButton: React.FC<PWAInstallButtonProps> = ({ variant = 'n
           onClick={() => setShowIOSGuide(true)}
           title="Install karmyatra. on iPhone or iPad"
           aria-label="Install karmyatra. on iOS"
-          className={`h-8 sm:h-9 px-3 rounded-full text-xs font-medium border border-border/80 text-foreground hover:bg-muted transition-all flex items-center gap-1.5 ${className}`}
+          className={`touch-target-expand h-8 sm:h-9 px-3 rounded-xl text-xs font-medium border border-border/80 text-foreground hover:bg-muted transition-all flex items-center gap-1.5 ${className}`}
         >
           <Share className="w-3.5 h-3.5 text-primary" />
           <span className="hidden sm:inline">Add to Home Screen</span>

@@ -12,6 +12,7 @@ import type { CheckInEntry, Goal, GoalTerm } from '../types/goals';
 import { GoalWallBoard } from './goals/GoalWallBoard';
 import { GoalSpotlight } from './goals/GoalSpotlight';
 import { commitmentStatusUpdate } from '@/utils/commitmentStatus';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
 function ArchiveSection({ goals, onRestore, onDelete }: { goals: Goal[]; onRestore: (goal: Goal) => Promise<void>; onDelete: (goal: Goal) => Promise<void> }) {
   const [expanded, setExpanded] = useState(false);
@@ -137,6 +138,7 @@ export function GoalPyramid() {
   const [checkInOpen, setCheckInOpen] = useState(false);
   const [focusNudgeDismissedCount, setFocusNudgeDismissedCount] = useState(0);
   const [spotlightId, setSpotlightId] = useState<string | null>(null);
+  const [pendingDeleteGoal, setPendingDeleteGoal] = useState<Goal | null>(null);
   const renderedSpotlightId = useExitRetainedValue(spotlightId);
   const handledGoalSearch = useRef<string | null>(null);
   const activeGoals = goals.filter((goal) => goal.status === 'active');
@@ -184,9 +186,7 @@ export function GoalPyramid() {
     catch (err) { toast.error(err instanceof Error ? err.message : 'Could not restore goal.'); }
   };
   const remove = async (goal: Goal) => {
-    if (!window.confirm(`Permanently delete "${goal.title}"? This cannot be undone.`)) return;
-    try { await deleteGoal(goal.id); toast.success('Goal deleted.'); }
-    catch (err) { toast.error(err instanceof Error ? err.message : 'Could not delete goal.'); }
+    setPendingDeleteGoal(goal);
   };
   const checkInSave = async (checkIns: CheckInEntry[]) => {
     await saveCheckIn(checkIns, (goalId, health) => updateGoal(goalId, { health }));
@@ -227,5 +227,20 @@ export function GoalPyramid() {
     </AnimatePresence>
     <GoalEditModal isOpen={modalOpen} goal={editingGoal} presetTerm={addingTerm} presetStatus={addingStatus} allGoals={goals} onSave={async (goal) => { await addGoal(goal); toast.success(goal.status === 'wishlist' ? 'Idea saved to wishlist.' : 'Goal added.'); }} onUpdate={async (id, updates) => { await updateGoal(id, updates); toast.success('Goal updated.'); }} onArchive={async (id) => { await archiveGoal(id); toast.success('Goal archived.'); }} onClose={() => { setModalOpen(false); setEditingGoal(null); }} />
     <WeeklyCheckInModal isOpen={checkInOpen} goals={getCheckInGoals()} onSave={checkInSave} onClose={() => setCheckInOpen(false)} saving={checkInSaving} />
+    <ConfirmDialog
+      open={Boolean(pendingDeleteGoal)}
+      onOpenChange={(open) => { if (!open) setPendingDeleteGoal(null); }}
+      title={pendingDeleteGoal ? `Permanently delete "${pendingDeleteGoal.title}"?` : 'Delete goal?'}
+      description="This cannot be undone."
+      confirmLabel="Delete permanently"
+      destructive
+      onConfirm={async () => {
+        if (!pendingDeleteGoal) return;
+        const target = pendingDeleteGoal;
+        setPendingDeleteGoal(null);
+        try { await deleteGoal(target.id); toast.success('Goal deleted.'); }
+        catch (err) { toast.error(err instanceof Error ? err.message : 'Could not delete goal.'); }
+      }}
+    />
   </>;
 }

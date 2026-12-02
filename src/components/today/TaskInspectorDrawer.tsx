@@ -26,6 +26,7 @@ import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Sheet, SheetContent, SheetTitle } from '@/components/ui/sheet';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { toast } from '@/lib/toast';
 import { requestFocusNotificationPermission } from '@/lib/platform/notifications';
 import './taskInspector.css';
@@ -183,9 +184,9 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     });
     setError('');
   };
-  const close = () => {
-    if (savingRef.current || moveInProgress.current) return;
-    if (dirty.size && !window.confirm('Discard unsaved task changes?')) return;
+  const [confirmAction, setConfirmAction] = useState<'discard' | 'trash' | null>(null);
+
+  const performClose = () => {
     savedDrafts.current.delete(task.id);
     setDraft(taskDraft(task, settings.taskReminderMinutesBefore));
     baseline.current = task;
@@ -198,8 +199,18 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     setCategoryOpen(false);
     setSubtaskTitle('');
     setRepeatScope('future');
+    setConfirmAction(null);
     onClose();
     if (inline) onRestoreFocus?.();
+  };
+
+  const close = () => {
+    if (savingRef.current || moveInProgress.current) return;
+    if (dirty.size) {
+      setConfirmAction('discard');
+      return;
+    }
+    performClose();
   };
   const isRepeating = Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
 
@@ -277,8 +288,11 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       setLocation(`/focus?taskId=${encodeURIComponent(prepared.id)}`);
     } catch (err) { setError(err instanceof Error ? err.message : 'Could not prepare this task for focus.'); }
   };
-  const remove = async () => {
-    if (!window.confirm('Move this task to Trash? You can restore it later.')) return;
+  const remove = () => {
+    setConfirmAction('trash');
+  };
+  const performTrash = async () => {
+    setConfirmAction(null);
     try { await deleteTask(task.id); onClose(); if (inline) onRestoreFocus?.(); }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not delete this task.'); }
   };
@@ -509,6 +523,15 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     {categoryOpen && <CategoryManagerModal isOpen selectedCategoryId={draft.categoryId} onClose={() => setCategoryOpen(false)} onSelectCategory={(id) => update('categoryId', id || '')} />}
     {repeatOpen && <RecurrencePickerModal isOpen initialRecurrence={task.recurrence} onClose={() => setRepeatOpen(false)}
       onSave={(recurrence) => run(editTaskRecurrence(task.id, recurrence ?? null, isRepeating ? repeatScope : 'series'), 'Could not update repeat schedule')} />}
+    <ConfirmDialog
+      open={Boolean(confirmAction)}
+      onOpenChange={(open) => { if (!open) setConfirmAction(null); }}
+      title={confirmAction === 'discard' ? 'Discard unsaved task changes?' : 'Move this task to Trash?'}
+      description={confirmAction === 'discard' ? 'Your edits to this task have not been saved yet.' : 'You can restore it from Trash later.'}
+      confirmLabel={confirmAction === 'discard' ? 'Discard changes' : 'Move to Trash'}
+      destructive
+      onConfirm={() => confirmAction === 'discard' ? performClose() : performTrash()}
+    />
   </>;
   if (inline) return <aside aria-label="Task details" className="task-inspector tasks-view-enter flex max-h-[calc(100dvh-11rem)] min-h-0 w-full flex-col overflow-hidden rounded-xl border border-border bg-card">{content}</aside>;
   return <Sheet open={isOpen && Boolean(currentTask)} onOpenChange={(open) => { if (!open) close(); }}>

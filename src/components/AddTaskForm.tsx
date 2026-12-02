@@ -1,4 +1,5 @@
 import { DateField } from '@/components/ui/date-field';
+import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useState } from 'react';
 import { Calendar, Link2, Loader2, Plus } from 'lucide-react';
 import { DurationInput } from './DurationInput';
@@ -49,12 +50,40 @@ export function AddTaskForm({
   const [selectedSegmentId, setSelectedSegmentId] = useState('');
   const [dateId, setDateId] = useState(defaultDateId ?? '');
   const [submitting, setSubmitting] = useState(false);
+  const [overbookPrompt, setOverbookPrompt] = useState<{
+    segmentName: string;
+    overMinutes: number;
+    payload: {
+      title: string;
+      estimatedMinutes?: number;
+      segment?: SegmentOption;
+      dateId?: string;
+    };
+  } | null>(null);
 
   // Decide whether to show the segment picker
   const showPicker =
     !fixedSegment &&
     Array.isArray(segmentOptions) &&
     segmentOptions.length > 0;
+
+  async function commitSubmission(payload: {
+    title: string;
+    estimatedMinutes?: number;
+    segment?: SegmentOption;
+    dateId?: string;
+  }) {
+    setSubmitting(true);
+    try {
+      await onSubmit(payload);
+      setTitle('');
+      setEstimatedMinutes(undefined);
+      setSelectedSegmentId('');
+      if (showDatePicker && defaultDateId) setDateId(defaultDateId);
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   async function handleSubmit(event: React.FormEvent) {
     event.preventDefault();
@@ -70,6 +99,13 @@ export function AddTaskForm({
       effectiveSegment = segmentOptions?.find((s) => s.id === selectedSegmentId);
     }
 
+    const payload = {
+      title: trimmed,
+      estimatedMinutes,
+      segment: effectiveSegment,
+      ...(showDatePicker ? { dateId } : {}),
+    };
+
     // Overbooking check — only when there's a segment AND an estimate AND a getter
     if (effectiveSegment && estimatedMinutes !== undefined && getExistingTasksForSegment) {
       const existing = getExistingTasksForSegment(effectiveSegment.id, dateId || undefined);
@@ -79,92 +115,99 @@ export function AddTaskForm({
       ];
       const capacity = getSegmentCapacity(effectiveSegment, hypothetical);
       if (capacity.isOverbooked) {
-        const overMinutes = Math.abs(capacity.differenceMinutes);
-        const proceed = window.confirm(
-          `This will overbook "${effectiveSegment.name}" by ${overMinutes}m. Add the task anyway?`
-        );
-        if (!proceed) return;
+        setOverbookPrompt({
+          segmentName: effectiveSegment.name,
+          overMinutes: Math.abs(capacity.differenceMinutes),
+          payload,
+        });
+        return;
       }
     }
 
-    setSubmitting(true);
-    try {
-      await onSubmit({
-        title: trimmed,
-        estimatedMinutes,
-        segment: effectiveSegment,
-        ...(showDatePicker ? { dateId } : {}),
-      });
-      setTitle('');
-      setEstimatedMinutes(undefined);
-      setSelectedSegmentId('');
-      if (showDatePicker && defaultDateId) setDateId(defaultDateId);
-    } finally {
-      setSubmitting(false);
-    }
+    await commitSubmission(payload);
   }
 
   return (
-    <form
-      onSubmit={handleSubmit}
-      className="flex flex-col gap-2.5 rounded-2xl border border-border app-panel-fill p-3 shadow-sm"
-    >
-      {/* Title */}
-      <input
-        type="text"
-        value={title}
-        onChange={(event) => setTitle(event.target.value)}
-        placeholder="What do you want to get done?"
-        className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
-      />
-
-      {/* Duration */}
-      <DurationInput value={estimatedMinutes} onChange={setEstimatedMinutes} />
-
-      {/* Secondary row: segment picker and/or date picker */}
-      {(showPicker || showDatePicker) && (
-        <div className="flex flex-col gap-2 sm:flex-row">
-          {showDatePicker && (
-            <div className="relative flex-1">
-              <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <DateField
-                value={dateId}
-                min={minDateId}
-                onChange={(event) => setDateId(event.target.value)}
-                className="h-10 w-full rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
-              />
-            </div>
-          )}
-
-          {showPicker && (
-            <div className="relative flex-1">
-              <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-              <select
-                value={selectedSegmentId}
-                onChange={(event) => setSelectedSegmentId(event.target.value)}
-                className="h-10 w-full appearance-none rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
-              >
-                <option value="">None — general task</option>
-                {segmentOptions?.map((seg) => (
-                  <option key={seg.id} value={seg.id}>
-                    {seg.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-          )}
-        </div>
-      )}
-
-      {/* Submit */}
-      <button
-        type="submit"
-        disabled={!title.trim() || (showDatePicker && !dateId) || submitting}
-        className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+    <>
+      <form
+        onSubmit={handleSubmit}
+        className="flex flex-col gap-2.5 rounded-2xl border border-border app-panel-fill p-3 shadow-sm"
       >
-        {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
-        {submitLabel}
-      </button>
-    </form>
+        {/* Title */}
+        <input
+          type="text"
+          value={title}
+          onChange={(event) => setTitle(event.target.value)}
+          placeholder="What do you want to get done?"
+          className="h-10 w-full rounded-xl border border-border bg-background/70 px-3 text-sm text-foreground outline-none transition-colors placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
+        />
+
+        {/* Duration */}
+        <DurationInput value={estimatedMinutes} onChange={setEstimatedMinutes} />
+
+        {/* Secondary row: segment picker and/or date picker */}
+        {(showPicker || showDatePicker) && (
+          <div className="flex flex-col gap-2 sm:flex-row">
+            {showDatePicker && (
+              <div className="relative flex-1">
+                <Calendar className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <DateField
+                  value={dateId}
+                  min={minDateId}
+                  onChange={(event) => setDateId(event.target.value)}
+                  className="h-10 w-full rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+                />
+              </div>
+            )}
+
+            {showPicker && (
+              <div className="relative flex-1">
+                <Link2 className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
+                <select
+                  value={selectedSegmentId}
+                  onChange={(event) => setSelectedSegmentId(event.target.value)}
+                  className="h-10 w-full appearance-none rounded-xl border border-border bg-background/70 pl-9 pr-3 text-sm text-foreground outline-none transition-colors focus:border-primary focus:ring-1 focus:ring-primary"
+                >
+                  <option value="">None — general task</option>
+                  {segmentOptions?.map((seg) => (
+                    <option key={seg.id} value={seg.id}>
+                      {seg.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Submit */}
+        <button
+          type="submit"
+          disabled={!title.trim() || (showDatePicker && !dateId) || submitting}
+          className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-primary text-sm font-bold text-primary-foreground shadow-md shadow-primary/20 transition-colors hover:bg-primary/95 disabled:opacity-45"
+        >
+          {submitting ? <Loader2 className="h-4 w-4 animate-spin" /> : <Plus className="h-4 w-4" />}
+          {submitLabel}
+        </button>
+      </form>
+
+      <ConfirmDialog
+        open={Boolean(overbookPrompt)}
+        onOpenChange={(open) => { if (!open) setOverbookPrompt(null); }}
+        title="Overbook time block?"
+        description={
+          overbookPrompt
+            ? `This will overbook "${overbookPrompt.segmentName}" by ${overbookPrompt.overMinutes}m. Add the task anyway?`
+            : undefined
+        }
+        confirmLabel="Add task anyway"
+        onConfirm={() => {
+          if (!overbookPrompt) return;
+          const payload = overbookPrompt.payload;
+          setOverbookPrompt(null);
+          return commitSubmission(payload);
+        }}
+      />
+    </>
   );
 }

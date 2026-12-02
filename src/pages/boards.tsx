@@ -257,20 +257,30 @@ export default function BoardsPage() {
     }
   };
 
-  const handleAddQuadrantTask = async (quadrant: MatrixQuadrant) => {
-    const title = prompt(`Add task to "${QUADRANTS.find((q) => q.id === quadrant)?.title}":`);
-    if (!title?.trim()) return;
+  const [addingQuadrant, setAddingQuadrant] = useState<MatrixQuadrant | null>(null);
+  const [newQuadrantTitle, setNewQuadrantTitle] = useState('');
+
+  const handleOpenQuadrantAdd = (quadrant: MatrixQuadrant) => {
+    setAddingQuadrant(quadrant);
+    setNewQuadrantTitle('');
+  };
+
+  const handleAddQuadrantTask = async (quadrant: MatrixQuadrant, rawTitle: string) => {
+    const trimmed = rawTitle.trim();
+    if (!trimmed) return;
 
     const qConfig = QUADRANTS.find((q) => q.id === quadrant);
     try {
       await addTask({
-        title: title.trim(),
+        title: trimmed,
         dateId: activityTodayId,
         segmentId: '',
         segmentName: '',
         priority: qConfig?.defaultPriority,
         matrixQuadrant: quadrant,
       });
+      setNewQuadrantTitle('');
+      setAddingQuadrant(null);
       toast.success('Task created');
     } catch {
       toast.error('Failed to create task');
@@ -386,8 +396,9 @@ export default function BoardsPage() {
 
                     <button
                       type="button"
-                      onClick={() => handleAddQuadrantTask(quadrant.id)}
+                      onClick={() => handleOpenQuadrantAdd(quadrant.id)}
                       className="p-1.5 rounded-lg bg-card text-muted-foreground hover:text-foreground border border-border/50 transition-colors shadow-2xs"
+                      aria-label={`Add task to ${quadrant.title}`}
                       title={`Add task to ${quadrant.title}`}
                     >
                       <Plus className="w-3.5 h-3.5" />
@@ -454,14 +465,56 @@ export default function BoardsPage() {
                 </div>
 
                 {/* Bottom Quick Add Anchor */}
-                <button
-                  type="button"
-                  onClick={() => handleAddQuadrantTask(quadrant.id)}
-                  className="w-full mt-3 py-1.5 rounded-lg border border-dashed border-border/60 hover:border-border text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center gap-1"
-                >
-                  <Plus className="w-3 h-3" />
-                  <span>Add task</span>
-                </button>
+                {addingQuadrant === quadrant.id ? (
+                  <form
+                    onSubmit={(event) => {
+                      event.preventDefault();
+                      void handleAddQuadrantTask(quadrant.id, newQuadrantTitle);
+                    }}
+                    className="mt-3 flex items-center gap-1.5"
+                  >
+                    <input
+                      type="text"
+                      autoFocus
+                      value={newQuadrantTitle}
+                      onChange={(event) => setNewQuadrantTitle(event.target.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Escape') {
+                          setAddingQuadrant(null);
+                          setNewQuadrantTitle('');
+                        }
+                      }}
+                      placeholder={`Add to ${quadrant.title}…`}
+                      className="h-9 min-w-0 flex-1 rounded-lg border border-border bg-background/80 px-2.5 text-xs text-foreground outline-none focus:border-primary focus:ring-1 focus:ring-primary"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!newQuadrantTitle.trim()}
+                      className="h-9 rounded-lg bg-primary px-3 text-xs font-semibold text-primary-foreground disabled:opacity-45"
+                    >
+                      Add
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setAddingQuadrant(null);
+                        setNewQuadrantTitle('');
+                      }}
+                      className="h-9 rounded-lg border border-border px-2.5 text-xs text-muted-foreground hover:text-foreground"
+                    >
+                      Cancel
+                    </button>
+                  </form>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => handleOpenQuadrantAdd(quadrant.id)}
+                    className="w-full mt-3 py-1.5 rounded-lg border border-dashed border-border/60 hover:border-border text-xs text-muted-foreground hover:text-foreground transition-colors flex items-center justify-center gap-1"
+                  >
+                    <Plus className="w-3 h-3" />
+                    <span>Add task</span>
+                  </button>
+                )}
               </div>
             );
           })}

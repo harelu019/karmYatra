@@ -81,14 +81,6 @@
 }
 
 @font-face {
-  font-family: 'Inter';
-  font-style: normal;
-  font-weight: 100 900;
-  font-display: swap;
-  src: url('/fonts/inter-latin-wght-normal.woff2') format('woff2');
-}
-
-@font-face {
   font-family: 'JetBrains Mono';
   font-style: normal;
   font-weight: 100 800;
@@ -115,7 +107,7 @@
 
 @plugin "@tailwindcss/typography";
 
-@custom-variant dark (&:is(.dark *));
+@custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
   --color-background: hsl(var(--background));
@@ -302,6 +294,10 @@
   /* Serif headings use Playfair Display */
   .font-serif {
     font-family: 'Playfair Display', Georgia, serif;
+  }
+
+  h1, h2 {
+    text-wrap: balance;
   }
 }
 

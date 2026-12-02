@@ -406,7 +406,7 @@ export function ClosedDaySummaryCard({
               </div>
             )}
             {dayRecord.intentionsForTomorrow && (
-              <blockquote className="border-l-2 border-primary/50 pl-3 text-xs italic leading-relaxed text-foreground/85">
+              <blockquote className="rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs italic leading-relaxed text-foreground/85">
                 Tomorrow&apos;s intention: &ldquo;{dayRecord.intentionsForTomorrow}&rdquo;
               </blockquote>
             )}

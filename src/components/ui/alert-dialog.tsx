@@ -17,7 +17,7 @@ const AlertDialogOverlay = React.forwardRef<
 >(({ className, ...props }, ref) => (
   <AlertDialogPrimitive.Overlay
     className={cn(
-      "ui-scrim fixed inset-0 z-50 bg-black/80 ",
+      "ui-scrim fixed inset-0 z-[70] bg-black/80 ",
       className
     )}
     {...props}
@@ -48,7 +48,7 @@ const AlertDialogContent = React.forwardRef<
       }}
       className={cn(
         "app-popup-surface ky-overlay",
-        "ui-dialog fixed left-[50%] top-[50%] z-50 grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200",
+        "ui-dialog fixed left-[50%] top-[50%] z-[70] grid w-full max-w-lg translate-x-[-50%] translate-y-[-50%] gap-4 border bg-background p-6 shadow-lg duration-200",
         className
       )}
       {...props}

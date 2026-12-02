@@ -3,7 +3,7 @@ import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
 import { motion } from 'framer-motion';
 import {
-  Activity, ArrowRight, BookOpen, CalendarDays, Check, ChevronRight,
+  Activity, ArrowRight, BookOpen, CalendarDays, Check, CheckCircle2, ChevronRight,
   Eye, EyeOff, Flame, LockKeyhole, Mail, ShieldCheck, Sparkles, Timer, WifiOff, X,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -193,17 +193,16 @@ export default function Login() {
       </div>
 
       <header className="sticky top-0 z-20 border-b border-border/70 bg-background/75 surface-tint">
-        <div className="mx-auto flex h-[76px] max-w-[1200px] items-center justify-between gap-5 px-5 sm:px-8">
-          <a href="#top" className="flex shrink-0 items-center gap-3" aria-label="karmyatra. home">
+        <div className="mx-auto flex h-[76px] max-w-[1200px] items-center justify-between gap-8 px-5 sm:px-8">
+          <a href="#top" className="flex shrink-0 items-center gap-3 whitespace-nowrap" aria-label="karmyatra. home">
             <span className="flex h-[38px] w-[38px] items-center justify-center rounded-xl bg-primary text-primary-foreground shadow-lg shadow-primary/20"><BrandIcon className="h-5 w-5" /></span>
             <span className="bg-gradient-to-br from-amber-200 via-orange-300 to-rose-400 bg-clip-text font-serif text-[26px] font-black tracking-[0.015em] leading-none text-transparent dark:from-amber-100 dark:via-orange-300 dark:to-rose-400">karmyatra.</span>
-            <span className="hidden rounded-full bg-primary/15 px-2.5 py-1 font-mono text-[9px] uppercase tracking-wider text-primary sm:inline-flex">Focus & reflection</span>
           </a>
-          <nav aria-label="Main navigation" className="flex items-center gap-2 sm:gap-7">
-            <a href="#features" className="hidden text-sm text-muted-foreground transition hover:text-foreground sm:inline">Features</a>
-            <a href="#flow" className="hidden text-sm text-muted-foreground transition hover:text-foreground md:inline">How it works</a>
-            <a href="#privacy" className="hidden text-sm text-muted-foreground transition hover:text-foreground md:inline">Privacy</a>
-            <button type="button" onClick={() => openAuth('signin')} className="inline-flex min-h-11 items-center rounded-full border border-border px-5 text-sm font-semibold transition hover:border-primary/50 hover:bg-primary/10">Sign in</button>
+          <nav aria-label="Main navigation" className="flex items-center gap-4 sm:gap-7">
+            <a href="#features" className="hidden whitespace-nowrap text-sm text-muted-foreground transition hover:text-foreground hover:underline hover:underline-offset-4 sm:inline">Features</a>
+            <a href="#flow" className="hidden whitespace-nowrap text-sm text-muted-foreground transition hover:text-foreground hover:underline hover:underline-offset-4 md:inline">How it works</a>
+            <a href="#privacy" className="hidden whitespace-nowrap text-sm text-muted-foreground transition hover:text-foreground hover:underline hover:underline-offset-4 md:inline">Privacy</a>
+            <button type="button" onClick={() => openAuth('signin')} className="inline-flex min-h-11 shrink-0 items-center whitespace-nowrap rounded-xl border border-border px-5 text-sm font-semibold transition hover:border-primary/50 hover:bg-primary/10">Sign in</button>
           </nav>
         </div>
       </header>
@@ -216,9 +215,13 @@ export default function Login() {
               Plan with intention.<br />Focus without noise.<br /><span className="text-primary">Reflect before you sleep.</span>
             </h1>
             <p className="mt-6 max-w-[540px] text-base leading-relaxed text-muted-foreground sm:text-[17px]">karmyatra. is a calm, private space for your day: set what matters, work in focused sessions, and close the evening with a short reflection.</p>
-            <div className="mt-6 flex flex-wrap gap-2">
-              {['Zero tracking', 'Offline first', 'Promises PIN access'].map((item) => <span key={item} className="rounded-full border border-border bg-card/60 px-3 py-1.5 text-xs text-muted-foreground">{item}</span>)}
-            </div>
+            <p className="mt-5 flex flex-wrap items-center gap-x-2.5 gap-y-1 text-xs font-medium text-muted-foreground">
+              <span>Zero tracking</span>
+              <span aria-hidden="true">·</span>
+              <span>Offline first</span>
+              <span aria-hidden="true">·</span>
+              <span>Promises PIN access</span>
+            </p>
             <div className="mt-8 flex flex-wrap gap-3">
               <button type="button" onClick={() => openAuth('signup')} disabled={!isOnline} className="inline-flex min-h-12 items-center gap-2 rounded-xl bg-primary px-6 font-semibold text-primary-foreground shadow-lg shadow-primary/20 transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50">Get started <ArrowRight className="h-4 w-4" /></button>
               <button type="button" onClick={() => void handleGuestAuth()} disabled={networkAuthDisabled} className="inline-flex min-h-12 items-center gap-2 rounded-xl border border-amber-300/30 bg-amber-300/10 px-5 font-semibold text-amber-200 transition hover:bg-amber-300/15 disabled:cursor-not-allowed disabled:opacity-50"><Sparkles className="h-4 w-4" />{loading === 'guest' ? 'Opening demo…' : 'Try demo as guest'}</button>
@@ -231,27 +234,27 @@ export default function Login() {
 
           <div aria-label="A preview of karmyatra. focus and daily planning tools" className="relative mx-auto h-[510px] w-full max-w-[440px] sm:h-[540px]">
             <div aria-hidden="true" className="absolute left-1/2 top-1/2 h-[410px] w-[410px] -translate-x-1/2 -translate-y-1/2 rounded-full bg-primary/15 ambient-tint" />
-            <div className="absolute left-0 top-2 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><Flame className="h-4 w-4 text-amber-300" />12 day streak</div>
-            <div className="absolute right-0 top-12 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><LockKeyhole className="h-4 w-4 text-accent" />PIN locked</div>
+            <div className="absolute left-0 top-2 flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm tabular-nums shadow-2xl shadow-black/30"><Flame className="h-4 w-4 text-amber-300" />12 day streak</div>
+            <div className="absolute right-0 top-12 flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><LockKeyhole className="h-4 w-4 text-accent" />PIN locked</div>
             <div className="absolute left-7 top-[112px] w-[280px] rounded-3xl border border-border bg-card p-5 shadow-2xl shadow-black/40 sm:left-9">
               <p className="mb-3 font-mono text-[10px] uppercase tracking-[.15em] text-muted-foreground">Deep focus</p>
               <div className="flex items-center gap-4">
                 <div className="relative flex h-24 w-24 shrink-0 items-center justify-center rounded-full border-[7px] border-border">
                   <span className="absolute inset-[-7px] rounded-full border-[7px] border-primary border-b-transparent border-l-transparent" style={{ transform: 'rotate(-42deg)' }} />
-                  <span className="font-mono text-lg">32:14</span>
+                  <span className="font-mono text-lg tabular-nums">32:14</span>
                 </div>
-                <div className="text-sm text-muted-foreground">Session<br /><span className="font-semibold text-foreground">2 of 4</span></div>
+                <div className="text-sm text-muted-foreground">Session<br /><span className="font-semibold tabular-nums text-foreground">2 of 4</span></div>
               </div>
             </div>
             <div className="absolute left-0 top-[306px] w-[190px] rounded-2xl border border-border bg-card p-4 shadow-2xl shadow-black/30">
               <p className="mb-3 font-mono text-[10px] uppercase tracking-[.15em] text-muted-foreground">Intentions</p>
-              <div className="mb-2 flex gap-1.5"><span className="h-1.5 flex-1 rounded-full bg-primary" /><span className="h-1.5 flex-1 rounded-full bg-primary" /><span className="h-1.5 flex-1 rounded-full bg-border" /></div><span className="text-sm font-semibold">2 of 3</span><span className="ml-1 text-sm text-muted-foreground">done</span>
+              <div className="mb-2 flex gap-1.5"><span className="h-1.5 flex-1 rounded-full bg-primary" /><span className="h-1.5 flex-1 rounded-full bg-primary" /><span className="h-1.5 flex-1 rounded-full bg-border" /></div><span className="text-sm font-semibold tabular-nums">2 of 3</span><span className="ml-1 text-sm text-muted-foreground">done</span>
             </div>
             <div className="absolute bottom-8 right-0 w-[250px] rounded-2xl border border-border bg-card p-4 shadow-2xl shadow-black/30">
               <p className="mb-2 font-mono text-[10px] uppercase tracking-[.15em] text-accent">Tonight’s reflection</p>
               <p className="font-serif text-base leading-relaxed text-foreground/90">Finished the hard part. Tomorrow I review with fresh eyes.</p>
             </div>
-            <div className="absolute bottom-0 left-0 flex items-center gap-2 rounded-full border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><span className="h-2 w-2 rounded-full bg-emerald-300" />Synced just now</div>
+            <div className="absolute bottom-0 left-0 flex items-center gap-2 rounded-xl border border-border bg-card px-4 py-2.5 text-sm shadow-2xl shadow-black/30"><CheckCircle2 className="h-4 w-4 text-emerald-300" />Synced locally</div>
           </div>
         </section>
 

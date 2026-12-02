@@ -161,9 +161,9 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
   transition: opacity 500ms cubic-bezier(.22, 1, .36, 1);
 }
 .lumina-ecosystem .app-panel, .lumina-ecosystem .app-panel-fill {
-  font-weight: 550;
+  font-weight: 400;
 }
-.lumina-ecosystem .task-title { font-weight: 650; }
+.lumina-ecosystem .task-title { font-weight: 600; }
 @media (prefers-reduced-motion: reduce) { .page-glow { transition: none; } }
 html.reduce-motion .page-glow { transition: none; }
 
@@ -262,7 +262,7 @@ html.reduce-motion .page-glow { transition: none; }
 }
 .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
 :is(.app-glass-surface, .app-panel, .app-panel-fill) :where(p, label):not([class*="font-"]) {
-  font-weight: 550;
+  font-weight: 400;
 }
 /* Focus's secondary information must remain readable on the page glow. */
 .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
@@ -326,26 +326,94 @@ html.reduce-motion .page-glow { transition: none; }
 }
 
 /* One painted navigation sheet avoids a double-alpha seam where the two arms
-   meet. Its cutout follows the actual header height and animated sidebar width. */
-.connected-navigation { --navigation-header-height: 60px; --navigation-sidebar-width: 232px; --navigation-workspace-edge: 8px; }
+   meet without ResizeObserver or dynamic SVG clip-path layout reads. */
+.connected-navigation {
+  --navigation-header-height: 57px;
+  --navigation-sidebar-width: 0px;
+  --navigation-workspace-edge: 8px;
+  --navigation-bottom-height: calc(3.5rem + env(safe-area-inset-bottom));
+}
 .navigation-frame {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: 0;
-  background: linear-gradient(155deg, hsl(var(--foreground) / .025), transparent 38%), var(--app-navigation-fill);
-  clip-path: polygon(0 0, 100% 0, 100% var(--navigation-header-height), 0 var(--navigation-header-height));
+}
+.navigation-frame-header,
+.navigation-frame-sidebar,
+.navigation-frame-right,
+.navigation-frame-bottom {
+  position: absolute;
+  background: var(--app-navigation-fill);
+}
+.navigation-frame-header {
+  inset: 0 0 auto 0;
+  height: var(--navigation-header-height);
+}
+.navigation-frame-sidebar,
+.navigation-frame-right,
+.navigation-frame-bottom,
+.navigation-frame-corner {
+  display: none;
 }
 .connected-navigation .app-header.surface-tint { background: transparent; border-bottom-color: hsl(var(--border) / .45); }
 .dark .connected-navigation .app-header.surface-tint { background: transparent; }
 @media (min-width: 768px) {
+  .connected-navigation {
+    --navigation-sidebar-width: var(--navigation-desktop-sidebar-width, 232px);
+    --navigation-bottom-height: 0px;
+  }
   .connected-navigation #workspace-main {
     margin: 0 var(--navigation-workspace-edge) var(--navigation-workspace-edge) 0;
     border-radius: 20px;
     position: relative;
   }
-  .navigation-frame {
-    clip-path: polygon(0 0, 100% 0, 100% var(--navigation-header-height), var(--navigation-sidebar-width) var(--navigation-header-height), var(--navigation-sidebar-width) 100%, 0 100%);
+  .navigation-frame-sidebar {
+    display: block;
+    top: var(--navigation-header-height);
+    left: 0;
+    bottom: 0;
+    width: var(--navigation-sidebar-width);
+  }
+  .navigation-frame-right {
+    display: block;
+    top: var(--navigation-header-height);
+    right: 0;
+    bottom: 0;
+    width: var(--navigation-workspace-edge);
+  }
+  .navigation-frame-bottom {
+    display: block;
+    left: var(--navigation-sidebar-width);
+    right: var(--navigation-workspace-edge);
+    bottom: 0;
+    height: var(--navigation-workspace-edge);
+  }
+  .navigation-frame-corner {
+    display: block;
+    position: absolute;
+    width: 20px;
+    height: 20px;
+  }
+  .navigation-frame-corner-tl {
+    top: var(--navigation-header-height);
+    left: var(--navigation-sidebar-width);
+    background: radial-gradient(circle 20px at 100% 100%, transparent 19.5px, var(--app-navigation-fill) 20px);
+  }
+  .navigation-frame-corner-tr {
+    top: var(--navigation-header-height);
+    right: var(--navigation-workspace-edge);
+    background: radial-gradient(circle 20px at 0% 100%, transparent 19.5px, var(--app-navigation-fill) 20px);
+  }
+  .navigation-frame-corner-bl {
+    bottom: var(--navigation-workspace-edge);
+    left: var(--navigation-sidebar-width);
+    background: radial-gradient(circle 20px at 100% 0%, transparent 19.5px, var(--app-navigation-fill) 20px);
+  }
+  .navigation-frame-corner-br {
+    bottom: var(--navigation-workspace-edge);
+    right: var(--navigation-workspace-edge);
+    background: radial-gradient(circle 20px at 0% 0%, transparent 19.5px, var(--app-navigation-fill) 20px);
   }
   .connected-navigation > .sidebar-shell { background: transparent; }
   .connected-navigation > .sidebar-shell .sidebar-glass {
