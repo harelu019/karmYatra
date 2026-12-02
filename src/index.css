@@ -105,8 +105,6 @@
 }
 
 
-@plugin "@tailwindcss/typography";
-
 @custom-variant dark (&:where(.dark, .dark *));
 
 @theme inline {
@@ -299,23 +297,6 @@
   h1, h2 {
     text-wrap: balance;
   }
-}
-
-html[data-focus-overlay="true"],
-html[data-focus-overlay="true"] body,
-html[data-focus-overlay="true"] #root {
-  width: 100%;
-  height: 100%;
-  overflow: hidden;
-  background: transparent !important;
-}
-
-.focus-overlay-window {
-  -webkit-app-region: drag;
-}
-
-.focus-overlay-window button {
-  -webkit-app-region: no-drag;
 }
 
 /* ═══════════════════════════════════════════════
@@ -675,39 +656,37 @@ html.performance-mode [class*="box-shadow"] {
   color: var(--immersion-ink);
 }
 
-/* Soft Atmospheric Clouds (~30% reduced radial spread) */
+/* Soft Atmospheric Clouds: pre-softened multi-stop radial gradients (zero blur shader) */
 .focus-immersion-cloud {
   position: absolute;
   width: 118vmax;
   height: 118vmax;
   border-radius: 50%;
   pointer-events: none;
-  filter: blur(72px);
-  will-change: transform, opacity;
   transform-origin: center center;
 }
 .focus-immersion-cloud-1 {
   top: -34vmax;
   left: -26vmax;
-  background: radial-gradient(circle at center, var(--cloud-1-color) 0%, transparent 56%);
-  opacity: 0.62;
+  background: radial-gradient(circle at center, var(--cloud-1-color) 0%, color-mix(in srgb, var(--cloud-1-color) 42%, transparent) 32%, transparent 64%);
+  opacity: 0.72;
 }
 .focus-immersion-cloud-2 {
   bottom: -40vmax;
   right: -26vmax;
-  background: radial-gradient(circle at center, var(--cloud-2-color) 0%, transparent 58%);
-  opacity: 0.54;
+  background: radial-gradient(circle at center, var(--cloud-2-color) 0%, color-mix(in srgb, var(--cloud-2-color) 42%, transparent) 34%, transparent 66%);
+  opacity: 0.64;
 }
 .focus-immersion-cloud-3 {
   top: 18vmax;
   left: 24vmax;
   width: 102vmax;
   height: 102vmax;
-  background: radial-gradient(circle at center, var(--cloud-3-color) 0%, transparent 52%);
-  opacity: 0.44;
+  background: radial-gradient(circle at center, var(--cloud-3-color) 0%, color-mix(in srgb, var(--cloud-3-color) 40%, transparent) 30%, transparent 60%);
+  opacity: 0.52;
 }
 
-/* Entrance, Drift & Exit Keyframes */
+/* Entrance & Exit Keyframes (zero continuous idle GPU drift loop) */
 @keyframes immersion-backdrop-in {
   from { opacity: 0; }
   to { opacity: 1; }
@@ -717,52 +696,42 @@ html.performance-mode [class*="box-shadow"] {
   to { opacity: 0; }
 }
 @keyframes immersion-cloud-1-in {
-  0% { opacity: 0; transform: scale(0.78) translate(-6%, -6%) rotate(-8deg); }
-  100% { opacity: 0.62; transform: scale(1) translate(0, 0) rotate(0deg); }
+  0% { opacity: 0; transform: scale(0.84) translate(-4%, -4%); }
+  100% { opacity: 0.72; transform: scale(1) translate(0, 0); }
 }
 @keyframes immersion-cloud-2-in {
-  0% { opacity: 0; transform: scale(0.82) translate(8%, 8%) rotate(6deg); }
-  100% { opacity: 0.54; transform: scale(1) translate(0, 0) rotate(0deg); }
+  0% { opacity: 0; transform: scale(0.86) translate(5%, 5%); }
+  100% { opacity: 0.64; transform: scale(1) translate(0, 0); }
 }
 @keyframes immersion-cloud-3-in {
-  0% { opacity: 0; transform: scale(0.80) translate(4%, -6%) rotate(-4deg); }
-  100% { opacity: 0.44; transform: scale(1) translate(0, 0) rotate(0deg); }
-}
-@keyframes immersion-cloud-drift-1 {
-  0% { transform: translate(0, 0) rotate(0deg); }
-  50% { transform: translate(3%, 4%) rotate(3deg); }
-  100% { transform: translate(-2%, 2%) rotate(-2deg); }
-}
-@keyframes immersion-cloud-drift-2 {
-  0% { transform: translate(0, 0) rotate(0deg); }
-  50% { transform: translate(-3%, -4%) rotate(-3deg); }
-  100% { transform: translate(2%, -2%) rotate(2deg); }
+  0% { opacity: 0; transform: scale(0.84) translate(3%, -4%); }
+  100% { opacity: 0.52; transform: scale(1) translate(0, 0); }
 }
 @keyframes immersion-cloud-out {
-  0% { opacity: 0.8; transform: scale(1); }
-  100% { opacity: 0; transform: scale(0.88); }
+  0% { opacity: 0.75; transform: scale(1); }
+  100% { opacity: 0; transform: scale(0.92); }
 }
 @keyframes immersion-scene-enter {
-  0% { opacity: 0; transform: translateY(18px) scale(0.98); }
+  0% { opacity: 0; transform: translateY(14px) scale(0.985); }
   100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 @keyframes immersion-scene-leave {
   0% { opacity: 1; transform: translateY(0) scale(1); }
-  100% { opacity: 0; transform: translateY(12px) scale(0.98); }
+  100% { opacity: 0; transform: translateY(10px) scale(0.985); }
 }
 
 /* Animations State Binding */
 .focus-immersion-backdrop[data-state="open"] {
-  animation: immersion-backdrop-in 300ms cubic-bezier(.16, 1, .3, 1) both;
+  animation: immersion-backdrop-in 280ms cubic-bezier(.16, 1, .3, 1) both;
 }
 .focus-immersion-backdrop[data-state="open"] .focus-immersion-cloud-1 {
-  animation: immersion-cloud-1-in 480ms cubic-bezier(.16, 1, .3, 1) both, immersion-cloud-drift-1 26s ease-in-out 480ms infinite alternate;
+  animation: immersion-cloud-1-in 420ms cubic-bezier(.16, 1, .3, 1) both;
 }
 .focus-immersion-backdrop[data-state="open"] .focus-immersion-cloud-2 {
-  animation: immersion-cloud-2-in 540ms cubic-bezier(.16, 1, .3, 1) both, immersion-cloud-drift-2 32s ease-in-out 540ms infinite alternate;
+  animation: immersion-cloud-2-in 480ms cubic-bezier(.16, 1, .3, 1) both;
 }
 .focus-immersion-backdrop[data-state="open"] .focus-immersion-cloud-3 {
-  animation: immersion-cloud-3-in 600ms cubic-bezier(.16, 1, .3, 1) both, immersion-cloud-drift-1 28s ease-in-out 600ms infinite alternate;
+  animation: immersion-cloud-3-in 540ms cubic-bezier(.16, 1, .3, 1) both;
 }
 
 .focus-immersion-backdrop[data-state="closed"] {
@@ -812,8 +781,8 @@ html.reduce-motion .focus-immersion-cloud {
   }
 }
 
-/* Keep the workspace at rest for the complete dialog lifetime, including exit. */
-html[data-focus-immersive="true"] .lumina-app-frame * { animation-play-state: paused !important; }
+/* Keep active background animations at rest without universal * selector recalc. */
+html[data-focus-immersive="true"] .lumina-app-frame :is(.animate-pulse, .loading-shimmer::after, .sidebar-glass, .page-glow, .kc-cross-stroke) { animation-play-state: paused !important; }
 .break-overtime-readout { font-size: min(1em, clamp(1.25rem, 5.5vw, 3.5rem)); }
 .focus-stage { color: hsl(var(--foreground)); }
 .focus-stage[data-resting="true"] { color: hsl(165 45% 42%); }
@@ -898,12 +867,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   border-radius: inherit;
   background: linear-gradient(116deg, transparent 22%, rgb(255 255 255 / .035) 23%, transparent 47%);
 }
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  html:not(.performance-mode) .sidebar-glass {
-    -webkit-backdrop-filter: blur(6px);
-    backdrop-filter: blur(6px);
-  }
-}
+/* Sidebar uses translucent chrome fill without GPU backdrop sampling */
 .sidebar-header, .sidebar-navigation, .sidebar-footer {
   transition: padding var(--ui-motion-standard) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion);
 }
@@ -926,7 +890,6 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 1px 1px rgba(140, 85, 5, 0.2));
 }
 .dark .sidebar-wordmark {
   color: #ffd978;
@@ -934,7 +897,6 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
-  filter: drop-shadow(0 2px 10px rgba(247, 201, 72, 0.45));
 }
 @media (forced-colors: active) {
   .sidebar-wordmark,
@@ -1192,9 +1154,7 @@ html.reduce-motion .focus-immersion button, html.reduce-motion .focus-immersive-
 @keyframes kc-shade-leave { to { opacity: 0; } }
 .kc-dialog-shade[data-state="open"] { animation: kc-shade-enter 220ms both; }
 .kc-dialog-shade[data-state="closed"] { animation: kc-shade-leave 180ms both; }
-@supports (backdrop-filter: blur(10px)) {
-  html:not(.performance-mode) .kc-goal-pill { backdrop-filter: blur(12px); }
-}
+.kc-goal-pill { box-shadow: inset 0 1px 0 hsl(var(--foreground) / .08), 0 8px 20px -14px rgb(0 0 0 / .35); }
 @media (max-width: 1100px) { .kc-content-grid { gap: 16px; } .kc-day-details, .kc-goal-overview { padding: 16px; } }
 @media (max-width: 800px) {
   .kc-content-grid { grid-template-columns: minmax(0,1fr); }
@@ -1510,10 +1470,7 @@ html.reduce-motion .day-review-bento-item.day-review-commitment { transition: no
 
 @keyframes cycle-spotlight-in { from { opacity: 0; } to { opacity: 1; } }
 @keyframes cycle-spotlight-out { from { opacity: 1; } to { opacity: 0; } }
-.cycle-spotlight-backdrop { background: var(--app-overlay-shade, rgb(0 0 0 / .42)); }
-@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  html:not(.performance-mode) .cycle-spotlight-backdrop { -webkit-backdrop-filter: blur(4px); backdrop-filter: blur(4px); }
-}
+.cycle-spotlight-backdrop { background: var(--app-overlay-shade, rgb(0 0 0 / .50)); }
 .cycle-spotlight-backdrop[data-state="open"] { animation: cycle-spotlight-in 180ms ease-out both; }
 .cycle-spotlight-backdrop[data-state="closed"] { pointer-events: none; animation: cycle-spotlight-out 150ms ease-in both; }
 .neu-enabled .cycle-hanging-modal { background-color: var(--neu-surface); border: 1px solid var(--neu-border); box-shadow: var(--neu-raised); }

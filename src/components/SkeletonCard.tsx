@@ -2,7 +2,6 @@
 // Shimmer placeholders that match the shapes of real cards. Shown while
 // fresh Firebase data loads in the background on first-ever visit.
 
-import { motion } from 'framer-motion';
 import { useVisibleAnimation } from '@/hooks/useVisibleAnimation';
 
 // Base shimmer element
@@ -24,13 +23,10 @@ export function ReflectionCardSkeleton() {
 }
 
 // ── History entry row skeleton ─────────────────────────────────────
-export function HistoryRowSkeleton({ index = 0 }: { index?: number }) {
+export function HistoryRowSkeleton(_props: { index?: number }) {
   return (
-    <motion.div
-      initial={{ opacity: 0 }}
-      animate={{ opacity: 1 }}
-      transition={{ delay: index * 0.05 }}
-      className="app-glass-surface rounded-2xl border border-border/60 bg-card overflow-hidden"
+    <div
+      className="ui-enter-fade app-glass-surface rounded-2xl border border-border/60 bg-card overflow-hidden"
     >
       {/* Date strip */}
       <div className="app-glass-surface flex items-center px-4 py-3 border-b border-border/40 bg-muted/30">
@@ -45,25 +41,22 @@ export function HistoryRowSkeleton({ index = 0 }: { index?: number }) {
           </div>
         ))}
       </div>
-    </motion.div>
+    </div>
   );
 }
 
 // ── Goal card skeleton ─────────────────────────────────────────────
-export function GoalCardSkeleton({ index = 0 }: { index?: number }) {
+export function GoalCardSkeleton(_props: { index?: number }) {
   return (
-    <motion.div
-      initial={{ opacity: 0, x: -10 }}
-      animate={{ opacity: 1, x: 0 }}
-      transition={{ delay: index * 0.06 }}
-      className="app-glass-surface rounded-xl border border-l-[3px] border-border/60 border-l-violet-400/40 bg-card p-3 flex items-center gap-3"
+    <div
+      className="ui-enter-fade app-glass-surface rounded-xl border border-l-[3px] border-border/60 border-l-violet-400/40 bg-card p-3 flex items-center gap-3"
     >
       <div className="flex-1 flex flex-col gap-2">
         <Shimmer className="h-3.5 w-3/4 rounded-md" />
         <Shimmer className="h-3 w-1/2 rounded-md" />
       </div>
       <Shimmer className="h-6 w-6 rounded-lg flex-shrink-0" />
-    </motion.div>
+    </div>
   );
 }
 

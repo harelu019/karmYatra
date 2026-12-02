@@ -1,8 +1,6 @@
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
+import { CssPresence } from "@/components/ui/css-motion";
 import { AlertCircle, ArrowRight } from "lucide-react";
 import { useDayCycle } from "../../hooks/useDayCycle";
-import { useSettings } from "@/context/SettingsContext";
-import { bannerMotion } from "@/lib/uiMotion";
 import { toast } from "@/lib/toast";
 
 interface ForgottenDayBannerProps {
@@ -11,9 +9,6 @@ interface ForgottenDayBannerProps {
 
 export function ForgottenDayBanner({ onOpenEndDay }: ForgottenDayBannerProps) {
   const { openDay, todayId, quickCloseDay } = useDayCycle();
-  const { settings } = useSettings();
-  const systemReducedMotion = useReducedMotion();
-  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
 
   const visible = Boolean(openDay && openDay.dateId < todayId);
 
@@ -28,12 +23,12 @@ export function ForgottenDayBanner({ onOpenEndDay }: ForgottenDayBannerProps) {
   };
 
   return (
-    <AnimatePresence initial={false}>
-      {visible && openDay && (
-        <motion.div
+    <CssPresence open={Boolean(visible && openDay)}>
+      {(state) => openDay && (
+        <div
           key="forgotten-day-banner"
-          {...bannerMotion(reducedMotion)}
-          className="bg-amber-500/10 border-b border-amber-500/25 text-xs text-foreground"
+          data-state={state}
+          className="ui-presence-surface bg-amber-500/10 border-b border-amber-500/25 text-xs text-foreground"
         >
           <div className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
@@ -64,9 +59,9 @@ export function ForgottenDayBanner({ onOpenEndDay }: ForgottenDayBannerProps) {
               </button>
             </div>
           </div>
-        </motion.div>
+        </div>
       )}
-    </AnimatePresence>
+    </CssPresence>
   );
 }
 

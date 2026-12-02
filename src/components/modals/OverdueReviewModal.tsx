@@ -1,6 +1,4 @@
-import { AnimatePresence, motion } from 'framer-motion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { completionMotion } from '@/components/ui/completion-motion';
 import React from 'react';
 import {
   X,
@@ -157,16 +155,15 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
           </div>
         ) : null}
           <div className="space-y-2.5 max-h-96 overflow-y-auto pr-1">
-            <AnimatePresence initial={false}>
             {overdueTasks.map((task) => {
               const cat = categories.find((c) => c.id === task.categoryId);
               const overdueLabel = getDaysOverdue(task.dateId);
 
               return (
-                <motion.div
-                  {...completionMotion()} data-completing={completion.isCompleting(task.id)}
+                <div
+                  data-completing={completion.isCompleting(task.id)}
                   key={task.id}
-                  className="p-3.5 rounded-2xl border border-border/70 bg-muted/20 space-y-2.5 hover:border-border transition"
+                  className="ui-enter-surface p-3.5 rounded-2xl border border-border/70 bg-muted/20 space-y-2.5 hover:border-border transition"
                 >
                   <div className="flex items-start justify-between gap-2">
                     <div className="space-y-1 min-w-0">
@@ -242,10 +239,9 @@ export function OverdueReviewModal({ isOpen, onClose }: OverdueReviewModalProps)
                       &ldquo;{task.notes}&rdquo;
                     </p>
                   )}
-                </motion.div>
+                </div>
               );
             })}
-            </AnimatePresence>
           </div>
 
         {/* Footer */}

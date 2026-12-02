@@ -4,7 +4,6 @@
 // entry is full-brightness — same field color tokens as ReflectionCard.
 
 import { format, parseISO, differenceInCalendarDays } from "date-fns";
-import { motion } from "framer-motion";
 import { CalendarClock, Star } from "lucide-react";
 import type { ReflectionEntry } from "@/hooks/useReflections";
 import type { DayState, DayTimingStatus } from "@/types/dayCycle";
@@ -244,12 +243,9 @@ export function EntryCompareView({
   const daysAgo = differenceInCalendarDays(new Date(), parseISO(oldEntry.date));
 
   return (
-    <motion.div
+    <div
       key={oldEntry.date}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35 }}
-      className="flex flex-col md:flex-row gap-4"
+      className="ui-enter-surface flex flex-col md:flex-row gap-4"
     >
       <EntryColumn
         entry={oldEntry}
@@ -267,6 +263,6 @@ export function EntryCompareView({
         muted={false}
         onInspectDay={onInspectDay}
       />
-    </motion.div>
+    </div>
   );
 }

@@ -1,6 +1,4 @@
-import { surfaceMotion } from '@/lib/uiMotion';
 import { BadgesDisplay } from "@/components/BadgesDisplay";
-import { motion } from "framer-motion";
 
 export default function Trophies() {
   return (
@@ -10,24 +8,20 @@ export default function Trophies() {
         <div className="w-full flex flex-col gap-6 sm:gap-7">
 
           {/* ── Hero ── */}
-          <motion.div
-            {...surfaceMotion()}
-          >
+          <div className="ui-enter-surface">
             <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
               Milestones &amp; Badges
             </p>
             <p className="mt-1.5 text-sm sm:text-base text-muted-foreground font-normal">
               Streaks, milestones, and small wins worth celebrating. Complete reflections, check goals, and log focus sessions to earn trophies.
             </p>
-          </motion.div>
+          </div>
 
 
           {/* ── Badges widget ── */}
-          <motion.div
-            {...surfaceMotion()}
-          >
+          <div className="ui-enter-surface">
             <BadgesDisplay />
-          </motion.div>
+          </div>
 
         </div>
       </main>

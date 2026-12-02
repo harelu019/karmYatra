@@ -1,12 +1,10 @@
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
-import { surfaceMotion } from '@/lib/uiMotion';
 import { useSettings } from '@/context/SettingsContext';
 import { normalizePromiseHealLimit } from '@/utils/promiseHealing';
 import { usePromiseAccess } from '@/hooks/usePromiseAccess';
 import { Skeleton } from '@/components/ui/skeleton';
 import { formatCommitmentDate } from '@/utils/commitmentDates';
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { Plus, Lock, Heart, ShieldCheck, Eye, EyeOff, Key, Settings, Archive } from 'lucide-react';
 import { usePromises, type PromiseUpdate } from '../hooks/usePromises';
 import { PromiseStack } from '../components/PromiseStack';
@@ -149,9 +147,7 @@ export default function PromisesPage() {
         <div className="w-full flex flex-col gap-6 sm:gap-7">
           
           {/* Header Hero */}
-          <motion.div
-            {...surfaceMotion()}
-          >
+          <div className="ui-enter-surface">
             <div className="flex items-center justify-between">
               <div>
                 <div className="flex items-center gap-2 mb-3">
@@ -187,7 +183,7 @@ export default function PromisesPage() {
             {canAccess && pendingChanges > 0 && <p role="status" className="mt-2 text-xs text-muted-foreground">{pendingChanges} promise {pendingChanges === 1 ? 'change is' : 'changes are'} saved on this device, awaiting confirmation.</p>}
             {canAccess && queuedChangeErrors.map(message => <p role="alert" key={message} className="mt-2 text-xs text-destructive">{message} Review queued changes in Sync status.</p>)}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
-          </motion.div>
+          </div>
 
           {checkingPIN ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
@@ -198,9 +194,8 @@ export default function PromisesPage() {
             <div role="alert" className="app-glass-surface rounded-2xl border border-border bg-card p-6"><p className="text-sm">{securityError}</p><button type="button" className="mt-4 rounded-xl border border-border px-4 py-2 text-sm" onClick={() => retrySecurity()}>Retry</button></div>
           ) : hasPIN && !canAccess ? (
             /* PIN LOCKED STATE */
-            <motion.div
-              {...surfaceMotion()}
-              className="app-glass-surface rounded-3xl border border-border bg-card p-10 flex flex-col items-center text-center gap-5 mt-2"
+            <div
+              className="ui-enter-surface app-glass-surface rounded-3xl border border-border bg-card p-10 flex flex-col items-center text-center gap-5 mt-2"
             >
               <div className="w-14 h-14 rounded-2xl bg-muted/60 flex items-center justify-center text-muted-foreground">
                 <Lock className="w-7 h-7" />
@@ -222,12 +217,11 @@ export default function PromisesPage() {
                 <Key className="w-3.5 h-3.5" />
                 Unlock with PIN
               </button>
-            </motion.div>
+            </div>
           ) : (
             /* ACTIVE PROMISES MAIN DASHBOARD */
-            <motion.div
-              {...surfaceMotion()}
-              className="flex flex-col gap-6"
+            <div
+              className="ui-enter-surface flex flex-col gap-6"
             >
               {/* Tab Selector & Add button */}
               <div className="flex items-center justify-between gap-3 flex-wrap">
@@ -300,7 +294,7 @@ export default function PromisesPage() {
                   onCheckIn={handleCheckIn}
                 />
               )}
-            </motion.div>
+            </div>
           )}
 
         </div>
@@ -317,14 +311,12 @@ export default function PromisesPage() {
         }}
       />
 
-      <AnimatePresence>
       {canAccess && renderedSpotlightId && promises.find(item => item.id === renderedSpotlightId) && <CommitmentSpotlight key={renderedSpotlightId} open={Boolean(spotlightId)}
         item={promises.find(item => item.id === renderedSpotlightId)!} kind="promise" statusNeedsConnection={statusNeedsConnection} onClose={() => setSpotlightId(null)}
         onEdit={item => { setSelectedPromise(item); setEditModalOpen(true); }}
         onStatus={async (item, status) => { await updatePromise(item.id, commitmentStatusUpdate(status)); toast.success(status === 'broken' ? 'Promise marked as broken.' : 'Promise updated.'); }}
         onHeal={async item => { await healPromise(item.id); toast.success('Promise healed. You have another chance to keep your word.'); }}
       ><dl className="mt-5 grid grid-cols-2 gap-4 rounded-xl border border-border p-4 text-sm"><div><dt className="text-xs text-muted-foreground">Deadline</dt><dd>{promises.find(item => item.id === renderedSpotlightId)?.deadline ? formatCommitmentDate(promises.find(item => item.id === renderedSpotlightId)?.deadline, false) : 'No deadline'}</dd></div><div><dt className="text-xs text-muted-foreground">Commitment</dt><dd className="capitalize">{promises.find(item => item.id === renderedSpotlightId)?.type}</dd></div></dl></CommitmentSpotlight>}
-      </AnimatePresence>
 
       {/* Promise Edit/Add Modal */}
       <PromiseEditModal

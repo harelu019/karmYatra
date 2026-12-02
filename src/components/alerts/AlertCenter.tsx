@@ -1,10 +1,8 @@
 import { ChillOvertimeClock } from '@/components/chill/ChillClock';
-import { AnimatePresence, motion } from 'framer-motion';
 import * as Dialog from '@radix-ui/react-dialog';
 import { BrandIcon } from '@/components/BrandIcon';
 import { useSettings } from '@/context/SettingsContext';
 import { useWallClock } from '@/hooks/useWallClock';
-import { surfaceMotion } from '@/lib/uiMotion';
 import { useEffect, useState } from 'react';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
@@ -194,7 +192,7 @@ export function AlarmPanel() {
             <AlarmClock />
           </header>
           <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-4 sm:p-5">
-            <AnimatePresence initial={false}>{active.map(row => <motion.div key={row.id} {...surfaceMotion()}><AlertCard row={row} spotlight onOpen={minimize} /></motion.div>)}</AnimatePresence>
+            {active.map(row => <div key={row.id} className="ui-enter-surface"><AlertCard row={row} spotlight onOpen={minimize} /></div>)}
           </div>
           <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-5 py-3">
             <Dialog.Description className="text-xs text-muted-foreground">Stopping the alarm keeps the timer running.</Dialog.Description>

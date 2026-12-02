@@ -26,8 +26,9 @@ import {
 } from 'lucide-react';
 import { PWAInstallButton } from '../PWAInstallButton';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
-import { GoalSpotlight } from '@/components/goals/GoalSpotlight';
-import { GoalEditModal } from '@/components/GoalEditModal';
+import React from 'react';
+const GoalSpotlight = React.lazy(() => import('@/components/goals/GoalSpotlight').then(m => ({ default: m.GoalSpotlight })));
+const GoalEditModal = React.lazy(() => import('@/components/GoalEditModal').then(m => ({ default: m.GoalEditModal })));
 import { useTasks } from '@/hooks/useTasks';
 import { useGoals } from '@/hooks/useGoals';
 import { useHabits } from '@/hooks/useHabits';
@@ -371,10 +372,18 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
           </div>
         </div>
       </header>
-      {renderedSpotlight && activeGoal && <GoalSpotlight key={activeGoal.id} goal={activeGoal} goals={goals} tasks={allTasks} anchor={renderedSpotlight.anchor} open={Boolean(spotlight)}
-        onClose={() => setSpotlight(undefined)} onEdit={goal => setEditing(goal.id)} onStatus={(goal, status) => updateGoal(goal.id, { status })} />}
-      <GoalEditModal isOpen={Boolean(editingGoal)} goal={editingGoal} allGoals={goals} onSave={async goal => { await addGoal(goal); }}
-        onUpdate={updateGoal} onArchive={archiveGoal} onClose={() => setEditing(undefined)} />
+      {renderedSpotlight && activeGoal && (
+        <React.Suspense fallback={null}>
+          <GoalSpotlight key={activeGoal.id} goal={activeGoal} goals={goals} tasks={allTasks} anchor={renderedSpotlight.anchor} open={Boolean(spotlight)}
+            onClose={() => setSpotlight(undefined)} onEdit={goal => setEditing(goal.id)} onStatus={(goal, status) => updateGoal(goal.id, { status })} />
+        </React.Suspense>
+      )}
+      {Boolean(editingGoal) && (
+        <React.Suspense fallback={null}>
+          <GoalEditModal isOpen={Boolean(editingGoal)} goal={editingGoal} allGoals={goals} onSave={async goal => { await addGoal(goal); }}
+            onUpdate={updateGoal} onArchive={archiveGoal} onClose={() => setEditing(undefined)} />
+        </React.Suspense>
+      )}
     </>
   );
 }

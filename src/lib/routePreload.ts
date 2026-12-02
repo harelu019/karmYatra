@@ -3,8 +3,8 @@ export function preloadRoutes(
   loaders: Array<() => Promise<unknown>>,
   onProgress?: (completed: number, total: number, phase: 'started' | 'completed') => void,
 ): () => void {
-  const connection = (navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string } }).connection;
-  if (connection?.saveData || /(^|-)2g$/.test(connection?.effectiveType ?? '')) return () => {};
+  const nav = navigator as Navigator & { connection?: { saveData?: boolean; effectiveType?: string }; deviceMemory?: number };
+  if (nav.connection?.saveData || /(^|-)2g$/.test(nav.connection?.effectiveType ?? '') || (typeof nav.deviceMemory === 'number' && nav.deviceMemory <= 2)) return () => {};
   let cancelled = false;
   let inFlight = false;
   let completed = 0;

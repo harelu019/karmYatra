@@ -74,8 +74,94 @@ const ALL_KEYS: CacheKey[] = [
 // Bound parsed snapshots to avoid decoding large histories on every render.
 // Comparing serialized values keeps reads aware of writes from other tabs.
 const parsedValues = new Map<string, { raw: string; data: unknown }>();
+const lastWrittenByKey = new Map<string, { ref: unknown; prefix: string }>();
 const MAX_MEMOIZED_ENTRIES = 32;
 let storageWarningShown = false;
+
+interface PendingWriteEntry {
+  uid: string;
+  key: CacheKey;
+  prefix: string;
+  payload: string;
+  data: unknown;
+}
+
+const pendingWrites = new Map<string, PendingWriteEntry>();
+let flushIdleId: number | null = null;
+let flushTimerId: ReturnType<typeof setTimeout> | null = null;
+
+function canBatchBrowserWrites(): boolean {
+  return (
+    typeof window !== 'undefined' &&
+    typeof localStorage !== 'undefined' &&
+    typeof requestIdleCallback === 'function'
+  );
+}
+
+function flushPendingWrites(): void {
+  if (flushIdleId !== null && typeof cancelIdleCallback === 'function') {
+    cancelIdleCallback(flushIdleId);
+    flushIdleId = null;
+  }
+  if (flushTimerId !== null) {
+    clearTimeout(flushTimerId);
+    flushTimerId = null;
+  }
+  if (pendingWrites.size === 0 || typeof localStorage === 'undefined') return;
+  const entries = [...pendingWrites.entries()];
+  pendingWrites.clear();
+  for (const [fullKey, entry] of entries) {
+    try {
+      const existing = localStorage.getItem(fullKey);
+      if (existing?.startsWith(entry.prefix)) continue;
+      localStorage.setItem(fullKey, entry.payload);
+      if (parsedValues.size >= MAX_MEMOIZED_ENTRIES) parsedValues.delete(parsedValues.keys().next().value!);
+      parsedValues.set(fullKey, { raw: entry.payload, data: entry.data });
+    } catch {
+      if (!storageWarningShown) {
+        storageWarningShown = true;
+        console.warn('[karmyatra.] Local cache unavailable. Workspace documents are stored separately in IndexedDB.');
+      }
+    }
+  }
+}
+
+function schedulePendingFlush(): void {
+  if (flushIdleId !== null || flushTimerId !== null) return;
+  if (typeof requestIdleCallback === 'function') {
+    flushIdleId = requestIdleCallback(
+      () => {
+        flushIdleId = null;
+        flushPendingWrites();
+      },
+      { timeout: 600 },
+    );
+  } else {
+    flushTimerId = setTimeout(() => {
+      flushTimerId = null;
+      flushPendingWrites();
+    }, 150);
+  }
+}
+
+if (typeof window !== 'undefined') {
+  window.addEventListener('pagehide', flushPendingWrites);
+  window.addEventListener('beforeunload', flushPendingWrites);
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', () => {
+      if (document.visibilityState === 'hidden') flushPendingWrites();
+    });
+  }
+  window.addEventListener('storage', (event: StorageEvent) => {
+    if (!event.key) {
+      parsedValues.clear();
+      lastWrittenByKey.clear();
+      return;
+    }
+    parsedValues.delete(event.key);
+    lastWrittenByKey.delete(event.key);
+  });
+}
 
 function storageKey(uid: string, key: CacheKey): string {
   return `lumina:${uid}:${key}`;
@@ -96,6 +182,7 @@ function listLocalStorageKeys(): string[] {
 }
 
 function getCacheSize(uid: string): number {
+  flushPendingWrites();
   let totalSize = 0;
   try {
     const prefix = `lumina:${uid}:`;
@@ -112,13 +199,44 @@ function getCacheSize(uid: string): number {
 
 function set<T>(uid: string, key: CacheKey, data: T): void {
   try {
-    const target = key.startsWith('endDayDraft:') ? deviceStateStorage : localStorage;
+    const isDeviceDraft = key.startsWith('endDayDraft:');
+    const target = isDeviceDraft ? deviceStateStorage : localStorage;
     const fullKey = storageKey(uid, key);
+    const last = lastWrittenByKey.get(fullKey);
+    if (
+      last &&
+      last.ref === data &&
+      (pendingWrites.has(fullKey) || target.getItem(fullKey) !== null)
+    ) {
+      return;
+    }
     // Retain the existing envelope when a subscription only refreshes metadata.
     // Avoid repeated synchronous Web Storage writes and desktop snapshots.
     const prefix = JSON.stringify({ uid, data }).slice(0, -1) + ',"savedAt":';
-    if (target.getItem(fullKey)?.startsWith(prefix)) return;
-    target.setItem(fullKey, prefix + Date.now() + '}');
+    const pending = pendingWrites.get(fullKey);
+    if (pending) {
+      if (pending.prefix === prefix) {
+        lastWrittenByKey.set(fullKey, { ref: data, prefix });
+        return;
+      }
+    } else if (target.getItem(fullKey)?.startsWith(prefix)) {
+      lastWrittenByKey.set(fullKey, { ref: data, prefix });
+      return;
+    }
+
+    const payload = prefix + Date.now() + '}';
+    lastWrittenByKey.set(fullKey, { ref: data, prefix });
+
+    if (!isDeviceDraft && canBatchBrowserWrites()) {
+      pendingWrites.set(fullKey, { uid, key, prefix, payload, data });
+      if (parsedValues.size >= MAX_MEMOIZED_ENTRIES) parsedValues.delete(parsedValues.keys().next().value!);
+      parsedValues.set(fullKey, { raw: payload, data });
+      schedulePendingFlush();
+      window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'localCache', uid, key } }));
+      return;
+    }
+
+    target.setItem(fullKey, payload);
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('karmyatra:workspace-mutated', { detail: { source: 'localCache', uid, key } }));
     }
@@ -132,16 +250,21 @@ function set<T>(uid: string, key: CacheKey, data: T): void {
 
 function get<T>(uid: string, key: CacheKey): T | null {
   try {
+    const fullKey = storageKey(uid, key);
+    const pending = pendingWrites.get(fullKey);
+    if (pending) {
+      return pending.uid === uid ? (pending.data as T) : null;
+    }
     const target = key.startsWith('endDayDraft:') ? deviceStateStorage : localStorage;
-    const raw = target.getItem(storageKey(uid, key));
+    const raw = target.getItem(fullKey);
     if (!raw) return null;
-    const memoized = parsedValues.get(storageKey(uid, key));
+    const memoized = parsedValues.get(fullKey);
     if (memoized?.raw === raw) return memoized.data as T;
     const envelope = JSON.parse(raw) as CacheEnvelope<T>;
     // Guard: make sure the stored uid matches (safety net)
     if (envelope.uid !== uid) return null;
     if (parsedValues.size >= MAX_MEMOIZED_ENTRIES) parsedValues.delete(parsedValues.keys().next().value!);
-    parsedValues.set(storageKey(uid, key), { raw, data: envelope.data });
+    parsedValues.set(fullKey, { raw, data: envelope.data });
     return envelope.data;
   } catch {
     return null;
@@ -149,6 +272,7 @@ function get<T>(uid: string, key: CacheKey): T | null {
 }
 
 function exportUserEntries(uid: string): Record<string, string> {
+  flushPendingWrites();
   const entries: Record<string, string> = {};
   if (!uid) return entries;
   try {
@@ -165,6 +289,7 @@ function exportUserEntries(uid: string): Record<string, string> {
 }
 
 function importUserEntries(uid: string, entries: Record<string, string>, onlyIfMissing = true): number {
+  flushPendingWrites();
   if (!uid || !entries || typeof entries !== 'object') return 0;
   let restored = 0;
   try {
@@ -175,6 +300,7 @@ function importUserEntries(uid: string, entries: Record<string, string>, onlyIfM
       if (onlyIfMissing && localStorage.getItem(fullKey) !== null) continue;
       localStorage.setItem(fullKey, value);
       parsedValues.delete(fullKey);
+      lastWrittenByKey.delete(fullKey);
       restored += 1;
     }
   } catch {
@@ -185,7 +311,10 @@ function importUserEntries(uid: string, entries: Record<string, string>, onlyIfM
 
 // Clear all cache keys for a specific user (called on sign-out)
 function clear(uid: string): void {
-  for (const key of parsedValues.keys()) if (key.startsWith(`lumina:${uid}:`)) parsedValues.delete(key);
+  const userPrefix = `lumina:${uid}:`;
+  for (const key of pendingWrites.keys()) if (key.startsWith(userPrefix)) pendingWrites.delete(key);
+  for (const key of lastWrittenByKey.keys()) if (key.startsWith(userPrefix)) lastWrittenByKey.delete(key);
+  for (const key of parsedValues.keys()) if (key.startsWith(userPrefix)) parsedValues.delete(key);
   ALL_KEYS.forEach((k) => {
     try { localStorage.removeItem(storageKey(uid, k)); } catch { /* ignore */ }
   });
@@ -211,6 +340,8 @@ function clear(uid: string): void {
 
 // Clear all cache keys for all users
 function clearAllCache(): void {
+  pendingWrites.clear();
+  lastWrittenByKey.clear();
   parsedValues.clear();
   try {
     listLocalStorageKeys().forEach((key) => {

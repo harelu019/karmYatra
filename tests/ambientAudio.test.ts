@@ -60,7 +60,10 @@ test('catalog has offline PCM for every nature source, with bounded size, stereo
     assert.equal(new URL(ambientAssetUrl(sound.id)!, 'https://example.test/focus/nested/').pathname, `/audio/ambient/${sound.asset}`);
   }
   const config = readFileSync('vite.config.ts', 'utf8');
-  assert.match(config, /globPatterns:.*wav/);
+  const sw = readFileSync('src/sw.js', 'utf8');
+  assert.doesNotMatch(config, /globPatterns:.*wav/);
+  assert.match(sw, /\/audio\/ambient\//);
+  assert.match(sw, /CacheFirst/);
   assert.doesNotMatch(native, /Vec<f32>|Decoder/);
 });
 

@@ -1,7 +1,5 @@
-import { surfaceMotion } from '@/lib/uiMotion';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useEffect, useMemo, useState } from "react";
-import { motion } from "framer-motion";
 import { addDays, format } from "date-fns";
 import { ArrowUpRight, CalendarDays, Dice5, Sparkles } from "lucide-react";
 import { Link } from "wouter";
@@ -200,9 +198,7 @@ export default function Flashback() {
           )}
 
           {/* ── Hero ── */}
-          <motion.div
-            {...surfaceMotion()}
-          >
+          <div className="ui-enter-surface">
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
@@ -213,11 +209,11 @@ export default function Flashback() {
               See how far you've come — compare an old entry, its full schedule, habits, and timing against today.
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
-          </motion.div>
+          </div>
 
           {/* A small data-backed memory surface adapted from the reference design. */}
           <section className="grid gap-3 sm:grid-cols-[minmax(0,1.1fr)_minmax(0,1fr)]">
-            <motion.button
+            <button
               type="button"
               onClick={event => { setEntryOpener(event.currentTarget); if (onThisDayEntry) setJumpEntry(onThisDayEntry); }}
               disabled={!onThisDayEntry}
@@ -235,7 +231,7 @@ export default function Flashback() {
               ) : (
                 <p className="mt-3 text-xs leading-relaxed text-muted-foreground">An entry from this date in another year will appear here when you have one.</p>
               )}
-            </motion.button>
+            </button>
 
             <div className="rounded-2xl border border-border/60 app-panel-fill p-4">
               <div className="flex items-center justify-between gap-2">
@@ -270,10 +266,7 @@ export default function Flashback() {
           </section>
 
           {/* ── Content ── */}
-          <motion.div
-            {...surfaceMotion()}
-            className="app-glass-surface rounded-2xl border border-border/60 bg-card p-5 sm:p-7 flex flex-col gap-5"
-          >
+          <div className="ui-enter-surface app-glass-surface rounded-2xl border border-border/60 bg-card p-5 sm:p-7 flex flex-col gap-5">
             {notEnoughTotal && (
               <div className="flex flex-col items-center text-center gap-2 py-10">
                 <span className="text-3xl">🌱</span>
@@ -344,7 +337,7 @@ export default function Flashback() {
                 </div>
               </>
             )}
-          </motion.div>
+          </div>
 
         </div>
       </main>

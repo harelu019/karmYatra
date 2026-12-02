@@ -182,7 +182,7 @@ export default defineConfig({
       },
 
       injectManifest: {
-        globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2,wav}"],
+        globPatterns: ["**/*.{js,css,html,ico,png,svg,webp,jpg,woff,woff2}"],
         maximumFileSizeToCacheInBytes: 5 * 1024 * 1024,
       },
     }),
@@ -220,12 +220,12 @@ export default defineConfig({
           if (id.includes("node_modules/firebase/app") || id.includes("node_modules/@firebase/app") || id.includes("node_modules/@firebase/util") || id.includes("node_modules/@firebase/component") || id.includes("node_modules/@firebase/logger")) return "vendor-firebase-app";
           if (id.includes("node_modules/firebase/auth") || id.includes("node_modules/@firebase/auth")) return "vendor-firebase-auth";
           if (id.includes("node_modules/firebase/firestore") || id.includes("node_modules/@firebase/firestore")) return "vendor-firebase-firestore";
-          if (id.includes("node_modules/framer-motion")) return "vendor-motion";
           if (id.includes("node_modules/lucide-react") || id.includes("node_modules/sonner")) return "vendor-ui";
           if (id.includes("node_modules/@radix-ui")) return "vendor-radix";
-          if (id.includes("node_modules/date-fns") || id.includes("node_modules/react-day-picker")) return "vendor-dates";
-          if (id.includes("node_modules/recharts") || id.includes("node_modules/victory-vendor") || id.includes("node_modules/d3-")) return "vendor-charts";
-          if (id.includes("node_modules/@tanstack/react-query") || id.includes("node_modules/cmdk") || id.includes("node_modules/vaul") || id.includes("node_modules/zod")) return "vendor-misc";
+          if (id.includes("node_modules/react-day-picker")) return "vendor-day-picker";
+          if (id.includes("node_modules/date-fns")) return "vendor-dates";
+          if (id.includes("node_modules/cmdk")) return "vendor-cmdk";
+          if (id.includes("node_modules/zod")) return "vendor-zod";
         },
       },
     },

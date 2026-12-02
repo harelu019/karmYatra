@@ -1,10 +1,9 @@
-import { surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { promiseHealLimit, promiseHealCount } from '@/utils/promiseHealing';
 import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { X, Star, Lock, Trash2, Save, Loader2, CheckCircle2 } from 'lucide-react';
 import type { Promise as UserPromise, NewPromise } from '../types/promises';
 import type { PromiseUpdate } from '../hooks/usePromises';
@@ -180,32 +179,27 @@ export function PromiseEditModal({
 
   return (
     <>
-      <AnimatePresence>
-        {isOpen && (
+      <CssPresence open={isOpen}>
+        {(presenceState) => (
           <>
             {/* Backdrop */}
-            <motion.div
-              key="backdrop"
-              className="fixed inset-0 z-50 bg-black/75 surface-tint"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={UI_TRANSITION}
+            <div
+              data-state={presenceState}
+              className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
               onClick={onClose}
             />
 
             {/* Modal content */}
-            <motion.div
-              key="modal"
+            <div
+              data-state={presenceState}
               role="dialog"
               aria-modal="true"
               aria-label={isEditMode ? 'Edit Promise' : 'Add Promise'}
               className="
-                app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto
+                ui-presence-surface app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto
                 w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
                 rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
               "
-              {...surfaceMotion()}
             >
               {/* Header */}
               <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
@@ -369,10 +363,10 @@ export function PromiseEditModal({
                   </button>
                 </div>
               </form>
-            </motion.div>
+            </div>
           </>
         )}
-      </AnimatePresence>
+      </CssPresence>
       <ConfirmDialog
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}

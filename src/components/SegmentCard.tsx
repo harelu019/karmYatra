@@ -1,9 +1,7 @@
 import { DailyBlockAccent, DailyBlockCapacityFill, formatBlockClock } from './DailyBlockAppearance';
-import { surfaceMotion } from '@/lib/uiMotion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
-import { motion } from 'framer-motion';
 import type { HabitDefinition, HabitState, TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
 import {
@@ -263,12 +261,8 @@ export const SegmentCard = React.memo(function SegmentCard({
     [habitStatusKey, taskStatusKey],
   );
 
-  const entryMotion = surfaceMotion();
   return (
-    <motion.article
-      {...entryMotion}
-      layout={entryMotion.transition.duration ? 'position' : false}
-      transition={{ ...entryMotion.transition, layout: entryMotion.transition }}
+    <article
       onClick={isLogged ? undefined : () => onTrack(segment)}
       onMouseDown={onMoveStart}
       onTouchStart={onMoveStart}
@@ -286,7 +280,7 @@ export const SegmentCard = React.memo(function SegmentCard({
       role={isLogged ? undefined : 'button'}
       tabIndex={isLogged ? undefined : 0}
       aria-label={isLogged ? undefined : `Track ${segment.name}`}
-      className={`app-glass-surface group relative h-full min-h-[58px] overflow-hidden rounded-2xl shadow-lg shadow-black/5 transition-opacity ${
+      className={`ui-enter-surface app-glass-surface group relative h-full min-h-[58px] overflow-hidden rounded-2xl shadow-lg shadow-black/5 transition-opacity ${
         isLogged ? '' : 'cursor-pointer'
       } ${
         onMoveStart ? 'active:cursor-grabbing' : ''
@@ -593,6 +587,6 @@ export const SegmentCard = React.memo(function SegmentCard({
           </div>
         )}
       </div>
-    </motion.article>
+    </article>
   );
 });

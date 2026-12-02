@@ -1,7 +1,7 @@
 import * as React from 'react';
 import { useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { addDays, format } from 'date-fns';
 import {
   BookOpen,
@@ -33,7 +33,6 @@ import { useReflections } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
 import { useWeeklyReview } from '@/hooks/useWeeklyReview';
 import { toast } from '@/lib/toast';
-import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import type { HabitDefinition } from '@/types/habits';
 import type { SavedAiCoachingResponse, SavedAnalysisReport } from '@/types/reports';
 import { computeCoachingFollowUpOutcome, type CoachingFollowUpOutcome } from '@/utils/coachingFollowUp';
@@ -620,21 +619,21 @@ export function AnalysisReports({
       {/* Full Report / AI Guidance Reader Modal */}
       {typeof document !== 'undefined' &&
         createPortal(
-          <AnimatePresence>
-            {selectedEntry && (
+          <CssPresence open={Boolean(selectedEntry)}>
+            {(presenceState) => selectedEntry && (
               <div className="fixed inset-0 z-50 flex items-end justify-center p-0 sm:items-center sm:p-4">
-                <motion.div
-                  className="fixed inset-0 bg-black/75 surface-tint"
-                  {...fadeMotion()}
+                <div
+                  data-state={presenceState}
+                  className="ui-presence-fade fixed inset-0 bg-black/75 surface-tint"
                   onClick={() => setSelectedEntry(null)}
                 />
 
-                <motion.div
-                  {...surfaceMotion()}
+                <div
+                  data-state={presenceState}
                   role="dialog"
                   aria-modal="true"
                   aria-label={selectedEntry.title}
-                  className="app-popup-surface relative z-10 flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-card sm:max-w-3xl sm:rounded-2xl"
+                  className="ui-presence-surface app-popup-surface relative z-10 flex max-h-[88vh] w-full flex-col overflow-hidden rounded-t-2xl border border-border bg-card sm:max-w-3xl sm:rounded-2xl"
                 >
                   <div className="flex items-start justify-between gap-3 border-b border-border/60 px-5 py-4 shrink-0">
                     <div className="min-w-0">
@@ -932,10 +931,10 @@ export function AnalysisReports({
                       Done
                     </button>
                   </div>
-                </motion.div>
+                </div>
               </div>
             )}
-          </AnimatePresence>,
+          </CssPresence>,
           document.body,
         )}
     </div>

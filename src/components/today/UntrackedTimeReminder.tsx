@@ -1,9 +1,8 @@
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { Suspense, lazy, useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { useAuth } from '@/context/AuthContext';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { notificationMotion } from '@/lib/uiMotion';
 import { advanceUntrackedIdleSince, readUntrackedIdleSince, untrackedActivityBoundary, untrackedIdleKey, UNTRACKED_IDLE_CHANGED } from '@/utils/untrackedIdleSince';
 import { Clock3, X } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
@@ -19,8 +18,6 @@ const AssignUntrackedModal = lazy(() => import('./AssignUntrackedModal').then((m
 
 export function UntrackedTimeReminder() {
   const { settings } = useSettings();
-  const systemReducedMotion = useReducedMotion();
-  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const { user } = useAuth();
   const uid = user?.uid ?? '';
   const { activeSession, pendingFocusRecords, chill, remoteChill, getChill } = useFocusTimer();
@@ -83,14 +80,14 @@ export function UntrackedTimeReminder() {
 
   return (
     <>
-      <AnimatePresence initial={false}>
-        {showReminder && (
-          <motion.section
+      <CssPresence open={showReminder}>
+        {(state) => (
+          <section
             key="untracked-time-reminder"
-            {...notificationMotion(reducedMotion)}
+            data-state={state}
             aria-label="Untracked time reminder"
             className={cn(
-              "fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50",
+              "ui-presence-surface fixed bottom-[calc(4.5rem+env(safe-area-inset-bottom))] right-4 flex w-[min(24rem,calc(100vw-2rem))] items-start gap-3 rounded-2xl border border-amber-300 bg-amber-50 p-4 text-amber-950 shadow-xl md:bottom-5 md:right-5 dark:border-amber-500/55 dark:bg-amber-950 dark:text-amber-50",
               assignment ? "z-[51]" : "z-40"
             )}
           >
@@ -115,9 +112,9 @@ export function UntrackedTimeReminder() {
               </button>
             </div>
             <button type="button" onClick={() => consumeThrough(Date.now())} aria-label="Dismiss untracked time reminder" className="rounded-lg p-1.5 text-amber-800 hover:bg-amber-200/70 focus-visible:outline focus-visible:outline-2 dark:text-amber-100 dark:hover:bg-amber-800"><X aria-hidden="true" className="h-4 w-4" /></button>
-          </motion.section>
+          </section>
         )}
-      </AnimatePresence>
+      </CssPresence>
       {assignment && (
         <Suspense fallback={null}>
           <AssignUntrackedModal anchorElement={assignmentOpener} isOpen onClose={() => setAssignment(null)} startedAt={assignment.startedAt} endedAt={assignment.endedAt}

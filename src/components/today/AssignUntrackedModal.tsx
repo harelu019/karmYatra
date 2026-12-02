@@ -3,9 +3,7 @@ import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { makeChillRecord } from '@/utils/chillTime';
-import { prefersReducedMotion } from '@/lib/confetti';
 import { cn } from '@/lib/utils';
-import { AnimatePresence, motion } from 'framer-motion';
 import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent } from 'react';
 import { Check, Clock3, Coffee, Search, Star, X } from 'lucide-react';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -17,7 +15,6 @@ import { useCategories } from '@/hooks/useCategories';
 import { useTasks } from '@/hooks/useTasks';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { toast } from '@/lib/toast';
-import { UI_EASE } from '@/lib/uiMotion';
 import { formatTaskDate, formatTaskTime, overdueTaskReason } from '@/utils/taskLists';
 import {
   buildUntrackedTaskBuckets,
@@ -106,8 +103,6 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
   const searchInputRef = useRef<HTMLInputElement>(null);
   const newTaskInputRef = useRef<HTMLInputElement>(null);
   const optionRefs = useRef<Map<string, HTMLButtonElement>>(new Map());
-
-  const reduceMotion = Boolean(settings.reduceMotion || settings.performanceMode || prefersReducedMotion());
 
   const categoryNameLookup = useCallback(
     (categoryId?: string) => getCategory(categoryId)?.name,
@@ -285,7 +280,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
         contextual
         contextualSide="top"
         anchorElement={anchorElement}
-        overlayClassName="z-50 bg-black/40 backdrop-blur-xs"
+        overlayClassName="z-50 bg-black/50"
         className="z-[52] w-[95vw] max-w-xl gap-0 overflow-hidden rounded-3xl p-0"
         style={{ '--contextual-max-width': '580px' } as React.CSSProperties}
       >
@@ -336,16 +331,11 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
             })}
           </div>
 
-          <AnimatePresence mode="wait" initial={false}>
-            {mode === 'existing' ? (
-              <motion.div
-                key="mode-existing"
-                initial={reduceMotion ? false : { opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, y: -3 }}
-                transition={{ duration: reduceMotion ? 0 : 0.16, ease: UI_EASE }}
-                className="space-y-3"
-              >
+          {mode === 'existing' ? (
+            <div
+              key="mode-existing"
+              className="ui-enter-surface space-y-3"
+            >
                 {/* Live search input */}
                 <div className="relative">
                   <Search
@@ -525,16 +515,12 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                     className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
-              </motion.div>
-            ) : mode === 'new' ? (
-              <motion.div
-                key="mode-new"
-                initial={reduceMotion ? false : { opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, y: -3 }}
-                transition={{ duration: reduceMotion ? 0 : 0.16, ease: UI_EASE }}
-                className="space-y-3"
-              >
+            </div>
+          ) : mode === 'new' ? (
+            <div
+              key="mode-new"
+              className="ui-enter-surface space-y-3"
+            >
                 <div className="space-y-2">
                   <Label htmlFor="untracked-title">Task name</Label>
                   <Input
@@ -570,16 +556,12 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                     className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
-              </motion.div>
-            ) : (
-              <motion.div
-                key="mode-chill"
-                initial={reduceMotion ? false : { opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={reduceMotion ? undefined : { opacity: 0, y: -3 }}
-                transition={{ duration: reduceMotion ? 0 : 0.16, ease: UI_EASE }}
-                className="space-y-4"
-              >
+            </div>
+          ) : (
+            <div
+              key="mode-chill"
+              className="ui-enter-surface space-y-4"
+            >
                 <div className="flex items-start gap-2.5 rounded-2xl border border-teal-500/25 bg-teal-500/8 px-3.5 py-2.5 text-xs text-foreground">
                   <Coffee className="mt-0.5 size-4 shrink-0 text-teal-600 dark:text-teal-400" />
                   <p className="leading-relaxed text-muted-foreground">
@@ -649,9 +631,8 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                     className="neu-inset w-full resize-y rounded-xl border border-input bg-background/80 px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-ring"
                   />
                 </div>
-              </motion.div>
-            )}
-          </AnimatePresence>
+            </div>
+          )}
         </div>
 
         <DialogFooter className="border-t border-border/60 p-4">

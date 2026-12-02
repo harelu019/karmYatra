@@ -13,7 +13,7 @@ import {
   Trash2,
   WifiOff,
 } from 'lucide-react';
-import { useReducedMotion } from 'framer-motion';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { useAuth } from '@/context/AuthContext';
 import { useSettings } from '@/context/SettingsContext';
 import { dismissOfflineIntent } from '@/lib/offlineIntentQueue';
@@ -31,7 +31,7 @@ interface SidebarConnectionStatusProps {
 export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnectionStatusProps) {
   const { user, isLocalWorkspace, isOfflineSession, signOut } = useAuth();
   const { settings } = useSettings();
-  const systemReducedMotion = useReducedMotion();
+  const systemReducedMotion = usePrefersReducedMotion();
   const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const uid = user?.uid ?? '';
   const health = useWorkspaceSyncHealth(uid, isLocalWorkspace, isOfflineSession);

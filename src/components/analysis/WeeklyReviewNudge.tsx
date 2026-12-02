@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { ArrowRight, Sparkles, X } from 'lucide-react';
 import { Link } from 'wouter';
 import { useAuth } from '@/context/AuthContext';
@@ -7,7 +7,6 @@ import { useSettings } from '@/context/SettingsContext';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useAnalysisReports } from '@/hooks/useAnalysisReports';
 import { useWeeklyReview } from '@/hooks/useWeeklyReview';
-import { surfaceMotion } from '@/lib/uiMotion';
 import { shouldShowWeeklyReviewNudge } from '@/utils/coachingFollowUp';
 
 const DISMISS_STORAGE_PREFIX = 'karmyatra:weekly-nudge-dismissed:v1:';
@@ -57,13 +56,13 @@ export function WeeklyReviewNudge() {
   }
 
   return (
-    <AnimatePresence initial={false}>
-      {nudge.show && (
-        <motion.aside
+    <CssPresence open={nudge.show}>
+      {(state) => (
+        <aside
           key={`weekly-nudge-${nudge.weekStartId}`}
+          data-state={state}
           aria-label="End-of-week reflection and coaching prompt"
-          {...surfaceMotion()}
-          className="flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/[.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
+          className="ui-presence-surface flex flex-col gap-3 rounded-2xl border border-primary/30 bg-primary/[.06] px-4 py-3 sm:flex-row sm:items-center sm:justify-between"
         >
           <div className="flex min-w-0 items-start gap-2.5 sm:items-center">
             <Sparkles className="mt-0.5 h-4 w-4 shrink-0 text-primary sm:mt-0" />
@@ -94,8 +93,8 @@ export function WeeklyReviewNudge() {
               <X className="h-3.5 w-3.5" />
             </button>
           </div>
-        </motion.aside>
+        </aside>
       )}
-    </AnimatePresence>
+    </CssPresence>
   );
 }

@@ -12,17 +12,7 @@ import {
 } from "@/utils/focusTime";
 import { FocusMode, FocusSession, FocusSubject } from "@/types/focus";
 import { useSettings } from "@/context/SettingsContext";
-import {
-  BarChart,
-  Bar,
-  XAxis,
-  YAxis,
-  Tooltip,
-  ResponsiveContainer,
-  Cell,
-  PieChart,
-  Pie,
-} from "recharts";
+import { MiniBarChart, MiniDonutChart } from "@/components/charts/MiniCharts";
 import {
   Calendar,
   ChevronLeft,
@@ -407,36 +397,33 @@ export function FocusStatsView({
           </div>
 
           <div className="h-64 w-full">
-            <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={chartData} margin={{ top: 10, right: 10, left: -20, bottom: 0 }}>
-                <XAxis dataKey="label" stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} />
-                <YAxis stroke="hsl(var(--muted-foreground))" fontSize={11} tickLine={false} />
-                <Tooltip
-                  content={({ active, payload }) => {
-                    if (active && payload && payload.length) {
-                      const data = payload[0].payload;
-                      return (
-                        <div className="app-glass-surface rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
-                          <p className="font-bold text-foreground">{data.label}</p>
-                          <p className="text-primary font-mono">{data.minutes} mins</p>
-                        </div>
-                      );
-                    }
-                    return null;
-                  }}
-                />
-                <Bar dataKey="minutes" radius={[6, 6, 0, 0]}>
-                  {chartData.map((entry: any, index) => (
-                    <Cell
-                      key={`cell-${index}`}
-                      fill={entry.color || (index % 2 === 0 ? "#7c3aed" : "#9333ea")}
-                      cursor={entry.dayId ? 'pointer' : undefined}
-                      onClick={() => { if (entry.dayId) { setAnchorDate(parseISO(entry.dayId)); setGranularity('day'); } }}
-                    />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <MiniBarChart
+              data={chartData}
+              getLabel={(entry) => entry.label}
+              getAriaLabel={(entry) => `${entry.label}: ${entry.minutes} minutes`}
+              onBarClick={(entry) => {
+                if ('dayId' in entry && typeof entry.dayId === 'string' && entry.dayId) {
+                  setAnchorDate(parseISO(entry.dayId));
+                  setGranularity('day');
+                }
+              }}
+              isClickable={(entry) => Boolean('dayId' in entry && typeof entry.dayId === 'string' && entry.dayId)}
+              series={[
+                {
+                  key: 'minutes',
+                  label: 'Minutes',
+                  getValue: (entry) => entry.minutes,
+                  getColor: (entry, index) => ('color' in entry && typeof entry.color === 'string' && entry.color ? entry.color : index % 2 === 0 ? '#7c3aed' : '#9333ea'),
+                  radiusClassName: 'rounded-t-[6px]',
+                },
+              ]}
+              renderTooltip={(entry) => (
+                <div className="app-glass-surface rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
+                  <p className="font-bold text-foreground">{entry.label}</p>
+                  <p className="text-primary font-mono">{entry.minutes} mins</p>
+                </div>
+              )}
+            />
           </div>
         </div>
 
@@ -446,37 +433,17 @@ export function FocusStatsView({
           <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-3">
             <h4 className="font-semibold text-sm text-foreground">Focus Categories</h4>
             <div className="h-40 w-full flex items-center justify-center">
-              <ResponsiveContainer width="100%" height="100%">
-                <PieChart>
-                  <Pie
-                    data={subjectPieData}
-                    cx="50%"
-                    cy="50%"
-                    innerRadius={45}
-                    outerRadius={65}
-                    paddingAngle={4}
-                    dataKey="value"
-                  >
-                    {subjectPieData.map((entry, index) => (
-                      <Cell key={`pie-${index}`} fill={entry.color} />
-                    ))}
-                  </Pie>
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (active && payload && payload.length) {
-                        const data = payload[0].payload;
-                        return (
-                          <div className="app-glass-surface rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
-                            <p className="font-bold text-foreground">{data.name}</p>
-                            <p className="text-primary font-mono">{data.value} mins</p>
-                          </div>
-                        );
-                      }
-                      return null;
-                    }}
-                  />
-                </PieChart>
-              </ResponsiveContainer>
+              <MiniDonutChart
+                data={subjectPieData}
+                innerRadius={45}
+                outerRadius={65}
+                renderTooltip={(entry) => (
+                  <div className="app-glass-surface rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
+                    <p className="font-bold text-foreground">{entry.name}</p>
+                    <p className="text-primary font-mono">{entry.value} mins</p>
+                  </div>
+                )}
+              />
             </div>
 
             {/* Focus category totals */}

@@ -1,16 +1,6 @@
 import { useMemo, useState } from 'react';
-import {
-  Bar,
-  BarChart,
-  CartesianGrid,
-  Line,
-  LineChart,
-  ResponsiveContainer,
-  Tooltip,
-  XAxis,
-  YAxis,
-} from 'recharts';
 import { CalendarRange, TrendingUp } from 'lucide-react';
+import { MiniBarChart, MiniDualLineChart } from '@/components/charts/MiniCharts';
 import type { AnalysisTelemetrySnapshot } from '@/utils/analysisTelemetry';
 import { formatDurationSeconds } from '@/utils/focusTime';
 
@@ -61,14 +51,9 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
     }));
   }, [effectiveBucket, weeklySeries, dailySeries]);
 
-  const handleChartClick = (
-    state: { activePayload?: Array<{ payload?: { dateId?: string | null } }>; activeTooltipIndex?: number } | null | undefined,
-  ) => {
-    const clickedDateId =
-      state?.activePayload?.[0]?.payload?.dateId ??
-      (typeof state?.activeTooltipIndex === 'number' ? chartSeries[state.activeTooltipIndex]?.dateId : null);
-    if (clickedDateId && onOpenDay) {
-      onOpenDay(clickedDateId);
+  const handleRowClick = (row: { dateId: string | null }) => {
+    if (row.dateId && onOpenDay) {
+      onOpenDay(row.dateId);
     }
   };
 
@@ -138,56 +123,29 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
           </div>
 
           {hasAnyTimeData ? (
-            <div className={`h-64 w-full ${effectiveBucket === 'daily' && onOpenDay ? 'cursor-pointer' : ''}`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <BarChart data={chartSeries} margin={{ top: 8, right: 8, left: -18, bottom: 0 }} onClick={handleChartClick}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.45} vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    stroke="hsl(var(--muted-foreground))"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis
-                    stroke="hsl(var(--muted-foreground))"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => `${v}m`}
-                  />
-                  <Tooltip
-                    cursor={{ fill: 'hsl(var(--muted))', opacity: 0.35 }}
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const row = payload[0].payload;
-                      return (
-                        <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-mono tabular-nums shadow-md">
-                          <p className="mb-1 font-sans font-semibold text-foreground">{row.rangeLabel}</p>
-                          <p className="text-primary">Focus: {row.focusMinutes}m ({row.sessions} sess)</p>
-                          <p className="text-teal-600 dark:text-teal-400">Break: {row.chillMinutes}m</p>
-                          {row.dateId && onOpenDay && (
-                            <p className="mt-1 font-sans text-[10px] text-primary">Click to inspect day timeline &amp; journal</p>
-                          )}
-                        </div>
-                      );
-                    }}
-                  />
-                  <Bar
-                    dataKey="focusMinutes"
-                    fill="hsl(var(--primary))"
-                    radius={[4, 4, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                  <Bar
-                    dataKey="chillMinutes"
-                    fill="#14b8a6"
-                    radius={[4, 4, 0, 0]}
-                    isAnimationActive={false}
-                  />
-                </BarChart>
-              </ResponsiveContainer>
+            <div className="h-64 w-full">
+              <MiniBarChart
+                data={chartSeries}
+                getLabel={(row) => row.label}
+                getAriaLabel={(row) => `${row.rangeLabel}: Focus ${row.focusMinutes}m, Break ${row.chillMinutes}m`}
+                yTickFormatter={(v) => `${v}m`}
+                isClickable={(row) => Boolean(row.dateId && onOpenDay)}
+                onBarClick={handleRowClick}
+                series={[
+                  { key: 'focus', label: 'Focus', getValue: (row) => row.focusMinutes, getColor: () => 'hsl(var(--primary))' },
+                  { key: 'chill', label: 'Break', getValue: (row) => row.chillMinutes, getColor: () => '#14b8a6' },
+                ]}
+                renderTooltip={(row) => (
+                  <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-mono tabular-nums shadow-md">
+                    <p className="mb-1 font-sans font-semibold text-foreground">{row.rangeLabel}</p>
+                    <p className="text-primary">Focus: {row.focusMinutes}m ({row.sessions} sess)</p>
+                    <p className="text-teal-600 dark:text-teal-400">Break: {row.chillMinutes}m</p>
+                    {row.dateId && onOpenDay && (
+                      <p className="mt-1 font-sans text-[10px] text-primary">Click to inspect day timeline &amp; journal</p>
+                    )}
+                  </div>
+                )}
+              />
             </div>
           ) : (
             <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-border/70 text-xs text-muted-foreground">
@@ -216,75 +174,30 @@ export function AnalysisTrendsTab({ telemetry, onOpenDay }: AnalysisTrendsTabPro
           </div>
 
           {hasAnyConsistencyData ? (
-            <div className={`h-64 w-full ${effectiveBucket === 'daily' && onOpenDay ? 'cursor-pointer' : ''}`}>
-              <ResponsiveContainer width="100%" height="100%">
-                <LineChart data={chartSeries} margin={{ top: 8, right: 0, left: -18, bottom: 0 }} onClick={handleChartClick}>
-                  <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" opacity={0.45} vertical={false} />
-                  <XAxis
-                    dataKey="label"
-                    stroke="hsl(var(--muted-foreground))"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    interval="preserveStartEnd"
-                  />
-                  <YAxis
-                    yAxisId="pct"
-                    domain={[0, 100]}
-                    stroke="hsl(var(--muted-foreground))"
-                    fontSize={11}
-                    tickLine={false}
-                    axisLine={false}
-                    tickFormatter={(v) => `${v}%`}
-                  />
-                  <YAxis
-                    yAxisId="rating"
-                    orientation="right"
-                    domain={[1, 5]}
-                    hide
-                  />
-                  <Tooltip
-                    content={({ active, payload }) => {
-                      if (!active || !payload?.length) return null;
-                      const row = payload[0].payload;
-                      return (
-                        <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-mono tabular-nums shadow-md">
-                          <p className="mb-1 font-sans font-semibold text-foreground">{row.rangeLabel}</p>
-                          <p className="text-emerald-600 dark:text-emerald-400">
-                            Habits: {row.habitRate !== null ? `${row.habitRate}%` : '—'}
-                          </p>
-                          <p className="text-amber-600 dark:text-amber-400">
-                            Day Rating: {row.dayRating !== null ? `${row.dayRating} / 5` : '—'}
-                          </p>
-                          {row.dateId && onOpenDay && (
-                            <p className="mt-1 font-sans text-[10px] text-primary">Click to inspect day timeline &amp; journal</p>
-                          )}
-                        </div>
-                      );
-                    }}
-                  />
-                  <Line
-                    yAxisId="pct"
-                    type="monotone"
-                    dataKey="habitRate"
-                    stroke="#10b981"
-                    strokeWidth={2}
-                    dot={{ r: 3 }}
-                    connectNulls
-                    isAnimationActive={false}
-                  />
-                  <Line
-                    yAxisId="rating"
-                    type="monotone"
-                    dataKey="dayRating"
-                    stroke="#f59e0b"
-                    strokeWidth={2}
-                    dot={{ r: 3 }}
-                    connectNulls
-                    isAnimationActive={false}
-                  />
-                </LineChart>
-              </ResponsiveContainer>
+            <div className="h-64 w-full">
+              <MiniDualLineChart
+                data={chartSeries}
+                getLabel={(row) => row.label}
+                getPrimary={(row) => row.habitRate}
+                getSecondary={(row) => row.dayRating}
+                getAriaLabel={(row) => `${row.rangeLabel}: Habits ${row.habitRate ?? 'none'}%, Rating ${row.dayRating ?? 'none'}`}
+                isClickable={(row) => Boolean(row.dateId && onOpenDay)}
+                onPointClick={handleRowClick}
+                renderTooltip={(row) => (
+                  <div className="rounded-xl border border-border bg-card px-3 py-2 text-xs font-mono tabular-nums shadow-md">
+                    <p className="mb-1 font-sans font-semibold text-foreground">{row.rangeLabel}</p>
+                    <p className="text-emerald-600 dark:text-emerald-400">
+                      Habits: {row.habitRate !== null ? `${row.habitRate}%` : '—'}
+                    </p>
+                    <p className="text-amber-600 dark:text-amber-400">
+                      Day Rating: {row.dayRating !== null ? `${row.dayRating} / 5` : '—'}
+                    </p>
+                    {row.dateId && onOpenDay && (
+                      <p className="mt-1 font-sans text-[10px] text-primary">Click to inspect day timeline &amp; journal</p>
+                    )}
+                  </div>
+                )}
+              />
             </div>
           ) : (
             <div className="flex h-64 items-center justify-center rounded-xl border border-dashed border-border/70 text-xs text-muted-foreground">

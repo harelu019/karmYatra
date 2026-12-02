@@ -1,10 +1,8 @@
-import { surfaceMotion } from '@/lib/uiMotion';
 import { PromiseScars } from './PromiseScars';
 import { promiseHealLimit, promiseHealCount } from '@/utils/promiseHealing';
 import * as React from 'react';
 import { useState } from 'react';
-import { motion } from 'framer-motion';
-import { Calendar, Archive, Edit3, CheckCircle2, Heart, Award } from 'lucide-react';
+import { Calendar, Archive, Edit3, Heart } from 'lucide-react';
 import type { Promise as UserPromise } from '../types/promises';
 
 interface PromiseStackProps {
@@ -73,10 +71,9 @@ export function PromiseStack({
         const isCompleted = promise.status === 'completed';
 
         return (
-          <motion.div
+          <div
             key={promise.id}
-            {...surfaceMotion()}
-            className={`app-glass-surface relative rounded-2xl border border-l-[5px] p-4.5 bg-card transition-colors flex flex-col gap-3 ${hc.border}`}
+            className={`ui-enter-surface app-glass-surface relative rounded-2xl border border-l-[5px] p-4.5 bg-card transition-colors flex flex-col gap-3 ${hc.border}`}
           >
             <PromiseScars breakCount={promise.breakCount} broken={promise.status === 'broken' || promise.archivedStatus === 'broken'} />
             {/* Title / Description */}
@@ -188,7 +185,7 @@ export function PromiseStack({
                 )}
               </div>
             </div>
-          </motion.div>
+          </div>
         );
       })}
     </div>

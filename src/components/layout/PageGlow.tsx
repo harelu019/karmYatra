@@ -1,10 +1,10 @@
 import * as React from 'react';
-import { useReducedMotion } from 'framer-motion';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 
 /** Two bounded tint surfaces crossfade; the full-screen gradient stays static.
  * Rapid navigation queues the latest tint rather than accumulating GPU layers. */
 export function PageGlow({ tint, staticPalette, reduceMotion }: { tint: string; staticPalette: boolean; reduceMotion: boolean }) {
-  const systemReduced = useReducedMotion();
+  const systemReduced = usePrefersReducedMotion();
   const immediate = reduceMotion || systemReduced;
   const [layers, setLayers] = React.useState([tint, tint]);
   const [front, setFront] = React.useState(0);

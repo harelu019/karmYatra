@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { addMonths, format, subMonths } from 'date-fns';
-import { AnimatePresence, motion } from 'framer-motion';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { ArrowLeft, Check, ChevronLeft, ChevronRight, Flag, History, Pencil, Pin, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { ChallengeDateActions, ChallengeOutcome, ChallengeOutcomeControls } from '@/components/challenges/ChallengeOutcome';
 import {
@@ -12,11 +12,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet';
 import { Textarea } from '@/components/ui/textarea';
-import { useSettings } from '@/context/SettingsContext';
 import { useDayChallenges, type useChallengeActions } from '@/hooks/useDayChallenges';
-import { prefersReducedMotion } from '@/lib/confetti';
 import { toast } from '@/lib/toast';
-import { collapseMotion } from '@/lib/uiMotion';
 import { cn } from '@/lib/utils';
 import { CHALLENGE_NOTES_LIMIT, CHALLENGE_STATUS_LABELS, CHALLENGE_TITLE_LIMIT, type ChallengeStatus, type ChallengeText, type DayChallenge } from '@/utils/dayChallenges';
 import { parseLocalDateId, toLocalDateId } from '@/utils/localDate';
@@ -52,12 +49,10 @@ const pinnedAppearance = {
 } satisfies Record<ChallengeStatus, { Icon: typeof Flag; card: string; tone: string }>;
 
 export function PinnedChallenges({ challenges }: { challenges: DayChallenge[] }) {
-  const { settings } = useSettings();
-  const reducedMotion = settings.reduceMotion || prefersReducedMotion();
   const pinned = challenges.filter(challenge => challenge.pinned);
   const headingId = useId();
-  return <AnimatePresence initial={false}>
-    {pinned.length > 0 && <motion.section key="pinned-challenges" {...collapseMotion(reducedMotion)} className="overflow-hidden" aria-labelledby={headingId}>
+  return <CssCollapse open={pinned.length > 0}>
+    {pinned.length > 0 && <section key="pinned-challenges" aria-labelledby={headingId}>
       <div className="app-panel p-3.5 sm:p-4">
         <h2 id={headingId} className="mb-2.5 flex items-center gap-2 text-xs font-semibold text-foreground">
           <Pin aria-hidden="true" className="size-3.5 text-primary" />Pinned challenges
@@ -79,8 +74,8 @@ export function PinnedChallenges({ challenges }: { challenges: DayChallenge[] })
           })}
         </ul>
       </div>
-    </motion.section>}
-  </AnimatePresence>;
+    </section>}
+  </CssCollapse>;
 }
 
 function ChallengeLoadState({ results }: { results: ChallengeResults }) {

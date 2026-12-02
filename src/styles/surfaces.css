@@ -248,7 +248,6 @@ html.reduce-motion .page-glow { transition: none; }
   [role="dialog"], [role="dialog"] *,
   [role="alertdialog"], [role="alertdialog"] *,
   [role="menu"], [role="menu"] *,
-  .recharts-tooltip-wrapper, .recharts-tooltip-wrapper *,
   [data-popup-frame], [data-popup-frame] *
 ) {
   background-color: transparent;
@@ -257,7 +256,7 @@ html.reduce-motion .page-glow { transition: none; }
   backdrop-filter: none;
 }
 .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
-.app-glass-surface:not(.app-popup-surface, .app-popup-surface *, [role="dialog"], [role="dialog"] *, .recharts-tooltip-wrapper *) {
+.app-glass-surface:not(.app-popup-surface, .app-popup-surface *, [role="dialog"], [role="dialog"] *) {
   box-shadow: var(--app-surface-shadow);
 }
 .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
@@ -435,7 +434,7 @@ html.reduce-motion .page-glow { transition: none; }
   background-color: transparent;
 }
 .lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main
-.app-glass-surface:not(.app-popup-surface, .app-popup-surface *, [role="dialog"], [role="dialog"] *, [role="alertdialog"] *, .recharts-tooltip-wrapper *) {
+.app-glass-surface:not(.app-popup-surface, .app-popup-surface *, [role="dialog"], [role="dialog"] *, [role="alertdialog"] *) {
   background-color: var(--app-panel-fill);
 }
 .lumina-app-frame:not([data-transparent-surfaces="true"]) #workspace-main

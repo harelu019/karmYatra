@@ -14,8 +14,7 @@ import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
 import { useEffect, useState, useMemo } from 'react';
 import { format, subDays } from 'date-fns';
-import { AnimatePresence, motion } from 'framer-motion';
-import { collapseMotion, surfaceMotion } from '@/lib/uiMotion';
+import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import { toast } from '@/lib/toast';
@@ -490,8 +489,8 @@ export default function HomePage() {
       <PinnedChallenges challenges={todayChallenges.challenges} />
 
       {/* ── Start Today Prompt Banner when not started ── */}
-      <AnimatePresence initial={false}>
-        {isNotStartedView && (() => {
+      <CssPresence open={isNotStartedView}>
+        {(state) => {
           const preview = computeDayTimingStatus({
             dateId: todayId,
             timestampIso: now.toISOString(),
@@ -502,10 +501,10 @@ export default function HomePage() {
           });
           const label = formatVarianceLabel(preview.varianceMinutes, preview.status);
           return (
-            <motion.div
+            <div
               key="start-day-banner"
-              {...surfaceMotion(reduceMotion)}
-              className="app-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3"
+              data-state={state}
+              className="ui-presence-surface app-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3"
             >
               <div className="flex min-w-0 items-center gap-3">
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
@@ -528,18 +527,18 @@ export default function HomePage() {
                 <Sunrise className="h-3.5 w-3.5" aria-hidden="true" />
                 <span>Start Today</span>
               </button>
-            </motion.div>
+            </div>
           );
-        })()}
-      </AnimatePresence>
+        }}
+      </CssPresence>
 
       {/* ── Gentle Bedtime Indicator when expected Day End time arrives ── */}
-      <AnimatePresence initial={false}>
-        {isBedtimeReached && (
-          <motion.div
+      <CssPresence open={isBedtimeReached}>
+        {(state) => (
+          <div
             key="bedtime-banner"
-            {...surfaceMotion(reduceMotion)}
-            className="app-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/[0.06] px-4 py-3"
+            data-state={state}
+            className="ui-presence-surface app-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-indigo-500/30 bg-indigo-500/[0.06] px-4 py-3"
           >
             <div className="flex min-w-0 items-center gap-3">
               <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-indigo-500/15 text-indigo-600 dark:text-indigo-400">
@@ -562,9 +561,9 @@ export default function HomePage() {
               <MoonStar className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Day Closure</span>
             </button>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
+      </CssPresence>
 
       {/* ── 2. Time & Day Metrics Bar (Compact Modular Card Deck) ── */}
       <div className="app-panel rounded-2xl border border-border/70 p-2.5 sm:p-3 shadow-xs">
@@ -857,28 +856,27 @@ export default function HomePage() {
         </div>
       </div>
 
-      <AnimatePresence mode="wait" initial={false}>
-        {isTodayClosedView && todayRecord ? (
-          <motion.div key="closed-day-summary" {...surfaceMotion(reduceMotion)}>
-            <ClosedDaySummaryCard
-              dayRecord={todayRecord}
-              todayId={todayId}
-              tasks={todayTasks}
-              habits={scheduledHabits}
-              historyLogs={historyLogs}
-              segments={segments}
-              reflection={todayReflection}
-              sessions={sessions}
-              chillSessions={chillSessions}
-              onReopen={async () => {
-                await reopenDay(todayId);
-                toast.success('Day reopened — active workspace restored.');
-              }}
-              onInspectFullSummary={() => setDaySummaryOpen(true)}
-            />
-          </motion.div>
-        ) : (
-          <motion.div key="active-day-workspace" {...surfaceMotion(reduceMotion)} className="flex flex-col gap-5">
+      {isTodayClosedView && todayRecord ? (
+        <div key="closed-day-summary" className="ui-enter-surface">
+          <ClosedDaySummaryCard
+            dayRecord={todayRecord}
+            todayId={todayId}
+            tasks={todayTasks}
+            habits={scheduledHabits}
+            historyLogs={historyLogs}
+            segments={segments}
+            reflection={todayReflection}
+            sessions={sessions}
+            chillSessions={chillSessions}
+            onReopen={async () => {
+              await reopenDay(todayId);
+              toast.success('Day reopened — active workspace restored.');
+            }}
+            onInspectFullSummary={() => setDaySummaryOpen(true)}
+          />
+        </div>
+      ) : (
+        <div key="active-day-workspace" className="ui-enter-surface flex flex-col gap-5">
             {/* ── 3. Subject / Category Filter Bar ── */}
             <SubjectFilterBar
               tasks={activeTasks}
@@ -894,17 +892,15 @@ export default function HomePage() {
               {visibleBlockTasks.length > 0 ? <>
                 <div className="sr-only" role="status">{blockReorder.announcement}</div>
                 <ul {...blockReorder.handlers} className="task-reorder-list app-panel">
-                  <AnimatePresence initial={false}>
-                    {[...pendingBlockTasks, ...completedBlockTasks].map(task => (
-                      <TodayTaskItem key={task.id} listInstance="today-block" task={task} completion={completion}
-                        category={categories.find(category => category.id === task.categoryId)}
-                        activeBlockName={currentBlock.segment.name}
-                        scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
-                        recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
-                        onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
-                        isDragging={blockReorder.activeId === task.id} />
-                    ))}
-                  </AnimatePresence>
+                  {[...pendingBlockTasks, ...completedBlockTasks].map(task => (
+                    <TodayTaskItem key={task.id} listInstance="today-block" task={task} completion={completion}
+                      category={categories.find(category => category.id === task.categoryId)}
+                      activeBlockName={currentBlock.segment.name}
+                      scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
+                      recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                      onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                      isDragging={blockReorder.activeId === task.id} />
+                  ))}
                 </ul>
               </> : <p className="app-panel px-4 py-3 text-xs text-muted-foreground">
                 {selectedCategoryId ? 'No linked tasks in this category.' : 'No tasks are linked to this block yet.'}
@@ -915,28 +911,26 @@ export default function HomePage() {
               {currentBlock && <h2 id="today-tasks-heading" className="px-1 text-sm font-semibold">Today’s tasks</h2>}
               {!currentBlock && <h2 id="today-tasks-heading" className="sr-only">Today’s tasks</h2>}
               {filteredActiveTasks.length === 0 && (
-                <motion.div {...surfaceMotion(reduceMotion)} className="app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
+                <div className="ui-enter-surface app-glass-surface overflow-hidden py-12 text-center rounded-2xl border border-dashed border-border/60 bg-muted/10">
                   <p className="text-sm font-semibold text-foreground">All clear for now</p>
                   <p className="text-xs text-muted-foreground mt-1">
                     {selectedCategoryId
                       ? 'No pending tasks for this category.'
                       : 'No pending tasks for today. Your planned tasks will appear here.'}
                   </p>
-                </motion.div>
+                </div>
               )}
               <div className="sr-only" role="status">{taskReorder.announcement}</div>
               <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
-                <AnimatePresence initial={false}>
-                  {filteredActiveTasks.map(task => (
-                    <TodayTaskItem key={task.id} task={task} completion={completion}
-                      category={categories.find(category => category.id === task.categoryId)}
-                      activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
-                      scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
-                      recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
-                      onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
-                      isDragging={taskReorder.activeId === task.id} />
-                  ))}
-                </AnimatePresence>
+                {filteredActiveTasks.map(task => (
+                  <TodayTaskItem key={task.id} task={task} completion={completion}
+                    category={categories.find(category => category.id === task.categoryId)}
+                    activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
+                    scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
+                    recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                    onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                    isDragging={taskReorder.activeId === task.id} />
+                ))}
               </ul>
             </section>
             </div>
@@ -944,9 +938,8 @@ export default function HomePage() {
             <OverdueTasksCard excludeIds={otherDateBlockTaskIds} categoryId={selectedCategoryId} />
 
             {/* ── 6. Completed Tasks Accordion ── */}
-            <AnimatePresence initial={false}>
             {filteredCompletedTasks.length > 0 && (
-              <motion.div key="completed-tasks" {...collapseMotion(reduceMotion)} className="pt-4 border-t border-border/50 overflow-hidden">
+              <div key="completed-tasks" className="pt-4 border-t border-border/50 overflow-hidden">
                 <button
                   type="button"
                   aria-expanded={showCompleted}
@@ -958,36 +951,32 @@ export default function HomePage() {
                   <span>Completed Tasks ({filteredCompletedTasks.length})</span>
                 </button>
 
-                <AnimatePresence initial={false}>
-                  {showCompleted && (
-                    <motion.div
-                      {...collapseMotion(reduceMotion)}
-                      id="today-completed-tasks"
-                      className="app-panel overflow-hidden"
-                    >
-                      <AnimatePresence initial={false}>{filteredCompletedTasks.map((task) => {
-                        const category = categories.find((c) => c.id === task.categoryId);
-                        return (
-                          <TodayTaskItem
-                            key={task.id}
-                            task={task}
-                            completion={completion}
-                            category={category}
-                            activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
-                            recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
-                            onToggleStatus={toggleTaskStatus}
-                            onStartFocus={handleStartFocus}
-                            onInspect={setInspectingTask}
-                            isDraggable={false}
-                          />
-                        );
-                      })}</AnimatePresence>
-                    </motion.div>
-                  )}
-                </AnimatePresence>
-              </motion.div>
+                <CssCollapse open={showCompleted}>
+                  <div
+                    id="today-completed-tasks"
+                    className="app-panel overflow-hidden"
+                  >
+                    {filteredCompletedTasks.map((task) => {
+                      const category = categories.find((c) => c.id === task.categoryId);
+                      return (
+                        <TodayTaskItem
+                          key={task.id}
+                          task={task}
+                          completion={completion}
+                          category={category}
+                          activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
+                          recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                          onToggleStatus={toggleTaskStatus}
+                          onStartFocus={handleStartFocus}
+                          onInspect={setInspectingTask}
+                          isDraggable={false}
+                        />
+                      );
+                    })}
+                  </div>
+                </CssCollapse>
+              </div>
             )}
-            </AnimatePresence>
 
             {/* ── 7. Finish Day Anchor Button ── */}
             <div className="pt-8 pb-4 flex justify-center">
@@ -1001,9 +990,8 @@ export default function HomePage() {
                 <span>Day Closure</span>
               </button>
             </div>
-          </motion.div>
+          </div>
         )}
-      </AnimatePresence>
       </div>
 
       <aside className="flex flex-col gap-4 xl:sticky xl:top-4 xl:self-start">

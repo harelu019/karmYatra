@@ -2,7 +2,6 @@ import { DateField } from '@/components/ui/date-field';
 import { useEffect, useState } from 'react';
 import { Link } from 'wouter';
 import { Check, ChevronDown, Link2, Pin, Target } from 'lucide-react';
-import { motion } from 'framer-motion';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { useKaalchakra } from '@/context/KaalchakraContext';
 import type { Goal } from '@/types/goals';
@@ -48,7 +47,7 @@ export function GoalPill({ onManage }: { onManage: () => void }) {
   return <div className="kc-goal-pill"><Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild><button type="button" className="flex min-w-0 flex-1 items-center gap-2 px-4 py-2.5 text-xs font-semibold sm:text-sm"><span className="kc-pill-orbit"><Target className="h-3.5 w-3.5" /></span><span className="min-w-0 flex-1 truncate">{selected?.title ?? 'All linked goals'}</span><ChevronDown className={`ml-auto h-3.5 w-3.5 shrink-0 transition-transform ${open ? 'rotate-180' : ''}`} /></button></PopoverTrigger><PopoverContent align="center" sideOffset={12} className="z-[210] w-[min(90vw,360px)] rounded-2xl border-border bg-card p-2">
       <p className="kc-eyebrow px-3 pb-2 pt-2">Choose your perspective</p>
       <div role="group" aria-label="Goal calendars" className="max-h-[40dvh] space-y-1 overflow-y-auto">{[{ id: 'all', title: 'All linked goals' }, ...linkedGoals].map(goal => <button type="button" key={goal.id} aria-pressed={selectedId === goal.id} onClick={() => { selectGoal(goal.id); setOpen(false); }} className="relative flex w-full items-center gap-3 overflow-hidden rounded-xl px-3 py-3 text-left text-sm">
-        {selectedId === goal.id && <motion.span layoutId="kaalchakra-pill-selection" className="absolute inset-0 rounded-xl bg-amber-500/10" transition={{ type: 'spring', stiffness: 400, damping: 35 }} />}
+        {selectedId === goal.id && <span aria-hidden="true" className="ui-enter-fade absolute inset-0 rounded-xl bg-amber-500/10" />}
         <span className="relative min-w-0 flex-1"><span className="block truncate font-medium">{goal.title}</span>{'status' in goal && <span className="mt-0.5 block text-[10px] text-muted-foreground">{countdownLabel(goal, calendarId)}</span>}</span>{selectedId === goal.id && <Check className="relative h-4 w-4 text-amber-600 dark:text-amber-300" />}
       </button>)}</div><button type="button" onClick={() => { setOpen(false); onManage(); }} className="kc-secondary mt-2 w-full">Manage goal links</button>
     </PopoverContent></Popover><span className="h-5 w-px bg-border" /><button type="button" onClick={onManage} className="shrink-0 px-3 py-2 text-muted-foreground hover:text-foreground" aria-label="Manage goal links"><Link2 className="h-4 w-4" /></button></div>;

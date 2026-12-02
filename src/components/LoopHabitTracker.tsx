@@ -1,8 +1,8 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useMemo, useRef, useState } from "react";
 import { createPortal } from "react-dom";
-import { AnimatePresence, motion } from "framer-motion";
-import { fadeMotion, sidePanelMotion, surfaceMotion } from "@/lib/uiMotion";
+import { CssPresence } from "@/components/ui/css-motion";
+import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
 import { addDays, format, startOfWeek, subMonths } from "date-fns";
 import {
   AlertTriangle,
@@ -299,31 +299,36 @@ function RangeDropdown({
         {value}
         <ChevronDown className={`ui-chevron h-3 w-3 ${open ? 'rotate-180' : ''}`} />
       </button>
-      <AnimatePresence>{open && (
-        <>
-          <div
-            className="fixed inset-0 z-[55]"
-            onClick={() => setOpen(false)}
-          />
-          <motion.div {...surfaceMotion()} className="absolute right-0 z-[56] mt-1 w-24 overflow-hidden rounded-[var(--app-radius-popup)] border border-border bg-popover shadow-2xl">
-            {options.map((option) => (
-              <button
-                key={option}
-                type="button"
-                onClick={() => {
-                  onChange(option);
-                  setOpen(false);
-                }}
-                className={`block w-full px-3 py-1.5 text-left text-[11px] font-semibold capitalize hover:bg-muted ${
-                  option === value ? "text-primary" : "text-foreground"
-                }`}
-              >
-                {option}
-              </button>
-            ))}
-          </motion.div>
-        </>
-      )}</AnimatePresence>
+      <CssPresence open={open}>
+        {(state) => (
+          <>
+            <div
+              className="fixed inset-0 z-[55]"
+              onClick={() => setOpen(false)}
+            />
+            <div
+              data-state={state}
+              className="ui-presence-surface absolute right-0 z-[56] mt-1 w-24 overflow-hidden rounded-[var(--app-radius-popup)] border border-border bg-popover shadow-2xl"
+            >
+              {options.map((option) => (
+                <button
+                  key={option}
+                  type="button"
+                  onClick={() => {
+                    onChange(option);
+                    setOpen(false);
+                  }}
+                  className={`block w-full px-3 py-1.5 text-left text-[11px] font-semibold capitalize hover:bg-muted ${
+                    option === value ? "text-primary" : "text-foreground"
+                  }`}
+                >
+                  {option}
+                </button>
+              ))}
+            </div>
+          </>
+        )}
+      </CssPresence>
     </div>
   );
 }
@@ -486,10 +491,28 @@ export function LoopHabitTracker({
   const [historyRange, setHistoryRange] = useState<AnalysisRange>("week");
   const [frequencySinceMonths, setFrequencySinceMonths] = useState(12);
 
+  const renderedSelectedHabit = useExitRetainedValue(selectedHabit);
+  const renderedNumericEditor = useExitRetainedValue(numericEditor);
+  const renderedOverrideEditor = useExitRetainedValue(overrideEditor);
+
   const dates = useMemo(
     () =>
       Array.from({ length: dayCount }, (_, index) => dateIdFromOffset(index, activityAnchor)),
     [dayCount, todayId],
+  );
+  const dateMetadata = useMemo(
+    () =>
+      dates.map((date, index) => {
+        const dateObj = new Date(`${date}T00:00:00`);
+        return {
+          date,
+          index,
+          dateObj,
+          dayLabel: index === 0 ? "Today" : format(dateObj, "d"),
+          weekdayLabel: format(dateObj, "EEE"),
+        };
+      }),
+    [dates],
   );
   const monthDates = useMemo(
     () => Array.from({ length: 30 }, (_, index) => dateIdFromOffset(index, activityAnchor)),
@@ -504,26 +527,26 @@ export function LoopHabitTracker({
     () => Array.from({ length: 365 }, (_, index) => dateIdFromOffset(index, activityAnchor)),
     [todayId],
   );
-  const selectedHabitStats = selectedHabit
-    ? selectedHabit.trackStreaks === false ? null : getHabitStreakStats(selectedHabit, historyLogs)
+  const selectedHabitStats = renderedSelectedHabit
+    ? renderedSelectedHabit.trackStreaks === false ? null : getHabitStreakStats(renderedSelectedHabit, historyLogs)
     : null;
-  const selectedHabitWeeklyStatus = selectedHabit
-    ? getWeeklyTargetStatus(selectedHabit, historyLogs)
+  const selectedHabitWeeklyStatus = renderedSelectedHabit
+    ? getWeeklyTargetStatus(renderedSelectedHabit, historyLogs)
     : "not_applicable";
 
   const scoreSeries = useMemo(
     () =>
-      selectedHabit
-        ? buildRangeSeries(selectedHabit, historyLogs, scoreRange, todayId)
+      renderedSelectedHabit
+        ? buildRangeSeries(renderedSelectedHabit, historyLogs, scoreRange, todayId)
         : [],
-    [selectedHabit, historyLogs, scoreRange, todayId],
+    [renderedSelectedHabit, historyLogs, scoreRange, todayId],
   );
   const historySeries = useMemo(
     () =>
-      selectedHabit
-        ? buildRangeSeries(selectedHabit, historyLogs, historyRange, todayId)
+      renderedSelectedHabit
+        ? buildRangeSeries(renderedSelectedHabit, historyLogs, historyRange, todayId)
         : [],
-    [selectedHabit, historyLogs, historyRange, todayId],
+    [renderedSelectedHabit, historyLogs, historyRange, todayId],
   );
 
   const calendarScrollRef = useRef<HTMLDivElement | null>(null);
@@ -626,6 +649,78 @@ export function LoopHabitTracker({
     );
   }, [orderedHabits, normalizedQuery]);
 
+  const habitRowStatsMap = useMemo(() => {
+    const map = new Map<
+      string,
+      {
+        streakStats: ReturnType<typeof getHabitStreakStats> | null;
+        weeklyStatus: ReturnType<typeof getWeeklyTargetStatus>;
+        backlog: ReturnType<typeof getHabitBacklog>;
+      }
+    >();
+    for (const habit of visibleHabits) {
+      map.set(habit.id, {
+        streakStats: habit.trackStreaks === false ? null : getHabitStreakStats(habit, historyLogs),
+        weeklyStatus: getWeeklyTargetStatus(habit, historyLogs),
+        backlog: getHabitBacklog(habit, historyLogs),
+      });
+    }
+    return map;
+  }, [visibleHabits, historyLogs]);
+
+  const DATE_COL_WIDTH = 44;
+  const OVERSCAN_COLS = 8;
+  const gridScrollRef = useRef<HTMLDivElement | null>(null);
+  const [scrollWindow, setScrollWindow] = useState({ scrollLeft: 0, clientWidth: 1200 });
+  const scrollRafRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const el = gridScrollRef.current;
+    if (!el) return;
+    const syncSize = () => {
+      const nextWidth = el.clientWidth || 1200;
+      setScrollWindow((prev) =>
+        Math.abs(prev.clientWidth - nextWidth) >= DATE_COL_WIDTH
+          ? { scrollLeft: el.scrollLeft, clientWidth: nextWidth }
+          : prev,
+      );
+    };
+    syncSize();
+    if (typeof ResizeObserver === "undefined") return;
+    const observer = new ResizeObserver(syncSize);
+    observer.observe(el);
+    return () => {
+      observer.disconnect();
+      if (scrollRafRef.current !== null) cancelAnimationFrame(scrollRafRef.current);
+    };
+  }, []);
+
+  const startCol = Math.max(
+    0,
+    Math.floor(scrollWindow.scrollLeft / DATE_COL_WIDTH) - OVERSCAN_COLS,
+  );
+  const endCol = Math.min(
+    dateMetadata.length,
+    Math.ceil((scrollWindow.scrollLeft + scrollWindow.clientWidth) / DATE_COL_WIDTH) + OVERSCAN_COLS,
+  );
+  const leftSpacerWidth = startCol * DATE_COL_WIDTH;
+  const rightSpacerWidth = Math.max(0, (dateMetadata.length - endCol) * DATE_COL_WIDTH);
+  const visibleDateMeta = useMemo(
+    () => dateMetadata.slice(startCol, endCol),
+    [dateMetadata, startCol, endCol],
+  );
+  const gridColumnsTemplate = useMemo(
+    () =>
+      [
+        "68px",
+        "minmax(230px, 280px)",
+        ...(leftSpacerWidth > 0 ? [`${leftSpacerWidth}px`] : []),
+        ...(visibleDateMeta.length > 0 ? [`repeat(${visibleDateMeta.length}, ${DATE_COL_WIDTH}px)`] : []),
+        ...(rightSpacerWidth > 0 ? [`${rightSpacerWidth}px`] : []),
+      ].join(" "),
+    [leftSpacerWidth, visibleDateMeta.length, rightSpacerWidth],
+  );
+
   const completion = useSmoothCompletion();
 
   async function handleCellClick(
@@ -679,8 +774,8 @@ export function LoopHabitTracker({
     }
   }
 
-  const numericEditorState = numericEditor
-    ? getState(numericEditor.habit, historyLogs, numericEditor.date)
+  const numericEditorState = renderedNumericEditor
+    ? getState(renderedNumericEditor.habit, historyLogs, renderedNumericEditor.date)
     : null;
 
   return (
@@ -752,6 +847,7 @@ export function LoopHabitTracker({
       )}
 
       <div
+        ref={gridScrollRef}
         className="min-h-0 flex-1 overflow-auto overscroll-contain"
         onScroll={(event) => {
           const target = event.currentTarget;
@@ -761,6 +857,23 @@ export function LoopHabitTracker({
           ) {
             setDayCount((current) => Math.min(current + 30, 720));
           }
+          if (scrollRafRef.current !== null) return;
+          scrollRafRef.current = requestAnimationFrame(() => {
+            scrollRafRef.current = null;
+            const currentEl = gridScrollRef.current;
+            if (!currentEl) return;
+            const nextLeft = currentEl.scrollLeft;
+            const nextWidth = currentEl.clientWidth || 1200;
+            setScrollWindow((prev) => {
+              if (
+                Math.abs(prev.scrollLeft - nextLeft) < DATE_COL_WIDTH * 3 &&
+                Math.abs(prev.clientWidth - nextWidth) < DATE_COL_WIDTH
+              ) {
+                return prev;
+              }
+              return { scrollLeft: nextLeft, clientWidth: nextWidth };
+            });
+          });
         }}
       >
         <div
@@ -769,7 +882,7 @@ export function LoopHabitTracker({
           className="min-w-max outline-none"
           style={{
             display: "grid",
-            gridTemplateColumns: `68px minmax(230px, 280px) repeat(${dates.length}, 44px)`,
+            gridTemplateColumns: gridColumnsTemplate,
           }}
         >
           <div className="app-glass-surface sticky left-0 top-0 z-30 border-b border-r border-border bg-card/95 px-2 py-2 text-center text-[10px] font-bold uppercase tracking-[0.12em] text-muted-foreground surface-tint">
@@ -780,21 +893,25 @@ export function LoopHabitTracker({
               <span>Habit</span>
             </div>
           </div>
-          {dates.map((date, index) => (
+          {leftSpacerWidth > 0 && (
+            <div className="sticky top-0 z-10 border-b border-border bg-card/95" aria-hidden="true" />
+          )}
+          {visibleDateMeta.map(({ date, dayLabel, weekdayLabel }) => (
             <div
               key={date}
               className="app-glass-surface sticky top-0 z-10 border-b border-border bg-card/95 px-1 py-2 text-center surface-tint"
             >
               <p className="text-[10px] font-bold text-foreground">
-                {index === 0
-                  ? "Today"
-                  : format(new Date(`${date}T00:00:00`), "d")}
+                {dayLabel}
               </p>
               <p className="text-[9px] font-semibold text-muted-foreground">
-                {format(new Date(`${date}T00:00:00`), "EEE")}
+                {weekdayLabel}
               </p>
             </div>
           ))}
+          {rightSpacerWidth > 0 && (
+            <div className="sticky top-0 z-10 border-b border-border bg-card/95" aria-hidden="true" />
+          )}
 
           {visibleHabits.length === 0 ? (
             <div className="col-span-full px-4 py-8 text-center text-xs text-muted-foreground">
@@ -804,11 +921,12 @@ export function LoopHabitTracker({
             </div>
           ) : (
             visibleHabits.map((habit) => {
-              const streakStats = habit.trackStreaks === false ? null : getHabitStreakStats(habit, historyLogs);
-              const weeklyStatus = getWeeklyTargetStatus(habit, historyLogs);
+              const rowStats = habitRowStatsMap.get(habit.id);
+              const streakStats = rowStats?.streakStats ?? null;
+              const weeklyStatus = rowStats?.weeklyStatus ?? "not_applicable";
               const isWeeklyAtRisk = weeklyStatus === "at_risk";
               const isWeeklyBroken = weeklyStatus === "broken";
-              const backlog = getHabitBacklog(habit, historyLogs);
+              const backlog = rowStats?.backlog ?? null;
 
               return (
                 <div key={habit.id} className="contents">
@@ -869,11 +987,9 @@ export function LoopHabitTracker({
                       </span>
                     )}
                   </button>
-                  {dates.map((date) => {
-                    const scheduled = isScheduledOnDate(
-                      habit,
-                      new Date(`${date}T00:00:00`),
-                    );
+                  {leftSpacerWidth > 0 && <div className="border-b border-border" aria-hidden="true" />}
+                  {visibleDateMeta.map(({ date, dateObj }) => {
+                    const scheduled = isScheduledOnDate(habit, dateObj);
                     const storedState = getState(habit, historyLogs, date);
                     const state = completion.isCompleting(`${habit.id}-${date}`) ? { ...storedState, status: 'finished' as const } : storedState;
                     const intensity = getIntensity(habit, state);
@@ -917,6 +1033,7 @@ export function LoopHabitTracker({
                       </div>
                     );
                   })}
+                  {rightSpacerWidth > 0 && <div className="border-b border-border" aria-hidden="true" />}
                 </div>
               );
             })
@@ -925,31 +1042,32 @@ export function LoopHabitTracker({
       </div>
 
       {typeof document !== 'undefined' && createPortal(
-        <AnimatePresence>{numericEditor && numericEditorState && (
-          <motion.div
-            {...fadeMotion()}
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 surface-tint"
-            onClick={() => setNumericEditor(null)}
-          >
-            <motion.div
-              {...surfaceMotion()}
-              role="dialog" aria-modal="true" aria-label="Edit habit progress"
-              className="app-popup-surface flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-              onClick={(event) => event.stopPropagation()}
+        <CssPresence open={Boolean(numericEditor && numericEditorState)}>
+          {(state) => renderedNumericEditor && numericEditorState ? (
+            <div
+              data-state={state}
+              className="ui-presence-fade fixed inset-0 z-[60] flex items-center justify-center bg-black/60 px-3 py-6 surface-tint"
+              onClick={() => setNumericEditor(null)}
             >
+              <div
+                data-state={state}
+                role="dialog" aria-modal="true" aria-label="Edit habit progress"
+                className="ui-presence-surface app-popup-surface flex max-h-[86svh] w-full max-w-md flex-col rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+                onClick={(event) => event.stopPropagation()}
+              >
               <div className="mb-4 flex items-start justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
-                    {numericEditor.habit.type === 'time_based' ? 'Focus-time habit' : 'Numerical habit'}
+                    {renderedNumericEditor.habit.type === 'time_based' ? 'Focus-time habit' : 'Numerical habit'}
                   </p>
                   <h3 className="truncate text-lg font-bold text-foreground">
-                    {numericEditor.habit.name}
+                    {renderedNumericEditor.habit.name}
                   </h3>
                   <p className="text-xs font-semibold text-muted-foreground">
-                    {numericEditor.date}
-                    {numericEditor.habit.type === 'time_based'
+                    {renderedNumericEditor.date}
+                    {renderedNumericEditor.habit.type === 'time_based'
                       ? ' - minutes'
-                      : numericEditor.habit.unit ? ` - ${numericEditor.habit.unit}` : ''}
+                      : renderedNumericEditor.habit.unit ? ` - ${renderedNumericEditor.habit.unit}` : ''}
                   </p>
                 </div>
                 <button
@@ -968,10 +1086,10 @@ export function LoopHabitTracker({
                     type="button"
                     onClick={() =>
                       onUpdateHistory(
-                        numericEditor.habit.id,
-                        numericEditor.date,
+                        renderedNumericEditor.habit.id,
+                        renderedNumericEditor.date,
                         numericState(
-                          numericEditor.habit,
+                          renderedNumericEditor.habit,
                           Math.max(0, (numericEditorState.value ?? 0) - 1),
                         ),
                       )
@@ -986,10 +1104,10 @@ export function LoopHabitTracker({
                     value={numericEditorState.value ?? 0}
                     onChange={(event) =>
                       onUpdateHistory(
-                        numericEditor.habit.id,
-                        numericEditor.date,
+                        renderedNumericEditor.habit.id,
+                        renderedNumericEditor.date,
                         numericState(
-                          numericEditor.habit,
+                          renderedNumericEditor.habit,
                           Number(event.target.value),
                         ),
                       )
@@ -1001,10 +1119,10 @@ export function LoopHabitTracker({
                     type="button"
                     onClick={() =>
                       onUpdateHistory(
-                        numericEditor.habit.id,
-                        numericEditor.date,
+                        renderedNumericEditor.habit.id,
+                        renderedNumericEditor.date,
                         numericState(
-                          numericEditor.habit,
+                          renderedNumericEditor.habit,
                           (numericEditorState.value ?? 0) + 1,
                         ),
                       )
@@ -1020,8 +1138,8 @@ export function LoopHabitTracker({
                     type="button"
                     onClick={() => {
                       onUpdateHistory(
-                        numericEditor.habit.id,
-                        numericEditor.date,
+                        renderedNumericEditor.habit.id,
+                        renderedNumericEditor.date,
                         { status: "skipped" },
                       );
                       setNumericEditor(null);
@@ -1039,38 +1157,40 @@ export function LoopHabitTracker({
                   </button>
                 </div>
               </div>
-            </motion.div>
-          </motion.div>
-        )}</AnimatePresence>,
+              </div>
+            </div>
+          ) : null}
+        </CssPresence>,
           document.body,
         )}
 
-      <AnimatePresence>{selectedHabit && (
-        <motion.div
-          {...fadeMotion()}
-          className="fixed inset-0 z-50 bg-black/65 surface-tint"
-          onClick={() => setSelectedHabit(null)}
-        >
-          <motion.aside
-            {...sidePanelMotion()}
-            role="dialog" aria-modal="true" aria-label="Habit analytics"
-            className="app-popup-surface ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
+      <CssPresence open={Boolean(selectedHabit)}>
+        {(state) => renderedSelectedHabit ? (
+          <div
+            data-state={state}
+            className="ui-presence-fade fixed inset-0 z-50 bg-black/65 surface-tint"
+            onClick={() => setSelectedHabit(null)}
           >
+            <aside
+              data-state={state}
+              role="dialog" aria-modal="true" aria-label="Habit analytics"
+              className="ui-presence-slide-right app-popup-surface ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
             <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 surface-tint">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
                   Analytics
                 </p>
                 <h2 className="truncate text-lg font-bold text-foreground">
-                  {selectedHabit.name}
+                  {renderedSelectedHabit.name}
                 </h2>
-                {selectedHabit.type !== "checkmark" && (
+                {renderedSelectedHabit.type !== "checkmark" && (
                   <p className="text-xs font-semibold text-muted-foreground">
-                    {getHabitTargetLabel(selectedHabit)}
+                    {getHabitTargetLabel(renderedSelectedHabit)}
                   </p>
                 )}
-                {isSystemHabit(selectedHabit) && (
+                {isSystemHabit(renderedSelectedHabit) && (
                   <p className="mt-0.5 text-[11px] font-medium text-muted-foreground">
                     Built-in · Archive only
                   </p>
@@ -1081,7 +1201,7 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={() => {
-                      onEdit(selectedHabit);
+                      onEdit(renderedSelectedHabit);
                       setSelectedHabit(null);
                     }}
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-primary/10 hover:text-primary"
@@ -1094,7 +1214,7 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     onClick={async () => {
-                      await onArchive(selectedHabit.id);
+                      await onArchive(renderedSelectedHabit.id);
                       setSelectedHabit(null);
                     }}
                     className="flex h-9 w-9 items-center justify-center rounded-xl text-muted-foreground ui-control hover:bg-amber-500/10 hover:text-amber-600"
@@ -1103,7 +1223,7 @@ export function LoopHabitTracker({
                     <Archive className="h-4 w-4" />
                   </button>
                 )}
-                {onDelete && !isSystemHabit(selectedHabit) && (
+                {onDelete && !isSystemHabit(renderedSelectedHabit) && (
                   <button
                     type="button"
                     onClick={() => setConfirmingDelete(true)}
@@ -1132,14 +1252,14 @@ export function LoopHabitTracker({
                 <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs">
                   <p className="font-bold text-red-200">Delete Habit & History?</p>
                   <p className="mt-1 text-red-300/90 leading-relaxed">
-                    Delete "{selectedHabit.name}" from your habits and templates? Saved check-ins will remain in past day reviews.
+                    Delete "{renderedSelectedHabit.name}" from your habits and templates? Saved check-ins will remain in past day reviews.
                   </p>
                   <div className="mt-3 flex gap-2">
                     <button
                       type="button"
                       onClick={async () => {
                         try {
-                          await onDelete!(selectedHabit.id);
+                          await onDelete!(renderedSelectedHabit.id);
                           toast.success('Habit deleted');
                           setSelectedHabit(null);
                           setConfirmingDelete(false);
@@ -1202,7 +1322,7 @@ export function LoopHabitTracker({
                 <div className="flex items-center gap-4">
                   <ScoreRing
                     percent={completionPercent(
-                      selectedHabit,
+                      renderedSelectedHabit,
                       historyLogs,
                       monthDates,
                     )}
@@ -1214,7 +1334,7 @@ export function LoopHabitTracker({
                       </p>
                       <p className="text-sm font-bold text-foreground">
                         {completionPercent(
-                          selectedHabit,
+                          renderedSelectedHabit,
                           historyLogs,
                           monthDates,
                         )}
@@ -1228,7 +1348,7 @@ export function LoopHabitTracker({
                       <p className="text-sm font-bold text-foreground">
                         {formatDelta(
                           scoreDelta(
-                            selectedHabit,
+                            renderedSelectedHabit,
                             historyLogs,
                             monthDates,
                             previousMonthDates,
@@ -1243,7 +1363,7 @@ export function LoopHabitTracker({
                       <p className="text-sm font-bold text-foreground">
                         {formatDelta(
                           scoreDelta(
-                            selectedHabit,
+                            renderedSelectedHabit,
                             historyLogs,
                             yearDates.slice(0, 90),
                             yearDates.slice(90, 180),
@@ -1258,9 +1378,9 @@ export function LoopHabitTracker({
                       <p className="text-sm font-bold text-foreground">
                         {
                           Object.values(
-                            historyLogs[selectedHabit.id] ?? {},
+                            historyLogs[renderedSelectedHabit.id] ?? {},
                           ).filter(
-                            (state) => getIntensity(selectedHabit, state) >= 1,
+                            (state) => getIntensity(renderedSelectedHabit, state) >= 1,
                           ).length
                         }
                       </p>
@@ -1269,7 +1389,7 @@ export function LoopHabitTracker({
                 </div>
               </section>
 
-              {selectedHabit.trackStreaks !== false && <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
+              {renderedSelectedHabit.trackStreaks !== false && <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
                   <Trophy className="h-4 w-4 text-primary" />
                   Best streaks
@@ -1281,7 +1401,7 @@ export function LoopHabitTracker({
                     </p>
                     <p className="mt-1 text-xl font-bold text-foreground">
                       {selectedHabitStats?.current ??
-                        calculateScheduledStreak(selectedHabit, historyLogs)}
+                        calculateScheduledStreak(renderedSelectedHabit, historyLogs)}
                     </p>
                   </div>
                   <div className="app-glass-surface rounded-lg border border-border bg-background/45 p-2">
@@ -1378,18 +1498,18 @@ export function LoopHabitTracker({
                             );
                           }
                           const state = getState(
-                            selectedHabit,
+                            renderedSelectedHabit,
                             historyLogs,
                             date,
                           );
-                          const intensity = getIntensity(selectedHabit, state);
+                          const intensity = getIntensity(renderedSelectedHabit, state);
                           return (
                             <button
                               key={date}
                               type="button"
                               onClick={() =>
                                 setOverrideEditor({
-                                  habit: selectedHabit,
+                                  habit: renderedSelectedHabit,
                                   date,
                                 })
                               }
@@ -1398,7 +1518,7 @@ export function LoopHabitTracker({
                                   ? "text-white"
                                   : "text-foreground/70"
                               }`}
-                              aria-label={`Edit ${selectedHabit.name} on ${date}`}
+                              aria-label={`Edit ${renderedSelectedHabit.name} on ${date}`}
                             >
                               {format(new Date(`${date}T00:00:00`), "d")}
                             </button>
@@ -1420,7 +1540,7 @@ export function LoopHabitTracker({
                       (date) => new Date(`${date}T00:00:00`).getDay() === day,
                     );
                     const value =
-                      completionPercent(selectedHabit, historyLogs, dayDates) /
+                      completionPercent(renderedSelectedHabit, historyLogs, dayDates) /
                       100;
                     return (
                       <div
@@ -1465,161 +1585,67 @@ export function LoopHabitTracker({
                 </div>
               </section>
             </div>
-          </motion.aside>
-        </motion.div>
-      )}</AnimatePresence>
+          </aside>
+        </div>
+        ) : null}
+      </CssPresence>
 
-      <AnimatePresence>{overrideEditor && (
-        <motion.div
-          {...fadeMotion()}
-          className="fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 surface-tint"
-          onClick={() => setOverrideEditor(null)}
-        >
-          <motion.div
-            {...surfaceMotion()}
-            role="dialog" aria-modal="true" aria-label="Habit override"
-            className="app-popup-surface w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-            onClick={(event) => event.stopPropagation()}
+      <CssPresence open={Boolean(overrideEditor)}>
+        {(state) => renderedOverrideEditor ? (
+          <div
+            data-state={state}
+            className="ui-presence-fade fixed inset-0 z-[60] flex items-center justify-center bg-black/55 px-4 surface-tint"
+            onClick={() => setOverrideEditor(null)}
           >
-            <div className="mb-3 flex items-start justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
-                  Override
-                </p>
-                <h3 className="truncate text-sm font-bold text-foreground">
-                  {overrideEditor.habit.name}
-                </h3>
-                <p className="text-xs font-semibold text-muted-foreground">
-                  {overrideEditor.date}
-                </p>
-              </div>
-              <button
-                type="button"
-                onClick={() => setOverrideEditor(null)}
-                className="ui-control flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
-                aria-label="Close override editor"
-              >
-                <X className="h-4 w-4" />
-              </button>
-            </div>
-
-            {overrideEditor.habit.type === "checkmark" ? (
-              <div className="grid grid-cols-3 gap-2">
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateHistory(
-                      overrideEditor.habit.id,
-                      overrideEditor.date,
-                      { status: "finished" },
-                    )
-                  }
-                  className="h-10 rounded-xl bg-primary text-xs font-bold text-primary-foreground"
-                >
-                  Check
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateHistory(
-                      overrideEditor.habit.id,
-                      overrideEditor.date,
-                      { status: "skipped" },
-                    )
-                  }
-                  className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  Skip
-                </button>
-                <button
-                  type="button"
-                  onClick={() =>
-                    onUpdateHistory(
-                      overrideEditor.habit.id,
-                      overrideEditor.date,
-                      { status: "pending" },
-                    )
-                  }
-                  className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
-                >
-                  Uncheck
-                </button>
-              </div>
-            ) : (
-              <div className="space-y-2">
-                <div className="flex items-center gap-2">
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const state = getState(
-                        overrideEditor.habit,
-                        historyLogs,
-                        overrideEditor.date,
-                      );
-                      onUpdateHistory(
-                        overrideEditor.habit.id,
-                        overrideEditor.date,
-                        numericState(
-                          overrideEditor.habit,
-                          Math.max(0, (state.value ?? 0) - 1),
-                        ),
-                      );
-                    }}
-                    className="h-10 w-10 rounded-xl border border-border text-sm font-bold"
-                  >
-                    -
-                  </button>
-                  <input
-                    type="number"
-                    min={0}
-                    value={
-                      getState(
-                        overrideEditor.habit,
-                        historyLogs,
-                        overrideEditor.date,
-                      ).value ?? 0
-                    }
-                    onChange={(event) =>
-                      onUpdateHistory(
-                        overrideEditor.habit.id,
-                        overrideEditor.date,
-                        numericState(
-                          overrideEditor.habit,
-                          Number(event.target.value),
-                        ),
-                      )
-                    }
-                    className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-center text-sm font-bold outline-none"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const state = getState(
-                        overrideEditor.habit,
-                        historyLogs,
-                        overrideEditor.date,
-                      );
-                      onUpdateHistory(
-                        overrideEditor.habit.id,
-                        overrideEditor.date,
-                        numericState(
-                          overrideEditor.habit,
-                          (state.value ?? 0) + 1,
-                        ),
-                      );
-                    }}
-                    className="h-10 w-10 rounded-xl bg-primary text-sm font-bold text-primary-foreground"
-                  >
-                    +
-                  </button>
+            <div
+              data-state={state}
+              role="dialog" aria-modal="true" aria-label="Habit override"
+              className="ui-presence-surface app-popup-surface w-full max-w-xs rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+              onClick={(event) => event.stopPropagation()}
+            >
+              <div className="mb-3 flex items-start justify-between gap-3">
+                <div className="min-w-0">
+                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/80">
+                    Override
+                  </p>
+                  <h3 className="truncate text-sm font-bold text-foreground">
+                    {renderedOverrideEditor.habit.name}
+                  </h3>
+                  <p className="text-xs font-semibold text-muted-foreground">
+                    {renderedOverrideEditor.date}
+                  </p>
                 </div>
-                <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setOverrideEditor(null)}
+                  className="ui-control flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground hover:bg-muted hover:text-foreground"
+                  aria-label="Close override editor"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+
+              {renderedOverrideEditor.habit.type === "checkmark" ? (
+                <div className="grid grid-cols-3 gap-2">
                   <button
                     type="button"
                     onClick={() =>
                       onUpdateHistory(
-                        overrideEditor.habit.id,
-                        overrideEditor.date,
+                        renderedOverrideEditor.habit.id,
+                        renderedOverrideEditor.date,
+                        { status: "finished" },
+                      )
+                    }
+                    className="h-10 rounded-xl bg-primary text-xs font-bold text-primary-foreground"
+                  >
+                    Check
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      onUpdateHistory(
+                        renderedOverrideEditor.habit.id,
+                        renderedOverrideEditor.date,
                         { status: "skipped" },
                       )
                     }
@@ -1631,21 +1657,118 @@ export function LoopHabitTracker({
                     type="button"
                     onClick={() =>
                       onUpdateHistory(
-                        overrideEditor.habit.id,
-                        overrideEditor.date,
+                        renderedOverrideEditor.habit.id,
+                        renderedOverrideEditor.date,
                         { status: "pending" },
                       )
                     }
                     className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
                   >
-                    Clear
+                    Uncheck
                   </button>
                 </div>
-              </div>
-            )}
-          </motion.div>
-        </motion.div>
-      )}</AnimatePresence>
+              ) : (
+                <div className="space-y-2">
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const state = getState(
+                          renderedOverrideEditor.habit,
+                          historyLogs,
+                          renderedOverrideEditor.date,
+                        );
+                        onUpdateHistory(
+                          renderedOverrideEditor.habit.id,
+                          renderedOverrideEditor.date,
+                          numericState(
+                            renderedOverrideEditor.habit,
+                            Math.max(0, (state.value ?? 0) - 1),
+                          ),
+                        );
+                      }}
+                      className="h-10 w-10 rounded-xl border border-border text-sm font-bold"
+                    >
+                      -
+                    </button>
+                    <input
+                      type="number"
+                      min={0}
+                      value={
+                        getState(
+                          renderedOverrideEditor.habit,
+                          historyLogs,
+                          renderedOverrideEditor.date,
+                        ).value ?? 0
+                      }
+                      onChange={(event) =>
+                        onUpdateHistory(
+                          renderedOverrideEditor.habit.id,
+                          renderedOverrideEditor.date,
+                          numericState(
+                            renderedOverrideEditor.habit,
+                            Number(event.target.value),
+                          ),
+                        )
+                      }
+                      className="h-10 min-w-0 flex-1 rounded-xl border border-border bg-muted/50 px-3 text-center text-sm font-bold outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const state = getState(
+                          renderedOverrideEditor.habit,
+                          historyLogs,
+                          renderedOverrideEditor.date,
+                        );
+                        onUpdateHistory(
+                          renderedOverrideEditor.habit.id,
+                          renderedOverrideEditor.date,
+                          numericState(
+                            renderedOverrideEditor.habit,
+                            (state.value ?? 0) + 1,
+                          ),
+                        );
+                      }}
+                      className="h-10 w-10 rounded-xl bg-primary text-sm font-bold text-primary-foreground"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateHistory(
+                          renderedOverrideEditor.habit.id,
+                          renderedOverrideEditor.date,
+                          { status: "skipped" },
+                        )
+                      }
+                      className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      Skip
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        onUpdateHistory(
+                          renderedOverrideEditor.habit.id,
+                          renderedOverrideEditor.date,
+                          { status: "pending" },
+                        )
+                      }
+                      className="ui-control h-10 rounded-xl border border-border text-xs font-bold text-muted-foreground hover:bg-muted hover:text-foreground"
+                    >
+                      Clear
+                    </button>
+                  </div>
+                </div>
+              )}
+            </div>
+          </div>
+        ) : null}
+      </CssPresence>
     </section>
   );
 }

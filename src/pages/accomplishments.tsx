@@ -5,25 +5,23 @@ import { useSettings } from '@/context/SettingsContext';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { formatDurationSeconds } from '@/utils/focusTime';
-import { surfaceMotion } from '@/lib/uiMotion';
 import { Skeleton } from '@/components/ui/skeleton';
 import * as React from "react";
-import { useState, useMemo, useEffect } from "react";
+import { useState, useMemo, useEffect, useRef } from "react";
 import { endOfMonth, format, parseISO } from "date-fns";
-import { motion } from "framer-motion";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
 import { DayRating } from "@/components/DayRating";
 import { Search, CalendarDays, ChevronRight, Star } from "lucide-react";
 
+const ARCHIVE_PAGE_SIZE = 36;
+
 function EntryCard({
   entry,
   onClick,
-  index,
 }: {
   entry: ReflectionEntry;
   onClick: (anchor: HTMLElement) => void;
-  index: number;
 }) {
   const custom = parseJournal(entry.journal);
   const ratingScale = journalRatingScale(entry);
@@ -63,7 +61,7 @@ function EntryCard({
   const filledCount = fields.filter((f) => f.text).length;
 
   return (
-    <motion.div
+    <div
       role="button"
       tabIndex={0}
       onKeyDown={(e) => {
@@ -72,11 +70,10 @@ function EntryCard({
           onClick(e.currentTarget);
         }
       }}
-      {...surfaceMotion()}
       onClick={event => onClick(event.currentTarget)}
       data-keyboard-item={entry.date}
       data-testid={`card-accomplishment-${entry.date}`}
-      className="w-full text-left group cursor-pointer"
+      className="ui-enter-surface w-full text-left group cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_260px]"
     >
       <div className="app-glass-surface h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
         {/* Card header */}
@@ -129,7 +126,7 @@ function EntryCard({
           Tap to read full entry →
         </div>
       </div>
-    </motion.div>
+    </div>
   );
 }
 
@@ -148,6 +145,8 @@ export default function accomplishments() {
   const chillTotal = totalChillSeconds(chillSessions, chillMonthStart, chillMonthEnd);
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [ratingFilter, setRatingFilter] = useState("all");
+  const [visibleCount, setVisibleCount] = useState(ARCHIVE_PAGE_SIZE);
+  const loadMoreRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     if (!isLoaded) return;
@@ -196,6 +195,32 @@ export default function accomplishments() {
     });
   }, [reflections, searchQuery, monthFilter, showFavOnly, ratingFilter]);
 
+  useEffect(() => {
+    setVisibleCount(ARCHIVE_PAGE_SIZE);
+  }, [searchQuery, monthFilter, showFavOnly, ratingFilter]);
+
+  const visibleEntries = useMemo(
+    () => filteredEntries.slice(0, visibleCount),
+    [filteredEntries, visibleCount],
+  );
+  const hasMoreEntries = visibleCount < filteredEntries.length;
+
+  useEffect(() => {
+    if (!hasMoreEntries) return;
+    const node = loadMoreRef.current;
+    if (!node || typeof IntersectionObserver === "undefined") return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          setVisibleCount((prev) => Math.min(filteredEntries.length, prev + ARCHIVE_PAGE_SIZE));
+        }
+      },
+      { rootMargin: "320px 0px" },
+    );
+    observer.observe(node);
+    return () => observer.disconnect();
+  }, [hasMoreEntries, filteredEntries.length]);
+
   const uniqueMonths = useMemo(() => {
     const months = new Set<string>();
     reflections.forEach((e) => months.add(e.date.substring(0, 7)));
@@ -229,9 +254,7 @@ export default function accomplishments() {
         <div className="w-full flex flex-col gap-6">
           {error && <div role="status" className="rounded-xl border border-amber-500/25 bg-amber-500/10 px-4 py-3 text-xs text-amber-700 dark:text-amber-200">{error}</div>}
           {/* ── Page Header ── */}
-          <motion.div
-            {...surfaceMotion()}
-          >
+          <div className="ui-enter-surface">
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
@@ -245,12 +268,11 @@ export default function accomplishments() {
             </p>
             {chillTotal > 0 && <Link href="/focus?tab=break" className="mt-2 inline-flex rounded-lg bg-teal-600/10 px-2 py-1 text-xs font-medium text-teal-800 hover:underline dark:text-teal-200">Break Time · {chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</Link>}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
-          </motion.div>
+          </div>
 
           {/* ── Filters ── */}
-          <motion.div
-            {...surfaceMotion()}
-            className="flex flex-col gap-3"
+          <div
+            className="ui-enter-surface flex flex-col gap-3"
           >
             {/* Search */}
             <div className="relative flex-1">
@@ -336,13 +358,12 @@ export default function accomplishments() {
                 )}
               </button>
             </div>
-          </motion.div>
+          </div>
 
           {/* ── Grid or empty state ── */}
           {filteredEntries.length === 0 ? (
-            <motion.div
-              {...surfaceMotion()}
-              className="flex flex-col items-center justify-center py-20 gap-5 text-center"
+            <div
+              className="ui-enter-surface flex flex-col items-center justify-center py-20 gap-5 text-center"
             >
               <div className="w-16 h-16 rounded-2xl bg-muted/80 border border-border/50 flex items-center justify-center">
                 {showFavOnly ? (
@@ -367,18 +388,30 @@ export default function accomplishments() {
                     : "Try a different search term or change the month filter."}
                 </p>
               </div>
-            </motion.div>
-          ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-10">
-              {filteredEntries.map((entry, i) => (
-                <EntryCard
-                  key={entry.date}
-                  entry={entry}
-                  onClick={anchor => { setEntryOpener(anchor); setSelectedEntry(entry); }}
-                  index={i}
-                />
-              ))}
             </div>
+          ) : (
+            <>
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pb-6">
+                {visibleEntries.map((entry) => (
+                  <EntryCard
+                    key={entry.date}
+                    entry={entry}
+                    onClick={anchor => { setEntryOpener(anchor); setSelectedEntry(entry); }}
+                  />
+                ))}
+              </div>
+              {hasMoreEntries && (
+                <div ref={loadMoreRef} className="flex justify-center pb-10">
+                  <button
+                    type="button"
+                    onClick={() => setVisibleCount((prev) => Math.min(filteredEntries.length, prev + ARCHIVE_PAGE_SIZE))}
+                    className="rounded-xl border border-border/70 bg-card px-4 py-2 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
+                  >
+                    Show more entries ({filteredEntries.length - visibleCount} remaining)
+                  </button>
+                </div>
+              )}
+            </>
           )}
         </div>
       </main>

@@ -1,6 +1,6 @@
 import { useDayCycle } from '@/hooks/useDayCycle';
 import * as React from "react";
-import { AnimatePresence, motion } from "framer-motion";
+import { CssPresence } from "@/components/ui/css-motion";
 import { BookOpen, Check, LoaderCircle, Save, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import type { ReflectionEntry } from "@/hooks/useReflections";
@@ -148,26 +148,21 @@ export function TodayJournalModal({
           : "Your unfinished writing is saved on this device";
 
   return (
-    <AnimatePresence>
-      {isOpen && (
-        <motion.div
-          className="fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/60 px-4 pb-8 pt-[min(12vh,6rem)] surface-tint"
-          initial={{ opacity: 0 }}
-          animate={{ opacity: 1 }}
-          exit={{ opacity: 0 }}
+    <CssPresence open={isOpen}>
+      {(presenceState) => (
+        <div
+          data-state={presenceState}
+          className="ui-presence-fade fixed inset-0 z-[100] flex items-start justify-center overflow-y-auto bg-black/60 px-4 pb-8 pt-[min(12vh,6rem)] surface-tint"
           onMouseDown={(event) => {
             if (event.target === event.currentTarget && !isSaving) closeJournal();
           }}
         >
-          <motion.section
+          <section
             role="dialog"
             aria-modal="true"
             aria-labelledby="today-journal-title"
-            initial={{ opacity: 0, y: 18, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 10, scale: 0.98 }}
-            transition={{ duration: 0.2 }}
-            className="app-popup-surface w-full max-w-2xl overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint"
+            data-state={presenceState}
+            className="ui-presence-surface app-popup-surface w-full max-w-2xl overflow-hidden rounded-3xl border border-primary/25 bg-background/95 shadow-[0_30px_100px_-25px_rgba(0,0,0,.85)] surface-tint"
             onMouseDown={(event) => event.stopPropagation()}
           >
             <div className="flex items-start justify-between gap-4 border-b border-border/60 px-5 py-5 sm:px-7">
@@ -225,9 +220,9 @@ export function TodayJournalModal({
                 </div>
               </div>
             </form>
-          </motion.section>
-        </motion.div>
+          </section>
+        </div>
       )}
-    </AnimatePresence>
+    </CssPresence>
   );
 }

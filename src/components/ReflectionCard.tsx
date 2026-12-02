@@ -1,6 +1,5 @@
 import * as React from "react";
 import { cn } from "@/lib/utils";
-import { motion } from "framer-motion";
 
 export type ReflectionType = "wrong" | "good" | "improve";
 
@@ -53,7 +52,7 @@ const config = {
   },
 };
 
-export function ReflectionCard({ type, value, onChange, index }: ReflectionCardProps) {
+export function ReflectionCard({ type, value, onChange }: ReflectionCardProps) {
   const c = config[type];
   const textareaRef = React.useRef<HTMLTextAreaElement>(null);
 
@@ -72,12 +71,9 @@ export function ReflectionCard({ type, value, onChange, index }: ReflectionCardP
   }, [value]);
 
   return (
-    <motion.div
-      initial={{ opacity: 0, y: 20 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.5, delay: index * 0.1, ease: [0.22, 1, 0.36, 1] }}
+    <div
       className={cn(
-        "relative rounded-2xl border border-l-[5px] overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300 h-full flex flex-col",
+        "ui-enter-surface relative rounded-2xl border border-l-[5px] overflow-hidden shadow-sm hover:shadow-md transition-shadow duration-300 h-full flex flex-col",
         c.bgClass,
         c.borderClass,
         c.borderAccent
@@ -130,6 +126,6 @@ export function ReflectionCard({ type, value, onChange, index }: ReflectionCardP
           </span>
         )}
       </div>
-    </motion.div>
+    </div>
   );
 }

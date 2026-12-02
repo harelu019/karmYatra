@@ -1,5 +1,4 @@
 import { CircleHelp } from 'lucide-react';
-import { UI_EASE, UI_TRANSITION, collapseMotion } from '@/lib/uiMotion';
 import { SidebarSelectionMarker } from './SidebarSelectionMarker';
 import { useResizableSidebar } from '@/hooks/useResizableSidebar';
 import { SIDEBAR_COLLAPSED_WIDTH, SIDEBAR_MIN_WIDTH, SIDEBAR_MAX_WIDTH } from '@/utils/sidebarGeometry';
@@ -10,7 +9,8 @@ import { FocusLabel } from "@/components/FocusLabel";
 import * as React from 'react';
 import { useState, useEffect } from 'react';
 import { Link, useLocation } from 'wouter';
-import { motion, AnimatePresence, useReducedMotion } from 'framer-motion';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
+import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
 import {
   Sun,
   CalendarClock,
@@ -42,7 +42,6 @@ import { SidebarConnectionStatus } from './SidebarConnectionStatus';
 import { DropdownMenu, DropdownMenuTrigger, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator } from '@/components/ui/dropdown-menu';
 
 const STORAGE_GROWTH_OPEN_KEY = 'lumina_sidebar_growth_open';
-const SIDEBAR_EASE = UI_EASE;
 
 
 export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
@@ -95,7 +94,7 @@ export function AppSidebar({
   const showHints = useShortcutHints(settings);
   const helpTrigger = React.useRef<HTMLButtonElement>(null);
   const asideRef = React.useRef<HTMLElement>(null);
-  const systemReducedMotion = useReducedMotion();
+  const systemReducedMotion = usePrefersReducedMotion();
   const { isCollapsed, setIsCollapsed, expandedWidth, isResizing, width, handleProps } = useResizableSidebar();
 
   const syncFrameSidebarWidth = React.useCallback((nextWidth: number) => {
@@ -208,33 +207,17 @@ export function AppSidebar({
           <Icon className="h-[18px] w-[18px]" strokeWidth={isActive ? 2.35 : 1.9} />
         </span>
 
-        <AnimatePresence initial={false}>
-          {!collapsed && (
-            <motion.span
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={UI_TRANSITION}
-              className="relative z-10 truncate flex-1 overflow-hidden whitespace-nowrap"
-            >
-              {item.renderLabel ? item.renderLabel() : item.label}
-            </motion.span>
-          )}
-        </AnimatePresence>
+        {!collapsed && (
+          <span className="ui-enter-fade relative z-10 truncate flex-1 overflow-hidden whitespace-nowrap">
+            {item.renderLabel ? item.renderLabel() : item.label}
+          </span>
+        )}
 
-        <AnimatePresence initial={false}>
-          {!collapsed && typeof item.badge === 'number' && item.badge > 0 && (
-            <motion.span
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              transition={UI_TRANSITION}
-              className={`sidebar-badge relative z-10 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}
-            >
-              {item.badge}
-            </motion.span>
-          )}
-        </AnimatePresence>
+        {!collapsed && typeof item.badge === 'number' && item.badge > 0 && (
+          <span className={`ui-enter-fade sidebar-badge relative z-10 px-1.5 py-0.5 rounded-md text-[10px] font-bold tabular-nums shrink-0 ${item.badgeColor}`}>
+            {item.badge}
+          </span>
+        )}
 
       </Link>
     );
@@ -264,20 +247,12 @@ export function AppSidebar({
           <div className="sidebar-brandmark flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-primary-foreground">
             <BrandIcon />
           </div>
-          <AnimatePresence initial={false}>
-            {!collapsed && (
-              <motion.div
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                transition={UI_TRANSITION}
-                className="flex min-w-0 flex-col items-start gap-1 overflow-visible whitespace-nowrap"
-              >
-                <span className="sidebar-wordmark font-serif text-[20px] font-black tracking-tight leading-none">karmyatra.</span>
-                <span className="text-[9px] font-mono font-medium tracking-wide text-muted-foreground">v{__APP_VERSION__}</span>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {!collapsed && (
+            <div className="ui-enter-fade flex min-w-0 flex-col items-start gap-1 overflow-visible whitespace-nowrap">
+              <span className="sidebar-wordmark font-serif text-[20px] font-black tracking-tight leading-none">karmyatra.</span>
+              <span className="text-[9px] font-mono font-medium tracking-wide text-muted-foreground">v{__APP_VERSION__}</span>
+            </div>
+          )}
         </Link>
 
         {/* Mobile close */}
@@ -295,35 +270,21 @@ export function AppSidebar({
       <div className="sidebar-navigation relative z-10 min-h-0 flex-1 overflow-y-auto overscroll-contain px-2 py-3 space-y-4">
         {/* Work */}
         <div className="space-y-1">
-          <AnimatePresence initial={false}>
-            {!collapsed && (
-              <motion.span
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden"
-              >
-                Work
-              </motion.span>
-            )}
-          </AnimatePresence>
+          {!collapsed && (
+            <span className="ui-enter-fade sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden">
+              Work
+            </span>
+          )}
           {PRIMARY_NAV.map(item => renderNavLink(item, collapsed))}
         </div>
 
         {/* Progress */}
         <div className="space-y-1 pt-2 border-t border-border/40">
-          <AnimatePresence initial={false}>
-            {!collapsed && (
-              <motion.span
-                initial={{ opacity: 0 }}
-                animate={{ opacity: 1 }}
-                exit={{ opacity: 0 }}
-                className="sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden"
-              >
-                Progress
-              </motion.span>
-            )}
-          </AnimatePresence>
+          {!collapsed && (
+            <span className="ui-enter-fade sidebar-section-label text-[9px] font-extrabold uppercase tracking-[0.2em] px-2.5 py-1 block overflow-hidden">
+              Progress
+            </span>
+          )}
           {SECONDARY_NAV.map(item => renderNavLink(item, collapsed))}
         </div>
 
@@ -345,16 +306,9 @@ export function AppSidebar({
                 <span>Review</span>
                 <ChevronDown className={`w-3.5 h-3.5 transition-transform duration-200 ${isGrowthOpen ? 'rotate-180' : ''}`} />
               </button>
-              <AnimatePresence initial={false}>
-                {isGrowthOpen && (
-                  <motion.div
-                    {...collapseMotion()}
-                    className="overflow-hidden space-y-1 pt-1"
-                  >
-                    {GROWTH_NAV.map(item => renderNavLink(item, collapsed))}
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              <CssCollapse open={isGrowthOpen} innerClassName="space-y-1 pt-1">
+                {GROWTH_NAV.map(item => renderNavLink(item, collapsed))}
+              </CssCollapse>
             </div>
           ) : (
             GROWTH_NAV.map(item => renderNavLink(item, collapsed))
@@ -435,14 +389,17 @@ export function AppSidebar({
   return (
     <>
       {/* Resize follows the pointer; only snap and shortcut changes animate. */}
-      <motion.aside
+      <aside
         ref={asideRef}
-        initial={false}
-        animate={{ width }}
-        onUpdate={(latest) => {
-          if (typeof latest.width === 'number') syncFrameSidebarWidth(latest.width);
+        style={{
+          width,
+          transitionProperty: 'width',
+          transitionDuration:
+            settings.reduceMotion || systemReducedMotion || (isResizing && width !== SIDEBAR_COLLAPSED_WIDTH && width !== SIDEBAR_MIN_WIDTH)
+              ? '0ms'
+              : '200ms',
+          transitionTimingFunction: 'cubic-bezier(0.2, 0.8, 0.2, 1)',
         }}
-        transition={{ duration: settings.reduceMotion || systemReducedMotion ? 0 : isResizing && width !== SIDEBAR_COLLAPSED_WIDTH && width !== SIDEBAR_MIN_WIDTH ? 0 : 0.2, ease: SIDEBAR_EASE }}
         aria-label="Main navigation"
         className="sidebar-shell relative hidden h-full shrink-0 flex-col overflow-visible select-none sticky top-0 z-30 md:flex"
       >
@@ -467,33 +424,28 @@ export function AppSidebar({
             </svg>
           </span>
         </div>
-      </motion.aside>
+      </aside>
 
       {/* Mobile Backdrop & Drawer */}
-      <AnimatePresence>
-        {isMobileOpen && (
+      <CssPresence open={isMobileOpen}>
+        {(state) => (
           <div className="md:hidden fixed inset-0 z-50 flex">
             {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+            <div
+              data-state={state}
               onClick={onMobileClose}
-              className="fixed inset-0 bg-black/60 surface-tint"
+              className="ui-presence-fade fixed inset-0 bg-black/60 surface-tint"
             />
             {/* Drawer */}
-            <motion.div
-              initial={{ x: -280 }}
-              animate={{ x: 0 }}
-              exit={{ x: -280 }}
-              transition={UI_TRANSITION}
-              className="sidebar-shell relative z-10 h-full w-72 text-sidebar-foreground"
+            <div
+              data-state={state}
+              className="ui-presence-slide-left sidebar-shell relative z-10 h-full w-72 text-sidebar-foreground"
             >
               {sidebarBody(false)}
-            </motion.div>
+            </div>
           </div>
         )}
-      </AnimatePresence>
+      </CssPresence>
     </>
   );
 }

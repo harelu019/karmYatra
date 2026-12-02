@@ -1,6 +1,5 @@
 import * as React from "react";
 import { Plus, Trash2, BrainCircuit } from "lucide-react";
-import { motion, AnimatePresence } from "framer-motion";
 
 interface DistractionParkingLotProps {
   distractions: string[];
@@ -64,28 +63,23 @@ export function DistractionParkingLot({
 
       {distractions.length > 0 && (
         <div className="flex flex-col gap-1.5 max-h-48 overflow-y-auto pt-1">
-          <AnimatePresence>
-            {distractions.map((item, idx) => (
-              <motion.div
-                key={idx}
-                initial={{ opacity: 0, y: 4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, x: -8 }}
-                className="app-row group flex items-center justify-between gap-2 border-t border-border/30 py-2 text-xs text-foreground"
+          {distractions.map((item, idx) => (
+            <div
+              key={idx}
+              className="ui-enter-surface app-row group flex items-center justify-between gap-2 border-t border-border/30 py-2 text-xs text-foreground"
+            >
+              <span className="truncate flex-1">{item}</span>
+              <button
+                type="button"
+                onClick={() => onRemove(idx)}
+                className="text-muted-foreground hover:text-destructive transition-opacity"
+                aria-label={`Remove parked thought: ${item}`}
+                title="Remove thought"
               >
-                <span className="truncate flex-1">{item}</span>
-                <button
-                  type="button"
-                  onClick={() => onRemove(idx)}
-                  className="text-muted-foreground hover:text-destructive transition-opacity"
-                  aria-label={`Remove parked thought: ${item}`}
-                  title="Remove thought"
-                >
-                  <Trash2 className="w-3.5 h-3.5" />
-                </button>
-              </motion.div>
-            ))}
-          </AnimatePresence>
+                <Trash2 className="w-3.5 h-3.5" />
+              </button>
+            </div>
+          ))}
         </div>
       )}
     </div>

@@ -1,5 +1,5 @@
 import { DateField } from '@/components/ui/date-field';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { useSettings } from '@/context/SettingsContext';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/context/AuthContext';
@@ -89,7 +89,6 @@ export function SmartCaptureInput({
   const [captureFocused, setCaptureFocused] = useState(false);
   const { user } = useAuth();
   const { settings } = useSettings();
-  const reducedMotion = useReducedMotion() || settings.reduceMotion;
   const detailsId = useId();
   const uid = user?.uid ?? '';
   const draftKey = captureDraftKey(uid, captureScope);
@@ -312,7 +311,7 @@ export function SmartCaptureInput({
         onFocusCapture={inline ? () => setCaptureFocused(true) : undefined}
         onBlurCapture={inline ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCaptureFocused(false); } : undefined}
       >
-        <AnimatePresence initial={false}>{draftRestored && <motion.div key="restored-draft" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .2 }} className="overflow-hidden"><div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span>Draft restored · continue where you left off</span><button type="button" onClick={() => { setRawText(''); setFields({}); setShowDetails(false); setDraftRestored(false); inputRef.current?.focus(); }} className="rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground">Discard draft</button></div></motion.div>}</AnimatePresence>
+        <CssCollapse open={draftRestored}><div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span>Draft restored · continue where you left off</span><button type="button" onClick={() => { setRawText(''); setFields({}); setShowDetails(false); setDraftRestored(false); inputRef.current?.focus(); }} className="rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground">Discard draft</button></div></CssCollapse>
         {!inline && inheritedLabels.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"><span className="font-semibold">Last used attributes</span>{inheritedLabels.map((label, index) => <span key={index} className="rounded-md border border-primary/20 bg-primary/5 px-1.5 py-1 text-primary">{label}</span>)}<button type="button" onClick={() => remember({})} title="Stop applying last used attributes to new tasks" aria-label="Reset last used task attributes" className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground"><X className="h-3 w-3" />Reset</button></div>}
         <form onSubmit={handleSave} className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
           <div className="capture-entry relative flex items-center">
@@ -353,25 +352,21 @@ export function SmartCaptureInput({
             )}
           </div>
 
-          <AnimatePresence initial={false}>
-            {inline && inheritedAttributes.length > 0 && (captureFocused || Boolean(rawText.trim()) || showDetails) && <motion.div
-              key="inherited-attributes" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: reducedMotion ? 0 : .18 }} className="overflow-hidden">
-              <div className="capture-inline-defaults" aria-label="Remembered task attributes">
-                <span>Using</span>
-                {inheritedAttributes.map(({ key, label }) => <button key={key} type="button" aria-label={`Stop remembering ${label}`}
-                  title={`Remove remembered ${label}`} onClick={() => {
-                    const next = { ...remembered };
-                    delete next[key];
-                    if (key === 'segmentId') delete next.segmentName;
-                    remember(next);
-                  }}>
-                  {label}<X aria-hidden="true" className="h-3 w-3" />
-                </button>)}
-                <button type="button" className="capture-reset" onClick={() => remember({})}>Clear defaults</button>
-              </div>
-            </motion.div>}
-          </AnimatePresence>
+          <CssCollapse open={Boolean(inline && inheritedAttributes.length > 0 && (captureFocused || Boolean(rawText.trim()) || showDetails))}>
+            <div className="capture-inline-defaults" aria-label="Remembered task attributes">
+              <span>Using</span>
+              {inheritedAttributes.map(({ key, label }) => <button key={key} type="button" aria-label={`Stop remembering ${label}`}
+                title={`Remove remembered ${label}`} onClick={() => {
+                  const next = { ...remembered };
+                  delete next[key];
+                  if (key === 'segmentId') delete next.segmentName;
+                  remember(next);
+                }}>
+                {label}<X aria-hidden="true" className="h-3 w-3" />
+              </button>)}
+              <button type="button" className="capture-reset" onClick={() => remember({})}>Clear defaults</button>
+            </div>
+          </CssCollapse>
 
           <div id={feedbackId} className="space-y-2 empty:hidden" aria-live="polite" aria-atomic="true">
             {compact && rawText.trim() && <p className="px-1 text-xs text-muted-foreground">
@@ -393,9 +388,8 @@ export function SmartCaptureInput({
           </div>
 
           {/* Feature-Full Attribute Grid */}
-          <AnimatePresence initial={false}>{showDetails && (
-            <motion.div id={detailsId} key="capture-details" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: reducedMotion ? 0 : .26, ease: [.22, 1, .36, 1] }} style={{ overflow: 'hidden' }}>
-            <div className={`${inline ? 'capture-inline-details grid gap-3 py-3' : 'app-glass-surface grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3'} sm:grid-cols-2 lg:grid-cols-4`}>
+          <CssCollapse open={showDetails}>
+            <div id={detailsId} className={`${inline ? 'capture-inline-details grid gap-3 py-3' : 'app-glass-surface grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3'} sm:grid-cols-2 lg:grid-cols-4`}>
               {/* Day input */}
               <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
                 Scheduled Day
@@ -575,8 +569,7 @@ export function SmartCaptureInput({
                 />
               </label>
             </div>
-            </motion.div>
-          )}</AnimatePresence>
+          </CssCollapse>
 
           {/* Quick Symbol Toolbar for Touch/Mobile & Desktop */}
           {!compact && <div className="flex flex-wrap items-center gap-1.5 pb-1 text-xs text-muted-foreground">

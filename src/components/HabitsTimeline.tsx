@@ -2,13 +2,12 @@ import { Skeleton } from '@/components/ui/skeleton';
 import { useWallClock } from "@/hooks/useWallClock";
 import {
   useEffect,
+  useMemo,
   useRef,
   useState,
   type MouseEvent as ReactMouseEvent,
   type TouchEvent as ReactTouchEvent,
 } from "react";
-import { AnimatePresence, motion } from "framer-motion";
-import { surfaceMotion } from "@/lib/uiMotion";
 import {
   ArrowUpDown,
   CalendarPlus,
@@ -24,6 +23,7 @@ import { SegmentCard } from "./SegmentCard";
 import type {
   HabitDefinition,
   HabitHistory,
+  HabitState,
   TimeSegment,
 } from "../types/habits";
 import type { SegmentTask } from "../types/tasks";
@@ -382,20 +382,41 @@ export function HabitsTimeline({
   const [quickLogDescription, setQuickLogDescription] = useState("");
   const nowHour = useNowHour(isToday);
   const nowTop = ALL_DAY_HEIGHT + nowHour * HOUR_HEIGHT;
-  const sleepBands = getSleepBands(sleepWindow);
-  const sleepHourRanges = getSleepHourRanges(sleepWindow);
-  const totalSleepMinutes = sleepHourRanges.reduce(
-    (sum, range) => sum + (range.end - range.start) * 60,
-    0,
+  const sleepBands = useMemo(() => getSleepBands(sleepWindow), [sleepWindow]);
+  const primarySleepHeight = useMemo(
+    () => (sleepBands.length > 0 ? Math.max(...sleepBands.map((b) => b.height)) : 0),
+    [sleepBands],
   );
-  const untrackedMinutes = getTimelineGaps(segments, incomingSegments).reduce((sum, gap) => {
-    const asleep = sleepOverlapMinutes(
-      gap.startHour,
-      gap.endHour,
-      sleepHourRanges,
-    );
-    return sum + Math.max(0, gap.minutes - asleep);
-  }, 0);
+  const sleepHourRanges = useMemo(() => getSleepHourRanges(sleepWindow), [sleepWindow]);
+  const totalSleepMinutes = useMemo(
+    () => sleepHourRanges.reduce((sum, range) => sum + (range.end - range.start) * 60, 0),
+    [sleepHourRanges],
+  );
+  const timelineGaps = useMemo(
+    () => getTimelineGaps(segments, incomingSegments),
+    [segments, incomingSegments],
+  );
+  const untrackedMinutes = useMemo(
+    () =>
+      timelineGaps.reduce((sum, gap) => {
+        const asleep = sleepOverlapMinutes(gap.startHour, gap.endHour, sleepHourRanges);
+        return sum + Math.max(0, gap.minutes - asleep);
+      }, 0),
+    [timelineGaps, sleepHourRanges],
+  );
+  const zIndices = useMemo(() => computeZIndices(segments), [segments]);
+  const segmentHabitStatesMap = useMemo(() => {
+    if (!dateId) return null;
+    const map = new Map<string, Record<string, HabitState>>();
+    for (const segment of segments) {
+      const states: Record<string, HabitState> = {};
+      for (const habit of segment.habits) {
+        states[habit.id] = historyLogs?.[habit.id]?.[dateId] ?? { status: "pending" };
+      }
+      map.set(segment.id, states);
+    }
+    return map;
+  }, [segments, historyLogs, dateId]);
   const minutesLeftToday = Math.max(
     0,
     (24 - nowHour) * 60 - sleepOverlapMinutes(nowHour, 24, sleepHourRanges),
@@ -819,8 +840,7 @@ export function HabitsTimeline({
           })}
 
           {sleepBands.map((band, index) => {
-            const isPrimaryBand =
-              band.height === Math.max(...sleepBands.map((b) => b.height));
+            const isPrimaryBand = band.height === primarySleepHeight;
             return (
               <div
                 key={`sleep-${index}`}
@@ -912,7 +932,7 @@ export function HabitsTimeline({
               </div>
             ) : segments.length === 0 ? (
               <>
-                {getTimelineGaps(segments, incomingSegments).map((gap, index) => (
+                {timelineGaps.map((gap, index) => (
                   <div
                     key={`gap-${index}`}
                     onClick={
@@ -925,9 +945,8 @@ export function HabitsTimeline({
                   />
                 ))}
                 {incomingSegments.length === 0 && (
-                  <motion.div
-                    {...surfaceMotion()}
-                    className="app-glass-surface pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center surface-tint"
+                  <div
+                    className="ui-enter-surface app-glass-surface pointer-events-none absolute left-4 right-4 top-16 rounded-2xl border border-dashed border-border bg-card/55 p-5 text-center surface-tint"
                   >
                     <div className="mx-auto mb-3 flex h-11 w-11 items-center justify-center rounded-2xl bg-primary/10 text-primary">
                       <CalendarPlus className="h-5 w-5" />
@@ -947,127 +966,111 @@ export function HabitsTimeline({
                       <Plus className="h-3.5 w-3.5" />
                       New Segment
                     </button>
-                  </motion.div>
+                  </div>
                 )}
               </>
             ) : (
               <>
-                <AnimatePresence>
-                  {(() => {
-                    const zIndices = computeZIndices(segments);
-                    return segments.map((segment, index) => {
-                    const isDragging = dragPreview?.id === segment.id;
-                    const zIndex = zIndices.get(segment.id) ?? 10 + index;
-                    const style = isDragging
-                      ? {
-                          ...segmentStyle(segment, index, zIndex),
-                          top: Math.max(0, dragPreview.startHour * HOUR_HEIGHT),
-                          height: Math.max(
-                            58,
-                            (dragPreview.endHour - dragPreview.startHour) *
-                              HOUR_HEIGHT,
-                          ),
-                        }
-                      : segmentStyle(segment, index, zIndex);
+                {segments.map((segment, index) => {
+                  const isDragging = dragPreview?.id === segment.id;
+                  const zIndex = zIndices.get(segment.id) ?? 10 + index;
+                  const style = isDragging
+                    ? {
+                        ...segmentStyle(segment, index, zIndex),
+                        top: Math.max(0, dragPreview.startHour * HOUR_HEIGHT),
+                        height: Math.max(
+                          58,
+                          (dragPreview.endHour - dragPreview.startHour) *
+                            HOUR_HEIGHT,
+                        ),
+                      }
+                    : segmentStyle(segment, index, zIndex);
 
-                    return (
-                      <div
-                        key={segment.id}
-                        className={`absolute ${isDragging ? "z-40 transition-none" : "transition-[top,height] duration-150"}`}
-                        style={style}
-                      >
-                        <div className="relative h-full">
-                          <SegmentCard
-                            segment={segment}
-                            colorClass={
-                              SEGMENT_COLORS[index % SEGMENT_COLORS.length]
+                  return (
+                    <div
+                      key={segment.id}
+                      className={`absolute ${isDragging ? "z-40 transition-none" : "transition-[top,height] duration-150"}`}
+                      style={style}
+                    >
+                      <div className="relative h-full">
+                        <SegmentCard
+                          segment={segment}
+                          colorClass={
+                            SEGMENT_COLORS[index % SEGMENT_COLORS.length]
+                          }
+                          tasks={getTasksForSegment?.(segment.id)}
+                          habitStates={segmentHabitStatesMap?.get(segment.id)}
+                          isPast={
+                            isToday && effectiveEndHours(segment) <= nowHour
+                          }
+                          onEdit={onEdit}
+                          onTrack={(target) => {
+                            if (justDraggedId.current === target.id) {
+                              justDraggedId.current = null;
+                              return;
                             }
-                            tasks={getTasksForSegment?.(segment.id)}
-                            habitStates={
-                              dateId
-                                ? Object.fromEntries(
-                                    segment.habits.map((habit) => [
-                                      habit.id,
-                                      historyLogs?.[habit.id]?.[dateId] ?? {
-                                        status: "pending",
-                                      },
-                                    ]),
-                                  )
-                                : undefined
-                            }
-                            isPast={
-                              isToday && effectiveEndHours(segment) <= nowHour
-                            }
-                            onEdit={onEdit}
-                            onTrack={(target) => {
-                              if (justDraggedId.current === target.id) {
-                                justDraggedId.current = null;
-                                return;
+                            (onTrack ?? onEdit)(target);
+                          }}
+                          onDelete={onDelete}
+                          onSaveTemplate={
+                            segment.isLogged ? undefined : onSaveTemplate
+                          }
+                          onMoveStart={
+                            onResize
+                              ? (event) => beginDrag(event, segment, "move")
+                              : undefined
+                          }
+                          onMoveToTomorrow={
+                            moveToTomorrow &&
+                            !segment.isLogged &&
+                            !segment.endsNextDay
+                              ? moveToTomorrow
+                              : undefined
+                          }
+                          onSplit={
+                            onSplit && !segment.isLogged ? onSplit : undefined
+                          }
+                          onDuplicate={
+                            onDuplicate && !segment.isLogged
+                              ? onDuplicate
+                              : undefined
+                          }
+                          onToggleTask={onToggleTask}
+                          onStartFocusTask={onStartFocusTask}
+                          onQuickAddTask={onQuickAddTask}
+                        />
+                        {onResize && (
+                          <>
+                            <div
+                              onMouseDown={(event) =>
+                                beginDrag(event, segment, "resize-top")
                               }
-                              (onTrack ?? onEdit)(target);
-                            }}
-                            onDelete={onDelete}
-                            onSaveTemplate={
-                              segment.isLogged ? undefined : onSaveTemplate
-                            }
-                            onMoveStart={
-                              onResize
-                                ? (event) => beginDrag(event, segment, "move")
-                                : undefined
-                            }
-                            onMoveToTomorrow={
-                              moveToTomorrow &&
-                              !segment.isLogged &&
-                              !segment.endsNextDay
-                                ? moveToTomorrow
-                                : undefined
-                            }
-                            onSplit={
-                              onSplit && !segment.isLogged ? onSplit : undefined
-                            }
-                            onDuplicate={
-                              onDuplicate && !segment.isLogged
-                                ? onDuplicate
-                                : undefined
-                            }
-                            onToggleTask={onToggleTask}
-                            onStartFocusTask={onStartFocusTask}
-                            onQuickAddTask={onQuickAddTask}
-                          />
-                          {onResize && (
-                            <>
-                              <div
-                                onMouseDown={(event) =>
-                                  beginDrag(event, segment, "resize-top")
-                                }
-                                onTouchStart={(event) =>
-                                  beginDrag(event, segment, "resize-top")
-                                }
-                                className="group/handle absolute inset-x-0 top-0 z-20 flex h-3 cursor-ns-resize touch-none items-start justify-center"
-                                aria-hidden="true"
-                              >
-                                <span className="mt-0.5 h-1 w-8 rounded-full bg-foreground/0 transition-colors group-hover/handle:bg-foreground/25" />
-                              </div>
-                              <div
-                                onMouseDown={(event) =>
-                                  beginDrag(event, segment, "resize-bottom")
-                                }
-                                onTouchStart={(event) =>
-                                  beginDrag(event, segment, "resize-bottom")
-                                }
-                                className="group/handle absolute inset-x-0 bottom-0 z-20 flex h-3 cursor-ns-resize touch-none items-end justify-center"
-                                aria-hidden="true"
-                              >
-                                <span className="mb-0.5 h-1 w-8 rounded-full bg-foreground/0 transition-colors group-hover/handle:bg-foreground/25" />
-                              </div>
-                            </>
-                          )}
-                        </div>
+                              onTouchStart={(event) =>
+                                beginDrag(event, segment, "resize-top")
+                              }
+                              className="group/handle absolute inset-x-0 top-0 z-20 flex h-3 cursor-ns-resize touch-none items-start justify-center"
+                              aria-hidden="true"
+                            >
+                              <span className="mt-0.5 h-1 w-8 rounded-full bg-foreground/0 transition-colors group-hover/handle:bg-foreground/25" />
+                            </div>
+                            <div
+                              onMouseDown={(event) =>
+                                beginDrag(event, segment, "resize-bottom")
+                              }
+                              onTouchStart={(event) =>
+                                beginDrag(event, segment, "resize-bottom")
+                              }
+                              className="group/handle absolute inset-x-0 bottom-0 z-20 flex h-3 cursor-ns-resize touch-none items-end justify-center"
+                              aria-hidden="true"
+                            >
+                              <span className="mb-0.5 h-1 w-8 rounded-full bg-foreground/0 transition-colors group-hover/handle:bg-foreground/25" />
+                            </div>
+                          </>
+                        )}
                       </div>
-                    );
-                  });
-                  })()} 
-                </AnimatePresence>
+                    </div>
+                  );
+                })}
 
                 {dragPreview && (
                   <div
@@ -1088,7 +1091,7 @@ export function HabitsTimeline({
                   </div>
                 )}
 
-                {getTimelineGaps(segments, incomingSegments).map((gap, index) => {
+                {timelineGaps.map((gap, index) => {
                   const gapIsPast = isToday && gap.endHour <= nowHour;
                   return (
                     <div

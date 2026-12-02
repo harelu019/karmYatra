@@ -57,8 +57,12 @@ test('worker navigations use one installed shell with no network HTML race', asy
   assert.ok(shellRequests.every(request => (request as { path: string }).path === '/index.html'));
   assert.ok(navigation.options.denylist.some(pattern => pattern.test('/__auth/callback')));
   assert.ok(navigation.options.denylist.some(pattern => pattern.test('/attention.html')));
+  assert.ok(navigation.options.denylist.some(pattern => pattern.test('/focus-overlay.html')));
   assert.ok(events.has('install'));
   assert.ok(events.has('notificationclick'));
+  const ambientAudioRoute = routes.find(route => typeof route[0] === 'function' &&
+    (route[0] as (input: { url: URL }) => boolean)({ url: new URL('https://app.test/audio/ambient/rain.wav') }));
+  assert.ok(ambientAudioRoute, 'ambient audio tracks use CacheFirst runtime caching');
   const assetFallback = routes.find(route => typeof route[0] === 'function' &&
     (route[0] as (input: { url: URL }) => boolean)({ url: new URL('https://app.test/assets/Tasks-AbCd1234.js') }));
   assert.ok(assetFallback, 'an old immutable route chunk can still be opened');
@@ -110,8 +114,8 @@ test('entry-load failure exposes an explicit retry before React is available and
   assert.equal(events.has('error'), false);
 });
 
-test('startup fonts and attention-window assets are local and present', async () => {
-  for (const filename of ['index.html', 'src/index.css', 'src/styles/startup.css', 'public/attention.html', 'public/attention.css']) {
+test('startup fonts, attention-window, and focus-overlay assets are local and present', async () => {
+  for (const filename of ['index.html', 'src/index.css', 'src/styles/startup.css', 'public/attention.html', 'public/attention.css', 'public/focus-overlay.html', 'public/focus-overlay.css']) {
     const source = await readFile(filename, 'utf8');
     assert.doesNotMatch(source, /(?:src|href)=["']https?:\/\//i, filename);
     assert.doesNotMatch(source, /@import\s+(?:url\()?['"]?https?:\/\//i, filename);
@@ -122,5 +126,5 @@ test('startup fonts and attention-window assets are local and present', async ()
       await assert.doesNotReject(access(`public/${asset.replace(/^\//, '')}`), `Missing local asset ${asset}`);
     }
   }
-  for (const asset of ['attention.html', 'attention.js', 'attention.css', 'favicon.svg']) await access(`public/${asset}`);
+  for (const asset of ['attention.html', 'attention.js', 'attention.css', 'focus-overlay.html', 'focus-overlay.js', 'focus-overlay.css', 'favicon.svg']) await access(`public/${asset}`);
 });

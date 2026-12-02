@@ -87,7 +87,12 @@ export class FocusAudioEngine {
     try { layer.source.stop(); } catch { /* Already stopped. */ }
     layer.source.disconnect(); layer.gain.disconnect(); this.webLayers.delete(sound);
   }
-  private stopWebAudio() { for (const sound of this.webLayers.keys()) this.stopWebLayer(sound); }
+  private stopWebAudio() {
+    for (const sound of this.webLayers.keys()) this.stopWebLayer(sound);
+    if (this.ctx && typeof this.ctx.suspend === 'function' && this.ctx.state === 'running') {
+      void this.ctx.suspend().catch(() => {});
+    }
+  }
   public stop() {
     this.operation++; this.fadeOperation++; this.nativeSignature = ''; this.desired = []; this.pendingKey = null; this.pending = null;
     this.loadAbort?.abort(); this.loadAbort = null;

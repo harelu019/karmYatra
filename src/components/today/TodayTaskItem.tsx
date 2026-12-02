@@ -1,9 +1,7 @@
 import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { completionMotion } from '@/components/ui/completion-motion';
 import * as React from 'react';
-import { motion } from 'framer-motion';
 import { TaskRowBody } from '@/components/tasks/TaskRowBody';
 import { SegmentTask } from '@/types/tasks';
 import { Category } from '@/types/categories';
@@ -73,14 +71,13 @@ export function TodayTaskItem({
 
   const row = <div className={itemClassName} data-active-block={Boolean(activeBlockName) || undefined} data-active-scheduled={(scheduledNow && !isCompleted) || undefined} data-task-reorder-content>{innerContent}</div>;
 
-  const rowMotion = completionMotion();
-  if (canDrag) return <motion.li {...rowMotion} layout={isDragging ? false : rowMotion.layout} style={{ overflow: 'visible' }}
-    id={rowId} data-task-reorder-row={task.id} data-completing={settling}>{row}</motion.li>;
+  if (canDrag) return <li className="ui-enter-surface" style={{ overflow: 'visible' }}
+    id={rowId} data-task-reorder-row={task.id} data-completing={settling}>{row}</li>;
 
-  const StaticRow = listInstance ? motion.li : motion.div;
+  const StaticRow = listInstance ? 'li' : 'div';
   return (
     <StaticRow
-      {...completionMotion()}
+      className="ui-enter-surface"
       data-completing={settling}
       id={rowId}
     >

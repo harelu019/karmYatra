@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { format, parseISO } from 'date-fns';
 import { History, Sparkles, X } from 'lucide-react';
 import { toast } from '@/lib/toast';
@@ -43,26 +43,21 @@ export function WeeklyReviewModal({
 
   return (
     <>
-      <AnimatePresence>
-        {isOpen && (
+      <CssPresence open={isOpen}>
+        {(state) => (
           <>
-            <motion.div
-              className="fixed inset-0 z-50 bg-black/75 surface-tint"
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
+            <div
+              data-state={state}
+              className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
               onClick={onClose}
             />
 
-            <motion.div
+            <div
+              data-state={state}
               role="dialog"
               aria-modal="true"
               aria-label="Weekly review"
-              className="app-popup-surface fixed inset-0 z-50 flex flex-col overflow-hidden bg-popover shadow-2xl sm:inset-x-4 sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[92vh] sm:w-full sm:max-w-4xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-border"
-              initial={{ opacity: 0, scale: 0.97, y: 20 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.97, y: 12 }}
-              transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+              className="ui-presence-surface app-popup-surface fixed inset-0 z-50 flex flex-col overflow-hidden bg-popover shadow-2xl sm:inset-x-4 sm:bottom-auto sm:left-1/2 sm:top-1/2 sm:h-auto sm:max-h-[92vh] sm:w-full sm:max-w-4xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-border"
             >
               <div className="flex items-start justify-between gap-3 border-b border-border px-5 py-4">
                 <div className="min-w-0">
@@ -114,10 +109,10 @@ export function WeeklyReviewModal({
                   />
                 </div>
               </div>
-            </motion.div>
+            </div>
           </>
         )}
-      </AnimatePresence>
+      </CssPresence>
 
       <ReviewHistoryModal
         isOpen={historyOpen}

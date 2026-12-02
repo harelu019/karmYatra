@@ -1,7 +1,6 @@
-import { surfaceMotion, collapseMotion } from '@/lib/uiMotion';
+import { CssCollapse } from "@/components/ui/css-motion";
 import { useMemo, useState } from "react";
 import { Link } from "wouter";
-import { motion, AnimatePresence } from "framer-motion";
 import { Search, ChevronDown, ArrowRight, Compass, Lightbulb } from "lucide-react";
 import { GUIDE_SECTIONS, GETTING_STARTED_STEPS, type GuideSection } from "@/content/guideContent";
 
@@ -10,8 +9,7 @@ function GuideCard({ section, defaultOpen }: { section: GuideSection; defaultOpe
   const Icon = section.icon;
 
   return (
-    <motion.div
-      layout
+    <div
       className="rounded-2xl border border-border/60 app-panel-fill overflow-hidden"
     >
       <button
@@ -49,46 +47,39 @@ function GuideCard({ section, defaultOpen }: { section: GuideSection; defaultOpe
         />
       </button>
 
-      <AnimatePresence initial={false}>
-        {open && (
-          <motion.div
-            {...collapseMotion()}
-            className="overflow-hidden"
-          >
-            <div className="px-4 sm:px-5 pb-5 sm:pb-6 pt-1">
-              <div className="pl-[3.1rem] sm:pl-[3.4rem]">
-                <p className="text-sm text-foreground/80 leading-relaxed mb-4">
-                  {section.overview}
-                </p>
+      <CssCollapse open={open}>
+        <div className="px-4 sm:px-5 pb-5 sm:pb-6 pt-1">
+          <div className="pl-[3.1rem] sm:pl-[3.4rem]">
+            <p className="text-sm text-foreground/80 leading-relaxed mb-4">
+              {section.overview}
+            </p>
 
-                <div className="flex items-center gap-1.5 mb-3">
-                  <Lightbulb className="w-3.5 h-3.5 text-primary/70" />
-                  <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/70">
-                    Best practices &amp; why they work
+            <div className="flex items-center gap-1.5 mb-3">
+              <Lightbulb className="w-3.5 h-3.5 text-primary/70" />
+              <p className="text-[11px] font-bold uppercase tracking-[0.14em] text-primary/70">
+                Best practices &amp; why they work
+              </p>
+            </div>
+
+            <div className="flex flex-col gap-3">
+              {section.tips.map((tip, i) => (
+                <div
+                  key={i}
+                  className="app-glass-surface rounded-xl border border-border/50 bg-background/50 p-3.5"
+                >
+                  <p className="text-sm font-semibold text-foreground mb-1">
+                    {tip.title}
+                  </p>
+                  <p className="text-[13px] text-muted-foreground leading-relaxed">
+                    {tip.body}
                   </p>
                 </div>
-
-                <div className="flex flex-col gap-3">
-                  {section.tips.map((tip, i) => (
-                    <div
-                      key={i}
-                      className="app-glass-surface rounded-xl border border-border/50 bg-background/50 p-3.5"
-                    >
-                      <p className="text-sm font-semibold text-foreground mb-1">
-                        {tip.title}
-                      </p>
-                      <p className="text-[13px] text-muted-foreground leading-relaxed">
-                        {tip.body}
-                      </p>
-                    </div>
-                  ))}
-                </div>
-              </div>
+              ))}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
-    </motion.div>
+          </div>
+        </div>
+      </CssCollapse>
+    </div>
   );
 }
 
@@ -118,9 +109,7 @@ export default function Guide() {
         <div className="w-full flex flex-col gap-6 sm:gap-7">
 
           {/* ── Hero ── */}
-          <motion.div
-            {...surfaceMotion()}
-          >
+          <div className="ui-enter-surface">
             <div className="flex items-center gap-2 mb-3">
               <div className="w-5 h-px bg-primary/40 rounded-full" />
               <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
@@ -132,12 +121,11 @@ export default function Guide() {
               for best-practice tips and the reasoning behind them.
             </p>
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
-          </motion.div>
+          </div>
 
           {/* ── Getting started ── */}
-          <motion.div
-            {...surfaceMotion()}
-            className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5"
+          <div
+            className="ui-enter-surface rounded-2xl border border-primary/20 bg-primary/[0.04] p-4 sm:p-5"
           >
             <div className="flex items-center gap-2 mb-4">
               <Compass className="w-4 h-4 text-primary" />
@@ -162,12 +150,11 @@ export default function Guide() {
                 </div>
               ))}
             </div>
-          </motion.div>
+          </div>
 
           {/* ── Search ── */}
-          <motion.div
-            {...surfaceMotion()}
-            className="relative"
+          <div
+            className="ui-enter-surface relative"
           >
             <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground" />
             <input
@@ -177,12 +164,11 @@ export default function Guide() {
               placeholder="Search tabs or tips — e.g. 'streak', 'sleep', 'weekly'"
               className="w-full pl-10 pr-4 py-2.5 rounded-full bg-muted/60 border border-border/50 text-sm text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/30 transition-shadow"
             />
-          </motion.div>
+          </div>
 
           {/* ── Feature cards ── */}
-          <motion.div
-            {...surfaceMotion()}
-            className="flex flex-col gap-3"
+          <div
+            className="ui-enter-surface flex flex-col gap-3"
           >
             {filteredSections.length > 0 ? (
               filteredSections.map((section) => (
@@ -195,7 +181,7 @@ export default function Guide() {
                 </p>
               </div>
             )}
-          </motion.div>
+          </div>
 
         </div>
       </main>

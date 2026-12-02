@@ -1,6 +1,5 @@
-import { AnimatePresence, motion } from 'framer-motion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { completionMotion } from '@/components/ui/completion-motion';
 import React, { useMemo, useState } from 'react';
 import {
   AlertCircle,
@@ -65,8 +64,8 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
 
   return (
     <>
-      <AnimatePresence initial={false}>
-      {overdueTasks.length > 0 && <motion.div {...completionMotion()} key="overdue-card" className="rounded-3xl border border-rose-500/25 bg-rose-500/[0.04] p-5 space-y-3.5 shadow-sm">
+      <CssPresence open={overdueTasks.length > 0}>
+      {(state) => <div data-state={state} key="overdue-card" className="ui-presence-surface rounded-3xl border border-rose-500/25 bg-rose-500/[0.04] p-5 space-y-3.5 shadow-sm">
         {/* Top Header */}
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2.5">
@@ -95,16 +94,15 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
 
         {/* Top 3 Overdue Task Previews */}
         <div className="space-y-2">
-          <AnimatePresence initial={false}>
           {overdueTasks.slice(0, 3).map((task) => {
             const cat = categories.find((c) => c.id === task.categoryId);
             const overdueLabel = getDaysOverdue(task.dateId);
 
             return (
-              <motion.div
-                {...completionMotion()} data-completing={completion.isCompleting(task.id)}
+              <div
+                data-completing={completion.isCompleting(task.id)}
                 key={task.id}
-                className="app-row flex items-center justify-between p-2.5 gap-2 text-xs"
+                className="ui-enter-surface app-row flex items-center justify-between p-2.5 gap-2 text-xs"
               >
                 <div className="flex items-center gap-2.5 min-w-0">
                   <button
@@ -154,10 +152,9 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
                   <span>Move Today</span>
                   <ArrowRight className="w-3 h-3" />
                 </button>
-              </motion.div>
+              </div>
             );
           })}
-          </AnimatePresence>
         </div>
 
         {/* View all button if > 3 */}
@@ -170,8 +167,8 @@ export function OverdueTasksCard({ excludeIds, categoryId }: { excludeIds?: Read
             + {overdueTasks.length - 3} more overdue tasks · Click to review all
           </button>
         )}
-      </motion.div>}
-      </AnimatePresence>
+      </div>}
+      </CssPresence>
 
       <OverdueReviewModal
         isOpen={modalOpen}

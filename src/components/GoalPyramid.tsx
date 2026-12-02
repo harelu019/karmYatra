@@ -1,6 +1,6 @@
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { AlertTriangle, CalendarDays, ChevronDown, Loader2, Plus, RotateCcw, Trash2, X } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useGoals } from '../hooks/useGoals';
@@ -21,13 +21,13 @@ function ArchiveSection({ goals, onRestore, onDelete }: { goals: Goal[]; onResto
     <button type="button" aria-expanded={expanded} onClick={() => setExpanded(!expanded)} className="flex h-12 w-full items-center justify-between px-5 text-left text-xs font-semibold uppercase tracking-widest text-muted-foreground transition-colors hover:bg-muted/30 hover:text-foreground">
       <span>Archived Goals <span className="ml-1 rounded-full bg-muted px-1.5 py-0.5 text-[10px]">{goals.length}</span></span><ChevronDown className={`h-4 w-4 transition-transform ${expanded ? 'rotate-180' : ''}`} />
     </button>
-    <AnimatePresence initial={false}><motion.div initial={{ height: 0 }} animate={{ height: expanded ? 'auto' : 0 }} exit={{ height: 0 }} transition={{ duration: 0.2, ease: 'easeInOut' }} className="overflow-hidden">{expanded && <div className="divide-y divide-border/50 border-t border-border">
+    <CssCollapse open={expanded}><div className="divide-y divide-border/50 border-t border-border">
       {goals.length === 0 ? <p className="px-4 py-5 text-xs text-muted-foreground">No archived goals.</p> : goals.map((goal) => <div key={goal.id} className="flex items-center gap-3 px-4 py-2.5">
         <div className="min-w-0 flex-1"><p className="truncate text-xs font-medium text-foreground">{goal.title}</p><p className="text-[10px] text-muted-foreground">{goal.term === 'long' ? 'Long' : 'Short'} goal</p></div>
         <button type="button" disabled={busyId === goal.id} onClick={async () => { setBusyId(goal.id); try { await onRestore(goal); } finally { setBusyId(null); } }} className="flex items-center gap-1 rounded-lg px-2 py-1.5 text-xs font-semibold text-violet-400 hover:bg-violet-500/10 disabled:opacity-50"><RotateCcw className="h-3.5 w-3.5" /> Restore</button>
         <button type="button" disabled={busyId === goal.id} onClick={async () => { setBusyId(goal.id); try { await onDelete(goal); } finally { setBusyId(null); } }} aria-label={`Delete ${goal.title}`} className="rounded-lg p-1.5 text-red-400 hover:bg-red-500/10 disabled:opacity-50"><Trash2 className="h-3.5 w-3.5" /></button>
       </div>)}
-    </div>}</motion.div></AnimatePresence>
+    </div></CssCollapse>
   </section>;
 }
 
@@ -60,9 +60,7 @@ function WishlistSection({ wishlistGoals, onEdit, onAddWishlist }: WishlistSecti
               </span>
             )}
           </div>
-          <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={{ duration: 0.2, ease: 'easeInOut' }}>
-            <ChevronDown className="w-4 h-4" />
-          </motion.div>
+          <ChevronDown className={`w-4 h-4 transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
         </button>
 
         <button
@@ -78,51 +76,41 @@ function WishlistSection({ wishlistGoals, onEdit, onAddWishlist }: WishlistSecti
         </button>
       </div>
 
-      <AnimatePresence>
-        {expanded && (
-          <motion.div
-            initial={{ height: 0 }}
-            animate={{ height: 'auto' }}
-            exit={{ height: 0 }}
-            transition={{ duration: 0.2 }}
-            className="overflow-hidden"
-          >
-            {wishlistGoals.length === 0 ? (
-              <div className="text-center py-6 text-xs text-[hsl(var(--muted-foreground))] opacity-60">
-                No ideas in wishlist yet. Add goals to work on later.
+      <CssCollapse open={expanded}>
+        {wishlistGoals.length === 0 ? (
+          <div className="text-center py-6 text-xs text-[hsl(var(--muted-foreground))] opacity-60">
+            No ideas in wishlist yet. Add goals to work on later.
+          </div>
+        ) : (
+          <div className="border-t border-[hsl(var(--border))] divide-y divide-[hsl(var(--border))/50]">
+            {wishlistGoals.map((goal) => (
+              <div key={goal.id} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/15 transition-colors">
+                <div className="flex-1 min-w-0">
+                  <p className="text-[12px] font-medium text-[hsl(var(--foreground))] truncate">
+                    {goal.title}
+                  </p>
+                  {goal.description && (
+                    <p className="text-[10px] text-[hsl(var(--muted-foreground))] truncate mt-0.5">
+                      {goal.description}
+                    </p>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => onEdit(goal)}
+                  className="
+                    flex items-center gap-1 px-2.5 py-1.5 rounded-lg
+                    text-[11px] font-semibold text-violet-400
+                    hover:bg-violet-500/10 transition-colors shrink-0
+                  "
+                >
+                  View / Activate
+                </button>
               </div>
-            ) : (
-              <div className="border-t border-[hsl(var(--border))] divide-y divide-[hsl(var(--border))/50]">
-                {wishlistGoals.map((goal) => (
-                  <div key={goal.id} className="flex items-center justify-between gap-3 px-4 py-2.5 hover:bg-muted/15 transition-colors">
-                    <div className="flex-1 min-w-0">
-                      <p className="text-[12px] font-medium text-[hsl(var(--foreground))] truncate">
-                        {goal.title}
-                      </p>
-                      {goal.description && (
-                        <p className="text-[10px] text-[hsl(var(--muted-foreground))] truncate mt-0.5">
-                          {goal.description}
-                        </p>
-                      )}
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onEdit(goal)}
-                      className="
-                        flex items-center gap-1 px-2.5 py-1.5 rounded-lg
-                        text-[11px] font-semibold text-violet-400
-                        hover:bg-violet-500/10 transition-colors shrink-0
-                      "
-                    >
-                      View / Activate
-                    </button>
-                  </div>
-                ))}
-              </div>
-            )}
-          </motion.div>
+            ))}
+          </div>
         )}
-      </AnimatePresence>
+      </CssCollapse>
     </div>
   );
 }
@@ -222,9 +210,7 @@ export function GoalPyramid() {
         <WishlistSection wishlistGoals={wishlistGoals} onEdit={openEdit} onAddWishlist={() => openAdd('short', 'wishlist')} />
       </div>
     </div>
-    <AnimatePresence>
     {renderedSpotlightId && goals.find(goal => goal.id === renderedSpotlightId) && <GoalSpotlight key={renderedSpotlightId} open={Boolean(spotlightId)} goal={goals.find(goal => goal.id === renderedSpotlightId)!} goals={goals} tasks={allTasks} onClose={() => setSpotlightId(null)} onEdit={openEdit} onStatus={changeStatus} />}
-    </AnimatePresence>
     <GoalEditModal isOpen={modalOpen} goal={editingGoal} presetTerm={addingTerm} presetStatus={addingStatus} allGoals={goals} onSave={async (goal) => { await addGoal(goal); toast.success(goal.status === 'wishlist' ? 'Idea saved to wishlist.' : 'Goal added.'); }} onUpdate={async (id, updates) => { await updateGoal(id, updates); toast.success('Goal updated.'); }} onArchive={async (id) => { await archiveGoal(id); toast.success('Goal archived.'); }} onClose={() => { setModalOpen(false); setEditingGoal(null); }} />
     <WeeklyCheckInModal isOpen={checkInOpen} goals={getCheckInGoals()} onSave={checkInSave} onClose={() => setCheckInOpen(false)} saving={checkInSaving} />
     <ConfirmDialog

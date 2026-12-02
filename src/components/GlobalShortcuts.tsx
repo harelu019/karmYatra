@@ -6,8 +6,10 @@ import { toast } from '@/lib/toast';
 import { FocusedDelete } from "@/components/FocusedDelete";
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
-import { KeyboardShortcutsModal } from '@/components/KeyboardShortcutsModal';
 import { KeybindsHintsHud } from '@/components/shortcuts/KeybindsHintsHud';
+const KeyboardShortcutsModal = React.lazy(() =>
+  import('@/components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal })),
+);
 import { Kbd } from '@/components/ui/kbd';
 import {
   NAV_SHORTCUTS, OPEN_SHORTCUTS_EVENT, SEQUENCE_TIMEOUT_MS, REMAPPABLE_SHORTCUTS, openKeyboardOverlay,
@@ -509,6 +511,10 @@ export function GlobalShortcuts() {
     {holdHints && hints && !prefix && !helpOpen && (
       <KeybindsHintsHud groups={holdChartGroups} modifierLabel={holdHints.modifierLabel} />
     )}
-    <KeyboardShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} opener={opener.current} route={location} />
+    {helpOpen && (
+      <React.Suspense fallback={null}>
+        <KeyboardShortcutsModal isOpen={helpOpen} onClose={() => setHelpOpen(false)} opener={opener.current} route={location} />
+      </React.Suspense>
+    )}
   </>;
 }

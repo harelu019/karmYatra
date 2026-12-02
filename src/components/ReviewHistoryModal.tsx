@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { format, parseISO } from 'date-fns';
 import { CheckCircle2, History, X } from 'lucide-react';
 import { ReviewDetail } from '@/components/ReviewDetail';
@@ -33,25 +33,20 @@ export function ReviewHistoryModal({
   const [selectedReview, setSelectedReview] = useState<WeeklyReview | null>(null);
 
   return (
-    <AnimatePresence>
-      {isOpen && (
+    <CssPresence open={isOpen}>
+      {(presenceState) => (
         <>
-          <motion.div
-            className="fixed inset-0 z-50 bg-black/75 surface-tint"
-            initial={{ opacity: 0 }}
-            animate={{ opacity: 1 }}
-            exit={{ opacity: 0 }}
+          <div
+            data-state={presenceState}
+            className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
             onClick={onClose}
           />
-          <motion.div
+          <div
+            data-state={presenceState}
             role="dialog"
             aria-modal="true"
             aria-label="Weekly review history"
-            className="app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[90vh] overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
-            initial={{ opacity: 0, y: 40, scale: 0.97 }}
-            animate={{ opacity: 1, y: 0, scale: 1 }}
-            exit={{ opacity: 0, y: 20, scale: 0.97 }}
-            transition={{ type: 'spring', stiffness: 360, damping: 30 }}
+            className="ui-presence-surface app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[90vh] overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-lg sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl"
           >
             <div className="flex items-center justify-between border-b border-border px-5 py-4">
               <div className="flex items-center gap-2">
@@ -115,10 +110,10 @@ export function ReviewHistoryModal({
                 </div>
               )}
             </div>
-          </motion.div>
+          </div>
         </>
       )}
-    </AnimatePresence>
+    </CssPresence>
   );
 }
 

@@ -104,7 +104,7 @@ mod desktop {
             let mut builder = WebviewWindowBuilder::new(
                 &app,
                 "focus-overlay",
-                WebviewUrl::App("index.html?window=focus-overlay".into()),
+                WebviewUrl::App("focus-overlay.html".into()),
             )
             .title("karmyatra. Focus")
             .inner_size(340.0, 78.0)

@@ -1,12 +1,10 @@
 import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { memo, useRef } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { Check, ChevronDown, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
-import { listItemMotion } from '@/lib/uiMotion';
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import type { Category } from '@/types/categories';
@@ -118,15 +116,13 @@ function ManualRows({ rows, onReorder, scope }: { rows: TaskRowProps[]; onReorde
   const selecting = Boolean(rows[0]?.selecting);
   const gesture = useTaskReorderGesture({ ids: values, busy: order.busy || selecting, scope, onReorder: order.reorder,
     onCommit: () => { void order.commit(onReorder); }, onCancel: order.cancel });
-  const rowMotion = listItemMotion();
 
   return <>
     <ReorderInstructions announcement={gesture.announcement} enabled={!selecting && values.length > 1} />
     <ul {...gesture.handlers} className="tasks-rows task-reorder-list">
-      <AnimatePresence initial={false}>{order.items.map((row, index) => <motion.li key={row.id} {...rowMotion}
-        layout={gesture.activeId === row.id ? false : rowMotion.layout} style={{ overflow: 'visible' }} data-task-reorder-row={row.id}>
+      {order.items.map((row, index) => <li key={row.id} style={{ overflow: 'visible' }} data-task-reorder-row={row.id}>
         <TaskRow {...row} moveUp={!selecting && index > 0} moveDown={!selecting && index < values.length - 1} />
-      </motion.li>)}</AnimatePresence>
+      </li>)}
     </ul>
   </>;
 }
@@ -149,8 +145,7 @@ export function TaskSection({ section, rows, collapsed, manual, onToggle, onReor
   const renderedRows = collapsed ? lastOpenRows.current : rows;
   const list = manual
     ? <ManualRows rows={renderedRows} onReorder={onReorder} scope={scope} />
-    : <ul className="tasks-rows"><AnimatePresence initial={false}>{renderedRows.map((row) => <motion.li key={row.entry.task.id}
-        {...listItemMotion()}><TaskRow {...row} /></motion.li>)}</AnimatePresence></ul>;
+    : <ul className="tasks-rows">{renderedRows.map((row) => <li key={row.entry.task.id}><TaskRow {...row} /></li>)}</ul>;
   const heading = <><span>{section.title}</span>{section.id !== 'overdue' && <span className="tasks-section-count">{section.total}</span>}</>;
   const pageControls = paging && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
     <Button variant="ghost" size="sm" disabled={!paging.offset} onClick={() => paging.onChange(paging.offset - paging.size)} aria-label={'Previous ' + section.title.toLowerCase() + ' tasks'}>Previous</Button>

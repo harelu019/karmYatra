@@ -2,9 +2,8 @@ import { useSearch } from 'wouter';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { collapseMotion, surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
 import { Archive, ChevronDown, Pencil, RotateCcw, Trash2 } from 'lucide-react';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { LoopHabitTracker } from '@/components/LoopHabitTracker';
 import { HabitEditor } from '@/components/HabitEditor';
 import { HabitCreator } from '@/components/HabitCreator';
@@ -109,16 +108,11 @@ export default function HabitTrackerPage() {
           />
 
           <div className="grid items-start gap-4 md:grid-cols-2">
-            <motion.div
-              {...surfaceMotion()}
-            >
+            <div className="ui-enter-surface">
               <WishlistHabits habits={wishlistHabits} onRemove={removeWishlistHabit} />
-            </motion.div>
+            </div>
 
-            <motion.section
-              {...surfaceMotion()}
-              className="overflow-hidden rounded-2xl border border-border app-panel-fill"
-            >
+            <section className="ui-enter-surface overflow-hidden rounded-2xl border border-border app-panel-fill">
             <button
               type="button"
               data-keyboard-filter-trigger
@@ -137,14 +131,12 @@ export default function HabitTrackerPage() {
               </span>
               <span className="flex shrink-0 items-center gap-2">
                 {archivedHabits.length > 0 && <span className="rounded-full bg-primary/12 px-2 py-0.5 text-[10px] font-bold text-primary">{archivedHabits.length}</span>}
-                <motion.span animate={{ rotate: archivedExpanded ? 180 : 0 }} transition={UI_TRANSITION}>
+                <span className={`inline-flex transition-transform duration-200 ${archivedExpanded ? 'rotate-180' : ''}`}>
                   <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                </motion.span>
+                </span>
               </span>
             </button>
-            <AnimatePresence initial={false}>
-              {archivedExpanded && (
-                <motion.div {...collapseMotion()} className="overflow-hidden">
+            <CssCollapse open={archivedExpanded}>
                   <div className="space-y-2 px-4 py-4">
                     {archivedHabits.length === 0 ? (
                       <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">No archived habits.</p>
@@ -174,10 +166,8 @@ export default function HabitTrackerPage() {
                       </div>
                     ))}
                   </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
-            </motion.section>
+            </CssCollapse>
+            </section>
           </div>
 
           <Dialog open={isCreatingHabit} onOpenChange={setIsCreatingHabit}>

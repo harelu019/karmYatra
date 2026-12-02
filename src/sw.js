@@ -41,6 +41,13 @@ registerRoute(
   }),
 );
 registerRoute(
+  ({ url }) => url.origin === self.location.origin && url.pathname.startsWith('/audio/ambient/'),
+  new CacheFirst({
+    cacheName: 'karmyatra-ambient-audio-v1',
+    plugins: [new ExpirationPlugin({ maxEntries: 16, maxAgeSeconds: 60 * 60 * 24 * 365 })],
+  }),
+);
+registerRoute(
   ({ url }) => isImmutableBuildAsset(url, self.location.origin),
   new CacheFirst({
     cacheName: PREVIOUS_ASSETS_CACHE,

@@ -1,7 +1,5 @@
-import { surfaceMotion } from '@/lib/uiMotion';
 import { BrandIcon } from "@/components/BrandIcon";
 import * as React from 'react';
-import { motion } from 'framer-motion';
 import {
   Activity, ArrowRight, BookOpen, CalendarDays, Check, CheckCircle2, ChevronRight,
   Eye, EyeOff, Flame, LockKeyhole, Mail, ShieldCheck, Sparkles, Timer, WifiOff, X,
@@ -312,13 +310,12 @@ export default function Login() {
           <div className="pointer-events-none absolute inset-0 hidden overflow-hidden opacity-25 md:block" aria-hidden="true">
             <div className="mx-auto max-w-[1200px] px-20 pt-8"><div className="flex items-center gap-3"><span className="h-10 w-10 rounded-xl bg-primary" /><span className="font-serif text-2xl">karmyatra.</span></div><p className="mt-24 max-w-xl font-serif text-6xl leading-tight">Plan with intention.<br />Focus without noise.</p></div>
           </div>
-          <motion.section
+          <section
             ref={modalRef}
             role="dialog"
             aria-modal="true"
             aria-labelledby="auth-dialog-title"
-            {...surfaceMotion()}
-            className="relative z-10 my-auto w-full max-w-[440px] rounded-3xl border border-border bg-card p-5 shadow-2xl shadow-black/60 sm:p-8"
+            className="ui-enter-surface relative z-10 my-auto w-full max-w-[440px] rounded-3xl border border-border bg-card p-5 shadow-2xl shadow-black/60 sm:p-8"
             onMouseDown={(event) => event.stopPropagation()}
           >
             <button type="button" onClick={() => setAuthModalOpen(false)} aria-label="Close sign-in" className="absolute right-3 top-3 flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground transition hover:bg-muted hover:text-foreground"><X className="h-4 w-4" /></button>
@@ -352,7 +349,7 @@ export default function Login() {
               </button>
             </form>
             <p className="mt-5 flex items-center justify-center gap-1.5 text-center text-[10px] leading-relaxed text-muted-foreground"><ShieldCheck className="h-3.5 w-3.5 shrink-0 text-emerald-200" />Your journal stays yours. Your privacy matters.</p>
-          </motion.section>
+          </section>
         </div>
       )}
     </main>

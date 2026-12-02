@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { collapseMotion, UI_TRANSITION } from '@/lib/uiMotion';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { ChevronDown, Star, Trash2 } from 'lucide-react';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 
@@ -41,50 +40,41 @@ export function WishlistHabits({ habits, onRemove }: WishlistHabitsProps) {
                 {habits.length}
               </span>
             )}
-            <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={UI_TRANSITION}>
-              <ChevronDown className="h-4 w-4 text-muted-foreground" />
-            </motion.div>
+            <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
           </div>
         </button>
       </div>
 
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            {...collapseMotion()}
-            className="overflow-hidden"
-          >
-            <div className="space-y-3 px-4 py-4">
-              {habits.length === 0 ? (
-                <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
-                  No wishlist habits yet. Use New Habit in the Tracker tab to add one.
-                </p>
-              ) : (
-                <div className="flex flex-col gap-2">
-                  {habits.map((item, index) => (
-                    <div
-                      key={`${item}-${index}`}
-                      className="app-glass-surface flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
-                    >
-                      <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
-                        {item}
-                      </span>
-                      <button
-                        type="button"
-                        onClick={() => setPendingDelete({ index, item })}
-                        className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-rose-500/10 hover:text-rose-500"
-                        aria-label="Remove wishlist habit"
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </button>
-                    </div>
-                  ))}
+      <CssCollapse open={expanded}>
+        <div className="space-y-3 px-4 py-4">
+          {habits.length === 0 ? (
+            <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
+              No wishlist habits yet. Use New Habit in the Tracker tab to add one.
+            </p>
+          ) : (
+            <div className="flex flex-col gap-2">
+              {habits.map((item, index) => (
+                <div
+                  key={`${item}-${index}`}
+                  className="app-glass-surface flex items-center gap-2 rounded-xl border border-border/60 bg-background/45 px-3 py-2.5"
+                >
+                  <span className="min-w-0 flex-1 truncate text-sm font-semibold text-foreground">
+                    {item}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setPendingDelete({ index, item })}
+                    className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg text-muted-foreground ui-control hover:bg-rose-500/10 hover:text-rose-500"
+                    aria-label="Remove wishlist habit"
+                  >
+                    <Trash2 className="h-3.5 w-3.5" />
+                  </button>
                 </div>
-              )}
+              ))}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          )}
+        </div>
+      </CssCollapse>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

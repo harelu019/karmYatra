@@ -8,8 +8,8 @@ import type { Category } from '@/types/categories';
 import type { TaskPriority, TaskStatus } from '@/types/tasks';
 import { formatTaskDate, shiftTaskDate, type TaskListRoute } from '@/utils/taskLists';
 import { TaskDateOptions } from './TaskDateOptions';
-import { useId, useState, type RefObject } from 'react';
-import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
+import { useState, type RefObject } from 'react';
+import { CssCollapse } from '@/components/ui/css-motion';
 
 const views = [
   { id: 'today', title: 'Today' },
@@ -74,7 +74,6 @@ export function TaskListToolbar({
   onChange, onDate, onTemplates,
   onTrash, trashOpen,
 }: TaskListToolbarProps) {
-  const navigationId = useId();
   const [uncontrolledFiltersOpen, setUncontrolledFiltersOpen] = useState(false);
   const filtersOpen = controlledFiltersOpen ?? uncontrolledFiltersOpen;
   const setFiltersOpen = onFiltersOpenChange ?? setUncontrolledFiltersOpen;
@@ -88,17 +87,17 @@ export function TaskListToolbar({
   return (
     <div className="tasks-toolbar">
       <div className="tasks-toolbar-controls">
-      <LayoutGroup id={navigationId}><nav aria-label="Task lists" data-keyboard-tabs data-keyboard-tabs-primary className="tasks-view-tabs">
+      <nav aria-label="Task lists" data-keyboard-tabs data-keyboard-tabs-primary className="tasks-view-tabs">
         {views.flatMap((view) => {
           const active = route.view === view.id;
           const tab = <Button key={view.id} size="sm" variant="ghost" className="tasks-view-tab" aria-current={active ? 'page' : undefined}
             onClick={() => onChange({ view: view.id, date: '', start: '', status: null, scope: 'view', taskId: '' })}>
-            {active && <motion.span layoutId="active-task-view" className="tasks-tab-indicator" transition={{ type: 'spring', stiffness: 440, damping: 38 }} />}
+            {active && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
             <span className="relative">{view.title}</span>
           </Button>;
           return view.id === 'today' ? [tab, <Button key="tomorrow" variant="ghost" className="tasks-view-tab" size="sm"
             disabled={!tomorrow} aria-current={route.view === 'day' && date === tomorrow ? 'date' : undefined} onClick={() => onDate(tomorrow)}>
-              {route.view === 'day' && date === tomorrow && <motion.span layoutId="active-task-view" className="tasks-tab-indicator" transition={{ type: 'spring', stiffness: 440, damping: 38 }} />}
+              {route.view === 'day' && date === tomorrow && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
               <span className="relative">Tomorrow</span></Button>] : [tab];
         })}
         {onTrash && (
@@ -110,11 +109,11 @@ export function TaskListToolbar({
             aria-current={trashOpen ? 'page' : undefined}
             onClick={onTrash}
           >
-            {trashOpen && <motion.span layoutId="active-task-view" className="tasks-tab-indicator" transition={{ type: 'spring', stiffness: 440, damping: 38 }} />}
+            {trashOpen && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
             <span className="relative">Trash</span>
           </Button>
         )}
-      </nav></LayoutGroup>
+      </nav>
       <div className="tasks-toolbar-tools">
         <div className="tasks-search" data-filled={Boolean(route.search) || undefined}>
           <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -202,23 +201,26 @@ export function TaskListToolbar({
         {templateCount > 0 && <Button variant="ghost" size="sm" onClick={event => onTemplates(event.currentTarget)}>Templates</Button>}
       </div>
       </div>
-      <AnimatePresence initial={false}>{activeFilters > 0 && <motion.div key="applied-filters" initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} transition={{ duration: .18 }} className="overflow-hidden" >
-      <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Applied task filters">
-        {route.categoryId && <Button variant="secondary" size="sm" onClick={() => onChange({ categoryId: '' })} aria-label="Remove category filter">
-          {categories.find((category) => category.id === route.categoryId)?.name ?? 'Linked category'}<X aria-hidden="true" />
-        </Button>}
-        {route.goalId && <Button variant="secondary" size="sm" onClick={() => onChange({ goalId: '' })} aria-label="Remove goal filter">
-          {goals.find((goal) => goal.id === route.goalId)?.title ?? 'Linked goal'}<X aria-hidden="true" />
-        </Button>}
-        {route.priority && <Button variant="secondary" size="sm" onClick={() => onChange({ priority: null })} aria-label="Remove priority filter">
-          {['High', 'Medium', 'Low'][route.priority - 1]} priority<X aria-hidden="true" />
-        </Button>}
-        {route.status && route.view !== 'history' && route.view !== 'recurring' &&
-          <Button variant="secondary" size="sm" onClick={() => onChange({ status: null })} aria-label="Remove status filter">
-            {route.status === 'finished' ? 'Completed' : route.status === 'dropped' ? 'Dropped' : 'Pending'}<X aria-hidden="true" />
-          </Button>}
-        <Button variant="ghost" size="sm" onClick={() => onChange({ categoryId: '', goalId: '', priority: null, status: null, sort: 'default' })}>Clear filters</Button>
-      </div></motion.div>}</AnimatePresence>
+      <CssCollapse open={activeFilters > 0}>
+        {activeFilters > 0 && (
+          <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Applied task filters">
+            {route.categoryId && <Button variant="secondary" size="sm" onClick={() => onChange({ categoryId: '' })} aria-label="Remove category filter">
+              {categories.find((category) => category.id === route.categoryId)?.name ?? 'Linked category'}<X aria-hidden="true" />
+            </Button>}
+            {route.goalId && <Button variant="secondary" size="sm" onClick={() => onChange({ goalId: '' })} aria-label="Remove goal filter">
+              {goals.find((goal) => goal.id === route.goalId)?.title ?? 'Linked goal'}<X aria-hidden="true" />
+            </Button>}
+            {route.priority && <Button variant="secondary" size="sm" onClick={() => onChange({ priority: null })} aria-label="Remove priority filter">
+              {['High', 'Medium', 'Low'][route.priority - 1]} priority<X aria-hidden="true" />
+            </Button>}
+            {route.status && route.view !== 'history' && route.view !== 'recurring' &&
+              <Button variant="secondary" size="sm" onClick={() => onChange({ status: null })} aria-label="Remove status filter">
+                {route.status === 'finished' ? 'Completed' : route.status === 'dropped' ? 'Dropped' : 'Pending'}<X aria-hidden="true" />
+              </Button>}
+            <Button variant="ghost" size="sm" onClick={() => onChange({ categoryId: '', goalId: '', priority: null, status: null, sort: 'default' })}>Clear filters</Button>
+          </div>
+        )}
+      </CssCollapse>
       {date && <span className="sr-only" aria-live="polite">{formatTaskDate(date, true)}</span>}
     </div>
   );

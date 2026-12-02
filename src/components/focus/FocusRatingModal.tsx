@@ -1,13 +1,9 @@
 import type { FocusHabitWork } from '@/types/focus';
-import { surfaceMotion } from '@/lib/uiMotion';
 import * as React from "react";
-import { motion } from "framer-motion";
 import { Star, X, Check, Sparkles } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
 import { formatDurationSeconds } from "@/utils/focusTime";
-import { useSettings } from '@/context/SettingsContext';
-import { prefersReducedMotion } from '@/lib/confetti';
 
 interface FocusRatingModalProps {
   session: NewFocusSessionInput;
@@ -26,7 +22,6 @@ export function FocusRatingModal({
   const [completed, setCompleted] = React.useState(() => new Set(session.completedHabitIds));
   const submittedRef = React.useRef(false);
   const opener = React.useRef<HTMLElement | null>(null);
-  const { settings } = useSettings();
 
   const submitOnce = React.useCallback((nextRating?: number, nextNote?: string) => {
     if (submittedRef.current) return;
@@ -54,9 +49,8 @@ export function FocusRatingModal({
             fallback?.focus({ preventScroll: true });
           }
         }} className="fixed left-1/2 top-1/2 z-[11001] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl app-popup-surface outline-none">
-          <motion.div
-            {...surfaceMotion(settings.performanceMode || settings.reduceMotion || prefersReducedMotion())}
-            className="rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+          <div
+            className="ui-enter-surface rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
           >
           {/* Header */}
           <div className="flex items-center justify-between pb-3 border-b border-border/50">
@@ -169,7 +163,7 @@ export function FocusRatingModal({
               Save Record
             </button>
           </div>
-          </motion.div>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

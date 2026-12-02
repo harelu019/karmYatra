@@ -1,5 +1,4 @@
 import { useEffect, useMemo, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import {
   Activity,
   BarChart3,
@@ -36,7 +35,6 @@ import { useReflections } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
 import { useWeeklyReview } from '@/hooks/useWeeklyReview';
 import { toast } from '@/lib/toast';
-import { surfaceMotion } from '@/lib/uiMotion';
 import type { AnalysisRangePreset } from '@/types/reports';
 import { computeAnalysisTelemetry, resolveAnalysisWindow } from '@/utils/analysisTelemetry';
 import { formatDurationSeconds } from '@/utils/focusTime';
@@ -522,28 +520,26 @@ export default function Analysis() {
           </div>
 
           {/* Tab Panels */}
-          <AnimatePresence mode="wait">
-            <motion.div key={activeTab} {...surfaceMotion()}>
-              {activeTab === 'overview' && (
-                <AnalysisOverviewTab telemetry={telemetry} onOpenDay={setInspectingDateId} />
-              )}
-              {activeTab === 'trends' && (
-                <AnalysisTrendsTab telemetry={telemetry} onOpenDay={setInspectingDateId} />
-              )}
-              {activeTab === 'reports' && (
-                <AnalysisReportsTab
-                  telemetry={telemetry}
-                  reports={reports}
-                  aiResponses={aiResponses}
-                  loading={reportsLoading || aiLoading}
-                  generatingDigest={generatingDigest}
-                  onCompileDigest={handleCompileDigest}
-                  onDeleteReport={deleteReport}
-                  onDeleteAiResponse={deleteAiResponse}
-                />
-              )}
-            </motion.div>
-          </AnimatePresence>
+          <div key={activeTab} className="ui-enter-surface">
+            {activeTab === 'overview' && (
+              <AnalysisOverviewTab telemetry={telemetry} onOpenDay={setInspectingDateId} />
+            )}
+            {activeTab === 'trends' && (
+              <AnalysisTrendsTab telemetry={telemetry} onOpenDay={setInspectingDateId} />
+            )}
+            {activeTab === 'reports' && (
+              <AnalysisReportsTab
+                telemetry={telemetry}
+                reports={reports}
+                aiResponses={aiResponses}
+                loading={reportsLoading || aiLoading}
+                generatingDigest={generatingDigest}
+                onCompileDigest={handleCompileDigest}
+                onDeleteReport={deleteReport}
+                onDeleteAiResponse={deleteAiResponse}
+              />
+            )}
+          </div>
         </div>
       </main>
 

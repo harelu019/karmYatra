@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { motion, AnimatePresence } from 'framer-motion';
 import { X, Lock, ShieldCheck, AlertTriangle, RefreshCw, Key } from 'lucide-react';
 import { doc, getDoc, setDoc } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
@@ -475,15 +474,12 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
   </Dialog.Root>;
 
   return (
-    <AnimatePresence>
-      <div className="fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 surface-tint">
-        <div className="absolute inset-0" onClick={onClose} />
-        <motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, y: 100 }} animate={{ opacity: 1, y: 0 }}
-          exit={{ opacity: 0, y: 100 }}
-          className="app-popup-surface relative z-10 w-full sm:max-w-md bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden p-6">
-          {content}
-        </motion.div>
+    <div className="ui-enter-fade fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 surface-tint">
+      <div className="absolute inset-0" onClick={onClose} />
+      <div role="dialog" aria-modal="true"
+        className="ui-enter-surface app-popup-surface relative z-10 w-full sm:max-w-md bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden p-6">
+        {content}
       </div>
-    </AnimatePresence>
+    </div>
   );
 }

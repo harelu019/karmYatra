@@ -1,5 +1,6 @@
 import { useState, useMemo, useEffect } from "react";
-import { motion, AnimatePresence } from "framer-motion";
+import { CssPresence } from "@/components/ui/css-motion";
+import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
 import { format, parseISO } from "date-fns";
 import {
   Trophy,
@@ -88,16 +89,13 @@ function StatPill({ label, value, icon: Icon }: { label: string; value: string |
   );
 }
 
-function TrophyCard({ badge, index, onClick }: { badge: BadgeState; index: number; onClick: () => void }) {
+function TrophyCard({ badge, onClick }: { badge: BadgeState; onClick: () => void }) {
   const tierStyle = TIER_COLORS[badge.tier];
 
   return (
-    <motion.button
-      initial={{ opacity: 0, y: 14 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.35, delay: Math.min(index * 0.015, 0.2) }}
+    <button
       onClick={onClick}
-      className={`text-left rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all duration-300 hover:scale-[1.015] hover:shadow-md ${
+      className={`ui-enter-surface text-left rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all duration-300 hover:scale-[1.015] hover:shadow-md ${
         badge.earned
           ? `${tierStyle.border} bg-card ${tierStyle.glow} hover:border-primary/45`
           : "border-border/40 bg-muted/15 opacity-75 hover:opacity-100 hover:border-border/80"
@@ -155,7 +153,7 @@ function TrophyCard({ badge, index, onClick }: { badge: BadgeState; index: numbe
           </div>
         )}
       </div>
-    </motion.button>
+    </button>
   );
 }
 
@@ -185,6 +183,7 @@ export function BadgesDisplay() {
   
   // Details modal state
   const [selectedTrophy, setSelectedTrophy] = useState<BadgeState | null>(null);
+  const renderedTrophy = useExitRetainedValue(selectedTrophy);
 
   // Pagination state — start with 10, each load-more adds 20
   const [visibleCount, setVisibleCount] = useState(10);
@@ -329,11 +328,10 @@ export function BadgesDisplay() {
       ) : (
         <div className="flex flex-col gap-4">
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-3">
-            {filteredBadges.slice(0, visibleCount).map((badge, i) => (
+            {filteredBadges.slice(0, visibleCount).map((badge) => (
               <TrophyCard
                 key={badge.id}
                 badge={badge}
-                index={i}
                 onClick={() => setSelectedTrophy(badge)}
               />
             ))}
@@ -360,136 +358,133 @@ export function BadgesDisplay() {
       )}
 
       {/* ── Trophy Details Overlay Modal ── */}
-      <AnimatePresence>
-        {selectedTrophy && (
-          <>
-            {/* Backdrop */}
-            <motion.div
-              initial={{ opacity: 0 }}
-              animate={{ opacity: 1 }}
-              exit={{ opacity: 0 }}
-              onClick={() => setSelectedTrophy(null)}
-              className="fixed inset-0 z-50 bg-black/60 surface-tint"
-            />
-            {/* Modal Sheet */}
-            <motion.div
-              initial={{ opacity: 0, scale: 0.95, y: 30 }}
-              animate={{ opacity: 1, scale: 1, y: 0 }}
-              exit={{ opacity: 0, scale: 0.95, y: 30 }}
-              transition={{ type: "spring", stiffness: 350, damping: 28 }}
-              role="dialog" aria-modal="true" aria-label="Trophy details"
-              className="app-popup-surface fixed z-50 inset-x-4 bottom-8 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-md bg-popover border border-border rounded-2xl shadow-2xl p-6 flex flex-col gap-5 max-h-[85vh] overflow-y-auto"
-            >
-              {/* Header: Close button, Icon */}
-              <div className="flex items-start justify-between w-full">
-                <div
-                  className={`w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shrink-0 ${
-                    selectedTrophy.earned
-                      ? TIER_COLORS[selectedTrophy.tier].bg
-                      : "bg-muted text-muted-foreground/30"
-                  }`}
-                >
-                  <span className={selectedTrophy.earned ? "" : "grayscale opacity-35"}>
-                    {selectedTrophy.emoji}
-                  </span>
-                </div>
-                <button
-                  onClick={() => setSelectedTrophy(null)}
-                  className="w-8 h-8 rounded-full flex items-center justify-center bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-
-              {/* Title & Metadata */}
-              <div>
-                <h2 className="text-xl font-extrabold text-foreground tracking-tight flex items-center gap-2">
-                  {selectedTrophy.name}
-                  {selectedTrophy.earned && (
-                    <CheckCircle2 className="w-5 h-5 text-emerald-500 fill-emerald-500/10 shrink-0" />
-                  )}
-                </h2>
-                <div className="flex flex-wrap items-center gap-2 mt-2">
-                  <span
-                    className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
-                      TIER_COLORS[selectedTrophy.tier].bg
-                    } ${TIER_COLORS[selectedTrophy.tier].text}`}
+      <CssPresence open={Boolean(selectedTrophy)}>
+        {(state) =>
+          renderedTrophy && (
+            <>
+              {/* Backdrop */}
+              <div
+                data-state={state}
+                onClick={() => setSelectedTrophy(null)}
+                className="ui-presence-fade fixed inset-0 z-50 bg-black/60 surface-tint"
+              />
+              {/* Modal Sheet */}
+              <div
+                data-state={state}
+                role="dialog" aria-modal="true" aria-label="Trophy details"
+                className="ui-presence-surface app-popup-surface fixed z-50 inset-x-4 bottom-8 sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2 sm:w-full sm:max-w-md bg-popover border border-border rounded-2xl shadow-2xl p-6 flex flex-col gap-5 max-h-[85vh] overflow-y-auto"
+              >
+                {/* Header: Close button, Icon */}
+                <div className="flex items-start justify-between w-full">
+                  <div
+                    className={`w-14 h-14 rounded-2xl flex items-center justify-center text-3xl shrink-0 ${
+                      renderedTrophy.earned
+                        ? TIER_COLORS[renderedTrophy.tier].bg
+                        : "bg-muted text-muted-foreground/30"
+                    }`}
                   >
-                    {selectedTrophy.tier} Tier
-                  </span>
-                  <span className="text-[10px] font-semibold text-muted-foreground bg-muted border border-border/50 px-2 py-0.5 rounded-full">
-                    {CATEGORY_LABELS[selectedTrophy.category]}
-                  </span>
-                  <span className="text-[10px] font-semibold text-muted-foreground bg-muted border border-border/50 px-2 py-0.5 rounded-full">
-                    +{selectedTrophy.points} pts
-                  </span>
-                </div>
-              </div>
-
-              {/* Description */}
-              <div className="app-glass-surface rounded-xl bg-muted/30 p-4 border border-border/30">
-                <p className="text-sm font-semibold text-foreground">Unlock criteria:</p>
-                <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
-                  "{selectedTrophy.description}"
-                </p>
-              </div>
-
-              {/* Status Info */}
-              <div className="flex flex-col gap-2">
-                <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Status</p>
-                {selectedTrophy.earned ? (
-                  <div className="flex flex-col gap-1.5 p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5">
-                    <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">✅ UNLOCKED</p>
-                    {selectedTrophy.earnedAt && (
-                      <p className="text-[11px] text-muted-foreground">
-                        Earned on {format(parseISO(selectedTrophy.earnedAt), "MMMM d, yyyy")}
-                      </p>
-                    )}
+                    <span className={renderedTrophy.earned ? "" : "grayscale opacity-35"}>
+                      {renderedTrophy.emoji}
+                    </span>
                   </div>
-                ) : (
-                  <div className="app-glass-surface flex flex-col gap-3 p-4 rounded-xl border border-border bg-muted/20">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-muted-foreground flex items-center gap-1.5">
-                        <Lock className="w-3.5 h-3.5" /> LOCKED
-                      </span>
-                      <span className="font-bold text-foreground">
-                        {selectedTrophy.progress} / {selectedTrophy.target} ({Math.round((selectedTrophy.progress / selectedTrophy.target) * 100)}%)
-                      </span>
-                    </div>
-                    <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
-                      <div
-                        className="h-full bg-primary/70 rounded-full transition-all duration-300"
-                        style={{ width: `${(selectedTrophy.progress / selectedTrophy.target) * 100}%` }}
-                      />
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Next Related Trophy */}
-              {nextTrophyInChain && (
-                <div className="flex flex-col gap-2.5 border-t border-border/50 pt-4 mt-1">
-                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Next Tier Achievement</p>
                   <button
-                    onClick={() => setSelectedTrophy(nextTrophyInChain)}
-                    className="flex items-center justify-between w-full p-3 rounded-xl border border-border/80 bg-card hover:bg-muted/40 transition-colors text-left"
+                    onClick={() => setSelectedTrophy(null)}
+                    className="w-8 h-8 rounded-full flex items-center justify-center bg-muted/60 text-muted-foreground hover:text-foreground hover:bg-muted transition-colors"
                   >
-                    <div className="flex items-center gap-3">
-                      <span className="text-2xl">{nextTrophyInChain.emoji}</span>
-                      <div>
-                        <p className="text-xs font-bold text-foreground">{nextTrophyInChain.name}</p>
-                        <p className="text-[10px] text-muted-foreground mt-0.5">{nextTrophyInChain.tier} Tier · {nextTrophyInChain.points} pts</p>
-                      </div>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                    <X className="w-4 h-4" />
                   </button>
                 </div>
-              )}
 
-            </motion.div>
-          </>
-        )}
-      </AnimatePresence>
+                {/* Title & Metadata */}
+                <div>
+                  <h2 className="text-xl font-extrabold text-foreground tracking-tight flex items-center gap-2">
+                    {renderedTrophy.name}
+                    {renderedTrophy.earned && (
+                      <CheckCircle2 className="w-5 h-5 text-emerald-500 fill-emerald-500/10 shrink-0" />
+                    )}
+                  </h2>
+                  <div className="flex flex-wrap items-center gap-2 mt-2">
+                    <span
+                      className={`text-[10px] font-extrabold uppercase tracking-wider px-2 py-0.5 rounded-full ${
+                        TIER_COLORS[renderedTrophy.tier].bg
+                      } ${TIER_COLORS[renderedTrophy.tier].text}`}
+                    >
+                      {renderedTrophy.tier} Tier
+                    </span>
+                    <span className="text-[10px] font-semibold text-muted-foreground bg-muted border border-border/50 px-2 py-0.5 rounded-full">
+                      {CATEGORY_LABELS[renderedTrophy.category]}
+                    </span>
+                    <span className="text-[10px] font-semibold text-muted-foreground bg-muted border border-border/50 px-2 py-0.5 rounded-full">
+                      +{renderedTrophy.points} pts
+                    </span>
+                  </div>
+                </div>
+
+                {/* Description */}
+                <div className="app-glass-surface rounded-xl bg-muted/30 p-4 border border-border/30">
+                  <p className="text-sm font-semibold text-foreground">Unlock criteria:</p>
+                  <p className="text-xs text-muted-foreground mt-1 leading-relaxed">
+                    "{renderedTrophy.description}"
+                  </p>
+                </div>
+
+                {/* Status Info */}
+                <div className="flex flex-col gap-2">
+                  <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Status</p>
+                  {renderedTrophy.earned ? (
+                    <div className="flex flex-col gap-1.5 p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5">
+                      <p className="text-xs font-bold text-emerald-700 dark:text-emerald-400">✅ UNLOCKED</p>
+                      {renderedTrophy.earnedAt && (
+                        <p className="text-[11px] text-muted-foreground">
+                          Earned on {format(parseISO(renderedTrophy.earnedAt), "MMMM d, yyyy")}
+                        </p>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="app-glass-surface flex flex-col gap-3 p-4 rounded-xl border border-border bg-muted/20">
+                      <div className="flex items-center justify-between text-xs">
+                        <span className="font-bold text-muted-foreground flex items-center gap-1.5">
+                          <Lock className="w-3.5 h-3.5" /> LOCKED
+                        </span>
+                        <span className="font-bold text-foreground">
+                          {renderedTrophy.progress} / {renderedTrophy.target} ({Math.round((renderedTrophy.progress / renderedTrophy.target) * 100)}%)
+                        </span>
+                      </div>
+                      <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
+                        <div
+                          className="h-full bg-primary/70 rounded-full transition-all duration-300"
+                          style={{ width: `${(renderedTrophy.progress / renderedTrophy.target) * 100}%` }}
+                        />
+                      </div>
+                    </div>
+                  )}
+                </div>
+
+                {/* Next Related Trophy */}
+                {nextTrophyInChain && (
+                  <div className="flex flex-col gap-2.5 border-t border-border/50 pt-4 mt-1">
+                    <p className="text-xs font-bold text-muted-foreground uppercase tracking-wider">Next Tier Achievement</p>
+                    <button
+                      onClick={() => setSelectedTrophy(nextTrophyInChain)}
+                      className="flex items-center justify-between w-full p-3 rounded-xl border border-border/80 bg-card hover:bg-muted/40 transition-colors text-left"
+                    >
+                      <div className="flex items-center gap-3">
+                        <span className="text-2xl">{nextTrophyInChain.emoji}</span>
+                        <div>
+                          <p className="text-xs font-bold text-foreground">{nextTrophyInChain.name}</p>
+                          <p className="text-[10px] text-muted-foreground mt-0.5">{nextTrophyInChain.tier} Tier · {nextTrophyInChain.points} pts</p>
+                        </div>
+                      </div>
+                      <ArrowRight className="w-4 h-4 text-muted-foreground" />
+                    </button>
+                  </div>
+                )}
+
+              </div>
+            </>
+          )
+        }
+      </CssPresence>
       
     </div>
   );

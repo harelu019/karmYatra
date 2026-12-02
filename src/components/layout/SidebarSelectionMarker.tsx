@@ -1,12 +1,11 @@
-import { UI_TRANSITION } from '@/lib/uiMotion';
 import { useLayoutEffect, useRef, useState } from 'react';
-import { motion, useReducedMotion } from 'framer-motion';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 
 /** Follow the row, while anchoring the marker to the panel rather than its inset list. */
 export function SidebarSelectionMarker({ route, collapsed, reduceMotion }: { route: string; collapsed: boolean; reduceMotion: boolean }) {
   const marker = useRef<HTMLSpanElement>(null);
   const [position, setPosition] = useState({ top: 0, visible: false });
-  const reduced = useReducedMotion() || reduceMotion;
+  const reduced = usePrefersReducedMotion() || reduceMotion;
   useLayoutEffect(() => {
     const panel = marker.current?.parentElement;
     const navigation = panel?.querySelector<HTMLElement>('.sidebar-navigation');
@@ -26,5 +25,16 @@ export function SidebarSelectionMarker({ route, collapsed, reduceMotion }: { rou
     navigation.addEventListener('scroll', update, { passive: true });
     return () => { observer.disconnect(); navigation.removeEventListener('scroll', update); };
   }, [route, collapsed]);
-  return <motion.span ref={marker} aria-hidden="true" initial={false} style={{ top: 0 }} animate={{ y: position.top, opacity: position.visible ? 1 : 0 }} transition={{ ...UI_TRANSITION, duration: reduced ? 0 : UI_TRANSITION.duration }} className="pointer-events-none absolute left-0 z-20 h-[19px] w-[3px] rounded-r-full bg-primary" />;
+  return (
+    <span
+      ref={marker}
+      aria-hidden="true"
+      style={{
+        top: 0,
+        transform: `translateY(${position.top}px)`,
+        opacity: position.visible ? 1 : 0,
+      }}
+      className={`pointer-events-none absolute left-0 z-20 h-[19px] w-[3px] rounded-r-full bg-primary ${reduced ? '' : 'transition-[transform,opacity] duration-200 ease-[cubic-bezier(.2,.8,.2,1)]'}`}
+    />
+  );
 }

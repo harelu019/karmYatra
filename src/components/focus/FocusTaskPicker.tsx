@@ -11,12 +11,11 @@ import { useHabits } from '@/hooks/useHabits';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { motion, useReducedMotion } from 'framer-motion';
+import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { useSettings } from '@/context/SettingsContext';
 import { canHandleFocusShortcut, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { Kbd } from '@/components/ui/kbd';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
-import { UI_LAYOUT_TRANSITION } from '@/lib/uiMotion';
 import { fireConfettiBurst } from '@/lib/confetti';
 import { useSearch } from 'wouter';
 import { compareTaskManualOrder } from '@/utils/taskLists';
@@ -48,7 +47,7 @@ function TaskProgressText({ taskId, progress, live, target, compact = false }: {
 export function FocusTaskPicker({ minimal = false, immersive = false }: { minimal?: boolean; immersive?: boolean }) {
   const timer = useFocusTimer();
   const { settings } = useSettings();
-  const reduced = useReducedMotion() || settings.reduceMotion || settings.performanceMode;
+  const reduced = usePrefersReducedMotion() || settings.reduceMotion || settings.performanceMode;
   const motionAllowed = React.useRef(!reduced);
   motionAllowed.current = !reduced;
   const routeSearch = useSearch();
@@ -283,7 +282,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
       </div>
     </div>
     <Dialog.Root open={open} onOpenChange={nextOpen => { if (!nextOpen) closePicker(); }}><Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-[10020] bg-black/70 backdrop-blur-xs" />
+      <Dialog.Overlay className="fixed inset-0 z-[10020] bg-black/75" />
       <Dialog.Content data-keyboard-primary-overlay onKeyDown={event => {
         if (!settings.enableShortcuts || event.defaultPrevented || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
             !(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-keyboard-item')) return;
@@ -419,13 +418,11 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 {draft.map((target, index) => {
                   const isDragging = gesture.activeId === target.taskId;
                   return (
-                    <motion.li
+                    <li
                       key={target.taskId}
                       id={target.taskId}
                       data-task-reorder-row={target.taskId}
                       data-reorder-label={target.taskTitle}
-                      layout={!reduced && !isDragging ? 'position' : false}
-                      transition={{ layout: UI_LAYOUT_TRANSITION }}
                       style={{ overflow: 'visible' }}
                     >
                       <div
@@ -511,7 +508,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                           </label>
                         </div>
                       </div>
-                    </motion.li>
+                    </li>
                   );
                 })}
               </ul>
@@ -534,7 +531,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     </Dialog.Portal></Dialog.Root>
 
     <Dialog.Root open={creating} onOpenChange={setCreating}><Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/65 backdrop-blur-xs" />
+      <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/70" />
       <Dialog.Content className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto app-popup-surface rounded-[28px] border border-border/80 p-6 text-foreground shadow-2xl">
         <div className="mb-4 flex items-center justify-between">
           <Dialog.Title className="text-lg font-semibold tracking-tight">New focus task</Dialog.Title>

@@ -1,9 +1,7 @@
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { completionMotion } from '@/components/ui/completion-motion';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import * as React from 'react';
 import { useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import {
   LayoutGrid,
   Kanban,
@@ -412,18 +410,16 @@ export default function BoardsPage() {
                         Drop tasks here or click + to add.
                       </p>
                     )}
-                    <AnimatePresence initial={false}>
                     {tasksInQ.map((task) => {
                         const cat = categories.find((c) => c.id === task.categoryId);
                         return (
-                          <motion.div
-                            {...completionMotion()}
+                          <div
                             data-board-card
                             data-completing={completion.isCompleting(task.id)}
                             key={task.id}
                             draggable
                             onDragStartCapture={(e) => handleDragStart(e, task.id)}
-                            className="app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs hover:scale-[1.01] has-[[data-keyboard-item]:focus-visible]:scale-[1.01] transition-all"
+                            className="ui-enter-surface app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs hover:scale-[1.01] has-[[data-keyboard-item]:focus-visible]:scale-[1.01] transition-all"
                           >
                             <div className="flex items-center gap-[0.8625rem] min-w-0 flex-1">
                               <GripVertical className="w-3 h-3 text-muted-foreground/30 group-hover:text-muted-foreground shrink-0 cursor-grab" />
@@ -457,10 +453,9 @@ export default function BoardsPage() {
                                 </span>
                               )}
                             </div>
-                          </motion.div>
+                          </div>
                         );
                       })}
-                    </AnimatePresence>
                   </div>
                 </div>
 
@@ -553,16 +548,14 @@ export default function BoardsPage() {
                 </div>
 
                 <div className="space-y-2 max-h-[500px] overflow-y-auto pr-1">
-                  <AnimatePresence initial={false}>
                   {col.tasks.map((task) => {
                     const cat = categories.find((c) => c.id === task.categoryId);
                     return (
-                      <motion.div
-                        {...completionMotion()}
+                      <div
                         data-board-card
                         data-completing={completion.isCompleting(task.id)}
                         key={task.id}
-                        className="app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs transition-all space-y-1.5"
+                        className="ui-enter-surface app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs transition-all space-y-1.5"
                       >
                         <div className="flex items-center gap-[0.8625rem]">
                           <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
@@ -583,10 +576,9 @@ export default function BoardsPage() {
                             </span>
                           ) : null}
                         </div>
-                      </motion.div>
+                      </div>
                     );
                   })}
-                  </AnimatePresence>
                 </div>
               </div>
             </div>

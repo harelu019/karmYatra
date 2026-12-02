@@ -1,7 +1,7 @@
 import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
 import { journalForEntry, journalRatingScale } from '@/utils/journalMethods';
 import { useId, useState, useMemo } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { format, subDays, parseISO } from 'date-fns';
 import {
   BookOpen,
@@ -113,28 +113,20 @@ export function YesterdayReflectionBanner() {
         </button>
 
         {/* Collapsible Content */}
-        <AnimatePresence initial={false}>
-          {!isCollapsed && (
-            <motion.div id={briefId}
-              initial={{ height: 0, opacity: 0 }}
-              animate={{ height: 'auto', opacity: 1 }}
-              exit={{ height: 0, opacity: 0 }}
-              transition={{ duration: 0.2 }}
-              className="overflow-hidden border-t border-border/50"
-            >
-              {journal ? (
-                <div className="space-y-3 p-4 sm:p-6">
-                  <JournalPrompts content={journal} />
-                  {rating > 0 && ratingScale !== 0 && <JournalRatingRow value={rating} max={ratingScale} />}
-                </div>
-              ) : (
-                <div className="p-6 text-center text-xs text-muted-foreground">
-                  No earlier journal entries yet. Your latest previous brief will appear here.
-                </div>
-              )}
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <CssCollapse open={!isCollapsed}>
+          <div id={briefId} className="border-t border-border/50">
+            {journal ? (
+              <div className="space-y-3 p-4 sm:p-6">
+                <JournalPrompts content={journal} />
+                {rating > 0 && ratingScale !== 0 && <JournalRatingRow value={rating} max={ratingScale} />}
+              </div>
+            ) : (
+              <div className="p-6 text-center text-xs text-muted-foreground">
+                No earlier journal entries yet. Your latest previous brief will appear here.
+              </div>
+            )}
+          </div>
+        </CssCollapse>
       </div>
     </div>
   );

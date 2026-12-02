@@ -1,6 +1,5 @@
-import { fadeMotion } from '@/lib/uiMotion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { CheckCircle2, Clock3, Layers3, Hash, Loader2, Plus, Save, Trash2, X } from 'lucide-react';
 import type { HabitDefinition, HabitSchedule, HabitType, NewTimeSegment, TimeSegment } from '../types/habits';
 import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
@@ -329,24 +328,21 @@ export function SegmentModal({
 
   return (
     <>
-      <AnimatePresence>
-        {isOpen && (
+      <CssPresence open={isOpen}>
+        {(state) => (
         <>
-          <motion.div
-            key="habits-backdrop"
-            className="fixed inset-0 z-50 bg-black/75 surface-tint"
-            {...fadeMotion()}
+          <div
+            data-state={state}
+            className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
             onClick={saving || deleting ? undefined : onClose}
           />
 
-          <motion.div
-            key="habits-modal"
+          <div
+            data-state={state}
             role="dialog"
-            data-state="open"
             aria-modal="true"
             aria-label={title ?? (isEditMode ? 'Edit daily block' : 'Create daily block')}
-            className="app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-3xl"
-            {...fadeMotion()}
+            className="ui-presence-surface app-popup-surface fixed inset-x-0 bottom-0 z-50 max-h-[92dvh] flex flex-col overflow-hidden rounded-t-2xl border border-border bg-popover shadow-2xl sm:inset-auto sm:left-1/2 sm:top-1/2 sm:w-full sm:max-w-xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl lg:max-w-3xl"
           >
             <form onSubmit={handleSubmit} className="flex flex-col flex-1 min-h-0 overflow-hidden">
               {/* Sticky Header */}
@@ -377,7 +373,7 @@ export function SegmentModal({
 
               {/* Scrollable Body */}
               <div ref={stepBody} className="flex-1 overflow-y-auto overscroll-contain px-5 py-4 sm:px-6">
-                <motion.div key={step} {...fadeMotion()} className="flex min-w-0 flex-col gap-4">
+                <div key={step} className="ui-enter-fade flex min-w-0 flex-col gap-4">
                 {error && (
                   <div className="rounded-xl border border-rose-500/25 bg-rose-500/10 px-3.5 py-2.5 text-xs font-semibold text-rose-500 lg:col-span-2">
                     {error}
@@ -706,8 +702,8 @@ export function SegmentModal({
                   </>}
                 </div>
                 ))}
-              </motion.div>
-            </div>
+                </div>
+              </div>
 
             {/* Sticky Footer */}
             <div className="shrink-0 flex items-center gap-3 border-t border-border px-5 py-3.5 lg:px-10 lg:py-4 bg-popover/95 justify-end">
@@ -747,10 +743,10 @@ export function SegmentModal({
               </button>
             </div>
           </form>
-        </motion.div>
+          </div>
         </>
       )}
-      </AnimatePresence>
+      </CssPresence>
       <ConfirmDialog
         open={confirmDeleteOpen}
         onOpenChange={setConfirmDeleteOpen}

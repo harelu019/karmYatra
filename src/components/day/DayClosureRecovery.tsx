@@ -1,9 +1,7 @@
 import { Suspense, lazy, useState } from 'react';
-import { AnimatePresence, motion, useReducedMotion } from 'framer-motion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { RotateCcw, BookOpen } from 'lucide-react';
 import { useDayCycle } from '@/hooks/useDayCycle';
-import { useSettings } from '@/context/SettingsContext';
-import { notificationMotion } from '@/lib/uiMotion';
 import { toast } from '@/lib/toast';
 
 const EndDayModal = lazy(() => import('./EndDayModal').then((module) => ({ default: module.EndDayModal })));
@@ -11,20 +9,17 @@ const EndDayModal = lazy(() => import('./EndDayModal').then((module) => ({ defau
 /** Mounted below the focus timer provider, independently of the current page. */
 export function DayClosureRecovery() {
   const { pendingReviews, reviewRecoveryError, retryPendingReview } = useDayCycle();
-  const { settings } = useSettings();
-  const systemReducedMotion = useReducedMotion();
-  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
   const [reviewDate, setReviewDate] = useState<string | null>(null);
   const [retrying, setRetrying] = useState<string | null>(null);
   const showBanner = pendingReviews.length > 0 || Boolean(reviewRecoveryError);
   return <>
-    <AnimatePresence initial={false}>
-      {showBanner && (
-        <motion.aside
+    <CssPresence open={showBanner}>
+      {(state) => (
+        <aside
           key="day-closure-recovery"
-          {...notificationMotion(reducedMotion)}
+          data-state={state}
           aria-label="Saved day reviews"
-          className="app-glass-surface fixed top-16 right-3 z-40 max-h-[40vh] w-[min(26rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-amber-500/30 bg-card p-4 shadow-xl sm:top-20 sm:right-5"
+          className="ui-presence-surface app-glass-surface fixed top-16 right-3 z-40 max-h-[40vh] w-[min(26rem,calc(100vw-1.5rem))] overflow-y-auto rounded-2xl border border-amber-500/30 bg-card p-4 shadow-xl sm:top-20 sm:right-5"
         >
           <p className="text-xs font-bold text-foreground">Saved day reviews</p>
           {reviewRecoveryError && <p role="alert" className="mt-2 text-xs text-rose-500">{reviewRecoveryError}</p>}
@@ -40,9 +35,9 @@ export function DayClosureRecovery() {
               <button type="button" onClick={() => setReviewDate(review.dateId)} className="inline-flex items-center gap-1.5 rounded-lg border border-border px-3 py-2 text-xs font-semibold text-foreground"><BookOpen className="h-3.5 w-3.5" />Review changes</button>
             </div>}
           </div>)}</div>
-        </motion.aside>
+        </aside>
       )}
-    </AnimatePresence>
+    </CssPresence>
     {reviewDate && (
       <Suspense fallback={null}>
         <EndDayModal isOpen dateId={reviewDate} onClose={() => setReviewDate(null)} />

@@ -5,8 +5,7 @@ import { validScheduleColor } from '@/components/schedule/calendarColors';
 import { toast } from '@/lib/toast';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useEffect, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { Check, Hash, Minus, NotebookPen, SkipForward, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState } from '../types/habits';
 import { isScheduledOnDate } from '../utils/habitSchedule';
@@ -207,15 +206,15 @@ export function HabitTrackingModal({
   const showNotesSection = notes !== undefined && Boolean(onUpdateNotes);
 
   return (
-    <AnimatePresence>
-      {isOpen && (
+    <CssPresence open={isOpen}>
+      {(presenceState) => (
         <>
-          <motion.div
-            className="fixed inset-0 z-50 bg-black/70 surface-tint"
-            {...fadeMotion()}
+          <div
+            data-state={presenceState}
+            className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint"
             onClick={onClose}
           />
-          <motion.div
+          <div
             ref={panel}
             role="dialog"
             onKeyDown={event => {
@@ -228,11 +227,10 @@ export function HabitTrackingModal({
                 (event.shiftKey ? last : first)?.focus();
               }
             }}
-            data-state="open"
+            data-state={presenceState}
             aria-modal="true"
             aria-label={title}
-            className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-            {...surfaceMotion()}
+            className="ui-presence-surface app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[86dvh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
           >
             <div className="flex items-start justify-between gap-3 border-b border-border px-4 py-4">
               <div className="min-w-0">
@@ -406,9 +404,9 @@ export function HabitTrackingModal({
                 </>
               )}
             </div>
-          </motion.div>
+          </div>
         </>
       )}
-    </AnimatePresence>
+    </CssPresence>
   );
 }

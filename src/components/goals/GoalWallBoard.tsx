@@ -1,10 +1,8 @@
-import { UI_TRANSITION } from '@/lib/uiMotion';
 import { PromiseScars } from '@/components/PromiseScars';
 import { promiseHealLimit, promiseHealCount } from '@/utils/promiseHealing';
 import { CommitmentCarousel } from './CommitmentCarousel';
 import { useEffect, useMemo, useRef, useState, type PointerEvent as Pointer } from 'react';
 import { createPortal } from 'react-dom';
-import { motion } from 'framer-motion';
 import { CheckCircle2, Expand, GripVertical } from 'lucide-react';
 import { goalSize, packGoalWall, WALL_COLUMNS, type WallItem } from '../../utils/goalWall';
 
@@ -117,8 +115,8 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
         const sizeProgress = Math.max(0, Math.min(1, (area - sizeRange.min) / (sizeRange.max - sizeRange.min)));
         const titleStyle = { fontSize: `${sizeRange.titleMin + sizeProgress * (sizeRange.titleMax - sizeRange.titleMin)}px`, lineHeight: `${1.08 + sizeProgress * 0.16}` };
         const noteStyle = { marginTop: `${6 + sizeProgress * 10}px`, fontSize: `${sizeRange.noteMin + sizeProgress * (sizeRange.noteMax - sizeRange.noteMin)}px`, lineHeight: `${1.35 + sizeProgress * 0.15}` };
-        const box = { left: position.x * cell + 5, top: position.y * cell + 5, width: position.width * cell - 10, height: position.height * cell - 10 };
-        return <motion.article key={goal.id} data-goal-id={goal.id} initial={{ ...box, opacity: 0 }} animate={{ ...box, opacity: drag?.id === goal.id ? 0 : 1 }} transition={UI_TRANSITION} data-wall-status={goal.status} className={`commitment-block group absolute flex flex-col justify-between overflow-hidden rounded-[var(--app-radius-item)] border p-3 ${broken ? 'commitment-block-broken border-zinc-500/40 bg-zinc-950 text-zinc-200' : completed ? 'border-emerald-500/40 bg-gradient-to-br from-emerald-500/20 via-card to-teal-500/10' : risk ? 'border-red-400/70 bg-gradient-to-br from-red-500/25 via-card to-orange-500/15 shadow-lg shadow-red-500/15' : 'border-amber-400/45 bg-gradient-to-br from-amber-400/20 via-card to-yellow-500/10'}`}>
+        const box = { left: position.x * cell + 5, top: position.y * cell + 5, width: position.width * cell - 10, height: position.height * cell - 10, opacity: drag?.id === goal.id ? 0 : 1 };
+        return <article key={goal.id} data-goal-id={goal.id} style={box} data-wall-status={goal.status} className={`commitment-block group absolute flex flex-col justify-between overflow-hidden rounded-[var(--app-radius-item)] border p-3 transition-[left,top,width,height,opacity] duration-200 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none ${broken ? 'commitment-block-broken border-zinc-500/40 bg-zinc-950 text-zinc-200' : completed ? 'border-emerald-500/40 bg-gradient-to-br from-emerald-500/20 via-card to-teal-500/10' : risk ? 'border-red-400/70 bg-gradient-to-br from-red-500/25 via-card to-orange-500/15 shadow-lg shadow-red-500/15' : 'border-amber-400/45 bg-gradient-to-br from-amber-400/20 via-card to-yellow-500/10'}`}>
           <div className="relative z-10 flex min-h-0 flex-1 flex-col"><div className="mb-1 flex h-6 shrink-0 items-center justify-end gap-1">
             <span className="mr-auto flex items-center gap-1 text-[9px] font-bold uppercase tracking-wider opacity-70">{completed && <CheckCircle2 className="h-3 w-3" />}{goal.term === 'long' ? 'Long quest' : goal.type === 'stretch' ? 'Stretch quest' : kind === 'promise' ? 'Promise' : 'Short quest'}</span>
             <button type="button" data-keyboard-item={goal.id} onClick={() => onExpand(goal)} aria-label={`Expand ${goal.title}`} className="goal-expand-control rounded p-1 transition-opacity hover:bg-foreground/10"><Expand className="h-4 w-4" /></button>
@@ -144,11 +142,11 @@ export function GoalWallBoard<T extends WallItem>({ goals, onExpand, onDrop, kin
           {kind === 'promise' && <PromiseScars breakCount={goal.breakCount} broken={broken} />}
           {kind === 'promise' && promiseHealCount(goal) > 0 && <span className="relative z-10 mt-2 self-start rounded-full border border-amber-500/40 bg-amber-500/10 px-2 py-0.5 text-[10px] font-semibold text-amber-800 dark:text-amber-200">Healed {promiseHealCount(goal)}/{promiseHealLimit(goal)}</span>}
           {broken && kind !== 'promise' && <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full opacity-30" viewBox="0 0 200 200" preserveAspectRatio="none"><path d="M122 0 103 43 119 66 82 105 99 130 61 200 M119 66 158 84 200 73 M82 105 45 89 0 103 M99 130 140 157 132 200" fill="none" stroke="currentColor" strokeWidth="1.2" vectorEffect="non-scaling-stroke" /></svg>}
-        </motion.article>;
+        </article>;
       })}
       {validDrag?.inside && (() => {
         const slot = layout.blocks.find(block => block.id === validDrag.id)!;
-        return <motion.div aria-hidden="true" className="pointer-events-none absolute rounded-xl border-2 border-dashed border-violet-300 bg-violet-400/20 shadow-inner" animate={{ left: slot.x * cell + 5, top: slot.y * cell + 5, width: slot.width * cell - 10, height: slot.height * cell - 10 }} transition={UI_TRANSITION} />;
+        return <div aria-hidden="true" className="pointer-events-none absolute rounded-xl border-2 border-dashed border-violet-300 bg-violet-400/20 shadow-inner transition-[left,top,width,height] duration-150 ease-[cubic-bezier(.2,.8,.2,1)] motion-reduce:transition-none" style={{ left: slot.x * cell + 5, top: slot.y * cell + 5, width: slot.width * cell - 10, height: slot.height * cell - 10 }} />;
       })()}
     </div>
     {drag && source && createPortal(<div className="app-glass-surface pointer-events-none fixed z-[100] overflow-hidden rounded-xl border border-violet-300/70 bg-card/90 p-3 shadow-2xl shadow-black/40 surface-tint" style={{ left: drag.x - drag.offsetX, top: drag.y - drag.offsetY, width: drag.width, height: drag.height, transform: 'rotate(1.5deg)' }}><h3 className="font-serif text-lg font-bold">{source.title}</h3><p className="mt-2 text-xs text-muted-foreground">{source.description}</p></div>, document.body)}

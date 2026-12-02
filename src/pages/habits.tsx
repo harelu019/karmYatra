@@ -5,8 +5,7 @@ import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { addDays, differenceInCalendarDays, format } from 'date-fns';
-import { AnimatePresence, motion } from 'framer-motion';
-import { collapseMotion, surfaceMotion, UI_TRANSITION } from '@/lib/uiMotion';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { toast } from '@/lib/toast';
 import { HabitTrackingModal } from '@/components/HabitTrackingModal';
 import { SegmentCard } from '@/components/SegmentCard';
@@ -344,10 +343,7 @@ export default function Habits() {
     <div className="app-glass-canvas flex flex-col bg-background lumina-mesh-bg">
       <main className="workspace-page relative flex-1">
         <div className="flex w-full flex-col gap-4 sm:gap-6">
-          <motion.div
-            {...surfaceMotion()}
-            className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between"
-          >
+          <div className="ui-enter-surface flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
             <div className="min-w-0">
               <p className="mb-1.5 text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
                 Schedule · Daily blocks
@@ -388,7 +384,7 @@ export default function Habits() {
                 </div>
               )}
             </div>
-          </motion.div>
+          </div>
 
           <div className="flex flex-col gap-4 sm:gap-6">
             <div className="flex flex-col gap-4 sm:gap-6">
@@ -420,10 +416,7 @@ export default function Habits() {
                 </div>
               )}
 
-              <motion.div
-                {...surfaceMotion()}
-                className="flex flex-col gap-4"
-              >
+              <div className="ui-enter-surface flex flex-col gap-4">
             <section id="habit-templates" hidden className="scroll-mt-4 overflow-hidden rounded-2xl border border-border app-panel-fill">
               <button
                 type="button"
@@ -448,18 +441,13 @@ export default function Habits() {
                   <span className="rounded-md bg-primary/12 px-2 py-0.5 text-[10px] font-bold tabular-nums text-primary">
                     {segmentTemplates.length + dayTemplates.length}
                   </span>
-                  <motion.div animate={{ rotate: templatesExpanded ? 180 : 0 }} transition={UI_TRANSITION}>
+                  <div className={`transition-transform duration-200 ${templatesExpanded ? 'rotate-180' : ''}`}>
                     <ChevronDown className="h-4 w-4 text-muted-foreground" />
-                  </motion.div>
+                  </div>
                 </div>
               </button>
 
-              <AnimatePresence initial={false}>
-                {templatesExpanded && (
-                  <motion.div
-                    {...collapseMotion()}
-                    className="overflow-hidden"
-                  >
+              <CssCollapse open={templatesExpanded}>
                     <div className="grid gap-4 px-4 py-4 md:grid-cols-2">
                       <div className="flex flex-col gap-3">
                         <div className="flex items-center gap-2 text-xs font-bold text-foreground">
@@ -569,11 +557,9 @@ export default function Habits() {
                         )}
                       </div>
                     </div>
-                  </motion.div>
-                )}
-              </AnimatePresence>
+              </CssCollapse>
                 </section>
-              </motion.div>
+              </div>
             </div>
 
             <section className="rounded-3xl border border-border/70 app-panel-fill p-4 shadow-sm sm:p-5">

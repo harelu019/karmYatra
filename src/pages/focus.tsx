@@ -8,7 +8,6 @@ import { BreakInspirationButton } from '@/components/focus/BreakInspiration';
 import { ChillTimerView } from '@/components/chill/ChillTimerView';
 import { Coffee } from 'lucide-react';
 import * as React from "react";
-import { AnimatePresence, motion, useReducedMotion } from "framer-motion";
 import { FocusTechniquePicker, FocusTimerView } from "@/components/focus/FocusTimerView";
 const FocusStatsView = React.lazy(() => import("@/components/focus/FocusStatsView").then(module => ({ default: module.FocusStatsView })));
 import { useFocusSessions } from "@/hooks/useFocusSessions";
@@ -20,7 +19,7 @@ import { toast } from "@/lib/toast";
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { useSettings } from '@/context/SettingsContext';
 import { FocusNotesHistory } from '@/components/focus/FocusNotesHistory';
-import { bannerMotion, surfaceMotion } from '@/lib/uiMotion';
+import { CssPresence } from '@/components/ui/css-motion';
 
 export default function FocusPage() {
   const [, setLocation] = useLocation();
@@ -53,7 +52,6 @@ export default function FocusPage() {
   linkCurrentTask.current = timer.setLinkedTask;
   const { calendar: { events } } = useCalendarIntegration();
   const { settings } = useSettings();
-  const systemReducedMotion = useReducedMotion();
 
   const { allTasks } = useTasks();
   const conflictNow = useWallClock();
@@ -109,9 +107,6 @@ export default function FocusPage() {
       window.removeEventListener('keydown', cycleTechnique);
     };
   }, [timer.activeSession, timer.lastFocusMode, timer.switchMode, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
-
-  const reducedMotion = Boolean(settings.reduceMotion || systemReducedMotion);
-  const tabPanelMotion = surfaceMotion(reducedMotion);
 
   const viewSwitcher = (
     <div className="flex flex-wrap items-center gap-3"><div data-keyboard-tabs data-keyboard-tabs-primary role="group" aria-label="Focus views" className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
@@ -170,33 +165,31 @@ export default function FocusPage() {
             </div>
           </div>
           {/* Active Tab Content */}
-          <AnimatePresence mode="wait" initial={false}>
-            {activeTab === "timer" ? (
-              <motion.div className="flex min-h-0 flex-1 flex-col gap-2" key="focus-timer" {...tabPanelMotion}>
-                <AnimatePresence initial={false}>
-                  {calendarConflicts.length > 0 && (
-                    <motion.section key="focus-calendar-conflicts" {...bannerMotion(reducedMotion)} role="status" className="flex shrink-0 flex-col gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 sm:flex-row sm:items-center sm:justify-between">
-                      <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
-                      <button type="button" onClick={() => setLocation(focusConflictScheduleHref(calendarConflicts[0]))} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
-                    </motion.section>
-                  )}
-                </AnimatePresence>
-                <FocusTimerView timer={timer} />
-              </motion.div>
-            ) : activeTab === "break" ? (
-              <motion.div key="chill-timer" className="flex min-h-0 flex-1 flex-col" {...tabPanelMotion}>
-                <ChillTimerView />
-              </motion.div>
-            ) : activeTab === "notes" ? (
-              <motion.div key="focus-notes" {...tabPanelMotion} className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
-                <FocusNotesHistory sessions={sessions} editSession={editSession} />
-              </motion.div>
-            ) : (
-              <motion.div key="focus-stats" {...tabPanelMotion} className="flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">
-                <React.Suspense fallback={<div role="status" className="p-8 text-muted-foreground">Loading focus history…</div>}><FocusStatsView sessions={sessions} onAddSession={addSession} onEditSession={editSession} onDeleteSession={deleteSession} onExport={exportData} todayFocusSeconds={todayFocusSeconds} /></React.Suspense>
-              </motion.div>
-            )}
-          </AnimatePresence>
+          {activeTab === "timer" ? (
+            <div className="ui-enter-surface flex min-h-0 flex-1 flex-col gap-2" key="focus-timer">
+              <CssPresence open={calendarConflicts.length > 0}>
+                {(state) => calendarConflicts.length > 0 && (
+                  <section data-state={state} role="status" className="ui-presence-surface flex shrink-0 flex-col gap-2 rounded-2xl border border-amber-400/35 bg-amber-400/10 p-4 sm:flex-row sm:items-center sm:justify-between">
+                    <div className="flex items-start gap-3"><CalendarClock className="mt-0.5 h-4 w-4 shrink-0 text-amber-300" /><div><p className="text-xs font-semibold text-amber-100">Calendar conflict</p><p className="mt-1 line-clamp-2 text-[11px] leading-relaxed text-amber-100/80">{timer.activeSession?.status === 'running' ? 'This focus block overlaps' : timer.activeSession?.status === 'paused' ? 'Resuming this focus block would overlap' : 'A focus block of this length may overlap'} {calendarConflicts.map((event) => `${event.title} (${event.isAllDay ? 'all day' : `${event.dateId} · ${event.startTime}`})`).join(', ')}.</p></div></div>
+                    <button type="button" onClick={() => setLocation(focusConflictScheduleHref(calendarConflicts[0]))} className="self-start whitespace-nowrap text-[11px] font-semibold text-amber-100 underline underline-offset-2 sm:self-center">View schedule</button>
+                  </section>
+                )}
+              </CssPresence>
+              <FocusTimerView timer={timer} />
+            </div>
+          ) : activeTab === "break" ? (
+            <div key="chill-timer" className="ui-enter-surface flex min-h-0 flex-1 flex-col">
+              <ChillTimerView />
+            </div>
+          ) : activeTab === "notes" ? (
+            <div key="focus-notes" className="ui-enter-surface flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto">
+              <FocusNotesHistory sessions={sessions} editSession={editSession} />
+            </div>
+          ) : (
+            <div key="focus-stats" className="ui-enter-surface flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">
+              <React.Suspense fallback={<div role="status" className="p-8 text-muted-foreground">Loading focus history…</div>}><FocusStatsView sessions={sessions} onAddSession={addSession} onEditSession={editSession} onDeleteSession={deleteSession} onExport={exportData} todayFocusSeconds={todayFocusSeconds} /></React.Suspense>
+            </div>
+          )}
         </div>
       </main>
 

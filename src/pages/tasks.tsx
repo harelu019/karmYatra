@@ -1,8 +1,8 @@
 import { TaskTrash } from '@/components/tasks/TaskTrash';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronLeft, ChevronRight, ListChecks } from 'lucide-react';
+import { CssPresence } from '@/components/ui/css-motion';
 import { useLocation, useSearch } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
@@ -24,7 +24,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { isTypingTarget, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { fireConfettiAtElement, playCompletionChime, prefersReducedMotion } from '@/lib/confetti';
 import { observePendingWrite } from '@/lib/pendingWrite';
-import { listItemMotion, UI_DURATION } from '@/lib/uiMotion';
+import { UI_DURATION } from '@/lib/uiMotion';
 import { COMPLETION_SETTLE_MS } from '@/lib/smoothCompletion';
 import { toast } from '@/lib/toast';
 import type { NewSegmentTask, RecurrenceEditScope, SegmentTask } from '@/types/tasks';
@@ -542,7 +542,6 @@ export default function TasksPage() {
   const selectedTasks = visible.flatMap((section) => section.entries.filter(({ task }) => visibleSelection.has(task.id)).map(({ task }) => task));
   const showDate = route.scope === 'all' || route.view === 'overdue' || route.view === 'history';
   const hasFilters = Boolean(route.search || route.categoryId || route.goalId || route.priority || route.status && route.view !== 'history');
-  const sectionMotion = listItemMotion(settings.reduceMotion || prefersReducedMotion());
 
   async function editSelection(edits: BulkTaskEdits, repeatScope?: RecurrenceEditScope) {
     if (!canBulkAct || bulkEditBusy.current) throw new Error('Wait for the current task changes to finish.');
@@ -620,9 +619,9 @@ export default function TasksPage() {
               {tasks.loading ? <div className="space-y-2" aria-label="Loading tasks">{[0, 1, 2].map((id) => <Skeleton key={id} className="h-12" />)}</div>
                 : route.view === 'recurring' ? <RecurringTaskList storedTasks={tasks.storedTasks} todayId={todayId} filter={hasFilters ? recurringFilter : undefined}
                   onOpenTask={(id) => updateRoute({ taskId: id })} onOpenDate={openDate} />
-                  : <AnimatePresence initial={false}>
+                  : <>
                     {count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => (
-                      <motion.div key={section.id} exit={{ ...sectionMotion.exit, overflow: 'hidden' }} transition={sectionMotion.transition}>
+                      <div key={section.id} className="ui-enter-surface">
                         <TaskSection section={section} collapsed={collapsed.has(section.id)}
                           manual={manualOrder && section.id === 'pending'} onToggle={toggleSection} onReorder={persistOrder}
                           scope={`${JSON.stringify(filterRoute)}:${sectionOffset(section.id, section.total)}:${collapsed.has(section.id)}`}
@@ -640,13 +639,13 @@ export default function TasksPage() {
                             moveDown: manualOrder && section.id === 'pending' && index < section.entries.length - 1,
                             onInspect: inspectRow, onAction: handleRowAction, onSelect: toggleSelected,
                           }))} />
-                      </motion.div>
+                      </div>
                     ))
                     : <div key="empty" className="app-panel flex min-h-32 items-center justify-center gap-2 p-5 text-sm text-muted-foreground">
                       <ListChecks aria-hidden="true" className="size-4 shrink-0" />
                       <span>{hasFilters || route.scope === 'all' ? 'No tasks match these filters.' : emptyMessages[route.view]}</span>
                     </div>}
-                  </AnimatePresence>}
+                  </>}
               {route.view !== 'recurring' && !sectionsPageIndependently && openCount > TASK_LIST_PAGE_SIZE && <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button variant="outline" size="sm" disabled={!offset} onClick={() => setPageOffset(offset - TASK_LIST_PAGE_SIZE)}>Previous tasks</Button>
                 <span role="status" className="text-xs tabular-nums text-muted-foreground">{offset + 1}–{Math.min(offset + TASK_LIST_PAGE_SIZE, openCount)} of {openCount}</span>
@@ -660,12 +659,26 @@ export default function TasksPage() {
         {!tasks.loading && route.taskId && !inspectorTask && <p role="alert" className="rounded-lg border border-border p-3 text-sm">
           This task is unavailable. <Button variant="link" size="sm" onClick={closeInspector}>Dismiss</Button>
         </p>}
-        <AnimatePresence>{selectedTasks.length > 0 && <TaskBulkDrawer key="bulk-actions" tasks={selectedTasks} categories={categories} goals={goals} ready={canBulkAct} slow={slowWrites > 0}
-          history={history} onClose={closeSelection} onApply={editSelection} moveReplacesOccurrence={(day) => moveReplacesOccurrence(selectedIds, day)}
-          onQuickAction={(action, trigger) => {
-            if (action === 'move' || action === 'trash') openModal({ kind: action, ids: selectedIds, fromSelection: true }, trigger);
-            else void applyBulk(action);
-          }} />}</AnimatePresence>
+        <CssPresence open={selectedTasks.length > 0}>
+          {(state) => selectedTasks.length > 0 && (
+            <TaskBulkDrawer
+              presenceState={state}
+              tasks={selectedTasks}
+              categories={categories}
+              goals={goals}
+              ready={canBulkAct}
+              slow={slowWrites > 0}
+              history={history}
+              onClose={closeSelection}
+              onApply={editSelection}
+              moveReplacesOccurrence={(day) => moveReplacesOccurrence(selectedIds, day)}
+              onQuickAction={(action, trigger) => {
+                if (action === 'move' || action === 'trash') openModal({ kind: action, ids: selectedIds, fromSelection: true }, trigger);
+                else void applyBulk(action);
+              }}
+            />
+          )}
+        </CssPresence>
       </div>
       <Dialog open={Boolean(modal)} onOpenChange={(open) => { if (!open && !modalBusy) openModal(null); }}>
         {renderedModal && <DialogContent contextual={renderedModal.kind !== 'trash'} anchorElement={modalOpenerRef.current} className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {

@@ -1,6 +1,5 @@
-import { fadeMotion } from '@/lib/uiMotion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
 import { X, Star, Loader2 } from 'lucide-react';
 import type { Goal, CheckInEntry, GoalHealth } from '../types/goals';
 
@@ -85,30 +84,28 @@ export function WeeklyCheckInModal({
   });
 
   return (
-    <AnimatePresence>
-      {isOpen && (
+    <CssPresence open={isOpen}>
+      {(state) => (
         <>
-          <motion.div
-            key="backdrop"
-            className="fixed inset-0 z-50 bg-black/70 surface-tint"
-            {...fadeMotion()}
+          <div
+            data-state={state}
+            className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint"
             onClick={onClose}
           />
 
-          <motion.div
-            key="sheet"
+          <div
+            data-state={state}
             role="dialog"
             aria-modal="true"
             aria-label="Daily Checkup"
             className="
-              fixed z-50 inset-x-0 bottom-0
+              ui-presence-surface fixed z-50 inset-x-0 bottom-0
               sm:inset-auto sm:top-1/2 sm:left-1/2 sm:-translate-x-1/2 sm:-translate-y-1/2
               sm:w-full sm:max-w-lg
               bg-[hsl(var(--popover))] border border-[hsl(var(--border))]
               rounded-t-2xl sm:rounded-2xl shadow-2xl
               flex flex-col max-h-[88vh]
             "
-            {...fadeMotion()}
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-4 border-b border-[hsl(var(--border))] shrink-0">
@@ -246,9 +243,9 @@ export function WeeklyCheckInModal({
                 Save Checkup
               </button>
             </div>
-          </motion.div>
+          </div>
         </>
       )}
-    </AnimatePresence>
+    </CssPresence>
   );
 }

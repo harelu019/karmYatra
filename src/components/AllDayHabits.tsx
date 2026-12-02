@@ -1,6 +1,5 @@
 import { useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { collapseMotion, UI_TRANSITION } from '@/lib/uiMotion';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import {
   DropdownMenu,
@@ -51,19 +50,12 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
               {activeHabits.length}
             </span>
           )}
-          <motion.div animate={{ rotate: expanded ? 180 : 0 }} transition={UI_TRANSITION}>
-            <ChevronDown className="h-4 w-4 text-muted-foreground" />
-          </motion.div>
+          <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform duration-200 ${expanded ? 'rotate-180' : ''}`} />
         </div>
       </button>
 
-      <AnimatePresence initial={false}>
-        {expanded && (
-          <motion.div
-            {...collapseMotion()}
-            className="overflow-hidden"
-          >
-            <div className="space-y-3 px-4 py-4">
+      <CssCollapse open={expanded}>
+        <div className="space-y-3 px-4 py-4">
               {activeHabits.length === 0 ? (
                 <p className="rounded-xl border border-dashed border-border px-3 py-4 text-center text-xs text-muted-foreground">
                   No all-day habits yet. Use New Habit in the Tracker tab to add one.
@@ -136,10 +128,8 @@ export function AllDayHabits({ habits, onRemove, onEdit }: AllDayHabitsProps) {
                   ))}
                 </div>
               )}
-            </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+        </div>
+      </CssCollapse>
 
       <ConfirmDialog
         open={Boolean(pendingDelete)}

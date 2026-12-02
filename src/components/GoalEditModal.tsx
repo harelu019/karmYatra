@@ -1,10 +1,9 @@
-import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
+import { CssPresence } from '@/components/ui/css-motion';
 import { DateField } from '@/components/ui/date-field';
 import { CommitmentImageEditor } from './goals/CommitmentImageEditor';
 import type { CommitmentImage } from '@/utils/commitmentImages';
 import { useState, useEffect } from 'react';
-import { motion, AnimatePresence } from 'framer-motion';
-import { X, Star, Trash2, Save, Loader2, CheckCircle2, Layers } from 'lucide-react';
+import { X, Star, Trash2, Save, Loader2, Layers } from 'lucide-react';
 import type {
   Goal,
   NewGoal,
@@ -230,27 +229,25 @@ export function GoalEditModal({
   const todayISO = getLocalTodayId();
 
   return (
-    <AnimatePresence>
-      {isOpen && (
+    <CssPresence open={isOpen}>
+      {(presenceState) => (
         <>
-          <motion.div
-            key="backdrop"
-            className="fixed inset-0 z-50 bg-black/75 surface-tint"
-            {...fadeMotion()}
+          <div
+            data-state={presenceState}
+            className="ui-presence-fade fixed inset-0 z-50 bg-black/75 surface-tint"
             onClick={onClose}
           />
 
-          <motion.div
-            key="modal"
+          <div
+            data-state={presenceState}
             role="dialog"
             aria-modal="true"
             aria-label={isEditMode ? 'Edit goal' : 'Add goal'}
             className="
-              app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto
+              ui-presence-surface app-popup-surface fixed inset-x-0 top-[5dvh] z-50 mx-auto
               w-[min(94vw,900px)] max-h-[90dvh] flex flex-col
               rounded-3xl border border-border bg-card shadow-2xl overflow-hidden
             "
-            {...surfaceMotion()}
           >
             {/* Header */}
             <div className="flex items-center justify-between px-5 pt-5 pb-4 sm:px-8 sm:pt-8 border-b border-border shrink-0">
@@ -526,18 +523,13 @@ export function GoalEditModal({
               </div>
 
               {/* Error */}
-              <AnimatePresence>
-                {error && (
-                  <motion.p
-                    initial={{ opacity: 0, height: 0 }}
-                    animate={{ opacity: 1, height: 'auto' }}
-                    exit={{ opacity: 0, height: 0 }}
-                    className="sm:col-span-2 text-xs text-red-400 bg-red-400/10 border border-red-400/20 px-3 py-2 rounded-xl"
-                  >
-                    {error}
-                  </motion.p>
-                )}
-              </AnimatePresence>
+              {error && (
+                <p
+                  className="ui-enter-fade sm:col-span-2 text-xs text-red-400 bg-red-400/10 border border-red-400/20 px-3 py-2 rounded-xl"
+                >
+                  {error}
+                </p>
+              )}
 
               {/* Actions */}
               <div className="sm:col-span-2 flex items-center gap-2 pt-2 pb-1 shrink-0">
@@ -601,9 +593,9 @@ export function GoalEditModal({
                 </button>
               </div>
             </form>
-          </motion.div>
+          </div>
         </>
       )}
-    </AnimatePresence>
+    </CssPresence>
   );
 }

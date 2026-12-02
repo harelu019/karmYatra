@@ -89,6 +89,8 @@ export function DesktopBridge() {
     };
 
     computeCountdown();
+    const isActiveTick = Boolean(timer.chill) || timer.activeSession?.status === 'running';
+    if (!isActiveTick) return;
     const interval = window.setInterval(computeCountdown, 15_000);
     return () => window.clearInterval(interval);
   }, [loading, settings.showSystemTray, settings.closeToTray, timer.activeSession?.status, timer.activeSession?.phase, timer.activeSession !== null, Boolean(timer.chill)]);
@@ -132,8 +134,10 @@ export function DesktopBridge() {
         }),
         listen('desktop:focus-overlay-request-snapshot', () => {
           const { timer: current, uid } = actionRef.current;
+          const theme = document.documentElement.style.colorScheme === 'dark' ? 'dark' : 'light';
           void emitTo('focus-overlay', 'desktop:focus-snapshot', {
             uid,
+            theme,
             focusBlocked: Boolean(current.remoteChill),
             activeSession: current.activeSession,
             chill: current.chill,
@@ -149,13 +153,15 @@ export function DesktopBridge() {
 
   React.useEffect(() => {
     if (!isDesktopApp()) return;
+    const theme = document.documentElement.style.colorScheme === 'dark' ? 'dark' : 'light';
     void emitTo('focus-overlay', 'desktop:focus-snapshot', {
       uid: workspaceUid,
+      theme,
       focusBlocked: Boolean(timer.remoteChill),
       activeSession: timer.activeSession,
       chill: timer.chill,
     }).catch(() => { /* The compact window is optional and may be closed. */ });
-  }, [workspaceUid, timer.activeSession, timer.chill, timer.remoteChill]);
+  }, [workspaceUid, timer.activeSession, timer.chill, timer.remoteChill, settings.theme]);
 
   React.useEffect(() => {
     if (!isDesktopApp() || !workspaceUid) return;

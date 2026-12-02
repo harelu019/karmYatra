@@ -1,8 +1,6 @@
 import * as React from "react";
-import { motion } from "framer-motion";
 import { Star, X, Check, Coffee } from "lucide-react";
 import * as Dialog from "@radix-ui/react-dialog";
-import { surfaceMotion } from '@/lib/uiMotion';
 import { formatDurationSeconds } from "@/utils/focusTime";
 import type { ChillSession } from "@/types/chill";
 
@@ -40,9 +38,8 @@ export function BreakRatingModal({
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[11000] bg-black/60 surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
         <Dialog.Content className="fixed left-1/2 top-1/2 z-[11001] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl app-popup-surface outline-none">
-          <motion.div
-            {...surfaceMotion()}
-            className="rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+          <div
+            className="ui-enter-surface rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
           >
             {/* Header */}
             <div className="flex items-center justify-between pb-3 border-b border-border/50">
@@ -142,7 +139,7 @@ export function BreakRatingModal({
                 Save Record
               </button>
             </div>
-          </motion.div>
+          </div>
         </Dialog.Content>
       </Dialog.Portal>
     </Dialog.Root>

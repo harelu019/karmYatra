@@ -1,5 +1,4 @@
 import { useRef, useId, useState, type FormEvent } from 'react';
-import { AnimatePresence, motion, useIsPresent } from 'framer-motion';
 import { CalendarDays, Check, ChevronDown, ListChecks, MoreHorizontal, Redo2, Repeat, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { RecurrencePickerModal } from '@/components/modals/RecurrencePickerModal';
 import { Button } from '@/components/ui/button';
@@ -7,10 +6,9 @@ import { DateField } from '@/components/ui/date-field';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { CssCollapse } from '@/components/ui/css-motion';
 import { useSettings } from '@/context/SettingsContext';
 import { shortcutBinding } from '@/hooks/useKeyboardShortcuts';
-import { prefersReducedMotion } from '@/lib/confetti';
-import { UI_DURATION, UI_EASE, collapseMotion } from '@/lib/uiMotion';
 import type { Category } from '@/types/categories';
 import type { Goal } from '@/types/goals';
 import type { RecurrenceEditScope, SegmentTask } from '@/types/tasks';
@@ -85,14 +83,14 @@ interface Props {
   onQuickAction: (action: QuickAction, trigger?: HTMLButtonElement | null) => void;
   onApply: (edits: BulkTaskEdits, scope?: RecurrenceEditScope) => Promise<number>;
   moveReplacesOccurrence: (dateId: string) => boolean;
+  presenceState?: 'open' | 'closed';
 }
 
-export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history, onClose, onQuickAction, onApply, moveReplacesOccurrence }: Props) {
+export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history, onClose, onQuickAction, onApply, moveReplacesOccurrence, presenceState = 'open' }: Props) {
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
   const { settings } = useSettings();
-  const present = useIsPresent();
-  const reduced = settings.reduceMotion || prefersReducedMotion();
+  const present = presenceState !== 'closed';
   const id = useId();
   const [expanded, setExpanded] = useState(false);
   const [field, setField] = useState<Field>('categoryId');
@@ -219,9 +217,7 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
     }
   }
 
-  return <motion.section aria-labelledby={id + '-title'} ref={(node) => { if (node) node.inert = !present; }} className="tasks-bulk-drawer"
-    initial={{ y: reduced ? 0 : '100%' }} animate={{ y: 0 }} exit={{ y: reduced ? 0 : '100%' }}
-    transition={{ duration: reduced ? 0 : UI_DURATION.expand, ease: UI_EASE }}>
+  return <section aria-labelledby={id + '-title'} data-state={presenceState} ref={(node) => { if (node) node.inert = !present; }} className="ui-presence-drawer-bottom tasks-bulk-drawer">
     <div className="tasks-bulk-inner">
       <div className="tasks-bulk-header">
         <div className="tasks-bulk-heading">
@@ -254,7 +250,8 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
           <Button type="button" variant="ghost" className="tasks-dock-icon" disabled={saving} aria-label="Close bulk editing" title="Close bulk editing · Esc" onClick={onClose}><X aria-hidden="true" /></Button>
         </div>
       </div>
-      <AnimatePresence initial={false}>{expanded && <motion.div key="bulk-fields" id={id + '-editor'} className="overflow-hidden" {...collapseMotion(reduced)}>
+      <CssCollapse open={expanded}>
+        <div id={id + '-editor'}>
         <form className="tasks-bulk-editor" onSubmit={handleApply}>
           <fieldset disabled={busy} className="tasks-bulk-fields">
             <label className="tasks-bulk-field">
@@ -299,10 +296,11 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
             <Button type="submit" size="sm" disabled={busy || !staged.length || needsScope && !scope}><Check aria-hidden="true" />{saving ? 'Applying…' : 'Apply changes'}</Button>
           </div>
         </form>
-      </motion.div>}</AnimatePresence>
+        </div>
+      </CssCollapse>
       {present && repeatOpen && <RecurrencePickerModal isOpen
         initialRecurrence={typeof value === 'object' ? value as SegmentTask['recurrence'] : null}
         onSave={(rule) => stage('recurrence', rule ?? null)} onClose={() => setRepeatOpen(false)} />}
     </div>
-  </motion.section>;
+  </section>;
 }

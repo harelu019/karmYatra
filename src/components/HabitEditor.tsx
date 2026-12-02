@@ -1,7 +1,6 @@
 import { DateField } from '@/components/ui/date-field';
-import { Fragment, useState } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
-import { fadeMotion, surfaceMotion } from '@/lib/uiMotion';
+import { CssPresence } from '@/components/ui/css-motion';
+import { useState } from 'react';
 import { Archive, Check, Hash, History, Timer, X } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitSchedule, HabitTargetOperator, HabitType } from '../types/habits';
 import { SchedulePicker } from './SchedulePicker';
@@ -172,20 +171,16 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
   const isArchived = Boolean(habit.archivedAt);
 
   return (
-    <AnimatePresence>
-      <motion.div
-        key="editor-backdrop"
-        className="fixed inset-0 z-50 bg-black/70 surface-tint"
-        {...fadeMotion()}
+    <>
+      <div
+        className="ui-enter-fade fixed inset-0 z-50 bg-black/70 surface-tint"
         onClick={onCancel}
       />
-      <motion.div
-        key="editor-dialog"
+      <div
         role="dialog"
         aria-modal="true"
         aria-label={`Edit ${habit.name}`}
-        className="app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
-        {...surfaceMotion()}
+        className="ui-enter-surface app-popup-surface fixed left-1/2 top-1/2 z-50 max-h-[88vh] w-[calc(100vw-1.5rem)] max-w-md -translate-x-1/2 -translate-y-1/2 flex flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-2xl"
         onClick={(e) => e.stopPropagation()}
       >
         <form onSubmit={handleSave} className="flex flex-col flex-1 min-h-0 overflow-hidden">
@@ -458,64 +453,66 @@ export function HabitEditor({ habit, historyLogs, onSave, onCancel, onArchive }:
             )}
           </div>
         </form>
-      </motion.div>
+      </div>
 
-      {pendingTargetChange && (
-        <Fragment key="target-change-confirmation">
-          <motion.div
-            className="fixed inset-0 z-[60] bg-black/70 surface-tint"
-            {...fadeMotion()}
-          />
-          <motion.div
-            role="alertdialog"
-            aria-modal="true"
-            aria-label="Choose how to apply the new target to existing backlog"
-            className="app-popup-surface fixed left-1/2 top-1/2 z-[60] w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-popover p-4 shadow-2xl"
-            {...surfaceMotion()}
-          >
-            <div className="mb-3 flex items-center gap-2">
-              <History className="h-4 w-4 text-primary" />
-              <p className="text-sm font-bold text-foreground">Target changed — update backlog?</p>
+      <CssPresence open={Boolean(pendingTargetChange)}>
+        {(state) => (
+          <>
+            <div
+              data-state={state}
+              className="ui-presence-fade fixed inset-0 z-[60] bg-black/70 surface-tint"
+            />
+            <div
+              data-state={state}
+              role="alertdialog"
+              aria-modal="true"
+              aria-label="Choose how to apply the new target to existing backlog"
+              className="ui-presence-surface app-popup-surface fixed left-1/2 top-1/2 z-[60] w-[calc(100vw-1.5rem)] max-w-sm -translate-x-1/2 -translate-y-1/2 rounded-2xl border border-border bg-popover p-4 shadow-2xl"
+            >
+              <div className="mb-3 flex items-center gap-2">
+                <History className="h-4 w-4 text-primary" />
+                <p className="text-sm font-bold text-foreground">Target changed — update backlog?</p>
+              </div>
+              <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
+                You changed the min/max target for this habit while backlog tracking is on.
+                How should past backlog be handled?
+              </p>
+              <div className="flex flex-col gap-2">
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => resolveTargetChange('recalculate')}
+                  className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left ui-control hover:bg-muted disabled:opacity-45"
+                >
+                  <span className="text-xs font-bold text-foreground">Recalculate from the start</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    Re-walk the whole history as if the new target always applied
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => resolveTargetChange('keep_and_rebase')}
+                  className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left ui-control hover:bg-muted disabled:opacity-45"
+                >
+                  <span className="text-xs font-bold text-foreground">Keep past backlog as-is</span>
+                  <span className="text-[10px] text-muted-foreground">
+                    Freeze today's backlog and apply the new target only going forward
+                  </span>
+                </button>
+                <button
+                  type="button"
+                  disabled={saving}
+                  onClick={() => setPendingTargetChange(null)}
+                  className="flex h-9 items-center justify-center rounded-xl border border-border text-xs font-bold text-muted-foreground ui-control hover:text-foreground disabled:opacity-45"
+                >
+                  Cancel
+                </button>
+              </div>
             </div>
-            <p className="mb-4 text-xs leading-relaxed text-muted-foreground">
-              You changed the min/max target for this habit while backlog tracking is on.
-              How should past backlog be handled?
-            </p>
-            <div className="flex flex-col gap-2">
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => resolveTargetChange('recalculate')}
-                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left ui-control hover:bg-muted disabled:opacity-45"
-              >
-                <span className="text-xs font-bold text-foreground">Recalculate from the start</span>
-                <span className="text-[10px] text-muted-foreground">
-                  Re-walk the whole history as if the new target always applied
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => resolveTargetChange('keep_and_rebase')}
-                className="flex flex-col items-start gap-0.5 rounded-xl border border-border bg-background/45 px-3 py-2.5 text-left ui-control hover:bg-muted disabled:opacity-45"
-              >
-                <span className="text-xs font-bold text-foreground">Keep past backlog as-is</span>
-                <span className="text-[10px] text-muted-foreground">
-                  Freeze today's backlog and apply the new target only going forward
-                </span>
-              </button>
-              <button
-                type="button"
-                disabled={saving}
-                onClick={() => setPendingTargetChange(null)}
-                className="flex h-9 items-center justify-center rounded-xl border border-border text-xs font-bold text-muted-foreground ui-control hover:text-foreground disabled:opacity-45"
-              >
-                Cancel
-              </button>
-            </div>
-          </motion.div>
-        </Fragment>
-      )}
-    </AnimatePresence>
+          </>
+        )}
+      </CssPresence>
+    </>
   );
 }

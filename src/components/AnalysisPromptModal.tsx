@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type MouseEvent } from 'react';
 import { createPortal } from 'react-dom';
-import { AnimatePresence, motion } from 'framer-motion';
+import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
 import {
   Check,
   ChevronDown,
@@ -37,7 +37,6 @@ import { isDesktopApp } from '@/lib/platform/runtime';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { useOnlineStatus } from '@/hooks/useOnlineStatus';
 import { toast } from '@/lib/toast';
-import { collapseMotion, fadeMotion, surfaceMotion } from '@/lib/uiMotion';
 import type { HabitDefinition, TimeSegment } from '@/types/habits';
 import type { AnalysisRangePreset, AnalyticalCoachingStyle, BrutalTruthStyle, CoachingStyle } from '@/types/reports';
 import {
@@ -677,25 +676,21 @@ export function CoachingStudioPanel({
           </div>
         </button>
 
-        <AnimatePresence initial={false}>
-          {showCoreWhy && (
-            <motion.div {...collapseMotion()} className="overflow-hidden">
-              <div className="space-y-2 border-t border-border/50 px-3.5 py-3">
-                <p className="text-[11px] leading-relaxed text-muted-foreground">
-                  Optional identity note included so the AI knows who you&apos;re trying to become and what you&apos;re fighting for. Leave blank if you prefer letting your AI check its saved memory or guide you to discover your Why in chat.
-                </p>
-                <textarea
-                  value={coreWhyNote}
-                  onChange={(e) => updateCoreWhyNote(e.target.value)}
-                  rows={2}
-                  placeholder="e.g., Building unshakable discipline to prove to myself I finish what I start and create freedom for my family..."
-                  aria-label="Personal Core Why and Identity Note"
-                  className="w-full resize-y rounded-lg border border-border bg-card px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+        <CssCollapse open={showCoreWhy}>
+          <div className="space-y-2 border-t border-border/50 px-3.5 py-3">
+            <p className="text-[11px] leading-relaxed text-muted-foreground">
+              Optional identity note included so the AI knows who you&apos;re trying to become and what you&apos;re fighting for. Leave blank if you prefer letting your AI check its saved memory or guide you to discover your Why in chat.
+            </p>
+            <textarea
+              value={coreWhyNote}
+              onChange={(e) => updateCoreWhyNote(e.target.value)}
+              rows={2}
+              placeholder="e.g., Building unshakable discipline to prove to myself I finish what I start and create freedom for my family..."
+              aria-label="Personal Core Why and Identity Note"
+              className="w-full resize-y rounded-lg border border-border bg-card px-3 py-2 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+            />
+          </div>
+        </CssCollapse>
       </div>
 
       {/* Signal Pillar Checkboxes */}
@@ -926,67 +921,63 @@ export function CoachingStudioPanel({
           <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${showPasteBack ? 'rotate-180' : ''}`} />
         </button>
 
-        <AnimatePresence initial={false}>
-          {showPasteBack && (
-            <motion.div {...collapseMotion()} className="overflow-hidden">
-              <div className="space-y-3 border-t border-border/60 p-4">
-                <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-                  <input
-                    type="text"
-                    value={responseTitle}
-                    onChange={(e) => setResponseTitle(e.target.value)}
-                    placeholder={`Title (e.g. 7-Week Reset Plan)`}
-                    className="sm:col-span-2 rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  />
-                  <select
-                    value={providerLabel}
-                    onChange={(e) => setProviderLabel(e.target.value)}
-                    aria-label="AI provider used"
-                    className="rounded-lg border border-border bg-background px-2.5 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                  >
-                    <option value="Claude">Claude</option>
-                    <option value="ChatGPT">ChatGPT</option>
-                    <option value="Gemini">Gemini</option>
-                    <option value="Perplexity">Perplexity</option>
-                    <option value="Other AI">Other AI</option>
-                  </select>
-                </div>
+        <CssCollapse open={showPasteBack}>
+          <div className="space-y-3 border-t border-border/60 p-4">
+            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+              <input
+                type="text"
+                value={responseTitle}
+                onChange={(e) => setResponseTitle(e.target.value)}
+                placeholder={`Title (e.g. 7-Week Reset Plan)`}
+                className="sm:col-span-2 rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              />
+              <select
+                value={providerLabel}
+                onChange={(e) => setProviderLabel(e.target.value)}
+                aria-label="AI provider used"
+                className="rounded-lg border border-border bg-background px-2.5 py-2 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+              >
+                <option value="Claude">Claude</option>
+                <option value="ChatGPT">ChatGPT</option>
+                <option value="Gemini">Gemini</option>
+                <option value="Perplexity">Perplexity</option>
+                <option value="Other AI">Other AI</option>
+              </select>
+            </div>
 
-                <textarea
-                  value={aiResponse}
-                  onChange={(e) => {
-                    setAiResponse(e.target.value);
-                    if (savedResponse) setSavedResponse(false);
-                  }}
-                  placeholder="Paste the AI coach's full guidance here to keep it alongside your saved reports..."
-                  rows={6}
-                  className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
-                />
+            <textarea
+              value={aiResponse}
+              onChange={(e) => {
+                setAiResponse(e.target.value);
+                if (savedResponse) setSavedResponse(false);
+              }}
+              placeholder="Paste the AI coach's full guidance here to keep it alongside your saved reports..."
+              rows={6}
+              className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2.5 text-xs leading-relaxed text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/40"
+            />
 
-                <div className="flex items-center justify-between gap-3">
-                  <p className="text-[11px] text-muted-foreground" role={reportTooLarge ? 'status' : undefined}>
-                    {reportTooLarge ? 'This prompt and response exceed the synced archive limit. Use a shorter range or remove some details to save them.' : 'Save to your workspace archive.'}
-                  </p>
-                  <button
-                    type="button"
-                    onClick={handleSaveResponse}
-                    disabled={!aiResponse.trim() || !promptReady || reportTooLarge || savingResponse}
-                    className="ui-control flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45"
-                  >
-                    {savingResponse ? (
-                      <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                    ) : savedResponse ? (
-                      <Check className="h-3.5 w-3.5" />
-                    ) : (
-                      <Save className="h-3.5 w-3.5" />
-                    )}
-                    <span>{savedResponse ? 'Saved!' : 'Save AI Response'}</span>
-                  </button>
-                </div>
-              </div>
-            </motion.div>
-          )}
-        </AnimatePresence>
+            <div className="flex items-center justify-between gap-3">
+              <p className="text-[11px] text-muted-foreground" role={reportTooLarge ? 'status' : undefined}>
+                {reportTooLarge ? 'This prompt and response exceed the synced archive limit. Use a shorter range or remove some details to save them.' : 'Save to your workspace archive.'}
+              </p>
+              <button
+                type="button"
+                onClick={handleSaveResponse}
+                disabled={!aiResponse.trim() || !promptReady || reportTooLarge || savingResponse}
+                className="ui-control flex items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-semibold text-primary-foreground transition-colors hover:bg-primary/90 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                {savingResponse ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : savedResponse ? (
+                  <Check className="h-3.5 w-3.5" />
+                ) : (
+                  <Save className="h-3.5 w-3.5" />
+                )}
+                <span>{savedResponse ? 'Saved!' : 'Save AI Response'}</span>
+              </button>
+            </div>
+          </div>
+        </CssCollapse>
       </div>
     </div>
   );
@@ -1023,23 +1014,21 @@ export function AnalysisPromptModal({
   if (typeof document === 'undefined') return null;
 
   return createPortal(
-    <AnimatePresence>
-      {isOpen && (
+    <CssPresence open={isOpen}>
+      {(state) => (
         <>
-          <motion.div
-            key="ai-studio-backdrop"
-            className="fixed inset-0 z-50 bg-black/70 surface-tint"
-            {...fadeMotion()}
+          <div
+            data-state={state}
+            className="ui-presence-fade fixed inset-0 z-50 bg-black/70 surface-tint"
             onClick={onClose}
           />
 
-          <motion.div
-            key="ai-studio-dialog"
+          <div
+            data-state={state}
             role="dialog"
             aria-modal="true"
             aria-label="AI Coaching Prompt Studio"
-            className="app-popup-surface fixed inset-0 z-50 flex flex-col overflow-hidden bg-card sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[90vh] sm:w-full sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-border"
-            {...surfaceMotion()}
+            className="ui-presence-surface app-popup-surface fixed inset-0 z-50 flex flex-col overflow-hidden bg-card sm:inset-auto sm:left-1/2 sm:top-1/2 sm:max-h-[90vh] sm:w-full sm:max-w-3xl sm:-translate-x-1/2 sm:-translate-y-1/2 sm:rounded-2xl sm:border sm:border-border"
           >
             <div className="flex items-start justify-between border-b border-border px-5 py-4 shrink-0">
               <div>
@@ -1074,10 +1063,10 @@ export function AnalysisPromptModal({
             <div className="shrink-0 border-t border-border px-5 py-2.5 text-center text-[11px] text-muted-foreground">
               Nothing leaves your workspace automatically — you control every prompt you copy.
             </div>
-          </motion.div>
+          </div>
         </>
       )}
-    </AnimatePresence>,
+    </CssPresence>,
     document.body,
   );
 }

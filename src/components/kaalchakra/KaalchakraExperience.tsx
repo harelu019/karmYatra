@@ -1,7 +1,6 @@
 import { journalFields } from '@/utils/journalMethods';
 import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
-import { AnimatePresence, LayoutGroup, motion } from 'framer-motion';
 import { ArrowUpRight, CalendarDays, CalendarPlus, Check, CircleHelp, Flag, Maximize2, Minimize2, Plus } from 'lucide-react';
 import { format } from 'date-fns';
 import { Link } from 'wouter';
@@ -123,7 +122,6 @@ function KaalchakraView(props: ViewProps) {
 
 /** The review stays mounted while this same calendar opens in a spotlight. */
 export function KaalchakraExperience(props: Props) {
-  const identity = React.useId();
   const { todayId, selectedId, goals } = useKaalchakra();
   const { calendar } = useCalendarIntegration();
   const [selectedDate, setSelectedDate] = React.useState(props.reviewDate ?? todayId);
@@ -135,26 +133,24 @@ export function KaalchakraExperience(props: Props) {
   const expandButton = React.useRef<HTMLElement | null>(null);
   const openEvent = (dateId: string, event?: CalendarEvent) => setEventDraft({ event, initial: { title: '', dateId, startTime: '09:00', endTime: '09:30', isAllDay: true, notes: '', goalIds: selectedId === 'all' ? [] : [selectedId] } });
   const shared = { ...props, navigation, onCountdown: (goalId?: string) => setCountdown({ goalId }), selectedDate, setSelectedDate, onManage: () => setManage(true), onAbout: () => setAbout(true), onEvent: openEvent };
-  return <LayoutGroup id={identity}>
-    <motion.section layoutId={props.compact ? 'kaalchakra-calendar-frame' : undefined} className="kc-experience" data-expanded={expanded} ref={node => { if (node) node.inert = expanded; }}>
+  return <>
+    <section className="kc-experience" data-expanded={expanded} ref={node => { if (node) node.inert = expanded; }}>
       <KaalchakraView {...shared} scroll={props.compact ? compactScroll : fullScroll} onExpand={props.compact ? () => { expandButton.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; setExpanded(true); } : undefined} />
-    </motion.section>
-    <AnimatePresence>{expanded && <Dialog.Root open onOpenChange={next => { if (!next) setExpanded(false); }}><Dialog.Portal forceMount>
-      <Dialog.Overlay forceMount asChild><motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .25 }} className="kc-spotlight-shade fixed inset-0 z-[180] bg-black/65" /></Dialog.Overlay>
-      <Dialog.Content forceMount asChild aria-describedby="kc-spotlight-description" onCloseAutoFocus={event => { event.preventDefault(); if (expandButton.current?.isConnected) expandButton.current.focus({ preventScroll: true }); }}>
-        <motion.div initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} transition={{ duration: .2 }} className="fixed inset-0 z-[181] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
-        <motion.div layoutId="kaalchakra-calendar-frame" transition={{ type: 'spring', stiffness: 280, damping: 32 }} className="app-glass-surface app-popup-surface kc-spotlight max-h-[94dvh] w-[min(96vw,1240px)] overflow-y-auto rounded-[28px] border border-border bg-card text-foreground shadow-2xl">
+    </section>
+    <Dialog.Root open={expanded} onOpenChange={setExpanded}><Dialog.Portal>
+      <Dialog.Overlay className="ui-scrim kc-spotlight-shade fixed inset-0 z-[180] bg-black/65" />
+      <Dialog.Content aria-describedby="kc-spotlight-description" onCloseAutoFocus={event => { event.preventDefault(); if (expandButton.current?.isConnected) expandButton.current.focus({ preventScroll: true }); }} className="fixed inset-0 z-[181] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
+        <div className="ui-enter-surface app-glass-surface app-popup-surface kc-spotlight max-h-[94dvh] w-[min(96vw,1240px)] overflow-y-auto rounded-[28px] border border-border bg-card text-foreground shadow-2xl">
           <header className="kc-spotlight-header"><div><Dialog.Title className="font-serif text-xl font-semibold">Goal Calendar</Dialog.Title><Dialog.Description id="kc-spotlight-description" className="mt-1 text-[11px] text-muted-foreground">Your reflection stays right where you left it.</Dialog.Description></div><Dialog.Close type="button" className="kc-secondary inline-flex items-center gap-2"><Minimize2 className="h-3.5 w-3.5" />Return to Day Closure</Dialog.Close></header>
           <KaalchakraView {...shared} compact={false} scroll={fullScroll} />
-        </motion.div>
-        </motion.div>
+        </div>
       </Dialog.Content>
-    </Dialog.Portal></Dialog.Root>}</AnimatePresence>
+    </Dialog.Portal></Dialog.Root>
     <GoalCountdownDialog open={Boolean(countdown)} initialGoalId={countdown?.goalId} onClose={() => setCountdown(null)} onManage={() => { setCountdown(null); setManage(true); }} onShowDate={date => { setCountdown(null); setSelectedDate(date); setNavigation(current => ({ date, sequence: current.sequence + 1 })); if (props.compact) setExpanded(true); }} />
     <GoalLinks open={manage} onClose={() => setManage(false)} />
     <KaalchakraDialog open={about} onClose={() => setAbout(false)} title="Time, given a purpose." description="The Goal Calendar connects the days ahead with the goals you have chosen.">
       <div className="space-y-4 text-sm leading-relaxed text-muted-foreground"><p>The daily cross is a closure ritual: a moment to acknowledge today after reflection. It appears once across every goal calendar. It does not automatically record progress on those goals.</p><p>The practice takes inspiration from <a className="kc-text-link" href="https://jamesclear.com/stop-procrastinating-seinfeld-strategy" target="_blank" rel="noreferrer">Don’t Break the Chain (the Seinfeld strategy)</a> and <a className="kc-text-link" href="https://waitbutwhy.com/2014/05/life-weeks.html" target="_blank" rel="noreferrer">Life Calendars</a>, a visual reminder of finite time sometimes associated with <em>memento mori</em>.</p><p><a className="kc-text-link" href="https://pubmed.ncbi.nlm.nih.gov/26479070/" target="_blank" rel="noreferrer">Research on progress monitoring</a> supports recording and reviewing progress toward goals. This particular countdown and gesture have not been independently established as a proven intervention.</p><p>Countdowns compare local calendar dates, without estimating every month as 30 days. Closing today never subtracts an extra day. Your deadline remains the date shown in Goals.</p></div>
     </KaalchakraDialog>
     <EventEditor open={Boolean(eventDraft)} initial={eventDraft?.initial ?? { title: '', dateId: todayId, startTime: '09:00', endTime: '09:30' }} event={eventDraft?.event} goals={goals} onClose={() => setEventDraft(null)} onSave={async value => { if (eventDraft?.event) await calendar.editEvent(eventDraft.event.id, value); else await calendar.addEvent(value); setSelectedDate(value.dateId); setNavigation(current => ({ date: value.dateId, sequence: current.sequence + 1 })); }} onDelete={eventDraft?.event ? () => calendar.removeEvent(eventDraft.event!.id) : undefined} />
-  </LayoutGroup>;
+  </>;
 }

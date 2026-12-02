@@ -1,11 +1,9 @@
 import { useId, useState, type MouseEventHandler, type ReactNode } from 'react';
-import { AnimatePresence, motion } from 'framer-motion';
 import { Bell, Check, FileText, Play, Repeat, Target } from 'lucide-react';
 import { useGoals } from '@/hooks/useGoals';
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { useSettings } from '@/context/SettingsContext';
-import { prefersReducedMotion } from '@/lib/confetti';
-import { collapseMotion } from '@/lib/uiMotion';
+import { CssCollapse } from '@/components/ui/css-motion';
 import type { SegmentTask } from '@/types/tasks';
 import type { Category } from '@/types/categories';
 
@@ -42,7 +40,6 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
   const subtasks = task.subtasks ?? [];
   const trimmedNotes = task.notes?.trim() ?? '';
   const hasNotes = trimmedNotes.length > 0;
-  const reduced = settings.reduceMotion || prefersReducedMotion();
 
   return (
     <div className="flex w-full min-w-0 flex-col">
@@ -103,23 +100,20 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
           {trailing}
         </div>
       </div>
-      <AnimatePresence initial={false}>
-        {notesOpen && hasNotes && (
-          <motion.div
-            key="task-notes"
+      {hasNotes && (
+        <CssCollapse open={notesOpen}>
+          <div
             id={notesId}
             data-task-notes
-            {...collapseMotion(reduced)}
             onClick={(event) => event.stopPropagation()}
             onPointerDown={(event) => event.stopPropagation()}
-            className="overflow-hidden"
           >
             <div className="mt-2.5 ml-[2.375rem] mr-1 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words select-text sm:ml-10">
               {trimmedNotes}
             </div>
-          </motion.div>
-        )}
-      </AnimatePresence>
+          </div>
+        </CssCollapse>
+      )}
     </div>
   );
 }

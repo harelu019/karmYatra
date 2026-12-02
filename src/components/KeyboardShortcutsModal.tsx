@@ -16,8 +16,12 @@ import {
   savePracticeProgress,
   type PracticeProgressState,
 } from '@/utils/shortcutPracticeProgress';
-import { ShortcutRecorderDialog } from '@/components/shortcuts/ShortcutRecorderDialog';
-import { ShortcutPracticeStudio } from '@/components/shortcuts/ShortcutPracticeStudio';
+const ShortcutRecorderDialog = React.lazy(() =>
+  import('@/components/shortcuts/ShortcutRecorderDialog').then((m) => ({ default: m.ShortcutRecorderDialog })),
+);
+const ShortcutPracticeStudio = React.lazy(() =>
+  import('@/components/shortcuts/ShortcutPracticeStudio').then((m) => ({ default: m.ShortcutPracticeStudio })),
+);
 
 const sections: Record<string, string> = {
   '/': 'list',
@@ -263,7 +267,8 @@ export function KeyboardShortcutsModal({
 
           {view === 'Practice' ? (
             <div className="flex min-h-0 flex-1 flex-col overflow-y-auto pr-0.5">
-              <ShortcutPracticeStudio
+              <React.Suspense fallback={<div className="py-12 text-center text-xs text-muted-foreground">Loading practice studio…</div>}>
+                <ShortcutPracticeStudio
                 bindings={bindings}
                 enableShortcuts={settings.enableShortcuts}
                 enableCharacterShortcuts={settings.enableCharacterShortcuts}
@@ -325,8 +330,9 @@ export function KeyboardShortcutsModal({
                 includeTaskBoards={FEATURES.taskBoards && settings.showMatrixTab}
                 includeTrophies={settings.showTrophiesTab}
               />
-            </div>
-          ) : (
+            </React.Suspense>
+          </div>
+        ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
                 <input
@@ -429,13 +435,17 @@ export function KeyboardShortcutsModal({
         </DialogContent>
       </Dialog>
 
-      <ShortcutRecorderDialog
-        recordingId={recordingId}
-        bindings={bindings}
-        onSave={handleSaveBinding}
-        onClose={() => setRecordingId(null)}
-        openerRef={recorderOpenerRef}
-      />
+      {recordingId && (
+        <React.Suspense fallback={null}>
+          <ShortcutRecorderDialog
+            recordingId={recordingId}
+            bindings={bindings}
+            onSave={handleSaveBinding}
+            onClose={() => setRecordingId(null)}
+            openerRef={recorderOpenerRef}
+          />
+        </React.Suspense>
+      )}
     </>
   );
 }

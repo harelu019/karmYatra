@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { FocusTaskPicker } from './FocusTaskPicker';
 import { BrandIcon } from '@/components/BrandIcon';
 import { Coffee, Pause, Play, RotateCcw, SkipForward, Plus, Minus, StopCircle } from 'lucide-react';
@@ -62,10 +62,11 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
     return () => observer.disconnect();
   }, []);
   const now = useWallClock(60_000);
-  const clockLabel = new Intl.DateTimeFormat(undefined, {
+  const clockFormatter = useMemo(() => new Intl.DateTimeFormat(undefined, {
     hour: settings.timeFormat === '24h' ? '2-digit' : 'numeric', minute: '2-digit',
     hourCycle: settings.timeFormat === '12h' ? 'h12' : 'h23',
-  }).format(now);
+  }), [settings.timeFormat]);
+  const clockLabel = clockFormatter.format(now);
   const session = timer.activeSession;
   const resting = Boolean(session && session.phase !== 'focus');
   const flow = (session?.mode ?? timer.lastFocusMode) === 'flow';

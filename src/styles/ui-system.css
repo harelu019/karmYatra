@@ -113,9 +113,46 @@
   from { height: var(--radix-collapsible-content-height, var(--radix-accordion-content-height)); opacity: 1; }
   to { height: 0; opacity: 0; }
 }
+.ui-enter-surface { animation: ui-surface-in var(--ui-motion-standard) var(--ui-motion-ease) both; }
+.ui-enter-fade { animation: ui-fade-in var(--ui-motion-standard) var(--ui-motion-ease) both; }
+.ui-presence-surface[data-state="open"] { animation: ui-surface-in var(--ui-motion-standard) var(--ui-motion-ease) both; }
+.ui-presence-surface[data-state="closed"] { pointer-events: none; animation: ui-surface-out var(--ui-motion-fast) var(--ui-motion-ease) both; }
+.ui-presence-fade[data-state="open"] { animation: ui-fade-in var(--ui-motion-standard) var(--ui-motion-ease) both; }
+.ui-presence-fade[data-state="closed"] { pointer-events: none; animation: ui-fade-out var(--ui-motion-fast) var(--ui-motion-ease) both; }
+@keyframes ui-slide-left-in { from { transform: translateX(-100%); } to { transform: translateX(0); } }
+@keyframes ui-slide-left-out { from { transform: translateX(0); } to { transform: translateX(-100%); } }
+@keyframes ui-slide-right-in { from { opacity: 0; transform: translateX(16px); } to { opacity: 1; transform: translateX(0); } }
+@keyframes ui-slide-right-out { from { opacity: 1; transform: translateX(0); } to { opacity: 0; transform: translateX(12px); } }
+.ui-presence-slide-left[data-state="open"] { animation: ui-slide-left-in var(--ui-motion-standard) var(--ui-motion-ease) both; }
+.ui-presence-slide-left[data-state="closed"] { pointer-events: none; animation: ui-slide-left-out var(--ui-motion-fast) var(--ui-motion-ease) both; }
+.ui-presence-slide-right[data-state="open"] { animation: ui-slide-right-in var(--ui-motion-standard) var(--ui-motion-ease) both; }
+.ui-presence-slide-right[data-state="closed"] { pointer-events: none; animation: ui-slide-right-out var(--ui-motion-fast) var(--ui-motion-ease) both; }
+@keyframes ui-slide-bottom-in { from { transform: translateY(100%); } to { transform: translateY(0); } }
+@keyframes ui-slide-bottom-out { from { transform: translateY(0); } to { transform: translateY(100%); } }
+.ui-presence-drawer-bottom[data-state="open"] { animation: ui-slide-bottom-in var(--ui-motion-expand) var(--ui-motion-ease) both; }
+.ui-presence-drawer-bottom[data-state="closed"] { pointer-events: none; animation: ui-slide-bottom-out var(--ui-motion-expand) var(--ui-motion-ease) both; }
+.ui-collapse-grid {
+  display: grid;
+  grid-template-rows: 0fr;
+  opacity: 0;
+  transition: grid-template-rows var(--ui-motion-expand) var(--ui-motion-ease), opacity var(--ui-motion-standard) var(--ui-motion-ease);
+}
+.ui-collapse-grid[data-state="open"] {
+  grid-template-rows: 1fr;
+  opacity: 1;
+}
+.ui-collapse-grid[data-state="closed"] {
+  pointer-events: none;
+}
+.ui-collapse-grid-inner {
+  min-height: 0;
+  overflow: hidden;
+}
 html.reduce-motion { --ui-motion-fast: 0ms; --ui-motion-standard: 0ms; --ui-motion-expand: 0ms; }
 @media (prefers-reduced-motion: reduce) {
   :root { --ui-motion-fast: 0ms; --ui-motion-standard: 0ms; --ui-motion-expand: 0ms; }
-  :is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim, .ui-collapse, .ui-tab-content, .ui-sheet, .ui-toast, .ui-navigation-content, .ui-navigation-indicator) { animation: none !important; }
+  :is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim, .ui-collapse, .ui-tab-content, .ui-sheet, .ui-toast, .ui-navigation-content, .ui-navigation-indicator, .ui-enter-surface, .ui-enter-fade, .ui-presence-surface, .ui-presence-fade, .ui-presence-slide-left, .ui-presence-slide-right, .ui-presence-drawer-bottom) { animation: none !important; }
+  .ui-collapse-grid { transition: none !important; }
 }
-html.reduce-motion :is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim, .ui-collapse, .ui-tab-content, .ui-sheet, .ui-toast, .ui-navigation-content, .ui-navigation-indicator) { animation: none !important; }
+html.reduce-motion :is(.ui-popup, .ui-tooltip, .ui-dialog, .ui-scrim, .ui-collapse, .ui-tab-content, .ui-sheet, .ui-toast, .ui-navigation-content, .ui-navigation-indicator, .ui-enter-surface, .ui-enter-fade, .ui-presence-surface, .ui-presence-fade, .ui-presence-slide-left, .ui-presence-slide-right, .ui-presence-drawer-bottom) { animation: none !important; }
+html.reduce-motion .ui-collapse-grid { transition: none !important; }

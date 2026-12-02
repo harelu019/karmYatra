@@ -1,4 +1,3 @@
-import { motion } from 'framer-motion';
 import { BookOpenCheck, Flame, Loader2 } from 'lucide-react';
 
 interface WeeklyReviewButtonProps {
@@ -9,13 +8,10 @@ interface WeeklyReviewButtonProps {
 
 export function WeeklyReviewButton({ streakCount, onOpen, isLoading }: WeeklyReviewButtonProps) {
   return (
-    <motion.button
+    <button
       type="button"
       onClick={onOpen}
-      initial={{ opacity: 0, y: 8 }}
-      animate={{ opacity: 1, y: 0 }}
-      whileTap={{ scale: 0.985 }}
-      className="w-full rounded-2xl border border-border/60 bg-card/60 p-4 text-left shadow-sm surface-tint transition-all hover:border-primary/35 hover:shadow-md"
+      className="ui-enter-surface w-full rounded-2xl border border-border/60 bg-card/60 p-4 text-left shadow-sm surface-tint transition-[border-color,box-shadow,transform] hover:border-primary/35 hover:shadow-md active:scale-[0.985]"
     >
       <div className="flex items-center gap-3">
         <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-primary/10 text-primary">
@@ -32,7 +28,7 @@ export function WeeklyReviewButton({ streakCount, onOpen, isLoading }: WeeklyRev
           {streakCount}
         </div>
       </div>
-    </motion.button>
+    </button>
   );
 }
 
