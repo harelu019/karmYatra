@@ -43,11 +43,12 @@ import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
 import {
-  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, PanelRightClose, PanelRightOpen, Plus, Search, SlidersHorizontal, Timer,
+  CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, GripVertical, LockKeyhole, Moon, PanelRightClose, PanelRightOpen, Plus, Search, SlidersHorizontal, Sunrise, Timer,
 } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useLocation, useSearch } from 'wouter';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useDayCycle } from '@/hooks/useDayCycle';
 import { useHabits, useScheduleSegments } from '@/hooks/useHabits';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
@@ -129,6 +130,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const summaryId = `${calendarId}-summary`;
   const [selectedDate, setSelectedDate] = useState(() => quickDateId ? parseISO(quickDateId) : new Date());
   const [viewMode, setViewMode] = useState<ScheduleViewMode>('day');
+  const { dayRecords } = useDayCycle();
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [dayTasksExpanded, setDayTasksExpanded] = useState(false);
   const [taskSearch, setTaskSearch] = useState('');
@@ -839,6 +841,34 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const allDayEvents = dayEvents.filter(allDayOrUntimed);
     const timeline = showRecorded && !sidePanel ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now, settings.minSessionDurationSeconds) : [];
     const geometry = (start: number, end: number, minimum = 16) => timelineTileBounds(start, end, HOUR_HEIGHT, minimum);
+
+    const startedRecord = dayRecords.find((r) => r.startedAt && safeSessionDateId(r.startedAt) === dateId);
+    const endedRecord = dayRecords.find((r) => r.endedAt && safeSessionDateId(r.endedAt) === dateId);
+    const currentDayRecord = dayRecords.find((r) => r.dateId === dateId);
+
+    const getRecordMinute = (iso?: string): number | null => {
+      if (!iso) return null;
+      try {
+        const d = parseISO(iso);
+        if (isNaN(d.getTime())) return null;
+        return d.getHours() * 60 + d.getMinutes() + d.getSeconds() / 60;
+      } catch {
+        return null;
+      }
+    };
+
+    const dayStartedMinute = getRecordMinute(
+      startedRecord?.startedAt ??
+        (currentDayRecord?.startedAt && safeSessionDateId(currentDayRecord.startedAt) === dateId ? currentDayRecord.startedAt : undefined)
+    );
+    const dayEndedMinute = getRecordMinute(
+      endedRecord?.endedAt ??
+        (currentDayRecord?.endedAt && safeSessionDateId(currentDayRecord.endedAt) === dateId ? currentDayRecord.endedAt : undefined)
+    );
+    const isDayClosedPastMidnight = Boolean(
+      currentDayRecord?.endedAt && safeSessionDateId(currentDayRecord.endedAt) !== dateId
+    );
+    const pastMidnightEndMinute = isDayClosedPastMidnight ? getRecordMinute(currentDayRecord?.endedAt) : null;
     const plan = [
       ...timedTasks.map(task => {
         const { start, end } = taskTarget(task).slot;
@@ -1015,6 +1045,42 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                 />
               )}
               {recordedItems.map(renderPlacement)}
+            </div>
+          )}
+          {dayStartedMinute !== null && (
+            <div
+              className="schedule-day-cycle-marker schedule-day-started-marker"
+              style={{ top: (dayStartedMinute / 60) * HOUR_HEIGHT }}
+              title={`Day started at ${clockLabel(Math.round(dayStartedMinute))}`}
+            >
+              <span className="schedule-day-cycle-badge">
+                <Sunrise className="size-2.5 shrink-0" aria-hidden="true" />
+                <span>{compact ? clockLabel(Math.round(dayStartedMinute)) : `Day Started ${clockLabel(Math.round(dayStartedMinute))}`}</span>
+              </span>
+            </div>
+          )}
+          {dayEndedMinute !== null && (
+            <div
+              className="schedule-day-cycle-marker schedule-day-ended-marker"
+              style={{ top: (dayEndedMinute / 60) * HOUR_HEIGHT }}
+              title={`Day closed at ${clockLabel(Math.round(dayEndedMinute))}`}
+            >
+              <span className="schedule-day-cycle-badge">
+                <Moon className="size-2.5 shrink-0" aria-hidden="true" />
+                <span>{compact ? clockLabel(Math.round(dayEndedMinute)) : `Day Closed ${clockLabel(Math.round(dayEndedMinute))}`}</span>
+              </span>
+            </div>
+          )}
+          {!compact && isDayClosedPastMidnight && pastMidnightEndMinute !== null && (
+            <div
+              className="schedule-day-cycle-marker schedule-day-ended-marker"
+              style={{ top: 23.9 * HOUR_HEIGHT }}
+              title={`Day closed past midnight at ${clockLabel(Math.round(pastMidnightEndMinute))} next day`}
+            >
+              <span className="schedule-day-cycle-badge">
+                <Moon className="size-2.5 shrink-0" aria-hidden="true" />
+                <span>Day Closed {clockLabel(Math.round(pastMidnightEndMinute))} (+1d)</span>
+              </span>
             </div>
           )}
           {isToday && <div ref={nowMarker} className="schedule-now" style={{ top: nowMinutes / 60 * HOUR_HEIGHT }}><span>{clockLabel(nowMinutes)}</span></div>}

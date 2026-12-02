@@ -251,6 +251,47 @@ button.schedule-date-number:hover { background: hsl(var(--muted)); }
   font-variant-numeric: tabular-nums;
 }
 
+.schedule-day-cycle-marker {
+  position: absolute;
+  z-index: 23;
+  inset-inline: 0;
+  height: 1px;
+  pointer-events: none;
+}
+.schedule-day-started-marker {
+  background: #10b981;
+  box-shadow: 0 0 6px rgba(16, 185, 129, 0.45);
+}
+.schedule-day-ended-marker {
+  background: #8b5cf6;
+  box-shadow: 0 0 6px rgba(139, 92, 246, 0.45);
+}
+.schedule-day-cycle-badge {
+  position: absolute;
+  right: .5rem;
+  top: 0;
+  transform: translateY(-50%);
+  border-radius: 9999px;
+  padding: .1rem .45rem;
+  font-size: .625rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  display: inline-flex;
+  align-items: center;
+  gap: .25rem;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
+  pointer-events: auto;
+  user-select: none;
+}
+.schedule-day-started-marker .schedule-day-cycle-badge {
+  background: #10b981;
+  color: #ffffff;
+}
+.schedule-day-ended-marker .schedule-day-cycle-badge {
+  background: #8b5cf6;
+  color: #ffffff;
+}
+
 .schedule-month { min-width: max(31rem, calc((var(--schedule-item-min) + 0.9rem + 1px) * 7)); }
 .schedule-month-head, .schedule-month-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); }
 .schedule-month-head {

@@ -92,6 +92,9 @@ export function computeTodayWakingTimelineSummary(input: {
   todayId: string;
   settings: DayWindowSettings;
   now: number;
+  actualStartTime?: string | number | null;
+  actualEndTime?: string | number | null;
+  isDayNotStarted?: boolean;
 }): TodayWakingTimelineSummary {
   const {
     sessions,
@@ -104,17 +107,66 @@ export function computeTodayWakingTimelineSummary(input: {
     todayId,
     settings,
     now,
+    actualStartTime,
+    actualEndTime,
+    isDayNotStarted,
   } = input;
   const [dayStartMs, dayEndMs] = getReviewDayBounds(todayId, settings.dayBoundaryHour ?? 4);
   const sleepCutouts = resolveRestCutouts(dayStartMs, dayEndMs, settings);
-  const wakingSpans = subtractIntervals([{ start: dayStartMs, end: dayEndMs }], sleepCutouts);
-  const availableWakingMinutes = Math.round(sumIntervalMs(wakingSpans) / 60_000);
-  const wakingStartMs = wakingSpans[0]?.start ?? dayStartMs;
-  const wakeDate = new Date(wakingStartMs);
+  const defaultWakingSpans = subtractIntervals([{ start: dayStartMs, end: dayEndMs }], sleepCutouts);
+  const defaultWakingStartMs = defaultWakingSpans[0]?.start ?? dayStartMs;
 
-  const cappedNow = Math.min(dayEndMs, Math.max(dayStartMs, now));
-  const elapsedWakingSpans = cappedNow > dayStartMs
-    ? intersectIntervals(wakingSpans, [{ start: dayStartMs, end: cappedNow }])
+  const parsedActualStart = typeof actualStartTime === 'number'
+    ? actualStartTime
+    : (actualStartTime ? Date.parse(actualStartTime) : NaN);
+  const hasActualStart = Number.isFinite(parsedActualStart) && parsedActualStart > 0;
+
+  const parsedActualEnd = typeof actualEndTime === 'number'
+    ? actualEndTime
+    : (actualEndTime ? Date.parse(actualEndTime) : NaN);
+  const hasActualEnd = Number.isFinite(parsedActualEnd) && parsedActualEnd > 0;
+
+  // If user explicitly has not started their day yet, waking elapsed and untracked are 0
+  if (isDayNotStarted) {
+    const wakeDate = new Date(defaultWakingStartMs);
+    return {
+      wakingStartMs: defaultWakingStartMs,
+      dayStartMs,
+      dayEndMs,
+      availableWakingMinutes: Math.round(sumIntervalMs(defaultWakingSpans) / 60_000),
+      elapsedWakingMinutes: 0,
+      trackedWakingMinutes: 0,
+      untrackedMinutes: 0,
+      dayStartHour: wakeDate.getHours(),
+      dayStartMinute: wakeDate.getMinutes(),
+      beforeWakeWindow: true,
+    };
+  }
+
+  const effectiveWakingStartMs = hasActualStart ? parsedActualStart : defaultWakingStartMs;
+  const wakeDate = new Date(effectiveWakingStartMs);
+
+  // When actualStartTime is used, sleep cutouts prior to actual start do not reduce waking time
+  const effectiveCutouts = hasActualStart
+    ? sleepCutouts
+        .filter((cutout) => cutout.end > parsedActualStart)
+        .map((cutout) => ({
+          start: Math.max(parsedActualStart, cutout.start),
+          end: cutout.end,
+        }))
+        .filter((c) => c.end > c.start)
+    : sleepCutouts;
+
+  const wakingSpans = subtractIntervals(
+    [{ start: effectiveWakingStartMs, end: dayEndMs }],
+    effectiveCutouts,
+  );
+  const availableWakingMinutes = Math.round(sumIntervalMs(wakingSpans) / 60_000);
+
+  const effectiveCutoff = hasActualEnd ? Math.min(now, parsedActualEnd) : now;
+  const cappedNow = Math.min(dayEndMs, Math.max(effectiveWakingStartMs, effectiveCutoff));
+  const elapsedWakingSpans = cappedNow > effectiveWakingStartMs
+    ? intersectIntervals(wakingSpans, [{ start: effectiveWakingStartMs, end: cappedNow }])
     : [];
   const elapsedWakingMs = sumIntervalMs(elapsedWakingSpans);
 
@@ -165,7 +217,7 @@ export function computeTodayWakingTimelineSummary(input: {
   const untrackedMs = Math.max(0, elapsedWakingMs - trackedWakingMs);
 
   return {
-    wakingStartMs,
+    wakingStartMs: effectiveWakingStartMs,
     dayStartMs,
     dayEndMs,
     availableWakingMinutes,
@@ -174,7 +226,7 @@ export function computeTodayWakingTimelineSummary(input: {
     untrackedMinutes: Math.floor(untrackedMs / 60_000),
     dayStartHour: wakeDate.getHours(),
     dayStartMinute: wakeDate.getMinutes(),
-    beforeWakeWindow: now < wakingStartMs,
+    beforeWakeWindow: now < effectiveWakingStartMs,
   };
 }
 

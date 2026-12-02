@@ -278,6 +278,8 @@ export default function HomePage() {
     [chillSessions, activeSession, chill, remoteChill, remoteConflict, todayId, settings.dayBoundaryHour, effectiveDurationNow],
   );
 
+  const isDayNotStarted = currentDayState === 'not_started' && !todayRecord?.startedAt;
+
   const wakingTimelineSummary = useMemo(
     () =>
       computeTodayWakingTimelineSummary({
@@ -291,8 +293,25 @@ export default function HomePage() {
         todayId,
         settings,
         now: effectiveDurationNow,
+        actualStartTime: todayRecord?.startedAt,
+        actualEndTime: todayRecord?.endedAt,
+        isDayNotStarted,
       }),
-    [sessions, pendingFocusRecords, chillSessions, activeSession, chill, remoteChill, remoteConflict, todayId, settings, effectiveDurationNow],
+    [
+      sessions,
+      pendingFocusRecords,
+      chillSessions,
+      activeSession,
+      chill,
+      remoteChill,
+      remoteConflict,
+      todayId,
+      settings,
+      effectiveDurationNow,
+      todayRecord?.startedAt,
+      todayRecord?.endedAt,
+      isDayNotStarted,
+    ],
   );
 
   const wakingStartLabel = useMemo(
@@ -300,8 +319,13 @@ export default function HomePage() {
     [wakingTimelineSummary.wakingStartMs, settings.timeFormat],
   );
   const wakingEndLabel = useMemo(
-    () => formatShortClock(endTime, settings.timeFormat),
-    [endTime, settings.timeFormat],
+    () => {
+      if (todayRecord?.endedAt) {
+        return format(new Date(todayRecord.endedAt), settings.timeFormat === '24h' ? 'HH:mm' : 'h:mm a');
+      }
+      return formatShortClock(endTime, settings.timeFormat);
+    },
+    [todayRecord?.endedAt, endTime, settings.timeFormat],
   );
 
   const metricsTrackRef = React.useRef<HTMLDivElement>(null);
@@ -780,7 +804,11 @@ export default function HomePage() {
               {/* 6. Untracked Waking Time */}
               <div
                 className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-amber-500/35 hover:bg-card"
-                title={`Unlogged waking time between ${wakingStartLabel} and ${wakingEndLabel} (excluding Focus and Break sessions)`}
+                title={
+                  isDayNotStarted
+                    ? 'Untracked time tracking begins when you start your day.'
+                    : `Unlogged waking time between ${wakingStartLabel} and ${wakingEndLabel} (excluding Focus and Break sessions)`
+                }
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <span className="truncate">Untracked</span>
@@ -792,7 +820,9 @@ export default function HomePage() {
                   </span>
                 </div>
                 <span className="text-[10px] text-muted-foreground truncate tabular-nums">
-                  {wakingTimelineSummary.elapsedWakingMinutes > 0
+                  {isDayNotStarted
+                    ? 'starts with day'
+                    : wakingTimelineSummary.elapsedWakingMinutes > 0
                     ? `${workHoursPercent(wakingTimelineSummary.untrackedMinutes, wakingTimelineSummary.elapsedWakingMinutes)} unlogged`
                     : wakingTimelineSummary.beforeWakeWindow
                       ? `starts ${wakingStartLabel}`
@@ -803,7 +833,13 @@ export default function HomePage() {
               {/* 7. Elapsed Time Since Day Start */}
               <div
                 className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-violet-500/35 hover:bg-card"
-                title={`Waking time spent since Wake-up time (${wakingStartLabel}) within ${wakingStartLabel}–${wakingEndLabel}`}
+                title={
+                  isDayNotStarted
+                    ? 'Day has not been started yet. Start your day to begin tracking day spent.'
+                    : todayRecord?.endedAt
+                    ? `Day closed at ${wakingEndLabel}. Time spent between ${wakingStartLabel} and close.`
+                    : `Waking time spent since actual day start (${wakingStartLabel}) within ${wakingStartLabel}–${wakingEndLabel}`
+                }
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
                   <span className="truncate">Day Spent</span>
@@ -815,8 +851,12 @@ export default function HomePage() {
                   </span>
                 </div>
                 <span className="text-[10px] text-muted-foreground truncate tabular-nums">
-                  {wakingTimelineSummary.beforeWakeWindow
+                  {isDayNotStarted
+                    ? 'day not started'
+                    : wakingTimelineSummary.beforeWakeWindow
                     ? `wake ${wakingStartLabel}`
+                    : todayRecord?.endedAt
+                    ? `closed at ${wakingEndLabel}`
                     : `${workHoursPercent(wakingTimelineSummary.elapsedWakingMinutes, Math.max(1, wakingTimelineSummary.availableWakingMinutes))} · from ${wakingStartLabel}`}
                 </span>
               </div>

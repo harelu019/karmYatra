@@ -13,6 +13,7 @@ import { formatDurationSeconds } from '@/utils/focusTime';
 import { resolveDayBoundaryTimes } from '@/utils/dayWindow';
 import { untrackedWorkInterval } from '@/utils/untrackedWorkInterval';
 import { cn } from '@/lib/utils';
+import { useDayCycle } from '@/hooks/useDayCycle';
 
 const AssignUntrackedModal = lazy(() => import('./AssignUntrackedModal').then((module) => ({ default: module.AssignUntrackedModal })));
 
@@ -25,6 +26,10 @@ export function UntrackedTimeReminder() {
   const { activeSession, pendingFocusRecords, chill, remoteChill, getChill } = useFocusTimer();
   const { sessions: chillSessions } = useChillSessions();
   const { sessions } = useFocusSessions();
+  const { todayRecord, currentDayState } = useDayCycle();
+  const isDayActive = currentDayState === 'open' || Boolean(todayRecord?.startedAt && !todayRecord?.endedAt);
+  const actualStartMs = todayRecord?.startedAt ? Date.parse(todayRecord.startedAt) : null;
+  const actualEndMs = todayRecord?.endedAt ? Date.parse(todayRecord.endedAt) : null;
   const running = activeSession?.status === 'running' || Boolean(chill || remoteChill);
   const enabled = settings.untrackedReminderEnabled;
   const [savedIdleSince, setSavedIdleSince] = useState(() => readUntrackedIdleSince(uid));
@@ -37,7 +42,7 @@ export function UntrackedTimeReminder() {
     !assignment || Date.parse(session.startedAt) !== assignment.startedAt || Date.parse(session.endedAt) !== assignment.endedAt)),
     [activeSession, sessions, pendingFocusRecords, chillSessions, assignment]);
   const idleSince = Math.max(savedIdleSince, activityBoundary);
-  const now = useWallClock(1000, enabled && !running);
+  const now = useWallClock(1000, enabled && !running && isDayActive);
 
   useEffect(() => {
     const sync = () => setSavedIdleSince(readUntrackedIdleSince(uid));
@@ -54,24 +59,25 @@ export function UntrackedTimeReminder() {
 
   useEffect(() => {
     setSavedIdleSince(advanceUntrackedIdleSince(uid, running ? Date.now() : activityBoundary));
-    if (running) setAssignment(null);
-  }, [uid, running, activityBoundary]);
+    if (running || !isDayActive) setAssignment(null);
+  }, [uid, running, isDayActive, activityBoundary]);
 
   function consumeThrough(boundary: number) {
     setSavedIdleSince(advanceUntrackedIdleSince(uid, boundary));
   }
 
   const { wakeTime, endTime } = resolveDayBoundaryTimes(settings);
-  const currentInterval = enabled && !running
-    ? untrackedWorkInterval(now, idleSince, wakeTime, endTime)
+  const currentInterval = enabled && !running && isDayActive
+    ? untrackedWorkInterval(now, idleSince, wakeTime, endTime, actualStartMs, actualEndMs)
     : null;
   const seconds = currentInterval ? Math.floor((currentInterval.endedAt - currentInterval.startedAt) / 1000) : 0;
   const threshold = settings.untrackedReminderMinutes * 60;
-  const showReminder = Boolean((enabled && !running && currentInterval && seconds >= threshold) || assignment);
+  const showReminder = Boolean((enabled && !running && isDayActive && currentInterval && seconds >= threshold) || assignment);
 
   function openAssignment() {
+    if (!isDayActive) return;
     // A late click can occur between the last visible clock tick and bedtime.
-    const interval = untrackedWorkInterval(Date.now(), idleSince, wakeTime, endTime);
+    const interval = untrackedWorkInterval(Date.now(), idleSince, wakeTime, endTime, actualStartMs, actualEndMs);
     if (interval && interval.endedAt - interval.startedAt >= threshold * 1000) setAssignment(interval);
   }
 

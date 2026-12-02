@@ -269,3 +269,71 @@ test('computeTodayWakingTimelineSummary calculates waking elapsed since sleep en
   assert.equal(explicitWindow.elapsedWakingMinutes, 180);
   assert.equal(explicitWindow.untrackedMinutes, 120);
 });
+
+test('computeTodayWakingTimelineSummary measures elapsed and untracked time from actual day start and caps at day end', () => {
+  const settings = {
+    dayBoundaryHour: 4,
+    dayStartTime: '07:00',
+    dayEndTime: '23:00',
+    sleepBlockEnabled: true,
+    sleepBlockStart: '23:00',
+    sleepBlockEnd: '07:00',
+  };
+
+  const actualStartIso = new Date(2026, 10, 20, 8, 30, 0).toISOString();
+  const now10 = new Date(2026, 10, 20, 10, 0, 0).getTime();
+  const focus = focusRecord('f1', new Date(2026, 10, 20, 9, 0, 0).toISOString(), 30 * 60);
+
+  // Started late at 08:30 (settings was 07:00); at 10:00 elapsed is 90m (not 180m), tracked is 30m, untracked is 60m
+  const lateStart = computeTodayWakingTimelineSummary({
+    sessions: [focus],
+    pendingFocusRecords: [],
+    chillSessions: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: now10,
+    actualStartTime: actualStartIso,
+  });
+  assert.equal(lateStart.beforeWakeWindow, false);
+  assert.equal(lateStart.dayStartHour, 8);
+  assert.equal(lateStart.dayStartMinute, 30);
+  assert.equal(lateStart.elapsedWakingMinutes, 90);
+  assert.equal(lateStart.trackedWakingMinutes, 30);
+  assert.equal(lateStart.untrackedMinutes, 60);
+
+  // When day is marked as not started, elapsed and untracked are 0 even if now is past settings wake-up
+  const unstarted = computeTodayWakingTimelineSummary({
+    sessions: [],
+    pendingFocusRecords: [],
+    chillSessions: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: now10,
+    isDayNotStarted: true,
+  });
+  assert.equal(unstarted.beforeWakeWindow, true);
+  assert.equal(unstarted.elapsedWakingMinutes, 0);
+  assert.equal(unstarted.untrackedMinutes, 0);
+
+  // When day is closed earlier (e.g. at 21:00), at 22:00 elapsed caps at 21:00 (12.5h = 750m)
+  const actualEndIso = new Date(2026, 10, 20, 21, 0, 0).toISOString();
+  const now22 = new Date(2026, 10, 20, 22, 0, 0).getTime();
+  const closed = computeTodayWakingTimelineSummary({
+    sessions: [],
+    pendingFocusRecords: [],
+    chillSessions: [],
+    activeSession: null,
+    chill: null,
+    todayId: TODAY_ID,
+    settings,
+    now: now22,
+    actualStartTime: actualStartIso,
+    actualEndTime: actualEndIso,
+  });
+  assert.equal(closed.elapsedWakingMinutes, 750);
+});
+

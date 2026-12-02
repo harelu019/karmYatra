@@ -10,15 +10,27 @@ function timeOnDay(date: Date, dayOffset: number, minutes: number): number {
 }
 
 /** Keep the offer and the time it can assign inside the current waking window. */
-export function untrackedWorkInterval(now: number, idleSince: number, wakeTime: string, bedtime: string) {
+export function untrackedWorkInterval(
+  now: number,
+  idleSince: number,
+  wakeTime: string,
+  bedtime: string,
+  actualStartTime?: number | null,
+  actualEndTime?: number | null,
+) {
   const wake = minutesOfDay(wakeTime);
   const bed = minutesOfDay(bedtime);
   if (wake === null || bed === null || wake === bed || !Number.isFinite(now) || !Number.isFinite(idleSince)) return null;
 
   const date = new Date(now);
   const dayOffset = now < timeOnDay(date, 0, wake) ? -1 : 0;
-  const wakeAt = timeOnDay(date, dayOffset, wake);
-  const bedAt = timeOnDay(date, dayOffset + Number(bed < wake), bed);
+  const wakeAt = (actualStartTime !== undefined && actualStartTime !== null && Number.isFinite(actualStartTime))
+    ? actualStartTime
+    : timeOnDay(date, dayOffset, wake);
+  const bedAt = (actualEndTime !== undefined && actualEndTime !== null && Number.isFinite(actualEndTime))
+    ? actualEndTime
+    : timeOnDay(date, dayOffset + Number(bed < wake), bed);
   if (now < wakeAt || now >= bedAt) return null;
   return { startedAt: Math.min(now, Math.max(wakeAt, idleSince)), endedAt: now };
 }
+

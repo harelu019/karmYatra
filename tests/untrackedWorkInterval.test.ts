@@ -30,3 +30,22 @@ test('invalid settings suppress offers and a clock rollback cannot create negati
   assert.equal(untrackedWorkInterval(now, now, '07:00', '07:00'), null);
   assert.deepEqual(untrackedWorkInterval(now, local(11, 13), '07:00', '23:00'), { startedAt: now, endedAt: now });
 });
+
+test('actualStartTime and actualEndTime override configured wake and bedtime windows', () => {
+  const actualStart = local(11, 8, 30);
+  const actualEnd = local(11, 21, 0);
+  const idle = local(11, 8);
+
+  // Before actual start: offers are suppressed
+  assert.equal(untrackedWorkInterval(local(11, 8, 15), idle, '07:00', '23:00', actualStart, actualEnd), null);
+
+  // At or after actual start: interval starts at actualStart
+  assert.deepEqual(untrackedWorkInterval(local(11, 9, 0), idle, '07:00', '23:00', actualStart, actualEnd), {
+    startedAt: actualStart,
+    endedAt: local(11, 9, 0),
+  });
+
+  // At or after actual end: offers are suppressed
+  assert.equal(untrackedWorkInterval(local(11, 21, 30), idle, '07:00', '23:00', actualStart, actualEnd), null);
+});
+
