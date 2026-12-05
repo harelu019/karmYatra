@@ -5,7 +5,7 @@ import { useHabits } from '@/hooks/useHabits';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { parseLocalDateId } from '@/utils/localDate';
 import { SETTINGS_REGISTRY, CATEGORY_METADATA } from '@/lib/settingsRegistry';
-import { useDeferredValue, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, CheckSquare, Coffee, Flame, Moon, Plus, Search, Settings, Target, Timer, Trophy } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useTheme } from 'next-themes';
@@ -58,7 +58,12 @@ export function CommandPaletteDialog({
   const tasks = useTasks();
   const { goals, loading: goalsLoading, updateGoal } = useGoals();
   const { savedHabits, historyLogs, updateHistoryState } = useHabits();
-  const { reflections, isLoaded: reflectionsLoaded } = useReflections();
+  const { reflections, isLoaded: reflectionsLoaded, loadFullHistory: loadAllReflections } = useReflections();
+  const { loadFullHistory: loadAllTasks } = tasks;
+  useEffect(() => {
+    if (!open) return;
+    void Promise.all([loadAllTasks(), loadAllReflections()]);
+  }, [open, loadAllTasks, loadAllReflections]);
 
   const run = (action: () => void) => {
     keepFocus.current = false;

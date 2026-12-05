@@ -1,6 +1,6 @@
 import { taskBlockPlacement } from '@/utils/taskBlockPlacement';
 import { toast } from "@/lib/toast";
-import { subMonths, subWeeks } from 'date-fns';
+import { format, subDays, subMonths, subWeeks } from 'date-fns';
 import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
 import { taskDuplicateInput } from '@/utils/taskDuplicate';
@@ -17,9 +17,11 @@ import {
   doc,
   getDoc,
   getDocFromCache,
+  getFullCollectionQuery,
   setDoc,
   query,
   orderBy,
+  where,
   deleteField,
   writeBatch,
   runLocalAccountTransaction,
@@ -102,6 +104,9 @@ export interface UseTasksReturn {
   recentFinishedTasks: SegmentTask[];
   taskTemplates: TaskTemplate[];
   loading: boolean;
+  hasFullHistory: boolean;
+  loadingHistory: boolean;
+  loadFullHistory: () => Promise<SegmentTask[]>;
   error: string | null;
   addTask: (task: NewSegmentTask) => Promise<SegmentTask | void>;
   duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
@@ -205,9 +210,45 @@ function useTasksState(): UseTasksReturn {
   const [templateSnapshot, setTemplateSnapshot] = useState({ uid, templates: cachedTemplates });
   const taskTemplates = templateSnapshot.uid === uid ? templateSnapshot.templates : cachedTemplates;
   const [loading, setLoading] = useState(cached === null);
+  const [hasFullHistory, setHasFullHistory] = useState(false);
+  const hasFullHistoryRef = useRef(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const archiveTasksRef = useRef<SegmentTask[]>([]);
+  const hotSlicesRef = useRef<Map<string, SegmentTask[]>>(new Map());
+  const historyPromiseRef = useRef<{ uid: string; promise: Promise<SegmentTask[]> } | null>(null);
+
+  const createdAtIso = (value: SegmentTask['createdAt']): string =>
+    typeof value === 'string'
+      ? value
+      : value && typeof value === 'object' && 'toDate' in value && typeof value.toDate === 'function'
+        ? value.toDate().toISOString()
+        : '';
+
+  const buildHotUnion = useCallback((): SegmentTask[] => {
+    const byId = new Map<string, SegmentTask>();
+    for (const list of hotSlicesRef.current.values()) {
+      for (const item of list) byId.set(item.id, item);
+    }
+    return [...byId.values()].sort((a, b) => createdAtIso(b.createdAt).localeCompare(createdAtIso(a.createdAt)));
+  }, []);
+
+  const buildMergedTasks = useCallback((hotUnion: SegmentTask[]): SegmentTask[] => {
+    if (!archiveTasksRef.current.length) return hotUnion;
+    const byId = new Map<string, SegmentTask>();
+    for (const item of archiveTasksRef.current) byId.set(item.id, item);
+    for (const item of hotUnion) byId.set(item.id, item);
+    return [...byId.values()].sort((a, b) => createdAtIso(b.createdAt).localeCompare(createdAtIso(a.createdAt)));
+  }, []);
 
   useEffect(() => {
+    hasFullHistoryRef.current = false;
+    setHasFullHistory(false);
+    setLoadingHistory(false);
+    archiveTasksRef.current = [];
+    hotSlicesRef.current = new Map();
+    historyPromiseRef.current = null;
+
     if (!uid) {
       setTasks([]);
       setTemplateSnapshot({ uid, templates: [] });
@@ -217,6 +258,7 @@ function useTasksState(): UseTasksReturn {
 
     const freshCached = localCache.get<SegmentTask[]>(uid, 'segmentTasks');
     if (freshCached !== null) {
+      hotSlicesRef.current.set('cached', freshCached);
       setTasks(freshCached);
       setLoading(false);
     } else {
@@ -225,31 +267,50 @@ function useTasksState(): UseTasksReturn {
     }
 
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
-    const q = query(tasksRef, orderBy('createdAt', 'desc'));
+    const hotWindowStartDate = format(subDays(new Date(), 90), 'yyyy-MM-dd');
+    const hotQueries: Array<[string, ReturnType<typeof query>]> = [
+      ['recent', query(tasksRef, where('dateId', '>=', hotWindowStartDate), orderBy('dateId', 'desc'))],
+      ['pending', query(tasksRef, where('status', '==', 'pending'))],
+      ['recurringLegacy', query(tasksRef, where('recurrence', '!=', null))],
+      ['recurringRules', query(tasksRef, where('recurrenceRules', '!=', null))],
+    ];
+    const readySlices = new Set<string>();
+    const mapDocs = (docs: Array<{ id: string; data: () => unknown }>): SegmentTask[] =>
+      docs.map((docSnap) => ({
+        id: docSnap.id,
+        ...(docSnap.data() as Omit<SegmentTask, 'id'>),
+      }));
 
-    const unsubscribeTasks = onSnapshot(
-      q,
-      (snapshot) => {
-        if (activeUid.current !== uid) return;
-        const fetched: SegmentTask[] = snapshot.docs.map((docSnap) => ({
-          id: docSnap.id,
-          ...(docSnap.data() as Omit<SegmentTask, 'id'>),
-        }));
-        setTasks(fetched);
-        localCache.set(uid, 'segmentTasks', fetched);
-        setLoading(false);
-        setError(null);
-      },
-      (err) => {
-        if (activeUid.current !== uid) return;
-        if (isTransientNetworkError(err) && latestTasks.current.length > 0) {
-          console.warn('[useTasks] Transient network pause while using cached tasks.');
-        } else {
-          console.error('[useTasks] Firestore listener error:', err);
-          setError('Failed to load tasks. Please try again.');
+    const unsubscribers = hotQueries.map(([sliceName, sliceQuery]) =>
+      onSnapshot(
+        sliceQuery,
+        (snapshot) => {
+          if (activeUid.current !== uid) return;
+          hotSlicesRef.current.delete('cached');
+          hotSlicesRef.current.set(sliceName, mapDocs(snapshot.docs));
+          readySlices.add(sliceName);
+          const hotUnion = buildHotUnion();
+          setTasks(buildMergedTasks(hotUnion));
+          if (readySlices.size === hotQueries.length) {
+            localCache.set(uid, 'segmentTasks', hotUnion);
+            setLoading(false);
+            setError(null);
+          } else if (freshCached !== null || hotUnion.length > 0) {
+            setLoading(false);
+            setError(null);
+          }
+        },
+        (err) => {
+          if (activeUid.current !== uid) return;
+          if (isTransientNetworkError(err) && latestTasks.current.length > 0) {
+            console.warn('[useTasks] Transient network pause while using cached tasks.');
+          } else {
+            console.error('[useTasks] Firestore listener error:', err);
+            setError('Failed to load tasks. Please try again.');
+          }
+          setLoading(false);
         }
-        setLoading(false);
-      }
+      )
     );
 
     // Templates listener
@@ -272,10 +333,44 @@ function useTasksState(): UseTasksReturn {
     );
 
     return () => {
-      unsubscribeTasks();
+      for (const unsub of unsubscribers) unsub();
       unsubscribeTemplates();
     };
-  }, [uid]);
+  }, [uid, buildHotUnion, buildMergedTasks]);
+
+  const loadFullHistory = useCallback(async (): Promise<SegmentTask[]> => {
+    if (!uid) return [];
+    if (hasFullHistoryRef.current) return latestTasks.current;
+    if (historyPromiseRef.current?.uid === uid) return historyPromiseRef.current.promise;
+    const targetUid = uid;
+    setLoadingHistory(true);
+    let promise!: Promise<SegmentTask[]>;
+    promise = (async () => {
+      try {
+        const tasksRef = collection(db, 'users', targetUid, 'segmentTasks');
+        const fullSnap = await getFullCollectionQuery(query(tasksRef, orderBy('createdAt', 'desc')));
+        if (activeUid.current !== targetUid) return [];
+        const all: SegmentTask[] = fullSnap.docs.map((docSnap) => ({
+          id: docSnap.id,
+          ...(docSnap.data() as Omit<SegmentTask, 'id'>),
+        }));
+        archiveTasksRef.current = all;
+        const merged = buildMergedTasks(buildHotUnion());
+        hasFullHistoryRef.current = true;
+        setHasFullHistory(true);
+        setTasks(merged);
+        return merged;
+      } catch (err) {
+        console.error('[useTasks] Failed to load full task history:', err);
+        return latestTasks.current;
+      } finally {
+        if (activeUid.current === targetUid) setLoadingHistory(false);
+        if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
+      }
+    })();
+    historyPromiseRef.current = { uid: targetUid, promise };
+    return promise;
+  }, [uid, buildHotUnion, buildMergedTasks]);
 
   // Today's materialization is independent of browsing and uses the same
   // canonical validation as explicit Focus. The deterministic ID handles races.
@@ -936,6 +1031,9 @@ function useTasksState(): UseTasksReturn {
     recentFinishedTasks,
     taskTemplates,
     loading,
+    hasFullHistory,
+    loadingHistory,
+    loadFullHistory,
     error,
     addTask,
     duplicateTask,

@@ -1,32 +1,134 @@
-import { FocusSessionReview } from '@/components/focus/FocusSessionReview';
-import { ChillSessionReview } from '@/components/chill/ChillSessionReview';
-import { FEATURES } from "@/lib/features";
-import { TaskRecoveryControls } from '@/components/TaskRecoveryControls';
-import { DayClosureRecovery } from '@/components/day/DayClosureRecovery';
-import { AppDataProviders } from "@/components/AppDataProviders";
-import { UntrackedTimeReminder } from "@/components/today/UntrackedTimeReminder";
-import { AlarmPanel } from '@/components/alerts/AlertCenter';
-import { NotificationScheduler } from "@/components/NotificationScheduler";
-import { preloadRoutes } from "@/lib/routePreload";
-import { Suspense, lazy, useState, useEffect, useSyncExternalStore, type ComponentType } from "react";
+import { Suspense, lazy, useEffect, useState, useSyncExternalStore, type ComponentType } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
+import { FEATURES } from "@/lib/features";
+import { preloadRoutes } from "@/lib/routePreload";
+import { isDesktopApp } from "@/lib/platform/runtime";
+import { AppDataProviders } from "@/components/AppDataProviders";
+import { FocusTimerProvider, useFocusTimer } from "@/hooks/useFocusTimer";
+import { useDayCycle } from "@/hooks/useDayCycle";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
-import { FocusTimerProvider } from "@/hooks/useFocusTimer";
-import { GlobalFloatingTimer } from "@/components/focus/GlobalFloatingTimer";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { CommandPalette } from "@/components/capture/CommandPalette";
 import { MainLayout } from "@/components/layout/MainLayout";
-import { DesktopBridge } from "@/components/desktop/DesktopBridge";
-import { BreakImmersiveOverlay } from "@/components/focus/BreakImmersiveOverlay";
+import { TaskRecoveryControls } from "@/components/TaskRecoveryControls";
+import { BreakImmersiveHost } from "@/components/focus/BreakImmersiveHost";
+import { BreakInspirationDialogHost } from "@/components/focus/BreakInspirationDialogHost";
 import { useAuth } from "@/context/AuthContext";
 import { useSettings } from "@/context/SettingsContext";
-import { BreakInspirationDialogHost } from '@/components/focus/BreakInspiration';
-import { toast } from '@/lib/toast';
+import { toast } from "@/lib/toast";
 import { useWorkspaceConnectionNotice } from "@/hooks/useWorkspaceConnectionNotice";
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
 
 const GlobalQuickAddModal = lazy(() => import("@/components/capture/GlobalQuickAddModal").then((module) => ({ default: module.GlobalQuickAddModal })));
+const LazyDayClosureRecovery = lazy(() => import("@/components/day/DayClosureRecovery").then((module) => ({ default: module.DayClosureRecovery })));
+const LazyFocusSessionReview = lazy(() => import("@/components/focus/FocusSessionReview").then((module) => ({ default: module.FocusSessionReview })));
+const LazyChillSessionReview = lazy(() => import("@/components/chill/ChillSessionReview").then((module) => ({ default: module.ChillSessionReview })));
+const LazyNotificationScheduler = lazy(() => import("@/components/NotificationScheduler").then((module) => ({ default: module.NotificationScheduler })));
+const LazyAlarmPanel = lazy(() => import("@/components/alerts/AlarmPanel").then((module) => ({ default: module.AlarmPanel })));
+const LazyUntrackedTimeReminder = lazy(() => import("@/components/today/UntrackedTimeReminder").then((module) => ({ default: module.UntrackedTimeReminder })));
+const LazyDesktopBridge = lazy(() => import("@/components/desktop/DesktopBridge").then((module) => ({ default: module.DesktopBridge })));
+const LazyGlobalFloatingTimer = lazy(() => import("@/components/focus/GlobalFloatingTimer").then((module) => ({ default: module.GlobalFloatingTimer })));
+
+function DayClosureRecoveryHost() {
+  const { pendingReviews, reviewRecoveryError } = useDayCycle();
+  const active = pendingReviews.length > 0 || Boolean(reviewRecoveryError);
+  const [activated, setActivated] = useState(active);
+  useEffect(() => {
+    if (active) setActivated(true);
+  }, [active]);
+  if (!activated) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyDayClosureRecovery />
+    </Suspense>
+  );
+}
+
+function SessionReviewsHost() {
+  const timer = useFocusTimer();
+  const hasFocusReview = Boolean(timer.pendingRatingSession);
+  const hasChillReview = Boolean(timer.pendingRatingChill);
+  const [focusMounted, setFocusMounted] = useState(hasFocusReview);
+  const [chillMounted, setChillMounted] = useState(hasChillReview);
+
+  useEffect(() => {
+    if (hasFocusReview) setFocusMounted(true);
+  }, [hasFocusReview]);
+
+  useEffect(() => {
+    if (hasChillReview) setChillMounted(true);
+  }, [hasChillReview]);
+
+  return (
+    <>
+      {focusMounted && (
+        <Suspense fallback={null}>
+          <LazyFocusSessionReview />
+        </Suspense>
+      )}
+      {chillMounted && (
+        <Suspense fallback={null}>
+          <LazyChillSessionReview />
+        </Suspense>
+      )}
+    </>
+  );
+}
+
+function WorkspaceBackgroundHosts() {
+  const { settings } = useSettings();
+  const [deferredReady, setDeferredReady] = useState(false);
+
+  useEffect(() => {
+    let cancelled = false;
+    const enable = () => {
+      if (!cancelled) setDeferredReady(true);
+    };
+    if (typeof window !== "undefined" && typeof window.requestIdleCallback === "function") {
+      const id = window.requestIdleCallback(enable, { timeout: 600 });
+      return () => {
+        cancelled = true;
+        window.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(enable, 0);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, []);
+
+  return (
+    <>
+      {deferredReady && (
+        <>
+          <Suspense fallback={null}>
+            <LazyNotificationScheduler />
+          </Suspense>
+          <Suspense fallback={null}>
+            <LazyAlarmPanel />
+          </Suspense>
+          {settings.untrackedReminderEnabled && (
+            <Suspense fallback={null}>
+              <LazyUntrackedTimeReminder />
+            </Suspense>
+          )}
+          {settings.showFloatingFocusStarter && (
+            <Suspense fallback={null}>
+              <LazyGlobalFloatingTimer />
+            </Suspense>
+          )}
+          {isDesktopApp() && (
+            <Suspense fallback={null}>
+              <LazyDesktopBridge />
+            </Suspense>
+          )}
+        </>
+      )}
+    </>
+  );
+}
 
 function trackedLazyPage(
   title: string,
@@ -255,18 +357,13 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
     }}>
       <AppDataProviders key={uid}>
         <FocusTimerProvider>
-          <DayClosureRecovery />
+          <DayClosureRecoveryHost />
           <TaskRecoveryControls />
-          <BreakImmersiveOverlay />
+          <BreakImmersiveHost />
           <BreakInspirationDialogHost />
-          <FocusSessionReview />
-          <ChillSessionReview />
-          <NotificationScheduler />
-          <AlarmPanel />
-          <UntrackedTimeReminder />
-          <DesktopBridge />
+          <SessionReviewsHost />
+          <WorkspaceBackgroundHosts />
           <GlobalShortcuts />
-          <GlobalFloatingTimer />
           <CommandPalette onOpenQuickAdd={handleOpenQuickAdd} />
           {quickAddOpen && (
             <Suspense fallback={null}>

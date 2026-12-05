@@ -3,56 +3,6 @@ import type { SegmentTask } from '@/types/tasks';
 export type ScheduleViewMode = 'day' | 'week' | 'month';
 export type WeekTimelineFilter = 'planned' | 'both' | 'logged';
 
-export interface ScheduleLayerVisibility {
-  showPlan: boolean;
-  showLogged: boolean;
-  showMonthRecorded: boolean;
-  showForecast: boolean;
-}
-
-/**
- * Resolves which calendar layers render across Quick Schedule, Day, Week, and Month views.
- * - Quick Schedule and Month view never show logged focus/break sessions.
- * - Week view hides logged sessions by default ('planned'), and lets users opt into 'both' or 'logged' only.
- * - Full Day view obeys `showRecorded` unless docked side-panel occupies space.
- */
-export function resolveScheduleLayerVisibility(options: {
-  viewMode: ScheduleViewMode;
-  quick: boolean;
-  showRecorded: boolean;
-  hasSidePanel: boolean;
-  weekTimelineFilter: WeekTimelineFilter;
-}): ScheduleLayerVisibility {
-  const { viewMode, quick, showRecorded, hasSidePanel, weekTimelineFilter } = options;
-
-  if (viewMode === 'month') {
-    return {
-      showPlan: true,
-      showLogged: false,
-      showMonthRecorded: false,
-      showForecast: false,
-    };
-  }
-
-  if (viewMode === 'week') {
-    return {
-      showPlan: weekTimelineFilter !== 'logged',
-      showLogged: !quick && weekTimelineFilter !== 'planned',
-      showMonthRecorded: false,
-      showForecast: false,
-    };
-  }
-
-  const dayShowsLogged = !quick && showRecorded && !hasSidePanel;
-  return {
-    showPlan: true,
-    showLogged: dayShowsLogged,
-    showMonthRecorded: false,
-    showForecast: dayShowsLogged,
-  };
-}
-
-/** Sorts Schedule Day's Tasks with unscheduled tasks first, then chronological scheduled times, then priority & title. */
 export function compareScheduleTasksUnscheduledFirst(a: SegmentTask, b: SegmentTask): number {
   const aScheduled = Boolean(a.scheduledTime);
   const bScheduled = Boolean(b.scheduledTime);
@@ -60,50 +10,79 @@ export function compareScheduleTasksUnscheduledFirst(a: SegmentTask, b: SegmentT
     return aScheduled ? 1 : -1;
   }
   if (a.scheduledTime && b.scheduledTime) {
-    const timeComp = a.scheduledTime.localeCompare(b.scheduledTime);
-    if (timeComp !== 0) return timeComp;
+    return a.scheduledTime.localeCompare(b.scheduledTime);
   }
-  return (a.priority ?? 4) - (b.priority ?? 4) || a.title.localeCompare(b.title);
+  return 0;
+}
+
+export interface ScheduleLayerVisibilityOptions {
+  viewMode: ScheduleViewMode;
+  quick?: boolean;
+  showRecorded?: boolean;
+  hasSidePanel?: boolean;
+  weekTimelineFilter?: WeekTimelineFilter;
+}
+
+export interface ScheduleLayerVisibility {
+  showPlan: boolean;
+  showLogged: boolean;
+  showForecast: boolean;
+}
+
+export function resolveScheduleLayerVisibility(
+  options: ScheduleLayerVisibilityOptions,
+): ScheduleLayerVisibility {
+  const {
+    viewMode,
+    quick = false,
+    showRecorded = false,
+    hasSidePanel = false,
+    weekTimelineFilter = 'planned',
+  } = options;
+
+  if (viewMode === 'week') {
+    return {
+      showPlan: weekTimelineFilter === 'planned' || weekTimelineFilter === 'both',
+      showLogged: weekTimelineFilter === 'logged' || weekTimelineFilter === 'both',
+      showForecast: false,
+    };
+  }
+
+  return {
+    showPlan: true,
+    showLogged: Boolean(showRecorded),
+    showForecast: !quick && !hasSidePanel,
+  };
+}
+
+export interface RecordedCapsuleLayoutOptions {
+  viewMode: ScheduleViewMode;
+  quick?: boolean;
+  showPlan: boolean;
+  showLogged: boolean;
+  hasSidePanel?: boolean;
+  scheduleTimelineLayout?: string;
 }
 
 export interface RecordedCapsuleLayout {
-  /** Split column: left 63% planned lane, right 37% recorded capsule lane. */
   split: boolean;
-  /** Render logged sessions as the single continuous capsule instead of overlapping tiles. */
   useCapsule: boolean;
-  /** Span the recorded capsule lane across the full column when only logged sessions are shown. */
   capsuleFullWidth: boolean;
 }
 
-/** Resolve whether recorded activity renders in a split lane, full-width capsule, or falls back cleanly. */
-export function resolveRecordedCapsuleLayout(options: {
-  viewMode: ScheduleViewMode;
-  quick: boolean;
-  showPlan: boolean;
-  showLogged: boolean;
-  hasSidePanel: boolean;
-  scheduleTimelineLayout: 'split' | 'single';
-}): RecordedCapsuleLayout {
-  const { viewMode, quick, showPlan, showLogged, hasSidePanel, scheduleTimelineLayout } = options;
+export function resolveRecordedCapsuleLayout(
+  options: RecordedCapsuleLayoutOptions,
+): RecordedCapsuleLayout {
+  const { viewMode, showPlan, showLogged, scheduleTimelineLayout } = options;
 
-  if (quick || viewMode === 'month') {
+  if (!showLogged) {
     return { split: false, useCapsule: false, capsuleFullWidth: false };
   }
-
-  if (viewMode === 'week') {
-    if (!showLogged) {
-      return { split: false, useCapsule: false, capsuleFullWidth: false };
-    }
-    if (showPlan) {
-      return { split: true, useCapsule: true, capsuleFullWidth: false };
-    }
+  if (!showPlan) {
     return { split: false, useCapsule: true, capsuleFullWidth: true };
   }
-
-  const split = !hasSidePanel && scheduleTimelineLayout === 'split';
-  return {
-    split,
-    useCapsule: split && showLogged,
-    capsuleFullWidth: false,
-  };
+  if (viewMode === 'day' && scheduleTimelineLayout === 'split') {
+    return { split: true, useCapsule: false, capsuleFullWidth: false };
+  }
+  return { split: false, useCapsule: true, capsuleFullWidth: false };
 }

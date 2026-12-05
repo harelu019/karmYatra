@@ -77,10 +77,13 @@ export default function Analysis() {
     generateAndSave,
   } = useAnalysisReports();
 
-  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
-  const { sessions: focusSessions, loading: focusLoading } = useFocusSessions();
+  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError, loadFullHistory: loadAllReflections } = useReflections();
+  const { sessions: focusSessions, loading: focusLoading, loadFullHistory: loadAllFocusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks, trashedTasks, loading: tasksLoading } = useTasks();
+  const { allTasks, trashedTasks, loading: tasksLoading, loadFullHistory: loadAllTasks } = useTasks();
+  useEffect(() => {
+    void Promise.all([loadAllReflections(), loadAllFocusSessions(), loadAllTasks()]);
+  }, [loadAllReflections, loadAllFocusSessions, loadAllTasks]);
   const { savedHabits, allHabitRecords, historyLogs, savedHabitsLoading } = useHabits();
   const { goals, loading: goalsLoading } = useGoals();
   const { allReviews } = useWeeklyReview();

@@ -29,6 +29,7 @@ async function prepareWorkspaceStorage(uid: string) {
   await restoreDesktopWorkspaceSnapshotIfNeeded(uid);
   if (uid !== LOCAL_WORKSPACE_UID) await migrateWorkspaceCache(uid, db);
   await hydrateDeviceState(uid);
+  await localCache.preloadUserCache(uid);
 }
 
 async function releaseAlerts(uid?: string) {

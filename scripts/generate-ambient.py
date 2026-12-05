@@ -111,10 +111,19 @@ def render(kind, seed):
 
 
 if __name__ == '__main__':
+    import subprocess
     ROOT.mkdir(parents=True, exist_ok=True)
     for i, kind in enumerate(('rain', 'ocean', 'summer_night', 'birds', 'stream', 'fireplace', 'storm')):
         pcm = render(kind, 84721 + i)
-        with wave.open(str(ROOT / f'{kind}.wav'), 'wb') as output:
+        wav_path = ROOT / f'{kind}.wav'
+        m4a_path = ROOT / f'{kind}.m4a'
+        with wave.open(str(wav_path), 'wb') as output:
             output.setparams((2, 2, RATE, N, 'NONE', 'not compressed'))
             output.writeframes(pcm.tobytes())
-        print(f'{kind}: {SECONDS}s stereo PCM, {pcm.nbytes + 44:,} bytes')
+        subprocess.run([
+            'ffmpeg', '-v', 'error', '-y', '-i', str(wav_path),
+            '-c:a', 'aac', '-b:a', '64k', '-ar', str(RATE), '-ac', '2',
+            '-movflags', '+faststart', str(m4a_path),
+        ], check=True)
+        wav_path.unlink()
+        print(f'{kind}: {SECONDS}s stereo AAC/M4A, {m4a_path.stat().st_size:,} bytes')

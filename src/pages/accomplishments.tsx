@@ -132,7 +132,8 @@ function EntryCard({
 }
 
 export default function accomplishments() {
-  const { reflections, isLoaded, saveReflection, error } = useReflections();
+  const { reflections, isLoaded, saveReflection, error, loadFullHistory } = useReflections();
+  useEffect(() => { void loadFullHistory(); }, [loadFullHistory]);
   const [entryOpener, setEntryOpener] = useState<HTMLElement | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(
     null,

@@ -6,7 +6,9 @@ import { toast } from '@/lib/toast';
 import { FocusedDelete } from "@/components/FocusedDelete";
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
-import { KeybindsHintsHud } from '@/components/shortcuts/KeybindsHintsHud';
+const KeybindsHintsOverlay = React.lazy(() =>
+  import('@/components/shortcuts/KeybindsHintsOverlay').then((m) => ({ default: m.KeybindsHintsOverlay })),
+);
 const KeyboardShortcutsModal = React.lazy(() =>
   import('@/components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal })),
 );
@@ -15,7 +17,6 @@ import {
   isTypingTarget, shortcutMatches, shortcutBinding, shortcutPermitted, useShortcutHints,
 } from '@/hooks/useKeyboardShortcuts';
 import { nextWorkspaceTab, splitBinding } from '@/utils/keyboardPolicy';
-import { buildContextualHintsChart } from '@/utils/shortcutHintsChart';
 import { activeKeyboardItems, focusKeyboardElement, focusPrimaryWorkspace, focusWorkspaceShell,
   isOrphanedKeyboardFocus, isTrappedKeyboardFocus, openWorkspaceAction, rememberKeyboardFocus,
   visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
@@ -517,23 +518,21 @@ export function GlobalShortcuts() {
     };
   }, [bindings, canRedoTaskAction, canUndoTaskAction, clearHoldHints, disarm, location, navigate, redoLastTaskAction, sequences, settings, showHelp, undoLastTaskAction]);
 
-  const holdChartGroups = React.useMemo(() => {
-    if (!holdHints || !hints || helpOpen) return [];
-    return buildContextualHintsChart({
-      route: holdHints.route,
-      subTab: holdHints.subTab,
-      hasFocusedItem: holdHints.hasFocusedItem,
-      bindings,
-      enableCharacterShortcuts: settings.enableCharacterShortcuts,
-      includeTaskBoards: FEATURES.taskBoards && settings.showMatrixTab,
-      includeTrophies: settings.showTrophiesTab,
-    });
-  }, [bindings, helpOpen, hints, holdHints, settings.enableCharacterShortcuts, settings.showMatrixTab, settings.showTrophiesTab]);
-
   return <>
     <FocusedDelete />
     {holdHints && hints && !helpOpen && (
-      <KeybindsHintsHud groups={holdChartGroups} modifierLabel={holdHints.modifierLabel} />
+      <React.Suspense fallback={null}>
+        <KeybindsHintsOverlay
+          route={holdHints.route}
+          subTab={holdHints.subTab}
+          hasFocusedItem={holdHints.hasFocusedItem}
+          modifierLabel={holdHints.modifierLabel}
+          bindings={bindings}
+          enableCharacterShortcuts={settings.enableCharacterShortcuts}
+          showMatrixTab={settings.showMatrixTab}
+          showTrophiesTab={settings.showTrophiesTab}
+        />
+      </React.Suspense>
     )}
     {helpOpen && (
       <React.Suspense fallback={null}>

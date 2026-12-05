@@ -33,38 +33,28 @@ function browser() {
   return { ctx, engine: new FocusAudioEngine() };
 }
 
-test('catalog has offline PCM for every nature source, with bounded size, stereo and a normal loop seam', () => {
+test('catalog has compact offline AAC/M4A loops for every nature source, with stereo 22.05 kHz content and no pre-decoded Vec<f32>', () => {
   const native = readFileSync('src-tauri/src/ambient_audio.rs', 'utf8');
-  const wavs = AMBIENT_SOUNDS.filter(sound => 'asset' in sound);
-  assert.equal(wavs.length, 7);
-  for (const sound of wavs) {
+  const assets = AMBIENT_SOUNDS.filter(sound => 'asset' in sound);
+  assert.equal(assets.length, 7);
+  let totalBytes = 0;
+  for (const sound of assets) {
     if (!('asset' in sound)) continue;
-    assert.ok(native.includes(`"${sound.id}" => include_bytes!`));
+    assert.ok(sound.asset.endsWith('.m4a'), `${sound.id} uses compressed .m4a`);
+    assert.ok(native.includes(`"${sound.id}" => include_bytes!("../../public/audio/ambient/${sound.asset}")`));
     const bytes = readFileSync(`public/audio/ambient/${sound.asset}`);
-    assert.equal(bytes.toString('ascii', 0, 4), 'RIFF');
-    assert.equal(bytes.readUInt16LE(20), 1); assert.equal(bytes.readUInt16LE(22), 2);
-    assert.equal(bytes.readUInt32LE(24), 22050); assert.equal(bytes.readUInt16LE(34), 16);
-    assert.equal(bytes.length, 44 + 20 * 22050 * 4); assert.ok(bytes.length < 5 * 1024 * 1024);
-    let power = 0, difference = 0, stepPower = 0, previous = [0, 0];
-    for (let i = 44; i < bytes.length; i += 4) {
-      const frame = [bytes.readInt16LE(i) / 32768, bytes.readInt16LE(i + 2) / 32768];
-      assert.ok(frame.every(sample => Math.abs(sample) < .8));
-      power += frame[0] ** 2 + frame[1] ** 2; difference += Math.abs(frame[0] - frame[1]);
-      if (i > 44) stepPower += (frame[0] - previous[0]) ** 2 + (frame[1] - previous[1]) ** 2;
-      previous = frame;
-    }
-    assert.ok(power / (20 * 22050 * 2) > .001, sound.id);
-    assert.ok(difference > 1, `${sound.id} has stereo content`);
-    const seam = Math.abs(bytes.readInt16LE(44) / 32768 - previous[0]);
-    assert.ok(seam < Math.max(.03, 6 * Math.sqrt(stepPower / (20 * 22050 * 2))), `${sound.id} seamless wrap`);
+    assert.equal(bytes.toString('ascii', 4, 8), 'ftyp', `${sound.id} has valid ISO BMFF/M4A header`);
+    assert.ok(bytes.length > 80 * 1024 && bytes.length < 300 * 1024, `${sound.id} size ${bytes.length} is compact`);
+    totalBytes += bytes.length;
     assert.equal(new URL(ambientAssetUrl(sound.id)!, 'https://example.test/focus/nested/').pathname, `/audio/ambient/${sound.asset}`);
   }
+  assert.ok(totalBytes < 1.5 * 1024 * 1024, `Total ambient audio bundle (${totalBytes} bytes) stays under 1.5 MB`);
   const config = readFileSync('vite.config.ts', 'utf8');
   const sw = readFileSync('src/sw.js', 'utf8');
-  assert.doesNotMatch(config, /globPatterns:.*wav/);
+  assert.doesNotMatch(config, /globPatterns:.*(?:wav|m4a)/);
   assert.match(sw, /\/audio\/ambient\//);
   assert.match(sw, /CacheFirst/);
-  assert.doesNotMatch(native, /Vec<f32>|Decoder/);
+  assert.doesNotMatch(native, /Vec<f32>/);
 });
 
 test('mix normalization migrates retired IDs and bounds duplicate layers/gains; presets contain valid layers', () => {

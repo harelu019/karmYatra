@@ -1,196 +1,91 @@
-import { prefersReducedMotion } from '@/lib/confetti';
-import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
-import { useActivityDay } from '@/hooks/useActivityDay';
-import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
-import { PlanningFeedback } from '@/components/PlanningFeedback';
-import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { addDays, addWeeks, endOfWeek, format, getISOWeek, getISOWeeksInYear, getISOWeekYear, startOfISOWeek, startOfWeek } from 'date-fns';
-import { ArrowUpRight, CalendarDays, ChevronLeft, ChevronRight, Clock, GripVertical, Plus, Timer, Zap, Check } from 'lucide-react';
-import { toast } from '@/lib/toast';
-import { useTasks } from '@/hooks/useTasks';
-import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { useWallClock } from '@/hooks/useWallClock';
-import { useSettings } from '@/context/SettingsContext';
-import { useCategories } from '@/hooks/useCategories';
-import { DateJump } from '@/components/ui/date-jump';
-import { Dialog, DialogContent, DialogDescription, DialogTitle, DialogTrigger } from '@/components/ui/dialog';
-import { Input } from '@/components/ui/input';
+import * as React from 'react';
+import { addDays, endOfWeek, format, isSameDay, startOfWeek } from 'date-fns';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, Clock, Plus } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { useTasks } from '@/hooks/useTasks';
+import { useCategories } from '@/hooks/useCategories';
 import type { SegmentTask } from '@/types/tasks';
-import { compareTaskManualOrder } from '@/utils/taskLists';
-import { computeHistoricalPlanningInsights } from '@/utils/planningFeedback';
-import '@/styles/planner.css';
 
-const weekLabelScope = (date: Date) => format(startOfWeek(date, { weekStartsOn: 1 }), 'yyyy-MM-dd');
-const dateId = (date: Date) => format(date, 'yyyy-MM-dd');
-const duration = (minutes: number) => (minutes >= 60 ? `${Math.floor(minutes / 60)}h${minutes % 60 ? ` ${minutes % 60}m` : ''}` : `${minutes}m`);
+export interface TaskWeekNavigationProps {
+  todayId: string;
+  weekDate: Date;
+  onWeekChange: (date: Date) => void;
+  onSelectedDayChange: (dateId: string) => void;
+}
 
 export function TaskWeekNavigation({
   todayId,
   weekDate,
   onWeekChange,
   onSelectedDayChange,
-}: {
-  todayId: string;
-  weekDate: Date;
-  onWeekChange: (next: Date) => void;
-  onSelectedDayChange: (nextDateId: string) => void;
-}) {
-  const [weekPickerOpen, setWeekPickerOpen] = useState(false);
-  const weekPickerTrigger = useRef<HTMLButtonElement>(null);
-  const [weekInput, setWeekInput] = useState('');
-  const [yearInput, setYearInput] = useState('');
+}: TaskWeekNavigationProps) {
+  const weekStart = startOfWeek(weekDate, { weekStartsOn: 1 });
+  const weekEnd = endOfWeek(weekDate, { weekStartsOn: 1 });
 
-  const activeDate = useMemo(() => new Date(`${todayId}T12:00:00`), [todayId]);
-  const weekStart = useMemo(() => startOfWeek(weekDate, { weekStartsOn: 1 }), [weekDate]);
-  const isCurrentWeek = dateId(weekStart) === dateId(startOfWeek(activeDate, { weekStartsOn: 1 }));
-  const weekLabel = `${format(weekStart, 'MMM d')} – ${format(endOfWeek(weekStart, { weekStartsOn: 1 }), 'MMM d')}`;
-  const monthWeek = Math.min(4, Math.ceil(weekDate.getDate() / 7));
-  const pickerYear = Number(yearInput);
-  const pickerWeek = Number(weekInput);
-  const validYear = /^\d{4}$/.test(yearInput) && pickerYear >= 1000 && pickerYear <= 9998;
-  const weekYearDate = validYear ? new Date(pickerYear, 0, 4, 12) : null;
-  const weeksInYear = weekYearDate ? getISOWeeksInYear(weekYearDate) : 53;
-  const validWeek = /^\d{1,2}$/.test(weekInput) && pickerWeek >= 1 && pickerWeek <= weeksInYear;
-  const pickedWeekStart = weekYearDate && validWeek ? addWeeks(startOfISOWeek(weekYearDate), pickerWeek - 1) : null;
+  const handlePrev = () => {
+    const nextDate = addDays(weekDate, -7);
+    onWeekChange(nextDate);
+    onSelectedDayChange(format(startOfWeek(nextDate, { weekStartsOn: 1 }), 'yyyy-MM-dd'));
+  };
 
-  const navigateWeek = (offset: number) => {
-    const nextWeekDate = addWeeks(weekDate, offset);
-    onWeekChange(nextWeekDate);
-    onSelectedDayChange(dateId(nextWeekDate));
+  const handleNext = () => {
+    const nextDate = addDays(weekDate, 7);
+    onWeekChange(nextDate);
+    onSelectedDayChange(format(startOfWeek(nextDate, { weekStartsOn: 1 }), 'yyyy-MM-dd'));
+  };
+
+  const handleToday = () => {
+    const now = new Date();
+    onWeekChange(now);
+    onSelectedDayChange(todayId);
   };
 
   return (
-    <Dialog open={weekPickerOpen} onOpenChange={setWeekPickerOpen}>
-      <div className="flex flex-wrap items-center gap-1.5">
-        {!isCurrentWeek && (
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              onWeekChange(activeDate);
-              onSelectedDayChange(todayId);
-            }}
-          >
-            Today
-          </Button>
-        )}
+    <div className="flex items-center gap-1.5 text-sm">
+      <Button
+        variant="outline"
+        size="sm"
+        onClick={handleToday}
+        className="h-8 rounded-lg px-2.5 text-xs font-medium"
+      >
+        <CalendarDays className="mr-1.5 size-3.5" />
+        This week
+      </Button>
+
+      <div className="flex items-center rounded-lg border border-border/80 bg-background/80 p-0.5">
         <Button
-          type="button"
           variant="ghost"
           size="icon"
+          onClick={handlePrev}
           aria-label="Previous week"
-          onClick={() => navigateWeek(-1)}
+          className="size-7 rounded-md"
         >
-          <ChevronLeft className="size-4" aria-hidden="true" />
+          <ChevronLeft className="size-4" />
         </Button>
-        <DateJump
-          date={weekDate}
-          label={weekLabel}
-          onSelect={(day) => {
-            onWeekChange(day);
-            onSelectedDayChange(dateId(day));
-          }}
-        />
-        <DialogTrigger asChild>
-          <button
-            ref={weekPickerTrigger}
-            type="button"
-            onClick={() => {
-              setYearInput(String(getISOWeekYear(weekStart)));
-              setWeekInput(String(getISOWeek(weekStart)));
-              setWeekPickerOpen(true);
-            }}
-            className="inline-flex h-9 items-center gap-1 whitespace-nowrap rounded-[var(--app-radius-control)] border border-border bg-card/70 px-2.5 text-xs font-medium text-muted-foreground ui-control hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-            title={`Choose a week · ISO week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)} · Week ${monthWeek} of ${format(weekDate, 'MMMM')}`}
-            aria-label={`Choose week. Currently week ${getISOWeek(weekStart)} of ${getISOWeekYear(weekStart)}, week ${monthWeek} of ${format(weekDate, 'MMMM')}`}
-          >
-            Week <span className="font-semibold tabular-nums text-foreground">{getISOWeek(weekStart)}</span>
-            <span className="text-[10px] tabular-nums">({monthWeek})</span>
-          </button>
-        </DialogTrigger>
+        <span className="min-w-[130px] px-2 text-center text-xs font-medium text-foreground tabular-nums">
+          {format(weekStart, 'MMM d')} – {format(weekEnd, 'MMM d')}
+        </span>
         <Button
-          type="button"
           variant="ghost"
           size="icon"
+          onClick={handleNext}
           aria-label="Next week"
-          onClick={() => navigateWeek(1)}
+          className="size-7 rounded-md"
         >
-          <ChevronRight className="size-4" aria-hidden="true" />
+          <ChevronRight className="size-4" />
         </Button>
       </div>
-
-      <DialogContent contextual anchorElement={weekPickerTrigger.current} className="w-[min(94vw,420px)] gap-0 overflow-hidden p-0">
-        <div className="border-b border-border/60 bg-primary/[.06] px-6 py-5 pr-12">
-          <div className="mb-3 flex h-10 w-10 items-center justify-center rounded-xl bg-primary/10 text-primary">
-            <CalendarDays aria-hidden="true" className="h-5 w-5" />
-          </div>
-          <DialogTitle className="font-serif text-xl">Jump to a week</DialogTitle>
-          <DialogDescription className="mt-2 text-xs leading-relaxed">
-            Choose an ISO year and week to see its Monday-to-Sunday plan.
-          </DialogDescription>
-        </div>
-        <form
-          className="space-y-5 p-6"
-          onSubmit={(event) => {
-            event.preventDefault();
-            if (!pickedWeekStart) return;
-            onWeekChange(pickedWeekStart);
-            onSelectedDayChange(dateId(pickedWeekStart));
-            setWeekPickerOpen(false);
-          }}
-        >
-          <div className="grid grid-cols-2 gap-3">
-            <label className="space-y-2 text-xs font-semibold text-muted-foreground">
-              <span>Year</span>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={1000}
-                max={9998}
-                step={1}
-                required
-                value={yearInput}
-                onChange={(event) => setYearInput(event.target.value)}
-                className="h-11 bg-background/50 tabular-nums"
-                aria-label="ISO week year"
-              />
-            </label>
-            <label className="space-y-2 text-xs font-semibold text-muted-foreground">
-              <span>Week number</span>
-              <Input
-                type="number"
-                inputMode="numeric"
-                min={1}
-                max={weeksInYear}
-                step={1}
-                required
-                value={weekInput}
-                onChange={(event) => setWeekInput(event.target.value)}
-                className="h-11 bg-background/50 tabular-nums"
-                aria-label="Week number"
-              />
-            </label>
-          </div>
-          <div className="rounded-xl border border-border/60 bg-muted/30 px-4 py-3" aria-live="polite">
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Selected week</p>
-            <p className="mt-1 text-sm font-semibold text-foreground">
-              {pickedWeekStart
-                ? `${format(pickedWeekStart, 'MMM d, yyyy')} – ${format(addDays(pickedWeekStart, 6), 'MMM d, yyyy')}`
-                : `Enter a year and week from 1 to ${weeksInYear}.`}
-            </p>
-          </div>
-          <div className="flex justify-end gap-2">
-            <Button type="button" variant="ghost" onClick={() => setWeekPickerOpen(false)}>Cancel</Button>
-            <Button type="submit" disabled={!pickedWeekStart}>
-              Go to week <ChevronRight aria-hidden="true" />
-            </Button>
-          </div>
-        </form>
-      </DialogContent>
-    </Dialog>
+    </div>
   );
+}
+
+export interface TaskWeeklyGridProps {
+  weekDate: Date;
+  selectedDay: string;
+  onSelectedDayChange: (dateId: string) => void;
+  onOpenDate: (dateId: string) => void;
+  onInspectTask: (task: SegmentTask) => void;
+  filterTask?: (task: SegmentTask) => boolean;
 }
 
 export function TaskWeeklyGrid({
@@ -200,391 +95,176 @@ export function TaskWeeklyGrid({
   onOpenDate,
   onInspectTask,
   filterTask,
-}: {
-  weekDate: Date;
-  selectedDay: string;
-  onSelectedDayChange: (nextDateId: string) => void;
-  onOpenDate: (dateId: string) => void;
-  onInspectTask: (task: SegmentTask) => void;
-  filterTask?: (task: SegmentTask) => boolean;
-}) {
-  const { todayId: today } = useActivityDay();
-  const activeDate = useMemo(() => new Date(`${today}T12:00:00`), [today]);
-  const [draggedTask, setDraggedTask] = useState<string | null>(null);
-  const boardRef = useRef<HTMLDivElement | null>(null);
-  const { allTasks, getTasksForDates, overdueTasks, moveTaskDate, toggleTaskStatus } = useTasks();
-  const { sessions: focusSessions } = useFocusSessions();
-  const now = useWallClock(60_000);
-  const insightClockBucket = Math.floor(now / 300_000);
-  const completion = useSmoothCompletion(weekLabelScope(weekDate));
-  const { settings } = useSettings();
+}: TaskWeeklyGridProps) {
+  const { storedTasks, toggleTaskStatus } = useTasks();
   const { categories } = useCategories();
-
-  const historicalInsights = useMemo(
-    () =>
-      computeHistoricalPlanningInsights({
-        allTasks,
-        dayTasks: getTasksForDates([today]),
-        sessions: focusSessions,
-        todayId: today,
-        settings,
-        now: insightClockBucket * 300_000,
-      }),
-    [allTasks, getTasksForDates, today, focusSessions, settings, insightClockBucket],
+  const categoryMap = React.useMemo(
+    () => new Map(categories.map((c) => [c.id, c])),
+    [categories],
   );
 
-  const weekStart = useMemo(() => startOfWeek(weekDate, { weekStartsOn: 1 }), [weekDate]);
-  const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)), [weekStart]);
-  const dayIds = useMemo(() => days.map(dateId), [days]);
-  const isCurrentWeek = dateId(weekStart) === dateId(startOfWeek(activeDate, { weekStartsOn: 1 }));
-  const plannedTasks = useMemo(
-    () =>
-      getTasksForDates(dayIds).filter(
-        (task) => task.status !== 'dropped' && (!filterTask || filterTask(task)),
-      ),
-    [getTasksForDates, dayIds, filterTask],
-  );
+  const days = React.useMemo(() => {
+    const start = startOfWeek(weekDate, { weekStartsOn: 1 });
+    return Array.from({ length: 7 }, (_, i) => addDays(start, i));
+  }, [weekDate]);
 
-  const tasksByDay = useMemo(() => {
-    const grouped = new Map<string, SegmentTask[]>();
-    for (const id of dayIds) grouped.set(id, []);
-    for (const task of plannedTasks) {
-      const bucket = grouped.get(task.dateId);
-      if (bucket) bucket.push(task);
-    }
-    for (const list of grouped.values()) {
-      list.sort(
-        (a, b) =>
-          Number(a.status === 'finished') - Number(b.status === 'finished') ||
-          compareTaskManualOrder(a, b),
-      );
-    }
-    return grouped;
-  }, [dayIds, plannedTasks]);
+  const todayStr = React.useMemo(() => format(new Date(), 'yyyy-MM-dd'), []);
 
-  const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
-  const weekScope = weekLabelScope(weekDate);
-  const maxTasksInColumn = useMemo(() => {
-    let max = 0;
-    for (const list of tasksByDay.values()) {
-      if (list.length > max) max = list.length;
-    }
-    return max;
-  }, [tasksByDay]);
-  const visiblePerDayLimit = useProgressiveRenderCount(maxTasksInColumn, weekScope, 14, 16);
-  const centeredWeekScope = useRef<string | null>(null);
-
-  const revealSelectedDay = useCallback(
-    (instant = false) => {
-      const board = boardRef.current;
-      if (!board || board.dataset.weekScope !== weekScope || board.scrollWidth <= board.clientWidth) return;
-      const column = board.querySelector<HTMLElement>(`[data-planner-date="${selectedDay}"]`);
-      if (!column) return;
-      const targetLeft = Math.max(0, column.offsetLeft - (board.clientWidth - column.clientWidth) / 2);
-      const behavior = instant || settings.reduceMotion || prefersReducedMotion() ? 'instant' : 'smooth';
-      board.scrollTo({ left: targetLeft, behavior });
-    },
-    [selectedDay, settings.reduceMotion, weekScope],
-  );
-
-  useLayoutEffect(() => {
-    const initialForScope = centeredWeekScope.current !== weekScope;
-    centeredWeekScope.current = weekScope;
-    revealSelectedDay(initialForScope);
-  }, [revealSelectedDay, weekScope]);
-
-  async function moveTask(taskId: string, targetDate: Date) {
-    try {
-      await moveTaskDate(taskId, dateId(targetDate));
-      setDraggedTask(null);
-      toast.success('Task added to this day');
-    } catch {
-      toast.error('Could not move task');
-    }
-  }
-
-  const handleDrop = (event: React.DragEvent<HTMLElement>, day: Date) => {
-    event.preventDefault();
-    const taskId = event.dataTransfer.getData('text/plain');
-    if (taskId && [...allTasks, ...plannedTasks].some((task) => task.id === taskId)) {
-      void moveTask(taskId, day);
-    }
+  const handleToggle = (event: React.MouseEvent, taskId: string) => {
+    event.stopPropagation();
+    void toggleTaskStatus(taskId);
   };
 
   return (
-    <div className="planner-page flex min-h-full w-full flex-col gap-4">
-      {overdueTasks.length > 0 && (
-        <section
-          aria-label="Overdue tasks"
-          className="planner-overdue flex flex-wrap items-center gap-x-3 gap-y-2 rounded-[var(--app-radius-small)] border border-rose-400/20 bg-rose-400/[.05] px-3 py-2.5"
-        >
-          <span className="flex shrink-0 items-center gap-2 text-xs font-semibold text-foreground">
-            <Zap className="h-3.5 w-3.5 text-rose-400" />
-            {overdueTasks.length} overdue ({duration(historicalInsights.overdueMinutes)})
-          </span>
-          <span className="text-[11px] text-muted-foreground">Bring one forward:</span>
-          {overdueTasks.slice(0, 2).map((task) => (
-            <button
-              key={task.id}
-              type="button"
-              title={`Move ${task.title} to today`}
-              onClick={() => void moveTask(task.id, activeDate)}
-              className="max-w-64 truncate rounded-[var(--app-radius-small)] border border-rose-400/20 bg-background/50 px-2 py-1 text-[11px] font-medium text-foreground ui-control hover:border-rose-400/50"
-            >
-              {task.title} <span className="text-muted-foreground">· Today</span>
-            </button>
-          ))}
-        </section>
-      )}
+    <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 md:grid-cols-4 lg:grid-cols-7">
+      {days.map((day) => {
+        const dateId = format(day, 'yyyy-MM-dd');
+        const isToday = dateId === todayStr;
+        const isSelected = dateId === selectedDay;
 
-      {(historicalInsights.overrunPercent !== null || historicalInsights.peakWindowLabel) && (
-        <aside
-          aria-label="Planning reality check"
-          className="flex flex-wrap items-center gap-x-4 gap-y-1 rounded-[var(--app-radius-small)] border border-border/60 bg-muted/20 px-3 py-2 text-[11px] text-muted-foreground"
-        >
-          {historicalInsights.overrunPercent !== null && (
-            <span className="font-mono tabular-nums">
-              30d Estimate Reality:{' '}
-              <strong
-                className={
-                  historicalInsights.overrunPercent >= 15
-                    ? 'text-amber-600 dark:text-amber-400'
-                    : 'text-foreground'
-                }
-              >
-                {historicalInsights.overrunPercent > 0
-                  ? `+${historicalInsights.overrunPercent}%`
-                  : `${historicalInsights.overrunPercent}%`}
-              </strong>{' '}
-              actual vs. estimated
-            </span>
-          )}
-          {historicalInsights.peakWindowLabel && (
-            <span className="font-mono tabular-nums">
-              Peak Focus Window: <strong className="text-foreground">{historicalInsights.peakWindowLabel}</strong>
-            </span>
-          )}
-          {historicalInsights.lateEveningCaution && (
-            <span className="font-medium text-amber-600 dark:text-amber-400">
-              Late evening — remaining today exceeds pre-sleep window.
-            </span>
-          )}
-        </aside>
-      )}
+        const dayTasks = storedTasks
+          .filter((t) => !t.deletedAt && t.dateId === dateId)
+          .filter((t) => (filterTask ? filterTask(t) : true))
+          .sort((a, b) => {
+            if (a.status !== b.status) return a.status === 'finished' ? 1 : -1;
+            if (a.scheduledTime && b.scheduledTime) {
+              return a.scheduledTime.localeCompare(b.scheduledTime);
+            }
+            return (a.priority ?? 2) - (b.priority ?? 2);
+          });
 
-      <div className="planner-board-shell min-w-0">
-        <nav className="planner-day-jumps" aria-label="Jump to day">
-          {days.map((day) => {
-            const id = dateId(day);
-            return (
+        const pendingCount = dayTasks.filter((t) => t.status === 'pending').length;
+        const finishedCount = dayTasks.filter((t) => t.status === 'finished').length;
+
+        return (
+          <div
+            key={dateId}
+            onClick={() => onSelectedDayChange(dateId)}
+            className={`flex flex-col min-h-[320px] rounded-2xl border p-2.5 transition-all ${
+              isSelected
+                ? 'border-primary/50 bg-primary/5 shadow-xs ring-1 ring-primary/20'
+                : 'border-border/70 bg-card/50 hover:border-border'
+            }`}
+          >
+            {/* Column Header */}
+            <div className="mb-2.5 flex items-center justify-between border-b border-border/50 pb-2">
               <button
-                key={id}
                 type="button"
-                onClick={() => onSelectedDayChange(id)}
-                aria-pressed={selectedDay === id}
-                aria-label={`Show ${format(day, 'EEEE, MMMM d')}`}
-                data-today={id === today || undefined}
-                className="planner-day-jump ui-control"
-              >
-                <span>{format(day, 'EEEEE')}</span>
-                <strong>{format(day, 'd')}</strong>
-              </button>
-            );
-          })}
-        </nav>
-        <div
-          ref={boardRef}
-          data-week-scope={weekScope}
-          data-current-week={isCurrentWeek || undefined}
-          className="planner-board"
-          aria-label={`Week of ${format(weekStart, 'MMMM d, yyyy')}`}
-        >
-          {days.map((day) => {
-            const id = dateId(day);
-            const tasks = tasksByDay.get(id) ?? [];
-            const planned = tasks.reduce((sum, task) => sum + (task.estimatedMinutes ?? 0), 0);
-            const capacity = settings.dailyFocusGoalMinutes;
-            const progress = capacity > 0 ? Math.min(100, (planned / capacity) * 100) : planned > 0 ? 100 : 0;
-            const isToday = id === today;
-            const finished = tasks.filter((task) => task.status === 'finished').length;
-            return (
-              <section
-                key={id}
-                data-planner-date={id}
-                aria-label={format(day, 'EEEE, MMMM d')}
-                onDragOver={(event) => {
-                  event.preventDefault();
-                  event.dataTransfer.dropEffect = 'move';
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDate(dateId);
                 }}
-                onDrop={(event) => handleDrop(event, day)}
-                data-today={isToday || undefined}
-                data-past={id < today || undefined}
-                data-dragging={Boolean(draggedTask) || undefined}
-                className="planner-day app-panel-fill"
+                className="group flex flex-col text-left focus:outline-none"
               >
-                <header className="planner-day-header">
-                  <div className="flex items-start justify-between gap-1">
-                    <div className="flex items-center gap-2">
-                      <span className="planner-date-number">{format(day, 'd')}</span>
-                      <div>
-                        <h2
-                          title={format(day, 'EEEE')}
-                          className={`text-xs font-semibold ${isToday ? 'text-primary' : 'text-foreground'}`}
-                        >
-                          {isToday ? 'Today' : format(day, 'EEE')}
-                        </h2>
-                        <p
-                          title={tasks.length > 0 ? `${finished} of ${tasks.length} tasks completed` : undefined}
-                          className="mt-0.5 text-[10px] text-muted-foreground"
-                        >
-                          {format(day, 'MMM')}
-                          {tasks.length > 0 && ` · ${finished}/${tasks.length}`}
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => onOpenDate(id)}
-                      aria-label={`Open tasks for ${format(day, 'MMMM d, yyyy')}`}
-                      title="Open day in Tasks"
-                      className="planner-open-day ui-control"
-                    >
-                      <ArrowUpRight className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                  <div className="mt-3 flex items-center justify-between gap-1 text-[10px] text-muted-foreground">
-                    <span>
-                      <strong className="font-medium text-foreground">{duration(planned)}</strong> planned
-                    </span>
-                    <span>{duration(capacity)} goal</span>
-                  </div>
-                  <div
-                    className="mt-1.5 h-1 overflow-hidden rounded-full bg-muted"
-                    role="meter"
-                    aria-label="Scheduled time compared with daily goal"
-                    aria-valuemin={0}
-                    aria-valuemax={100}
-                    aria-valuenow={progress}
-                    aria-valuetext={`${duration(planned)} planned, ${duration(capacity)} goal`}
+                <span className="text-[11px] font-semibold uppercase tracking-wider text-muted-foreground group-hover:text-primary transition-colors">
+                  {format(day, 'EEE')}
+                </span>
+                <span className="flex items-center gap-1.5">
+                  <span
+                    className={`text-sm font-bold tabular-nums ${
+                      isToday
+                        ? 'flex size-6 items-center justify-center rounded-full bg-primary text-primary-foreground font-black'
+                        : 'text-foreground'
+                    }`}
                   >
+                    {format(day, 'd')}
+                  </span>
+                  {dayTasks.length > 0 && (
+                    <span className="text-[10px] font-medium text-muted-foreground tabular-nums">
+                      {pendingCount > 0 ? `${pendingCount} left` : 'All done'}
+                    </span>
+                  )}
+                </span>
+              </button>
+
+              <Button
+                variant="ghost"
+                size="sm"
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onOpenDate(dateId);
+                }}
+                className="h-6 px-1.5 text-[11px] text-muted-foreground hover:text-foreground"
+              >
+                View
+              </Button>
+            </div>
+
+            {/* Task Cards List */}
+            <div className="flex-1 space-y-1.5 overflow-y-auto pr-0.5">
+              {dayTasks.length === 0 ? (
+                <div className="flex h-32 flex-col items-center justify-center rounded-xl border border-dashed border-border/40 p-3 text-center">
+                  <p className="text-[11px] text-muted-foreground/60">No tasks</p>
+                </div>
+              ) : (
+                dayTasks.map((task) => {
+                  const isFinished = task.status === 'finished';
+                  const category = task.categoryId ? categoryMap.get(task.categoryId) : undefined;
+
+                  return (
                     <div
-                      className={`h-full rounded-full ${planned > capacity ? 'bg-rose-400' : 'bg-primary/70'}`}
-                      style={{ width: `${progress}%` }}
-                    />
-                  </div>
-                </header>
-                <div className="planner-task-stack">
-                  {tasks.slice(0, visiblePerDayLimit).map((task) => {
-                    const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
-                    const completed =
-                      (task.status === 'finished' && !completion.isReopening(task.id)) ||
-                      completion.isCompleting(task.id);
-                    return (
-                      <article
-                        data-completing={completion.isCompleting(task.id)}
-                        key={task.id}
-                        draggable
-                        onDragStartCapture={(event) => {
-                          event.dataTransfer.setData('text/plain', task.id);
-                          event.dataTransfer.effectAllowed = 'move';
-                          setDraggedTask(task.id);
-                        }}
-                        onDragEndCapture={() => setDraggedTask(null)}
-                        className={`planner-task group app-task-fill ${completed ? 'planner-task-completed' : ''}`}
-                      >
+                      key={task.id}
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        onInspectTask(task);
+                      }}
+                      className={`group relative flex cursor-pointer flex-col gap-1 rounded-xl border p-2 text-left transition-all ${
+                        isFinished
+                          ? 'border-border/40 bg-muted/30 opacity-70'
+                          : 'border-border/60 bg-background/90 shadow-2xs hover:border-primary/40 hover:shadow-xs'
+                      }`}
+                    >
+                      <div className="flex items-start gap-1.5">
                         <button
                           type="button"
-                          role="checkbox"
-                          aria-checked={completed}
-                          disabled={completion.isSaving(task.id)}
-                          aria-label={completed ? `Reopen ${task.title}` : `Complete ${task.title}`}
-                          onClick={(event) => {
-                            event.stopPropagation();
-                            completion.toggleCompletion(
-                              task.id,
-                              task.status === 'finished',
-                              event.currentTarget,
-                              () => toggleTaskStatus(task.id),
-                            );
-                          }}
-                          className="completion-checkbox task-completion-checkbox mt-0.5 size-4"
+                          aria-label={isFinished ? 'Reopen task' : 'Complete task'}
+                          onClick={(e) => handleToggle(e, task.id)}
+                          className={`mt-0.5 flex size-4 shrink-0 items-center justify-center rounded-md border transition-colors ${
+                            isFinished
+                              ? 'border-emerald-500 bg-emerald-500 text-white'
+                              : 'border-border hover:border-primary'
+                          }`}
                         >
-                          <Check aria-hidden="true" />
+                          {isFinished && <Check className="size-2.5 stroke-[3]" />}
                         </button>
-                        <div className="min-w-0 flex-1">
-                          <button
-                            type="button"
-                            title={task.title}
-                            onClick={() => onInspectTask(task)}
-                            data-keyboard-item={`task:${task.id}`}
-                            data-focused-delete-task={task.id}
-                            className={`task-detail-trigger planner-task-title completion-title max-w-full text-left text-xs font-medium hover:text-primary focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring ${
-                              completed ? 'text-muted-foreground line-through' : 'text-foreground'
-                            }`}
+                        <span
+                          className={`line-clamp-2 text-xs font-medium leading-tight ${
+                            isFinished
+                              ? 'text-muted-foreground line-through'
+                              : 'text-foreground'
+                          }`}
+                        >
+                          {task.title}
+                        </span>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-1.5 pl-5 text-[10px] text-muted-foreground">
+                        {task.scheduledTime && (
+                          <span className="flex items-center gap-0.5 font-mono">
+                            <Clock className="size-2.5" />
+                            {task.scheduledTime}
+                          </span>
+                        )}
+                        {category && (
+                          <span
+                            className="inline-block truncate max-w-[80px] rounded px-1 py-0.2 font-medium"
+                            style={{
+                              backgroundColor: `${category.color}20`,
+                              color: category.color,
+                            }}
                           >
-                            {task.title}
-                          </button>
-                          {category && <p className="mt-1.5 truncate text-[10px] text-muted-foreground">{category.name}</p>}
-                          <div className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground">
-                            {task.estimatedMinutes ? (
-                              <span className="inline-flex items-center gap-1">
-                                <Clock className="h-2.5 w-2.5" />
-                                {duration(task.estimatedMinutes)}
-                              </span>
-                            ) : null}
-                            {task.scheduledTime && (
-                              <span className="inline-flex items-center gap-1">
-                                <Timer className="h-2.5 w-2.5" />
-                                {task.scheduledTime}
-                              </span>
-                            )}
-                            {task.recurrence && (
-                              <span title="Repeating task" aria-label="Repeating task" className="text-primary/80">
-                                ↻
-                              </span>
-                            )}
-                            {completed && <span>Done</span>}
-                            <GripVertical aria-hidden="true" className="planner-task-grip ml-auto h-3 w-3 shrink-0 cursor-grab" />
-                          </div>
-                        </div>
-                      </article>
-                    );
-                  })}
-                  {tasks.length === 0 && (
-                    <div className="planner-empty">
-                      <CalendarDays aria-hidden="true" className="h-4 w-4 text-muted-foreground/50" />
-                      <span>
-                        A little room
-                        <br />
-                        in your week
-                      </span>
-                      {draggedTask && <span className="text-primary">Drop a task here</span>}
+                            {category.name}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                  )}
-                </div>
-                <footer className="planner-day-footer">
-                  {isToday && tasks.length > 0 && (
-                    <div className="planner-day-feedback">
-                      <PlanningFeedback tasks={tasks} dateId={id} compact />
-                    </div>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() =>
-                      window.dispatchEvent(new CustomEvent('lumina_open_quick_add', { detail: { defaultDateId: id } }))
-                    }
-                    aria-label={`Add task for ${format(day, 'EEEE, MMMM d')}`}
-                    className="planner-add-task ui-control"
-                  >
-                    <Plus className="h-3.5 w-3.5" />
-                    Add task
-                  </button>
-                </footer>
-              </section>
-            );
-          })}
-        </div>
-      </div>
+                  );
+                })
+              )}
+            </div>
+          </div>
+        );
+      })}
     </div>
   );
 }

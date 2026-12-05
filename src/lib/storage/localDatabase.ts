@@ -4,14 +4,16 @@ export type StoredDocument = { path: string; data: Record<string, unknown> };
 export type LocalMutation = { path: string; apply: (previous: StoredDocument['data'] | undefined) => StoredDocument['data'] | undefined };
 export const OFFLINE_INTENTS_STORE = 'offlineIntents';
 export const ACCOUNT_OUTBOX_STORE = 'accountOutbox';
+export const CACHE_ENTRIES_STORE = 'cacheEntries';
 const WORKSPACE_METADATA_STORE = 'workspaceMetadata';
 export type AccountOutboxRecord = { id: string; uid: string; createdAt: number; sequence?: number; ops: Record<string, unknown>[]; guards?: Array<{ path: string; data?: Record<string, unknown> }>; state?: 'pending' | 'conflict' | 'failed'; lastError?: string };
+export type CacheEntryRecord = { fullKey: string; uid: string; suffix: string; payload: string };
 let database: Promise<IDBDatabase> | undefined;
 
 export function openLocalDatabase(): Promise<IDBDatabase> {
   if (database) return database;
   database = new Promise((resolve, reject) => {
-    const request = indexedDB.open('karmyatra-workspace', 3);
+    const request = indexedDB.open('karmyatra-workspace', 4);
     request.onupgradeneeded = () => {
       const db = request.result;
       if (!db.objectStoreNames.contains('documents')) {
@@ -25,6 +27,10 @@ export function openLocalDatabase(): Promise<IDBDatabase> {
       if (!db.objectStoreNames.contains(OFFLINE_INTENTS_STORE)) {
         const intents = db.createObjectStore(OFFLINE_INTENTS_STORE, { keyPath: 'id' });
         intents.createIndex('by_uid', 'uid', { unique: false });
+      }
+      if (!db.objectStoreNames.contains(CACHE_ENTRIES_STORE)) {
+        const cacheEntries = db.createObjectStore(CACHE_ENTRIES_STORE, { keyPath: 'fullKey' });
+        cacheEntries.createIndex('by_uid', 'uid', { unique: false });
       }
     };
     request.onerror = () => reject(request.error ?? new Error('Device storage could not open'));
@@ -668,5 +674,53 @@ export async function isWorkspaceCacheMigrated(uid: string): Promise<boolean> {
     const request = transaction.objectStore(WORKSPACE_METADATA_STORE).get(uid);
     transaction.oncomplete = () => resolve(Boolean(request.result?.cacheMigrationComplete));
     transaction.onabort = () => reject(transaction.error ?? new Error('Could not inspect workspace migration'));
+  });
+}
+
+export async function readUserCacheEntries(uid: string): Promise<CacheEntryRecord[]> {
+  assertWorkspaceUid(uid);
+  const db = await openLocalDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(CACHE_ENTRIES_STORE, 'readonly');
+    const request = transaction.objectStore(CACHE_ENTRIES_STORE).index('by_uid').getAll(uid);
+    transaction.oncomplete = () => resolve((request.result as CacheEntryRecord[]) ?? []);
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not read workspace cache entries'));
+  });
+}
+
+export async function putCacheEntries(entries: CacheEntryRecord[]): Promise<void> {
+  if (!entries.length) return;
+  const db = await openLocalDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(CACHE_ENTRIES_STORE, 'readwrite');
+    const store = transaction.objectStore(CACHE_ENTRIES_STORE);
+    for (const entry of entries) store.put(entry);
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not save workspace cache entries'));
+  });
+}
+
+export async function deleteUserCacheEntries(uid: string): Promise<void> {
+  assertWorkspaceUid(uid);
+  const db = await openLocalDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(CACHE_ENTRIES_STORE, 'readwrite');
+    const store = transaction.objectStore(CACHE_ENTRIES_STORE);
+    const request = store.index('by_uid').getAllKeys(uid);
+    request.onsuccess = () => {
+      for (const key of request.result) store.delete(key);
+    };
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not clear workspace cache entries'));
+  });
+}
+
+export async function clearAllCacheEntries(): Promise<void> {
+  const db = await openLocalDatabase();
+  await new Promise<void>((resolve, reject) => {
+    const transaction = db.transaction(CACHE_ENTRIES_STORE, 'readwrite');
+    transaction.objectStore(CACHE_ENTRIES_STORE).clear();
+    transaction.oncomplete = () => resolve();
+    transaction.onabort = () => reject(transaction.error ?? new Error('Could not clear all cache entries'));
   });
 }

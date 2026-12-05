@@ -45,7 +45,13 @@ export default function FocusPage() {
     deleteSession,
     todayFocusSeconds,
     exportData,
+    loadFullHistory: loadAllFocusSessions,
   } = useFocusSessions();
+  React.useEffect(() => {
+    if (activeTab === 'stats' || activeTab === 'notes') {
+      void loadAllFocusSessions();
+    }
+  }, [activeTab, loadAllFocusSessions]);
 
   const timer = useFocusTimer();
   const linkCurrentTask = React.useRef(timer.setLinkedTask);

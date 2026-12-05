@@ -3,7 +3,7 @@ import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { initializeApp, deleteApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
-import { doc, collection, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, onSnapshot, query, orderBy, where, limit, FieldPath, Timestamp, serverTimestamp, arrayUnion, deleteField } from '../src/lib/dataStore';
+import { doc, collection, getDoc, getDocs, getFullCollectionQuery, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, onSnapshot, query, orderBy, where, limit, FieldPath, Timestamp, serverTimestamp, arrayUnion, deleteField } from '../src/lib/dataStore';
 import { LOCAL_WORKSPACE_UID, commitLocalMutations, readLocalDocument } from '../src/lib/storage/localDatabase';
 import { getRecurrenceOccurrenceId } from '../src/utils/taskRecurrence';
 
@@ -408,4 +408,68 @@ test('recovered intent ordering survives clock rollback and concurrent enqueue c
   assert.deepEqual(items.map(item => item.id), ['recovered', 'first', 'second']);
   assert.ok(items[2].createdAt > items[1].createdAt);
   for (const item of items) await dismissOfflineIntent(item.id);
+});
+
+test('large collections persist in IndexedDB and migrate legacy localStorage entries without keeping them in Web Storage', async () => {
+  const store = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      get length() { return store.size; },
+      key: (i: number) => [...store.keys()][i] ?? null,
+      getItem: (k: string) => store.get(k) ?? null,
+      setItem: (k: string, v: string) => { store.set(k, v); },
+      removeItem: (k: string) => { store.delete(k); },
+      clear: () => { store.clear(); },
+    },
+  });
+  const { localCache } = await import('../src/lib/localCache');
+  const uid = 'idb-cache-user';
+  localCache.clear(uid);
+  // Seed legacy localStorage entry for reflections and write a fresh focusSessions list.
+  store.set(`lumina:${uid}:reflections`, JSON.stringify({ uid, data: [{ date: '2026-11-01', text: 'Legacy note' }], savedAt: 100 }));
+  localCache.set(uid, 'focusSessions', [{ id: 'fs-1', startedAt: '2026-11-01T10:00:00.000Z' }]);
+  assert.equal(store.has(`lumina:${uid}:focusSessions`), false);
+  await localCache.flushPendingWrites();
+  await localCache.preloadUserCache(uid);
+  assert.equal(store.has(`lumina:${uid}:reflections`), false);
+  assert.equal(localCache.get<Array<{ date: string }>>(uid, 'reflections')?.[0]?.date, '2026-11-01');
+  assert.equal(localCache.get<Array<{ id: string }>>(uid, 'focusSessions')?.[0]?.id, 'fs-1');
+  assert.ok(localCache.getCacheSize(uid) > 0);
+  const exported = localCache.exportUserEntries(uid);
+  assert.ok('focusSessions' in exported && 'reflections' in exported);
+  localCache.clear(uid);
+});
+
+test('windowed collection queries keep pending and recurring roots hot while getFullCollectionQuery restores lifetime archive', async () => {
+  const tasksCol = collection(db, 'users', LOCAL_WORKSPACE_UID, 'windowed-tasks-test');
+  const cutoff = '2026-09-01';
+  await setDoc(doc(tasksCol, 'old-finished'), { dateId: '2026-01-15', status: 'finished', createdAt: '2026-01-15T09:00:00Z' });
+  await setDoc(doc(tasksCol, 'old-pending'), { dateId: '2026-02-10', status: 'pending', createdAt: '2026-02-10T09:00:00Z' });
+  await setDoc(doc(tasksCol, 'old-recurring'), { dateId: '2026-03-01', status: 'finished', recurrence: { type: 'daily' }, createdAt: '2026-03-01T09:00:00Z' });
+  await setDoc(doc(tasksCol, 'old-rules-root'), { dateId: '2026-04-01', status: 'finished', recurrenceRules: [{ fromDate: '2026-04-01', rule: { type: 'daily' } }], createdAt: '2026-04-01T09:00:00Z' });
+  await setDoc(doc(tasksCol, 'recent-finished'), { dateId: '2026-11-20', status: 'finished', createdAt: '2026-11-20T09:00:00Z' });
+  await setDoc(doc(tasksCol, 'inbox-item'), { dateId: 'inbox', isInbox: true, status: 'pending', createdAt: '2026-05-01T09:00:00Z' });
+
+  const [recentSnap, pendingSnap, recSnap, rulesSnap] = await Promise.all([
+    getDocs(query(tasksCol, where('dateId', '>=', cutoff), orderBy('dateId', 'desc'))),
+    getDocs(query(tasksCol, where('status', '==', 'pending'))),
+    getDocs(query(tasksCol, where('recurrence', '!=', null))),
+    getDocs(query(tasksCol, where('recurrenceRules', '!=', null))),
+  ]);
+  const hotIds = new Set([
+    ...recentSnap.docs.map((d) => d.id),
+    ...pendingSnap.docs.map((d) => d.id),
+    ...recSnap.docs.map((d) => d.id),
+    ...rulesSnap.docs.map((d) => d.id),
+  ]);
+  assert.equal(hotIds.has('old-finished'), false);
+  for (const expected of ['old-pending', 'old-recurring', 'old-rules-root', 'recent-finished', 'inbox-item']) {
+    assert.equal(hotIds.has(expected), true, `hot queries retain ${expected}`);
+  }
+
+  const fullSnap = await getFullCollectionQuery(query(tasksCol, orderBy('createdAt', 'desc')));
+  const fullIds = new Set(fullSnap.docs.map((d) => d.id));
+  assert.equal(fullIds.has('old-finished'), true);
+  assert.equal(fullIds.size, 6);
 });

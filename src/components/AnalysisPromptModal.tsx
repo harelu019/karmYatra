@@ -129,10 +129,13 @@ export function CoachingStudioPanel({
   const { goals, loading: goalsLoading, error: goalsError } = useGoals();
   const { promises } = usePromises();
   const { access: promiseAccess, unlocked: promisesUnlocked } = usePromiseAccess();
-  const { reflections } = useReflections();
-  const { sessions: focusSessions } = useFocusSessions();
+  const { reflections, loadFullHistory: loadAllReflections } = useReflections();
+  const { sessions: focusSessions, loadFullHistory: loadAllFocusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks, trashedTasks, getTasksForDates, loading: tasksLoading, error: tasksError } = useTasks();
+  const { allTasks, trashedTasks, getTasksForDates, loading: tasksLoading, error: tasksError, loadFullHistory: loadAllTasks } = useTasks();
+  useEffect(() => {
+    void Promise.all([loadAllReflections(), loadAllFocusSessions(), loadAllTasks()]);
+  }, [loadAllReflections, loadAllFocusSessions, loadAllTasks]);
   const { savedHabits, allHabitRecords, historyLogs, loading: habitsLoading, error: habitsError, savedHabitsLoading, savedHabitsError } = useHabits();
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();

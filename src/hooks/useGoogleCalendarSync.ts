@@ -1,20 +1,9 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import {
-  GoogleAuthProvider,
-  inMemoryPersistence,
-  setPersistence,
-  signOut,
-} from 'firebase/auth';
 import { toast } from '@/lib/toast';
 import { getStartupProgress } from '@/lib/loadingCoordinator';
-import { calendarOAuthAuth } from '@/lib/firebase';
-import { authenticateGoogle } from '@/lib/platform/googleAuth';
 import { startBackgroundActivity } from '@/lib/backgroundActivities';
 import type { useCalendarEvents } from '@/hooks/useCalendarEvents';
 import {
-  fetchGoogleCalendarChanges,
-  googleCalendarSourceId,
-  googleCalendarAccountForSync,
   GOOGLE_CALENDAR_SYNC_INTERVALS,
   normalizeGoogleCalendarSyncInterval,
   type GoogleCalendarSyncIntervalMinutes,
@@ -53,7 +42,10 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
     setLastError('');
     const activity = startBackgroundActivity({ title: 'Google Calendar sync', detail: 'Checking for calendar changes.', workspaceKey: getStartupProgress().workspaceKey });
     try {
-      const currentCache = await getGoogleCalendarCacheState();
+      const [{ fetchGoogleCalendarChanges, googleCalendarAccountForSync, googleCalendarSourceId }, currentCache] = await Promise.all([
+        import('@/utils/googleCalendar'),
+        getGoogleCalendarCacheState(),
+      ]);
       const currentConnection = currentCache.connection;
       const accountEmail = googleCalendarAccountForSync(currentConnection?.accountEmail, tokenEmail.current, expectedEmail);
       const sourceId = googleCalendarSourceId(accountEmail);
@@ -121,11 +113,16 @@ export function useGoogleCalendarSync(calendar: CalendarActions) {
       return false;
     }
     const connectTicket = operation.current;
+    setStatus('syncing');
+    setLastError('');
+    const [{ GoogleAuthProvider, inMemoryPersistence, setPersistence, signOut }, { calendarOAuthAuth }, { authenticateGoogle }] = await Promise.all([
+      import('firebase/auth'),
+      import('@/lib/firebase'),
+      import('@/lib/platform/googleAuth'),
+    ]);
     const provider = new GoogleAuthProvider();
     provider.addScope(GOOGLE_CALENDAR_SCOPE);
     provider.setCustomParameters({ prompt: 'consent select_account' });
-    setStatus('syncing');
-    setLastError('');
     try {
       // A separate in-memory Auth instance avoids auth/user-mismatch and keeps
       // Calendar account selection independent from the karmyatra. login.

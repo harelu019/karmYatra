@@ -187,13 +187,6 @@ mod desktop {
     #[derive(serde::Deserialize)]
     pub struct AmbientLayer { sound: String, gain: f32 }
 
-    impl Source for crate::ambient_audio::PcmLoop {
-        fn current_frame_len(&self) -> Option<usize> { None }
-        fn channels(&self) -> u16 { 2 }
-        fn sample_rate(&self) -> u32 { self.sample_rate }
-        fn total_duration(&self) -> Option<Duration> { None }
-    }
-
     fn sound_seed(id: &str) -> u32 {
         let mut hash: u32 = 2166136261;
         for byte in id.as_bytes() {

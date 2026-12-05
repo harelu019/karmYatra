@@ -4,13 +4,13 @@ export const AMBIENT_SOUNDS = [
   { id: 'white', label: 'White Noise' },
   { id: 'pink', label: 'Pink Noise' },
   { id: 'brown', label: 'Brown Noise' },
-  { id: 'rain', label: 'Rain', asset: 'rain.wav' },
-  { id: 'ocean', label: 'Ocean', asset: 'ocean.wav' },
-  { id: 'summer_night', label: 'Summer Night', asset: 'summer_night.wav' },
-  { id: 'birds', label: 'Birds', asset: 'birds.wav' },
-  { id: 'stream', label: 'Stream', asset: 'stream.wav' },
-  { id: 'fireplace', label: 'Fireplace', asset: 'fireplace.wav' },
-  { id: 'storm', label: 'Storm', asset: 'storm.wav' },
+  { id: 'rain', label: 'Rain', asset: 'rain.m4a' },
+  { id: 'ocean', label: 'Ocean', asset: 'ocean.m4a' },
+  { id: 'summer_night', label: 'Summer Night', asset: 'summer_night.m4a' },
+  { id: 'birds', label: 'Birds', asset: 'birds.m4a' },
+  { id: 'stream', label: 'Stream', asset: 'stream.m4a' },
+  { id: 'fireplace', label: 'Fireplace', asset: 'fireplace.m4a' },
+  { id: 'storm', label: 'Storm', asset: 'storm.m4a' },
 ] as const;
 
 export type AmbientSoundId = typeof AMBIENT_SOUNDS[number]['id'];

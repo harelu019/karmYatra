@@ -16,7 +16,7 @@ const DISMISSED_KEY = 'karmyatra:break-immersion-dismissed:v1';
 const readDismissal = () => { try { return localStorage.getItem(DISMISSED_KEY) ?? ''; } catch { return ''; } };
 
 /** The only immersive timer dialog. Automatic breaks and manual focus use it. */
-export function BreakImmersiveOverlay() {
+export function BreakImmersiveOverlay({ initialRequest = null }: { initialRequest?: ImmersionRequest | null } = {}) {
   const [, navigate] = useLocation();
   const timer = useFocusTimer();
   const { settings } = useSettings();
@@ -24,7 +24,9 @@ export function BreakImmersiveOverlay() {
   const breakPhase = Boolean(activeSession && activeSession.phase !== 'focus');
   const phaseKey = immersivePhaseKey(activeSession);
   const [dismissedKey, setDismissedKey] = React.useState(readDismissal);
-  const [requested, setRequested] = React.useState<ImmersionRequest | null>(null);
+  const [requested, setRequested] = React.useState<ImmersionRequest | null>(() =>
+    initialRequest === 'focus' && timer.focusBlockedByChill() ? null : initialRequest,
+  );
   const [foreground, setForeground] = React.useState(document.visibilityState === 'visible');
   const standalone = requested === 'standalone-break';
   const focusBlocked = Boolean(timer.chill || timer.remoteChill);

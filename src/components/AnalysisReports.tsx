@@ -1,5 +1,5 @@
 import * as React from 'react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { CssPresence } from '@/components/ui/css-motion';
 import { addDays, format } from 'date-fns';
@@ -202,12 +202,15 @@ export function AnalysisReports({
 }: AnalysisReportsProps) {
   const { settings } = useSettings();
   const { todayId, boundaryHour } = useActivityDay();
-  const { sessions: focusSessions } = useFocusSessions();
+  const { sessions: focusSessions, loadFullHistory: loadAllFocusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks, addTask } = useTasks();
+  const { allTasks, addTask, loadFullHistory: loadAllTasks } = useTasks();
   const { savedHabits, historyLogs, addAllDayHabit } = useHabits(todayId);
   const { goals } = useGoals();
-  const { reflections } = useReflections();
+  const { reflections, loadFullHistory: loadAllReflections } = useReflections();
+  useEffect(() => {
+    void Promise.all([loadAllReflections(), loadAllFocusSessions(), loadAllTasks()]);
+  }, [loadAllReflections, loadAllFocusSessions, loadAllTasks]);
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
   const { categories } = useCategories();

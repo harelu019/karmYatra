@@ -1,12 +1,13 @@
 import { focusHabitCredits, normalizeFocusHabitWork } from '@/utils/focusHabitWork';
 import { normalizeTaskWork, scaleTaskWork } from '@/utils/focusQueue';
-import { createContext, createElement, useContext, type ReactNode } from "react";
+import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { format, subDays } from "date-fns";
 import { createCsv } from "../utils/csv";
 import { saveTextFile } from "@/lib/platform/files";
-import { useEffect, useMemo, useState } from "react";
 import {
   collection,
   doc,
+  getFullCollectionQuery,
   onSnapshot,
   setDoc,
   updateDoc,
@@ -22,6 +23,8 @@ import { FocusSession, type FocusTaskWork } from "../types/focus";
 import { getFocusDateId, getSessionFocusDayId } from "../utils/focusTime";
 import { useSettings } from "../context/SettingsContext";
 import { toast } from "@/lib/toast";
+
+const HOT_WINDOW_DAYS = 90;
 
 export interface NewFocusSessionInput {
   recordId?: string;
@@ -83,18 +86,98 @@ function inferLegacyFocusRunId(documentId: string): string | undefined {
   return match?.[1];
 }
 
+function mapDocToFocusSession(docSnap: { id: string; data: () => Record<string, any> }, uid: string, dayBoundaryHour: number): FocusSession {
+  const data = docSnap.data();
+  return {
+    schemaVersion: 1,
+    id: docSnap.id,
+    uid,
+    mode: data.mode || "pomodoro",
+    phase: data.phase || "focus",
+    startedAt: data.startedAt || new Date().toISOString(),
+    endedAt: data.endedAt || new Date().toISOString(),
+    durationSeconds: typeof data.durationSeconds === "number" ? data.durationSeconds : 0,
+    targetDurationSeconds:
+      typeof data.targetDurationSeconds === "number" ? data.targetDurationSeconds : 1500,
+    completed: Boolean(data.completed),
+    focusCyclesCompleted: resolveFocusCyclesCompleted({
+      focusCyclesCompleted: data.focusCyclesCompleted,
+      completed: Boolean(data.completed),
+      isManual: Boolean(data.isManual),
+      phase: data.phase || "focus",
+    }),
+    activeIntervals: Array.isArray(data.activeIntervals) ? data.activeIntervals : undefined,
+    focusRunId: typeof data.focusRunId === "string" ? data.focusRunId : inferLegacyFocusRunId(docSnap.id),
+    habitAttributions: Array.isArray(data.habitAttributions) ? normalizeFocusHabitWork(data.habitAttributions, data.durationSeconds) : undefined,
+    completedHabitIds: Array.isArray(data.completedHabitIds) ? data.completedHabitIds.filter((id: unknown) => typeof id === 'string') : undefined,
+    habitDecisionAt: typeof data.habitDecisionAt === 'string' ? data.habitDecisionAt : undefined,
+    taskAttributions: Array.isArray(data.taskAttributions) ? normalizeTaskWork(data.taskAttributions) : undefined,
+    taskId: data.taskId ?? null,
+    taskTitle: data.taskTitle ?? null,
+    segmentId: data.segmentId ?? null,
+    segmentName: data.segmentName ?? null,
+    subject: data.subject ?? null,
+    categoryId: data.categoryId ?? null,
+    attributedDayId: getFocusDateId(new Date(data.startedAt || Date.now()), dayBoundaryHour),
+    notes: data.notes || "",
+    distractions: Array.isArray(data.distractions) ? data.distractions : [],
+    rating: typeof data.rating === "number" ? data.rating : undefined,
+    ratingNote: data.ratingNote || undefined,
+    createdAt: data.createdAt || new Date().toISOString(),
+    updatedAt: data.updatedAt || new Date().toISOString(),
+    isManual: Boolean(data.isManual),
+  };
+}
+
+function mergeFocusSessions(
+  hot: FocusSession[],
+  archive: FocusSession[],
+  deletedIds: Set<string>,
+): FocusSession[] {
+  const byId = new Map<string, FocusSession>();
+  for (const item of archive) {
+    if (!deletedIds.has(item.id)) byId.set(item.id, item);
+  }
+  for (const item of hot) {
+    if (!deletedIds.has(item.id)) byId.set(item.id, item);
+  }
+  return [...byId.values()].sort((a, b) => b.startedAt.localeCompare(a.startedAt));
+}
+
 function useFocusSessionsState() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
   const { settings } = useSettings();
+  const activeUidRef = useRef(uid);
+  activeUidRef.current = uid;
+  const dayBoundaryHourRef = useRef(settings.dayBoundaryHour);
+  dayBoundaryHourRef.current = settings.dayBoundaryHour;
 
   const cached = uid ? localCache.get<FocusSession[]>(uid, "focusSessions") : null;
   const [sessions, setSessions] = useState<FocusSession[]>(cached ?? []);
+  const sessionsRef = useRef<FocusSession[]>(sessions);
+  sessionsRef.current = sessions;
   const [loading, setLoading] = useState(cached === null);
+  const [hasFullHistory, setHasFullHistory] = useState(false);
+  const hasFullHistoryRef = useRef(false);
+  const [loadingHistory, setLoadingHistory] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
+  const hotSessionsRef = useRef<FocusSession[]>(cached ?? []);
+  const archiveSessionsRef = useRef<FocusSession[]>([]);
+  const deletedIdsRef = useRef<Set<string>>(new Set());
+  const historyPromiseRef = useRef<{ uid: string; promise: Promise<FocusSession[]> } | null>(null);
+
   useEffect(() => {
+    hasFullHistoryRef.current = false;
+    setHasFullHistory(false);
+    setLoadingHistory(false);
+    archiveSessionsRef.current = [];
+    deletedIdsRef.current = new Set();
+    historyPromiseRef.current = null;
+
     if (!uid) {
+      hotSessionsRef.current = [];
       setSessions([]);
       setLoading(false);
       return;
@@ -102,68 +185,35 @@ function useFocusSessionsState() {
 
     const freshCached = localCache.get<FocusSession[]>(uid, "focusSessions");
     if (freshCached !== null) {
+      hotSessionsRef.current = freshCached;
       setSessions(freshCached);
       setLoading(false);
     } else {
+      hotSessionsRef.current = [];
       setSessions([]);
       setLoading(true);
     }
 
+    const hotWindowStartIso = `${format(subDays(new Date(), HOT_WINDOW_DAYS), 'yyyy-MM-dd')}T00:00:00.000Z`;
     const colRef = collection(db, "users", uid, "focusSessions");
-    const q = query(colRef, orderBy("startedAt", "desc"));
+    const q = query(colRef, where("startedAt", ">=", hotWindowStartIso), orderBy("startedAt", "desc"));
 
     const unsubscribe = onSnapshot(
       q,
       (snapshot) => {
-        const fetched: FocusSession[] = snapshot.docs.map((docSnap) => {
-          const data = docSnap.data();
-          return {
-            schemaVersion: 1,
-            id: docSnap.id,
-            uid,
-            mode: data.mode || "pomodoro",
-            phase: data.phase || "focus",
-            startedAt: data.startedAt || new Date().toISOString(),
-            endedAt: data.endedAt || new Date().toISOString(),
-            durationSeconds: typeof data.durationSeconds === "number" ? data.durationSeconds : 0,
-            targetDurationSeconds:
-              typeof data.targetDurationSeconds === "number" ? data.targetDurationSeconds : 1500,
-            completed: Boolean(data.completed),
-            focusCyclesCompleted: resolveFocusCyclesCompleted({
-              focusCyclesCompleted: data.focusCyclesCompleted,
-              completed: Boolean(data.completed),
-              isManual: Boolean(data.isManual),
-              phase: data.phase || "focus",
-            }),
-            activeIntervals: Array.isArray(data.activeIntervals) ? data.activeIntervals : undefined,
-            focusRunId: typeof data.focusRunId === "string" ? data.focusRunId : inferLegacyFocusRunId(docSnap.id),
-            habitAttributions: Array.isArray(data.habitAttributions) ? normalizeFocusHabitWork(data.habitAttributions, data.durationSeconds) : undefined,
-            completedHabitIds: Array.isArray(data.completedHabitIds) ? data.completedHabitIds.filter((id: unknown) => typeof id === 'string') : undefined,
-            habitDecisionAt: typeof data.habitDecisionAt === 'string' ? data.habitDecisionAt : undefined,
-            taskAttributions: Array.isArray(data.taskAttributions) ? normalizeTaskWork(data.taskAttributions) : undefined,
-            taskId: data.taskId ?? null,
-            taskTitle: data.taskTitle ?? null,
-            segmentId: data.segmentId ?? null,
-            segmentName: data.segmentName ?? null,
-            subject: data.subject ?? null,
-            categoryId: data.categoryId ?? null,
-            attributedDayId: getFocusDateId(new Date(data.startedAt || Date.now()), settings.dayBoundaryHour),
-            notes: data.notes || "",
-            distractions: Array.isArray(data.distractions) ? data.distractions : [],
-            rating: typeof data.rating === "number" ? data.rating : undefined,
-            ratingNote: data.ratingNote || undefined,
-            createdAt: data.createdAt || new Date().toISOString(),
-            updatedAt: data.updatedAt || new Date().toISOString(),
-            isManual: Boolean(data.isManual),
-          };
-        });
-
-        setSessions(fetched);
+        if (activeUidRef.current !== uid) return;
+        const fetched: FocusSession[] = snapshot.docs.map((docSnap) =>
+          mapDocToFocusSession(docSnap, uid, dayBoundaryHourRef.current),
+        );
+        hotSessionsRef.current = fetched;
+        const merged = mergeFocusSessions(fetched, archiveSessionsRef.current, deletedIdsRef.current);
+        setSessions(merged);
         localCache.set(uid, "focusSessions", fetched);
         setLoading(false);
         setError(null);
       },
       (err) => {
+        if (activeUidRef.current !== uid) return;
         console.error("[useFocusSessions] Firestore error:", err);
         setError("Failed to sync focus sessions.");
         setLoading(false);
@@ -171,6 +221,39 @@ function useFocusSessionsState() {
     );
 
     return () => unsubscribe();
+  }, [uid]);
+
+  const loadFullHistory = useCallback(async (): Promise<FocusSession[]> => {
+    if (!uid) return [];
+    if (hasFullHistoryRef.current) return sessionsRef.current;
+    if (historyPromiseRef.current?.uid === uid) return historyPromiseRef.current.promise;
+    const targetUid = uid;
+    setLoadingHistory(true);
+    let promise!: Promise<FocusSession[]>;
+    promise = (async () => {
+      try {
+        const colRef = collection(db, "users", targetUid, "focusSessions");
+        const snapshot = await getFullCollectionQuery(query(colRef, orderBy("startedAt", "desc")));
+        if (activeUidRef.current !== targetUid) return [];
+        const all = snapshot.docs.map((docSnap) =>
+          mapDocToFocusSession(docSnap, targetUid, dayBoundaryHourRef.current),
+        );
+        archiveSessionsRef.current = all;
+        const merged = mergeFocusSessions(hotSessionsRef.current, all, deletedIdsRef.current);
+        hasFullHistoryRef.current = true;
+        setHasFullHistory(true);
+        setSessions(merged);
+        return merged;
+      } catch (err) {
+        console.error("[useFocusSessions] Failed to load full history:", err);
+        return sessionsRef.current;
+      } finally {
+        if (activeUidRef.current === targetUid) setLoadingHistory(false);
+        if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
+      }
+    })();
+    historyPromiseRef.current = { uid: targetUid, promise };
+    return promise;
   }, [uid]);
 
   const addSession = async (input: NewFocusSessionInput): Promise<string> => {
@@ -222,19 +305,24 @@ function useFocusSessionsState() {
     // Reflect the locally durable write immediately. Cloud writes may remain
     // pending until connectivity returns, but that must not block completion UI.
     const replacedSession = sessions.find(session => session.id === newId);
+    deletedIdsRef.current.delete(newId);
+    hotSessionsRef.current = [newSession, ...hotSessionsRef.current.filter(s => s.id !== newId)];
     setSessions(previous => {
       const updated = [newSession, ...previous.filter(s => s.id !== newId)];
-      localCache.set(uid, "focusSessions", updated);
+      localCache.set(uid, "focusSessions", hotSessionsRef.current);
       return updated;
     });
 
     try {
       await setDoc(docRef, newSession);
     } catch (error) {
+      hotSessionsRef.current = replacedSession
+        ? [replacedSession, ...hotSessionsRef.current.filter(s => s.id !== newId)]
+        : hotSessionsRef.current.filter(s => s.id !== newId);
       setSessions(previous => {
         const withoutFailedWrite = previous.filter(session => session.id !== newId);
         const updated = replacedSession ? [replacedSession, ...withoutFailedWrite] : withoutFailedWrite;
-        localCache.set(uid, "focusSessions", updated);
+        localCache.set(uid, "focusSessions", hotSessionsRef.current);
         return updated;
       });
       throw error;
@@ -276,9 +364,11 @@ function useFocusSessionsState() {
     });
     await updateDoc(docRef, payload);
 
+    hotSessionsRef.current = hotSessionsRef.current.map(s => s.id === sessionId ? { ...s, ...payload } : s);
+    archiveSessionsRef.current = archiveSessionsRef.current.map(s => s.id === sessionId ? { ...s, ...payload } : s);
     setSessions(previous => {
       const updated = previous.map(s => s.id === sessionId ? { ...s, ...payload } : s);
-      localCache.set(uid, "focusSessions", updated);
+      localCache.set(uid, "focusSessions", hotSessionsRef.current);
       return updated;
     });
   };
@@ -289,9 +379,12 @@ function useFocusSessionsState() {
     const docRef = doc(db, "users", uid, "focusSessions", sessionId);
     await deleteDoc(docRef);
 
+    deletedIdsRef.current.add(sessionId);
+    hotSessionsRef.current = hotSessionsRef.current.filter(s => s.id !== sessionId);
+    archiveSessionsRef.current = archiveSessionsRef.current.filter(s => s.id !== sessionId);
     setSessions(previous => {
       const updated = previous.filter(s => s.id !== sessionId);
-      localCache.set(uid, "focusSessions", updated);
+      localCache.set(uid, "focusSessions", hotSessionsRef.current);
       return updated;
     });
   };
@@ -321,42 +414,43 @@ function useFocusSessionsState() {
 
   const exportData = async (exportFormat: "json" | "csv") => {
     try {
+      const exportSessions = await loadFullHistory();
       if (exportFormat === "json") {
-        const saved = await saveTextFile(`karmyatra_focus_sessions_${Date.now()}.json`, JSON.stringify(sessions, null, 2), { name: "Focus sessions", extensions: ["json"] });
+        const saved = await saveTextFile(`karmyatra_focus_sessions_${Date.now()}.json`, JSON.stringify(exportSessions, null, 2), { name: "Focus sessions", extensions: ["json"] });
         if (saved) toast.success("Focus sessions exported as JSON");
       } else {
-      const headers = [
-        "ID",
-        "Mode",
-        "Phase",
-        "Started At",
-        "Ended At",
-        "Duration (Seconds)",
-        "Completed",
-        "Focus Cycles Completed",
-        "Focus Category",
-        "Task Title",
-        "Task Time Breakdown",
-        "Segment Name",
-        "Rating (1-5)",
-        "Notes",
-      ];
-      const rows = sessions.map((s) => [
-        s.id,
-        s.mode,
-        s.phase,
-        s.startedAt,
-        s.endedAt,
-        s.durationSeconds,
-        s.completed ? "Yes" : "No",
-        resolveFocusCyclesCompleted(s),
-        s.subject || "",
-        s.taskTitle || "",
-        s.taskAttributions?.map(part => `${part.taskTitle || "Unlinked"}: ${part.durationSeconds}s`).join("; ") || "",
-        s.segmentName || "",
-        s.rating ?? "",
-        s.notes || "",
-      ]);
+        const headers = [
+          "ID",
+          "Mode",
+          "Phase",
+          "Started At",
+          "Ended At",
+          "Duration (Seconds)",
+          "Completed",
+          "Focus Cycles Completed",
+          "Focus Category",
+          "Task Title",
+          "Task Time Breakdown",
+          "Segment Name",
+          "Rating (1-5)",
+          "Notes",
+        ];
+        const rows = exportSessions.map((s) => [
+          s.id,
+          s.mode,
+          s.phase,
+          s.startedAt,
+          s.endedAt,
+          s.durationSeconds,
+          s.completed ? "Yes" : "No",
+          resolveFocusCyclesCompleted(s),
+          s.subject || "",
+          s.taskTitle || "",
+          s.taskAttributions?.map(part => `${part.taskTitle || "Unlinked"}: ${part.durationSeconds}s`).join("; ") || "",
+          s.segmentName || "",
+          s.rating ?? "",
+          s.notes || "",
+        ]);
         const saved = await saveTextFile(`karmyatra_focus_sessions_${Date.now()}.csv`, createCsv([headers, ...rows]), { name: "Focus sessions", extensions: ["csv"] }, "text/csv;charset=utf-8");
         if (saved) toast.success("Focus sessions exported as CSV");
       }
@@ -371,6 +465,9 @@ function useFocusSessionsState() {
     sessions,
     habitCredits,
     loading,
+    hasFullHistory,
+    loadingHistory,
+    loadFullHistory,
     error,
     addSession,
     editSession,

@@ -61,7 +61,7 @@ test('worker navigations use one installed shell with no network HTML race', asy
   assert.ok(events.has('install'));
   assert.ok(events.has('notificationclick'));
   const ambientAudioRoute = routes.find(route => typeof route[0] === 'function' &&
-    (route[0] as (input: { url: URL }) => boolean)({ url: new URL('https://app.test/audio/ambient/rain.wav') }));
+    (route[0] as (input: { url: URL }) => boolean)({ url: new URL('https://app.test/audio/ambient/rain.m4a') }));
   assert.ok(ambientAudioRoute, 'ambient audio tracks use CacheFirst runtime caching');
   const assetFallback = routes.find(route => typeof route[0] === 'function' &&
     (route[0] as (input: { url: URL }) => boolean)({ url: new URL('https://app.test/assets/Tasks-AbCd1234.js') }));

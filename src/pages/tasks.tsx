@@ -73,6 +73,19 @@ export default function TasksPage() {
   const [trashOpen, setTrashOpen] = useState(false);
   const route = useMemo(() => parseTaskListRoute(search), [search]);
   const deferredSearch = useDeferredValue(route.search);
+  const { loadFullHistory: loadAllTaskHistory } = tasks;
+  useEffect(() => {
+    if (
+      trashOpen
+      || route.view === 'history'
+      || route.view === 'all'
+      || route.scope === 'all'
+      || deferredSearch.trim().length > 0
+      || (route.view === 'day' && Boolean(route.date))
+    ) {
+      void loadAllTaskHistory();
+    }
+  }, [loadAllTaskHistory, trashOpen, route.view, route.scope, route.date, deferredSearch]);
   const filtering = route.search !== deferredSearch;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -651,7 +664,7 @@ export default function TasksPage() {
                     selectedDay={gridSelectedDay}
                     onSelectedDayChange={setGridSelectedDay}
                     onOpenDate={openDate}
-                    onInspectTask={(task) => updateRoute({ taskId: task.id })}
+                    onInspectTask={(task: SegmentTask) => updateRoute({ taskId: task.id })}
                     filterTask={hasFilters ? recurringFilter : undefined}
                   />
                 ) : route.view === 'recurring' ? <RecurringTaskList storedTasks={tasks.storedTasks} todayId={todayId} filter={hasFilters ? recurringFilter : undefined}

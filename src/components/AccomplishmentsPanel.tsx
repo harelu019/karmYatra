@@ -5,7 +5,7 @@ import { totalChillSeconds } from '@/utils/chillTime';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { format, parseISO } from 'date-fns';
 import { BookOpen, ChevronDown, Timer, Sparkles } from 'lucide-react';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useReflections } from '@/hooks/useReflections';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { formatDurationSeconds, getFocusDateId } from '@/utils/focusTime';
@@ -21,8 +21,12 @@ export function AccomplishmentsPanel({
   weekEndDate,
   isOpen,
 }: AccomplishmentsPanelProps) {
-  const { reflections } = useReflections();
-  const { sessions } = useFocusSessions();
+  const { reflections, loadFullHistory: loadAllReflections } = useReflections();
+  const { sessions, loadFullHistory: loadAllSessions } = useFocusSessions();
+  useEffect(() => {
+    if (!isOpen) return;
+    void Promise.all([loadAllReflections(), loadAllSessions()]);
+  }, [isOpen, loadAllReflections, loadAllSessions]);
   const { sessions: chillSessions } = useChillSessions();
   const { settings } = useSettings();
   const chillTotal = totalChillSeconds(chillSessions, getReviewDayBounds(weekStartDate, settings.dayBoundaryHour)[0], getReviewDayBounds(weekEndDate, settings.dayBoundaryHour)[1]);

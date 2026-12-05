@@ -1,38 +1,37 @@
 import { useEffect, useState } from 'react';
 
-/** Compute next progressive render limit without overflowing or shrinking needlessly. */
-export function nextProgressiveCount(current: number, total: number, batchSize: number): number {
+/**
+ * Calculates the next progressive limit for stream-rendering items across animation frames.
+ */
+export function nextProgressiveCount(current: number, total: number, step = 28): number {
   if (total <= 0) return 0;
-  return Math.min(total, Math.max(1, current) + Math.max(1, batchSize));
+  if (current >= total) return total;
+  return Math.min(total, current + step);
 }
 
 /**
- * Incrementally stream large task lists across animation frames so initial tab switches
- * and 7-day grid opens paint immediately without locking the main thread.
+ * Bounds initial render count and streams the remaining items incrementally across
+ * requestAnimationFrame steps so large lists switch instantly.
  */
 export function useProgressiveRenderCount(
   total: number,
-  scopeKey: string,
-  initialCount = 24,
-  batchSize = 28,
+  resetKey: unknown,
+  initialBatch = 24,
+  step = 28,
 ): number {
-  const [state, setState] = useState(() => ({ scopeKey, limit: Math.min(total, initialCount) }));
-  const currentLimit = state.scopeKey === scopeKey ? state.limit : Math.min(total, initialCount);
+  const [count, setCount] = useState(() => Math.min(total, initialBatch));
 
   useEffect(() => {
-    if (total <= currentLimit) return;
-    if (typeof requestAnimationFrame !== 'function') {
-      setState({ scopeKey, limit: total });
-      return;
-    }
-    const frame = requestAnimationFrame(() => {
-      setState((prev) => {
-        const base = prev.scopeKey === scopeKey ? prev.limit : Math.min(total, initialCount);
-        return { scopeKey, limit: nextProgressiveCount(base, total, batchSize) };
-      });
-    });
-    return () => cancelAnimationFrame(frame);
-  }, [total, currentLimit, batchSize, scopeKey, initialCount]);
+    setCount(Math.min(total, initialBatch));
+  }, [resetKey, total, initialBatch]);
 
-  return total <= initialCount ? total : Math.min(total, Math.max(initialCount, currentLimit));
+  useEffect(() => {
+    if (count >= total) return;
+    const frameId = requestAnimationFrame(() => {
+      setCount((prev) => nextProgressiveCount(prev, total, step));
+    });
+    return () => cancelAnimationFrame(frameId);
+  }, [count, total, step]);
+
+  return count;
 }

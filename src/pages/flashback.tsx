@@ -34,13 +34,16 @@ export default function Flashback() {
   const { user } = useAuth();
   const uid = user?.uid ?? '';
   const { todayId: today, boundaryHour } = useActivityDay();
-  const { reflections, getReflectionByDate, error, isLoaded } = useReflections();
+  const { reflections, getReflectionByDate, error, isLoaded, loadFullHistory: loadAllReflections } = useReflections();
   const { oldEntries, totalEntries, currentPick, pickRandom } = useRandomEntry(reflections, isLoaded);
   const { dayRecords } = useDayCycle();
-  const { sessions: focusSessions } = useFocusSessions();
+  const { sessions: focusSessions, loadFullHistory: loadAllFocusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks } = useTasks();
+  const { allTasks, loadFullHistory: loadAllTasks } = useTasks();
   const { savedHabits, allHabitRecords, historyLogs } = useHabits();
+  useEffect(() => {
+    void Promise.all([loadAllReflections(), loadAllFocusSessions(), loadAllTasks()]);
+  }, [loadAllReflections, loadAllFocusSessions, loadAllTasks]);
 
   const [entryOpener, setEntryOpener] = useState<HTMLElement | null>(null);
   const [jumpEntry, setJumpEntry] = useState<ReflectionEntry | null>(null);

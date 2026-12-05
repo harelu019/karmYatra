@@ -374,42 +374,49 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     </div>
     <Dialog.Root open={open} onOpenChange={nextOpen => { if (!nextOpen) closePicker(); }}><Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10020] bg-black/75" />
-      <Dialog.Content data-keyboard-primary-overlay onKeyDown={event => {
-        if (!settings.enableShortcuts || event.defaultPrevented || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
-            !(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-keyboard-item')) return;
-        const previous = shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:previous'));
-        if (!previous && !shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:next'))) return;
-        const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-keyboard-item]'));
-        const next = items[items.indexOf(event.target) + (previous ? -1 : 1)];
-        if (next) { event.preventDefault(); next.focus(); }
-      }} onEscapeKeyDown={event => {
-        if (!keyboardDrag) return;
-        event.preventDefault();
-        setDraft(items => orderFocusQueue(items, keyboardDrag.order));
-        setKeyboardDrag(undefined);
-        setAnnouncement('Reorder cancelled.');
-      }} onCloseAutoFocus={event => { event.preventDefault(); optionsTrigger.current?.focus({ preventScroll: true }); }} className="fixed left-1/2 top-1/2 z-[10021] flex max-h-[90dvh] w-[min(96vw,1060px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto outline-none text-foreground lg:flex-row lg:items-start lg:justify-center lg:gap-5 lg:overflow-visible lg:pointer-events-none">
+      <Dialog.Content
+        data-popup-frame="true"
+        data-keyboard-primary-overlay
+        onKeyDown={event => {
+          if (!settings.enableShortcuts || event.defaultPrevented || event.altKey || event.shiftKey || event.ctrlKey || event.metaKey ||
+              !(event.target instanceof HTMLElement) || !event.target.hasAttribute('data-keyboard-item')) return;
+          const previous = shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:previous'));
+          if (!previous && !shortcutMatches(event.nativeEvent, shortcutBinding(settings.keyboardBindings, 'list:next'))) return;
+          const items = Array.from(event.currentTarget.querySelectorAll<HTMLElement>('[data-keyboard-item]'));
+          const next = items[items.indexOf(event.target) + (previous ? -1 : 1)];
+          if (next) { event.preventDefault(); next.focus(); }
+        }}
+        onEscapeKeyDown={event => {
+          if (!keyboardDrag) return;
+          event.preventDefault();
+          setDraft(items => orderFocusQueue(items, keyboardDrag.order));
+          setKeyboardDrag(undefined);
+          setAnnouncement('Reorder cancelled.');
+        }}
+        onCloseAutoFocus={event => { event.preventDefault(); optionsTrigger.current?.focus({ preventScroll: true }); }}
+        className="pointer-events-none fixed left-1/2 top-1/2 z-[10021] flex max-h-[min(92dvh,800px)] w-[min(95vw,1080px)] -translate-x-1/2 -translate-y-1/2 flex-col items-stretch gap-3 bg-transparent p-0 text-foreground shadow-none border-0 outline-none lg:flex-row lg:items-start lg:justify-center lg:gap-4"
+      >
         {/* Main Picker Modal Card */}
-        <div className="pointer-events-auto flex w-full flex-col overflow-hidden app-popup-surface rounded-[28px] border border-border/80 shadow-2xl lg:w-[min(640px,56vw)] lg:max-h-[88dvh]">
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-6 py-5">
-            <div className="flex items-center gap-3">
-              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary shadow-xs">
-                <Layers className="h-5 w-5" />
+        <div className="pointer-events-auto flex min-h-[240px] w-full flex-1 flex-col overflow-hidden app-popup-surface rounded-[24px] sm:rounded-[28px] border border-border/80 shadow-2xl lg:flex-none lg:w-[min(680px,58vw)] lg:max-h-[min(86dvh,760px)]">
+          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-6 sm:py-4">
+            <div className="flex min-w-0 items-center gap-3">
+              <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-primary/15 text-primary shadow-xs">
+                <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <div>
-                <Dialog.Title className="font-serif text-2xl font-semibold tracking-tight">Your focus queue</Dialog.Title>
-                <Dialog.Description className="text-xs text-muted-foreground mt-0.5">Search and select tasks, habits, or goals to build your queue below.</Dialog.Description>
+              <div className="min-w-0">
+                <Dialog.Title className="font-serif text-xl sm:text-2xl font-semibold tracking-tight truncate">Your focus queue</Dialog.Title>
+                <Dialog.Description className="text-xs text-muted-foreground mt-0.5 line-clamp-2 sm:line-clamp-1">Search and select tasks, habits, or goals to build your queue below.</Dialog.Description>
               </div>
             </div>
-            <Dialog.Close aria-label="Close focus queue" className="rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground transition"><X className="h-5 w-5" /></Dialog.Close>
+            <Dialog.Close aria-label="Close focus queue" className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-5 w-5" /></Dialog.Close>
           </header>
 
-          {/* Main Picker Body */}
-          <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+          {/* Main Picker Body (fixed controls + single scroll list) */}
+          <div className="flex min-h-0 flex-1 flex-col gap-3.5 px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
             <p role="status" className="sr-only">{announcement || gesture.announcement}</p>
-            
+
             {/* Search + New Task */}
-            <div className="flex flex-col sm:flex-row items-center gap-3">
+            <div className="flex shrink-0 items-center gap-2 sm:gap-3">
               <WorkspaceSearchInput
                 autoFocus
                 value={search}
@@ -417,27 +424,28 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 aria-label="Search focus items"
                 placeholder="Search tasks, habits or goals…"
                 variant="hero"
-                containerClassName="min-w-0 flex-1 w-full"
+                containerClassName="min-w-0 flex-1"
               />
               <button
                 type="button"
                 onClick={() => { setCreating(true); }}
-                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 h-11 shrink-0 rounded-2xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition"
+                className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-primary px-3.5 sm:px-4 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
-                <Plus className="h-4 w-4" /> New task
+                <Plus className="h-4 w-4 shrink-0" />
+                <span>New task</span>
               </button>
             </div>
 
-            {/* Kind switchers & bucket filters */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-border/50 pb-3">
-              <div className="flex gap-1.5 bg-muted/60 p-1 rounded-2xl shrink-0">
+            {/* Kind switchers & single-line bucket filters */}
+            <div className="flex shrink-0 flex-col gap-2.5 border-b border-border/50 pb-3 sm:flex-row sm:items-center sm:justify-between sm:gap-3">
+              <div className="inline-flex w-fit shrink-0 gap-1 rounded-2xl bg-muted/60 p-1">
                 {(['Tasks', 'Habits', 'Goals'] as const).map(value => (
                   <button
                     type="button"
                     key={value}
                     aria-pressed={kind === value}
                     onClick={() => setKind(value)}
-                    className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+                    className={`whitespace-nowrap shrink-0 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                       kind === value
                         ? 'bg-primary text-primary-foreground shadow-xs'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'
@@ -448,17 +456,17 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 ))}
               </div>
               {kind === 'Tasks' && (
-                <div className="flex flex-wrap gap-1 items-center">
+                <div className="flex min-w-0 flex-nowrap items-center gap-0.5 overflow-x-auto pb-0.5 sm:pb-0 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
                   {BUCKETS.map(value => (
                     <button
                       type="button"
                       key={value}
                       aria-pressed={bucket === value}
                       onClick={() => setBucket(value)}
-                      className={`rounded-xl px-2.5 py-1.5 text-xs font-medium transition-all ${
+                      className={`whitespace-nowrap shrink-0 rounded-xl px-2.5 py-1.5 text-xs font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         bucket === value
                           ? 'bg-primary/15 text-primary font-semibold'
-                          : 'text-muted-foreground hover:bg-muted'
+                          : 'text-muted-foreground hover:bg-muted hover:text-foreground'
                       }`}
                     >
                       {value}
@@ -469,25 +477,25 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             </div>
 
             {/* Quick multi-select bar for tasks */}
-            {kind === 'Tasks' && (
-              <div className="flex items-center justify-between gap-2 px-1 text-xs">
-                <span className="text-muted-foreground font-medium hidden sm:inline">
-                  Tip: Hold <span className="font-mono font-semibold bg-muted px-1.5 py-0.5 rounded border border-border/60">Shift</span> + click to pick a range
+            {kind === 'Tasks' && tasks.length > 0 && (
+              <div className="flex shrink-0 items-center justify-between gap-2 px-0.5 text-xs">
+                <span className="hidden text-muted-foreground font-medium sm:inline">
+                  Tip: Hold <span className="rounded border border-border/60 bg-muted px-1.5 py-0.5 font-mono text-[11px] font-semibold">Shift</span> + click to pick a range
                 </span>
                 <button
                   type="button"
                   onClick={handleSelectAllVisible}
-                  className="text-xs font-semibold text-primary hover:underline ml-auto"
+                  className="ml-auto whitespace-nowrap shrink-0 text-xs font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
-                  {tasks.length > 0 && tasks.every(item => draftIds.has(item.id))
+                  {tasks.every(item => draftIds.has(item.id))
                     ? 'Deselect visible'
                     : 'Select all visible'}
                 </button>
               </div>
             )}
 
-            {/* Items list */}
-            <div className="max-h-[340px] lg:max-h-[440px] overflow-y-auto pr-1 space-y-2">
+            {/* Single-scroll items list */}
+            <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain pr-1 space-y-2">
               {kind === 'Tasks' ? (
                 tasks.length ? tasks.slice(0, visibleTaskLimit).map(item => {
                   const selected = draftIds.has(item.id);
@@ -499,48 +507,48 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                       aria-pressed={selected}
                       disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT}
                       onClick={(event) => handleTaskClick(item, event)}
-                      className={`flex w-full items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left transition-all ${
+                      className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
                         selected
                           ? 'border-primary/40 bg-primary/10 shadow-xs'
                           : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'
                       }`}
                     >
-                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-all ${
+                      <span className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${
                         selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'
                       }`}>
                         {selected && <Check className="h-3.5 w-3.5" />}
                       </span>
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-foreground">{item.title}</span>
-                        <span className="mt-0.5 block text-xs font-medium text-muted-foreground">
+                        <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground tabular-nums">
                           {classify(item)}{focusedSeconds > 0 ? ` · ${formatDurationSeconds(focusedSeconds)} focused` : ''}
                         </span>
                       </span>
                     </button>
                   );
-                }) : <p className="py-8 text-center text-sm text-muted-foreground">No matching tasks found.</p>
+                }) : <p className="py-10 text-center text-sm text-muted-foreground">No matching tasks found.</p>
               ) : kind === 'Habits' ? (
                 <div className="space-y-2">
-                  <p className="px-1 text-xs text-muted-foreground">Track one habit alongside your focus session. You can switch habits at any time.</p>
+                  <p className="px-0.5 text-xs text-muted-foreground">Track one habit alongside your focus session. You can switch habits at any time.</p>
                   {matchingHabits.map(habit => {
                     const target = focusHabitTarget(habit);
                     const tracked = session?.focusHabit?.habitId === habit.id;
                     return (
-                      <button key={habit.id} type="button" aria-pressed={tracked} onClick={() => timer.setFocusHabit(tracked ? null : target)} className={`flex w-full items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left transition-all ${tracked ? 'border-primary/40 bg-primary/15 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
-                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-full border transition-all ${tracked ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>
+                      <button key={habit.id} type="button" aria-pressed={tracked} onClick={() => timer.setFocusHabit(tracked ? null : target)} className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${tracked ? 'border-primary/40 bg-primary/15 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
+                        <span className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-full border transition-colors ${tracked ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>
                           {tracked && <Check className="h-3.5 w-3.5" />}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-semibold text-foreground">{habit.name}</span>
-                          <span className="block text-xs font-medium text-muted-foreground">
+                          <span className="block truncate text-xs font-medium text-muted-foreground tabular-nums">
                             {[target.trackMinutes ? 'Logs focus time' : 'Habit', target.expectedSeconds ? `${target.expectedSeconds / 60} min expected` : ''].filter(Boolean).join(' · ')}
                           </span>
                         </span>
-                        {tracked && <span className="shrink-0 rounded-full bg-primary/20 px-2.5 py-1 text-xs font-bold text-primary">Tracking</span>}
+                        {tracked && <span className="shrink-0 whitespace-nowrap rounded-full bg-primary/20 px-2.5 py-1 text-xs font-bold text-primary">Tracking</span>}
                       </button>
                     );
                   })}
-                  {!matchingHabits.length && <p className="py-8 text-center text-sm text-muted-foreground">No matching habits found.</p>}
+                  {!matchingHabits.length && <p className="py-10 text-center text-sm text-muted-foreground">No matching habits found.</p>}
                 </div>
               ) : (
                 <div className="space-y-2">
@@ -548,31 +556,31 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                     const selected = draft.some(item => item.taskId === target.taskId);
                     const seconds = progress(target.taskId).totalSeconds;
                     return (
-                      <button key={target.taskId} type="button" aria-pressed={selected} disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT} onClick={() => setDraft(items => selected ? items.filter(item => item.taskId !== target.taskId) : [...items, target])} className={`flex w-full items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left transition-all ${selected ? 'border-primary/40 bg-primary/10 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
-                        <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-all ${selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>
+                      <button key={target.taskId} type="button" aria-pressed={selected} disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT} onClick={() => setDraft(items => selected ? items.filter(item => item.taskId !== target.taskId) : [...items, target])} className={`flex w-full items-center gap-3 rounded-2xl border px-3.5 py-3 sm:px-4 sm:py-3.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${selected ? 'border-primary/40 bg-primary/10 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
+                        <span className={`flex h-5 w-5 sm:h-6 sm:w-6 shrink-0 items-center justify-center rounded-lg border transition-colors ${selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>
                           {selected && <Check className="h-3.5 w-3.5" />}
                         </span>
                         <span className="min-w-0 flex-1">
                           <span className="block truncate text-sm font-semibold text-foreground">{target.taskTitle}</span>
-                          <span className="mt-0.5 block text-xs font-medium text-muted-foreground">
+                          <span className="mt-0.5 block truncate text-xs font-medium text-muted-foreground tabular-nums">
                             Goal{seconds > 0 ? ` · ${formatDurationSeconds(seconds)} focused` : ''}
                           </span>
                         </span>
                       </button>
                     );
-                  }) : <p className="py-8 text-center text-sm text-muted-foreground">No matching goals found.</p>}
+                  }) : <p className="py-10 text-center text-sm text-muted-foreground">No matching goals found.</p>}
                 </div>
               )}
             </div>
           </div>
 
-          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-muted/20 px-6 py-4">
-            <span className="text-xs font-medium text-muted-foreground">
-              {kind === 'Habits' ? session?.focusHabit ? `Tracking ${session.focusHabit.name}` : 'No habit selected' : `${draft.length} items in focus queue`}
+          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-border/60 bg-muted/20 px-4 py-3 sm:px-6 sm:py-4">
+            <span className="min-w-0 truncate text-xs font-medium text-muted-foreground tabular-nums">
+              {kind === 'Habits' ? session?.focusHabit ? `Tracking ${session.focusHabit.name}` : 'No habit selected' : `${draft.length} ${draft.length === 1 ? 'item' : 'items'} in focus queue`}
             </span>
-            <div className="flex items-center gap-2.5">
-              <Dialog.Close className="rounded-xl border border-border px-4 py-2.5 text-xs font-semibold hover:bg-muted transition">Cancel</Dialog.Close>
-              <button type="button" disabled={savingQueue || Boolean(keyboardDrag || gesture.activeId)} onClick={() => { if (kind === 'Habits') closePicker(); else void saveDraft(); }} className="rounded-xl bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40">
+            <div className="ml-auto flex shrink-0 items-center gap-2">
+              <Dialog.Close className="min-h-10 sm:min-h-9 whitespace-nowrap rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</Dialog.Close>
+              <button type="button" disabled={savingQueue || Boolean(keyboardDrag || gesture.activeId)} onClick={() => { if (kind === 'Habits') closePicker(); else void saveDraft(); }} className="min-h-10 sm:min-h-9 whitespace-nowrap rounded-xl bg-primary px-4 sm:px-5 py-2 text-xs font-semibold text-primary-foreground tabular-nums shadow-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {kind === 'Habits' ? 'Done' : `Save queue · ${draft.length}`}
               </button>
             </div>
@@ -585,9 +593,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             <aside
               data-state={presenceState}
               aria-label="Active focus queue"
-              className="ui-presence-slide-right pointer-events-auto mt-3 flex w-full max-h-[42dvh] flex-col overflow-hidden app-popup-surface rounded-[26px] border border-border/80 shadow-2xl lg:mt-0 lg:w-[380px] lg:max-h-[88dvh] lg:shrink-0"
+              className="ui-presence-slide-right pointer-events-auto flex w-full max-h-[34dvh] shrink-0 flex-col overflow-hidden app-popup-surface rounded-[24px] border border-border/80 shadow-2xl lg:w-[360px] lg:max-h-[min(86dvh,760px)]"
             >
-              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-5 py-3.5">
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-4 py-3 sm:px-5 sm:py-3.5">
                 <div className="flex items-center gap-2">
                   <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 text-xs font-bold text-primary font-mono tabular-nums">
                     {draft.length}
@@ -602,7 +610,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 <button
                   type="button"
                   onClick={() => setDraft([])}
-                  className="text-[11px] font-medium text-muted-foreground hover:text-destructive transition-colors"
+                  className="whitespace-nowrap text-xs font-medium text-muted-foreground hover:text-destructive transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
                 >
                   Clear all
                 </button>
@@ -614,7 +622,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 data-keyboard-primary
                 tabIndex={-1}
                 aria-label="Focus order and targets"
-                className="task-reorder-list min-h-0 flex-1 space-y-2 overflow-y-auto p-4 overscroll-contain"
+                className="task-reorder-list min-h-0 flex-1 space-y-2 overflow-y-auto p-3 sm:p-4 overscroll-contain"
                 style={{ touchAction: 'pan-y pinch-zoom' }}
               >
                 {draft.map((target, index) => {
@@ -629,7 +637,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                     >
                       <div
                         data-task-reorder-content
-                        className={`group app-panel-fill rounded-xl border p-3 transition-[background-color,border-color,box-shadow] duration-150 relative select-none ${
+                        className={`group app-panel-fill rounded-xl border p-2.5 sm:p-3 transition-[background-color,border-color,box-shadow] duration-150 relative select-none ${
                           isDragging
                             ? 'border-primary/60 bg-card shadow-lg ring-1 ring-primary/40 z-10 cursor-grabbing'
                             : keyboardDrag?.id === target.taskId
@@ -666,12 +674,12 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                             {target.taskTitle}
                           </span>
 
-                          <div className="flex items-center gap-1.5 shrink-0">
+                          <div className="flex items-center gap-1 shrink-0">
                             <button
                               type="button"
                               disabled={savingQueue || !eligible(target)}
                               onClick={() => void saveDraft(target.taskId)}
-                              className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40"
+                              className="whitespace-nowrap rounded-lg bg-primary px-2.5 py-1.5 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40"
                             >
                               Focus now
                             </button>
@@ -686,7 +694,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                           </div>
                         </div>
 
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 pl-7">
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 pl-0 sm:pl-7">
                           <TaskProgressText taskId={target.taskId} progress={progress} live={false} target={target.targetSeconds} compact />
                           <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ml-auto bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50">
                             <Clock className="h-3 w-3 text-primary" />
@@ -704,7 +712,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                                 if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return;
                                 setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item));
                               }}
-                              className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground text-center focus:outline-none focus:ring-1 focus:ring-primary"
+                              className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground tabular-nums text-center focus:outline-none focus:ring-1 focus:ring-primary"
                             />
                             <span>min</span>
                           </label>
@@ -722,10 +730,10 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
 
     <Dialog.Root open={creating} onOpenChange={setCreating}><Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/70" />
-      <Dialog.Content className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto app-popup-surface rounded-[28px] border border-border/80 p-6 text-foreground shadow-2xl">
-        <div className="mb-4 flex items-center justify-between">
+      <Dialog.Content className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto app-popup-surface rounded-[24px] sm:rounded-[28px] border border-border/80 p-4 sm:p-6 text-foreground shadow-2xl">
+        <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2">
           <Dialog.Title className="text-lg font-semibold tracking-tight">New focus task</Dialog.Title>
-          <Dialog.Close aria-label="Close" className="rounded-xl p-2 text-muted-foreground hover:bg-muted hover:text-foreground transition"><X className="h-4 w-4" /></Dialog.Close>
+          <Dialog.Close aria-label="Close" className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition"><X className="h-4 w-4" /></Dialog.Close>
         </div>
         <Dialog.Description className="mb-4 text-xs text-muted-foreground">Create a task and add it directly to your focus queue.</Dialog.Description>
         <SmartCaptureInput captureScope="focus-task" autoFocus defaultDateId={today} onClose={() => setCreating(false)} onAddTask={async input => {

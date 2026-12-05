@@ -564,6 +564,28 @@ export async function getFullCollectionForBackup(ref: cloud.CollectionReference)
   return { ...snapshot, metadata: { ...snapshot.metadata, fromCache: !verified } };
 }
 
+/** On-demand full-history read for lifetime views when hot listeners are windowed. */
+export async function getFullCollectionQuery(ref: cloud.Query): Promise<cloud.QuerySnapshot> {
+  const selection = selections.get(ref);
+  const path = selection?.path ?? (ref as cloud.CollectionReference).path;
+  const uid = accountUid(path);
+  if (!uid) return getDocs(ref);
+  let verified = false;
+  let failure: unknown;
+  const revision = accountDataRevision;
+  if (isActiveAccount(uid) && !isCloudWriteOffline()) {
+    await boundedAccountRefresh(
+      refreshAccountRead(ref, selection).then(
+        () => { verified = revision === accountDataRevision && isActiveAccount(uid) && !isCloudWriteOffline(); },
+        error => { failure = error; },
+      ),
+    );
+  }
+  if (failure && !isTransientNetworkError(failure)) throw failure;
+  const snapshot = await readSnapshot(ref);
+  return { ...snapshot, metadata: { ...snapshot.metadata, fromCache: !verified } };
+}
+
 type Listener = { next: (snapshot: any) => void; error?: (error: Error) => void };
 type Subscription = { path: string; refresh: () => void; listeners: Set<Listener>; snapshot?: any };
 const subscriptions = new Map<string, Subscription>();
