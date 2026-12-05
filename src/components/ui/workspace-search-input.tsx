@@ -54,15 +54,27 @@ export function useSearchSlashHandler(
     return () => clearBlurTimer();
   }, [clearBlurTimer]);
 
+  const returnFocusFromSearch = React.useCallback((el: HTMLInputElement) => {
+    const dialog = el.closest<HTMLElement>(
+      '[data-keyboard-primary-overlay], [data-shortcuts-help], [role="dialog"], [aria-modal="true"]',
+    );
+    el.blur();
+    options?.onSlashExit?.();
+    if (dialog) {
+      if (!dialog.hasAttribute('tabindex')) dialog.tabIndex = -1;
+      dialog.focus({ preventScroll: true });
+    } else {
+      focusWorkspaceShell();
+    }
+  }, [options]);
+
   const handleKeyDown = React.useCallback(
     (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (options?.enabled === false || event.isComposing) return;
+      if (options?.enabled === false || event.nativeEvent.isComposing) return;
 
       if (event.key === 'Escape') {
         clearBlurTimer();
-        event.currentTarget.blur();
-        options?.onSlashExit?.();
-        focusWorkspaceShell();
+        returnFocusFromSearch(event.currentTarget);
         return;
       }
 
@@ -89,14 +101,12 @@ export function useSearchSlashHandler(
           lastSlashTime.current = 0;
           const el = inputRef.current;
           if (el && document.activeElement === el) {
-            el.blur();
-            options?.onSlashExit?.();
-            focusWorkspaceShell();
+            returnFocusFromSearch(el);
           }
         }, DOUBLE_SLASH_ESCAPE_DELAY_MS);
       }
     },
-    [clearBlurTimer, inputRef, options],
+    [clearBlurTimer, inputRef, options?.enabled, returnFocusFromSearch],
   );
 
   return { handleKeyDown, clearBlurTimer };

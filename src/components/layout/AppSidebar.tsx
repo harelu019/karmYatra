@@ -13,7 +13,6 @@ import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
 import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
 import {
   Sun,
-  CalendarClock,
   CalendarDays,
   LayoutGrid,
   BookOpen,
@@ -49,7 +48,6 @@ export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
   '/daily-blocks': () => import('@/pages/habits'),
   '/habit-templates': () => import('@/pages/habit-templates'),
   '/schedule': () => import('@/pages/schedule'),
-  '/planner': () => import('@/pages/planner'),
   '/boards': () => import('@/pages/boards'),
   '/focus': () => import('@/pages/focus'),
   '/habit-tracker': () => import('@/pages/habit-tracker'),
@@ -160,7 +158,6 @@ export function AppSidebar({
   }> = [
     { href: '/', label: 'Today', icon: Sun, badge: pendingTodayCount, badgeColor: 'bg-primary/20 text-primary' },
     { href: '/tasks', label: 'Tasks List', icon: BookOpen },
-    { href: '/planner', label: 'Planner', icon: CalendarClock },
     { href: '/schedule', label: 'Schedule', icon: CalendarDays },
     ...(matrixVisible ? [{ href: '/boards', label: 'Matrix', icon: LayoutGrid }] : []),
     { href: '/focus', label: 'Focus', renderLabel: () => <FocusLabel />, icon: Timer },

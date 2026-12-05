@@ -4,11 +4,42 @@ import { toast } from "@/lib/toast";
 import { invoke } from "@tauri-apps/api/core";
 import { ambientAssetUrl, ambientLayerLevels, normalizeAmbientMix, normalizeAmbientSound, type AmbientMix, type AmbientSoundId } from '@/lib/ambientSounds';
 
-type WebLayer = { source: AudioBufferSourceNode; gain: GainNode };
+type WebLayer = {
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+  cleanup?: () => void;
+  fadeTimer?: number;
+};
+
+function soundSeed(sound: AmbientSoundId): number {
+  let hash = 2166136261;
+  for (let i = 0; i < sound.length; i++) {
+    hash ^= sound.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  return (hash >>> 0) % 997;
+}
+
+function baseFilterCutoff(sound: AmbientSoundId): number {
+  switch (sound) {
+    case 'brown': return 1450;
+    case 'fireplace': return 2300;
+    case 'ocean': return 2600;
+    case 'storm': return 2800;
+    case 'rain': return 3400;
+    case 'stream': return 3600;
+    case 'pink': return 3200;
+    case 'summer_night': return 4400;
+    case 'birds': return 4800;
+    default: return 3800;
+  }
+}
+
 export class FocusAudioEngine {
   private ctx: AudioContext | null = null;
   private masterGain: GainNode | null = null;
   private webLayers = new Map<AmbientSoundId, WebLayer>();
+  private fadingWebLayers = new Map<AmbientSoundId, WebLayer>();
   private desired: AmbientMix = [];
   private currentVolume = .5;
   private backend: 'none' | 'web' | 'native' = 'none';
@@ -25,6 +56,10 @@ export class FocusAudioEngine {
 
   private isTauriRuntime() {
     return typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window;
+  }
+  private supportsOrganicGraph(ctx: AudioContext): boolean {
+    const candidate = ctx as unknown as Record<string, unknown>;
+    return typeof candidate.createBiquadFilter === 'function' && typeof candidate.createOscillator === 'function';
   }
   private queueNative<T>(command: string, args?: Record<string, unknown>, operation?: number): Promise<T> {
     const request = this.nativeQueue.then(() => {
@@ -72,23 +107,62 @@ export class FocusAudioEngine {
       }
     }
   }
-  private ramp(param: AudioParam, value: number) {
+  private ramp(param: AudioParam, value: number, timeConstant = 0.22) {
     const now = this.ctx!.currentTime;
     param.cancelScheduledValues(now);
-    param.setTargetAtTime(value, now, .04);
+    param.setTargetAtTime(value, now, timeConstant);
   }
   private applyWebGains() {
     const levels = ambientLayerLevels(this.desired);
-    for (const [sound, layer] of this.webLayers) this.ramp(layer.gain.gain, levels.get(sound) ?? 0);
+    for (const [sound, layer] of this.webLayers) this.ramp(layer.gain.gain, levels.get(sound) ?? 0, 0.22);
+  }
+  private teardownWebLayer(layer: WebLayer) {
+    if (layer.fadeTimer !== undefined) {
+      window.clearTimeout(layer.fadeTimer);
+      layer.fadeTimer = undefined;
+    }
+    try { layer.source.stop(); } catch { /* Already stopped. */ }
+    layer.source.disconnect();
+    layer.gain.disconnect();
+    layer.cleanup?.();
   }
   private stopWebLayer(sound: AmbientSoundId) {
     const layer = this.webLayers.get(sound);
+    if (layer) {
+      this.teardownWebLayer(layer);
+      this.webLayers.delete(sound);
+    }
+    const fading = this.fadingWebLayers.get(sound);
+    if (fading) {
+      this.teardownWebLayer(fading);
+      this.fadingWebLayers.delete(sound);
+    }
+  }
+  private crossfadeOutWebLayer(sound: AmbientSoundId) {
+    const layer = this.webLayers.get(sound);
     if (!layer) return;
-    try { layer.source.stop(); } catch { /* Already stopped. */ }
-    layer.source.disconnect(); layer.gain.disconnect(); this.webLayers.delete(sound);
+    if (!this.ctx || !this.supportsOrganicGraph(this.ctx)) {
+      this.stopWebLayer(sound);
+      return;
+    }
+    const existingFading = this.fadingWebLayers.get(sound);
+    if (existingFading) {
+      this.teardownWebLayer(existingFading);
+      this.fadingWebLayers.delete(sound);
+    }
+    this.webLayers.delete(sound);
+    this.ramp(layer.gain.gain, 0, 0.28);
+    layer.fadeTimer = window.setTimeout(() => {
+      if (this.fadingWebLayers.get(sound) === layer) {
+        this.fadingWebLayers.delete(sound);
+        this.teardownWebLayer(layer);
+      }
+    }, 950);
+    this.fadingWebLayers.set(sound, layer);
   }
   private stopWebAudio() {
-    for (const sound of this.webLayers.keys()) this.stopWebLayer(sound);
+    for (const sound of [...this.webLayers.keys()]) this.stopWebLayer(sound);
+    for (const sound of [...this.fadingWebLayers.keys()]) this.stopWebLayer(sound);
     if (this.ctx && typeof this.ctx.suspend === 'function' && this.ctx.state === 'running') {
       void this.ctx.suspend().catch(() => {});
     }
@@ -109,6 +183,17 @@ export class FocusAudioEngine {
     if (volumePercent !== undefined) this.updateVolume(volumePercent, false);
     else if (this.ctx && this.masterGain) this.ramp(this.masterGain.gain, this.currentVolume);
     if (!this.desired.length) { this.stop(); return Promise.resolve(true); }
+    for (const layer of this.desired) {
+      const fading = this.fadingWebLayers.get(layer.sound);
+      if (fading) {
+        if (fading.fadeTimer !== undefined) {
+          window.clearTimeout(fading.fadeTimer);
+          fading.fadeTimer = undefined;
+        }
+        this.fadingWebLayers.delete(layer.sound);
+        this.webLayers.set(layer.sound, fading);
+      }
+    }
     const key = this.desired.map(layer => layer.sound).sort().join('|');
     this.applyWebGains();
     // Slider movement during a slow decode updates desired levels without
@@ -126,7 +211,7 @@ export class FocusAudioEngine {
     this.loadAbort?.abort(); this.loadAbort = new AbortController();
     this.pendingKey = key;
     const wanted = new Set(this.desired.map(layer => layer.sound));
-    for (const sound of this.webLayers.keys()) if (!wanted.has(sound)) this.stopWebLayer(sound);
+    for (const sound of [...this.webLayers.keys()]) if (!wanted.has(sound)) this.crossfadeOutWebLayer(sound);
     const request = this.startMix(operation, this.loadAbort.signal).catch(() => {
       if (operation === this.operation) { this.stopWebAudio(); this.backend = 'none'; }
       return false;
@@ -135,6 +220,85 @@ export class FocusAudioEngine {
     });
     this.pending = request;
     return request;
+  }
+  private createWebLayer(ctx: AudioContext, sound: AmbientSoundId, buffer: AudioBuffer): WebLayer {
+    const source = ctx.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(0, ctx.currentTime);
+    if (!this.supportsOrganicGraph(ctx)) {
+      source.connect(gain);
+      gain.connect(this.masterGain!);
+      source.start();
+      return { source, gain };
+    }
+    const seed = soundSeed(sound);
+    const phaseScale = 1 + (seed % 17) * 0.025;
+    const filter = ctx.createBiquadFilter();
+    filter.type = 'lowpass';
+    const cutoff = baseFilterCutoff(sound);
+    filter.frequency.setValueAtTime(cutoff, ctx.currentTime);
+    filter.Q.setValueAtTime(0.55, ctx.currentTime);
+
+    const filterLfo = ctx.createOscillator();
+    filterLfo.type = 'sine';
+    filterLfo.frequency.setValueAtTime(0.043 * phaseScale, ctx.currentTime);
+    const filterDepth = ctx.createGain();
+    filterDepth.gain.setValueAtTime(Math.round(cutoff * 0.16), ctx.currentTime);
+    filterLfo.connect(filterDepth);
+    filterDepth.connect(filter.frequency);
+
+    const breathGain = ctx.createGain();
+    breathGain.gain.setValueAtTime(0.94, ctx.currentTime);
+    const breathLfo = ctx.createOscillator();
+    breathLfo.type = 'sine';
+    breathLfo.frequency.setValueAtTime(0.067 * phaseScale, ctx.currentTime);
+    const breathDepth = ctx.createGain();
+    breathDepth.gain.setValueAtTime(0.06, ctx.currentTime);
+    breathLfo.connect(breathDepth);
+    breathDepth.connect(breathGain.gain);
+
+    const stopNodes: Array<{ stop?: () => void; disconnect: () => void }> = [
+      filter, filterLfo, filterDepth, breathGain, breathLfo, breathDepth,
+    ];
+
+    source.connect(filter);
+    filter.connect(breathGain);
+
+    if (typeof (ctx as unknown as Record<string, unknown>).createStereoPanner === 'function') {
+      const panner = ctx.createStereoPanner();
+      panner.pan.setValueAtTime(0, ctx.currentTime);
+      const panLfo = ctx.createOscillator();
+      panLfo.type = 'sine';
+      panLfo.frequency.setValueAtTime(0.031 * phaseScale, ctx.currentTime);
+      const panDepth = ctx.createGain();
+      panDepth.gain.setValueAtTime(0.14, ctx.currentTime);
+      panLfo.connect(panDepth);
+      panDepth.connect(panner.pan);
+      breathGain.connect(panner);
+      panner.connect(gain);
+      panLfo.start();
+      stopNodes.push(panner, panLfo, panDepth);
+    } else {
+      breathGain.connect(gain);
+    }
+
+    gain.connect(this.masterGain!);
+    filterLfo.start();
+    breathLfo.start();
+    source.start();
+
+    return {
+      source,
+      gain,
+      cleanup: () => {
+        for (const node of stopNodes) {
+          try { node.stop?.(); } catch { /* Already stopped. */ }
+          try { node.disconnect(); } catch { /* Already disconnected. */ }
+        }
+      },
+    };
   }
   private async startMix(operation: number, signal: AbortSignal): Promise<boolean> {
     if (this.isTauriRuntime()) {
@@ -175,10 +339,9 @@ export class FocusAudioEngine {
     }));
     if (operation !== this.operation || signal.aborted) return false;
     for (const { sound, buffer } of buffers) {
-      const source = ctx.createBufferSource(); source.buffer = buffer; source.loop = true;
-      const gain = ctx.createGain(); gain.gain.setValueAtTime(0, ctx.currentTime);
-      source.connect(gain); gain.connect(this.masterGain); source.start();
-      this.webLayers.set(sound, { source, gain });
+      if (!this.webLayers.has(sound)) {
+        this.webLayers.set(sound, this.createWebLayer(ctx, sound, buffer));
+      }
     }
     this.backend = 'web';
     this.ramp(this.masterGain.gain, this.currentVolume); this.applyWebGains();
@@ -232,8 +395,11 @@ export class FocusAudioEngine {
       }
     } else if (this.ctx && this.masterGain) {
       const now = this.ctx.currentTime;
+      const startGain = Number.isFinite(this.masterGain.gain.value)
+        ? Math.min(this.currentVolume, Math.max(0, this.masterGain.gain.value))
+        : this.currentVolume;
       this.masterGain.gain.cancelScheduledValues(now);
-      this.masterGain.gain.setValueAtTime(this.currentVolume, now);
+      this.masterGain.gain.setValueAtTime(startGain, now);
       this.masterGain.gain.linearRampToValueAtTime(0, now + durationMs / 1000);
       await new Promise(resolve => window.setTimeout(resolve, durationMs));
     }

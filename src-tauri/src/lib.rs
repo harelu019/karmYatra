@@ -194,21 +194,93 @@ mod desktop {
         fn total_duration(&self) -> Option<Duration> { None }
     }
 
-    /// One-pole gain smoothing happens on the audio thread. Atomic targets do
-    /// not allocate or schedule timers; unchanged sources keep their position.
-    struct SmoothAmbient<S> { source: S, target: Arc<AtomicU32>, current: f32, coefficient: f32 }
+    fn sound_seed(id: &str) -> u32 {
+        let mut hash: u32 = 2166136261;
+        for byte in id.as_bytes() {
+            hash ^= *byte as u32;
+            hash = hash.wrapping_mul(16777619);
+        }
+        hash % 997
+    }
+
+    /// One-pole gain smoothing plus subtle prime-ratio organic LFO breathing,
+    /// stereo drift, and warmth filtering on the audio thread (zero allocations).
+    struct SmoothAmbient<S> {
+        source: S,
+        target: Arc<AtomicU32>,
+        current: f32,
+        coefficient: f32,
+        channels: u16,
+        channel_idx: u16,
+        phase_amp: f32,
+        phase_pan: f32,
+        phase_filt: f32,
+        inc_amp: f32,
+        inc_pan: f32,
+        inc_filt: f32,
+        lp_l: f32,
+        lp_r: f32,
+        frame_amp: f32,
+        frame_pan: f32,
+        frame_alpha: f32,
+    }
     impl<S: Source<Item = f32>> SmoothAmbient<S> {
-        fn new(source: S, target: Arc<AtomicU32>) -> Self {
-            let coefficient = 1.0 - (-1.0 / (0.04 * source.sample_rate() as f32 * source.channels() as f32)).exp();
-            Self { source, target, current: 0.0, coefficient }
+        fn new(source: S, target: Arc<AtomicU32>, id: &str) -> Self {
+            let sr = source.sample_rate().max(1) as f32;
+            let ch = source.channels().max(1);
+            let coefficient = 1.0 - (-1.0 / (0.24 * sr * ch as f32)).exp();
+            let seed = sound_seed(id);
+            let scale = 1.0 + (seed % 17) as f32 * 0.025;
+            let tau = std::f32::consts::TAU;
+            Self {
+                source,
+                target,
+                current: 0.0,
+                coefficient,
+                channels: ch,
+                channel_idx: 0,
+                phase_amp: (seed as f32 * 0.37) % tau,
+                phase_pan: (seed as f32 * 0.61) % tau,
+                phase_filt: (seed as f32 * 0.89) % tau,
+                inc_amp: tau * (0.067 * scale) / sr,
+                inc_pan: tau * (0.031 * scale) / sr,
+                inc_filt: tau * (0.043 * scale) / sr,
+                lp_l: 0.0,
+                lp_r: 0.0,
+                frame_amp: 1.0,
+                frame_pan: 0.0,
+                frame_alpha: 0.72,
+            }
         }
     }
     impl<S: Source<Item = f32>> Iterator for SmoothAmbient<S> {
         type Item = f32;
         fn next(&mut self) -> Option<f32> {
             let sample = self.source.next()?;
+            let tau = std::f32::consts::TAU;
+            if self.channel_idx == 0 {
+                self.phase_amp += self.inc_amp;
+                if self.phase_amp >= tau { self.phase_amp -= tau; }
+                self.phase_pan += self.inc_pan;
+                if self.phase_pan >= tau { self.phase_pan -= tau; }
+                self.phase_filt += self.inc_filt;
+                if self.phase_filt >= tau { self.phase_filt -= tau; }
+
+                self.frame_amp = 0.94 + 0.06 * self.phase_amp.sin();
+                self.frame_pan = if self.channels >= 2 { 0.12 * self.phase_pan.sin() } else { 0.0 };
+                self.frame_alpha = 0.72 + 0.16 * self.phase_filt.sin();
+            }
+
+            let is_right = self.channels >= 2 && self.channel_idx == 1;
+            let lp = if is_right { &mut self.lp_r } else { &mut self.lp_l };
+            *lp += (sample - *lp) * self.frame_alpha;
+            let spatial = if is_right { 1.0 + self.frame_pan } else { 1.0 - self.frame_pan };
+
+            self.channel_idx += 1;
+            if self.channel_idx >= self.channels { self.channel_idx = 0; }
+
             self.current += (f32::from_bits(self.target.load(Ordering::Relaxed)) - self.current) * self.coefficient;
-            Some(sample * self.current)
+            Some((*lp) * self.frame_amp * spatial * self.current)
         }
     }
     impl<S: Source<Item = f32>> Source for SmoothAmbient<S> {
@@ -224,6 +296,8 @@ mod desktop {
         stream: Option<OutputStream>,
         ambient_handle: Option<rodio::OutputStreamHandle>,
         ambient_sinks: HashMap<String, (Sink, Arc<AtomicU32>, f32)>,
+        fading_sinks: Vec<(Sink, Arc<AtomicU32>, Instant)>,
+        stream_release_at: Option<Instant>,
         ambient_volume: f32,
         alarm_stream: Option<OutputStream>,
         alarm_sink: Option<Sink>,
@@ -238,6 +312,8 @@ mod desktop {
                 stream: None,
                 ambient_handle: None,
                 ambient_sinks: HashMap::new(),
+                fading_sinks: Vec::new(),
+                stream_release_at: None,
                 ambient_volume: 0.5,
                 alarm_stream: None,
                 alarm_sink: None, preview: false, looping: false,
@@ -269,10 +345,56 @@ mod desktop {
             }
         }
 
-        fn stop(&mut self) {
+        fn release_finished_ambient(&mut self) {
+            let now = Instant::now();
+            self.fading_sinks.retain(|(sink, _, deadline)| {
+                if *deadline <= now {
+                    sink.stop();
+                    false
+                } else {
+                    true
+                }
+            });
+            if self.ambient_sinks.is_empty()
+                && self.fading_sinks.is_empty()
+                && self.stream_release_at.is_some_and(|deadline| deadline <= now)
+            {
+                self.ambient_handle = None;
+                self.stream = None;
+                self.stream_release_at = None;
+            }
+        }
+
+        fn next_ambient_cleanup_at(&self) -> Option<Instant> {
+            let earliest_fade = self.fading_sinks.iter().map(|(_, _, d)| *d).min();
+            match (earliest_fade, self.stream_release_at) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            }
+        }
+
+        fn force_stop(&mut self) {
             for (_, (sink, _, _)) in self.ambient_sinks.drain() { sink.stop(); }
+            for (sink, _, _) in self.fading_sinks.drain(..) { sink.stop(); }
             self.ambient_handle = None;
             self.stream = None;
+            self.stream_release_at = None;
+        }
+
+        fn stop(&mut self) {
+            if self.ambient_sinks.is_empty() && self.fading_sinks.is_empty() {
+                self.ambient_handle = None;
+                self.stream = None;
+                self.stream_release_at = None;
+                return;
+            }
+            let now = Instant::now();
+            let deadline = now + Duration::from_millis(760);
+            for (_, (sink, target, _)) in self.ambient_sinks.drain() {
+                target.store(0.0f32.to_bits(), Ordering::Relaxed);
+                self.fading_sinks.push((sink, target, deadline));
+            }
+            self.stream_release_at = Some(now + Duration::from_millis(820));
         }
 
         fn start(&mut self, layers: Vec<AmbientLayer>, volume: f32) -> Result<(), String> {
@@ -285,8 +407,16 @@ mod desktop {
                 wanted.insert(layer.sound, if layer.gain.is_finite() { layer.gain.clamp(0.0, 1.0) } else { 0.0 });
             }
             if wanted.is_empty() { self.stop(); return Ok(()); }
+            self.stream_release_at = None;
             let divisor = wanted.values().copied().sum::<f32>().max(1.0);
-            self.ambient_sinks.retain(|id, (sink, _, _)| { let keep = wanted.contains_key(id); if !keep { sink.stop(); } keep });
+            let fade_deadline = Instant::now() + Duration::from_millis(950);
+            let removed: Vec<String> = self.ambient_sinks.keys().filter(|id| !wanted.contains_key(*id)).cloned().collect();
+            for id in removed {
+                if let Some((sink, target, _)) = self.ambient_sinks.remove(&id) {
+                    target.store(0.0f32.to_bits(), Ordering::Relaxed);
+                    self.fading_sinks.push((sink, target, fade_deadline));
+                }
+            }
             // All ambient layers share one output stream; layer changes retain
             // existing sinks/cursors. The alert stream remains independent.
             if self.stream.is_none() {
@@ -314,9 +444,9 @@ mod desktop {
                 let sink = Sink::try_new(handle).map_err(|error| format!("Desktop audio output could not be opened: {error}"))?;
                 let target = Arc::new(AtomicU32::new((level * self.ambient_volume).to_bits()));
                 if let Some(source) = crate::ambient_audio::embedded_loop(&id) {
-                    sink.append(SmoothAmbient::new(source?, target.clone()));
+                    sink.append(SmoothAmbient::new(source?, target.clone(), &id));
                 } else {
-                    sink.append(SmoothAmbient::new(SamplesBuffer::new(2, AMBIENT_SAMPLE_RATE, generate_ambient_samples(&id)?).repeat_infinite(), target.clone()));
+                    sink.append(SmoothAmbient::new(SamplesBuffer::new(2, AMBIENT_SAMPLE_RATE, generate_ambient_samples(&id)?).repeat_infinite(), target.clone(), &id));
                 }
                 sink.play();
                 self.ambient_sinks.insert(id, (sink, target, level));
@@ -431,7 +561,12 @@ mod desktop {
                     let mut engine = NativeAudioEngine::default();
                     loop {
                         engine.release_finished_alarm();
-                        let command = if let Some(deadline) = engine.alarm_cleanup_at {
+                        engine.release_finished_ambient();
+                        let next_cleanup = match (engine.alarm_cleanup_at, engine.next_ambient_cleanup_at()) {
+                            (Some(a), Some(b)) => Some(a.min(b)),
+                            (a, b) => a.or(b),
+                        };
+                        let command = if let Some(deadline) = next_cleanup {
                             match receiver.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
                                 Ok(command) => command,
                                 Err(mpsc::RecvTimeoutError::Timeout) => continue,
@@ -450,7 +585,7 @@ mod desktop {
                                 reply,
                             } => {
                                 let result = engine.start(layers, volume);
-                                if result.is_err() { engine.stop(); }
+                                if result.is_err() { engine.force_stop(); }
                                 let _ = reply.send(result);
                             }
                             NativeAudioCommand::Stop { reply } => {
@@ -490,7 +625,7 @@ mod desktop {
                             }
                         }
                     }
-                    engine.stop();
+                    engine.force_stop();
                 });
             Self { sender, generation }
         }
@@ -1841,6 +1976,54 @@ mod desktop {
                 assert!(samples.iter().any(|sample| sample.abs() > f32::EPSILON), "{preset}");
                 assert!(samples.iter().all(|sample| (-1.0..=1.0).contains(sample)), "{preset}");
             }
+        }
+
+        #[test]
+        fn smooth_ambient_ramps_gradually_and_modulates_organically() {
+            let total_frames = AMBIENT_SAMPLE_RATE as usize * 4;
+            let buffer = vec![0.5_f32; total_frames * 2];
+            let source = SamplesBuffer::new(2, AMBIENT_SAMPLE_RATE, buffer);
+            let target = Arc::new(AtomicU32::new(1.0_f32.to_bits()));
+            let mut ambient = SmoothAmbient::new(source, target.clone(), "rain");
+            let first = ambient.next().unwrap();
+            assert!(first.abs() < 0.01, "starts from silence rather than snapping: {first}");
+
+            // After 100ms (2205 stereo frames = 4410 samples), gain is still ramping smoothly below target.
+            let mut mid = 0.0;
+            for _ in 0..4410 {
+                mid = ambient.next().unwrap();
+            }
+            assert!(mid > 0.05 && mid < 0.45, "mid-ramp should be smoothly rising: {mid}");
+
+            // Advance to 1.5s so the ~720ms exponential attack settles into steady-state organic modulation.
+            let settled_at = AMBIENT_SAMPLE_RATE as usize * 3; // 1.5s * 2 channels
+            for _ in 4411..settled_at {
+                let sample = ambient.next().unwrap();
+                assert!(sample.is_finite());
+            }
+
+            // Measure steady-state LFO modulation over 1.0s (2.0 channels * AMBIENT_SAMPLE_RATE).
+            let steady_end = settled_at + AMBIENT_SAMPLE_RATE as usize * 2;
+            let mut min_steady = f32::MAX;
+            let mut max_steady = f32::MIN;
+            for _ in settled_at..steady_end {
+                let sample = ambient.next().unwrap();
+                assert!(sample.is_finite());
+                min_steady = min_steady.min(sample);
+                max_steady = max_steady.max(sample);
+            }
+            assert!(min_steady > 0.35 && max_steady < 0.65, "bounded steady output: {min_steady}..{max_steady}");
+
+            // Trigger fade-out and verify smooth gradual decay rather than an abrupt zero cut.
+            target.store(0.0_f32.to_bits(), Ordering::Relaxed);
+            let immediate_after_stop = ambient.next().unwrap();
+            assert!(immediate_after_stop > 0.3, "fade-out should not snap to zero: {immediate_after_stop}");
+            let mut final_sample = immediate_after_stop;
+            for _ in (steady_end + 1)..(total_frames * 2) {
+                final_sample = ambient.next().unwrap();
+                assert!(final_sample.is_finite());
+            }
+            assert!(final_sample < 0.02, "should decay cleanly near silence after 1.5s: {final_sample}");
         }
     }
 }

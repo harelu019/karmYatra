@@ -6,7 +6,7 @@ import { useState } from 'react';
 import { AppSidebar } from './AppSidebar';
 import { AppHeader } from './AppHeader';
 import { Link, useLocation } from 'wouter';
-import { Sun, ListChecks, CalendarClock, CalendarDays, MoreHorizontal } from 'lucide-react';
+import { Sun, ListChecks, Timer, CalendarDays, MoreHorizontal } from 'lucide-react';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -22,7 +22,6 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
   const frameRef = React.useRef<HTMLDivElement>(null);
 
   const pageTint = location === '/' ? 'hsl(var(--chart-3) / .40)'
-    : location.startsWith('/planner') ? 'hsl(var(--chart-4) / .40)'
     : location.startsWith('/schedule') || location.startsWith('/daily-blocks') ? 'hsl(var(--chart-2) / .38)'
     : location.startsWith('/boards') ? 'hsl(var(--chart-1) / .40)'
     : location.startsWith('/tasks') ? 'hsl(var(--primary) / .40)'
@@ -38,20 +37,18 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
     : 'hsl(var(--primary) / .36)';
 
   React.useLayoutEffect(() => {
-    if (!location.startsWith('/planner')) {
-      const main = mainScrollRef.current;
-      if (main) {
-        main.scrollTop = 0;
-        main.scrollLeft = 0;
-      }
+    const main = mainScrollRef.current;
+    if (main) {
+      main.scrollTop = 0;
+      main.scrollLeft = 0;
     }
   }, [location]);
 
   const mobileItems = [
     { href: '/', label: 'Today', icon: Sun },
     { href: '/tasks', label: 'Tasks', icon: ListChecks },
-    { href: '/planner', label: 'Planner', icon: CalendarClock },
     { href: '/schedule', label: 'Schedule', icon: CalendarDays },
+    { href: '/focus', label: 'Focus', icon: Timer },
   ];
 
   const handleQuickAdd = () => {

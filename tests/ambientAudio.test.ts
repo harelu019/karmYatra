@@ -183,3 +183,48 @@ test('native queued obsolete selections are discarded before IPC and a slow Star
   finish(); await Promise.all([first, replaced, later]); await tick();
   assert.deepEqual(calls, ['rain', 'stop_ambient_sound']);
 });
+
+test('organic Web Audio graph builds LFO modulation nodes and crossfades preset switches smoothly', async () => {
+  const filters: Array<{ type: string; frequency: Param; Q: Param; disconnected: number }> = [];
+  const panners: Array<{ pan: Param; disconnected: number }> = [];
+  const oscs: Array<{ type: string; frequency: Param; started: number; stopped: number; disconnected: number }> = [];
+  class OrganicContext extends Context {
+    createBiquadFilter() {
+      const f = { type: 'lowpass', frequency: new Param(), Q: new Param(), disconnected: 0, connect() {}, disconnect() { this.disconnected++; } };
+      filters.push(f);
+      return f;
+    }
+    createStereoPanner() {
+      const p = { pan: new Param(), disconnected: 0, connect() {}, disconnect() { this.disconnected++; } };
+      panners.push(p);
+      return p;
+    }
+    createOscillator() {
+      const o = { type: 'sine', frequency: new Param(), started: 0, stopped: 0, disconnected: 0, connect() {}, start() { this.started++; }, stop() { this.stopped++; }, disconnect() { this.disconnected++; } };
+      oscs.push(o);
+      return o;
+    }
+  }
+  const ctx = new OrganicContext();
+  Object.defineProperty(globalThis, 'window', { value: { AudioContext: class { constructor() { return ctx; } }, setTimeout, clearTimeout }, configurable: true });
+  Object.defineProperty(globalThis, 'fetch', { value: async () => ({ ok: true, arrayBuffer: async () => new ArrayBuffer(4) }), configurable: true });
+  const engine = new FocusAudioEngine();
+  assert.equal(await engine.playMix([{ sound: 'rain', gain: 1 }], 60), true);
+  assert.equal(filters.length, 1);
+  assert.equal(panners.length, 1);
+  assert.equal(oscs.length, 3);
+  assert.ok(oscs.every(o => o.started === 1));
+
+  // Switch preset from rain to birds: rain ramps down smoothly rather than hard-stopping immediately.
+  assert.equal(await engine.playMix([{ sound: 'birds', gain: 1 }], 60), true);
+  assert.equal(ctx.sources[0].stopped, 0);
+  // Reselecting rain mid-fade rescues the layer without creating a third source.
+  assert.equal(await engine.playMix([{ sound: 'rain', gain: .5 }, { sound: 'birds', gain: .5 }], 60), true);
+  assert.equal(ctx.sources.length, 2);
+
+  engine.stop();
+  assert.ok(ctx.sources.every(s => s.stopped === 1 && s.disconnected === 1));
+  assert.ok(oscs.every(o => o.stopped === 1 && o.disconnected === 1));
+  assert.ok(filters.every(f => f.disconnected === 1));
+  assert.ok(panners.every(p => p.disconnected === 1));
+});

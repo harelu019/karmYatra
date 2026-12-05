@@ -703,11 +703,11 @@ function useFocusTimerEngine() {
     if (chill) {
       if (chillTimer.chillOwnedHere && chillTimer.chillSoundPlaying && chillTimer.chillSound !== 'none' && settings.soundEnabled) {
         startMix(chillTimer.chillMix, true);
-      } else { focusAudio.stop(); }
+      } else { void focusAudio.fadeAmbientSound(0.7); }
       return () => { cancelled = true; };
     }
     if (!soundPlaying || currentSound === "none" || focusAmbientPlaybackBlock(activeSession, settings, false)) {
-      focusAudio.stop();
+      void focusAudio.fadeAmbientSound(0.7);
       return () => { cancelled = true; };
     }
     startMix(currentMix, false);

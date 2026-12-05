@@ -16,6 +16,7 @@ const views = [
   { id: 'overdue', title: 'Overdue' },
   { id: 'recurring', title: 'Recurring' },
   { id: 'history', title: 'History' },
+  { id: 'grid', title: 'Grid' },
 ] as const;
 
 const filterClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
@@ -81,6 +82,7 @@ export function TaskListToolbar({
     + Number(Boolean(route.status && route.view !== 'history' && route.view !== 'recurring'))
     + Number(route.sort !== 'default' && route.view !== 'recurring');
   const isRecurring = route.view === 'recurring';
+  const isGrid = route.view === 'grid';
   const hasScopeControl = route.search.trim() || route.goalId || route.scope === 'all';
 
   return (
@@ -116,15 +118,15 @@ export function TaskListToolbar({
       <div className="tasks-toolbar-tools">
         <WorkspaceSearchInput
           ref={searchInputRef}
-          aria-label={isRecurring ? 'Search recurring tasks' : 'Search tasks'}
-          placeholder={isRecurring ? 'Search recurring tasks' : 'Search tasks'}
+          aria-label={isRecurring ? 'Search recurring tasks' : isGrid ? 'Search weekly grid' : 'Search tasks'}
+          placeholder={isRecurring ? 'Search recurring tasks' : isGrid ? 'Search grid tasks' : 'Search tasks'}
           value={route.search}
           variant="compact"
           containerClassName="tasks-search"
           onChange={(event) => onChange({ search: event.target.value }, true)}
           onClear={() => onChange({ search: '' }, true)}
         />
-        {!isRecurring && hasScopeControl && <label className="shrink-0">
+        {!isRecurring && !isGrid && hasScopeControl && <label className="shrink-0">
           <span className="sr-only">Search scope</span>
           <select className={filterClass} value={route.scope} onChange={(event) => onChange({ scope: event.target.value === 'all' ? 'all' : 'view' })}>
             <option value="view">This view</option><option value="all">All tasks</option>

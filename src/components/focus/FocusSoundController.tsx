@@ -77,7 +77,7 @@ export function FocusSoundController({ currentMix, isPlaying, onChangeMix, onTog
     onChangeMix(mix, presetId ? `preset:${presetId}` : undefined);
     if (!mix.length) {
       operation.current += 1;
-      if (canPlay) focusAudio.stop();
+      if (canPlay) void focusAudio.fadeAmbientSound(0.7);
       onTogglePlay(false);
     } else if (canPlay && !isPlaying) void play(mix);
   };
@@ -111,7 +111,7 @@ export function FocusSoundController({ currentMix, isPlaying, onChangeMix, onTog
         <div><h3 className="text-xs font-semibold tracking-wide">Ambient mixer</h3><p className="text-[10px] text-muted-foreground">{preference === 'chill' ? 'Your Break mix' : 'Your Focus mix'}</p></div>
       </div>
       <button type="button" disabled={!currentMix.length || !canPlay} onClick={() => {
-        if (isPlaying) { operation.current += 1; focusAudio.stop(); onTogglePlay(false); }
+        if (isPlaying) { operation.current += 1; void focusAudio.fadeAmbientSound(0.7); onTogglePlay(false); }
         else void play(currentMix);
       }} className={`flex shrink-0 items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-40 ${isPlaying ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground hover:text-foreground'}`}>
         {isPlaying ? <Square className="size-3 fill-current" /> : <Play className="size-3 fill-current" />}{isPlaying ? 'Stop' : 'Play'}
@@ -156,7 +156,7 @@ export function FocusSoundController({ currentMix, isPlaying, onChangeMix, onTog
         {!currentMix.length && <p className="rounded-xl bg-muted/30 px-3 py-3 text-center text-xs text-muted-foreground">Choose sounds to create your mix.</p>}
       </div>
       <div className="flex items-center gap-3 border-t border-border/40 pt-3">
-        <button type="button" aria-label={masterVolume === 0 ? 'Unmute ambient sound' : 'Mute ambient sound'} onClick={() => { const volume = masterVolume > 0 ? 0 : 50; setMasterVolume(volume); draftVolume.current = null; void updateSettings({ soundVolume: volume }); }} className="text-muted-foreground hover:text-foreground">
+        <button type="button" aria-label={masterVolume === 0 ? 'Unmute ambient sound' : 'Mute ambient sound'} onClick={() => { const volume = masterVolume > 0 ? 0 : 50; setMasterVolume(volume); draftVolume.current = null; focusAudio.setVolume(volume); void updateSettings({ soundVolume: volume }); }} className="text-muted-foreground hover:text-foreground">
           {masterVolume === 0 ? <VolumeX className="size-4" /> : <Volume2 className="size-4" />}
         </button>
         <label htmlFor={`${nameId}-master`} className="text-[11px]">Master</label>

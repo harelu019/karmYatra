@@ -325,6 +325,26 @@ export function GlobalShortcuts() {
           window.dispatchEvent(new Event('karmyatra:clear-filters'));
         });
       }
+      const isSearchShortcut =
+        matches('view:search') ||
+        (location.startsWith('/tasks') && matches('tasks:search')) ||
+        (location.startsWith('/accomplishments') && matches('archive:search'));
+      if (
+        settings.enableShortcuts &&
+        overlay &&
+        !isTypingTarget(target) &&
+        !target?.closest('[data-keyboard-recorder]') &&
+        overlay.getAttribute('role') !== 'alertdialog' &&
+        isSearchShortcut
+      ) {
+        const modalSearch = visibleKeyboardElements(overlay, '[data-keyboard-search]:not(:disabled)')[0] as HTMLInputElement | undefined;
+        if (modalSearch) {
+          return trigger(() => {
+            modalSearch.focus();
+            modalSearch.select();
+          });
+        }
+      }
       if (!settings.enableShortcuts || isTypingTarget(target) || (overlay && !overlay.hasAttribute('data-keyboard-primary-overlay'))) return;
 
       const tabDirection = matches('tab:previous') ? -1 : matches('tab:next') ? 1 : 0;
@@ -448,10 +468,6 @@ export function GlobalShortcuts() {
           });
         }
       }
-      const isSearchShortcut =
-        matches('view:search') ||
-        (location.startsWith('/tasks') && matches('tasks:search')) ||
-        (location.startsWith('/accomplishments') && matches('archive:search'));
       if (isSearchShortcut) {
         const search = (visibleKeyboardElements(document, '[data-keyboard-search]:not(:disabled)')[0] ??
           document.querySelector<HTMLInputElement>('[data-keyboard-search]:not(:disabled)')) as HTMLInputElement | undefined;

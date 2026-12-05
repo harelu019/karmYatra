@@ -3,6 +3,7 @@ import { Check, Keyboard, Play, RotateCcw } from 'lucide-react';
 import { FEATURES } from '@/lib/features';
 import { Kbd } from '@/components/ui/kbd';
 import { Switch } from '@/components/ui/switch';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { REMAPPABLE_SHORTCUTS, shortcutBinding } from '@/hooks/useKeyboardShortcuts';
 import { splitBinding } from '@/utils/keyboardPolicy';
@@ -337,14 +338,13 @@ export function KeyboardShortcutsModal({
         ) : (
             <div className="flex min-h-0 flex-1 flex-col gap-2.5">
               <div className="flex flex-wrap items-center gap-2">
-                <input
+                <WorkspaceSearchInput
                   id="shortcut-guide-search"
-                  type="search"
                   value={query}
-                  onChange={event => setQuery(event.target.value)}
+                  onValueChange={setQuery}
                   placeholder="Search actions or keys"
                   aria-label="Search keyboard shortcuts"
-                  className="min-w-0 flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm"
+                  containerClassName="min-w-0 flex-1"
                 />
                 {anyModified && (
                   <button

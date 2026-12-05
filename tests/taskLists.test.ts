@@ -168,3 +168,12 @@ test('opening and closing task details on the recurring tab preserves view=recur
   assert.equal(parsedClosed.taskId, '');
 });
 
+test('grid subtab route roundtrips cleanly and keeps sections empty for grid rendering', () => {
+  const opened = parseTaskListRoute('?view=grid&taskId=t-1');
+  assert.equal(opened.view, 'grid');
+  assert.equal(opened.taskId, 't-1');
+  const href = taskListHref(opened);
+  assert.equal(href, '/tasks?view=grid&taskId=t-1');
+  assert.deepEqual(sections('view=grid', [task('t-1', { dateId: today })]), []);
+});
+

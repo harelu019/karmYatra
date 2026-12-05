@@ -6,7 +6,7 @@ import {
   Clock,
   ArrowRight,
   Target,
-  X,
+  AlertTriangle,
   Star,
 } from "lucide-react";
 import { useDayCycle } from "../../hooks/useDayCycle";
@@ -63,11 +63,15 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
       if (prev.includes(taskId)) {
         return prev.filter((id) => id !== taskId);
       }
-      if (prev.length >= 3) {
-        toast.warning("Maximum 3 top priorities allowed");
-        return prev;
+      const next = [...prev, taskId];
+      if (next.length >= 4) {
+        toast.warning(
+          next.length === 4
+            ? "You’ve picked a 4th priority — recommended limit is 3."
+            : `You’ve selected ${next.length} priorities (recommended limit is 3).`
+        );
       }
-      return [...prev, taskId];
+      return next;
     });
   };
 
@@ -88,7 +92,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   };
 
   return (
-    <EveningReviewShell open={isOpen} onClose={onClose} busy={starting} title="Start your day">
+    <EveningReviewShell open={isOpen} onClose={onClose} busy={starting} dismissible={false} title="Start your day">
       <div className="app-popup-surface relative w-full max-w-xl max-h-[90vh] overflow-y-auto rounded-3xl border border-border/80 bg-card p-6 shadow-2xl space-y-5">
         {/* Header */}
         <div className="space-y-2 pb-3 border-b border-border/50">
@@ -107,14 +111,6 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
                 </p>
               </div>
             </div>
-            <button
-              disabled={starting}
-              onClick={onClose}
-              aria-label="Close Start Day"
-              className="flex h-10 w-10 items-center justify-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted transition"
-            >
-              <X className="w-4 h-4" />
-            </button>
           </div>
           <p className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-xs text-muted-foreground tabular-nums">
             <span>Expected wake-up <strong className="font-semibold text-foreground">{startTimingPreview.expectedTime}</strong></span>
@@ -220,10 +216,19 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
               <Target className="w-3.5 h-3.5 text-primary" />
               Pick up to 3 Top Priorities for Today
             </h3>
-            <span className="text-xs font-mono text-muted-foreground">
+            <span className={`text-xs font-mono tabular-nums ${selectedPriorities.length >= 4 ? 'font-semibold text-rose-500' : 'text-muted-foreground'}`}>
               {selectedPriorities.length}/3
             </span>
           </div>
+
+          {selectedPriorities.length >= 4 && (
+            <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
+              <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden="true" />
+              <span>
+                You&apos;ve chosen {selectedPriorities.length} priorities (recommended max is 3). 4th and later selections are marked in red.
+              </span>
+            </div>
+          )}
 
           {todayTasks.length === 0 ? (
             <p className="text-xs text-muted-foreground italic py-2">
@@ -232,30 +237,37 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
           ) : (
             <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
               {todayTasks.map((task) => {
-                const isSelected = selectedPriorities.includes(task.id);
+                const selectionIndex = selectedPriorities.indexOf(task.id);
+                const isSelected = selectionIndex !== -1;
+                const isOverLimit = selectionIndex >= 3;
                 return (
                   <button
                     key={task.id}
                     type="button"
+                    aria-pressed={isSelected}
                     onClick={() => togglePriority(task.id)}
                     className={`w-full flex items-center justify-between p-2.5 rounded-xl border text-left text-xs transition ${
-                      isSelected
-                        ? "border-primary bg-primary/10 text-primary font-medium"
-                        : "border-border/60 bg-muted/20 text-foreground hover:bg-muted/40"
+                      isOverLimit
+                        ? "border-rose-500/60 bg-rose-500/15 text-rose-700 dark:text-rose-300 font-medium"
+                        : isSelected
+                          ? "border-primary bg-primary/10 text-primary font-medium"
+                          : "border-border/60 bg-muted/20 text-foreground hover:bg-muted/40"
                     }`}
                   >
                     <span className="truncate pr-2">{task.title}</span>
                     <div className="flex items-center gap-1.5 shrink-0">
                       {task.estimatedMinutes && (
-                        <span className="text-[10px] text-muted-foreground font-mono">
+                        <span className={`text-[10px] font-mono ${isOverLimit ? 'text-rose-600/80 dark:text-rose-300/80' : 'text-muted-foreground'}`}>
                           ~{task.estimatedMinutes}m
                         </span>
                       )}
                       <div
                         className={`w-4 h-4 rounded-md border flex items-center justify-center transition ${
-                          isSelected
-                            ? "bg-primary border-primary text-primary-foreground"
-                            : "border-border"
+                          isOverLimit
+                            ? "bg-rose-500 border-rose-500 text-white"
+                            : isSelected
+                              ? "bg-primary border-primary text-primary-foreground"
+                              : "border-border"
                         }`}
                       >
                         {isSelected && <CheckCircle2 className="w-3.5 h-3.5" />}

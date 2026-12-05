@@ -87,7 +87,6 @@ function trackedLazyPage(
 const Home            = trackedLazyPage("Today", () => import("@/pages/home"));
 const Boards          = trackedLazyPage("Matrix", () => import("@/pages/boards"));
 const Schedule        = trackedLazyPage("Schedule", () => import("@/pages/schedule"));
-const Planner         = trackedLazyPage("Planner", () => import("@/pages/planner"));
 const Accomplishments = trackedLazyPage("Archive", () => import("@/pages/accomplishments"));
 const Kaalchakra      = trackedLazyPage("Goal Calendar", () => import("@/pages/kaalchakra"));
 const Goals           = trackedLazyPage("Goals", () => import("@/pages/goals"));
@@ -109,7 +108,7 @@ function PageLoader() {
   if (startupStatus === 'loading') return null;
   const pageName = ({
     '/': 'Today', '/tasks': 'Tasks', '/boards': 'Matrix', '/schedule': 'Schedule',
-    '/kaalchakra': 'Goal Calendar', '/planner': 'Planner', '/accomplishments': 'Archive', '/goals': 'Goals',
+    '/kaalchakra': 'Goal Calendar', '/accomplishments': 'Archive', '/goals': 'Goals',
     '/promises': 'Promises', '/daily-blocks': 'Daily blocks', '/habit-tracker': 'Habit tracker',
     '/analysis': 'Analysis', '/flashback': 'Flashback', '/trophies': 'Trophies',
     '/focus': 'Focus', '/settings': 'Settings', '/guide': 'Guide',
@@ -195,7 +194,7 @@ function Router() {
                 <Route path="/inbox"><Redirect to="/tasks" /></Route>
                 <Route path="/boards">{FEATURES.taskBoards && settings.showMatrixTab ? <Boards /> : <Redirect to="/tasks" />}</Route>
                 <Route path="/schedule"        component={Schedule} />
-                <Route path="/planner"         component={Planner} />
+                <Route path="/planner"><Redirect to="/tasks?view=grid" /></Route>
                 <Route path="/accomplishments" component={Accomplishments} />
                 <Route path="/kaalchakra"      component={Kaalchakra} />
                 <Route path="/goals"           component={Goals} />

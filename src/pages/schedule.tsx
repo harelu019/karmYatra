@@ -39,7 +39,7 @@ import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
@@ -74,6 +74,7 @@ import { DateJump } from '@/components/ui/date-jump';
 import { calendarLaneMinimumWidth, type TimelinePlacement } from '@/utils/timelineLayout';
 
 type ScheduleViewMode = 'day' | 'week' | 'month';
+type WeekTimelineFilter = 'planned' | 'both' | 'logged';
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
 const DAY_START_MINUTES = 0;
 const DAY_END_MINUTES = 24 * 60;
@@ -146,6 +147,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const [activePanel, setActivePanel] = useState<'tasks' | 'plans'>('tasks');
   const [density, setDensity] = useState<'comfortable' | 'compact'>('comfortable');
   const [showRecorded, setShowRecorded] = useState(true);
+  const [weekTimelineFilter, setWeekTimelineFilter] = useState<WeekTimelineFilter>('planned');
   const [showCompleted, setShowCompleted] = useState(true);
   const [showPlannerSummary, setShowPlannerSummary] = useState(false);
   const [cursorMinute, setCursorMinute] = useState<number | null>(null);
@@ -852,13 +854,17 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const anchorBlock = ({ item }: { item: TimelineItem }) => item.type === 'segment' && !item.value.isLogged;
   const renderTimelineColumn = (date: Date, compact: boolean) => {
     const dateId = toDateId(date);
-    const tasks = (tasksByDate[dateId] ?? []).filter(task => task.status === 'pending' || showCompleted && task.status === 'finished');
+    const showPlan = !compact || weekTimelineFilter !== 'logged';
+    const showLogged = compact ? weekTimelineFilter !== 'planned' : (!quick && showRecorded && !sidePanel);
+    const tasks = showPlan
+      ? (tasksByDate[dateId] ?? []).filter(task => task.status === 'pending' || showCompleted && task.status === 'finished')
+      : [];
     const floatingTasks = tasks.filter(task => taskTarget(task).untimed);
     const timedTasks = tasks.filter(task => !taskTarget(task).untimed);
-    const daySegments = compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments;
-    const dayEvents = eventsByDate[dateId] ?? [];
+    const daySegments = showPlan ? (compact ? segmentsByDate[dateId] ?? [] : selectedDaySegments) : [];
+    const dayEvents = showPlan ? (eventsByDate[dateId] ?? []) : [];
     const allDayEvents = dayEvents.filter(allDayOrUntimed);
-    const timeline = !quick && showRecorded && !sidePanel ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now, settings.minSessionDurationSeconds) : [];
+    const timeline = showLogged ? calendarFocusBlocks(recordedFocus, dateId, chillSessions, chill, now, settings.minSessionDurationSeconds) : [];
     const geometry = (start: number, end: number, minimum = 16) => timelineTileBounds(start, end, HOUR_HEIGHT, minimum);
 
     const startedRecord = dayRecords.find((r) => r.startedAt && safeSessionDateId(r.startedAt) === dateId);
@@ -1014,9 +1020,13 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         </div>}
 
         {compact && <div data-schedule-shelf={dateId} className="schedule-shelf"
-          style={{ height: shelfHeight }} onDragOver={event => event.preventDefault()}
-          onDrop={event => handleTaskDrop(event, dateId)}>
-          {legacyShelfExpanded ? <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-items">
+          style={{ height: shelfHeight }} onDragOver={event => { if (showPlan) event.preventDefault(); }}
+          onDrop={event => { if (showPlan) handleTaskDrop(event, dateId); }}>
+          {!showPlan ? (
+            <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-preview text-[10px] text-muted-foreground/70">
+              <span>Logged sessions</span>
+            </div>
+          ) : legacyShelfExpanded ? <div id={`${calendarId}-shelf-${dateId}`} className="schedule-shelf-items">
             {allDayEvents.map(event => renderEvent(event))}
             {floatingTasks.map(task => renderCalendarTask(task, true))}
             {!allDayEvents.length && !floatingTasks.length && <span className="text-xs text-muted-foreground">No all-day items</span>}
@@ -1127,19 +1137,48 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                 title={!showShortcutHints ? undefined : shortcutBinding(settings.keyboardBindings, `schedule:${mode}`)}>{mode}</button>)}
           </div>
           <DropdownMenu>
-            <DropdownMenuTrigger asChild><Button variant="outline" size="icon" data-keyboard-filter-trigger aria-label="Schedule display options"><SlidersHorizontal className="size-4" /></Button></DropdownMenuTrigger>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant={viewMode === 'week' && weekTimelineFilter !== 'planned' ? 'secondary' : 'outline'}
+                size="icon"
+                data-keyboard-filter-trigger
+                aria-label="Schedule display options"
+              >
+                <SlidersHorizontal className="size-4" />
+              </Button>
+            </DropdownMenuTrigger>
             <DropdownMenuContent align="end">
-              <DropdownMenuRadioGroup value={settings.scheduleTimelineLayout} onValueChange={value => {
-                if (value === 'split' || value === 'single') {
-                  void updateSetting('scheduleTimelineLayout', value).catch(() => toast.error('Could not save Schedule layout.'));
-                }
-              }}>
-                <DropdownMenuRadioItem value="split">Day view: Two columns</DropdownMenuRadioItem>
-                <DropdownMenuRadioItem value="single">Day view: Single timeline</DropdownMenuRadioItem>
-              </DropdownMenuRadioGroup>
-              <DropdownMenuSeparator />
-              <DropdownMenuItem onSelect={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}>{density === 'compact' ? 'Use comfortable spacing' : 'Use compact spacing'}</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => setShowRecorded(value => !value)}>{showRecorded ? 'Hide recorded time' : 'Show recorded time'}</DropdownMenuItem>
+              {viewMode === 'day' && (
+                <>
+                  <DropdownMenuRadioGroup value={settings.scheduleTimelineLayout} onValueChange={value => {
+                    if (value === 'split' || value === 'single') {
+                      void updateSetting('scheduleTimelineLayout', value).catch(() => toast.error('Could not save Schedule layout.'));
+                    }
+                  }}>
+                    <DropdownMenuRadioItem value="split">Day view: Two columns</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="single">Day view: Single timeline</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem onSelect={() => setShowRecorded(value => !value)}>{showRecorded ? 'Hide recorded time' : 'Show recorded time'}</DropdownMenuItem>
+                </>
+              )}
+              {viewMode === 'week' && (
+                <>
+                  <DropdownMenuRadioGroup value={weekTimelineFilter} onValueChange={value => {
+                    if (value === 'planned' || value === 'both' || value === 'logged') {
+                      setWeekTimelineFilter(value);
+                    }
+                  }}>
+                    <DropdownMenuRadioItem value="planned">Week view: Planned only</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="both">Week view: Planned + logged</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value="logged">Week view: Logged sessions only</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                  <DropdownMenuSeparator />
+                </>
+              )}
+              {viewMode !== 'month' && (
+                <DropdownMenuItem onSelect={() => setDensity(density === 'compact' ? 'comfortable' : 'compact')}>{density === 'compact' ? 'Use comfortable spacing' : 'Use compact spacing'}</DropdownMenuItem>
+              )}
               <DropdownMenuItem onSelect={() => setShowCompleted(value => !value)}>{showCompleted ? 'Hide completed tasks' : 'Show completed tasks'}</DropdownMenuItem>
             </DropdownMenuContent>
           </DropdownMenu>
@@ -1372,7 +1411,6 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
                     </button>;
                   })}
                   {items.length > 3 && <button type="button" onClick={openDay} className="schedule-month-more font-medium text-primary">+{items.length - 3} more</button>}
-                  {showRecorded && (focusMinutesByDate[date] ?? 0) > 0 && <span className="mt-auto truncate text-[9px] tabular-nums text-muted-foreground">{formatMinutes(focusMinutesByDate[date])} focus</span>}
                 </div>;
               })}
             </div>

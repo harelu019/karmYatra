@@ -146,44 +146,14 @@ export default function PromisesPage() {
       <main className="workspace-page relative flex-1 w-full">
         <div className="w-full flex flex-col gap-6 sm:gap-7">
           
-          {/* Header Hero */}
-          <div className="ui-enter-surface">
-            <div className="flex items-center justify-between">
-              <div>
-                <div className="flex items-center gap-2 mb-3">
-                  <div className="w-5 h-px bg-primary/40 rounded-full" />
-                  <p className="text-[11px] font-bold uppercase tracking-[0.18em] text-primary/80">
-                    Commitments
-                  </p>
-                </div>
-              </div>
-
-              {/* Settings button to change PIN */}
-              {canAccess && (
-                <div className="flex gap-2">
-                {hasPIN && <button type="button" onClick={() => { setPinModalMode('remove'); setPinModalOpen(true); }} className="rounded-xl border border-border px-3 py-2 text-xs font-semibold text-muted-foreground hover:bg-muted">Remove PIN</button>}
-                <button
-                  onClick={() => {
-                    setPinModalMode(hasPIN ? 'change' : 'setup');
-                    setPinModalOpen(true);
-                  }}
-                  className="p-2 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 text-xs font-semibold"
-                  title={hasPIN ? "Change PIN" : "Add optional PIN"}
-                >
-                  <Settings className="w-3.5 h-3.5" />
-                  <span className="hidden sm:inline">{hasPIN ? "Change PIN" : "Add optional PIN"}</span>
-                </button>
-                </div>
-              )}
+          {/* Sync / status notices when relevant */}
+          {canAccess && (statusNeedsConnection || pendingChanges > 0 || queuedChangeErrors.length > 0) && (
+            <div className="ui-enter-surface space-y-1.5">
+              {statusNeedsConnection && <p className="text-xs leading-relaxed text-muted-foreground">While offline, promise status changes and healing are saved locally and queued to confirm against your heal limit when you reconnect.</p>}
+              {pendingChanges > 0 && <p role="status" className="text-xs text-muted-foreground">{pendingChanges} promise {pendingChanges === 1 ? 'change is' : 'changes are'} saved on this device, awaiting confirmation.</p>}
+              {queuedChangeErrors.map(message => <p role="alert" key={message} className="text-xs text-destructive">{message} Review queued changes in Sync status.</p>)}
             </div>
-            <p className="text-sm text-muted-foreground mt-2 font-normal leading-relaxed">
-              Promises and commitments you make to yourself. An optional access PIN can be added whenever you choose.
-            </p>
-            {canAccess && statusNeedsConnection && <p className="mt-2 text-xs leading-relaxed text-muted-foreground">While offline, promise status changes and healing are saved locally and queued to confirm against your heal limit when you reconnect.</p>}
-            {canAccess && pendingChanges > 0 && <p role="status" className="mt-2 text-xs text-muted-foreground">{pendingChanges} promise {pendingChanges === 1 ? 'change is' : 'changes are'} saved on this device, awaiting confirmation.</p>}
-            {canAccess && queuedChangeErrors.map(message => <p role="alert" key={message} className="mt-2 text-xs text-destructive">{message} Review queued changes in Sync status.</p>)}
-            <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3.5" />
-          </div>
+          )}
 
           {checkingPIN ? (
             <div className="flex flex-col items-center justify-center py-20 gap-3">
@@ -251,16 +221,47 @@ export default function PromisesPage() {
                   </button>
                 </div>
 
-                <button
-                  onClick={() => {
-                    setSelectedPromise(null);
-                    setEditModalOpen(true);
-                  }}
-                  className="h-9.5 px-4 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5"
-                >
-                  <Plus className="w-4 h-4" />
-                  Add Promise
-                </button>
+                <div className="flex items-center gap-2 flex-wrap">
+                  {canAccess && (
+                    <>
+                      {hasPIN && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setPinModalMode('remove');
+                            setPinModalOpen(true);
+                          }}
+                          className="h-9.5 rounded-xl border border-border px-3 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
+                        >
+                          Remove PIN
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPinModalMode(hasPIN ? 'change' : 'setup');
+                          setPinModalOpen(true);
+                        }}
+                        className="h-9.5 px-3 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 text-xs font-semibold"
+                        title={hasPIN ? 'Change PIN' : 'Add optional PIN'}
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                        <span className="hidden sm:inline">{hasPIN ? 'Change PIN' : 'Add optional PIN'}</span>
+                      </button>
+                    </>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedPromise(null);
+                      setEditModalOpen(true);
+                    }}
+                    className="h-9.5 px-4 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5"
+                  >
+                    <Plus className="w-4 h-4" />
+                    Add Promise
+                  </button>
+                </div>
               </div>
 
               {/* Stack List */}

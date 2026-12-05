@@ -1,7 +1,7 @@
 import { focusHabitTarget } from '@/utils/focusHabitWork';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
-import { formatDigitalTimer } from '@/utils/focusTime';
+import { formatDigitalTimer, formatDurationSeconds } from '@/utils/focusTime';
 import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { Check, CheckCircle2, Clock, GripVertical, Layers, Plus, Search, SkipBack, SkipForward, X } from 'lucide-react';
@@ -23,6 +23,7 @@ import { FOCUS_QUEUE_LIMIT, focusTaskTarget, mergeFocusQueueDraft, nextFocusTarg
 import { useWallClock } from '@/hooks/useWallClock';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
+import { CssPresence } from '@/components/ui/css-motion';
 import type { SegmentTask } from '@/types/tasks';
 import type { FocusTaskTarget } from '@/types/focus';
 
@@ -286,7 +287,29 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     },
   });
   const keyboardReorder = (event: React.KeyboardEvent, target: FocusTaskTarget) => {
-    if (event.target !== event.currentTarget || gesture.activeId || draft.length < 2) return;
+    if (event.target !== event.currentTarget || gesture.activeId) return;
+    if (!keyboardDrag && settings.enableShortcuts) {
+      const delBinding = shortcutBinding(settings.keyboardBindings, 'list:delete');
+      if (shortcutPermitted(delBinding, settings.enableCharacterShortcuts) && shortcutMatches(event.nativeEvent, delBinding)) {
+        event.preventDefault();
+        event.stopPropagation();
+        const index = ids.indexOf(target.taskId);
+        const remainingIds = ids.filter(id => id !== target.taskId);
+        const nextFocusId = remainingIds[Math.min(index, remainingIds.length - 1)];
+        setDraft(items => items.filter(item => item.taskId !== target.taskId));
+        setAnnouncement(`Removed ${target.taskTitle} from focus queue.`);
+        requestAnimationFrame(() => {
+          if (nextFocusId) {
+            const nextEl = document.querySelector<HTMLElement>(`[data-focus-queue-scroll] [data-keyboard-item="${CSS.escape(nextFocusId)}"]`);
+            nextEl?.focus({ preventScroll: true });
+          } else {
+            document.querySelector<HTMLInputElement>('[data-keyboard-primary-overlay] [data-keyboard-search]')?.focus({ preventScroll: true });
+          }
+        });
+        return;
+      }
+    }
+    if (draft.length < 2) return;
     const activate = event.key === ' ' || event.key === 'Enter';
     if (!keyboardDrag && activate) {
       event.preventDefault();
@@ -363,23 +386,24 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         setDraft(items => orderFocusQueue(items, keyboardDrag.order));
         setKeyboardDrag(undefined);
         setAnnouncement('Reorder cancelled.');
-      }} onCloseAutoFocus={event => { event.preventDefault(); optionsTrigger.current?.focus({ preventScroll: true }); }} className="fixed left-1/2 top-1/2 z-[10021] flex max-h-[90dvh] w-[min(96vw,1140px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden app-popup-surface rounded-[28px] border border-border/80 outline-none text-foreground shadow-2xl">
-        <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-6 py-5">
-          <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary shadow-xs">
-              <Layers className="h-5 w-5" />
+      }} onCloseAutoFocus={event => { event.preventDefault(); optionsTrigger.current?.focus({ preventScroll: true }); }} className="fixed left-1/2 top-1/2 z-[10021] flex max-h-[90dvh] w-[min(96vw,1060px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-y-auto outline-none text-foreground lg:flex-row lg:items-start lg:justify-center lg:gap-5 lg:overflow-visible lg:pointer-events-none">
+        {/* Main Picker Modal Card */}
+        <div className="pointer-events-auto flex w-full flex-col overflow-hidden app-popup-surface rounded-[28px] border border-border/80 shadow-2xl lg:w-[min(640px,56vw)] lg:max-h-[88dvh]">
+          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-6 py-5">
+            <div className="flex items-center gap-3">
+              <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary shadow-xs">
+                <Layers className="h-5 w-5" />
+              </div>
+              <div>
+                <Dialog.Title className="font-serif text-2xl font-semibold tracking-tight">Your focus queue</Dialog.Title>
+                <Dialog.Description className="text-xs text-muted-foreground mt-0.5">Search and select tasks, habits, or goals to build your queue below.</Dialog.Description>
+              </div>
             </div>
-            <div>
-              <Dialog.Title className="font-serif text-2xl font-semibold tracking-tight">Your focus queue</Dialog.Title>
-              <Dialog.Description className="text-xs text-muted-foreground mt-0.5">Search and select tasks, habits, or goals to build your queue below.</Dialog.Description>
-            </div>
-          </div>
-          <Dialog.Close aria-label="Close focus queue" className="rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground transition"><X className="h-5 w-5" /></Dialog.Close>
-        </header>
-        
-        <div className="flex flex-col lg:flex-row min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
-          {/* Main Picker Column */}
-          <div data-focus-queue-scroll className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+            <Dialog.Close aria-label="Close focus queue" className="rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground transition"><X className="h-5 w-5" /></Dialog.Close>
+          </header>
+
+          {/* Main Picker Body */}
+          <div className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
             <p role="status" className="sr-only">{announcement || gesture.announcement}</p>
             
             {/* Search + New Task */}
@@ -461,7 +485,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             )}
 
             {/* Items list */}
-            <div className="max-h-[380px] lg:max-h-[460px] overflow-y-auto pr-1 space-y-2">
+            <div className="max-h-[340px] lg:max-h-[440px] overflow-y-auto pr-1 space-y-2">
               {kind === 'Tasks' ? (
                 tasks.length ? tasks.map(item => {
                   const selected = draft.some(target => target.taskId === item.id);
@@ -539,155 +563,157 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             </div>
           </div>
 
-          {/* Right Floating / Dynamic Active Queue Panel */}
-          <div className="lg:w-[380px] lg:shrink-0 lg:border-l lg:border-border/60 lg:bg-muted/15 p-5 sm:p-6 overflow-y-auto border-t lg:border-t-0 border-border/60">
-            <div className="rounded-[24px] border border-border/80 bg-background/95 p-4 shadow-xl backdrop-blur-md transition-all duration-300 flex flex-col gap-3">
-              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
+          <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-muted/20 px-6 py-4">
+            <span className="text-xs font-medium text-muted-foreground">
+              {kind === 'Habits' ? session?.focusHabit ? `Tracking ${session.focusHabit.name}` : 'No habit selected' : `${draft.length} items in focus queue`}
+            </span>
+            <div className="flex items-center gap-2.5">
+              <Dialog.Close className="rounded-xl border border-border px-4 py-2.5 text-xs font-semibold hover:bg-muted transition">Cancel</Dialog.Close>
+              <button type="button" disabled={savingQueue || Boolean(keyboardDrag || gesture.activeId)} onClick={() => { if (kind === 'Habits') closePicker(); else void saveDraft(); }} className="rounded-xl bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40">
+                {kind === 'Habits' ? 'Done' : `Save queue · ${draft.length}`}
+              </button>
+            </div>
+          </footer>
+        </div>
+
+        {/* Independent Floating Right-Hand Active Queue Side-Car (appears once >= 1 item is added) */}
+        <CssPresence open={draft.length > 0}>
+          {(presenceState) => (
+            <aside
+              data-state={presenceState}
+              aria-label="Active focus queue"
+              className="ui-presence-slide-right pointer-events-auto mt-3 flex w-full max-h-[42dvh] flex-col overflow-hidden app-popup-surface rounded-[26px] border border-border/80 shadow-2xl lg:mt-0 lg:w-[380px] lg:max-h-[88dvh] lg:shrink-0"
+            >
+              <div className="flex shrink-0 items-center justify-between gap-2 border-b border-border/50 bg-muted/20 px-5 py-3.5">
                 <div className="flex items-center gap-2">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 text-xs font-bold text-primary font-mono">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 text-xs font-bold text-primary font-mono tabular-nums">
                     {draft.length}
                   </span>
                   <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
                     Active Queue
                   </h3>
-                  <span className="text-[11px] font-mono text-muted-foreground">
+                  <span className="text-[11px] font-mono tabular-nums text-muted-foreground">
                     / {FOCUS_QUEUE_LIMIT}
                   </span>
                 </div>
-                {draft.length > 0 && (
-                  <button
-                    type="button"
-                    onClick={() => setDraft([])}
-                    className="text-[11px] font-medium text-muted-foreground hover:text-destructive transition-colors"
-                  >
-                    Clear all
-                  </button>
-                )}
+                <button
+                  type="button"
+                  onClick={() => setDraft([])}
+                  className="text-[11px] font-medium text-muted-foreground hover:text-destructive transition-colors"
+                >
+                  Clear all
+                </button>
               </div>
 
-              {draft.length === 0 ? (
-                <div className="py-12 px-4 text-center text-xs text-muted-foreground flex flex-col items-center gap-2.5">
-                  <Layers className="h-8 w-8 text-muted-foreground/30" />
-                  <p className="font-semibold text-foreground/80">Queue is empty</p>
-                  <p className="text-[11px] max-w-[220px] text-muted-foreground">
-                    Pick tasks or use Shift+click to build your focus queue.
-                  </p>
-                </div>
-              ) : (
-                <ul {...gesture.handlers} data-keyboard-primary tabIndex={-1} aria-label="Focus order and targets" className="task-reorder-list space-y-2 max-h-[500px] overflow-y-auto pr-0.5" style={{ touchAction: 'pan-y pinch-zoom' }}>
-                  {draft.map((target, index) => {
-                    const isDragging = gesture.activeId === target.taskId;
-                    return (
-                      <li
-                        key={target.taskId}
-                        id={target.taskId}
-                        data-task-reorder-row={target.taskId}
-                        data-reorder-label={target.taskTitle}
-                        style={{ overflow: 'visible' }}
+              <ul
+                {...gesture.handlers}
+                data-focus-queue-scroll
+                data-keyboard-primary
+                tabIndex={-1}
+                aria-label="Focus order and targets"
+                className="task-reorder-list min-h-0 flex-1 space-y-2 overflow-y-auto p-4 overscroll-contain"
+                style={{ touchAction: 'pan-y pinch-zoom' }}
+              >
+                {draft.map((target, index) => {
+                  const isDragging = gesture.activeId === target.taskId;
+                  return (
+                    <li
+                      key={target.taskId}
+                      id={target.taskId}
+                      data-task-reorder-row={target.taskId}
+                      data-reorder-label={target.taskTitle}
+                      style={{ overflow: 'visible' }}
+                    >
+                      <div
+                        data-task-reorder-content
+                        className={`group app-panel-fill rounded-xl border p-3 transition-[background-color,border-color,box-shadow] duration-150 relative select-none ${
+                          isDragging
+                            ? 'border-primary/60 bg-card shadow-lg ring-1 ring-primary/40 z-10 cursor-grabbing'
+                            : keyboardDrag?.id === target.taskId
+                            ? 'ring-2 ring-primary bg-primary/5 border-primary/50'
+                            : 'border-border/70 hover:border-primary/40 shadow-xs'
+                        }`}
                       >
-                        <div
-                          data-task-reorder-content
-                          className={`group app-panel-fill rounded-xl border p-3 transition-[background-color,border-color,box-shadow] duration-150 relative select-none ${
-                            isDragging
-                              ? 'border-primary/60 bg-card shadow-lg ring-1 ring-primary/40 z-10 cursor-grabbing'
-                              : keyboardDrag?.id === target.taskId
-                              ? 'ring-2 ring-primary bg-primary/5 border-primary/50'
-                              : 'border-border/70 hover:border-primary/40 shadow-xs'
-                          }`}
-                        >
-                          <div className="flex items-center gap-2">
-                            <span
-                              data-task-open
-                              className="cursor-grab text-muted-foreground/60 hover:text-primary transition-colors active:cursor-grabbing p-0.5 touch-none"
-                              aria-hidden="true"
-                            >
-                              <GripVertical className="h-3.5 w-3.5" />
-                            </span>
-                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 font-mono text-[10px] font-bold text-primary">
-                              {index + 1}
-                            </span>
-                            <span
-                              data-keyboard-item={target.taskId}
-                              tabIndex={0}
-                              role={draft.length > 1 ? 'button' : undefined}
-                              aria-label={draft.length > 1 ? `Reorder ${target.taskTitle}, position ${index + 1} of ${draft.length}` : undefined}
-                              aria-describedby={draft.length > 1 ? reorderHelpId : undefined}
-                              aria-pressed={draft.length > 1 ? keyboardDrag?.id === target.taskId : undefined}
-                              onKeyDown={event => keyboardReorder(event, target)}
-                              onClick={event => {
-                                if (event.detail !== 0 || draft.length < 2) return;
-                                setKeyboardDrag(current => current?.id === target.taskId ? undefined : { id: target.taskId, order: ids });
-                                setAnnouncement(`${target.taskTitle}, position ${index + 1} of ${ids.length}.`);
-                              }}
-                              className="min-w-0 flex-1 cursor-grab break-words rounded text-xs font-semibold text-foreground tracking-tight focus-visible:outline focus-visible:outline-primary active:cursor-grabbing"
-                            >
-                              {target.taskTitle}
-                            </span>
-                            
-                            <div className="flex items-center gap-1.5 shrink-0">
-                              <button
-                                type="button"
-                                disabled={savingQueue || !eligible(target)}
-                                onClick={() => void saveDraft(target.taskId)}
-                                className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40"
-                              >
-                                Focus now
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => setDraft(items => items.filter(item => item.taskId !== target.taskId))}
-                                aria-label={`Remove ${target.taskTitle} from queue`}
-                                className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition"
-                              >
-                                <X className="h-3.5 w-3.5" />
-                              </button>
-                            </div>
-                          </div>
+                        <div className="flex items-center gap-2">
+                          <span
+                            data-task-open
+                            className="cursor-grab text-muted-foreground/60 hover:text-primary transition-colors active:cursor-grabbing p-0.5 touch-none"
+                            aria-hidden="true"
+                          >
+                            <GripVertical className="h-3.5 w-3.5" />
+                          </span>
+                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 font-mono text-[10px] font-bold text-primary tabular-nums">
+                            {index + 1}
+                          </span>
+                          <span
+                            data-keyboard-item={target.taskId}
+                            tabIndex={0}
+                            role={draft.length > 1 ? 'button' : undefined}
+                            aria-label={draft.length > 1 ? `Reorder ${target.taskTitle}, position ${index + 1} of ${draft.length}` : target.taskTitle}
+                            aria-describedby={draft.length > 1 ? reorderHelpId : undefined}
+                            aria-pressed={draft.length > 1 ? keyboardDrag?.id === target.taskId : undefined}
+                            onKeyDown={event => keyboardReorder(event, target)}
+                            onClick={event => {
+                              if (event.detail !== 0 || draft.length < 2) return;
+                              setKeyboardDrag(current => current?.id === target.taskId ? undefined : { id: target.taskId, order: ids });
+                              setAnnouncement(`${target.taskTitle}, position ${index + 1} of ${ids.length}.`);
+                            }}
+                            className="min-w-0 flex-1 cursor-grab break-words rounded text-xs font-semibold text-foreground tracking-tight focus-visible:outline focus-visible:outline-primary active:cursor-grabbing"
+                          >
+                            {target.taskTitle}
+                          </span>
 
-                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 pl-7">
-                            <TaskProgressText taskId={target.taskId} progress={progress} live={false} target={target.targetSeconds} compact />
-                            <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ml-auto bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50">
-                              <Clock className="h-3 w-3 text-primary" />
-                              <span>Limit</span>
-                              <input
-                                type="number"
-                                min="1"
-                                step="1"
-                                inputMode="numeric"
-                                placeholder="None"
-                                aria-label={`Focus time limit in minutes for ${target.taskTitle}`}
-                                value={target.targetSeconds ? target.targetSeconds / 60 : ''}
-                                onChange={event => {
-                                  const minutes = event.target.valueAsNumber;
-                                  if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return;
-                                  setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item));
-                                }}
-                                className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground text-center focus:outline-none focus:ring-1 focus:ring-primary"
-                              />
-                              <span>min</span>
-                            </label>
+                          <div className="flex items-center gap-1.5 shrink-0">
+                            <button
+                              type="button"
+                              disabled={savingQueue || !eligible(target)}
+                              onClick={() => void saveDraft(target.taskId)}
+                              className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40"
+                            >
+                              Focus now
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setDraft(items => items.filter(item => item.taskId !== target.taskId))}
+                              aria-label={`Remove ${target.taskTitle} from queue`}
+                              className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition"
+                            >
+                              <X className="h-3.5 w-3.5" />
+                            </button>
                           </div>
                         </div>
-                      </li>
-                    );
-                  })}
-                </ul>
-              )}
-            </div>
-          </div>
-        </div>
 
-        <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-muted/20 px-6 py-4">
-          <span className="text-xs font-medium text-muted-foreground">
-            {kind === 'Habits' ? session?.focusHabit ? `Tracking ${session.focusHabit.name}` : 'No habit selected' : `${draft.length} items in focus queue`}
-          </span>
-          <div className="flex items-center gap-2.5">
-            <Dialog.Close className="rounded-xl border border-border px-4 py-2.5 text-xs font-semibold hover:bg-muted transition">Cancel</Dialog.Close>
-            <button type="button" disabled={savingQueue || Boolean(keyboardDrag || gesture.activeId)} onClick={() => { if (kind === 'Habits') closePicker(); else void saveDraft(); }} className="rounded-xl bg-primary px-5 py-2.5 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40">
-              {kind === 'Habits' ? 'Done' : `Save queue · ${draft.length}`}
-            </button>
-          </div>
-        </footer>
+                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 pl-7">
+                          <TaskProgressText taskId={target.taskId} progress={progress} live={false} target={target.targetSeconds} compact />
+                          <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ml-auto bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50">
+                            <Clock className="h-3 w-3 text-primary" />
+                            <span>Limit</span>
+                            <input
+                              type="number"
+                              min="1"
+                              step="1"
+                              inputMode="numeric"
+                              placeholder="None"
+                              aria-label={`Focus time limit in minutes for ${target.taskTitle}`}
+                              value={target.targetSeconds ? target.targetSeconds / 60 : ''}
+                              onChange={event => {
+                                const minutes = event.target.valueAsNumber;
+                                if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return;
+                                setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item));
+                              }}
+                              className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground text-center focus:outline-none focus:ring-1 focus:ring-primary"
+                            />
+                            <span>min</span>
+                          </label>
+                        </div>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            </aside>
+          )}
+        </CssPresence>
       </Dialog.Content>
     </Dialog.Portal></Dialog.Root>
 

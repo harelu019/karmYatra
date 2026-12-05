@@ -1,7 +1,7 @@
 import type { SegmentTask, TaskPriority, TaskStatus } from '@/types/tasks';
 import { parseLocalDateId, toLocalDateId } from './localDate';
 
-const views = ['today', 'day', 'upcoming', 'overdue', 'recurring', 'history'] as const;
+const views = ['today', 'day', 'upcoming', 'overdue', 'recurring', 'history', 'grid'] as const;
 const sorts = ['default', 'date', 'priority', 'title'] as const;
 const statuses = ['pending', 'finished', 'dropped'] as const;
 export const TASK_LIST_WINDOW = 14;
@@ -211,7 +211,7 @@ interface TaskListInput {
 }
 
 export function makeTaskListSections({ route, todayId, savedTasks, savedIds, dayTasks, dateWindow, searchIndex }: TaskListInput): TaskListSection[] {
-  if (route.view === 'recurring') return [];
+  if (route.view === 'recurring' || route.view === 'grid') return [];
   const terms = route.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const source = route.scope === 'all' || route.view === 'history' || route.view === 'overdue'
     ? savedTasks : dayTasks;

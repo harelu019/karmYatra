@@ -26,26 +26,27 @@ test('activity-day search combines recurring and saved tasks once, with known st
 });
 
 test('insertTextIntoInput inserts string at cursor and updates value correctly', () => {
-  const fakeInput = {
+  const state = {
     value: 'todo',
     selectionStart: 4,
     selectionEnd: 4,
     setSelectionRange(start: number, end: number) {
-      this.selectionStart = start;
-      this.selectionEnd = end;
+      state.selectionStart = start;
+      state.selectionEnd = end;
     },
     dispatchEvent() {
       return true;
     },
-  } as unknown as HTMLInputElement;
+  };
+  const fakeInput = state as unknown as HTMLInputElement;
 
   insertTextIntoInput(fakeInput, '/');
-  assert.equal(fakeInput.value, 'todo/');
-  assert.equal(fakeInput.selectionStart, 5);
+  assert.equal(state.value, 'todo/');
+  assert.equal(state.selectionStart, 5);
 
-  fakeInput.selectionStart = 2;
-  fakeInput.selectionEnd = 2;
+  state.selectionStart = 2;
+  state.selectionEnd = 2;
   insertTextIntoInput(fakeInput, '/');
-  assert.equal(fakeInput.value, 'to/do/');
-  assert.equal(fakeInput.selectionStart, 3);
+  assert.equal(state.value, 'to/do/');
+  assert.equal(state.selectionStart, 3);
 });

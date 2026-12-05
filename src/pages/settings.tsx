@@ -177,8 +177,8 @@ function ShortcutRemapper({ bindings, onChange, target }: {
         <button type="button" onClick={() => { setResetError(''); onChange('__reset__', ''); }} className="text-xs text-primary hover:underline">Reset to new defaults</button>
       </div>
     </div>
-    <Input type="search" aria-label="Filter key bindings" placeholder="Filter by action or key" value={query}
-      onChange={event => setQuery(event.target.value)} className="h-9 text-xs" />
+    <WorkspaceSearchInput aria-label="Filter key bindings" placeholder="Filter by action or key" value={query}
+      onValueChange={setQuery} containerClassName="w-full" />
     {resetError && <p role="alert" className="text-xs text-destructive">{resetError}</p>}
     <div className="grid gap-x-5 lg:grid-cols-2">
       {visible.map(item => {

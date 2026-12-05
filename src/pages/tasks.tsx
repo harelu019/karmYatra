@@ -11,6 +11,7 @@ import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { RecurringTaskList } from '@/components/tasks/RecurringTaskList';
+import { TaskWeeklyGrid, TaskWeekNavigation } from '@/components/tasks/TaskWeeklyGrid';
 import { TaskBulkDrawer } from '@/components/tasks/TaskBulkDrawer';
 import { TaskSection, type TaskRowAction } from '@/components/tasks/TaskListRows';
 import { TaskDateNavigation, TaskListToolbar } from '@/components/tasks/TaskListToolbar';
@@ -45,10 +46,10 @@ type StatusAction = Extract<TaskRowAction, 'complete' | 'reopen'>;
 type StatusOverlay = TaskStatusOverlay & { action: StatusAction };
 
 const closedSections = new Set(['finished', 'dropped']);
-const titles = { today: 'Today', day: 'Tasks for this day', upcoming: 'Upcoming', overdue: 'Overdue', recurring: 'Recurring', history: 'History' };
+const titles = { today: 'Today', day: 'Tasks for this day', upcoming: 'Upcoming', overdue: 'Overdue', recurring: 'Recurring', history: 'History', grid: 'Weekly grid' };
 const emptyMessages = {
   today: 'Nothing planned for today.', day: 'Nothing planned for this date.', upcoming: 'Nothing planned in this date range.',
-  overdue: 'No overdue tasks.', recurring: 'No recurring tasks yet.', history: 'No tasks in this history view.',
+  overdue: 'No overdue tasks.', recurring: 'No recurring tasks yet.', history: 'No tasks in this history view.', grid: 'Nothing planned this week.',
 };
 
 function errorMessage(error: unknown) {
@@ -96,6 +97,8 @@ export default function TasksPage() {
   const [modalError, setModalError] = useState('');
   const [moveConfirmation, setMoveConfirmation] = useState('');
   const [notice, setNotice] = useState('');
+  const [gridWeekDate, setGridWeekDate] = useState(() => new Date(`${todayId}T12:00:00`));
+  const [gridSelectedDay, setGridSelectedDay] = useState(() => todayId);
 
   const displayedDate = route.view === 'today' ? todayId : route.view === 'day' ? route.date : '';
   const tomorrow = shiftTaskDate(todayId, 1);
@@ -139,7 +142,8 @@ export default function TasksPage() {
   const visibleIds = useMemo(() => new Set(visible.flatMap((section) => section.entries.map(({ task }) => task.id))), [visible]);
   const visibleSelection = useMemo(() => visibleTaskSelection(selected, visibleIds), [selected, visibleIds]);
   const isRecurringView = route.view === 'recurring';
-  const selecting = !isRecurringView && (bulkMode || visibleSelection.size > 0);
+  const isGridView = route.view === 'grid';
+  const selecting = !isRecurringView && !isGridView && (bulkMode || visibleSelection.size > 0);
   const pendingSection = visible.find((section) => section.id === 'pending');
   const pendingRows = pendingSection?.entries ?? [];
   const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && !filtering;
@@ -573,7 +577,7 @@ export default function TasksPage() {
         <TaskTrash open={trashOpen} onOpenChange={setTrashOpen} />
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
           overdueCount={overdueCount} templateCount={tasks.taskTemplates.length}
-          canBulkEdit={!isRecurringView} bulkMode={selecting} bulkDisabled={!tasks.loading && visibleIds.size === 0}
+          canBulkEdit={!isRecurringView && !isGridView} bulkMode={selecting} bulkDisabled={!tasks.loading && visibleIds.size === 0}
           selectedCount={visibleSelection.size}
           searchInputRef={searchInputRef}
           filtersOpen={filtersOpen}
@@ -596,11 +600,22 @@ export default function TasksPage() {
                 {displayedDate && route.scope === 'view' && <div key={displayedDate} className="tasks-view-enter"><PlanningFeedback tasks={dayTasks} dateId={displayedDate} compact inline /></div>}
               </div>
               <div className="flex flex-wrap items-center gap-2">
-                <TaskDateNavigation todayId={todayId} date={displayedDate} onDate={openDate} />
+                {isGridView && route.scope === 'view' ? (
+                  <TaskWeekNavigation
+                    todayId={todayId}
+                    weekDate={gridWeekDate}
+                    onWeekChange={setGridWeekDate}
+                    onSelectedDayChange={setGridSelectedDay}
+                  />
+                ) : (
+                  <TaskDateNavigation todayId={todayId} date={displayedDate} onDate={openDate} />
+                )}
               </div>
             </div>
-            <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate} placeholder={'Add task for ' + captureLabel}
-              compact onAddTask={capture} className="tasks-capture" />
+            {!isGridView && (
+              <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate} placeholder={'Add task for ' + captureLabel}
+                compact onAddTask={capture} className="tasks-capture" />
+            )}
             {upcoming && <div className="flex flex-wrap items-center justify-between gap-2">
               <span className="text-sm text-muted-foreground" aria-live="polite">{formatTaskDate(windowStart)} – {formatTaskDate(windowEnd)}</span>
               <div className="flex gap-1">
@@ -618,7 +633,16 @@ export default function TasksPage() {
             </div>}
             <div key={listKey} className="tasks-view-enter space-y-3" aria-busy={tasks.loading || filtering}>
               {tasks.loading ? <div className="space-y-2" aria-label="Loading tasks">{[0, 1, 2].map((id) => <Skeleton key={id} className="h-12" />)}</div>
-                : route.view === 'recurring' ? <RecurringTaskList storedTasks={tasks.storedTasks} todayId={todayId} filter={hasFilters ? recurringFilter : undefined}
+                : isGridView && route.scope === 'view' ? (
+                  <TaskWeeklyGrid
+                    weekDate={gridWeekDate}
+                    selectedDay={gridSelectedDay}
+                    onSelectedDayChange={setGridSelectedDay}
+                    onOpenDate={openDate}
+                    onInspectTask={(task) => updateRoute({ taskId: task.id })}
+                    filterTask={hasFilters ? recurringFilter : undefined}
+                  />
+                ) : route.view === 'recurring' ? <RecurringTaskList storedTasks={tasks.storedTasks} todayId={todayId} filter={hasFilters ? recurringFilter : undefined}
                   onOpenTask={(id) => updateRoute({ taskId: id })} onOpenDate={openDate} />
                   : <>
                     {count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => (
@@ -647,7 +671,7 @@ export default function TasksPage() {
                       <span>{hasFilters || route.scope === 'all' ? 'No tasks match these filters.' : emptyMessages[route.view]}</span>
                     </div>}
                   </>}
-              {route.view !== 'recurring' && !sectionsPageIndependently && openCount > TASK_LIST_PAGE_SIZE && <div className="flex flex-wrap items-center justify-between gap-2">
+              {!isGridView && route.view !== 'recurring' && !sectionsPageIndependently && openCount > TASK_LIST_PAGE_SIZE && <div className="flex flex-wrap items-center justify-between gap-2">
                 <Button variant="outline" size="sm" disabled={!offset} onClick={() => setPageOffset(offset - TASK_LIST_PAGE_SIZE)}>Previous tasks</Button>
                 <span role="status" className="text-xs tabular-nums text-muted-foreground">{offset + 1}–{Math.min(offset + TASK_LIST_PAGE_SIZE, openCount)} of {openCount}</span>
                 <Button variant="outline" size="sm" disabled={offset + TASK_LIST_PAGE_SIZE >= openCount} onClick={() => setPageOffset(offset + TASK_LIST_PAGE_SIZE)}>Next tasks</Button>
