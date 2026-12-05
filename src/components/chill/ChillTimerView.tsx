@@ -14,6 +14,7 @@ import { useSettings } from '@/context/SettingsContext';
 import { canHandleFocusShortcut, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted } from '@/hooks/useKeyboardShortcuts';
 import { openImmersion } from '@/components/focus/FocusStage';
 import { useChillSessions } from '@/hooks/useChillSessions';
+import { requestFocusedDelete } from '@/components/FocusedDelete';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { chillAlertTime, chillSecondsWithin, formatChillClock, validChillDuration } from '@/utils/chillTime';
@@ -63,7 +64,7 @@ export function ChillTimerView() {
   const [, navigate] = useLocation();
   const { settings } = useSettings();
   const { sessions: focusSessions } = useFocusSessions();
-  const { sessions, loading, error, pendingCount, syncFailed, retry } = useChillSessions();
+  const { sessions, loading, error, pendingCount, syncFailed, retry, remove: removeChillSession } = useChillSessions();
   const { todayId, boundaryHour } = useActivityDay();
   const { chill, activeSession, chillPreferences, updateChillPreferences, updateChillAlerts } = timer;
   const { mode } = chillPreferences;
@@ -104,17 +105,34 @@ export function ChillTimerView() {
       ) {
         return;
       }
-      const binding = shortcutBinding(settings.keyboardBindings, 'focus:zen');
-      if (shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding)) {
+      const matches = (id: string) => {
+        const binding = shortcutBinding(settings.keyboardBindings, id);
+        return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
+      };
+      if (matches('focus:toggle')) {
+        event.preventDefault();
+        if (event.target instanceof HTMLElement && event.target.closest('[data-focus-view-tabs]')) {
+          event.target.blur();
+          document.getElementById('workspace-main')?.focus({ preventScroll: true });
+        }
+        if (chill) {
+          void timer.stopChill(Date.now(), chill.id);
+        } else if (valid && !timer.breakStartBlockedReason) {
+          timer.startChill(chillPreferences);
+        }
+      } else if (chill && matches('focus:end')) {
+        event.preventDefault();
+        void timer.stopChill(Date.now(), chill.id);
+      } else if (matches('focus:zen')) {
         event.preventDefault();
         openImmersion('standalone-break');
       }
     };
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
-  }, [settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
+  }, [chill, chillPreferences, settings.enableCharacterShortcuts, settings.enableShortcuts, settings.keyboardBindings, timer, valid]);
 
-  return <div className="flex min-h-0 flex-col gap-4 overflow-y-auto">
+  return <div data-keyboard-primary tabIndex={-1} className="flex min-h-0 flex-col gap-4 overflow-y-auto outline-none">
     <section aria-label="Break timer" className="app-panel-fill flex flex-col items-center gap-5 rounded-3xl border border-teal-600/25 px-4 py-6 sm:px-8 sm:py-8">
       <div className="flex items-center gap-2 text-sm font-semibold text-teal-700 dark:text-teal-300"><Coffee aria-hidden="true" size={17} /> Break Time</div>
       <CssCollapse open={!chill}><div role="group" data-keyboard-tabs aria-label="Timer mode" className="inline-flex gap-1 rounded-xl bg-muted p-1">
@@ -133,8 +151,8 @@ export function ChillTimerView() {
         }} /></label>
       </div></CssCollapse>
       <div className="flex flex-wrap items-center justify-center gap-2">
-        {chill ? <Button onClick={() => timer.stopChill(Date.now(), chill.id)}><Square size={16} /> End Break</Button> :
-          <Button disabled={!valid || Boolean(timer.breakStartBlockedReason)} onClick={start}><Play size={16} /> Start Break</Button>}
+        {chill ? <Button data-timer-primary data-keyboard-fallback onClick={() => timer.stopChill(Date.now(), chill.id)}><Square size={16} /> End Break</Button> :
+          <Button data-timer-primary data-keyboard-fallback disabled={!valid || Boolean(timer.breakStartBlockedReason)} onClick={start}><Play size={16} /> Start Break</Button>}
       </div>
       {timer.breakStartError && !chill && !timer.breakStartBlockedReason && <p role="alert" className="text-center text-xs text-destructive">{timer.breakStartError}</p>}
       {!chill && timer.breakStartBlockedReason && <p role="status" className="text-center text-xs text-muted-foreground">{timer.breakStartBlockedReason}</p>}
@@ -158,7 +176,16 @@ export function ChillTimerView() {
       {error && <p role="status" className="text-sm text-destructive">{error}</p>}
       {!loading && sessions.length === 0 && <p className="text-sm text-muted-foreground">Your saved Break sessions will appear here.</p>}
       {conflicts.size > 0 && <p role="status" className="mb-2 rounded-lg bg-amber-500/10 p-2 text-xs text-amber-800 dark:text-amber-200">Some recorded sessions overlap. Open a marked session to correct its times.</p>}
-      {sessions.slice(0, limit).map(session => <button type="button" key={session.id} onClick={event => { setSessionOpener(event.currentTarget); if (isCurrentCycleBreak(session, activeSession)) navigate('/focus'); else setEditing(session); }} className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted focus-visible:outline focus-visible:outline-ring">
+      {sessions.slice(0, limit).map(session => <button type="button" key={session.id} data-keyboard-item={`chill:${session.id}`} onKeyDown={event => {
+        if (!isCurrentCycleBreak(session, activeSession)) {
+          requestFocusedDelete(event, settings, {
+            title: 'Delete break session?',
+            description: 'This permanently deletes the recorded break session.',
+            confirm: 'Delete break',
+            run: () => removeChillSession(session.id),
+          });
+        }
+      }} onClick={event => { setSessionOpener(event.currentTarget); if (isCurrentCycleBreak(session, activeSession)) navigate('/focus'); else setEditing(session); }} className="flex w-full items-center justify-between gap-3 rounded-lg px-2 py-2 text-left text-sm hover:bg-muted focus-visible:outline focus-visible:outline-ring">
         <span className="min-w-0">
           <span className="mb-0.5 block text-[10px] font-medium text-muted-foreground">{session.id.startsWith('cycle_break_') ? 'Session break' : session.source === 'untracked' ? 'Logged break' : 'Standalone break'}</span>
           <span className="flex items-center gap-1.5">

@@ -1,6 +1,7 @@
 import { useId, useState, type MouseEventHandler, type ReactNode } from 'react';
-import { Bell, Check, FileText, Play, Repeat, Target } from 'lucide-react';
+import { Bell, Check, FileText, Pause, Play, Repeat, Target } from 'lucide-react';
 import { useGoals } from '@/hooks/useGoals';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { useSettings } from '@/context/SettingsContext';
 import { CssCollapse } from '@/components/ui/css-motion';
@@ -34,12 +35,16 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
   metadata, trailing, onComplete, onFocus }: TaskRowBodyProps) {
   const { settings } = useSettings();
   const { goals } = useGoals();
+  const { activeSession } = useFocusTimer();
   const goal = task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
   const [notesOpen, setNotesOpen] = useState(false);
   const notesId = useId();
   const subtasks = task.subtasks ?? [];
   const trimmedNotes = task.notes?.trim() ?? '';
   const hasNotes = trimmedNotes.length > 0;
+  const isThisTaskRunning = activeSession?.taskId === task.id && activeSession?.phase === 'focus' && activeSession?.status === 'running';
+  const isThisTaskPaused = activeSession?.taskId === task.id && activeSession?.phase === 'focus' && activeSession?.status === 'paused'
+    && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.hasStarted));
 
   return (
     <div className="flex w-full min-w-0 flex-col">
@@ -93,9 +98,19 @@ export function TaskRowBody({ task, category, recordedMinutes, completed, disabl
             <span className="text-[10px] tabular-nums text-muted-foreground">{duration(task.estimatedMinutes)}</span>
           </div>
           {!selecting && !completed && task.status !== 'dropped' ? <button type="button" disabled={disabled} onClick={onFocus}
-            data-keyboard-start-focus aria-label={`Start focus on ${task.title}`} title="Start focus timer on this task"
-            className="flex h-8 w-8 items-center justify-center rounded-xl bg-primary/10 text-primary shadow-xs transition-[background-color,color,transform] duration-200 hover:bg-primary hover:text-primary-foreground active:scale-95 disabled:opacity-50">
-            <Play className="ml-0.5 h-3.5 w-3.5 fill-current" />
+            data-keyboard-start-focus data-focus-running={isThisTaskRunning || undefined}
+            aria-pressed={isThisTaskRunning}
+            aria-label={isThisTaskRunning ? `Pause focus on ${task.title}` : isThisTaskPaused ? `Resume focus on ${task.title}` : `Start focus on ${task.title}`}
+            title={isThisTaskRunning ? 'Pause focus timer' : isThisTaskPaused ? 'Resume focus timer' : 'Start focus timer on this task'}
+            className={`relative flex h-8 w-8 items-center justify-center rounded-xl shadow-xs transition-[background-color,color,transform,box-shadow] duration-200 active:scale-95 disabled:opacity-50 ${
+              isThisTaskRunning
+                ? 'bg-primary text-primary-foreground shadow-sm hover:bg-primary/90'
+                : 'bg-primary/10 text-primary hover:bg-primary hover:text-primary-foreground'
+            }`}>
+            <span className="relative flex size-4 items-center justify-center" aria-hidden="true">
+              <Play className={`ml-0.5 absolute size-3.5 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${isThisTaskRunning ? 'scale-50 rotate-45 opacity-0' : 'scale-100 rotate-0 opacity-100'}`} />
+              <Pause className={`absolute size-3.5 fill-current transition-[opacity,transform] duration-200 ease-out motion-reduce:transition-none ${isThisTaskRunning ? 'scale-100 rotate-0 opacity-100' : 'scale-50 -rotate-45 opacity-0'}`} />
+            </span>
           </button> : <span className="w-8" aria-hidden="true" />}
           {trailing}
         </div>

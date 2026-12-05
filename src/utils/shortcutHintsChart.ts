@@ -15,6 +15,7 @@ export interface ShortcutHintGroup {
 
 export interface ContextualHintsOptions {
   route: string;
+  subTab?: string;
   hasFocusedItem: boolean;
   bindings: Record<string, string>;
   enableCharacterShortcuts: boolean;
@@ -40,14 +41,16 @@ const ROUTE_TITLES: Record<string, string> = {
   '/guide': 'Guide',
 };
 
-export function routeHintTitle(route: string): string {
+export function routeHintTitle(route: string, subTab?: string): string {
   const clean = route.split('?')[0] || '/';
-  return ROUTE_TITLES[clean] ?? 'This screen';
+  const base = ROUTE_TITLES[clean] ?? 'This screen';
+  return subTab ? `${base} · ${subTab}` : base;
 }
 
 export function buildContextualHintsChart(options: ContextualHintsOptions): ShortcutHintGroup[] {
   const {
     route,
+    subTab,
     hasFocusedItem,
     bindings,
     enableCharacterShortcuts,
@@ -55,6 +58,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     includeTrophies = false,
   } = options;
   const cleanRoute = route.split('?')[0] || '/';
+  const normalizedSubTab = subTab?.trim().toLowerCase() ?? '';
 
   const resolve = (id: string, label: string): ShortcutHintItem | null => {
     if (id === 'nav:b' && !includeTaskBoards) return null;
@@ -85,10 +89,11 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     screenItems = compact([
       resolve('nav:list', 'Focus task list'),
       resolve('list:delete', 'Trash focused task'),
-      resolve('tasks:search', 'Search tasks'),
+      resolve('tasks:search', 'Toggle search (// for /)'),
       resolve('tasks:filter', 'Toggle filters'),
       resolve('view:clearFilters', 'Clear filters'),
       resolve('view:new', 'New task'),
+      { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
       resolve('tab:previous', 'Previous view'),
       resolve('tab:next', 'Next view'),
       resolve('task:undo', 'Undo'),
@@ -100,6 +105,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('tasks:filter', 'Range & filters'),
       resolve('view:clearFilters', 'Reset filters'),
       resolve('view:new', 'Add task'),
+      resolve('list:delete', 'Trash focused task'),
       resolve('tab:previous', 'Previous view / range'),
       resolve('tab:next', 'Next view / range'),
       { id: 'boards:arrows', label: 'Move across cards', binding: 'Arrow keys' },
@@ -116,7 +122,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('schedule:newEvent', 'New event'),
       resolve('schedule:add', 'Open Add menu'),
       resolve('schedule:tasks', 'Day’s Tasks'),
-      resolve('view:search', 'Search day’s tasks'),
+      resolve('view:search', 'Search day’s tasks (// for /)'),
       resolve('schedule:plans', 'Reusable Plans'),
       resolve('schedule:dock', 'Panel row / column'),
       resolve('list:delete', 'Delete focused item'),
@@ -128,40 +134,78 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('day:tomorrow', 'Tomorrow'),
       resolve('view:new', 'Add block'),
       resolve('nav:list', 'Focus blocks'),
+      resolve('list:delete', 'Delete focused block'),
     ]);
   } else if (cleanRoute === '/focus') {
-    screenItems = compact([
-      resolve('focus:toggle', 'Start / pause'),
-      resolve('focus:mode', 'Cycle mode'),
-      resolve('focus:skip', 'Skip phase'),
-      resolve('focus:queue', 'Focus queue'),
-      resolve('focus:prevTask', 'Prev queue task'),
-      resolve('focus:nextTask', 'Next queue task'),
-      resolve('focus:markDone', 'Mark task done'),
-      resolve('focus:zen', 'Zen display'),
-      resolve('focus:end', 'End session'),
-      resolve('inspiration', 'Break inspiration'),
-      resolve('focus:ambient', 'Ambient sound'),
-      resolve('focus:notes', 'Session notes'),
-      resolve('focus:distraction', 'Park distraction'),
-      resolve('tab:previous', 'Previous Focus view'),
-      resolve('tab:next', 'Next Focus view'),
-    ]);
+    if (normalizedSubTab.startsWith('break')) {
+      screenItems = compact([
+        resolve('focus:toggle', 'Start / end break'),
+        resolve('focus:end', 'End break'),
+        resolve('focus:zen', 'Zen break display'),
+        resolve('inspiration', 'Break inspiration'),
+        resolve('focus:ambient', 'Ambient sound'),
+        resolve('focus:notes', 'Break notes'),
+        resolve('list:delete', 'Delete focused break'),
+        { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
+        resolve('tab:previous', 'Previous Focus view'),
+        resolve('tab:next', 'Next Focus view'),
+      ]);
+    } else if (normalizedSubTab.startsWith('stats')) {
+      screenItems = compact([
+        resolve('view:search', 'Search history (// for /)'),
+        resolve('list:delete', 'Delete focused session'),
+        resolve('nav:list', 'Focus history list'),
+        { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
+        resolve('tab:previous', 'Previous Focus view'),
+        resolve('tab:next', 'Next Focus view'),
+      ]);
+    } else if (normalizedSubTab.startsWith('notes')) {
+      screenItems = compact([
+        resolve('view:search', 'Search notes (// for /)'),
+        resolve('nav:list', 'Focus notes list'),
+        { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
+        resolve('tab:previous', 'Previous Focus view'),
+        resolve('tab:next', 'Next Focus view'),
+      ]);
+    } else {
+      screenItems = compact([
+        resolve('focus:toggle', 'Start / pause'),
+        resolve('focus:mode', 'Cycle mode'),
+        resolve('focus:skip', 'Skip phase'),
+        resolve('focus:queue', 'Focus queue'),
+        resolve('focus:prevTask', 'Prev queue task'),
+        resolve('focus:nextTask', 'Next queue task'),
+        resolve('focus:markDone', 'Mark task done'),
+        resolve('focus:zen', 'Zen display'),
+        resolve('focus:end', 'End session'),
+        resolve('inspiration', 'Break inspiration'),
+        resolve('focus:ambient', 'Ambient sound'),
+        resolve('focus:notes', 'Session notes'),
+        resolve('focus:distraction', 'Park distraction'),
+        { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
+        resolve('tab:previous', 'Previous Focus view'),
+        resolve('tab:next', 'Next Focus view'),
+      ]);
+    }
   } else if (cleanRoute === '/goals') {
     screenItems = compact([
       resolve('view:new', 'New goal'),
       resolve('nav:list', 'Focus goal wall'),
+      resolve('list:delete', 'Delete focused goal'),
+      { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
       resolve('tab:previous', 'Wall / Calendar'),
     ]);
   } else if (cleanRoute === '/promises') {
     screenItems = compact([
       resolve('view:new', 'Add promise'),
       resolve('nav:list', 'Focus promise wall'),
+      resolve('list:delete', 'Delete focused promise'),
+      { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
       resolve('tab:previous', 'Active / Archived'),
     ]);
   } else if (cleanRoute === '/habit-tracker') {
     screenItems = compact([
-      resolve('view:search', 'Search habits'),
+      resolve('view:search', 'Toggle search (// for /)'),
       resolve('view:new', 'New habit'),
       resolve('tasks:filter', 'Archived / filters'),
       resolve('view:clearFilters', 'Clear search'),
@@ -169,7 +213,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     ]);
   } else if (cleanRoute === '/accomplishments') {
     screenItems = compact([
-      resolve('archive:search', 'Search archive'),
+      resolve('archive:search', 'Toggle search (// for /)'),
       resolve('tasks:filter', 'Focus filters'),
       resolve('view:clearFilters', 'Clear filters'),
       resolve('nav:list', 'Focus entries'),
@@ -178,13 +222,15 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     screenItems = compact([
       resolve('tasks:filter', 'Time range filters'),
       resolve('view:clearFilters', 'Reset range'),
+      { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },
       resolve('tab:next', 'Next tab'),
       resolve('analysis:digest', 'Save digest'),
     ]);
   } else if (cleanRoute === '/settings') {
     screenItems = compact([
-      resolve('view:search', 'Search settings'),
+      resolve('view:search', 'Toggle search (// for /)'),
       resolve('view:clearFilters', 'Clear search'),
+      { id: 'tabs:arrows', label: 'Switch category', binding: 'ArrowLeft / ArrowRight' },
       resolve('tab:previous', 'Previous category'),
       resolve('tab:next', 'Next category'),
     ]);
@@ -230,7 +276,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
 
   const groups: ShortcutHintGroup[] = [];
   if (screenItems.length) {
-    groups.push({ id: 'screen', title: routeHintTitle(cleanRoute), items: screenItems });
+    groups.push({ id: 'screen', title: routeHintTitle(cleanRoute, subTab), items: screenItems });
   }
   if (focusedItems.length) {
     groups.push({ id: 'focused', title: 'Focused item', items: focusedItems });

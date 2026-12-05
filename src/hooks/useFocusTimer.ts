@@ -1381,6 +1381,43 @@ function useFocusTimerEngine() {
     return getActiveSession()?.status === 'running';
   });
 
+  const toggleFocusTask = (target: FocusTaskTarget) => runTimerAction(() => {
+    const active = getActiveSession();
+    if (active?.taskId === target.taskId && active.phase === 'focus' && active.status === 'running') {
+      pauseTimerAt(Date.now());
+      return;
+    }
+    if (queuePause.current) {
+      toast.warning('Close the focus queue before starting focus.');
+      return;
+    }
+    if (focusBlockedByChill()) return;
+    if (remoteFocusRef.current) {
+      toast.warning('Finish or pause the timer on your other device before starting this task.');
+      return;
+    }
+    if (active && active.phase !== 'focus') {
+      toast.warning('Finish or skip your current break before focusing on a task.');
+      return;
+    }
+    if (active?.reviewHold) {
+      toast.warning('Complete the pending focus review before starting this task.');
+      return;
+    }
+    if (!isPendingFocusTarget(target)) {
+      toast.warning('This task is no longer available.');
+      return;
+    }
+    if (!active || active.taskId !== target.taskId) {
+      if (!setLinkedTask(target.taskId, target.taskTitle, target.segmentId, target.segmentName, target.categoryId)) return;
+    }
+    const updated = getActiveSession();
+    if (updated?.status !== 'running') {
+      if (hasStartedFocus(updated)) resumeTimer();
+      else startTimer();
+    }
+  });
+
   const setFocusQueue = (queue: FocusTaskTarget[], currentId?: string | null) => {
     const clean = normalizeFocusQueue(queue);
     const target = clean.find(task => task.taskId === currentId) ?? clean.find(isPendingFocusTarget);
@@ -1588,6 +1625,7 @@ function useFocusTimerEngine() {
     switchMode,
     setLinkedTask,
     startFocusTask,
+    toggleFocusTask,
     saveFocusQueueDraft,
     appendFocusQueueTask,
     selectFocusQueueTarget,

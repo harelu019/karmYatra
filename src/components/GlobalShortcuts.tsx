@@ -23,12 +23,24 @@ import { activeKeyboardItems, focusKeyboardElement, focusPrimaryWorkspace, focus
 
 const gridKey = (key: string) => ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key);
 const ownsArrows = (target: HTMLElement) => target.closest('[role="listbox"], [role="tablist"], [role="radiogroup"], [role="menu"], [role="grid"], [role="tree"], select');
-const MODIFIER_HOLD_DELAY_MS = 260;
+const MODIFIER_HOLD_DELAY_MS = 220;
+
+function detectActiveSubTab(): string | undefined {
+  const main = document.getElementById('workspace-main');
+  if (!main) return undefined;
+  const bar = visibleKeyboardElements(main, '[data-keyboard-tabs-primary]')[0];
+  if (!bar) return undefined;
+  const selected = visibleKeyboardElements(bar, 'button, [role="tab"], a[href]')
+    .find(tab => tab.matches('[aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"]), [data-state="active"]'));
+  const text = selected?.textContent?.trim();
+  return text || undefined;
+}
 
 interface HoldHintsState {
   key: 'Alt';
   modifierLabel: string;
   route: string;
+  subTab?: string;
   hasFocusedItem: boolean;
 }
 
@@ -104,6 +116,7 @@ export function GlobalShortcuts() {
             key: 'Alt',
             modifierLabel: 'Alt',
             route: location,
+            subTab: detectActiveSubTab(),
             hasFocusedItem: document.activeElement instanceof HTMLElement && document.activeElement.hasAttribute('data-keyboard-item'),
           });
         }, MODIFIER_HOLD_DELAY_MS);
@@ -316,23 +329,29 @@ export function GlobalShortcuts() {
 
       const tabDirection = matches('tab:previous') ? -1 : matches('tab:next') ? 1 : 0;
       const inlineTabBar = target?.closest<HTMLElement>('[data-keyboard-tabs], [role="tablist"]');
-      const focusArrow = inlineTabBar && !inlineTabBar.hasAttribute('data-keyboard-radix-tabs') &&
-        !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
-        ? event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0 : 0;
-      if (tabDirection || focusArrow) {
+      const arrowDir = !event.altKey && !event.ctrlKey && !event.metaKey && !event.shiftKey
+        ? event.key === 'ArrowLeft' ? -1 : event.key === 'ArrowRight' ? 1 : 0
+        : 0;
+      const focusArrow = inlineTabBar && !inlineTabBar.hasAttribute('data-keyboard-radix-tabs') ? arrowDir : 0;
+      const workspaceArrow = !inlineTabBar && arrowDir && !overlay &&
+        !location.startsWith('/schedule') && !location.startsWith('/daily-blocks') &&
+        !target?.closest('[data-keyboard-filter-bar], [data-keyboard-calendar], [data-keyboard-grid-2d], [data-keyboard-item], [role="slider"], [role="spinbutton"], [role="separator"], [data-goal-id], [contenteditable]')
+        ? arrowDir : 0;
+      if (tabDirection || focusArrow || workspaceArrow) {
         const root = overlay ?? document.getElementById('workspace-main');
         const bar = inlineTabBar ?? (root
           ? visibleKeyboardElements(root, '[data-keyboard-tabs-primary]')[0]
-            ?? visibleKeyboardElements(root, '[data-keyboard-tabs], [role="tablist"]')[0]
+            ?? (tabDirection ? visibleKeyboardElements(root, '[data-keyboard-tabs], [role="tablist"]')[0] : undefined)
           : undefined);
         if (bar) {
           const tabs = visibleKeyboardElements(bar, 'button, [role="tab"], a[href]');
           const current = tabs.findIndex(tab => tab === target || tab.contains(target));
           const selected = tabs.findIndex(tab => tab.matches('[aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"]), [data-state="active"]'));
-          const index = nextWorkspaceTab(tabs.length, current, selected, tabDirection || focusArrow);
+          const index = nextWorkspaceTab(tabs.length, current, selected, tabDirection || focusArrow || workspaceArrow);
           const next = index === undefined ? undefined : tabs[index];
           if (next) return trigger(() => {
-            if (tabDirection) {
+            const keepWorkspaceFocus = Boolean(tabDirection || workspaceArrow);
+            if (keepWorkspaceFocus) {
               const previousNonTabFocus =
                 target && !bar.contains(target) && target !== document.body ? target : null;
               if (next.matches('[role="tab"]') && bar.matches('[data-keyboard-radix-tabs]')) {
@@ -369,7 +388,8 @@ export function GlobalShortcuts() {
                 }
               });
             } else {
-              next.focus();
+              next.click();
+              next.focus({ preventScroll: true });
             }
           });
         }
@@ -392,7 +412,7 @@ export function GlobalShortcuts() {
           return;
         }
         const row = focusedItem.closest('[data-task-reorder-content]');
-        const complete = row?.querySelector<HTMLButtonElement>('[data-keyboard-complete]:not(:disabled)');
+        const complete = row?.querySelector<HTMLButtonElement>('[data-keyboard-complete]:not(:disabled), [data-selection-toggle]:not(:disabled)');
         const menu = row?.querySelector<HTMLButtonElement>('[data-keyboard-item-menu]:not(:disabled)');
         if (matches('list:complete') && complete) return trigger(() => complete.click());
         if (matches('list:actions') && menu) return trigger(() => menu.click());
@@ -428,8 +448,13 @@ export function GlobalShortcuts() {
           });
         }
       }
-      if (!location.startsWith('/tasks') && !location.startsWith('/accomplishments') && matches('view:search')) {
-        const search = visibleKeyboardElements(document, '[data-keyboard-search]:not(:disabled)')[0] as HTMLInputElement | undefined;
+      const isSearchShortcut =
+        matches('view:search') ||
+        (location.startsWith('/tasks') && matches('tasks:search')) ||
+        (location.startsWith('/accomplishments') && matches('archive:search'));
+      if (isSearchShortcut) {
+        const search = (visibleKeyboardElements(document, '[data-keyboard-search]:not(:disabled)')[0] ??
+          document.querySelector<HTMLInputElement>('[data-keyboard-search]:not(:disabled)')) as HTMLInputElement | undefined;
         if (search) {
           return trigger(() => {
             search.focus();
@@ -441,11 +466,6 @@ export function GlobalShortcuts() {
         return trigger(() => window.dispatchEvent(new Event('karmyatra:new-item')));
       }
       if (matches('analysis:digest') && location === '/analysis') return trigger(() => document.querySelector<HTMLButtonElement>('[data-keyboard-analysis-digest]:not(:disabled)')?.click());
-      if (matches('archive:search') && location === '/accomplishments') return trigger(() => {
-        const search = document.querySelector<HTMLInputElement>('[data-keyboard-archive-search]');
-        search?.focus();
-        search?.select();
-      });
       if (matches('focus')) return trigger(() => {
         if (location === '/focus') navigate(previousRoute.current);
         else { previousRoute.current = location; navigate('/focus'); }
@@ -489,6 +509,7 @@ export function GlobalShortcuts() {
     if (!holdHints || !hints || prefix || helpOpen) return [];
     return buildContextualHintsChart({
       route: holdHints.route,
+      subTab: holdHints.subTab,
       hasFocusedItem: holdHints.hasFocusedItem,
       bindings,
       enableCharacterShortcuts: settings.enableCharacterShortcuts,

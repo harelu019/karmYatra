@@ -95,8 +95,8 @@ export function AlertCenter() {
     }
   };
   return <Popover open={open} onOpenChange={setOpen}><PopoverTrigger asChild>
-    <Button variant="ghost" size="icon" className="touch-target-expand relative shrink-0 rounded-xl" aria-label={`Alert center${count ? ', '+count+' need attention' : ''}`} title="Alert center"><Bell />
-      {(count > 0 || error) && <span className="absolute right-1 top-1 min-w-3 rounded-md bg-primary px-1 text-center text-[9px] tabular-nums text-primary-foreground">{count || '!'}</span>}
+    <Button variant="ghost" size="icon" className="touch-target-expand relative size-9 shrink-0 rounded-xl border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground" aria-label={`Alert center${count ? ', '+count+' need attention' : ''}`} title="Alert center"><Bell className="size-4" />
+      {(count > 0 || error) && <span className="absolute -right-1 -top-1 min-w-4 rounded-md bg-primary px-1 text-center text-[9px] font-bold leading-4 tabular-nums text-primary-foreground">{count || '!'}</span>}
     </Button></PopoverTrigger>
     <PopoverContent
       align="end"

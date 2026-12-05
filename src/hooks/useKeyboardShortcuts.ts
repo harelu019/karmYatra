@@ -76,7 +76,9 @@ export function canHandleFocusShortcut(event: Pick<KeyboardEvent, 'target' | 'co
   const target = event.target as HTMLElement | null;
   const owner = target?.closest?.('[role="dialog"], [role="alertdialog"], [role="menu"], [role="listbox"]');
   if (immersive ? !owner?.hasAttribute('data-break-immersive-overlay') : Boolean(owner)) return false;
-  return event.code !== 'Space' || !target?.closest?.('button, a, select, summary, [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"]');
+  if (event.code !== 'Space') return true;
+  if (target?.closest?.('[data-focus-view-tabs] button[aria-pressed="true"]')) return true;
+  return !target?.closest?.('button, a, select, summary, [role="button"], [role="checkbox"], [role="switch"], [role="radio"], [role="tab"]');
 }
 
 /**

@@ -109,7 +109,7 @@ export default function FocusPage() {
   }, [timer.activeSession, timer.lastFocusMode, timer.switchMode, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings]);
 
   const viewSwitcher = (
-    <div className="flex flex-wrap items-center gap-3"><div data-keyboard-tabs data-keyboard-tabs-primary role="group" aria-label="Focus views" className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
+    <div className="flex flex-wrap items-center gap-3"><div data-keyboard-tabs data-keyboard-tabs-primary data-focus-view-tabs role="group" aria-label="Focus views" className="app-glass-surface flex items-center gap-1.5 self-start bg-muted/60 p-1 rounded-2xl border border-border/40">
       <button
         type="button"
         aria-pressed={activeTab === "timer"}

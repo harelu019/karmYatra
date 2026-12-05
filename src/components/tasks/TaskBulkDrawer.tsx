@@ -223,6 +223,14 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
         <div className="tasks-bulk-heading">
           <span className="tasks-bulk-icon" aria-hidden="true"><ListChecks className="size-4" /></span>
           <h2 title="Shift-click another task to select the range" id={id + '-title'} className="whitespace-nowrap text-sm font-semibold tabular-nums" aria-live="polite">{tasks.length} selected</h2>
+          <button
+            type="button"
+            onClick={onClose}
+            className="ml-1 rounded px-1.5 py-0.5 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
+            title="Deselect all (Esc)"
+          >
+            Deselect all
+          </button>
         </div>
         <div className="tasks-bulk-tools">
           <Button type="button" variant={expanded ? 'secondary' : 'outline'} size="sm" aria-expanded={expanded} aria-controls={expanded ? id + '-editor' : undefined}

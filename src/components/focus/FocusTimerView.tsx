@@ -64,8 +64,11 @@ export function FocusTimerView({ timer }: {
         return shortcutPermitted(binding, settings.enableCharacterShortcuts) && shortcutMatches(event, binding);
       };
       if (matches('focus:toggle')) {
-        if (!(event.target instanceof HTMLElement && event.target.closest('[data-keyboard-focus-stage]'))) return;
         event.preventDefault();
+        if (event.target instanceof HTMLElement && event.target.closest('[data-focus-view-tabs]')) {
+          event.target.blur();
+          document.getElementById('workspace-main')?.focus({ preventScroll: true });
+        }
         if (idle) timer.startTimer(); else if (running) timer.pauseTimer(); else timer.resumeTimer();
       } else if (matches('focus:zen')) { event.preventDefault(); openImmersion(); }
       else if (!idle && matches('focus:skip') && mode !== 'flow') { event.preventDefault(); timer.skipPhase(); }
@@ -74,7 +77,7 @@ export function FocusTimerView({ timer }: {
     window.addEventListener('keydown', keydown);
     return () => window.removeEventListener('keydown', keydown);
   }, [timer, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, idle, running, mode]);
-  return <div data-keyboard-focus-stage data-keyboard-primary data-keyboard-canvas tabIndex={0} aria-label="Focus timer controls" className="flex min-h-0 w-full flex-1 flex-col gap-3">
+  return <div data-keyboard-focus-stage data-keyboard-primary tabIndex={-1} aria-label="Focus timer controls" className="flex min-h-0 w-full flex-1 flex-col gap-3 outline-none">
     <CssPresence open={Boolean(timer.remoteConflict)}>
       {(state) => timer.remoteConflict && (
         <div data-state={state} role="status" className="ui-presence-surface flex shrink-0 flex-wrap items-center gap-2 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2 text-xs">

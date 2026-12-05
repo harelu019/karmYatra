@@ -34,7 +34,9 @@ import {
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
-import { availablePlanningMinutes, computeHistoricalPlanningInsights, getRecordedMinutesByTask } from '@/utils/planningFeedback';
+import { availablePlanningMinutes, computeHistoricalPlanningInsights } from '@/utils/planningFeedback';
+import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
+import { focusTaskTarget } from '@/utils/focusQueue';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { SegmentTask } from '@/types/tasks';
 import { YesterdayReflectionBanner } from '@/components/today/YesterdayReflectionBanner';
@@ -81,7 +83,8 @@ export default function HomePage() {
   const { categories } = useCategories();
   const { sessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill } = useFocusTimer();
+  const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill, toggleFocusTask } = useFocusTimer();
+  const taskFocusProgress = useTaskFocusProgress();
   const { segments, previousDaySegments, scheduledHabits, historyLogs, updateHistoryState, deleteSegmentOnDate } = useHabits(todayId);
   const { user } = useAuth();
   const { reflections, saveReflection, isLoaded: journalLoaded } = useReflections();
@@ -222,8 +225,7 @@ export default function HomePage() {
   const pendingBlockTasks = blockOrder.items.filter(task => visibleBlockIds.has(task.id));
   const completedBlockTasks = visibleBlockTasks.filter(task => task.status === 'finished');
 
-  // Stats calculation
-  const recordedMinutesByTask = useMemo(() => getRecordedMinutesByTask(sessions), [sessions]);
+  // Task focus progress (saved + active/paused elapsed) updates automatically via effectiveDurationNow.
 
   const historicalInsights = useMemo(
     () =>
@@ -471,7 +473,7 @@ export default function HomePage() {
   });
 
   const handleStartFocus = (task: SegmentTask) => {
-    setLocation(`/focus?taskId=${task.id}`);
+    toggleFocusTask(focusTaskTarget(task));
   };
 
   return (
@@ -897,7 +899,7 @@ export default function HomePage() {
                       category={categories.find(category => category.id === task.categoryId)}
                       activeBlockName={currentBlock.segment.name}
                       scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
-                      recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                      recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
                       onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                       isDragging={blockReorder.activeId === task.id} />
                   ))}
@@ -927,7 +929,7 @@ export default function HomePage() {
                     category={categories.find(category => category.id === task.categoryId)}
                     activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                     scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
-                    recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                    recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
                     onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                     isDragging={taskReorder.activeId === task.id} />
                 ))}
@@ -965,7 +967,7 @@ export default function HomePage() {
                           completion={completion}
                           category={category}
                           activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
-                          recordedMinutes={recordedMinutesByTask.get(task.id) ?? 0}
+                          recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
                           onToggleStatus={toggleTaskStatus}
                           onStartFocus={handleStartFocus}
                           onInspect={setInspectingTask}

@@ -16,6 +16,8 @@ import { ConfirmDialog } from '@/components/ui/confirm-dialog';
 import { useHabits } from '@/hooks/useHabits';
 import { useGoals } from '@/hooks/useGoals';
 import { useTasks } from '@/hooks/useTasks';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { focusTaskTarget } from '@/utils/focusQueue';
 import { isTypingTarget, shortcutBinding, shortcutMatches, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { parseLocalDateId } from '@/utils/localDate';
@@ -124,6 +126,7 @@ export default function Habits() {
     getTasksForDate,
     toggleTaskStatus,
   } = useTasks();
+  const focusTimer = useFocusTimer();
 
   const [, setLocation] = useLocation();
   const [quickAddOpen, setQuickAddOpen] = useState(false);
@@ -374,15 +377,6 @@ export default function Habits() {
                   </button>
                 ))}
               </div>
-              {hasKeyboard && (
-                <div className="flex items-center gap-1 pr-1 text-[10px] text-muted-foreground">
-                  <Kbd>←</Kbd>
-                  <span>Today</span>
-                  <span className="mx-0.5 opacity-50">·</span>
-                  <Kbd>→</Kbd>
-                  <span>Tomorrow</span>
-                </div>
-              )}
             </div>
           </div>
 
@@ -596,7 +590,8 @@ export default function Habits() {
                         onSplit={handleSplitSegment}
                         onDuplicate={handleDuplicateSegment}
                         onToggleTask={toggleTaskStatus}
-                        onStartFocusTask={(task) => setLocation(`/focus?taskId=${task.id}`)}
+                        onStartFocusTask={(task) => focusTimer.toggleFocusTask(focusTaskTarget(task))}
+                        activeFocusTaskId={focusTimer.activeSession?.phase === 'focus' && focusTimer.activeSession.status === 'running' ? focusTimer.activeSession.taskId : null}
                         onQuickAddTask={(segId, segName) => { setQuickAddSegment({ id: segId, name: segName }); setQuickAddOpen(true); }}
                       />
                       {segment.isDefaultSleep && <button type="button" onClick={() => setLocation('/settings?category=dayTime#sleep-block-settings')} className="mt-1.5 rounded-lg px-2 py-1 text-[11px] font-semibold text-indigo-300 transition hover:bg-indigo-400/10 hover:text-indigo-200">Day & sleep settings →</button>}

@@ -1,7 +1,7 @@
 import { DailyBlockAccent, DailyBlockCapacityFill, formatBlockClock } from './DailyBlockAppearance';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import React, { useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
+import { ArrowRightToLine, Check, Clock, Copy, Edit3, History, Hourglass, MoreVertical, Moon, NotebookPen, Pause, Play, Plus, Save, Split, Trash2, Timer } from 'lucide-react';
 import type { HabitDefinition, HabitState, TimeSegment } from '../types/habits';
 import type { SegmentTask } from '../types/tasks';
 import {
@@ -43,8 +43,10 @@ interface SegmentCardProps {
   onDuplicate?: (id: string) => void;
   /** Plan 2: Toggle status of a nested task */
   onToggleTask?: (taskId: string) => void | Promise<void>;
-  /** Plan 2: Start Focus session for a specific task */
+  /** Plan 2: Start or pause Focus session for a specific task */
   onStartFocusTask?: (task: SegmentTask) => void;
+  /** Currently running focus task id so inline icon smoothly toggles Play/Pause */
+  activeFocusTaskId?: string | null;
   /** Plan 2: Quick add a task directly into this segment */
   onQuickAddTask?: (segmentId: string, segmentName: string) => void;
 }
@@ -213,6 +215,7 @@ export const SegmentCard = React.memo(function SegmentCard({
   onDuplicate,
   onToggleTask,
   onStartFocusTask,
+  activeFocusTaskId,
   onQuickAddTask,
 }: SegmentCardProps) {
   const completion = useSmoothCompletion(segment.id);
@@ -566,19 +569,29 @@ export const SegmentCard = React.memo(function SegmentCard({
                         </span>
                       )}
 
-                      {!isDone && onStartFocusTask && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            onStartFocusTask(task);
-                          }}
-                          className="p-1 rounded text-muted-foreground hover:text-primary transition shrink-0"
-                          title="Focus on this task"
-                        >
-                          <Timer className="w-3 h-3" />
-                        </button>
-                      )}
+                      {!isDone && onStartFocusTask && (() => {
+                        const isFocusedHere = activeFocusTaskId === task.id;
+                        return (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              onStartFocusTask(task);
+                            }}
+                            aria-pressed={isFocusedHere}
+                            aria-label={isFocusedHere ? `Pause focus on ${task.title}` : `Focus on ${task.title}`}
+                            className={`relative flex size-6 items-center justify-center rounded-md transition-[color,background-color,transform] duration-150 shrink-0 active:scale-95 ${
+                              isFocusedHere
+                                ? 'bg-primary text-primary-foreground'
+                                : 'text-muted-foreground hover:bg-primary/15 hover:text-primary'
+                            }`}
+                            title={isFocusedHere ? 'Pause focus' : 'Focus on this task'}
+                          >
+                            <Play className={`absolute size-3 fill-current transition-[opacity,transform] duration-150 ${isFocusedHere ? 'scale-50 opacity-0' : 'scale-100 opacity-100'}`} />
+                            <Pause className={`absolute size-3 fill-current transition-[opacity,transform] duration-150 ${isFocusedHere ? 'scale-100 opacity-100' : 'scale-50 opacity-0'}`} />
+                          </button>
+                        );
+                      })()}
                     </div>
                   );
                 })}

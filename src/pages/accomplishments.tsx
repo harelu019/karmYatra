@@ -13,6 +13,7 @@ import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
 import { DayRating } from "@/components/DayRating";
 import { Search, CalendarDays, ChevronRight, Star } from "lucide-react";
+import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 
 const ARCHIVE_PAGE_SIZE = 36;
 
@@ -275,22 +276,16 @@ export default function accomplishments() {
             className="ui-enter-surface flex flex-col gap-3"
           >
             {/* Search */}
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
-              <input
-                type="search"
-                data-keyboard-archive-search data-keyboard-search data-keyboard-fallback aria-label="Search archive"
-                placeholder="Search your reflections..."
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') e.currentTarget.blur();
-                }}
-                className="w-full h-11 pl-10 pr-4 rounded-2xl border border-border/70 bg-card text-sm placeholder:text-muted-foreground/55
-                         focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
-                         transition-all duration-200 shadow-sm"
-              />
-            </div>
+            <WorkspaceSearchInput
+              data-keyboard-archive-search
+              data-keyboard-fallback
+              aria-label="Search archive"
+              placeholder="Search your reflections..."
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              variant="hero"
+              containerClassName="flex-1"
+            />
 
             {/* Month filter + Rating filter + Favourites — wraps on small screens */}
             <div

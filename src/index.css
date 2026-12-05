@@ -1657,10 +1657,13 @@ html:not(.dark) .task-completion-checkbox:not([aria-checked="true"], [data-check
 }
 
 .karmyatra-keyboard-prefix { pointer-events: none; }
-[data-keyboard-item]:not([data-task-open], .task-detail-trigger):focus-visible,
-[data-keyboard-canvas]:focus-visible {
+[data-keyboard-item]:not([data-task-open], .task-detail-trigger):focus-visible {
   outline: 2px solid hsl(var(--ring));
   outline-offset: 2px;
+}
+[data-keyboard-canvas]:focus-visible {
+  outline: none;
+  box-shadow: inset 0 0 0 1px hsl(var(--ring) / .38);
 }
 [data-keyboard-item]:is([data-task-open], .task-detail-trigger):focus-visible {
   outline: none;

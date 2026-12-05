@@ -38,6 +38,7 @@ import { useSmoothCompletion } from "@/hooks/useSmoothCompletion";
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from "../utils/habitTargets";
 import { isSystemHabit } from "../utils/dayScheduleTiming";
 import { HabitIcon } from "./habits/HabitIcon";
+import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
 
 interface LoopHabitTrackerProps {
@@ -790,31 +791,13 @@ export function LoopHabitTracker({
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:flex-1">
-          <div className="relative min-w-32 flex-1 sm:max-w-xs">
-            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-muted-foreground" />
-            <input
-              type="text"
-              data-keyboard-search
-              value={searchQuery}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key === "Escape") event.currentTarget.blur();
-              }}
-              placeholder="Search habits…"
-              aria-label="Search habits"
-              className="h-10 w-full rounded-xl border border-border bg-muted/50 pl-9 pr-8 text-sm text-foreground outline-none ui-control placeholder:text-muted-foreground focus:border-primary focus:ring-1 focus:ring-primary"
-            />
-            {searchQuery && (
-              <button
-                type="button"
-                onClick={() => setSearchQuery("")}
-                aria-label="Clear search"
-                className="absolute right-2 top-1/2 flex h-6 w-6 -translate-y-1/2 items-center justify-center rounded-full text-muted-foreground ui-control hover:bg-muted hover:text-foreground"
-              >
-                <X className="h-3.5 w-3.5" />
-              </button>
-            )}
-          </div>
+          <WorkspaceSearchInput
+            value={searchQuery}
+            onValueChange={setSearchQuery}
+            placeholder="Search habits…"
+            aria-label="Search habits"
+            containerClassName="min-w-32 flex-1 sm:max-w-xs"
+          />
           <div className="flex shrink-0 items-center gap-2">
           <button
             type="button"

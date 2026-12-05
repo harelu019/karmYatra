@@ -1,4 +1,5 @@
 import { DateField } from '@/components/ui/date-field';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import * as React from "react";
 import {
   formatDurationSeconds,
@@ -513,17 +514,14 @@ export function FocusStatsView({
 
           {/* Search & Filter Controls */}
           <div className="flex flex-wrap items-center gap-2">
-            <div className="relative">
-              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
-              <input
-                type="text"
-                value={historySearch}
-                onChange={(e) => { setHistorySearch(e.target.value); setHistoryLimit(30); }}
-                aria-label="Search sessions"
-                placeholder="Search sessions..."
-                className="pl-8 pr-3 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none"
-              />
-            </div>
+            <WorkspaceSearchInput
+              value={historySearch}
+              onValueChange={(val) => { setHistorySearch(val); setHistoryLimit(30); }}
+              placeholder="Search sessions..."
+              aria-label="Search sessions"
+              variant="compact"
+              containerClassName="w-48 sm:w-56"
+            />
 
             <DateField value={historyDate} onChange={(event) => { setHistoryDate(event.target.value); setHistoryLimit(30); }} aria-label="Filter sessions by date" className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground" />
 

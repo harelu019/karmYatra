@@ -17,8 +17,10 @@ import { TaskDateNavigation, TaskListToolbar } from '@/components/tasks/TaskList
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCategories } from '@/hooks/useCategories';
-import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { useGoals } from '@/hooks/useGoals';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
+import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
+import { focusTaskTarget } from '@/utils/focusQueue';
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
 import { isTypingTarget, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints, openKeyboardOverlay } from '@/hooks/useKeyboardShortcuts';
@@ -59,7 +61,8 @@ export default function TasksPage() {
   const tasks = useTasks();
   const { categories } = useCategories();
   const { goals } = useGoals();
-  const { sessions } = useFocusSessions();
+  const { toggleFocusTask } = useFocusTimer();
+  const taskFocusProgress = useTaskFocusProgress();
   const { settings } = useSettings();
   const showShortcutHints = useShortcutHints(settings);
   const [, navigate] = useLocation();
@@ -114,17 +117,6 @@ export default function TasksPage() {
   const searchIndex = useMemo(() => indexTaskSearch(tasks.allTasks), [tasks.allTasks]);
   const categoryById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
   const overdueCount = useMemo(() => tasks.allTasks.filter((task) => overdueTaskReason(task, todayId)).length, [tasks.allTasks, todayId]);
-  const focusByTask = useMemo(() => {
-    const totals = new Map<string, number>();
-    for (const session of sessions) {
-      if (session.phase !== 'focus') continue;
-      const entries = session.taskAttributions?.length ? session.taskAttributions : [session];
-      for (const entry of entries) {
-        if (entry.taskId) totals.set(entry.taskId, (totals.get(entry.taskId) ?? 0) + entry.durationSeconds);
-      }
-    }
-    return totals;
-  }, [sessions]);
   const { view, date, start, scope, categoryId, goalId, priority, status, sort } = route;
   const filterRoute = useMemo(() => ({ view, date, start, scope, categoryId, goalId, priority, status, sort, search: deferredSearch, taskId: '' }),
     [view, date, start, scope, categoryId, goalId, priority, status, sort, deferredSearch]);
@@ -422,6 +414,18 @@ export default function TasksPage() {
       persistOrder(next, baseline);
       return;
     }
+    if (action === 'focus') {
+      const existing = api.getTaskById(id);
+      if (existing && !existing.id.startsWith('recurring:')) {
+        toggleFocusTask(focusTaskTarget(existing));
+        return;
+      }
+      void run([id], action, async () => {
+        const task = await api.prepareTaskForFocus(id);
+        toggleFocusTask(focusTaskTarget(task));
+      });
+      return;
+    }
     const statusAction = action === 'complete' || action === 'reopen';
     const scopeAtStart = statusScope.current;
     let finishMotion: ReturnType<typeof animateStatusChange>;
@@ -433,10 +437,7 @@ export default function TasksPage() {
           playCompletionChime();
         }
       }
-      if (action === 'focus') {
-        const task = await api.prepareTaskForFocus(id);
-        go('/focus?taskId=' + encodeURIComponent(task.id));
-      } else if (action === 'template') {
+      if (action === 'template') {
         await api.saveTaskAsTemplate(id);
         setNotice('Saved as a task template.');
       } else if (action === 'duplicate') {
@@ -459,7 +460,7 @@ export default function TasksPage() {
         });
       }
     });
-  }, [animateStatusChange, openModal, persistOrder, restoreTaskActionFocus, run]);
+  }, [animateStatusChange, openModal, persistOrder, restoreTaskActionFocus, run, toggleFocusTask]);
 
   const moveReplacesOccurrence = useCallback((ids: string[], dateId: string) => {
     const moving = ids.map(tasks.getTaskById).filter((task): task is SegmentTask => Boolean(task));
@@ -630,7 +631,7 @@ export default function TasksPage() {
                             onChange: (next) => setSectionOffsets((previous) => new Map(previous).set(section.id, next)),
                           } : undefined}
                           rows={section.entries.map((entry, index) => ({
-                            entry, category: categoryById.get(entry.task.categoryId ?? ''), focusSeconds: focusByTask.get(entry.task.id),
+                            entry, category: categoryById.get(entry.task.categoryId ?? ''), focusSeconds: taskFocusProgress(entry.task.id).totalSeconds,
                             reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
                             pending: statusOverlays.get(entry.task.id)?.action ?? rowActions.get(entry.task.id),
                             selected: visibleSelection.has(entry.task.id), selecting,

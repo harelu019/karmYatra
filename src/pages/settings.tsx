@@ -22,6 +22,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { TimePickerField } from '@/components/ui/time-picker';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 
 function SettingsNumberControl({
   label,
@@ -592,20 +593,13 @@ export default function SettingsPage() {
             </div>
 
             {/* Search Input */}
-            <div className="relative w-full sm:w-64">
-              <Search className="w-3.5 h-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
-              <Input
-                type="text"
-                data-keyboard-search
-                value={searchQuery}
-                onChange={(e) => setSearchQuery(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === 'Escape') e.currentTarget.blur();
-                }}
-                placeholder="Search settings..."
-                className="w-full h-9 pl-9 pr-3 text-xs"
-              />
-            </div>
+            <WorkspaceSearchInput
+              value={searchQuery}
+              onValueChange={setSearchQuery}
+              placeholder="Search settings..."
+              aria-label="Search settings"
+              containerClassName="w-full sm:w-64"
+            />
           </div>
 
           {/* Main 2-Column Layout */}

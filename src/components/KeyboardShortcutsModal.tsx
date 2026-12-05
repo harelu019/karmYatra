@@ -130,15 +130,17 @@ export function KeyboardShortcutsModal({
         if (text) return `${action.label} ${boundKeys}`.toLowerCase().includes(text);
         if (view === 'All shortcuts') return true;
         const hasFiltersOnRoute = ['/', '/tasks', '/boards', '/schedule', '/habit-tracker', '/accomplishments', '/analysis'].includes(route);
-        const hasSearchOnRoute = ['/tasks', '/habit-tracker', '/settings'].includes(route);
+        const hasSearchOnRoute = ['/tasks', '/schedule', '/focus', '/habit-tracker', '/accomplishments', '/settings'].includes(route);
         const hasNewOnRoute = ['/tasks', '/boards', '/daily-blocks', '/goals', '/promises', '/habit-tracker'].includes(route);
         const isBoards = route === '/boards';
+        const hasDeleteOnRoute = ['/', '/tasks', '/boards', '/schedule', '/daily-blocks', '/focus', '/goals', '/promises'].includes(route);
         return (
           ['nav:list', 'commandPalette', 'help', 'quickAdd', 'quickSchedule', 'tab:previous', 'tab:next'].includes(action.id) ||
           action.id.startsWith(`${scope}:`) ||
           ((scope === 'tasks' || isBoards) && action.id.startsWith('list:')) ||
+          (hasDeleteOnRoute && action.id === 'list:delete') ||
           (hasFiltersOnRoute && (action.id === 'tasks:filter' || action.id === 'view:clearFilters')) ||
-          (hasSearchOnRoute && action.id === 'view:search') ||
+          (hasSearchOnRoute && (action.id === 'view:search' || (route === '/tasks' && action.id === 'tasks:search') || (route === '/accomplishments' && action.id === 'archive:search'))) ||
           (route === '/settings' && action.id === 'view:clearFilters') ||
           (hasNewOnRoute && action.id === 'view:new') ||
           (route === '/' && ['nav:challenges', 'nav:start-day', 'nav:close-day'].includes(action.id))

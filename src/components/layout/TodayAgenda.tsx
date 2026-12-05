@@ -1,8 +1,6 @@
-import { CalendarClock, ExternalLink, X } from 'lucide-react';
-import { format } from 'date-fns';
+import { CalendarClock, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useSettings } from '@/context/SettingsContext';
 import { openKeyboardOverlay, shortcutHint, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
@@ -20,7 +18,6 @@ export function TodayAgenda() {
   const { settings } = useSettings();
   const showHints = useShortcutHints(settings);
   const hint = showHints ? shortcutHint(settings, 'quickSchedule') : '';
-  const [, navigate] = useLocation();
 
   function close(restore = false) {
     setOpen(false);
@@ -89,7 +86,7 @@ export function TodayAgenda() {
   return <>
     <button ref={trigger} type="button" onClick={() => open ? close() : setOpen(true)} aria-expanded={open}
       aria-controls="today-agenda" aria-label="Today’s schedule" aria-keyshortcuts={hint || undefined} title={hint ? `Today’s schedule · ${hint}` : 'Today’s schedule'}
-      className="touch-target-expand flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground">
+      className="touch-target-expand relative flex size-9 shrink-0 items-center justify-center rounded-xl border border-border/70 bg-muted/40 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
       <CalendarClock className="size-4" aria-hidden="true" />
     </button>
     {createPortal(
@@ -102,16 +99,10 @@ export function TodayAgenda() {
             aria-label="Today’s quick schedule"
             className="ui-presence-slide-right app-popup-surface fixed z-[45] flex min-h-0 flex-col overflow-hidden rounded-2xl border border-border bg-popover shadow-xl"
           >
-            <div className="flex shrink-0 items-start justify-between gap-3 border-b border-border/60 px-3 py-3">
-              <div><h2 className="text-sm font-bold">Today’s schedule</h2>
-                <p className="mt-1 text-xs text-muted-foreground">{format(new Date(`${todayId}T12:00:00`), 'EEEE, MMMM d')}</p>
-              </div>
-              <div className="flex items-center gap-1">
-                <button type="button" onClick={() => { close(); navigate(`/schedule?date=${todayId}`); }} aria-label="Open full schedule"
-                  title="Open full schedule" className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><ExternalLink className="size-4" aria-hidden="true" /></button>
-                <button type="button" data-quick-close onClick={() => close(true)} aria-label="Close schedule"
-                  className="rounded-lg p-2 text-muted-foreground hover:bg-muted hover:text-foreground"><X className="size-4" aria-hidden="true" /></button>
-              </div>
+            <div className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 px-3 py-2.5">
+              <h2 className="text-sm font-bold">Today’s schedule</h2>
+              <button type="button" data-quick-close onClick={() => close(true)} aria-label="Close schedule"
+                className="rounded-lg p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"><X className="size-4" aria-hidden="true" /></button>
             </div>
             <Suspense fallback={<p className="p-4 text-sm text-muted-foreground" role="status">Loading schedule…</p>}>
               <CompactDay quickDateId={todayId} taskRequest={request} onQuickNavigate={close} />

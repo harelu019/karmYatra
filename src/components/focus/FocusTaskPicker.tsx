@@ -21,8 +21,8 @@ import { useSearch } from 'wouter';
 import { compareTaskManualOrder } from '@/utils/taskLists';
 import { FOCUS_QUEUE_LIMIT, focusTaskTarget, mergeFocusQueueDraft, nextFocusTarget, normalizeFocusQueue, orderFocusQueue, previousFocusTarget } from '@/utils/focusQueue';
 import { useWallClock } from '@/hooks/useWallClock';
-import { formatDurationSeconds } from '@/utils/focusTime';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import type { SegmentTask } from '@/types/tasks';
 import type { FocusTaskTarget } from '@/types/focus';
 
@@ -86,6 +86,72 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const matchingHabits = open && kind === 'Habits' ? savedHabits.filter(item => !item.archivedAt && item.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)) : [];
   const otherTargets: FocusTaskTarget[] = open && kind === 'Goals' ? goals.filter(item => item.status === 'active').map(item => ({ taskId: `goal:${item.id}`, taskTitle: item.title })) : [];
   const matchingOtherTargets = otherTargets.filter(item => item.taskTitle.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.taskTitle.localeCompare(b.taskTitle));
+  const lastClickedTaskIdRef = React.useRef<string | null>(null);
+
+  const handleTaskClick = (item: SegmentTask, event: React.MouseEvent) => {
+    const selected = draft.some(target => target.taskId === item.id);
+    if (event.shiftKey && lastClickedTaskIdRef.current && lastClickedTaskIdRef.current !== item.id) {
+      const lastIndex = tasks.findIndex(t => t.id === lastClickedTaskIdRef.current);
+      const currentIndex = tasks.findIndex(t => t.id === item.id);
+      if (lastIndex !== -1 && currentIndex !== -1) {
+        const start = Math.min(lastIndex, currentIndex);
+        const end = Math.max(lastIndex, currentIndex);
+        const range = tasks.slice(start, end + 1);
+        setDraft(prev => {
+          const next = [...prev];
+          let reachedLimit = false;
+          for (const rItem of range) {
+            if (!next.some(target => target.taskId === rItem.id)) {
+              if (next.length < FOCUS_QUEUE_LIMIT) {
+                next.push(focusTaskTarget(rItem));
+              } else {
+                reachedLimit = true;
+              }
+            }
+          }
+          if (reachedLimit) toast.warning(`Reached queue limit (${FOCUS_QUEUE_LIMIT} items)`);
+          return next;
+        });
+        lastClickedTaskIdRef.current = item.id;
+        return;
+      }
+    }
+
+    if (selected) {
+      setDraft(items => items.filter(target => target.taskId !== item.id));
+      lastClickedTaskIdRef.current = null;
+    } else {
+      if (draft.length >= FOCUS_QUEUE_LIMIT) {
+        toast.warning(`Queue limit reached (${FOCUS_QUEUE_LIMIT} items)`);
+        return;
+      }
+      setDraft(items => [...items, focusTaskTarget(item)]);
+      lastClickedTaskIdRef.current = item.id;
+    }
+  };
+
+  const handleSelectAllVisible = () => {
+    const unselected = tasks.filter(t => !draft.some(target => target.taskId === t.id));
+    if (unselected.length === 0) {
+      const visibleIds = new Set(tasks.map(t => t.id));
+      setDraft(items => items.filter(target => !visibleIds.has(target.taskId)));
+      return;
+    }
+    setDraft(prev => {
+      const next = [...prev];
+      let reachedLimit = false;
+      for (const item of unselected) {
+        if (next.length < FOCUS_QUEUE_LIMIT) {
+          next.push(focusTaskTarget(item));
+        } else {
+          reachedLimit = true;
+        }
+      }
+      if (reachedLimit) toast.warning(`Added tasks up to limit (${FOCUS_QUEUE_LIMIT})`);
+      return next;
+    });
+  };
+
   const openPicker = async () => {
     if (!await timer.openFocusQueue(owner)) return;
     const current = timer.getActiveSession();
@@ -94,6 +160,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     const existing = base.current.filter(target => getTaskById(target.taskId)?.status !== 'dropped');
     setKeyboardDrag(undefined);
     setAnnouncement('');
+    lastClickedTaskIdRef.current = null;
     if (currentTask?.status === 'pending' && existing.length < FOCUS_QUEUE_LIMIT && !existing.some(target => target.taskId === currentTask.id)) existing.unshift(focusTaskTarget(currentTask));
     setKind(current?.focusHabit && !current.taskId ? 'Habits' : 'Tasks'); setBucket('Today'); setSearch(''); setDraft(existing); setOpen(true);
   };
@@ -273,11 +340,10 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
       <div className={`${minimal ? 'focus-task-options flex flex-wrap items-center justify-center transition-opacity' : 'flex flex-wrap items-center gap-2'}`}>
         <button ref={optionsTrigger} type="button" onClick={openPicker} className={`${plain} inline-flex items-center`}>
           {minimal ? session?.taskId ? 'Change focus item' : 'Choose an item to focus' : 'Choose focus items & order'}
-          {showHints && queueHint && <Kbd aria-hidden="true" className={hintKbdClass}>{queueHint}</Kbd>}
         </button>
-        {previous && <button type="button" title={`Previous: ${previous.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(previous.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipBack className="h-3 w-3" />Previous item{showHints && prevHint && <Kbd aria-hidden="true" className={hintKbdClass}>{prevHint}</Kbd>}</button>}
-        {next && <button type="button" title={`Next: ${next.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(next.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipForward className="h-3 w-3" />Next item{showHints && nextHint && <Kbd aria-hidden="true" className={hintKbdClass}>{nextHint}</Kbd>}</button>}
-        {task && <button ref={markDoneButton} type="button" disabled={savingDone || task.status !== 'pending'} onClick={event => void markDone(event.currentTarget)} className={`${plain} inline-flex items-center gap-1`}><CheckCircle2 className="h-3 w-3" />{savingDone ? 'Saving…' : task.status === 'finished' ? 'Done' : 'Mark done'}{showHints && task.status === 'pending' && doneHint && <Kbd aria-hidden="true" className={hintKbdClass}>{doneHint}</Kbd>}</button>}
+        {previous && <button type="button" title={`Previous: ${previous.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(previous.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipBack className="h-3 w-3" />Previous item</button>}
+        {next && <button type="button" title={`Next: ${next.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(next.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipForward className="h-3 w-3" />Next item</button>}
+        {task && <button ref={markDoneButton} type="button" disabled={savingDone || task.status !== 'pending'} onClick={event => void markDone(event.currentTarget)} className={`${plain} inline-flex items-center gap-1`}><CheckCircle2 className="h-3 w-3" />{savingDone ? 'Saving…' : task.status === 'finished' ? 'Done' : 'Mark done'}</button>}
         <button type="button" onClick={() => setCreating(true)} className={plain}>New task</button>
       </div>
     </div>
@@ -297,7 +363,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         setDraft(items => orderFocusQueue(items, keyboardDrag.order));
         setKeyboardDrag(undefined);
         setAnnouncement('Reorder cancelled.');
-      }} onCloseAutoFocus={event => { event.preventDefault(); optionsTrigger.current?.focus({ preventScroll: true }); }} className="fixed left-1/2 top-1/2 z-[10021] flex max-h-[88dvh] w-[min(94vw,860px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden app-popup-surface rounded-[28px] border border-border/80 outline-none text-foreground shadow-2xl">
+      }} onCloseAutoFocus={event => { event.preventDefault(); optionsTrigger.current?.focus({ preventScroll: true }); }} className="fixed left-1/2 top-1/2 z-[10021] flex max-h-[90dvh] w-[min(96vw,1140px)] -translate-x-1/2 -translate-y-1/2 flex-col overflow-hidden app-popup-surface rounded-[28px] border border-border/80 outline-none text-foreground shadow-2xl">
         <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-6 py-5">
           <div className="flex items-center gap-3">
             <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-primary/15 text-primary shadow-xs">
@@ -311,33 +377,64 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
           <Dialog.Close aria-label="Close focus queue" className="rounded-xl p-2.5 text-muted-foreground hover:bg-muted hover:text-foreground transition"><X className="h-5 w-5" /></Dialog.Close>
         </header>
         
-        <div data-focus-queue-scroll className="min-h-0 flex-1 overflow-y-auto p-6 space-y-6">
-          <p role="status" className="sr-only">{announcement || gesture.announcement}</p>
-          
-          {/* 1. First: Search, Tabs, Bucket filters & Results list */}
-          <div className="space-y-4 pt-1">
+        <div className="flex flex-col lg:flex-row min-h-0 flex-1 overflow-y-auto lg:overflow-hidden">
+          {/* Main Picker Column */}
+          <div data-focus-queue-scroll className="min-h-0 flex-1 overflow-y-auto p-5 sm:p-6 space-y-4">
+            <p role="status" className="sr-only">{announcement || gesture.announcement}</p>
+            
+            {/* Search + New Task */}
             <div className="flex flex-col sm:flex-row items-center gap-3">
-              <div className="relative min-w-0 flex-1 w-full">
-                <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-muted-foreground" />
-                <input autoFocus value={search} onChange={event => setSearch(event.target.value)} aria-label="Search focus items" placeholder="Search tasks, habits or goals..." className="h-11 w-full rounded-2xl border border-border/80 bg-background/80 pl-11 pr-4 text-sm shadow-xs focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary transition" />
-              </div>
-              <button type="button" onClick={() => { setCreating(true); }} className="inline-flex w-full sm:w-auto items-center justify-center gap-2 h-11 rounded-2xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition">
+              <WorkspaceSearchInput
+                autoFocus
+                value={search}
+                onValueChange={setSearch}
+                aria-label="Search focus items"
+                placeholder="Search tasks, habits or goals…"
+                variant="hero"
+                containerClassName="min-w-0 flex-1 w-full"
+              />
+              <button
+                type="button"
+                onClick={() => { setCreating(true); }}
+                className="inline-flex w-full sm:w-auto items-center justify-center gap-2 h-11 shrink-0 rounded-2xl bg-primary px-4 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition"
+              >
                 <Plus className="h-4 w-4" /> New task
               </button>
             </div>
 
-            <div className="flex items-center justify-between gap-2 border-b border-border/50 pb-3">
-              <div className="flex gap-1.5 bg-muted/60 p-1 rounded-2xl">
+            {/* Kind switchers & bucket filters */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-b border-border/50 pb-3">
+              <div className="flex gap-1.5 bg-muted/60 p-1 rounded-2xl shrink-0">
                 {(['Tasks', 'Habits', 'Goals'] as const).map(value => (
-                  <button type="button" key={value} aria-pressed={kind === value} onClick={() => setKind(value)} className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${kind === value ? 'bg-primary text-primary-foreground shadow-xs' : 'text-muted-foreground hover:bg-muted hover:text-foreground'}`}>
+                  <button
+                    type="button"
+                    key={value}
+                    aria-pressed={kind === value}
+                    onClick={() => setKind(value)}
+                    className={`rounded-xl px-4 py-2 text-xs font-semibold transition-all ${
+                      kind === value
+                        ? 'bg-primary text-primary-foreground shadow-xs'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
                     {value}
                   </button>
                 ))}
               </div>
               {kind === 'Tasks' && (
-                <div className="flex flex-wrap gap-1">
+                <div className="flex flex-wrap gap-1 items-center">
                   {BUCKETS.map(value => (
-                    <button type="button" key={value} aria-pressed={bucket === value} onClick={() => setBucket(value)} className={`rounded-xl px-2.5 py-1.5 text-xs font-medium transition-all ${bucket === value ? 'bg-primary/15 text-primary font-semibold' : 'text-muted-foreground hover:bg-muted'}`}>
+                    <button
+                      type="button"
+                      key={value}
+                      aria-pressed={bucket === value}
+                      onClick={() => setBucket(value)}
+                      className={`rounded-xl px-2.5 py-1.5 text-xs font-medium transition-all ${
+                        bucket === value
+                          ? 'bg-primary/15 text-primary font-semibold'
+                          : 'text-muted-foreground hover:bg-muted'
+                      }`}
+                    >
                       {value}
                     </button>
                   ))}
@@ -345,13 +442,45 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
               )}
             </div>
 
-            <div className="max-h-[300px] overflow-y-auto pr-1 space-y-2">
+            {/* Quick multi-select bar for tasks */}
+            {kind === 'Tasks' && (
+              <div className="flex items-center justify-between gap-2 px-1 text-xs">
+                <span className="text-muted-foreground font-medium hidden sm:inline">
+                  Tip: Hold <span className="font-mono font-semibold bg-muted px-1.5 py-0.5 rounded border border-border/60">Shift</span> + click to pick a range
+                </span>
+                <button
+                  type="button"
+                  onClick={handleSelectAllVisible}
+                  className="text-xs font-semibold text-primary hover:underline ml-auto"
+                >
+                  {tasks.length > 0 && tasks.every(item => draft.some(t => t.taskId === item.id))
+                    ? 'Deselect visible'
+                    : 'Select all visible'}
+                </button>
+              </div>
+            )}
+
+            {/* Items list */}
+            <div className="max-h-[380px] lg:max-h-[460px] overflow-y-auto pr-1 space-y-2">
               {kind === 'Tasks' ? (
                 tasks.length ? tasks.map(item => {
                   const selected = draft.some(target => target.taskId === item.id);
                   return (
-                    <button key={item.id} type="button" aria-pressed={selected} disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT} onClick={() => setDraft(items => selected ? items.filter(target => target.taskId !== item.id) : [...items, focusTaskTarget(item)])} className={`flex w-full items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left transition-all ${selected ? 'border-primary/40 bg-primary/10 shadow-xs' : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'}`}>
-                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-all ${selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'}`}>
+                    <button
+                      key={item.id}
+                      type="button"
+                      aria-pressed={selected}
+                      disabled={!selected && draft.length >= FOCUS_QUEUE_LIMIT}
+                      onClick={(event) => handleTaskClick(item, event)}
+                      className={`flex w-full items-center gap-3.5 rounded-2xl border px-4 py-3.5 text-left transition-all ${
+                        selected
+                          ? 'border-primary/40 bg-primary/10 shadow-xs'
+                          : 'border-border/60 bg-card/60 hover:bg-muted/60 hover:border-border'
+                      }`}
+                    >
+                      <span className={`flex h-6 w-6 shrink-0 items-center justify-center rounded-lg border transition-all ${
+                        selected ? 'border-primary bg-primary text-primary-foreground' : 'border-border bg-background'
+                      }`}>
                         {selected && <Check className="h-3.5 w-3.5" />}
                       </span>
                       <span className="min-w-0 flex-1">
@@ -410,110 +539,142 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             </div>
           </div>
 
-          {/* 2. Second: Scaled down Active Queue list below */}
-          {draft.length > 0 && (
-            <div className="pt-4 border-t border-border/60">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-2.5 px-1">Active Queue ({draft.length}/{FOCUS_QUEUE_LIMIT})</h3>
-              <ul {...gesture.handlers} data-keyboard-primary tabIndex={-1} aria-label="Focus order and targets" className="task-reorder-list space-y-2" style={{ touchAction: 'pan-y pinch-zoom' }}>
-                {draft.map((target, index) => {
-                  const isDragging = gesture.activeId === target.taskId;
-                  return (
-                    <li
-                      key={target.taskId}
-                      id={target.taskId}
-                      data-task-reorder-row={target.taskId}
-                      data-reorder-label={target.taskTitle}
-                      style={{ overflow: 'visible' }}
-                    >
-                      <div
-                        data-task-reorder-content
-                        className={`group app-panel-fill rounded-xl border p-3 transition-[background-color,border-color,box-shadow] duration-150 relative select-none ${
-                          isDragging
-                            ? 'border-primary/60 bg-card shadow-lg ring-1 ring-primary/40 z-10 cursor-grabbing'
-                            : keyboardDrag?.id === target.taskId
-                            ? 'ring-2 ring-primary bg-primary/5 border-primary/50'
-                            : 'border-border/70 hover:border-primary/40 shadow-xs'
-                        }`}
+          {/* Right Floating / Dynamic Active Queue Panel */}
+          <div className="lg:w-[380px] lg:shrink-0 lg:border-l lg:border-border/60 lg:bg-muted/15 p-5 sm:p-6 overflow-y-auto border-t lg:border-t-0 border-border/60">
+            <div className="rounded-[24px] border border-border/80 bg-background/95 p-4 shadow-xl backdrop-blur-md transition-all duration-300 flex flex-col gap-3">
+              <div className="flex items-center justify-between gap-2 pb-2 border-b border-border/50">
+                <div className="flex items-center gap-2">
+                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-primary/15 text-xs font-bold text-primary font-mono">
+                    {draft.length}
+                  </span>
+                  <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                    Active Queue
+                  </h3>
+                  <span className="text-[11px] font-mono text-muted-foreground">
+                    / {FOCUS_QUEUE_LIMIT}
+                  </span>
+                </div>
+                {draft.length > 0 && (
+                  <button
+                    type="button"
+                    onClick={() => setDraft([])}
+                    className="text-[11px] font-medium text-muted-foreground hover:text-destructive transition-colors"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+
+              {draft.length === 0 ? (
+                <div className="py-12 px-4 text-center text-xs text-muted-foreground flex flex-col items-center gap-2.5">
+                  <Layers className="h-8 w-8 text-muted-foreground/30" />
+                  <p className="font-semibold text-foreground/80">Queue is empty</p>
+                  <p className="text-[11px] max-w-[220px] text-muted-foreground">
+                    Pick tasks or use Shift+click to build your focus queue.
+                  </p>
+                </div>
+              ) : (
+                <ul {...gesture.handlers} data-keyboard-primary tabIndex={-1} aria-label="Focus order and targets" className="task-reorder-list space-y-2 max-h-[500px] overflow-y-auto pr-0.5" style={{ touchAction: 'pan-y pinch-zoom' }}>
+                  {draft.map((target, index) => {
+                    const isDragging = gesture.activeId === target.taskId;
+                    return (
+                      <li
+                        key={target.taskId}
+                        id={target.taskId}
+                        data-task-reorder-row={target.taskId}
+                        data-reorder-label={target.taskTitle}
+                        style={{ overflow: 'visible' }}
                       >
-                        <div className="flex items-center gap-2">
-                          <span
-                            data-task-open
-                            className="cursor-grab text-muted-foreground/60 hover:text-primary transition-colors active:cursor-grabbing p-0.5 touch-none"
-                            aria-hidden="true"
-                          >
-                            <GripVertical className="h-3.5 w-3.5" />
-                          </span>
-                          <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 font-mono text-[10px] font-bold text-primary">
-                            {index + 1}
-                          </span>
-                          <span
-                            data-keyboard-item={target.taskId}
-                            tabIndex={0}
-                            role={draft.length > 1 ? 'button' : undefined}
-                            aria-label={draft.length > 1 ? `Reorder ${target.taskTitle}, position ${index + 1} of ${draft.length}` : undefined}
-                            aria-describedby={draft.length > 1 ? reorderHelpId : undefined}
-                            aria-pressed={draft.length > 1 ? keyboardDrag?.id === target.taskId : undefined}
-                            onKeyDown={event => keyboardReorder(event, target)}
-                            onClick={event => {
-                              if (event.detail !== 0 || draft.length < 2) return;
-                              setKeyboardDrag(current => current?.id === target.taskId ? undefined : { id: target.taskId, order: ids });
-                              setAnnouncement(`${target.taskTitle}, position ${index + 1} of ${ids.length}.`);
-                            }}
-                            className="min-w-0 flex-1 cursor-grab break-words rounded text-xs font-semibold text-foreground tracking-tight focus-visible:outline focus-visible:outline-primary active:cursor-grabbing"
-                          >
-                            {target.taskTitle}
-                          </span>
-                          
-                          <div className="flex items-center gap-1.5 shrink-0">
-                            <button
-                              type="button"
-                              disabled={savingQueue || !eligible(target)}
-                              onClick={() => void saveDraft(target.taskId)}
-                              className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40"
+                        <div
+                          data-task-reorder-content
+                          className={`group app-panel-fill rounded-xl border p-3 transition-[background-color,border-color,box-shadow] duration-150 relative select-none ${
+                            isDragging
+                              ? 'border-primary/60 bg-card shadow-lg ring-1 ring-primary/40 z-10 cursor-grabbing'
+                              : keyboardDrag?.id === target.taskId
+                              ? 'ring-2 ring-primary bg-primary/5 border-primary/50'
+                              : 'border-border/70 hover:border-primary/40 shadow-xs'
+                          }`}
+                        >
+                          <div className="flex items-center gap-2">
+                            <span
+                              data-task-open
+                              className="cursor-grab text-muted-foreground/60 hover:text-primary transition-colors active:cursor-grabbing p-0.5 touch-none"
+                              aria-hidden="true"
                             >
-                              Focus now
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => setDraft(items => items.filter(item => item.taskId !== target.taskId))}
-                              aria-label={`Remove ${target.taskTitle} from queue`}
-                              className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition"
+                              <GripVertical className="h-3.5 w-3.5" />
+                            </span>
+                            <span className="flex h-5 w-5 shrink-0 items-center justify-center rounded-md bg-primary/15 font-mono text-[10px] font-bold text-primary">
+                              {index + 1}
+                            </span>
+                            <span
+                              data-keyboard-item={target.taskId}
+                              tabIndex={0}
+                              role={draft.length > 1 ? 'button' : undefined}
+                              aria-label={draft.length > 1 ? `Reorder ${target.taskTitle}, position ${index + 1} of ${draft.length}` : undefined}
+                              aria-describedby={draft.length > 1 ? reorderHelpId : undefined}
+                              aria-pressed={draft.length > 1 ? keyboardDrag?.id === target.taskId : undefined}
+                              onKeyDown={event => keyboardReorder(event, target)}
+                              onClick={event => {
+                                if (event.detail !== 0 || draft.length < 2) return;
+                                setKeyboardDrag(current => current?.id === target.taskId ? undefined : { id: target.taskId, order: ids });
+                                setAnnouncement(`${target.taskTitle}, position ${index + 1} of ${ids.length}.`);
+                              }}
+                              className="min-w-0 flex-1 cursor-grab break-words rounded text-xs font-semibold text-foreground tracking-tight focus-visible:outline focus-visible:outline-primary active:cursor-grabbing"
                             >
-                              <X className="h-3.5 w-3.5" />
-                            </button>
+                              {target.taskTitle}
+                            </span>
+                            
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <button
+                                type="button"
+                                disabled={savingQueue || !eligible(target)}
+                                onClick={() => void saveDraft(target.taskId)}
+                                className="rounded-lg bg-primary px-2.5 py-1 text-[11px] font-semibold text-primary-foreground shadow-xs hover:opacity-90 transition disabled:opacity-40"
+                              >
+                                Focus now
+                              </button>
+                              <button
+                                type="button"
+                                onClick={() => setDraft(items => items.filter(item => item.taskId !== target.taskId))}
+                                aria-label={`Remove ${target.taskTitle} from queue`}
+                                className="rounded-lg p-1.5 text-muted-foreground hover:bg-destructive/10 hover:text-destructive transition"
+                              >
+                                <X className="h-3.5 w-3.5" />
+                              </button>
+                            </div>
+                          </div>
+
+                          <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 pl-7">
+                            <TaskProgressText taskId={target.taskId} progress={progress} live={false} target={target.targetSeconds} compact />
+                            <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ml-auto bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50">
+                              <Clock className="h-3 w-3 text-primary" />
+                              <span>Limit</span>
+                              <input
+                                type="number"
+                                min="1"
+                                step="1"
+                                inputMode="numeric"
+                                placeholder="None"
+                                aria-label={`Focus time limit in minutes for ${target.taskTitle}`}
+                                value={target.targetSeconds ? target.targetSeconds / 60 : ''}
+                                onChange={event => {
+                                  const minutes = event.target.valueAsNumber;
+                                  if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return;
+                                  setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item));
+                                }}
+                                className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground text-center focus:outline-none focus:ring-1 focus:ring-primary"
+                              />
+                              <span>min</span>
+                            </label>
                           </div>
                         </div>
-
-                        <div className="mt-2.5 flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-border/40 pl-7">
-                          <TaskProgressText taskId={target.taskId} progress={progress} live={false} target={target.targetSeconds} compact />
-                          <label className="flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground ml-auto bg-muted/40 px-2.5 py-1 rounded-lg border border-border/50">
-                            <Clock className="h-3 w-3 text-primary" />
-                            <span>Limit</span>
-                            <input
-                              type="number"
-                              min="1"
-                              step="1"
-                              inputMode="numeric"
-                              placeholder="None"
-                              aria-label={`Focus time limit in minutes for ${target.taskTitle}`}
-                              value={target.targetSeconds ? target.targetSeconds / 60 : ''}
-                              onChange={event => {
-                                const minutes = event.target.valueAsNumber;
-                                if (event.target.value && (!Number.isFinite(minutes) || minutes < 1 || !Number.isSafeInteger(Math.round(minutes * 60)))) return;
-                                setDraft(items => items.map(item => item.taskId === target.taskId ? { ...item, targetSeconds: event.target.value ? Math.round(minutes * 60) : undefined } : item));
-                              }}
-                              className="w-14 rounded border border-border/60 bg-background px-1.5 py-0.5 text-[11px] font-semibold text-foreground text-center focus:outline-none focus:ring-1 focus:ring-primary"
-                            />
-                            <span>min</span>
-                          </label>
-                        </div>
-                      </div>
-                    </li>
-                  );
-                })}
-              </ul>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
             </div>
-          )}
+          </div>
         </div>
 
         <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border/60 bg-muted/20 px-6 py-4">

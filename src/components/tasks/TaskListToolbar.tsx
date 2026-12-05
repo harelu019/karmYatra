@@ -1,9 +1,8 @@
-import { CalendarDays, ChevronLeft, ChevronRight, Search, SlidersHorizontal, SquareCheckBig, X } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, SlidersHorizontal, SquareCheckBig, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Kbd } from '@/components/ui/kbd';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import type { Category } from '@/types/categories';
 import type { TaskPriority, TaskStatus } from '@/types/tasks';
 import { formatTaskDate, shiftTaskDate, type TaskListRoute } from '@/utils/taskLists';
@@ -115,17 +114,16 @@ export function TaskListToolbar({
         )}
       </nav>
       <div className="tasks-toolbar-tools">
-        <div className="tasks-search" data-filled={Boolean(route.search) || undefined}>
-          <Search aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input ref={searchInputRef} aria-label={isRecurring ? 'Search recurring tasks' : 'Search tasks'} type="search" maxLength={200}
-            placeholder={isRecurring ? 'Search recurring tasks' : 'Search tasks'} value={route.search}
-            className="h-8 pl-9 pr-7" onChange={(event) => onChange({ search: event.target.value }, true)} />
-          {searchShortcutHint && (
-            <Kbd aria-hidden="true" className="tasks-search-hint pointer-events-none absolute right-2 top-1/2 hidden -translate-y-1/2 text-[10px] sm:inline-flex">
-              {searchShortcutHint}
-            </Kbd>
-          )}
-        </div>
+        <WorkspaceSearchInput
+          ref={searchInputRef}
+          aria-label={isRecurring ? 'Search recurring tasks' : 'Search tasks'}
+          placeholder={isRecurring ? 'Search recurring tasks' : 'Search tasks'}
+          value={route.search}
+          variant="compact"
+          containerClassName="tasks-search"
+          onChange={(event) => onChange({ search: event.target.value }, true)}
+          onClear={() => onChange({ search: '' }, true)}
+        />
         {!isRecurring && hasScopeControl && <label className="shrink-0">
           <span className="sr-only">Search scope</span>
           <select className={filterClass} value={route.scope} onChange={(event) => onChange({ scope: event.target.value === 'all' ? 'all' : 'view' })}>
@@ -143,7 +141,6 @@ export function TaskListToolbar({
             </TooltipTrigger>
             <TooltipContent side="bottom" className="flex items-center gap-1.5 text-xs">
               <span>Filters</span>
-              {filterShortcutHint && <Kbd className="bg-primary-foreground/20 text-primary-foreground">{filterShortcutHint}</Kbd>}
             </TooltipContent>
           </Tooltip>
           <PopoverContent align="end" className="w-[min(19rem,calc(100vw-2rem))] p-0" scrollClassName="space-y-3 p-4" aria-label="Task filters">
