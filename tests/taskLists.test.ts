@@ -195,7 +195,7 @@ test('all view displays unscheduled and scheduled tasks with multi-category, pri
   assert.deepEqual(
     baseSections.map((s) => [s.id, s.entries.map(({ task }) => task.id)]),
     [
-      ['unscheduled', ['u-work', 'u-study', 'u-none']],
+      ['unscheduled', ['u-none', 'u-study', 'u-work']],
       ['scheduled', ['s-timed', 's-untimed-repeat']],
       ['finished', ['done-inbox']],
     ],
@@ -208,7 +208,7 @@ test('all view displays unscheduled and scheduled tasks with multi-category, pri
   );
   assert.deepEqual(
     unscheduledWorkOrStudy.flatMap((s) => s.entries.map(({ task }) => task.id)),
-    ['u-work', 'u-study'],
+    ['u-study', 'u-work'],
   );
 
   // Uncategorized filter + schedule=unscheduled finds only category-less unscheduled task
