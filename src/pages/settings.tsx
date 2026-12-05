@@ -785,7 +785,7 @@ export default function SettingsPage() {
 
                     <div className="w-full h-1.5 rounded-full bg-muted overflow-hidden">
                       <div
-                        className="h-full bg-primary rounded-full transition-all"
+                        className="h-full bg-primary rounded-full transition-[width]"
                         style={{ width: `${Math.min(100, (cacheSize / (5 * 1024 * 1024)) * 100)}%` }}
                       />
                     </div>

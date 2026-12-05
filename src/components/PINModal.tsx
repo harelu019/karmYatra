@@ -391,7 +391,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
                   return (
                     <div
                       key={idx}
-                      className={`w-3.5 h-3.5 rounded-full border-2 transition-all duration-150 ${
+                      className={`w-3.5 h-3.5 rounded-full border-2 transition-[transform,background-color,border-color] duration-150 ${
                         hasChar
                           ? 'bg-primary border-primary scale-110 shadow-sm shadow-primary/45'
                           : 'border-muted-foreground/35 bg-transparent'
@@ -408,26 +408,26 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
                     key={num}
                     onClick={() => handleKeyPress(num)}
                     disabled={loading}
-                    className="w-16 h-16 rounded-full bg-muted/40 hover:bg-muted text-lg font-bold text-foreground border border-border/30 active:scale-95 transition-all flex items-center justify-center"
+                    className="w-16 h-16 rounded-full bg-muted/40 hover:bg-muted text-lg font-bold text-foreground border border-border/30 active:scale-95 transition-[transform,background-color] flex items-center justify-center"
                   >
                     {num}
                   </button>
                 ))}
                 <button
                   onClick={handleClear}
-                  className="w-16 h-16 rounded-full text-xs font-semibold text-muted-foreground hover:text-foreground active:scale-95 transition-all flex items-center justify-center"
+                  className="w-16 h-16 rounded-full text-xs font-semibold text-muted-foreground hover:text-foreground active:scale-95 transition-[transform,color] flex items-center justify-center"
                 >
                   Clear
                 </button>
                 <button
                   onClick={() => handleKeyPress('0')}
-                  className="w-16 h-16 rounded-full bg-muted/40 hover:bg-muted text-lg font-bold text-foreground border border-border/30 active:scale-95 transition-all flex items-center justify-center"
+                  className="w-16 h-16 rounded-full bg-muted/40 hover:bg-muted text-lg font-bold text-foreground border border-border/30 active:scale-95 transition-[transform,background-color] flex items-center justify-center"
                 >
                   0
                 </button>
                 <button
                   onClick={handleBackspace}
-                  className="w-16 h-16 rounded-full text-xs font-semibold text-muted-foreground hover:text-foreground active:scale-95 transition-all flex items-center justify-center"
+                  className="w-16 h-16 rounded-full text-xs font-semibold text-muted-foreground hover:text-foreground active:scale-95 transition-[transform,color] flex items-center justify-center"
                 >
                   Delete
                 </button>
@@ -438,7 +438,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
                 <button
                   onClick={handleSubmit}
                   disabled={loading || pin.length < 4}
-                  className="w-full max-w-[280px] h-12 rounded-2xl bg-primary text-white font-bold text-[14px] shadow-lg shadow-primary/20 hover:shadow-primary/35 disabled:opacity-40 disabled:cursor-not-allowed transition-all flex items-center justify-center gap-1.5"
+                  className="w-full max-w-[280px] h-12 rounded-2xl bg-primary text-white font-bold text-[14px] shadow-lg shadow-primary/20 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-1.5"
                 >
                   {loading && <RefreshCw className="w-3.5 h-3.5 animate-spin" />}
                   {mode === 'verify' ? 'Unlock' : mode === 'remove' ? 'Remove PIN' : step === 'verify-current' || step === 'input' ? 'Next' : 'Save PIN'}

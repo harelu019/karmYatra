@@ -68,7 +68,7 @@ export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayou
   };
 
   return (
-    <div ref={frameRef} data-transparent-surfaces={settings.transparentSurfaces ? "true" : undefined} className="lumina-app-frame connected-navigation fixed inset-0 isolate flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem">
+    <div ref={frameRef} data-transparent-surfaces={settings.transparentSurfaces ? "true" : undefined} data-bg-mode={settings.performanceMode ? "off" : settings.colorfulBackgroundMode} className="lumina-app-frame connected-navigation fixed inset-0 isolate flex bg-background text-foreground overflow-hidden lumina-mesh-bg lumina-ecosystem">
       <a href="#workspace-main" className="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-[200] focus:rounded-lg focus:bg-card focus:px-4 focus:py-2 focus:text-foreground"
         onClick={event => { event.preventDefault(); mainScrollRef.current?.focus({ preventScroll: true }); }}>Skip to main content</a>
       {!settings.performanceMode && <PageGlow tint={pageTint} staticPalette={settings.colorfulBackgroundMode === 'static'} reduceMotion={settings.reduceMotion} />}

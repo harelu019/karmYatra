@@ -125,11 +125,11 @@ export function EntryDetailModal({
             {onUpdateEntry && (
               <button
                 onClick={handleToggleWholeFavorite}
-                className="p-2 rounded-xl hover:bg-muted text-muted-foreground transition-all shrink-0 ml-auto mr-8"
+                className="p-2 rounded-xl hover:bg-muted text-muted-foreground transition-colors shrink-0 ml-auto mr-8"
                 title={entry.favorite ? "Remove from favourites" : "Add to favourites"}
               >
                 <Star
-                  className={`w-4.5 h-4.5 transition-all ${
+                  className={`w-4.5 h-4.5 transition-[transform,color] ${
                     entry.favorite
                       ? "fill-amber-400 text-amber-500 scale-110"
                       : "text-muted-foreground/60 hover:text-muted-foreground"
@@ -191,11 +191,11 @@ export function EntryDetailModal({
                         e.stopPropagation();
                         handleToggleSegmentFavorite(s.key);
                       }}
-                      className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground transition-all shrink-0"
+                      className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground transition-colors shrink-0"
                       title={isFav ? "Remove from favourites" : "Add to favourites"}
                     >
                       <Star
-                        className={`w-3.5 h-3.5 transition-all ${
+                        className={`w-3.5 h-3.5 transition-[transform,color] ${
                           isFav
                             ? "fill-amber-400 text-amber-500 scale-110"
                             : "text-muted-foreground/45 hover:text-muted-foreground"

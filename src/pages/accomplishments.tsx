@@ -76,7 +76,7 @@ function EntryCard({
       data-testid={`card-accomplishment-${entry.date}`}
       className="ui-enter-surface w-full text-left group cursor-pointer [content-visibility:auto] [contain-intrinsic-size:auto_260px]"
     >
-      <div className="app-glass-surface h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 hover:shadow-lg transition-all duration-200 overflow-hidden flex flex-col">
+      <div className="app-glass-surface h-full rounded-2xl border border-border/60 bg-card hover:border-primary/35 transition-colors duration-200 overflow-hidden flex flex-col">
         {/* Card header */}
         <div className="app-glass-surface flex items-center justify-between px-4 py-3.5 border-b border-border/40 bg-muted/20">
           <div className="flex items-center gap-2">
@@ -95,7 +95,7 @@ function EntryCard({
               )}
             </div>
           </div>
-          <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-all flex-shrink-0" />
+          <ChevronRight className="w-4 h-4 text-muted-foreground/40 group-hover:text-primary group-hover:translate-x-0.5 transition-[transform,color] flex-shrink-0" />
         </div>
 
         {/* Field pills */}
@@ -301,7 +301,7 @@ export default function accomplishments() {
                 onChange={(e) => setMonthFilter(e.target.value)}
                 className="flex-1 min-w-[130px] h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
                          focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
-                         transition-all duration-200 cursor-pointer shadow-sm"
+                         transition-colors duration-200 cursor-pointer shadow-sm"
               >
                 <option value="all">All time</option>
                 {uniqueMonths.map((m) => (
@@ -318,7 +318,7 @@ export default function accomplishments() {
                 aria-label="Filter by day rating"
                 className="flex-1 min-w-[130px] h-10 px-3 rounded-2xl border border-border/70 bg-card text-sm text-foreground
                          focus:outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary/50
-                         transition-all duration-200 cursor-pointer shadow-sm"
+                         transition-colors duration-200 cursor-pointer shadow-sm"
               >
                 <option value="all">Any rating</option>
                 <option value="0">Unrated / 0 ★</option>
@@ -334,13 +334,13 @@ export default function accomplishments() {
                 data-active-filter={showFavOnly ? "true" : undefined}
                 aria-pressed={showFavOnly}
                 onClick={() => setShowFavOnly(!showFavOnly)}
-                className={`flex items-center gap-2 px-4 py-2 h-10 rounded-2xl border text-sm font-medium transition-all duration-200 shrink-0 ${
+                className={`flex items-center gap-2 px-4 py-2 h-10 rounded-2xl border text-sm font-medium transition-colors duration-200 shrink-0 ${
                   showFavOnly
                     ? "bg-amber-500/10 border-amber-500/40 text-amber-600 dark:text-amber-400 shadow-sm"
                     : "bg-card border-border/70 text-muted-foreground hover:text-foreground hover:border-border"
                 }`}
               >
-                <Star className={`w-4 h-4 transition-all ${showFavOnly ? "fill-amber-400 text-amber-500" : ""}`} />
+                <Star className={`w-4 h-4 transition-colors ${showFavOnly ? "fill-amber-400 text-amber-500" : ""}`} />
                 Favourites
                 {favCount > 0 && (
                   <span className={`text-[11px] font-bold px-1.5 py-0.5 rounded-full ${

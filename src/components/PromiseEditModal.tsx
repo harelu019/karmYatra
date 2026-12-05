@@ -253,7 +253,7 @@ export function PromiseEditModal({
                   <button
                     type="button"
                     onClick={() => setType('committed')}
-                    className={`h-11 rounded-xl font-semibold text-xs border transition-all flex items-center justify-center gap-1.5 ${
+                    className={`h-11 rounded-xl font-semibold text-xs border transition-colors flex items-center justify-center gap-1.5 ${
                       type === 'committed'
                         ? 'border-primary bg-primary/10 text-primary font-bold'
                         : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
@@ -265,7 +265,7 @@ export function PromiseEditModal({
                   <button
                     type="button"
                     onClick={() => setType('stretch')}
-                    className={`h-11 rounded-xl font-semibold text-xs border transition-all flex items-center justify-center gap-1.5 ${
+                    className={`h-11 rounded-xl font-semibold text-xs border transition-colors flex items-center justify-center gap-1.5 ${
                       type === 'stretch'
                         ? 'border-primary bg-primary/10 text-primary font-bold'
                         : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
@@ -291,7 +291,7 @@ export function PromiseEditModal({
                           key={item.val}
                           type="button"
                           onClick={() => setHealth(item.val as any)}
-                          className={`h-10 rounded-lg text-[10px] font-bold border transition-all flex flex-col items-center justify-center gap-1 ${
+                          className={`h-10 rounded-lg text-[10px] font-bold border transition-colors flex flex-col items-center justify-center gap-1 ${
                             health === item.val
                               ? 'border-primary bg-primary/10 text-foreground'
                               : 'border-[hsl(var(--border))] hover:bg-muted text-muted-foreground'
@@ -350,7 +350,7 @@ export function PromiseEditModal({
                   <button
                     type="submit"
                     disabled={imagesBusy || saving || deleting}
-                    className="flex-1 h-12 rounded-xl bg-primary hover:bg-primary/95 disabled:opacity-40 font-bold text-xs text-white shadow-lg shadow-primary/25 transition-all flex items-center justify-center gap-1.5"
+                    className="flex-1 h-12 rounded-xl bg-primary hover:bg-primary/95 disabled:opacity-40 font-bold text-xs text-white shadow-lg shadow-primary/25 transition-colors flex items-center justify-center gap-1.5"
                   >
                     {saving ? (
                       <Loader2 className="w-3.5 h-3.5 animate-spin" />

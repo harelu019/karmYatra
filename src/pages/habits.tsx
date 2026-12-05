@@ -366,7 +366,7 @@ export default function Habits() {
                     key={item.label}
                     type="button"
                     onClick={() => setDayOffset(item.offset)}
-                    className={`flex h-11 items-center justify-center gap-1 rounded-xl text-xs font-bold transition-all ${
+                    className={`flex h-11 items-center justify-center gap-1 rounded-xl text-xs font-bold transition-colors ${
                       dayOffset === item.offset
                         ? 'bg-primary text-primary-foreground shadow-md shadow-primary/20'
                         : 'text-muted-foreground hover:bg-muted hover:text-foreground'

@@ -95,7 +95,7 @@ function TrophyCard({ badge, onClick }: { badge: BadgeState; onClick: () => void
   return (
     <button
       onClick={onClick}
-      className={`ui-enter-surface text-left rounded-2xl border p-4 flex flex-col justify-between gap-3.5 transition-all duration-300 hover:scale-[1.015] hover:shadow-md ${
+      className={`ui-enter-surface text-left rounded-2xl border p-4 flex flex-col justify-between gap-3.5 [content-visibility:auto] [contain-intrinsic-size:auto_156px] transition-[transform,border-color,opacity,background-color] duration-300 hover:scale-[1.015] ${
         badge.earned
           ? `${tierStyle.border} bg-card ${tierStyle.glow} hover:border-primary/45`
           : "border-border/40 bg-muted/15 opacity-75 hover:opacity-100 hover:border-border/80"
@@ -140,7 +140,7 @@ function TrophyCard({ badge, onClick }: { badge: BadgeState; onClick: () => void
           <div className="flex flex-col gap-1.5 w-full">
             <div className="h-1 w-full rounded-full bg-muted overflow-hidden">
               <div
-                className="h-full bg-primary/50 rounded-full transition-all duration-300"
+                className="h-full bg-primary/50 rounded-full transition-[width] duration-300"
                 style={{ width: `${Math.min(100, (badge.progress / badge.target) * 100)}%` }}
               />
             </div>
@@ -255,7 +255,7 @@ export function BadgesDisplay() {
             placeholder="Search trophies by name or criteria..."
             value={searchQuery}
             onChange={(e) => setSearchQuery(e.target.value)}
-            className="w-full pl-10 pr-4 h-10 rounded-xl border border-border bg-background/50 text-sm focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary placeholder:text-muted-foreground/60 transition-all"
+            className="w-full pl-10 pr-4 h-10 rounded-xl border border-border bg-background/50 text-sm focus:outline-none focus:ring-1 focus:ring-primary focus:border-primary placeholder:text-muted-foreground/60 transition-colors"
           />
         </div>
 
@@ -345,7 +345,7 @@ export function BadgesDisplay() {
             {visibleCount < filteredBadges.length && (
               <button
                 onClick={() => setVisibleCount((c) => c + 20)}
-                className="h-10 px-6 rounded-xl border border-primary/25 hover:border-primary/50 bg-primary/5 hover:bg-primary/10 text-primary text-xs font-bold transition-all duration-200 flex items-center gap-2 group"
+                className="h-10 px-6 rounded-xl border border-primary/25 hover:border-primary/50 bg-primary/5 hover:bg-primary/10 text-primary text-xs font-bold transition-colors duration-200 flex items-center gap-2 group"
               >
                 <span>Load More</span>
                 <span className="text-muted-foreground font-normal group-hover:text-primary transition-colors">
@@ -452,7 +452,7 @@ export function BadgesDisplay() {
                       </div>
                       <div className="h-2 w-full rounded-full bg-muted overflow-hidden">
                         <div
-                          className="h-full bg-primary/70 rounded-full transition-all duration-300"
+                          className="h-full bg-primary/70 rounded-full transition-[width] duration-300"
                           style={{ width: `${(renderedTrophy.progress / renderedTrophy.target) * 100}%` }}
                         />
                       </div>

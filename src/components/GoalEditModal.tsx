@@ -385,7 +385,7 @@ export function GoalEditModal({
                       aria-pressed={type === opt.value}
                       className={`
                         flex items-center justify-center gap-1.5 px-3 py-2.5 rounded-xl border
-                        text-sm font-medium transition-all duration-150
+                        text-sm font-medium transition-colors duration-150
                         focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-500
                         ${
                           type === opt.value
@@ -416,7 +416,7 @@ export function GoalEditModal({
                         key={item.val}
                         type="button"
                         onClick={() => setHealth(item.val as any)}
-                        className={`h-10 rounded-xl text-[10px] font-bold border transition-all flex flex-col items-center justify-center gap-1 ${
+                        className={`h-10 rounded-xl text-[10px] font-bold border transition-colors flex flex-col items-center justify-center gap-1 ${
                           health === item.val
                             ? 'border-violet-500 bg-violet-500/10 text-[hsl(var(--foreground))]'
                             : 'border-[hsl(var(--border))] hover:bg-[hsl(var(--muted))] text-[hsl(var(--muted-foreground))]'
@@ -489,7 +489,7 @@ export function GoalEditModal({
                       onClick={() => setStatus('wishlist')}
                       className={`
                         flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold
-                        transition-all duration-150
+                        transition-colors duration-150
                         ${
                           status === 'wishlist'
                             ? 'border-violet-500 bg-violet-500/10 text-violet-400 font-bold'
@@ -504,7 +504,7 @@ export function GoalEditModal({
                       onClick={() => setStatus('active')}
                       className={`
                         flex-1 flex items-center justify-center gap-2 px-3 py-2.5 rounded-xl border text-xs font-semibold
-                        transition-all duration-150
+                        transition-colors duration-150
                         ${
                           status === 'active'
                             ? 'border-violet-500 bg-violet-600 text-white font-bold shadow-md'
@@ -581,7 +581,7 @@ export function GoalEditModal({
                     flex items-center justify-center gap-2
                     shadow-lg shadow-violet-600/20
                     disabled:opacity-50 disabled:cursor-not-allowed
-                    transition-all
+                    transition-colors
                   "
                 >
                   {saving ? (

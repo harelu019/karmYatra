@@ -30,7 +30,7 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { key: 'f', chord: 'V', href: '/flashback', label: 'Flashback' },
   { key: 'y', href: '/trophies', label: 'Trophies' },
   { key: 'b', chord: 'M', href: '/boards', label: 'Task Matrix' },
-  { key: 'kaalchakra', chord: 'W', href: '/kaalchakra', label: 'Kaalchakra' },
+  { key: 'kaalchakra', chord: 'W', href: '/kaalchakra', label: 'Goal Calendar' },
   { key: ',', href: '/settings', label: 'Settings' },
 ];
 

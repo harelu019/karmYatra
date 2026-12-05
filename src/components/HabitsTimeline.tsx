@@ -749,7 +749,7 @@ export function HabitsTimeline({
         <button
           type="button"
           onClick={onAdd}
-          className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-lg shadow-primary/20 transition-all hover:bg-primary/95"
+          className="flex h-11 shrink-0 items-center justify-center gap-1.5 rounded-xl bg-primary px-4 text-xs font-bold text-primary-foreground shadow-lg shadow-primary/20 transition-colors hover:bg-primary/95"
         >
           <Plus className="h-4 w-4" />
           Add

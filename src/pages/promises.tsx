@@ -181,7 +181,7 @@ export default function PromisesPage() {
                   setPinModalMode('verify');
                   setPinModalOpen(true);
                 }}
-                className="h-11 w-full max-w-[180px] rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md transition-all flex items-center justify-center gap-1.5"
+                className="h-11 w-full max-w-[180px] rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md transition-colors flex items-center justify-center gap-1.5"
               >
                 <Key className="w-3.5 h-3.5" />
                 Unlock with PIN
@@ -200,7 +200,7 @@ export default function PromisesPage() {
                     role="tab"
                     aria-selected={tab === 'active'}
                     onClick={() => setTab('active')}
-                    className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-all ${
+                    className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-colors ${
                       tab === 'active' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -211,7 +211,7 @@ export default function PromisesPage() {
                     role="tab"
                     aria-selected={tab === 'archived'}
                     onClick={() => setTab('archived')}
-                    className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-all flex items-center gap-1 ${
+                    className={`px-4 py-1.5 rounded-lg font-bold text-xs transition-colors flex items-center gap-1 ${
                       tab === 'archived' ? 'bg-card text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                     }`}
                   >
@@ -230,7 +230,7 @@ export default function PromisesPage() {
                             setPinModalMode('remove');
                             setPinModalOpen(true);
                           }}
-                          className="h-9.5 rounded-xl border border-border px-3 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-all"
+                          className="h-9.5 rounded-xl border border-border px-3 text-xs font-semibold text-muted-foreground hover:bg-muted hover:text-foreground transition-colors"
                         >
                           Remove PIN
                         </button>
@@ -241,7 +241,7 @@ export default function PromisesPage() {
                           setPinModalMode(hasPIN ? 'change' : 'setup');
                           setPinModalOpen(true);
                         }}
-                        className="h-9.5 px-3 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-all flex items-center gap-1.5 text-xs font-semibold"
+                        className="h-9.5 px-3 border border-border rounded-xl hover:bg-muted text-muted-foreground hover:text-foreground transition-colors flex items-center gap-1.5 text-xs font-semibold"
                         title={hasPIN ? 'Change PIN' : 'Add optional PIN'}
                       >
                         <Settings className="w-3.5 h-3.5" />
@@ -255,7 +255,7 @@ export default function PromisesPage() {
                       setSelectedPromise(null);
                       setEditModalOpen(true);
                     }}
-                    className="h-9.5 px-4 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md hover:shadow-lg transition-all flex items-center justify-center gap-1.5"
+                    className="h-9.5 px-4 rounded-xl bg-primary hover:bg-primary/95 text-white font-bold text-xs shadow-md transition-colors flex items-center justify-center gap-1.5"
                   >
                     <Plus className="w-4 h-4" />
                     Add Promise

@@ -169,7 +169,7 @@ export function WeeklyCheckInModal({
                             }
                             className={`
                               py-2.5 rounded-xl border text-[11px] font-semibold
-                              transition-all duration-150
+                              transition-colors duration-150
                               min-h-[44px]
                               ${
                                 selected

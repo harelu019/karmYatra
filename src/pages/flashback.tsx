@@ -297,7 +297,7 @@ export default function Flashback() {
                 </p>
                 <button
                   onClick={pickRandom}
-                  className="flex items-center gap-2 h-11 px-5 rounded-2xl font-bold text-sm text-white bg-primary hover:bg-primary/90 shadow-lg shadow-primary/30 transition-all active:scale-[0.98]"
+                  className="flex items-center gap-2 h-11 px-5 rounded-2xl font-bold text-sm text-white bg-primary hover:bg-primary/90 shadow-lg shadow-primary/30 transition-[transform,background-color] active:scale-[0.98]"
                 >
                   <Dice5 className="w-4 h-4" />
                   Remember This?
@@ -329,7 +329,7 @@ export default function Flashback() {
                   </button>
                   <button
                     onClick={pickRandom}
-                    className="flex items-center justify-center gap-2 h-11 px-4 rounded-2xl font-bold text-sm text-white bg-primary hover:bg-primary/90 shadow-md shadow-primary/25 transition-all active:scale-[0.98]"
+                    className="flex items-center justify-center gap-2 h-11 px-4 rounded-2xl font-bold text-sm text-white bg-primary hover:bg-primary/90 shadow-md shadow-primary/25 transition-[transform,background-color] active:scale-[0.98]"
                   >
                     <Sparkles className="w-4 h-4" />
                     Get Another

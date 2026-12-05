@@ -603,7 +603,7 @@ export default function HomePage() {
                 type="button"
                 aria-label="Scroll today metrics left"
                 onClick={() => scrollMetricsBy(-1)}
-                className="absolute left-1 top-1/2 z-10 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-background/90 text-muted-foreground shadow-sm backdrop-blur-xs transition-colors hover:bg-card hover:text-foreground"
+                className="absolute left-1 top-1/2 z-10 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-card/95 text-muted-foreground shadow-sm transition-colors hover:bg-card hover:text-foreground"
               >
                 <ChevronLeft className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -615,7 +615,7 @@ export default function HomePage() {
             >
               {/* 1. Estimate Remaining */}
               <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-primary/30 hover:bg-card"
+                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-primary/30 hover:bg-card"
                 title={
                   historicalInsights.projectedMultiplier > 1
                     ? `30-day average runs ${historicalInsights.overrunPercent}% over estimate (${formatMinutesToHours(historicalInsights.adjustedRemainingMinutes)} likely)`
@@ -640,7 +640,7 @@ export default function HomePage() {
 
               {/* 2. Time Left in Day */}
               <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-sky-500/30 hover:bg-card"
+                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-sky-500/30 hover:bg-card"
                 title={`Time until the activity day ends. Awake time uses your Wake-up (${wakingStartLabel}) & Day end (${wakingEndLabel}) settings.`}
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -767,7 +767,7 @@ export default function HomePage() {
               <button
                 type="button"
                 onClick={() => setShowCompleted((prev) => !prev)}
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-all hover:border-indigo-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
+                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 text-left transition-colors hover:border-indigo-500/40 hover:bg-card focus-visible:outline focus-visible:outline-2 focus-visible:outline-ring"
                 title="Completed tasks today · Click to toggle completed list"
               >
                 <div className="flex items-center justify-between gap-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
@@ -786,7 +786,7 @@ export default function HomePage() {
 
               {/* 6. Untracked Waking Time */}
               <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-amber-500/35 hover:bg-card"
+                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-amber-500/35 hover:bg-card"
                 title={
                   isDayNotStarted
                     ? 'Untracked time tracking begins when you start your day.'
@@ -815,7 +815,7 @@ export default function HomePage() {
 
               {/* 7. Elapsed Time Since Day Start */}
               <div
-                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-all hover:border-violet-500/35 hover:bg-card"
+                className="flex flex-none w-[124px] sm:w-[130px] lg:flex-[1_0_126px] lg:min-w-[126px] snap-start flex-col justify-between rounded-xl border border-border/50 bg-card/60 dark:bg-card/40 p-2 sm:px-2.5 sm:py-2 transition-colors hover:border-violet-500/35 hover:bg-card"
                 title={
                   isDayNotStarted
                     ? 'Day has not been started yet. Start your day to begin tracking day spent.'
@@ -849,7 +849,7 @@ export default function HomePage() {
                 type="button"
                 aria-label="Scroll today metrics right"
                 onClick={() => scrollMetricsBy(1)}
-                className="absolute right-1 top-1/2 z-10 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-background/90 text-muted-foreground shadow-sm backdrop-blur-xs transition-colors hover:bg-card hover:text-foreground"
+                className="absolute right-1 top-1/2 z-10 inline-flex size-6 -translate-y-1/2 items-center justify-center rounded-full border border-border/70 bg-card/95 text-muted-foreground shadow-sm transition-colors hover:bg-card hover:text-foreground"
               >
                 <ChevronRight className="h-3.5 w-3.5" aria-hidden="true" />
               </button>
@@ -986,7 +986,7 @@ export default function HomePage() {
                 type="button"
                 onClick={openDayClosure}
                 title={showKeyboardHints ? shortcutBinding(settings.keyboardBindings, 'nav:close-day') : undefined}
-                className="group flex items-center gap-2 px-6 py-3 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg shadow-primary/25 hover:shadow-xl hover:shadow-primary/30 hover:scale-[1.02] active:scale-[0.98] transition-all"
+                className="group flex items-center gap-2 px-6 py-3 rounded-2xl bg-primary text-primary-foreground font-bold text-sm shadow-lg shadow-primary/25 hover:scale-[1.02] active:scale-[0.98] transition-[transform,opacity,background-color]"
               >
                 <MoonStar className="w-4 h-4 group-hover:-rotate-12 transition-transform" />
                 <span>Day Closure</span>

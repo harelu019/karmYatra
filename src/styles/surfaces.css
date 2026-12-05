@@ -44,6 +44,12 @@
 .app-row:where(:has([data-task-open][data-keyboard-item]:focus-visible)) { background: hsl(var(--foreground) / .025); }
 .task-reorder-list.app-panel { overflow: clip; }
 .task-reorder-list.app-panel:has(> [data-task-reorder-active]) { overflow: visible; }
+.task-reorder-list > [data-task-reorder-row]:not([data-task-reorder-active]),
+#today-completed-tasks > li {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 64px;
+}
+.task-reorder-list > [data-task-reorder-active] { content-visibility: visible; }
 :is(.task-reorder-list.app-panel, #today-completed-tasks) > :first-child:not([data-task-reorder-active]) > .app-row {
   border-top-left-radius: calc(var(--app-radius-panel) - 1px);
   border-top-right-radius: calc(var(--app-radius-panel) - 1px);
@@ -148,7 +154,7 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
 
 /* Regional color layers; opacity is the only animated property. No blur or
    continuous animation, and no permanently promoted full-screen surfaces. */
-.page-glow-stack { position: absolute; inset: 0; overflow: clip; pointer-events: none; z-index: -1; }
+.page-glow-stack { position: absolute; inset: 0; overflow: clip; pointer-events: none; z-index: -1; contain: strict; }
 .page-glow {
   position: absolute;
   top: 0;
@@ -157,8 +163,20 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
   height: min(68vh, 680px);
   pointer-events: none;
   z-index: -1;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  contain: strict;
   opacity: 1;
   transition: opacity 500ms cubic-bezier(.22, 1, .36, 1);
+}
+.page-glow-mesh {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  background-size: 100% 100%;
+  background-repeat: no-repeat;
+  contain: strict;
 }
 .lumina-ecosystem .app-panel, .lumina-ecosystem .app-panel-fill {
   font-weight: 400;

@@ -62,9 +62,7 @@ export function ImmersionDialog({
           className="focus-immersion-backdrop fixed inset-0 z-[10000] overflow-hidden"
           aria-hidden="true"
         >
-          <div className="focus-immersion-cloud focus-immersion-cloud-1" aria-hidden="true" />
-          <div className="focus-immersion-cloud focus-immersion-cloud-2" aria-hidden="true" />
-          <div className="focus-immersion-cloud focus-immersion-cloud-3" aria-hidden="true" />
+          <div className="focus-immersion-cloud focus-immersion-clouds" aria-hidden="true" />
         </Dialog.Overlay>
         <Dialog.Content
           ref={content}

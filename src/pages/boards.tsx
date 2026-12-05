@@ -302,7 +302,7 @@ export default function BoardsPage() {
               role="tab"
               aria-selected={viewMode === 'eisenhower'}
               onClick={() => setViewMode('eisenhower')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${
                 viewMode === 'eisenhower'
                   ? 'bg-card text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -316,7 +316,7 @@ export default function BoardsPage() {
               role="tab"
               aria-selected={viewMode === 'kanban'}
               onClick={() => setViewMode('kanban')}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-all ${
+              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg transition-colors ${
                 viewMode === 'kanban'
                   ? 'bg-card text-foreground shadow-xs'
                   : 'text-muted-foreground hover:text-foreground'
@@ -373,7 +373,7 @@ export default function BoardsPage() {
                 data-board-zone={quadrantIndex}
                 onDragOver={handleDragOver}
                 onDrop={(e) => handleDropToQuadrant(e, quadrant.id)}
-                className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between min-h-[280px] transition-all surface-tint ${quadrant.borderClass}`}
+                className={`rounded-2xl border p-4 sm:p-5 flex flex-col justify-between min-h-[280px] transition-colors surface-tint ${quadrant.borderClass}`}
               >
                 <div>
                   {/* Quadrant Title Header */}
@@ -419,7 +419,7 @@ export default function BoardsPage() {
                             key={task.id}
                             draggable
                             onDragStartCapture={(e) => handleDragStart(e, task.id)}
-                            className="ui-enter-surface app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs hover:scale-[1.01] has-[[data-keyboard-item]:focus-visible]:scale-[1.01] transition-all"
+                            className="ui-enter-surface app-glass-surface group flex items-center justify-between gap-2 p-2.5 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs hover:scale-[1.01] has-[[data-keyboard-item]:focus-visible]:scale-[1.01] transition-[transform,border-color,background-color]"
                           >
                             <div className="flex items-center gap-[0.8625rem] min-w-0 flex-1">
                               <GripVertical className="w-3 h-3 text-muted-foreground/30 group-hover:text-muted-foreground shrink-0 cursor-grab" />
@@ -555,7 +555,7 @@ export default function BoardsPage() {
                         data-board-card
                         data-completing={completion.isCompleting(task.id)}
                         key={task.id}
-                        className="ui-enter-surface app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs transition-all space-y-1.5"
+                        className="ui-enter-surface app-glass-surface p-3 rounded-xl bg-card border border-border/70 hover:border-primary/40 has-[[data-keyboard-item]:focus-visible]:border-primary/40 shadow-xs transition-colors space-y-1.5"
                       >
                         <div className="flex items-center gap-[0.8625rem]">
                           <button type="button" role="checkbox" aria-checked={(task.status === 'finished' && !completion.isReopening(task.id)) || completion.isCompleting(task.id)} aria-label={`${task.status === 'finished' ? 'Reopen' : 'Complete'} ${task.title}`} disabled={completion.isSaving(task.id)} onClick={(event) => { event.stopPropagation(); completion.toggleCompletion(task.id, task.status === 'finished', event.currentTarget, () => toggleTaskStatus(task.id)); }} className="completion-checkbox task-completion-checkbox size-4"><Check aria-hidden="true" /></button>
