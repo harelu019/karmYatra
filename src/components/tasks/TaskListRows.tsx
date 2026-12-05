@@ -1,7 +1,8 @@
 import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
-import { memo, useRef } from 'react';
-import { Check, ChevronDown, MoreHorizontal } from 'lucide-react';
+import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
+import { memo, useRef, useState } from 'react';
+import { Check, ChevronDown, CalendarDays, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
@@ -13,13 +14,14 @@ import { ReorderInstructions } from './ReorderInstructions';
 import { getRecurrenceLabel } from '@/utils/taskRecurrence';
 import { isScheduledTaskActiveNow } from '@/utils/dailyBlockTime';
 import { useWallClock } from '@/hooks/useWallClock';
-import { formatTaskDate, formatTaskTime, taskTimestamp, type TaskListEntry, type TaskListSection } from '@/utils/taskLists';
+import { formatTaskDate, formatTaskTime, isUnscheduledTask, taskTimestamp, type TaskListEntry, type TaskListSection } from '@/utils/taskLists';
 
-export type TaskRowAction = 'complete' | 'reopen' | 'focus' | 'reschedule' | 'template' | 'duplicate' | 'skip' | 'drop' | 'delete' | 'earlier' | 'later' | 'bulk-edit';
+export type TaskRowAction = 'complete' | 'reopen' | 'focus' | 'reschedule' | 'reschedule-today' | 'template' | 'duplicate' | 'skip' | 'drop' | 'delete' | 'earlier' | 'later' | 'bulk-edit';
 
 interface TaskRowProps {
   entry: TaskListEntry;
   category?: Category;
+  goal?: { title: string } | null;
   focusSeconds?: number;
   reason?: string | null;
   selected: boolean;
@@ -35,13 +37,15 @@ interface TaskRowProps {
   onSelect: (id: string, extend?: boolean) => void;
 }
 
-const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reason, selected, selecting, inspecting,
+const TaskRow = memo(function TaskRow({ entry, category, goal, focusSeconds = 0, reason, selected, selecting, inspecting,
   pending, showDate, showCompletedAt, moveUp, moveDown, onInspect, onAction, onSelect }: TaskRowProps) {
   const { settings } = useSettings();
   const titleButton = useRef<HTMLButtonElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
   const row = useRef<HTMLDivElement>(null);
+  const [menuMounted, setMenuMounted] = useState(false);
+  const [menuOpen, setMenuOpen] = useState(false);
   const { task, kind } = entry;
   const reopening = pending === 'reopen';
   const complete = !reopening && (task.status === 'finished' || pending === 'complete');
@@ -60,7 +64,7 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
         if (selecting) onSelect(task.id, event.shiftKey);
       }}
       data-finishing={pending === 'complete' || undefined} data-completing={pending === 'complete' || undefined} aria-busy={Boolean(pending)}>
-      <TaskRowBody task={task} category={category} recordedMinutes={focusSeconds / 60} completed={complete}
+      <TaskRowBody task={task} category={category} goal={goal} recordedMinutes={focusSeconds / 60} completed={complete}
         disabled={Boolean(pending)} selecting={selecting} onComplete={(event) => onAction(task.id, task.status === 'pending' ? 'complete' : 'reopen', event.currentTarget)}
         onFocus={() => onAction(task.id, 'focus')}
         checkbox={selecting ? <button type="button" role="checkbox" aria-checked={selected} disabled={Boolean(pending)} data-selection-toggle
@@ -81,30 +85,69 @@ const TaskRow = memo(function TaskRow({ entry, category, focusSeconds = 0, reaso
           {showCompletedAt && complete && finishedAt > 0 && <span>Completed {new Date(finishedAt).toLocaleDateString()}</span>}
         </>}
         trailing={!selecting ? <div className="tasks-row-actions">
-        <DropdownMenu>
-          <DropdownMenuTrigger asChild>
-            <Button ref={menuTrigger} data-keyboard-item-menu variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
-          </DropdownMenuTrigger>
-          <DropdownMenuContent align="end" onCloseAutoFocus={event => {
-              if (openingDialog.current) event.preventDefault();
-              openingDialog.current = false;
-            }}>
-            {task.status === 'pending' ? <>
-              <DropdownMenuItem onSelect={() => onAction(task.id, 'complete', row.current?.querySelector('.completion-checkbox') ?? undefined)}>Complete</DropdownMenuItem>
-              <DropdownMenuItem onSelect={() => onAction(task.id, 'drop')}>Mark dropped</DropdownMenuItem>
-              {repeat && <DropdownMenuItem onSelect={() => onAction(task.id, 'skip')}>Skip this occurrence</DropdownMenuItem>}
-            </> : <DropdownMenuItem onSelect={() => onAction(task.id, 'reopen')}>Reopen</DropdownMenuItem>}
-            <DropdownMenuItem onSelect={() => { openingDialog.current = true; onAction(task.id, 'reschedule', menuTrigger.current ?? undefined); }}>Reschedule</DropdownMenuItem>
-            <DropdownMenuItem onSelect={() => onAction(task.id, 'duplicate')}>Duplicate task</DropdownMenuItem>
-            {(moveUp || moveDown) && <>
-              <DropdownMenuItem disabled={!moveUp} onSelect={() => onAction(task.id, 'earlier')}>Move up</DropdownMenuItem>
-              <DropdownMenuItem disabled={!moveDown} onSelect={() => onAction(task.id, 'later')}>Move down</DropdownMenuItem>
-            </>}
-            <DropdownMenuItem onSelect={() => onAction(task.id, 'template')}>Save as template</DropdownMenuItem>
-            <DropdownMenuSeparator />
-            <DropdownMenuItem className="text-destructive" onSelect={() => { openingDialog.current = true; onAction(task.id, 'delete', menuTrigger.current ?? undefined); }}>Move to Trash</DropdownMenuItem>
-          </DropdownMenuContent>
-        </DropdownMenu>
+        {task.status === 'pending' && isUnscheduledTask(task) && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon"
+            disabled={Boolean(pending)}
+            aria-label={`Plan ${task.title} for today`}
+            title="Plan for Today"
+            onClick={(event) => {
+              event.stopPropagation();
+              onAction(task.id, 'reschedule-today', event.currentTarget);
+            }}
+          >
+            <CalendarDays aria-hidden="true" className="size-4 text-primary/80" />
+          </Button>
+        )}
+        {menuMounted ? (
+          <DropdownMenu open={menuOpen} onOpenChange={setMenuOpen}>
+            <DropdownMenuTrigger asChild>
+              <Button ref={menuTrigger} data-keyboard-item-menu variant="ghost" size="icon" disabled={Boolean(pending)} aria-label={`Actions for ${task.title}`}><MoreHorizontal aria-hidden="true" /></Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="end" onCloseAutoFocus={event => {
+                if (openingDialog.current) event.preventDefault();
+                openingDialog.current = false;
+              }}>
+              {task.status === 'pending' ? <>
+                <DropdownMenuItem onSelect={() => onAction(task.id, 'complete', row.current?.querySelector('.completion-checkbox') ?? undefined)}>Complete</DropdownMenuItem>
+                <DropdownMenuItem onSelect={() => onAction(task.id, 'drop')}>Mark dropped</DropdownMenuItem>
+                {repeat && <DropdownMenuItem onSelect={() => onAction(task.id, 'skip')}>Skip this occurrence</DropdownMenuItem>}
+              </> : <DropdownMenuItem onSelect={() => onAction(task.id, 'reopen')}>Reopen</DropdownMenuItem>}
+              <DropdownMenuItem onSelect={() => { openingDialog.current = true; onAction(task.id, 'reschedule', menuTrigger.current ?? undefined); }}>Reschedule</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => onAction(task.id, 'duplicate')}>Duplicate task</DropdownMenuItem>
+              {(moveUp || moveDown) && <>
+                <DropdownMenuItem disabled={!moveUp} onSelect={() => onAction(task.id, 'earlier')}>Move up</DropdownMenuItem>
+                <DropdownMenuItem disabled={!moveDown} onSelect={() => onAction(task.id, 'later')}>Move down</DropdownMenuItem>
+              </>}
+              <DropdownMenuItem onSelect={() => onAction(task.id, 'template')}>Save as template</DropdownMenuItem>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem className="text-destructive" onSelect={() => { openingDialog.current = true; onAction(task.id, 'delete', menuTrigger.current ?? undefined); }}>Move to Trash</DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <Button
+            ref={menuTrigger}
+            data-keyboard-item-menu
+            variant="ghost"
+            size="icon"
+            disabled={Boolean(pending)}
+            aria-haspopup="menu"
+            aria-expanded={false}
+            aria-label={`Actions for ${task.title}`}
+            onClick={() => { setMenuMounted(true); setMenuOpen(true); }}
+            onKeyDown={(event) => {
+              if (event.key === 'ArrowDown') {
+                event.preventDefault();
+                setMenuMounted(true);
+                setMenuOpen(true);
+              }
+            }}
+          >
+            <MoreHorizontal aria-hidden="true" />
+          </Button>
+        )}
       </div> : null} />
     </div>
   );
@@ -143,9 +186,17 @@ export function TaskSection({ section, rows, collapsed, manual, onToggle, onReor
   if (!collapsed) lastOpenRows.current = rows;
   // Keep the outgoing content until Radix finishes its exit animation.
   const renderedRows = collapsed ? lastOpenRows.current : rows;
+  // Stream large non-manual lists incrementally across frames so tab switches stay instantaneous.
+  const progressiveLimit = useProgressiveRenderCount(
+    renderedRows.length,
+    `${scope ?? section.id}:${manual}`,
+    manual ? renderedRows.length : 24,
+    28,
+  );
+  const displayRows = manual ? renderedRows : renderedRows.slice(0, progressiveLimit);
   const list = manual
     ? <ManualRows rows={renderedRows} onReorder={onReorder} scope={scope} />
-    : <ul className="tasks-rows">{renderedRows.map((row) => <li key={row.entry.task.id}><TaskRow {...row} /></li>)}</ul>;
+    : <ul className="tasks-rows">{displayRows.map((row) => <li key={row.entry.task.id}><TaskRow {...row} /></li>)}</ul>;
   const heading = <><span>{section.title}</span>{section.id !== 'overdue' && <span className="tasks-section-count">{section.total}</span>}</>;
   const pageControls = paging && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
     <Button variant="ghost" size="sm" disabled={!paging.offset} onClick={() => paging.onChange(paging.offset - paging.size)} aria-label={'Previous ' + section.title.toLowerCase() + ' tasks'}>Previous</Button>

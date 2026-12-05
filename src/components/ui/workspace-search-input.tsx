@@ -27,9 +27,107 @@ export function insertTextIntoInput(input: HTMLInputElement, text: string) {
   }
 }
 
+export interface SlashSearchKeyLike {
+  key: string;
+  ctrlKey?: boolean;
+  metaKey?: boolean;
+  altKey?: boolean;
+  shiftKey?: boolean;
+  isComposing?: boolean;
+  preventDefault: () => void;
+}
+
+export interface SlashSearchControllerOptions {
+  enabled?: boolean;
+  delayMs?: number;
+  now?: () => number;
+  setTimer?: (fn: () => void, ms: number) => ReturnType<typeof setTimeout>;
+  clearTimer?: (id: ReturnType<typeof setTimeout>) => void;
+  isActive: () => boolean;
+  onExit: () => void;
+  onInsertSlash: () => void;
+}
+
+export type SlashSearchOutcome = 'ignored' | 'escaped' | 'pending-exit' | 'inserted-slash';
+
+/**
+ * Pure state machine for `/` toggle + `//` literal escape in search inputs.
+ * Single `/` schedules exit after `delayMs`; a second `/` within `delayMs`
+ * cancels the exit and inserts one literal `/`.
+ */
+export function createSlashSearchController(options: SlashSearchControllerOptions) {
+  let lastSlashTime = 0;
+  let blurTimer: ReturnType<typeof setTimeout> | null = null;
+  let enabled = options.enabled !== false;
+
+  const delayMs = options.delayMs ?? DOUBLE_SLASH_ESCAPE_DELAY_MS;
+  const now = options.now ?? (() => Date.now());
+  const schedule = options.setTimer ?? ((fn: () => void, ms: number) => setTimeout(fn, ms));
+  const cancel = options.clearTimer ?? ((id: ReturnType<typeof setTimeout>) => clearTimeout(id));
+
+  const clearBlurTimer = () => {
+    if (blurTimer !== null) {
+      cancel(blurTimer);
+      blurTimer = null;
+    }
+  };
+
+  return {
+    setEnabled(next: boolean) {
+      enabled = next;
+      if (!enabled) {
+        clearBlurTimer();
+        lastSlashTime = 0;
+      }
+    },
+    clearBlurTimer,
+    handleKeyDown(event: SlashSearchKeyLike): SlashSearchOutcome {
+      if (!enabled || event.isComposing) return 'ignored';
+
+      if (event.key === 'Escape') {
+        clearBlurTimer();
+        lastSlashTime = 0;
+        options.onExit();
+        return 'escaped';
+      }
+
+      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
+        const currentTime = now();
+        const diff = currentTime - lastSlashTime;
+
+        if (diff < delayMs && blurTimer !== null) {
+          clearBlurTimer();
+          lastSlashTime = 0;
+          event.preventDefault();
+          options.onInsertSlash();
+          return 'inserted-slash';
+        }
+
+        event.preventDefault();
+        lastSlashTime = currentTime;
+        clearBlurTimer();
+        blurTimer = schedule(() => {
+          blurTimer = null;
+          lastSlashTime = 0;
+          if (options.isActive()) {
+            options.onExit();
+          }
+        }, delayMs);
+        return 'pending-exit';
+      }
+
+      return 'ignored';
+    },
+    dispose() {
+      clearBlurTimer();
+      lastSlashTime = 0;
+    },
+  };
+}
+
 /**
  * Hook to handle `/` toggle behavior in search inputs:
- * - Single `/` keypress blurs the search input back to workspace.
+ * - Single `/` keypress blurs the search input back to workspace (or dialog).
  * - Double `/` in rapid succession (< 280ms) inserts a literal `/` character.
  * - Escape key blurs immediately.
  */
@@ -40,74 +138,62 @@ export function useSearchSlashHandler(
     enabled?: boolean;
   },
 ) {
-  const lastSlashTime = React.useRef<number>(0);
-  const blurTimer = React.useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const clearBlurTimer = React.useCallback(() => {
-    if (blurTimer.current !== null) {
-      clearTimeout(blurTimer.current);
-      blurTimer.current = null;
-    }
-  }, []);
-
-  React.useEffect(() => {
-    return () => clearBlurTimer();
-  }, [clearBlurTimer]);
+  const optionsRef = React.useRef(options);
+  optionsRef.current = options;
 
   const returnFocusFromSearch = React.useCallback((el: HTMLInputElement) => {
     const dialog = el.closest<HTMLElement>(
       '[data-keyboard-primary-overlay], [data-shortcuts-help], [role="dialog"], [aria-modal="true"]',
     );
     el.blur();
-    options?.onSlashExit?.();
+    optionsRef.current?.onSlashExit?.();
     if (dialog) {
       if (!dialog.hasAttribute('tabindex')) dialog.tabIndex = -1;
       dialog.focus({ preventScroll: true });
     } else {
       focusWorkspaceShell();
     }
-  }, [options]);
+  }, []);
 
-  const handleKeyDown = React.useCallback(
-    (event: React.KeyboardEvent<HTMLInputElement>) => {
-      if (options?.enabled === false || event.nativeEvent.isComposing) return;
+  const controllerRef = React.useRef<ReturnType<typeof createSlashSearchController> | null>(null);
+  if (!controllerRef.current) {
+    controllerRef.current = createSlashSearchController({
+      enabled: options?.enabled,
+      isActive: () => Boolean(inputRef.current && document.activeElement === inputRef.current),
+      onExit: () => {
+        const el = inputRef.current;
+        if (el) returnFocusFromSearch(el);
+      },
+      onInsertSlash: () => {
+        const el = inputRef.current;
+        if (el) insertTextIntoInput(el, '/');
+      },
+    });
+  }
 
-      if (event.key === 'Escape') {
-        clearBlurTimer();
-        returnFocusFromSearch(event.currentTarget);
-        return;
-      }
+  React.useEffect(() => {
+    controllerRef.current?.setEnabled(options?.enabled !== false);
+  }, [options?.enabled]);
 
-      if (event.key === '/' && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
-        const now = Date.now();
-        const diff = now - lastSlashTime.current;
+  React.useEffect(() => {
+    return () => controllerRef.current?.dispose();
+  }, []);
 
-        if (diff < DOUBLE_SLASH_ESCAPE_DELAY_MS && blurTimer.current !== null) {
-          // Double slash detected: cancel blur and insert a single literal '/'
-          clearBlurTimer();
-          lastSlashTime.current = 0;
-          event.preventDefault();
-          const target = event.currentTarget;
-          insertTextIntoInput(target, '/');
-          return;
-        }
+  const handleKeyDown = React.useCallback((event: React.KeyboardEvent<HTMLInputElement>) => {
+    controllerRef.current?.handleKeyDown({
+      key: event.key,
+      ctrlKey: event.ctrlKey,
+      metaKey: event.metaKey,
+      altKey: event.altKey,
+      shiftKey: event.shiftKey,
+      isComposing: event.nativeEvent.isComposing,
+      preventDefault: () => event.preventDefault(),
+    });
+  }, []);
 
-        // First slash: start pending window to either blur or await a second slash
-        event.preventDefault();
-        lastSlashTime.current = now;
-        clearBlurTimer();
-        blurTimer.current = setTimeout(() => {
-          blurTimer.current = null;
-          lastSlashTime.current = 0;
-          const el = inputRef.current;
-          if (el && document.activeElement === el) {
-            returnFocusFromSearch(el);
-          }
-        }, DOUBLE_SLASH_ESCAPE_DELAY_MS);
-      }
-    },
-    [clearBlurTimer, inputRef, options?.enabled, returnFocusFromSearch],
-  );
+  const clearBlurTimer = React.useCallback(() => {
+    controllerRef.current?.clearBlurTimer();
+  }, []);
 
   return { handleKeyDown, clearBlurTimer };
 }

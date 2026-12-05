@@ -104,7 +104,7 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
   const repeatSelection = tasks.some((task) => task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
   const needsScope = repeatSelection && staged.some((key) => key !== 'dateId');
   const busy = saving || !ready;
-  const hasMoveOverlap = draft.dateId ? moveReplacesOccurrence(draft.dateId) : false;
+  const hasMoveOverlap = draft.dateId && draft.dateId !== 'inbox' ? moveReplacesOccurrence(draft.dateId) : false;
   const hasMatchingStarts = Boolean(draft.scheduledTime && new Set(tasks.map((task) => draft.dateId || task.dateId)).size < tasks.length);
 
   function existing(key: Field, task: SegmentTask): BulkTaskEdits[Field] {
@@ -129,7 +129,7 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
     if (key === 'categoryId') return categories.find(({ id }) => id === value)?.name ?? 'Unavailable category';
     if (key === 'goalId') return goals.find(({ id }) => id === value)?.title ?? 'Unavailable goal';
     if (key === 'priority') return priorities[value as keyof typeof priorities];
-    if (key === 'dateId' || key === 'dueDate') return parseLocalDateId(String(value)) ? formatTaskDate(String(value)) : String(value);
+    if (key === 'dateId' || key === 'dueDate') return value === 'inbox' ? 'Plan later (Unscheduled)' : parseLocalDateId(String(value)) ? formatTaskDate(String(value)) : String(value);
     if (key === 'scheduledTime') return formatTaskTime(String(value));
     if (key === 'reminderEnabled') return value ? 'On' : 'Off';
     if (key === 'recurrence') return getRecurrenceLabel(value as SegmentTask['recurrence']);
@@ -154,7 +154,7 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
   async function handleApply(event: FormEvent) {
     event.preventDefault();
     if (busy || !staged.length || needsScope && !scope) return;
-    if ((draft.dateId !== undefined && !parseLocalDateId(draft.dateId)) || (draft.dueDate && !parseLocalDateId(draft.dueDate))) {
+    if ((draft.dateId !== undefined && draft.dateId !== 'inbox' && !parseLocalDateId(draft.dateId)) || (draft.dueDate && !parseLocalDateId(draft.dueDate))) {
       setError('Enter a valid date in YYYY-MM-DD format.');
       return;
     }
@@ -204,9 +204,24 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
           <option value="" disabled>Mixed values</option>{[5, 15, 30].map((minutes) => <option key={minutes} value={minutes}>{minutes} minutes before</option>)}
         </select>;
       case 'dateId':
+        return <div className="flex items-center gap-1.5">
+          <DateField key={field} id={inputId} className="h-9 flex-1" value={typeof value === 'string' && value !== 'inbox' ? value : ''}
+            onDraftChange={(date) => stage(field, date)} />
+          <Button
+            type="button"
+            variant={value === 'inbox' ? 'secondary' : 'outline'}
+            size="sm"
+            disabled={repeatSelection}
+            title={repeatSelection ? 'Repeating tasks stay on scheduled days' : 'Remove planned date and move to Unscheduled backlog'}
+            onClick={() => stage('dateId', 'inbox')}
+            className="shrink-0"
+          >
+            Plan later
+          </Button>
+        </div>;
       case 'dueDate':
         return <DateField key={field} id={inputId} className="h-9 w-full" value={typeof value === 'string' ? value : ''}
-          onDraftChange={(date) => stage(field, field === 'dueDate' ? date || null : date)} />;
+          onDraftChange={(date) => stage(field, date || null)} />;
       case 'scheduledTime':
         return <Input id={inputId} type="time" value={typeof value === 'string' ? value : ''} onChange={(event) => stage(field, event.target.value || null)} />;
       case 'estimatedMinutes':

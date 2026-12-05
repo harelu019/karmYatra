@@ -148,6 +148,7 @@ button.schedule-date-number:hover { background: hsl(var(--muted)); }
 }
 .schedule-plan-lane-split { right: 37%; }
 .schedule-recorded-lane { left: 63%; border-left: 1px solid hsl(var(--border)); background: hsl(var(--muted) / .16); }
+.schedule-recorded-lane-full { left: 0; border-left: 0; background: transparent; }
 
 .schedule-sleep-range {
   position: absolute;
@@ -377,6 +378,15 @@ button.schedule-date-number:hover { background: hsl(var(--muted)); }
   border: 1px solid hsl(var(--border) / 0.88);
   background: hsl(var(--card) / 0.9);
   box-shadow: 0 2px 12px -4px rgb(0 0 0 / 0.18), inset 0 1px 0 rgb(255 255 255 / 0.06);
+}
+.schedule-time-columns-week .schedule-recorded-lane:not(.schedule-recorded-lane-full) .schedule-activity-capsule {
+  inset-inline: 4px;
+  border-radius: 1.1rem;
+}
+.schedule-time-columns-week .schedule-recorded-lane:not(.schedule-recorded-lane-full) .schedule-capsule-band {
+  padding-inline: 0.45rem;
+  gap: 0.28rem;
+  font-size: 0.68rem;
 }
 
 .schedule-capsule-band {

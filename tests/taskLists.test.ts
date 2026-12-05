@@ -1,10 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { activityDateId } from '../src/utils/activityDay';
+import { parseDateToken } from '../src/utils/captureParser';
+import { nextProgressiveCount } from '../src/hooks/useProgressiveRenderCount';
 import { projectRecurringTasks } from '../src/utils/taskRecurrence';
+import { taskMoveFields } from '../src/utils/taskCommandRules';
 import {
-  indexTaskSearch, matchesTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
-  taskDateWindow, taskListHref, visibleTaskSelection, type TaskListRoute,
+  formatTaskDate, indexTaskSearch, matchesTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
+  taskDateWindow, taskListHref, UNCATEGORIZED_FILTER, visibleTaskSelection, type TaskListRoute,
 } from '../src/utils/taskLists';
 import type { SegmentTask } from '../src/types/tasks';
 
@@ -175,5 +178,106 @@ test('grid subtab route roundtrips cleanly and keeps sections empty for grid ren
   const href = taskListHref(opened);
   assert.equal(href, '/tasks?view=grid&taskId=t-1');
   assert.deepEqual(sections('view=grid', [task('t-1', { dateId: today })]), []);
+});
+
+test('all view displays unscheduled and scheduled tasks with multi-category, priority, schedule, and repeat filters', () => {
+  const saved: SegmentTask[] = [
+    task('u-work', { dateId: 'inbox', isInbox: true, categoryId: 'work', priority: 1 }),
+    task('u-study', { dateId: 'inbox', isInbox: true, categoryId: 'study', priority: 2 }),
+    task('u-none', { dateId: 'inbox', isInbox: true }),
+    task('s-timed', { dateId: tomorrow, categoryId: 'work', scheduledTime: '09:30', priority: 1 }),
+    task('s-untimed-repeat', { dateId: tomorrow, categoryId: 'study', recurrence: { type: 'daily' }, priority: 3 }),
+    task('done-inbox', { dateId: 'inbox', isInbox: true, status: 'finished', completedAt: '2026-11-11T09:00:00Z' }),
+  ];
+
+  // Unfiltered All view groups Pending Unscheduled -> Scheduled -> Completed
+  const baseSections = sections('view=all', saved);
+  assert.deepEqual(
+    baseSections.map((s) => [s.id, s.entries.map(({ task }) => task.id)]),
+    [
+      ['unscheduled', ['u-work', 'u-study', 'u-none']],
+      ['scheduled', ['s-timed', 's-untimed-repeat']],
+      ['finished', ['done-inbox']],
+    ],
+  );
+
+  // Multi-category (work + study) + unscheduled + pending + non-repeating compose cleanly
+  const unscheduledWorkOrStudy = sections(
+    `view=all&categories=work,study&schedule=unscheduled&repeat=non_repeating&status=pending`,
+    saved,
+  );
+  assert.deepEqual(
+    unscheduledWorkOrStudy.flatMap((s) => s.entries.map(({ task }) => task.id)),
+    ['u-work', 'u-study'],
+  );
+
+  // Uncategorized filter + schedule=unscheduled finds only category-less unscheduled task
+  const uncategorized = sections(
+    `view=all&categoryId=${UNCATEGORIZED_FILTER}&schedule=unscheduled&status=pending`,
+    saved,
+  );
+  assert.deepEqual(uncategorized[0].entries.map(({ task }) => task.id), ['u-none']);
+
+  // Non-repeating filter excludes daily recurring tasks, timed filter requires scheduledTime
+  assert.deepEqual(
+    sections('view=all&repeat=non_repeating&schedule=timed', saved)[0].entries.map(({ task }) => task.id),
+    ['s-timed'],
+  );
+  assert.deepEqual(
+    sections('view=all&repeat=repeating', saved)[0].entries.map(({ task }) => task.id),
+    ['s-untimed-repeat'],
+  );
+
+  // Multi-filter URL roundtrips cleanly
+  const multiRoute = parseTaskListRoute('?view=all&categories=work,study&priorities=1,3&schedule=untimed&repeat=non_repeating&status=pending');
+  assert.deepEqual(multiRoute.categoryIds, ['work', 'study']);
+  assert.deepEqual(multiRoute.priorities, [1, 3]);
+  assert.equal(multiRoute.schedule, 'untimed');
+  assert.equal(multiRoute.repeat, 'non_repeating');
+  assert.deepEqual(parseTaskListRoute(taskListHref(multiRoute).split('?')[1]), multiRoute);
+});
+
+test('unscheduled capture tokens, date formatting, and inbox move rules support plan-later workflows', () => {
+  assert.equal(formatTaskDate('inbox'), 'Unscheduled');
+  assert.deepEqual(parseDateToken('@later', new Date(2026, 10, 11)), { dateId: 'inbox', display: 'Plan later' });
+  assert.deepEqual(parseDateToken('@inbox', new Date(2026, 10, 11)), { dateId: 'inbox', display: 'Plan later' });
+
+  const scheduled = task('scheduled-1', { dateId: today, scheduledTime: '10:00', segmentId: 'seg-1', segmentName: 'Morning' });
+  const toInboxPatch = taskMoveFields(scheduled, 'inbox', [], [], false, true);
+  assert.equal(toInboxPatch.dateId, 'inbox');
+  assert.equal(toInboxPatch.isInbox, true);
+  assert.equal(toInboxPatch.scheduledTime, undefined);
+  assert.equal(toInboxPatch.segmentId, '');
+
+  const unscheduled = task('inbox-1', { dateId: 'inbox', isInbox: true });
+  const plannedPatch = taskMoveFields(unscheduled, tomorrow, [], [], false, false);
+  assert.equal(plannedPatch.dateId, tomorrow);
+  assert.equal(plannedPatch.isInbox, false);
+  assert.equal(plannedPatch.originalDateId, tomorrow);
+  assert.equal(plannedPatch.rescheduleCount, undefined);
+
+  assert.throws(
+    () => taskMoveFields(task('repeat-1', { recurrence: { type: 'daily' } }), 'inbox', [], [], false, false),
+    /Repeating tasks belong on a scheduled date\./,
+  );
+});
+
+test('duration filter buckets compose cleanly in All view and nextProgressiveCount bounds frame batches', () => {
+  const saved: SegmentTask[] = [
+    task('t-quick', { dateId: 'inbox', isInbox: true, estimatedMinutes: 10 }),
+    task('t-med', { dateId: 'inbox', isInbox: true, estimatedMinutes: 30 }),
+    task('t-deep', { dateId: today, estimatedMinutes: 90 }),
+    task('t-none', { dateId: today }),
+  ];
+
+  assert.deepEqual(sections('view=all&duration=quick', saved)[0].entries.map(({ task }) => task.id), ['t-quick']);
+  assert.deepEqual(sections('view=all&duration=medium', saved)[0].entries.map(({ task }) => task.id), ['t-med']);
+  assert.deepEqual(sections('view=all&duration=deep', saved)[0].entries.map(({ task }) => task.id), ['t-deep']);
+  assert.deepEqual(sections('view=all&duration=unestimated', saved)[0].entries.map(({ task }) => task.id), ['t-none']);
+
+  assert.equal(nextProgressiveCount(24, 80, 28), 52);
+  assert.equal(nextProgressiveCount(52, 80, 28), 80);
+  assert.equal(nextProgressiveCount(80, 80, 28), 80);
+  assert.equal(nextProgressiveCount(24, 0, 28), 0);
 });
 

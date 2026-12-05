@@ -2025,6 +2025,16 @@ mod desktop {
             }
             assert!(final_sample < 0.02, "should decay cleanly near silence after 1.5s: {final_sample}");
         }
+
+        #[test]
+        fn distinct_ambient_sounds_have_independent_modulation_seeds_and_safe_idle_stop() {
+            assert_ne!(sound_seed("rain"), sound_seed("birds"));
+            assert_ne!(sound_seed("ocean"), sound_seed("fireplace"));
+            let mut engine = NativeAudioEngine::default();
+            engine.stop();
+            engine.release_finished_ambient();
+            assert!(engine.next_ambient_cleanup_at().is_none());
+        }
     }
 }
 

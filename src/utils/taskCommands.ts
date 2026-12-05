@@ -300,7 +300,7 @@ export async function getTaskMoveFields(
   dateId: string,
   explicitSegment: boolean,
 ): Promise<Map<string, TaskPatch>> {
-  const hasTemplateLink = !explicitSegment && tasks.some((task) => task.dateId !== dateId && task.linkedTemplateId);
+  const hasTemplateLink = dateId !== 'inbox' && !explicitSegment && tasks.some((task) => task.dateId !== dateId && task.linkedTemplateId);
   const { database, workspaceUid } = context;
   const [[day, templates]] = await Promise.all([
     hasTemplateLink ? Promise.all([
@@ -626,7 +626,7 @@ export async function commitBulkTaskEdits(
   const rule = recurrence === undefined ? undefined : normalizeRecurrenceRule(recurrence);
   const action: TaskUndoAction = { uid: context.workspaceUid, label: 'Bulk task edit', changes: [] };
   if (!taskIds.length) return action;
-  if (dateId !== undefined) assertTaskDate(dateId);
+  if (dateId !== undefined && dateId !== 'inbox') assertTaskDate(dateId);
   if (!dateId && rule === undefined && !Object.keys(patch).length) return action;
   if (edits.estimatedMinutes != null && (!Number.isSafeInteger(edits.estimatedMinutes) || edits.estimatedMinutes < 1)) {
     throw new Error('Enter a whole number of minutes greater than zero.');

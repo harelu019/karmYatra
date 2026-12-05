@@ -90,3 +90,55 @@ test('Schedule exposes the remappable universal search for its day-task panel', 
   assert.ok(chart('Ctrl+/', false)[0].items.some(item => item.id === 'view:search' && item.binding === 'Ctrl+/'));
   assert.ok(!chart('/', false)[0].items.some(item => item.id === 'view:search'));
 });
+
+test('Focus sub-tabs tailor Alt-hold HUD hints to Focus, Break, Stats, and Notes', () => {
+  const build = (subTab: string) =>
+    buildContextualHintsChart({
+      route: '/focus',
+      subTab,
+      hasFocusedItem: false,
+      bindings: {},
+      enableCharacterShortcuts: true,
+    });
+
+  const focusChart = build('Focus');
+  assert.equal(focusChart[0].title, 'Focus · Focus');
+  assert.ok(focusChart[0].items.some(i => i.id === 'focus:toggle'));
+  assert.ok(focusChart[0].items.some(i => i.id === 'focus:queue'));
+  assert.ok(focusChart[0].items.some(i => i.id === 'tabs:arrows'));
+
+  const breakChart = build('Break');
+  assert.equal(breakChart[0].title, 'Focus · Break');
+  assert.ok(breakChart[0].items.some(i => i.id === 'focus:toggle'));
+  assert.ok(breakChart[0].items.some(i => i.id === 'focus:zen'));
+  assert.ok(breakChart[0].items.some(i => i.id === 'list:delete'));
+  assert.equal(breakChart[0].items.some(i => i.id === 'focus:queue'), false);
+  assert.equal(breakChart[0].items.some(i => i.id === 'focus:mode'), false);
+
+  const statsChart = build('Stats');
+  assert.equal(statsChart[0].title, 'Focus · Stats');
+  assert.ok(statsChart[0].items.some(i => i.id === 'view:search'));
+  assert.ok(statsChart[0].items.some(i => i.id === 'list:delete'));
+  assert.equal(statsChart[0].items.some(i => i.id === 'focus:toggle'), false);
+
+  const notesChart = build('Notes');
+  assert.equal(notesChart[0].title, 'Focus · Notes');
+  assert.ok(notesChart[0].items.some(i => i.id === 'view:search'));
+  assert.ok(statsChart[0].items.some(i => i.id === 'nav:list'));
+});
+
+test('Goals and Promises expose delete, new, list focus, and sub-tab arrow hints', () => {
+  for (const route of ['/goals', '/promises']) {
+    const groups = buildContextualHintsChart({
+      route,
+      hasFocusedItem: false,
+      bindings: {},
+      enableCharacterShortcuts: true,
+    });
+    const ids = new Set(groups[0].items.map(i => i.id));
+    assert.ok(ids.has('view:new'), `${route} has view:new`);
+    assert.ok(ids.has('nav:list'), `${route} has nav:list`);
+    assert.ok(ids.has('list:delete'), `${route} has list:delete`);
+    assert.ok(ids.has('tabs:arrows'), `${route} has tabs:arrows`);
+  }
+});

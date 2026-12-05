@@ -11,6 +11,7 @@ import type { Category } from '@/types/categories';
 interface TaskRowBodyProps {
   task: SegmentTask;
   category?: Category;
+  goal?: { title: string } | null;
   recordedMinutes: number;
   completed: boolean;
   disabled?: boolean;
@@ -31,12 +32,14 @@ function duration(minutes?: number) {
 }
 
 /** The same task presentation in Today and the extended task lists. */
-export function TaskRowBody({ task, category, recordedMinutes, completed, disabled, selecting, title, checkbox,
+export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinutes, completed, disabled, selecting, title, checkbox,
   metadata, trailing, onComplete, onFocus }: TaskRowBodyProps) {
   const { settings } = useSettings();
   const { goals } = useGoals();
   const { activeSession } = useFocusTimer();
-  const goal = task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
+  const goal = resolvedGoal !== undefined
+    ? resolvedGoal ?? undefined
+    : task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
   const [notesOpen, setNotesOpen] = useState(false);
   const notesId = useId();
   const subtasks = task.subtasks ?? [];

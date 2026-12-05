@@ -39,7 +39,7 @@ import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   addDays, addMonths, eachDayOfInterval, endOfMonth, endOfWeek, format, isSameMonth, parseISO, startOfMonth, startOfWeek,
 } from 'date-fns';
@@ -72,9 +72,14 @@ import { Input } from '@/components/ui/input';
 import { Kbd } from '@/components/ui/kbd';
 import { DateJump } from '@/components/ui/date-jump';
 import { calendarLaneMinimumWidth, type TimelinePlacement } from '@/utils/timelineLayout';
+import {
+  compareScheduleTasksUnscheduledFirst,
+  resolveRecordedCapsuleLayout,
+  resolveScheduleLayerVisibility,
+  type ScheduleViewMode,
+  type WeekTimelineFilter,
+} from '@/utils/scheduleViewRules';
 
-type ScheduleViewMode = 'day' | 'week' | 'month';
-type WeekTimelineFilter = 'planned' | 'both' | 'logged';
 const HOURS = Array.from({ length: 24 }, (_, index) => index);
 const DAY_START_MINUTES = 0;
 const DAY_END_MINUTES = 24 * 60;
@@ -407,18 +412,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     for (const event of events) (result[event.dateId] ??= []).push(event);
     return result;
   }, [events]);
-  const sortTasksUnscheduledFirst = useCallback((a: SegmentTask, b: SegmentTask) => {
-    const aScheduled = Boolean(a.scheduledTime);
-    const bScheduled = Boolean(b.scheduledTime);
-    if (aScheduled !== bScheduled) {
-      return aScheduled ? 1 : -1; // unscheduled comes first
-    }
-    if (a.scheduledTime && b.scheduledTime) {
-      const timeComp = a.scheduledTime.localeCompare(b.scheduledTime);
-      if (timeComp !== 0) return timeComp;
-    }
-    return (a.priority ?? 4) - (b.priority ?? 4) || a.title.localeCompare(b.title);
-  }, []);
+  const sortTasksUnscheduledFirst = compareScheduleTasksUnscheduledFirst;
   const selectedDayTasks = useMemo(() =>
     (tasksByDate[selectedDateId] ?? []).filter((task) => task.status !== 'dropped').sort(sortTasksUnscheduledFirst),
     [tasksByDate, selectedDateId, sortTasksUnscheduledFirst]
@@ -821,9 +815,16 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const manualBreak = chill ?? remoteChill;
   const breakDeadline = manualBreak?.mode === 'countdown' && manualBreak.durationSeconds
     ? manualBreak.startedAt + manualBreak.durationSeconds * 1000 : now;
-  const forecast = useMemo(() => !quick && viewMode === 'day' && showRecorded && !sidePanel
+  const dayVisibility = resolveScheduleLayerVisibility({
+    viewMode,
+    quick,
+    showRecorded,
+    hasSidePanel: Boolean(sidePanel),
+    weekTimelineFilter,
+  });
+  const forecast = useMemo(() => dayVisibility.showForecast
     ? forecastFocusQueue(forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline)
-    : [], [quick, viewMode, showRecorded, sidePanel, forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline]);
+    : [], [dayVisibility.showForecast, forecastSession, settings, getTaskById, now, selectedDayEnd, breakDeadline]);
   const rangeStart = viewMode === 'week' ? weekDateIds[0] : selectedDateId;
   const rangeHasToday = viewMode === 'day' ? selectedDateId === todayId : weekDateIds.includes(todayId);
   // Range navigation keeps the same time in view. Only an explicit jump to
@@ -854,8 +855,13 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const anchorBlock = ({ item }: { item: TimelineItem }) => item.type === 'segment' && !item.value.isLogged;
   const renderTimelineColumn = (date: Date, compact: boolean) => {
     const dateId = toDateId(date);
-    const showPlan = !compact || weekTimelineFilter !== 'logged';
-    const showLogged = compact ? weekTimelineFilter !== 'planned' : (!quick && showRecorded && !sidePanel);
+    const { showPlan, showLogged } = resolveScheduleLayerVisibility({
+      viewMode: compact ? 'week' : 'day',
+      quick,
+      showRecorded,
+      hasSidePanel: Boolean(sidePanel),
+      weekTimelineFilter,
+    });
     const tasks = showPlan
       ? (tasksByDate[dateId] ?? []).filter(task => task.status === 'pending' || showCompleted && task.status === 'finished')
       : [];
@@ -920,12 +926,21 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       const end = to === selectedDayEnd ? DAY_END_MINUTES : Math.max(start + 1, wallMinute(to));
       return { item: { type: 'forecast' as const, value: tile }, key: tile.key, ...geometry(start, end, 24) };
     });
-    const split = !quick && !compact && !sidePanel && settings.scheduleTimelineLayout === 'split';
+    const { split, useCapsule, capsuleFullWidth } = resolveRecordedCapsuleLayout({
+      viewMode: compact ? 'week' : 'day',
+      quick,
+      showPlan,
+      showLogged,
+      hasSidePanel: Boolean(sidePanel),
+      scheduleTimelineLayout: settings.scheduleTimelineLayout,
+    });
+    const showRecordedLane = split || capsuleFullWidth;
     const isToday = dateId === todayId;
-    const activityCapsule = split && showRecorded
+    const activityCapsule = useCapsule && showLogged
       ? buildRecordedActivityCapsule({ blocks: timeline, dateId, isToday, now })
       : null;
-    const timelineItems = split ? layoutOverlappingCalendar<TimelineItem>(plan, anchorBlock)
+    const timelineItems = split || useCapsule
+      ? layoutOverlappingCalendar<TimelineItem>(plan, anchorBlock)
       : layoutOverlappingCalendar<TimelineItem>([...plan, ...logged, ...projected], anchorBlock);
     const forecastAfterCapsule = activityCapsule
       ? projected.filter((tile) => tile.item.type === 'forecast' && tile.item.value.from >= activityCapsule.to)
@@ -935,8 +950,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const planWidth = calendarLaneMinimumWidth(timelineItems, itemMinimum, 4);
     const recordedWidth = split
       ? Math.max(activityCapsule ? Math.max(96, itemMinimum * 1.5) : 0, calendarLaneMinimumWidth(recordedItems, itemMinimum, 4))
-      : 0;
-    const dayMinimum = Math.ceil(split ? Math.max(planWidth / 0.63, (recordedWidth + 1) / 0.37) : planWidth) + 1;
+      : capsuleFullWidth
+        ? (activityCapsule ? Math.max(128, itemMinimum * 2) : 0)
+        : 0;
+    const dayMinimum = Math.ceil(split ? Math.max(planWidth / 0.63, (recordedWidth + 1) / 0.37) : Math.max(planWidth, recordedWidth)) + 1;
     const [dayStart, dayEnd] = calendarDayBounds(dateId);
     const chillTotal = totalChillSeconds(chillSessions, dayStart, dayEnd);
     const minutes = plannedMinutes(dateId);
@@ -1051,8 +1068,8 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             style={{ top: cursorMinute / 60 * HOUR_HEIGHT, height: HOUR_HEIGHT / 2 }}
             role="status">{clockLabel(cursorMinute)} · Enter to add event</span>}
           <div className={`schedule-plan-lane ${split ? 'schedule-plan-lane-split' : ''}`}>{timelineItems.map(renderPlacement)}</div>
-          {split && (
-            <div className="schedule-recorded-lane">
+          {showRecordedLane && (
+            <div className={`schedule-recorded-lane ${capsuleFullWidth ? 'schedule-recorded-lane-full' : ''}`}>
               {activityCapsule && (
                 <RecordedActivityCapsuleView
                   capsule={activityCapsule}

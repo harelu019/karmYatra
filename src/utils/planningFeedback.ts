@@ -2,6 +2,7 @@ import type { FocusSession } from '../types/focus';
 import type { SegmentTask } from '../types/tasks';
 import type { LuminaSettings } from '../types/settings';
 import { focusSecondsWithin, getReviewDayBounds } from './dayReviewSummary';
+import { toLocalDateId } from './localDate';
 import { resolveRestCutouts, type DayWindowSettings } from './dayWindow';
 
 type PlanningSettings = Pick<LuminaSettings, 'dailyFocusGoalMinutes'> & DayWindowSettings;
@@ -84,6 +85,7 @@ export function computeHistoricalPlanningInsights(options: {
 
   const [todayStart] = getReviewDayBounds(todayId, settings.dayBoundaryHour ?? 4);
   const lookbackStart = todayStart - lookbackDays * 86_400_000;
+  const lookbackDateId = toLocalDateId(new Date(lookbackStart));
 
   let estSum = 0;
   let actualSum = 0;
@@ -102,11 +104,8 @@ export function computeHistoricalPlanningInsights(options: {
     const actualMins = Math.max(task.actualMinutes ?? 0, actualByTask.get(task.id) ?? 0);
     if (actualMins <= 0) continue;
 
-    // Filter roughly to lookback window if dateId exists
-    if (task.dateId) {
-      const [taskDayStart] = getReviewDayBounds(task.dateId, settings.dayBoundaryHour ?? 4);
-      if (taskDayStart < lookbackStart) continue;
-    }
+    // Fast YYYY-MM-DD cutoff avoids per-task Date instantiation across large histories.
+    if (task.dateId && task.dateId < lookbackDateId) continue;
 
     estSum += task.estimatedMinutes;
     actualSum += actualMins;

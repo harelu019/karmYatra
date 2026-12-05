@@ -33,7 +33,7 @@ import { toast } from '@/lib/toast';
 import type { NewSegmentTask, RecurrenceEditScope, SegmentTask } from '@/types/tasks';
 import type { BulkTaskEdits } from '@/utils/taskCommandRules';
 import {
-  formatTaskDate, indexTaskSearch, limitTaskListSections, makeTaskListSections, matchesTaskListFilters,
+  formatTaskDate, indexTaskSearch, isRepeatingTask, limitTaskListSections, makeTaskListSections, matchesTaskListFilters,
   overdueTaskReason, parseTaskListRoute, placeTaskStatusOverlays, selectTaskRange, shiftTaskDate, taskDateWindow, taskListHref,
   TASK_LIST_PAGE_SIZE, TASK_LIST_WINDOW, TASK_SELECTION_LIMIT, visibleTaskSelection,
   type TaskListRoute, type TaskStatusOverlay,
@@ -46,8 +46,10 @@ type StatusAction = Extract<TaskRowAction, 'complete' | 'reopen'>;
 type StatusOverlay = TaskStatusOverlay & { action: StatusAction };
 
 const closedSections = new Set(['finished', 'dropped']);
-const titles = { today: 'Today', day: 'Tasks for this day', upcoming: 'Upcoming', overdue: 'Overdue', recurring: 'Recurring', history: 'History', grid: 'Weekly grid' };
+const EMPTY_SEARCH_INDEX: ReadonlyMap<string, string> = new Map();
+const titles = { all: 'All tasks', today: 'Today', day: 'Tasks for this day', upcoming: 'Upcoming', overdue: 'Overdue', recurring: 'Recurring', history: 'History', grid: 'Weekly grid' };
 const emptyMessages = {
+  all: 'No tasks yet. Add one for now and plan it later whenever you are ready.',
   today: 'Nothing planned for today.', day: 'Nothing planned for this date.', upcoming: 'Nothing planned in this date range.',
   overdue: 'No overdue tasks.', recurring: 'No recurring tasks yet.', history: 'No tasks in this history view.', grid: 'Nothing planned this week.',
 };
@@ -117,19 +119,21 @@ export default function TasksPage() {
     return [];
   }, [dateWindow, route.date, route.scope, route.view, tasks.getTasksForDates, tasks.todayTasks, todayId, upcoming]);
   const savedIds = useMemo(() => new Set(tasks.storedTasks.filter((task) => !task.deletedAt).map((task) => task.id)), [tasks.storedTasks]);
-  const searchIndex = useMemo(() => indexTaskSearch(tasks.allTasks), [tasks.allTasks]);
+  const hasSearchQuery = deferredSearch.trim().length > 0;
+  const searchIndex = useMemo(() => (hasSearchQuery ? indexTaskSearch(tasks.allTasks) : EMPTY_SEARCH_INDEX), [hasSearchQuery, tasks.allTasks]);
   const categoryById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
-  const overdueCount = useMemo(() => tasks.allTasks.filter((task) => overdueTaskReason(task, todayId)).length, [tasks.allTasks, todayId]);
-  const { view, date, start, scope, categoryId, goalId, priority, status, sort } = route;
-  const filterRoute = useMemo(() => ({ view, date, start, scope, categoryId, goalId, priority, status, sort, search: deferredSearch, taskId: '' }),
-    [view, date, start, scope, categoryId, goalId, priority, status, sort, deferredSearch]);
+  const goalById = useMemo(() => new Map(goals.map((goal) => [goal.id, goal])), [goals]);
+  const overdueCount = tasks.overdueTasks.length;
+  const { view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, status, schedule, repeat, duration, sort } = route;
+  const filterRoute = useMemo(() => ({ view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, status, schedule, repeat, duration, sort, search: deferredSearch, taskId: '' }),
+    [view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, status, schedule, repeat, duration, sort, deferredSearch]);
   const listKey = [route.view, displayedDate, upcoming ? windowStart : '', route.scope].join(':');
   const sections = useMemo(() => makeTaskListSections({
     route: filterRoute, todayId, savedTasks: tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex,
   }), [filterRoute, todayId, tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex]);
   const openCount = sections.reduce((total, section) => total + (collapsed.has(section.id) ? 0 : section.entries.length), 0);
   const offset = Math.min(pageOffset, Math.max(0, Math.floor((openCount - 1) / TASK_LIST_PAGE_SIZE) * TASK_LIST_PAGE_SIZE));
-  const sectionsPageIndependently = Boolean(displayedDate) && route.scope === 'view';
+  const sectionsPageIndependently = (Boolean(displayedDate) || route.view === 'all') && route.scope === 'view';
   const sectionOffset = useCallback((id: string, total: number) =>
     Math.min(sectionOffsets.get(id) ?? 0, Math.max(0, Math.floor((total - 1) / TASK_LIST_PAGE_SIZE) * TASK_LIST_PAGE_SIZE)), [sectionOffsets]);
   const visible = useMemo(() => {
@@ -151,8 +155,8 @@ export default function TasksPage() {
   const inspectorTask = route.taskId ? tasks.getTaskById(route.taskId) ?? null : null;
   const presentation = useMemo(() => placeTaskStatusOverlays(visible, statusOverlays, collapsed), [collapsed, statusOverlays, visible]);
 
-  const current = useRef({ route, tasks, visibleIds, visible, pendingRows, manualOrder, navigate, settings });
-  current.current = { route, tasks, visibleIds, visible, pendingRows, manualOrder, navigate, settings };
+  const current = useRef({ route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, navigate, settings });
+  current.current = { route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, navigate, settings };
 
   useEffect(() => {
     selectionAnchor.current = undefined;
@@ -298,7 +302,7 @@ export default function TasksPage() {
     }
     function onClearFilters() {
       setFiltersOpen(false);
-      updateRoute({ search: '', categoryId: '', goalId: '', priority: null, status: null, sort: 'default', scope: 'view' });
+      updateRoute({ search: '', categoryId: '', categoryIds: [], goalId: '', priority: null, priorities: [], status: null, schedule: null, repeat: null, duration: null, sort: 'default', scope: 'view' });
       setNotice('Filters cleared.');
     }
     function onNewItem() {
@@ -401,8 +405,15 @@ export default function TasksPage() {
   }, [restoreTaskActionFocus]);
 
   const handleRowAction = useCallback((id: string, action: TaskRowAction, source?: Element) => {
-    const { tasks: api, pendingRows: rows, manualOrder: reorder, navigate: go } = current.current;
+    const { tasks: api, todayId: currentTodayId, pendingRows: rows, manualOrder: reorder, navigate: go } = current.current;
     if (actionsRef.current.has(id) || statusOverlaysRef.current.has(id)) return;
+    if (action === 'reschedule-today') {
+      void run([id], action, async () => {
+        await api.moveTaskDate(id, currentTodayId);
+        setNotice('Task planned for Today.');
+      });
+      return;
+    }
     if (action === 'reschedule' || action === 'delete') {
       openModal({ kind: action === 'reschedule' ? 'move' : 'trash', ids: [id] }, source instanceof HTMLElement ? source : undefined);
       return;
@@ -483,7 +494,7 @@ export default function TasksPage() {
       setModalError('A selected task changed or was removed. Reopen reschedule to continue.');
       return;
     }
-    if (!confirmed && moveReplacesOccurrence(ids, dateId)) {
+    if (!confirmed && dateId !== 'inbox' && moveReplacesOccurrence(ids, dateId)) {
       setMoveConfirmation(dateId);
       return;
     }
@@ -537,16 +548,16 @@ export default function TasksPage() {
     task, filterRoute, searchIndex, filterRoute.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean),
   ), [filterRoute, searchIndex]);
   const heading = route.view === 'day' ? displayedDate === tomorrow ? 'Tomorrow' : formatTaskDate(displayedDate, true) : titles[route.view];
-  const captureDate = displayedDate || todayId;
-  const captureLabel = captureDate === todayId ? 'Today' : captureDate === tomorrow ? 'Tomorrow' : formatTaskDate(captureDate);
+  const captureDate = route.view === 'all' ? 'inbox' : (displayedDate || todayId);
+  const captureLabel = captureDate === 'inbox' ? 'Plan later' : captureDate === todayId ? 'Today' : captureDate === tomorrow ? 'Tomorrow' : formatTaskDate(captureDate);
   const windowEnd = dateWindow.at(-1) ?? windowStart;
   const previousWindow = shiftTaskDate(windowStart, -TASK_LIST_WINDOW);
   const nextWindow = shiftTaskDate(windowStart, TASK_LIST_WINDOW);
   const selectedIds = [...visibleSelection];
   const canBulkAct = !filtering && selectedIds.length > 0 && selectedIds.every((id) => !rowActions.has(id) && !statusOverlays.has(id));
   const selectedTasks = visible.flatMap((section) => section.entries.filter(({ task }) => visibleSelection.has(task.id)).map(({ task }) => task));
-  const showDate = route.scope === 'all' || route.view === 'overdue' || route.view === 'history';
-  const hasFilters = Boolean(route.search || route.categoryId || route.goalId || route.priority || route.status && route.view !== 'history');
+  const showDate = route.view === 'all' || route.scope === 'all' || route.view === 'overdue' || route.view === 'history';
+  const hasFilters = Boolean(route.search || route.categoryIds.length || route.categoryId || route.goalId || route.priorities.length || route.priority || route.schedule || route.repeat || route.duration || route.status && route.view !== 'history');
 
   async function editSelection(edits: BulkTaskEdits, repeatScope?: RecurrenceEditScope) {
     if (!canBulkAct || bulkEditBusy.current) throw new Error('Wait for the current task changes to finish.');
@@ -613,7 +624,8 @@ export default function TasksPage() {
               </div>
             </div>
             {!isGridView && (
-              <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate} placeholder={'Add task for ' + captureLabel}
+              <SmartCaptureInput appearance="inline" captureScope="task-list" defaultDateId={captureDate}
+                placeholder={captureDate === 'inbox' ? 'Add task for now (plan later, or @today / @tomorrow)…' : 'Add task for ' + captureLabel}
                 compact onAddTask={capture} className="tasks-capture" />
             )}
             {upcoming && <div className="flex flex-wrap items-center justify-between gap-2">
@@ -655,7 +667,7 @@ export default function TasksPage() {
                             onChange: (next) => setSectionOffsets((previous) => new Map(previous).set(section.id, next)),
                           } : undefined}
                           rows={section.entries.map((entry, index) => ({
-                            entry, category: categoryById.get(entry.task.categoryId ?? ''), focusSeconds: taskFocusProgress(entry.task.id).totalSeconds,
+                            entry, category: categoryById.get(entry.task.categoryId ?? ''), goal: goalById.get(entry.task.goalId ?? '') ?? null, focusSeconds: taskFocusProgress(entry.task.id).totalSeconds,
                             reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
                             pending: statusOverlays.get(entry.task.id)?.action ?? rowActions.get(entry.task.id),
                             selected: visibleSelection.has(entry.task.id), selecting,
@@ -731,7 +743,8 @@ export default function TasksPage() {
                 <Button variant="outline" disabled={modalBusy} onClick={() => setMoveConfirmation('')}>Choose another date</Button>
                 <Button disabled={modalBusy} onClick={() => void moveSelection(moveConfirmation, true)}>Move occurrence</Button>
               </DialogFooter>
-            </> : <TaskDateOptions todayId={todayId} initialDateId={renderedModal.ids.length === 1 ? tasks.getTaskById(renderedModal.ids[0])?.dateId || captureDate : captureDate}
+            </> : <TaskDateOptions todayId={todayId} initialDateId={renderedModal.ids.length === 1 ? (tasks.getTaskById(renderedModal.ids[0])?.isInbox ? 'inbox' : tasks.getTaskById(renderedModal.ids[0])?.dateId || captureDate) : captureDate}
+              allowUnscheduled={!renderedModal.ids.some((id) => { const item = tasks.getTaskById(id); return Boolean(item && isRepeatingTask(item)); })}
               submitLabel="Move tasks" disabled={modalBusy} onSelect={(date) => void moveSelection(date)} />}
           </>}
           {renderedModal.kind === 'trash' && <DialogFooter>

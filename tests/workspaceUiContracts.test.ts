@@ -1,0 +1,84 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+
+const read = (path: string) => readFileSync(path, 'utf8');
+
+test('Planner route is retired from navigation and consolidated into Tasks List Grid sub-tab', () => {
+  const sidebar = read('src/components/layout/AppSidebar.tsx');
+  const mainLayout = read('src/components/layout/MainLayout.tsx');
+  const workspaceApp = read('src/WorkspaceApp.tsx');
+  const planner = read('src/pages/planner.tsx');
+  const tasks = read('src/pages/tasks.tsx');
+  const toolbar = read('src/components/tasks/TaskListToolbar.tsx');
+
+  assert.doesNotMatch(sidebar, /href:\s*'\/planner'/);
+  assert.doesNotMatch(mainLayout, /href:\s*'\/planner'/);
+  assert.match(workspaceApp, /<Route path="\/planner"><Redirect to="\/tasks\?view=grid" \/><\/Route>/);
+  assert.match(planner, /Redirect to="\/tasks\?view=grid"/);
+  assert.match(toolbar, /\{\s*id:\s*'all',\s*title:\s*'All'\s*\},\s*\{\s*id:\s*'today',\s*title:\s*'Today'\s*\},\s*\{\s*id:\s*'grid',\s*title:\s*'Grid'\s*\}/);
+  assert.match(tasks, /TaskWeeklyGrid/);
+  assert.match(tasks, /TaskWeekNavigation/);
+});
+
+test('Promises and Goals headers remove redundant hero titles/descriptions and align actions on one row', () => {
+  const promises = read('src/pages/promises.tsx');
+  const goalsPage = read('src/pages/goals.tsx');
+  const goalPyramid = read('src/components/GoalPyramid.tsx');
+
+  assert.doesNotMatch(promises, /Promises and commitments you make to yourself\./);
+  assert.doesNotMatch(promises, /While offline, promise status changes and healing are saved locally/);
+  assert.doesNotMatch(promises, />\s*Commitments\s*</);
+  assert.match(promises, /Remove PIN[\s\S]*Change PIN[\s\S]*Add Promise/);
+
+  assert.doesNotMatch(goalPyramid, /The Goals Wall/);
+  assert.doesNotMatch(goalPyramid, /Arrange the blocks your way\./);
+  assert.doesNotMatch(goalPyramid, />\s*Short goal\s*</);
+  assert.doesNotMatch(goalPyramid, />\s*Long goal\s*</);
+  assert.match(goalsPage, /<TabsList[\s\S]*Add goal/);
+});
+
+test('Header utility triggers match geometry and Quick Schedule omits full-schedule link and duplicate headers', () => {
+  const alertCenter = read('src/components/alerts/AlertCenter.tsx');
+  const todayAgenda = read('src/components/layout/TodayAgenda.tsx');
+
+  assert.match(alertCenter, /size-9 shrink-0 rounded-xl border border-border\/70 bg-muted\/40/);
+  assert.match(todayAgenda, /size-9 shrink-0 .*rounded-xl border border-border\/70 bg-muted\/40/);
+  assert.doesNotMatch(todayAgenda, /Open full schedule/);
+  assert.doesNotMatch(todayAgenda, /format\(new Date\(/);
+});
+
+test('All workspace search bars use WorkspaceSearchInput with no raw search inputs or duplicate inline Kbd strips', () => {
+  const searchBarFiles = [
+    'src/components/tasks/TaskListToolbar.tsx',
+    'src/pages/schedule.tsx',
+    'src/pages/accomplishments.tsx',
+    'src/components/LoopHabitTracker.tsx',
+    'src/pages/settings.tsx',
+    'src/components/focus/FocusNotesHistory.tsx',
+    'src/components/focus/FocusStatsView.tsx',
+    'src/components/focus/FocusTaskPicker.tsx',
+    'src/components/KeyboardShortcutsModal.tsx',
+  ];
+
+  for (const file of searchBarFiles) {
+    const src = read(file);
+    assert.match(src, /<WorkspaceSearchInput/, `${file} must use WorkspaceSearchInput`);
+    assert.doesNotMatch(src, /<input[^>]*type=["']search["']/i, `${file} must not use raw <input type="search">`);
+    assert.doesNotMatch(src, /<Input[^>]*type=["']search["']/i, `${file} must not use raw <Input type="search">`);
+  }
+});
+
+test('FocusTaskPicker renders independent floating Active Queue side-car only when items are queued and handles Backspace deletion', () => {
+  const picker = read('src/components/focus/FocusTaskPicker.tsx');
+  assert.match(picker, /<CssPresence open=\{draft\.length > 0\}>/);
+  assert.match(picker, /ui-presence-slide-right/);
+  assert.match(picker, /shortcutBinding\(settings\.keyboardBindings,\s*'list:delete'\)/);
+});
+
+test('GlobalShortcuts removes the G-then prefix popup modal while retaining silent G-chord routing', () => {
+  const gs = read('src/components/GlobalShortcuts.tsx');
+  assert.doesNotMatch(gs, /karmyatra-keyboard-prefix/);
+  assert.doesNotMatch(gs, /then…/);
+  assert.match(gs, /armed\.current = start\.first/);
+});

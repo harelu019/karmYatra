@@ -1,12 +1,28 @@
 import type { SegmentTask, TaskPriority, TaskStatus } from '@/types/tasks';
 import { parseLocalDateId, toLocalDateId } from './localDate';
 
-const views = ['today', 'day', 'upcoming', 'overdue', 'recurring', 'history', 'grid'] as const;
+const views = ['all', 'today', 'day', 'upcoming', 'overdue', 'recurring', 'history', 'grid'] as const;
 const sorts = ['default', 'date', 'priority', 'title'] as const;
 const statuses = ['pending', 'finished', 'dropped'] as const;
+const scheduleFilters = ['unscheduled', 'scheduled', 'timed', 'untimed'] as const;
+const repeatFilters = ['non_repeating', 'repeating'] as const;
+const durationFilters = ['quick', 'medium', 'deep', 'unestimated'] as const;
+export const UNCATEGORIZED_FILTER = '__none__';
 export const TASK_LIST_WINDOW = 14;
 export const TASK_LIST_PAGE_SIZE = 80;
 export const TASK_SELECTION_LIMIT = 450;
+
+export type TaskScheduleFilter = typeof scheduleFilters[number];
+export type TaskRepeatFilter = typeof repeatFilters[number];
+export type TaskDurationFilter = typeof durationFilters[number];
+
+export function isUnscheduledTask(task: Pick<SegmentTask, 'isInbox' | 'dateId'>): boolean {
+  return Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
+}
+
+export function isRepeatingTask(task: Pick<SegmentTask, 'recurrence' | 'recurrenceSeriesId' | 'recurrenceRules'>): boolean {
+  return Boolean(task.recurrence || task.recurrenceSeriesId || task.recurrenceRules);
+}
 
 export function selectTaskRange(ids: readonly string[], anchor: string, end: string, selected: ReadonlySet<string>, limit = TASK_SELECTION_LIMIT) {
   const from = ids.indexOf(anchor);
@@ -28,14 +44,37 @@ export interface TaskListRoute {
   search: string;
   scope: 'view' | 'all';
   categoryId: string;
+  categoryIds: readonly string[];
   goalId: string;
   priority: TaskPriority | null;
+  priorities: readonly TaskPriority[];
   status: TaskStatus | null;
+  schedule: TaskScheduleFilter | null;
+  repeat: TaskRepeatFilter | null;
+  duration: TaskDurationFilter | null;
   sort: typeof sorts[number];
 }
 
 function isOneOf<T extends string>(values: readonly T[], value: string): value is T {
   return values.some((item) => item === value);
+}
+
+function parseCategoryIds(params: URLSearchParams): string[] {
+  const multi = params.get('categories');
+  const single = params.get('categoryId');
+  const raw = (multi ? multi.split(',') : single ? [single] : [])
+    .map((item) => item.trim())
+    .filter(Boolean);
+  return [...new Set(raw)];
+}
+
+function parsePriorities(params: URLSearchParams): TaskPriority[] {
+  const multi = params.get('priorities');
+  const single = params.get('priority');
+  const raw = (multi ? multi.split(',') : single ? [single] : [])
+    .map((item) => Number(item))
+    .filter((value): value is TaskPriority => value === 1 || value === 2 || value === 3);
+  return [...new Set(raw)].sort((a, b) => a - b);
 }
 
 export function parseTaskListRoute(search: string): TaskListRoute {
@@ -46,7 +85,11 @@ export function parseTaskListRoute(search: string): TaskListRoute {
   const view = read('view');
   const sort = read('sort');
   const status = read('status');
-  const priority = Number(read('priority'));
+  const schedule = read('schedule');
+  const repeat = read('repeat');
+  const duration = read('duration');
+  const categoryIds = parseCategoryIds(params);
+  const priorities = parsePriorities(params);
   const query = read('search').slice(0, 200);
   const goalId = read('goalId');
   // Old goal/search links were workspace-wide. Explicit scope takes precedence.
@@ -56,12 +99,20 @@ export function parseTaskListRoute(search: string): TaskListRoute {
     : isOneOf(views, view) && view !== 'day' ? view : 'today';
   const eligibleStatus = isOneOf(statuses, status) && (scope === 'all'
     || activeView !== 'overdue' && (activeView !== 'history' || status !== 'pending'));
+  const singleCategory = categoryIds.length === 1 ? categoryIds[0] : '';
+  const singlePriority = priorities.length === 1 ? priorities[0] : null;
   return {
     view: activeView,
     date, start, taskId: read('taskId'), search: query, scope,
-    categoryId: read('categoryId'), goalId,
-    priority: priority === 1 || priority === 2 || priority === 3 ? priority : null,
+    categoryId: singleCategory,
+    categoryIds,
+    goalId,
+    priority: singlePriority,
+    priorities,
     status: eligibleStatus ? status : null,
+    schedule: isOneOf(scheduleFilters, schedule) ? schedule : null,
+    repeat: isOneOf(repeatFilters, repeat) ? repeat : null,
+    duration: isOneOf(durationFilters, duration) ? duration : null,
     sort: isOneOf(sorts, sort) ? sort : 'default',
   };
 }
@@ -74,10 +125,17 @@ export function taskListHref(route: TaskListRoute): string {
   if (route.taskId) query.set('taskId', route.taskId);
   if (route.search) query.set('search', route.search);
   if (route.goalId) query.set('goalId', route.goalId);
-  if (route.categoryId) query.set('categoryId', route.categoryId);
+  const cats = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
+  if (cats.length === 1) query.set('categoryId', cats[0]);
+  else if (cats.length > 1) query.set('categories', cats.join(','));
   if (route.scope === 'all' || route.search || route.goalId) query.set('scope', route.scope);
-  if (route.priority) query.set('priority', String(route.priority));
+  const pris = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
+  if (pris.length === 1) query.set('priority', String(pris[0]));
+  else if (pris.length > 1) query.set('priorities', pris.join(','));
   if (route.status) query.set('status', route.status);
+  if (route.schedule) query.set('schedule', route.schedule);
+  if (route.repeat) query.set('repeat', route.repeat);
+  if (route.duration) query.set('duration', route.duration);
   if (route.sort !== 'default') query.set('sort', route.sort);
   return query.size ? `/tasks?${query}` : '/tasks';
 }
@@ -100,6 +158,7 @@ const shortTime = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: 
 const titleSort = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
 
 export function formatTaskDate(dateId: string, long = false): string {
+  if (dateId === 'inbox') return 'Unscheduled';
   const date = parseLocalDateId(dateId);
   return date ? (long ? fullDate : shortDate).format(date) : dateId;
 }
@@ -152,9 +211,33 @@ export function matchesTaskListFilters(
   searchIndex: ReadonlyMap<string, string>,
   terms: readonly string[],
 ): boolean {
-  if (route.categoryId && task.categoryId !== route.categoryId) return false;
+  const categories = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
+  if (categories.length) {
+    const taskCategory = task.categoryId || UNCATEGORIZED_FILTER;
+    if (!categories.includes(taskCategory)) return false;
+  }
   if (route.goalId && task.goalId !== route.goalId) return false;
-  if (route.priority && task.priority !== route.priority) return false;
+  const priorities = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
+  if (priorities.length && (!task.priority || !priorities.includes(task.priority))) return false;
+  if (route.schedule) {
+    const unscheduled = isUnscheduledTask(task);
+    if (route.schedule === 'unscheduled' && !unscheduled) return false;
+    if (route.schedule === 'scheduled' && unscheduled) return false;
+    if (route.schedule === 'timed' && (unscheduled || !task.scheduledTime)) return false;
+    if (route.schedule === 'untimed' && (unscheduled || Boolean(task.scheduledTime))) return false;
+  }
+  if (route.repeat) {
+    const repeating = isRepeatingTask(task);
+    if (route.repeat === 'repeating' && !repeating) return false;
+    if (route.repeat === 'non_repeating' && repeating) return false;
+  }
+  if (route.duration) {
+    const mins = task.estimatedMinutes ?? 0;
+    if (route.duration === 'quick' && !(mins > 0 && mins <= 15)) return false;
+    if (route.duration === 'medium' && !(mins > 15 && mins <= 45)) return false;
+    if (route.duration === 'deep' && !(mins > 45)) return false;
+    if (route.duration === 'unestimated' && mins > 0) return false;
+  }
   return matchesTaskSearch(task, searchIndex, terms);
 }
 
@@ -213,12 +296,13 @@ interface TaskListInput {
 export function makeTaskListSections({ route, todayId, savedTasks, savedIds, dayTasks, dateWindow, searchIndex }: TaskListInput): TaskListSection[] {
   if (route.view === 'recurring' || route.view === 'grid') return [];
   const terms = route.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
-  const source = route.scope === 'all' || route.view === 'history' || route.view === 'overdue'
+  const allView = route.view === 'all';
+  const source = allView || route.scope === 'all' || route.view === 'history' || route.view === 'overdue'
     ? savedTasks : dayTasks;
   const eligible = source.filter((task) => {
     if (route.status && task.status !== route.status) return false;
     if (!matchesTaskListFilters(task, route, searchIndex, terms)) return false;
-    if (route.scope === 'all') return true;
+    if (allView || route.scope === 'all') return true;
     if (route.view === 'overdue') return overdueTaskReason(task, todayId) !== null;
     if (route.view === 'history') return task.status === (route.status ?? 'finished');
     return route.status ? true : route.view === 'upcoming' ? task.status === 'pending' : task.status !== 'dropped';
@@ -232,7 +316,8 @@ export function makeTaskListSections({ route, todayId, savedTasks, savedIds, day
       const title = titleSort.compare(a.title, b.title);
       if (title) return title;
     }
-    if (route.scope === 'view' && route.view === 'history' && route.sort !== 'date') {
+    if ((route.scope === 'view' && route.view === 'history' && route.sort !== 'date')
+      || (allView && route.sort === 'default' && a.status !== 'pending' && b.status !== 'pending')) {
       const recency = taskTimestamp(b.completedAt ?? b.updatedAt ?? b.createdAt) - taskTimestamp(a.completedAt ?? a.updatedAt ?? a.createdAt);
       if (recency) return recency;
     }
@@ -241,11 +326,38 @@ export function makeTaskListSections({ route, todayId, savedTasks, savedIds, day
       const overdue = overdueDate(a).localeCompare(overdueDate(b));
       if (overdue) return overdue;
     }
-    const date = a.dateId.localeCompare(b.dateId);
+    if (allView && route.sort === 'date') {
+      const aUnscheduled = isUnscheduledTask(a);
+      const bUnscheduled = isUnscheduledTask(b);
+      if (aUnscheduled !== bUnscheduled) return aUnscheduled ? 1 : -1;
+    }
+    const aKey = isUnscheduledTask(a) ? 'inbox' : a.dateId;
+    const bKey = isUnscheduledTask(b) ? 'inbox' : b.dateId;
+    const date = aKey.localeCompare(bKey);
     if (date) return date;
     return compareTaskManualOrder(a, b);
   });
   const entries: TaskListEntry[] = ordered.map((task) => ({ kind: savedIds.has(task.id) ? 'saved' : 'projected', task }));
+  if (allView) {
+    if (route.status === 'finished') {
+      const rows = entries.filter(({ task }) => task.status === 'finished');
+      return rows.length ? [{ id: 'finished', title: 'Completed', entries: rows }] : [];
+    }
+    if (route.status === 'dropped') {
+      const rows = entries.filter(({ task }) => task.status === 'dropped');
+      return rows.length ? [{ id: 'dropped', title: 'Dropped', entries: rows }] : [];
+    }
+    const unscheduled = entries.filter(({ task }) => task.status === 'pending' && isUnscheduledTask(task));
+    const scheduled = entries.filter(({ task }) => task.status === 'pending' && !isUnscheduledTask(task));
+    const finished = route.status ? [] : entries.filter(({ task }) => task.status === 'finished');
+    const dropped = route.status ? [] : entries.filter(({ task }) => task.status === 'dropped');
+    return [
+      { id: 'unscheduled', title: 'Unscheduled · Plan later', collapsible: true, entries: unscheduled },
+      { id: 'scheduled', title: 'Scheduled', collapsible: true, entries: scheduled },
+      { id: 'finished', title: 'Completed', collapsible: true, entries: finished },
+      { id: 'dropped', title: 'Dropped', collapsible: true, entries: dropped },
+    ].filter((section) => section.entries.length > 0);
+  }
   if (route.scope === 'all') return [{ id: 'results', title: 'Search results', entries }];
   if (route.view === 'upcoming') {
     const byDate = new Map<string, TaskListEntry[]>();

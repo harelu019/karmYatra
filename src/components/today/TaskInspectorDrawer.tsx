@@ -353,7 +353,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
               </div>
               {!onReschedule && <Collapsible open={dateOpen}>
                 <CollapsibleContent id={controlsId + '-move'}>
-                  <TaskDateOptions key={task.id} todayId={todayId} initialDateId={task.dateId || todayId} disabled={movingDate}
+                  <TaskDateOptions key={task.id} todayId={todayId} initialDateId={task.isInbox || !task.dateId ? 'inbox' : task.dateId} allowUnscheduled={!isRepeating} disabled={movingDate}
                     submitLabel={movingDate ? 'Moving…' : 'Move task'} onSelect={(dateId) => void moveToDate(dateId)} />
                   {dateError && <p role="alert" className="mt-2 text-xs text-destructive">{dateError}</p>}
                 </CollapsibleContent>

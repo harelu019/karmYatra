@@ -1,5 +1,6 @@
 import { focusHabitTarget } from '@/utils/focusHabitWork';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
 import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { formatDigitalTimer, formatDurationSeconds } from '@/utils/focusTime';
 import * as React from 'react';
@@ -19,7 +20,10 @@ import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import { fireConfettiBurst } from '@/lib/confetti';
 import { useSearch } from 'wouter';
 import { compareTaskManualOrder } from '@/utils/taskLists';
-import { FOCUS_QUEUE_LIMIT, focusTaskTarget, mergeFocusQueueDraft, nextFocusTarget, normalizeFocusQueue, orderFocusQueue, previousFocusTarget } from '@/utils/focusQueue';
+import {
+  appendFocusQueueRange, FOCUS_QUEUE_LIMIT, focusTaskTarget, mergeFocusQueueDraft, nextFocusTarget,
+  normalizeFocusQueue, orderFocusQueue, previousFocusTarget, toggleSelectAllFocusTargets,
+} from '@/utils/focusQueue';
 import { useWallClock } from '@/hooks/useWallClock';
 import { SmartCaptureInput } from '@/components/capture/SmartCaptureInput';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
@@ -68,6 +72,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const [open, setOpen] = React.useState(false);
   const [creating, setCreating] = React.useState(false);
   const [search, setSearch] = React.useState('');
+  const deferredSearch = React.useDeferredValue(search);
   const [kind, setKind] = React.useState<'Tasks' | 'Habits' | 'Goals'>('Tasks');
   const [bucket, setBucket] = React.useState<typeof BUCKETS[number]>('Today');
   const [draft, setDraft] = React.useState<FocusTaskTarget[]>([]);
@@ -82,11 +87,39 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const previous = previousFocusTarget(queue, session?.taskId, session?.focusQueueAtEnd, eligible);
   const { todayId: activityTodayId } = useActivityDay();
   const today = activityTodayId;
-  const classify = (item: SegmentTask) => item.status === 'finished' ? 'Completed' : item.isInbox || !item.dateId || item.dateId === 'inbox' ? 'Unscheduled' : item.dateId < today ? 'Overdue' : item.dateId === today ? 'Today' : 'Upcoming';
-  const tasks = open && kind === 'Tasks' ? allTasks.filter(item => item.status !== 'dropped' && (bucket === 'All' || classify(item) === bucket) && `${item.title} ${item.segmentName}`.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b)) : [];
-  const matchingHabits = open && kind === 'Habits' ? savedHabits.filter(item => !item.archivedAt && item.name.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.name.localeCompare(b.name)) : [];
-  const otherTargets: FocusTaskTarget[] = open && kind === 'Goals' ? goals.filter(item => item.status === 'active').map(item => ({ taskId: `goal:${item.id}`, taskTitle: item.title })) : [];
-  const matchingOtherTargets = otherTargets.filter(item => item.taskTitle.toLowerCase().includes(search.trim().toLowerCase())).sort((a, b) => a.taskTitle.localeCompare(b.taskTitle));
+  const classify = React.useCallback(
+    (item: SegmentTask) => item.status === 'finished' ? 'Completed' : item.isInbox || !item.dateId || item.dateId === 'inbox' ? 'Unscheduled' : item.dateId < today ? 'Overdue' : item.dateId === today ? 'Today' : 'Upcoming',
+    [today],
+  );
+  const normalizedSearch = deferredSearch.trim().toLowerCase();
+  const tasks = React.useMemo(() => {
+    if (!open || kind !== 'Tasks') return [];
+    return allTasks
+      .filter((item) =>
+        item.status !== 'dropped' &&
+        (bucket === 'All' || classify(item) === bucket) &&
+        (!normalizedSearch || `${item.title} ${item.segmentName}`.toLowerCase().includes(normalizedSearch)),
+      )
+      .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b));
+  }, [allTasks, bucket, classify, kind, normalizedSearch, open]);
+  const visibleTaskLimit = useProgressiveRenderCount(tasks.length, `${open}:${bucket}:${normalizedSearch}`, 30, 35);
+  const draftIds = React.useMemo(() => new Set(draft.map((target) => target.taskId)), [draft]);
+  const matchingHabits = React.useMemo(() => {
+    if (!open || kind !== 'Habits') return [];
+    return savedHabits
+      .filter((item) => !item.archivedAt && (!normalizedSearch || item.name.toLowerCase().includes(normalizedSearch)))
+      .sort((a, b) => a.name.localeCompare(b.name));
+  }, [kind, normalizedSearch, open, savedHabits]);
+  const otherTargets: FocusTaskTarget[] = React.useMemo(
+    () => (open && kind === 'Goals' ? goals.filter(item => item.status === 'active').map(item => ({ taskId: `goal:${item.id}`, taskTitle: item.title })) : []),
+    [goals, kind, open],
+  );
+  const matchingOtherTargets = React.useMemo(
+    () => otherTargets
+      .filter(item => !normalizedSearch || item.taskTitle.toLowerCase().includes(normalizedSearch))
+      .sort((a, b) => a.taskTitle.localeCompare(b.taskTitle)),
+    [normalizedSearch, otherTargets],
+  );
   const lastClickedTaskIdRef = React.useRef<string | null>(null);
 
   const handleTaskClick = (item: SegmentTask, event: React.MouseEvent) => {
@@ -95,24 +128,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
       const lastIndex = tasks.findIndex(t => t.id === lastClickedTaskIdRef.current);
       const currentIndex = tasks.findIndex(t => t.id === item.id);
       if (lastIndex !== -1 && currentIndex !== -1) {
-        const start = Math.min(lastIndex, currentIndex);
-        const end = Math.max(lastIndex, currentIndex);
-        const range = tasks.slice(start, end + 1);
-        setDraft(prev => {
-          const next = [...prev];
-          let reachedLimit = false;
-          for (const rItem of range) {
-            if (!next.some(target => target.taskId === rItem.id)) {
-              if (next.length < FOCUS_QUEUE_LIMIT) {
-                next.push(focusTaskTarget(rItem));
-              } else {
-                reachedLimit = true;
-              }
-            }
-          }
-          if (reachedLimit) toast.warning(`Reached queue limit (${FOCUS_QUEUE_LIMIT} items)`);
-          return next;
-        });
+        const result = appendFocusQueueRange(draft, tasks, lastClickedTaskIdRef.current, item.id, FOCUS_QUEUE_LIMIT);
+        setDraft(result.next);
+        if (result.reachedLimit) toast.warning(`Reached queue limit (${FOCUS_QUEUE_LIMIT} items)`);
         lastClickedTaskIdRef.current = item.id;
         return;
       }
@@ -132,25 +150,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   };
 
   const handleSelectAllVisible = () => {
-    const unselected = tasks.filter(t => !draft.some(target => target.taskId === t.id));
-    if (unselected.length === 0) {
-      const visibleIds = new Set(tasks.map(t => t.id));
-      setDraft(items => items.filter(target => !visibleIds.has(target.taskId)));
-      return;
-    }
-    setDraft(prev => {
-      const next = [...prev];
-      let reachedLimit = false;
-      for (const item of unselected) {
-        if (next.length < FOCUS_QUEUE_LIMIT) {
-          next.push(focusTaskTarget(item));
-        } else {
-          reachedLimit = true;
-        }
-      }
-      if (reachedLimit) toast.warning(`Added tasks up to limit (${FOCUS_QUEUE_LIMIT})`);
-      return next;
-    });
+    const result = toggleSelectAllFocusTargets(draft, tasks, FOCUS_QUEUE_LIMIT);
+    setDraft(result.next);
+    if (result.reachedLimit) toast.warning(`Added tasks up to limit (${FOCUS_QUEUE_LIMIT})`);
   };
 
   const openPicker = async () => {
@@ -477,7 +479,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                   onClick={handleSelectAllVisible}
                   className="text-xs font-semibold text-primary hover:underline ml-auto"
                 >
-                  {tasks.length > 0 && tasks.every(item => draft.some(t => t.taskId === item.id))
+                  {tasks.length > 0 && tasks.every(item => draftIds.has(item.id))
                     ? 'Deselect visible'
                     : 'Select all visible'}
                 </button>
@@ -487,8 +489,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
             {/* Items list */}
             <div className="max-h-[340px] lg:max-h-[440px] overflow-y-auto pr-1 space-y-2">
               {kind === 'Tasks' ? (
-                tasks.length ? tasks.map(item => {
-                  const selected = draft.some(target => target.taskId === item.id);
+                tasks.length ? tasks.slice(0, visibleTaskLimit).map(item => {
+                  const selected = draftIds.has(item.id);
+                  const focusedSeconds = getFocusSecondsForTask(item.id);
                   return (
                     <button
                       key={item.id}
@@ -510,7 +513,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                       <span className="min-w-0 flex-1">
                         <span className="block truncate text-sm font-semibold text-foreground">{item.title}</span>
                         <span className="mt-0.5 block text-xs font-medium text-muted-foreground">
-                          {classify(item)}{getFocusSecondsForTask(item.id) > 0 ? ` · ${formatDurationSeconds(getFocusSecondsForTask(item.id))} focused` : ''}
+                          {classify(item)}{focusedSeconds > 0 ? ` · ${formatDurationSeconds(focusedSeconds)} focused` : ''}
                         </span>
                       </span>
                     </button>

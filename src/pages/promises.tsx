@@ -147,9 +147,8 @@ export default function PromisesPage() {
         <div className="w-full flex flex-col gap-6 sm:gap-7">
           
           {/* Sync / status notices when relevant */}
-          {canAccess && (statusNeedsConnection || pendingChanges > 0 || queuedChangeErrors.length > 0) && (
+          {canAccess && (pendingChanges > 0 || queuedChangeErrors.length > 0) && (
             <div className="ui-enter-surface space-y-1.5">
-              {statusNeedsConnection && <p className="text-xs leading-relaxed text-muted-foreground">While offline, promise status changes and healing are saved locally and queued to confirm against your heal limit when you reconnect.</p>}
               {pendingChanges > 0 && <p role="status" className="text-xs text-muted-foreground">{pendingChanges} promise {pendingChanges === 1 ? 'change is' : 'changes are'} saved on this device, awaiting confirmation.</p>}
               {queuedChangeErrors.map(message => <p role="alert" key={message} className="text-xs text-destructive">{message} Review queued changes in Sync status.</p>)}
             </div>

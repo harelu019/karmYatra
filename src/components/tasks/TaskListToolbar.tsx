@@ -5,19 +5,45 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import type { Category } from '@/types/categories';
 import type { TaskPriority, TaskStatus } from '@/types/tasks';
-import { formatTaskDate, shiftTaskDate, type TaskListRoute } from '@/utils/taskLists';
+import { formatTaskDate, shiftTaskDate, UNCATEGORIZED_FILTER, type TaskDurationFilter, type TaskListRoute, type TaskRepeatFilter, type TaskScheduleFilter } from '@/utils/taskLists';
 import { TaskDateOptions } from './TaskDateOptions';
 import { useState, type RefObject } from 'react';
 import { CssCollapse } from '@/components/ui/css-motion';
 
 const views = [
+  { id: 'all', title: 'All' },
   { id: 'today', title: 'Today' },
+  { id: 'grid', title: 'Grid' },
   { id: 'upcoming', title: 'Upcoming' },
   { id: 'overdue', title: 'Overdue' },
   { id: 'recurring', title: 'Recurring' },
   { id: 'history', title: 'History' },
-  { id: 'grid', title: 'Grid' },
 ] as const;
+
+const SCHEDULE_OPTIONS: readonly { value: TaskScheduleFilter; label: string }[] = [
+  { value: 'unscheduled', label: 'Unscheduled' },
+  { value: 'scheduled', label: 'Scheduled' },
+  { value: 'timed', label: 'With time' },
+  { value: 'untimed', label: 'Date only' },
+];
+
+const REPEAT_OPTIONS: readonly { value: TaskRepeatFilter; label: string }[] = [
+  { value: 'non_repeating', label: 'Non-repeating' },
+  { value: 'repeating', label: 'Repeating' },
+];
+
+const PRIORITY_OPTIONS: readonly { value: TaskPriority; label: string; shortLabel: string }[] = [
+  { value: 1, label: 'High priority', shortLabel: 'P1 High' },
+  { value: 2, label: 'Medium priority', shortLabel: 'P2 Med' },
+  { value: 3, label: 'Low priority', shortLabel: 'P3 Low' },
+];
+
+const DURATION_OPTIONS: readonly { value: TaskDurationFilter; label: string }[] = [
+  { value: 'quick', label: '≤ 15m' },
+  { value: 'medium', label: '15–45m' },
+  { value: 'deep', label: '> 45m' },
+  { value: 'unestimated', label: 'No estimate' },
+];
 
 const filterClass = 'h-9 w-full rounded-md border border-input bg-background px-2 text-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring';
 
@@ -78,12 +104,39 @@ export function TaskListToolbar({
   const filtersOpen = controlledFiltersOpen ?? uncontrolledFiltersOpen;
   const setFiltersOpen = onFiltersOpenChange ?? setUncontrolledFiltersOpen;
   const tomorrow = shiftTaskDate(todayId, 1);
-  const activeFilters = Number(Boolean(route.categoryId)) + Number(Boolean(route.goalId)) + Number(Boolean(route.priority))
+  const selectedCategoryIds = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
+  const selectedPriorities = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
+  const activeFilters = selectedCategoryIds.length + Number(Boolean(route.goalId)) + selectedPriorities.length
+    + Number(Boolean(route.schedule)) + Number(Boolean(route.repeat)) + Number(Boolean(route.duration))
     + Number(Boolean(route.status && route.view !== 'history' && route.view !== 'recurring'))
     + Number(route.sort !== 'default' && route.view !== 'recurring');
+  const isAllView = route.view === 'all';
   const isRecurring = route.view === 'recurring';
   const isGrid = route.view === 'grid';
-  const hasScopeControl = route.search.trim() || route.goalId || route.scope === 'all';
+  const hasScopeControl = !isAllView && (route.search.trim() || route.goalId || route.scope === 'all');
+
+  const toggleCategory = (id: string) => {
+    const next = selectedCategoryIds.includes(id)
+      ? selectedCategoryIds.filter((item) => item !== id)
+      : [...selectedCategoryIds, id];
+    onChange({ categoryIds: next, categoryId: next.length === 1 ? next[0] : '' });
+  };
+  const togglePriority = (priority: TaskPriority) => {
+    const next = selectedPriorities.includes(priority)
+      ? selectedPriorities.filter((item) => item !== priority)
+      : [...selectedPriorities, priority].sort((a, b) => a - b);
+    onChange({ priorities: next, priority: next.length === 1 ? next[0] : null });
+  };
+  const clearAllFilters = () =>
+    onChange({ categoryId: '', categoryIds: [], goalId: '', priority: null, priorities: [], status: null, schedule: null, repeat: null, duration: null, sort: 'default' });
+  const visibleCategories = categories.filter((category) => !category.archivedAt);
+  const inlineCategories = visibleCategories.slice(0, 6);
+  const scheduleLabel = (value: TaskScheduleFilter) => SCHEDULE_OPTIONS.find((item) => item.value === value)?.label ?? value;
+  const repeatLabel = (value: TaskRepeatFilter) => REPEAT_OPTIONS.find((item) => item.value === value)?.label ?? value;
+  const durationLabel = (value: TaskDurationFilter) => DURATION_OPTIONS.find((item) => item.value === value)?.label ?? value;
+  const categoryLabel = (id: string) => id === UNCATEGORIZED_FILTER
+    ? 'No category'
+    : (categories.find((category) => category.id === id)?.name ?? 'Linked category');
 
   return (
     <div className="tasks-toolbar">
@@ -145,14 +198,149 @@ export function TaskListToolbar({
               <span>Filters</span>
             </TooltipContent>
           </Tooltip>
-          <PopoverContent align="end" className="w-[min(19rem,calc(100vw-2rem))] p-0" scrollClassName="space-y-3 p-4" aria-label="Task filters">
-            <label className="block space-y-1 text-sm"><span>Category</span>
-              <select className={filterClass} value={route.categoryId} onChange={(event) => onChange({ categoryId: event.target.value })}>
-                <option value="">All categories</option>
-                {route.categoryId && !categories.some((category) => category.id === route.categoryId) && <option value={route.categoryId}>Linked category</option>}
-                {categories.map((category) => <option key={category.id} value={category.id}>{category.name}</option>)}
-              </select>
-            </label>
+          <PopoverContent align="end" className="w-[min(22rem,calc(100vw-2rem))] p-0" scrollClassName="space-y-3.5 p-4" aria-label="Task filters">
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">Schedule &amp; time</span>
+                {route.schedule && (
+                  <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => onChange({ schedule: null })}>Any</button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Schedule filters">
+                {SCHEDULE_OPTIONS.map((option) => {
+                  const pressed = route.schedule === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => onChange({ schedule: pressed ? null : option.value })}
+                      className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {!isRecurring && (
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="text-xs font-semibold text-muted-foreground">Repeat</span>
+                  {route.repeat && (
+                    <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => onChange({ repeat: null })}>Any</button>
+                  )}
+                </div>
+                <div className="flex flex-wrap gap-1.5" role="group" aria-label="Repeat filters">
+                  {REPEAT_OPTIONS.map((option) => {
+                    const pressed = route.repeat === option.value;
+                    return (
+                      <button
+                        key={option.value}
+                        type="button"
+                        aria-pressed={pressed}
+                        onClick={() => onChange({ repeat: pressed ? null : option.value })}
+                        className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                      >
+                        {option.label}
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            )}
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">Categories (multi-select)</span>
+                {selectedCategoryIds.length > 0 && (
+                  <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => onChange({ categoryId: '', categoryIds: [] })}>Clear</button>
+                )}
+              </div>
+              <div className="flex max-h-36 flex-wrap gap-1.5 overflow-y-auto pr-0.5" role="group" aria-label="Category filters">
+                {visibleCategories.map((category) => {
+                  const pressed = selectedCategoryIds.includes(category.id);
+                  return (
+                    <button
+                      key={category.id}
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => toggleCategory(category.id)}
+                      className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                    >
+                      <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: category.color || '#6366f1' }} aria-hidden="true" />
+                      <span className="truncate max-w-[10rem]">{category.name}</span>
+                    </button>
+                  );
+                })}
+                {selectedCategoryIds.filter((id) => id !== UNCATEGORIZED_FILTER && !visibleCategories.some((cat) => cat.id === id)).map((id) => (
+                  <button
+                    key={id}
+                    type="button"
+                    aria-pressed
+                    onClick={() => toggleCategory(id)}
+                    className="tasks-filter-chip tasks-filter-chip-active"
+                  >
+                    Linked category
+                  </button>
+                ))}
+                <button
+                  type="button"
+                  aria-pressed={selectedCategoryIds.includes(UNCATEGORIZED_FILTER)}
+                  onClick={() => toggleCategory(UNCATEGORIZED_FILTER)}
+                  className={`tasks-filter-chip ${selectedCategoryIds.includes(UNCATEGORIZED_FILTER) ? 'tasks-filter-chip-active' : ''}`}
+                >
+                  No category
+                </button>
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <span className="text-xs font-semibold text-muted-foreground block">Priority</span>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Priority filters">
+                {PRIORITY_OPTIONS.map((option) => {
+                  const pressed = selectedPriorities.includes(option.value);
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => togglePriority(option.value)}
+                      className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                    >
+                      {option.shortLabel}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-semibold text-muted-foreground">Estimate</span>
+                {route.duration && (
+                  <button type="button" className="text-[11px] font-medium text-primary hover:underline" onClick={() => onChange({ duration: null })}>Any</button>
+                )}
+              </div>
+              <div className="flex flex-wrap gap-1.5" role="group" aria-label="Estimate duration filters">
+                {DURATION_OPTIONS.map((option) => {
+                  const pressed = route.duration === option.value;
+                  return (
+                    <button
+                      key={option.value}
+                      type="button"
+                      aria-pressed={pressed}
+                      onClick={() => onChange({ duration: pressed ? null : option.value })}
+                      className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                    >
+                      {option.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
             <label className="block space-y-1 text-sm"><span>Goal</span>
               <select className={filterClass} value={route.goalId} onChange={(event) => onChange({ goalId: event.target.value })}>
                 <option value="">All goals</option>
@@ -160,12 +348,7 @@ export function TaskListToolbar({
                 {goals.map((goal) => <option key={goal.id} value={goal.id}>{goal.title}</option>)}
               </select>
             </label>
-            <label className="block space-y-1 text-sm"><span>Priority</span>
-              <select className={filterClass} value={route.priority ?? ''} onChange={(event) => onChange({ priority: Number(event.target.value) as TaskPriority || null })}>
-                <option value="">All priorities</option><option value="1">High</option><option value="2">Medium</option><option value="3">Low</option>
-              </select>
-            </label>
-            {!isRecurring && (route.scope === 'all' || (route.view !== 'history' && route.view !== 'overdue')) &&
+            {!isRecurring && (isAllView || route.scope === 'all' || (route.view !== 'history' && route.view !== 'overdue')) &&
               <label className="block space-y-1 text-sm"><span>Status</span>
                 <select className={filterClass} value={route.status ?? ''} onChange={(event) => onChange({ status: event.target.value as TaskStatus || null })}>
                   <option value="">Default for this list</option><option value="pending">Pending</option><option value="finished">Completed</option><option value="dropped">Dropped</option>
@@ -177,6 +360,11 @@ export function TaskListToolbar({
                 <option value="date">Planned date</option><option value="priority">Priority</option><option value="title">Title</option>
               </select>
             </label>}
+            {activeFilters > 0 && (
+              <div className="flex justify-end border-t border-border/50 pt-2">
+                <Button type="button" variant="ghost" size="sm" onClick={clearAllFilters}>Clear all filters</Button>
+              </div>
+            )}
           </PopoverContent>
         </Popover>
         {canBulkEdit && (
@@ -200,23 +388,126 @@ export function TaskListToolbar({
         {templateCount > 0 && <Button variant="ghost" size="sm" onClick={event => onTemplates(event.currentTarget)}>Templates</Button>}
       </div>
       </div>
+      <CssCollapse open={isAllView}>
+        {isAllView && (
+          <div className="tasks-quick-filters" role="group" aria-label="Quick task filters">
+            {SCHEDULE_OPTIONS.slice(0, 3).map((option) => {
+              const pressed = route.schedule === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() => onChange({ schedule: pressed ? null : option.value })}
+                  className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+            <span className="h-4 w-px bg-border/60" aria-hidden="true" />
+            {REPEAT_OPTIONS.map((option) => {
+              const pressed = route.repeat === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() => onChange({ repeat: pressed ? null : option.value })}
+                  className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+            {inlineCategories.length > 0 && <span className="h-4 w-px bg-border/60" aria-hidden="true" />}
+            {inlineCategories.map((category) => {
+              const pressed = selectedCategoryIds.includes(category.id);
+              return (
+                <button
+                  key={category.id}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() => toggleCategory(category.id)}
+                  className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                >
+                  <span className="size-2 shrink-0 rounded-full" style={{ backgroundColor: category.color || '#6366f1' }} aria-hidden="true" />
+                  <span className="truncate max-w-[8.5rem]">{category.name}</span>
+                </button>
+              );
+            })}
+            <button
+              type="button"
+              aria-pressed={selectedCategoryIds.includes(UNCATEGORIZED_FILTER)}
+              onClick={() => toggleCategory(UNCATEGORIZED_FILTER)}
+              className={`tasks-filter-chip ${selectedCategoryIds.includes(UNCATEGORIZED_FILTER) ? 'tasks-filter-chip-active' : ''}`}
+            >
+              No category
+            </button>
+            <span className="h-4 w-px bg-border/60" aria-hidden="true" />
+            {DURATION_OPTIONS.slice(0, 2).map((option) => {
+              const pressed = route.duration === option.value;
+              return (
+                <button
+                  key={option.value}
+                  type="button"
+                  aria-pressed={pressed}
+                  onClick={() => onChange({ duration: pressed ? null : option.value })}
+                  className={`tasks-filter-chip ${pressed ? 'tasks-filter-chip-active' : ''}`}
+                >
+                  {option.label}
+                </button>
+              );
+            })}
+            {visibleCategories.length > inlineCategories.length && (
+              <button type="button" onClick={() => setFiltersOpen(true)} className="tasks-filter-chip">
+                +{visibleCategories.length - inlineCategories.length} categories
+              </button>
+            )}
+          </div>
+        )}
+      </CssCollapse>
       <CssCollapse open={activeFilters > 0}>
         {activeFilters > 0 && (
           <div className="mt-2 flex flex-wrap gap-1.5" aria-label="Applied task filters">
-            {route.categoryId && <Button variant="secondary" size="sm" onClick={() => onChange({ categoryId: '' })} aria-label="Remove category filter">
-              {categories.find((category) => category.id === route.categoryId)?.name ?? 'Linked category'}<X aria-hidden="true" />
-            </Button>}
+            {route.schedule && (
+              <Button variant="secondary" size="sm" onClick={() => onChange({ schedule: null })} aria-label="Remove schedule filter">
+                {scheduleLabel(route.schedule)}<X aria-hidden="true" />
+              </Button>
+            )}
+            {route.repeat && (
+              <Button variant="secondary" size="sm" onClick={() => onChange({ repeat: null })} aria-label="Remove repeat filter">
+                {repeatLabel(route.repeat)}<X aria-hidden="true" />
+              </Button>
+            )}
+            {route.duration && (
+              <Button variant="secondary" size="sm" onClick={() => onChange({ duration: null })} aria-label="Remove duration filter">
+                {durationLabel(route.duration)}<X aria-hidden="true" />
+              </Button>
+            )}
+            {selectedCategoryIds.map((id) => (
+              <Button key={id} variant="secondary" size="sm" onClick={() => toggleCategory(id)} aria-label={`Remove category filter ${categoryLabel(id)}`}>
+                {categoryLabel(id)}<X aria-hidden="true" />
+              </Button>
+            ))}
             {route.goalId && <Button variant="secondary" size="sm" onClick={() => onChange({ goalId: '' })} aria-label="Remove goal filter">
               {goals.find((goal) => goal.id === route.goalId)?.title ?? 'Linked goal'}<X aria-hidden="true" />
             </Button>}
-            {route.priority && <Button variant="secondary" size="sm" onClick={() => onChange({ priority: null })} aria-label="Remove priority filter">
-              {['High', 'Medium', 'Low'][route.priority - 1]} priority<X aria-hidden="true" />
-            </Button>}
+            {selectedPriorities.map((priority) => (
+              <Button key={priority} variant="secondary" size="sm" onClick={() => togglePriority(priority)} aria-label={`Remove ${['High', 'Medium', 'Low'][priority - 1]} priority filter`}>
+                {['High', 'Medium', 'Low'][priority - 1]} priority<X aria-hidden="true" />
+              </Button>
+            ))}
             {route.status && route.view !== 'history' && route.view !== 'recurring' &&
               <Button variant="secondary" size="sm" onClick={() => onChange({ status: null })} aria-label="Remove status filter">
                 {route.status === 'finished' ? 'Completed' : route.status === 'dropped' ? 'Dropped' : 'Pending'}<X aria-hidden="true" />
               </Button>}
-            <Button variant="ghost" size="sm" onClick={() => onChange({ categoryId: '', goalId: '', priority: null, status: null, sort: 'default' })}>Clear filters</Button>
+            {route.sort !== 'default' && route.view !== 'recurring' && (
+              <Button variant="secondary" size="sm" onClick={() => onChange({ sort: 'default' })} aria-label="Reset sort order">
+                Sort: {route.sort}<X aria-hidden="true" />
+              </Button>
+            )}
+            <Button variant="ghost" size="sm" onClick={clearAllFilters}>Clear filters</Button>
           </div>
         )}
       </CssCollapse>

@@ -222,6 +222,14 @@ test('organic Web Audio graph builds LFO modulation nodes and crossfades preset 
   assert.equal(await engine.playMix([{ sound: 'rain', gain: .5 }, { sound: 'birds', gain: .5 }], 60), true);
   assert.equal(ctx.sources.length, 2);
 
+  // Two layers get distinct prime-ratio LFO frequencies so modulation never locks in phase.
+  assert.notEqual(oscs[0].frequency.value, oscs[3].frequency.value);
+  assert.notEqual(oscs[1].frequency.value, oscs[4].frequency.value);
+
+  // Rapid ping-pong preset switching does not crash or leak sources on stop.
+  assert.equal(await engine.playMix([{ sound: 'ocean', gain: 1 }], 60), true);
+  assert.equal(await engine.playMix([{ sound: 'rain', gain: 1 }], 60), true);
+
   engine.stop();
   assert.ok(ctx.sources.every(s => s.stopped === 1 && s.disconnected === 1));
   assert.ok(oscs.every(o => o.stopped === 1 && o.disconnected === 1));

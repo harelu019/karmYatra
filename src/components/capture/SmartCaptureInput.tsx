@@ -255,20 +255,22 @@ export function SmartCaptureInput({
     const finalTitle = parsed.title;
     if (!finalTitle || !onAddTask || savingTask) return;
 
-    const finalSegmentId = effectiveSegmentId ?? "";
-    const finalSegmentName = effectiveSegment?.name ?? fields.segmentName ?? parsed.segmentName ?? defaultSegmentName ?? "";
+    const isUnscheduled = effectiveDateId === 'inbox';
+    const finalSegmentId = isUnscheduled ? '' : (effectiveSegmentId ?? "");
+    const finalSegmentName = isUnscheduled ? '' : (effectiveSegment?.name ?? fields.segmentName ?? parsed.segmentName ?? defaultSegmentName ?? "");
 
     const newTask: NewSegmentTask = {
       title: finalTitle,
       dateId: effectiveDateId,
-      scheduledTime: effectiveScheduledTime,
+      ...(isUnscheduled ? { isInbox: true } : {}),
+      scheduledTime: isUnscheduled ? undefined : effectiveScheduledTime,
       estimatedMinutes: effectiveEstimatedMinutes,
       segmentId: finalSegmentId,
       segmentName: finalSegmentName,
       categoryId: fields.categoryId ?? effectiveCategoryId,
       priority: effectivePriority,
       notes: fields.notes ?? parsed.notes,
-      recurrence: effectiveRecurrence,
+      recurrence: isUnscheduled ? undefined : effectiveRecurrence,
     };
 
     const submittedState = captureDraftSignature(rawText, fields);
@@ -370,7 +372,9 @@ export function SmartCaptureInput({
 
           <div id={feedbackId} className="space-y-2 empty:hidden" aria-live="polite" aria-atomic="true">
             {compact && rawText.trim() && <p className="px-1 text-xs text-muted-foreground">
-              Planned for {effectiveDateId === activityTodayId ? 'today' : formatTaskDate(effectiveDateId)}.
+              {effectiveDateId === 'inbox'
+                ? 'Saved as unscheduled (plan later).'
+                : `Planned for ${effectiveDateId === activityTodayId ? 'today' : formatTaskDate(effectiveDateId)}.`}
             </p>}
             {tokenFeedback.length > 0 && <div className="flex flex-wrap gap-1.5">
               {tokenFeedback.map(({ token, label, state }) => {
@@ -391,21 +395,50 @@ export function SmartCaptureInput({
           <CssCollapse open={showDetails}>
             <div id={detailsId} className={`${inline ? 'capture-inline-details grid gap-3 py-3' : 'app-glass-surface grid gap-2 rounded-2xl border border-border/60 bg-background/45 p-3'} sm:grid-cols-2 lg:grid-cols-4`}>
               {/* Day input */}
-              <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
-                Scheduled Day
-                <DateField
-                  value={
-                    effectiveDateId
-                  }
-                  onChange={(e) =>
-                    setFields((f) => ({
-                      ...f,
-                      dateId: e.target.value || activityTodayId,
-                    }))
-                  }
-                  className="h-9 w-full rounded-xl border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:border-primary"
-                />
-              </label>
+              <div className="space-y-1 text-[11px] font-semibold text-muted-foreground">
+                <div className="flex items-center justify-between gap-2">
+                  <span>Scheduled Day</span>
+                  <button
+                    type="button"
+                    aria-pressed={effectiveDateId === 'inbox'}
+                    onClick={() =>
+                      setFields((f) => ({
+                        ...f,
+                        dateId: effectiveDateId === 'inbox' ? activityTodayId : 'inbox',
+                      }))
+                    }
+                    className={`rounded-md px-1.5 py-0.5 text-[10px] font-semibold transition ${
+                      effectiveDateId === 'inbox'
+                        ? 'bg-primary/15 text-primary'
+                        : 'text-muted-foreground hover:bg-muted hover:text-foreground'
+                    }`}
+                  >
+                    {effectiveDateId === 'inbox' ? 'Pick a date' : 'Plan later'}
+                  </button>
+                </div>
+                {effectiveDateId === 'inbox' ? (
+                  <button
+                    type="button"
+                    onClick={() => setFields((f) => ({ ...f, dateId: activityTodayId }))}
+                    className="flex h-9 w-full items-center justify-between rounded-xl border border-primary/40 bg-primary/10 px-2.5 text-xs font-semibold text-primary transition hover:bg-primary/15"
+                  >
+                    <span>Unscheduled · Plan later</span>
+                    <Calendar className="h-3.5 w-3.5 opacity-80" aria-hidden="true" />
+                  </button>
+                ) : (
+                  <DateField
+                    aria-label="Scheduled Day"
+                    value={effectiveDateId}
+                    onChange={(e) =>
+                      setFields((f) => ({
+                        ...f,
+                        dateId: e.target.value || activityTodayId,
+                      }))
+                    }
+                    className="h-9 w-full rounded-xl border border-border bg-card px-2.5 text-xs text-foreground focus:outline-none focus:border-primary"
+                  />
+                )}
+              </div>
 
               {/* Start time */}
               <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">

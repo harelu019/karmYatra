@@ -124,3 +124,69 @@ export function scaleTaskWork(parts: FocusTaskWork[], total: number): FocusTaskW
     return { ...part, durationSeconds: seconds };
   }).filter(part => part.durationSeconds > 0);
 }
+
+/**
+ * Adds a Shift+Click range `[anchorId..targetId]` from `visibleTasks` into `draft`
+ * sequentially in display order, skipping duplicates and stopping at `limit`.
+ */
+export function appendFocusQueueRange(
+  draft: readonly FocusTaskTarget[],
+  visibleTasks: readonly SegmentTask[],
+  anchorId: string,
+  targetId: string,
+  limit = FOCUS_QUEUE_LIMIT,
+): { next: FocusTaskTarget[]; addedCount: number; reachedLimit: boolean } {
+  const anchorIndex = visibleTasks.findIndex(task => task.id === anchorId);
+  const targetIndex = visibleTasks.findIndex(task => task.id === targetId);
+  if (anchorIndex === -1 || targetIndex === -1) {
+    return { next: [...draft], addedCount: 0, reachedLimit: false };
+  }
+  const start = Math.min(anchorIndex, targetIndex);
+  const end = Math.max(anchorIndex, targetIndex);
+  const next = [...draft];
+  const existing = new Set(next.map(item => item.taskId));
+  let addedCount = 0;
+  let reachedLimit = false;
+  for (const item of visibleTasks.slice(start, end + 1)) {
+    if (existing.has(item.id)) continue;
+    if (next.length < limit) {
+      next.push(focusTaskTarget(item));
+      existing.add(item.id);
+      addedCount++;
+    } else {
+      reachedLimit = true;
+    }
+  }
+  return { next, addedCount, reachedLimit };
+}
+
+/**
+ * Toggles selection for all `visibleTasks`: adds missing visible tasks up to `limit`,
+ * or if every visible task is already queued, removes only the visible tasks while
+ * preserving tasks from other buckets/goals.
+ */
+export function toggleSelectAllFocusTargets(
+  draft: readonly FocusTaskTarget[],
+  visibleTasks: readonly SegmentTask[],
+  limit = FOCUS_QUEUE_LIMIT,
+): { next: FocusTaskTarget[]; addedCount: number; removedCount: number; reachedLimit: boolean } {
+  const existing = new Set(draft.map(item => item.taskId));
+  const unselected = visibleTasks.filter(task => !existing.has(task.id));
+  if (unselected.length === 0) {
+    const visibleIds = new Set(visibleTasks.map(task => task.id));
+    const next = draft.filter(item => !visibleIds.has(item.taskId));
+    return { next, addedCount: 0, removedCount: draft.length - next.length, reachedLimit: false };
+  }
+  const next = [...draft];
+  let addedCount = 0;
+  let reachedLimit = false;
+  for (const item of unselected) {
+    if (next.length < limit) {
+      next.push(focusTaskTarget(item));
+      addedCount++;
+    } else {
+      reachedLimit = true;
+    }
+  }
+  return { next, addedCount, removedCount: 0, reachedLimit };
+}

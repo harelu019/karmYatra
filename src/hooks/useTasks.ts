@@ -73,28 +73,6 @@ import { compareTaskManualOrder, taskTimestamp } from '../utils/taskLists';
 export type { TaskEdits } from '../utils/taskCommandRules';
 
 const FINISHED_HISTORY_LIMIT = 50;
-const migratedInboxUsers = new Set<string>();
-
-async function migrateLegacyInboxTasks(uid: string, legacyTasks: SegmentTask[], todayId: string): Promise<void> {
-  if (!legacyTasks.length || migratedInboxUsers.has(uid)) return;
-  migratedInboxUsers.add(uid);
-  try {
-    for (let index = 0; index < legacyTasks.length; index += 450) {
-      const batch = writeBatch(db);
-      for (const task of legacyTasks.slice(index, index + 450)) {
-        batch.update(doc(db, 'users', uid, 'segmentTasks', task.id), {
-          dateId: todayId,
-          isInbox: false,
-          updatedAt: new Date().toISOString(),
-        });
-      }
-      await batch.commit();
-    }
-  } catch (error) {
-    migratedInboxUsers.delete(uid);
-    console.warn('[useTasks] Could not move former Inbox tasks to Today', error);
-  }
-}
 
 export interface UseTasksReturn {
   allTasks: SegmentTask[];
@@ -257,7 +235,6 @@ function useTasksState(): UseTasksReturn {
           id: docSnap.id,
           ...(docSnap.data() as Omit<SegmentTask, 'id'>),
         }));
-        void migrateLegacyInboxTasks(uid, fetched.filter((task) => task.isInbox || !task.dateId || task.dateId === 'inbox'), todayId);
         setTasks(fetched);
         localCache.set(uid, 'segmentTasks', fetched);
         setLoading(false);
@@ -337,20 +314,24 @@ function useTasksState(): UseTasksReturn {
     if (!title) throw new Error('Enter a task title.');
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
 
-    const dateId = task.dateId && task.dateId !== 'inbox' ? task.dateId : todayId;
-    assertTaskDate(dateId);
-    taskEditFields({ dueDate: task.dueDate, scheduledTime: task.scheduledTime }, false);
-    const recurrence = task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
-    const dateTasks = tasks.filter((existing) => existing.dateId === dateId && !existing.isInbox);
+    const isInbox = Boolean(task.isInbox || task.dateId === 'inbox');
+    const dateId = isInbox ? 'inbox' : (task.dateId || todayId);
+    if (!isInbox) assertTaskDate(dateId);
+    taskEditFields({ dueDate: task.dueDate, scheduledTime: isInbox ? undefined : task.scheduledTime }, false);
+    const recurrence = !isInbox && task.recurrence ? normalizeRecurrenceRule(task.recurrence) : undefined;
+    const dateTasks = tasks.filter((existing) =>
+      isInbox ? (existing.isInbox || existing.dateId === 'inbox') : (existing.dateId === dateId && !existing.isInbox),
+    );
     const nextOrder = dateTasks.reduce(
       (lowest, existing) => typeof existing.order === 'number' ? Math.min(lowest, existing.order) : lowest,
       0
     ) - 1;
 
     const data: Record<string, unknown> = {
-      segmentId: task.segmentId || '',
-      segmentName: task.segmentName || '',
+      segmentId: isInbox ? '' : (task.segmentId || ''),
+      segmentName: isInbox ? '' : (task.segmentName || ''),
       dateId,
+      ...(isInbox ? { isInbox: true } : { isInbox: false }),
       title,
       status: 'pending',
       createdAt: new Date().toISOString(),
@@ -367,7 +348,7 @@ function useTasksState(): UseTasksReturn {
       order: typeof task.order === 'number' ? task.order : nextOrder,
       ...(task.matrixQuadrant ? { matrixQuadrant: task.matrixQuadrant } : {}),
       ...(task.attributedDayId ? { attributedDayId: task.attributedDayId } : {}),
-      ...(task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
+      ...(!isInbox && task.scheduledTime ? { scheduledTime: task.scheduledTime } : {}),
       ...(typeof task.reminderEnabled === 'boolean' ? { reminderEnabled: task.reminderEnabled } : {}),
       ...(task.reminderMinutesBefore ? { reminderMinutesBefore: task.reminderMinutesBefore } : {}),
       ...(task.alertPolicy ? { alertPolicy: task.alertPolicy } : {}),
@@ -446,10 +427,11 @@ function useTasksState(): UseTasksReturn {
     expected?: Partial<SegmentTask>,
     clearTemplateLink = false,
   ) => {
-    const date = edits.isInbox || edits.dateId === 'inbox' ? todayId : edits.dateId;
-    if (date !== undefined) assertTaskDate(date);
+    const toInbox = edits.isInbox === true || edits.dateId === 'inbox';
+    const date = toInbox ? 'inbox' : edits.dateId;
+    if (date !== undefined && date !== 'inbox') assertTaskDate(date);
     const patch = taskEditFields(edits, settings.autoCapitalizeTasks);
-    const relinkByTime = edits.scheduledTime !== undefined && edits.segmentId === undefined && !edits.isInbox;
+    const relinkByTime = !toInbox && date !== 'inbox' && edits.scheduledTime !== undefined && edits.segmentId === undefined && !edits.isInbox;
     if (date !== undefined) {
       delete patch.dateId;
       delete patch.isInbox;
@@ -468,8 +450,9 @@ function useTasksState(): UseTasksReturn {
       const days = new Map<string, TimeSegment[]>();
       const dateForSchedule = (task: SegmentTask) => date ?? (task.isInbox ? todayId : task.dateId);
       if (relinkByTime && edits.scheduledTime) {
-        await Promise.all([...new Set(current.map(dateForSchedule))].map(async dayId => {
-          const snapshot = await transaction.get(doc(db, 'users', uid, 'dailyHabits', dayId || todayId));
+        const dated = [...new Set(current.map(dateForSchedule))].filter((dayId) => dayId && dayId !== 'inbox');
+        await Promise.all(dated.map(async dayId => {
+          const snapshot = await transaction.get(doc(db, 'users', uid, 'dailyHabits', dayId));
           const blocks = snapshot.data()?.segments;
           days.set(dayId, Array.isArray(blocks) ? blocks : []);
         }));
@@ -719,9 +702,14 @@ function useTasksState(): UseTasksReturn {
   };
 
   // ── Queries & Smart Lists ─────────────────────────────────────────────
-  const allTasks = useMemo(() => projectRecurringTasks(storedTasks, [...new Set(tasks.map((task) => task.dateId))], todayId, false).map((task) =>
+  const allTasks = useMemo(() => projectRecurringTasks(
+    storedTasks,
+    [...new Set(tasks.map((task) => task.dateId).filter((id) => Boolean(id) && id !== 'inbox'))],
+    todayId,
+    false,
+  ).map((task) =>
     task.isInbox || !task.dateId || task.dateId === 'inbox'
-      ? { ...task, dateId: todayId, isInbox: false }
+      ? { ...task, dateId: 'inbox', isInbox: true }
       : task
   ).sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b)), [storedTasks, tasks, todayId]);
 

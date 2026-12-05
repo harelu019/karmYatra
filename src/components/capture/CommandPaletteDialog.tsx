@@ -5,7 +5,7 @@ import { useHabits } from '@/hooks/useHabits';
 import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { parseLocalDateId } from '@/utils/localDate';
 import { SETTINGS_REGISTRY, CATEGORY_METADATA } from '@/lib/settingsRegistry';
-import { useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useMemo, useRef, useState } from 'react';
 import { Calendar, Check, CheckSquare, Coffee, Flame, Moon, Plus, Search, Settings, Target, Timer, Trophy } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useTheme } from 'next-themes';
@@ -107,7 +107,8 @@ export function CommandPaletteDialog({
     }
   };
 
-  const terms = workspaceSearchTerms(search);
+  const deferredSearch = useDeferredValue(search);
+  const terms = useMemo(() => workspaceSearchTerms(deferredSearch), [deferredSearch]);
   const searching = terms.length > 0;
   const todayTasks = useMemo(() => open ? activityDaySearchTasks(tasks.todayTasks, tasks.getTasksForDate(todayId)) : [],
     [open, tasks.todayTasks, tasks.getTasksForDate, todayId]);
@@ -115,14 +116,17 @@ export function CommandPaletteDialog({
     ? [...new Map([...tasks.allTasks, ...todayTasks].map(task => [task.id, task])).values()] : [],
     [open, searching, tasks.allTasks, todayTasks]);
   const goalTitles = useMemo(() => new Map(goals.map(goal => [goal.id, goal.title])), [goals]);
-  const taskResults = open && searching ? searchableTasks.filter(task =>
+  const taskResults = useMemo(() => (open && searching ? searchableTasks.filter(task =>
     task.status === 'pending' && !task.deletedAt && matchesWorkspaceSearch(terms, task.title, task.notes, ...(task.tags ?? []), task.segmentName,
       task.dateId, task.status, task.priority ? ['high', 'medium', 'low'][task.priority - 1] : undefined,
-      task.goalId ? goalTitles.get(task.goalId) : undefined, ...(task.subtasks ?? []).map(subtask => subtask.title))) : todayTasks;
-  const dayRank = (date: string) => date === todayId ? 0 : date < todayId && date !== 'inbox' ? 1 : date === 'inbox' ? 3 : 2;
-  const sortedTasks = [...taskResults].sort((a, b) => dayRank(a.dateId) - dayRank(b.dateId)
-    || (dayRank(a.dateId) === 1 ? b.dateId.localeCompare(a.dateId) : a.dateId.localeCompare(b.dateId))
-    || (a.priority ?? 4) - (b.priority ?? 4) || a.title.localeCompare(b.title));
+      task.goalId ? goalTitles.get(task.goalId) : undefined, ...(task.subtasks ?? []).map(subtask => subtask.title))) : todayTasks),
+    [goalTitles, open, searchableTasks, searching, terms, todayTasks]);
+  const sortedTasks = useMemo(() => {
+    const dayRank = (date: string) => date === todayId ? 0 : date < todayId && date !== 'inbox' ? 1 : date === 'inbox' ? 3 : 2;
+    return [...taskResults].sort((a, b) => dayRank(a.dateId) - dayRank(b.dateId)
+      || (dayRank(a.dateId) === 1 ? b.dateId.localeCompare(a.dateId) : a.dateId.localeCompare(b.dateId))
+      || (a.priority ?? 4) - (b.priority ?? 4) || a.title.localeCompare(b.title));
+  }, [taskResults, todayId]);
   const habitResults = open && searching ? savedHabits.filter(habit => !habit.archivedAt &&
     matchesWorkspaceSearch(terms, habit.name, 'habit')) : [];
   const settingResults = open && searching ? SETTINGS_REGISTRY.filter(setting => matchesWorkspaceSearch(terms,

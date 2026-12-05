@@ -10,7 +10,6 @@ import { KeybindsHintsHud } from '@/components/shortcuts/KeybindsHintsHud';
 const KeyboardShortcutsModal = React.lazy(() =>
   import('@/components/KeyboardShortcutsModal').then((m) => ({ default: m.KeyboardShortcutsModal })),
 );
-import { Kbd } from '@/components/ui/kbd';
 import {
   NAV_SHORTCUTS, OPEN_SHORTCUTS_EVENT, SEQUENCE_TIMEOUT_MS, REMAPPABLE_SHORTCUTS, openKeyboardOverlay,
   isTypingTarget, shortcutMatches, shortcutBinding, shortcutPermitted, useShortcutHints,
@@ -50,7 +49,6 @@ export function GlobalShortcuts() {
   const hints = useShortcutHints(settings);
   const { undoLastTaskAction, redoLastTaskAction, canUndoTaskAction, canRedoTaskAction } = useTasks();
   const [helpOpen, setHelpOpen] = React.useState(false);
-  const [prefix, setPrefix] = React.useState('');
   const [holdHints, setHoldHints] = React.useState<HoldHintsState | null>(null);
   const armed = React.useRef('');
   const timeout = React.useRef<ReturnType<typeof setTimeout>>();
@@ -73,7 +71,6 @@ export function GlobalShortcuts() {
     timeout.current = undefined;
     if (!armed.current) return;
     armed.current = '';
-    setPrefix('');
   }, []);
 
   const clearHoldHints = React.useCallback(() => {
@@ -257,7 +254,6 @@ export function GlobalShortcuts() {
       consume();
       clearHoldHints();
       armed.current = start.first;
-      setPrefix(start.first);
       timeout.current = setTimeout(disarm, settings.sequenceTimeoutMs || SEQUENCE_TIMEOUT_MS);
     }
 
@@ -522,7 +518,7 @@ export function GlobalShortcuts() {
   }, [bindings, canRedoTaskAction, canUndoTaskAction, clearHoldHints, disarm, location, navigate, redoLastTaskAction, sequences, settings, showHelp, undoLastTaskAction]);
 
   const holdChartGroups = React.useMemo(() => {
-    if (!holdHints || !hints || prefix || helpOpen) return [];
+    if (!holdHints || !hints || helpOpen) return [];
     return buildContextualHintsChart({
       route: holdHints.route,
       subTab: holdHints.subTab,
@@ -532,20 +528,11 @@ export function GlobalShortcuts() {
       includeTaskBoards: FEATURES.taskBoards && settings.showMatrixTab,
       includeTrophies: settings.showTrophiesTab,
     });
-  }, [bindings, helpOpen, hints, holdHints, prefix, settings.enableCharacterShortcuts, settings.showMatrixTab, settings.showTrophiesTab]);
+  }, [bindings, helpOpen, hints, holdHints, settings.enableCharacterShortcuts, settings.showMatrixTab, settings.showTrophiesTab]);
 
   return <>
     <FocusedDelete />
-    {prefix && hints && <aside aria-label="Navigation shortcuts" role="status"
-      className="karmyatra-keyboard-prefix fixed bottom-20 left-1/2 z-50 w-[min(32rem,calc(100%-2rem))] -translate-x-1/2 rounded-2xl border border-border bg-popover px-4 py-3 shadow-xl md:bottom-6">
-      <p className="mb-2 text-sm font-semibold"><Kbd>{prefix}</Kbd> then…</p>
-      <ul className="grid grid-cols-2 gap-x-3 gap-y-1 text-xs sm:grid-cols-3">
-        {sequences.filter(entry => entry.first === prefix).map(entry => <li key={entry.id} className="flex items-center gap-2">
-          <Kbd>{entry.second}</Kbd><span>{entry.label.replace('Go to ', '')}</span>
-        </li>)}
-      </ul>
-    </aside>}
-    {holdHints && hints && !prefix && !helpOpen && (
+    {holdHints && hints && !helpOpen && (
       <KeybindsHintsHud groups={holdChartGroups} modifierLabel={holdHints.modifierLabel} />
     )}
     {helpOpen && (

@@ -1,6 +1,7 @@
 import { prefersReducedMotion } from '@/lib/confetti';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
 import { PlanningFeedback } from '@/components/PlanningFeedback';
 import { useCallback, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { addDays, addWeeks, endOfWeek, format, getISOWeek, getISOWeeksInYear, getISOWeekYear, startOfISOWeek, startOfWeek } from 'date-fns';
@@ -214,6 +215,7 @@ export function TaskWeeklyGrid({
   const { allTasks, getTasksForDates, overdueTasks, moveTaskDate, toggleTaskStatus } = useTasks();
   const { sessions: focusSessions } = useFocusSessions();
   const now = useWallClock(60_000);
+  const insightClockBucket = Math.floor(now / 300_000);
   const completion = useSmoothCompletion(weekLabelScope(weekDate));
   const { settings } = useSettings();
   const { categories } = useCategories();
@@ -226,25 +228,26 @@ export function TaskWeeklyGrid({
         sessions: focusSessions,
         todayId: today,
         settings,
-        now,
+        now: insightClockBucket * 300_000,
       }),
-    [allTasks, getTasksForDates, today, focusSessions, settings, now],
+    [allTasks, getTasksForDates, today, focusSessions, settings, insightClockBucket],
   );
 
   const weekStart = useMemo(() => startOfWeek(weekDate, { weekStartsOn: 1 }), [weekDate]);
   const days = useMemo(() => Array.from({ length: 7 }, (_, index) => addDays(weekStart, index)), [weekStart]);
+  const dayIds = useMemo(() => days.map(dateId), [days]);
   const isCurrentWeek = dateId(weekStart) === dateId(startOfWeek(activeDate, { weekStartsOn: 1 }));
   const plannedTasks = useMemo(
     () =>
-      getTasksForDates(days.map(dateId)).filter(
+      getTasksForDates(dayIds).filter(
         (task) => task.status !== 'dropped' && (!filterTask || filterTask(task)),
       ),
-    [getTasksForDates, days, filterTask],
+    [getTasksForDates, dayIds, filterTask],
   );
 
   const tasksByDay = useMemo(() => {
     const grouped = new Map<string, SegmentTask[]>();
-    for (const day of days) grouped.set(dateId(day), []);
+    for (const id of dayIds) grouped.set(id, []);
     for (const task of plannedTasks) {
       const bucket = grouped.get(task.dateId);
       if (bucket) bucket.push(task);
@@ -257,10 +260,18 @@ export function TaskWeeklyGrid({
       );
     }
     return grouped;
-  }, [days, plannedTasks]);
+  }, [dayIds, plannedTasks]);
 
   const categoryById = useMemo(() => new Map(categories.map((item) => [item.id, item])), [categories]);
   const weekScope = weekLabelScope(weekDate);
+  const maxTasksInColumn = useMemo(() => {
+    let max = 0;
+    for (const list of tasksByDay.values()) {
+      if (list.length > max) max = list.length;
+    }
+    return max;
+  }, [tasksByDay]);
+  const visiblePerDayLimit = useProgressiveRenderCount(maxTasksInColumn, weekScope, 14, 16);
   const centeredWeekScope = useRef<string | null>(null);
 
   const revealSelectedDay = useCallback(
@@ -463,7 +474,7 @@ export function TaskWeeklyGrid({
                   </div>
                 </header>
                 <div className="planner-task-stack">
-                  {tasks.map((task) => {
+                  {tasks.slice(0, visiblePerDayLimit).map((task) => {
                     const category = task.categoryId ? categoryById.get(task.categoryId) : undefined;
                     const completed =
                       (task.status === 'finished' && !completion.isReopening(task.id)) ||

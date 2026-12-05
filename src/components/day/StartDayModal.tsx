@@ -15,6 +15,7 @@ import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useSettings } from "../../context/SettingsContext";
 import { computeDayTimingStatus, formatVarianceLabel } from "../../utils/dayScheduleTiming";
 import { formatDurationSeconds } from "../../utils/focusTime";
+import { classifyStartDayPriority, START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from "../../utils/startDayPriorities";
 import { toast } from "@/lib/toast";
 
 interface StartDayModalProps {
@@ -60,18 +61,15 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
 
   const togglePriority = (taskId: string) => {
     setSelectedPriorities((prev) => {
-      if (prev.includes(taskId)) {
-        return prev.filter((id) => id !== taskId);
-      }
-      const next = [...prev, taskId];
-      if (next.length >= 4) {
+      const result = toggleStartDayPriority(prev, taskId);
+      if (result.added && result.isOverRecommendedLimit) {
         toast.warning(
-          next.length === 4
+          result.next.length === 4
             ? "You’ve picked a 4th priority — recommended limit is 3."
-            : `You’ve selected ${next.length} priorities (recommended limit is 3).`
+            : `You’ve selected ${result.next.length} priorities (recommended limit is 3).`
         );
       }
-      return next;
+      return result.next;
     });
   };
 
@@ -216,16 +214,16 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
               <Target className="w-3.5 h-3.5 text-primary" />
               Pick up to 3 Top Priorities for Today
             </h3>
-            <span className={`text-xs font-mono tabular-nums ${selectedPriorities.length >= 4 ? 'font-semibold text-rose-500' : 'text-muted-foreground'}`}>
-              {selectedPriorities.length}/3
+            <span className={`text-xs font-mono tabular-nums ${selectedPriorities.length > START_DAY_RECOMMENDED_PRIORITIES ? 'font-semibold text-rose-500' : 'text-muted-foreground'}`}>
+              {selectedPriorities.length}/{START_DAY_RECOMMENDED_PRIORITIES}
             </span>
           </div>
 
-          {selectedPriorities.length >= 4 && (
+          {selectedPriorities.length > START_DAY_RECOMMENDED_PRIORITIES && (
             <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden="true" />
               <span>
-                You&apos;ve chosen {selectedPriorities.length} priorities (recommended max is 3). 4th and later selections are marked in red.
+                You&apos;ve chosen {selectedPriorities.length} priorities (recommended max is {START_DAY_RECOMMENDED_PRIORITIES}). 4th and later selections are marked in red.
               </span>
             </div>
           )}
@@ -237,9 +235,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
           ) : (
             <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
               {todayTasks.map((task) => {
-                const selectionIndex = selectedPriorities.indexOf(task.id);
-                const isSelected = selectionIndex !== -1;
-                const isOverLimit = selectionIndex >= 3;
+                const { isSelected, isOverLimit } = classifyStartDayPriority(selectedPriorities, task.id);
                 return (
                   <button
                     key={task.id}
