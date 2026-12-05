@@ -572,6 +572,28 @@ export default function TasksPage() {
   const showDate = route.view === 'all' || route.scope === 'all' || route.view === 'overdue' || route.view === 'history';
   const hasFilters = Boolean(route.search || route.categoryIds.length || route.categoryId || route.goalId || route.priorities.length || route.priority || route.schedule || route.repeat || route.duration || route.status && route.view !== 'history');
 
+  useEffect(() => {
+    if (!canBulkAct || modal || route.taskId) return;
+    const deleteBinding = shortcutBinding(settings.keyboardBindings, 'list:delete');
+    if (!settings.enableShortcuts || !shortcutPermitted(deleteBinding, settings.enableCharacterShortcuts)) return;
+
+    function onBulkDeleteKeyDown(event: KeyboardEvent) {
+      if (event.defaultPrevented || event.isComposing || event.repeat || event.getModifierState('AltGraph')) return;
+      if (openKeyboardOverlay() || isTypingTarget(event.target)) return;
+      if (document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
+      if (!shortcutMatches(event, deleteBinding)) return;
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      const main = document.getElementById('workspace-main');
+      if (target && main && !main.contains(target) && target !== document.body) return;
+      event.preventDefault();
+      event.stopPropagation();
+      openModal({ kind: 'trash', ids: selectedIds, fromSelection: true }, target);
+    }
+
+    window.addEventListener('keydown', onBulkDeleteKeyDown, true);
+    return () => window.removeEventListener('keydown', onBulkDeleteKeyDown, true);
+  }, [canBulkAct, modal, openModal, route.taskId, selectedIds, settings.enableCharacterShortcuts, settings.enableShortcuts, settings.keyboardBindings]);
+
   async function editSelection(edits: BulkTaskEdits, repeatScope?: RecurrenceEditScope) {
     if (!canBulkAct || bulkEditBusy.current) throw new Error('Wait for the current task changes to finish.');
     let changed = 0;
