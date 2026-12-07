@@ -1,4 +1,5 @@
 import { JournalPrompts } from '@/components/JournalPrompts';
+import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
 import { journalForEntry, journalRatingScale, parseJournal } from '@/utils/journalMethods';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { format, parseISO } from "date-fns";
@@ -67,6 +68,12 @@ export function EntryDetailModal({
 }: EntryDetailModalProps) {
   const entry = useExitRetainedValue(isOpen ? requestedEntry : null);
   if (!entry) return null;
+
+  // Archive entries open the canonical full-day view. Flashback keeps its
+  // journal reader because it supplies an explicit timeline transition.
+  if (!onOpenDayTimeline) {
+    return <DayDrilldownModal dateId={isOpen ? entry.date : null} onClose={onClose} />;
+  }
 
   const savedJournal = parseJournal(entry.journal);
   const ratingScale = journalRatingScale(entry);

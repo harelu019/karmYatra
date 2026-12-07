@@ -176,6 +176,13 @@ export interface AnalysisTelemetrySnapshot {
     habitAdherenceRate: number | null;
     taskCompletionRate: number | null;
     avgDayRating: number | null;
+    samples: {
+      focusSessions: number;
+      ratedFocusSessions: number;
+      habitOpportunities: number;
+      plannedTasks: number;
+      ratedDays: number;
+    };
   };
   deltas: TelemetryDeltas;
   focus: {
@@ -725,6 +732,7 @@ function summarizeFocusAndChillPeriod(
     chillSharePercent: totalTime > 0 ? Math.round((chillSeconds / totalTime) * 100) : null,
     sessionsCount,
     completedSessionsCount,
+    ratedSessionsCount,
     avgSessionRating: ratedSessionsCount > 0 ? Number((ratingSum / ratedSessionsCount).toFixed(1)) : null,
   };
 }
@@ -1317,6 +1325,13 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
       habitAdherenceRate: baselineHabitRate,
       taskCompletionRate: baselineTasks.completionRate,
       avgDayRating: baselineReflections.avgDayRating,
+      samples: {
+        focusSessions: baselineFocusChill.sessionsCount,
+        ratedFocusSessions: baselineFocusChill.ratedSessionsCount,
+        habitOpportunities: baselineHabits.scheduledOpportunities,
+        plannedTasks: baselineTasks.planned,
+        ratedDays: baselineReflections.ratedDaysCount,
+      },
     },
     deltas: {
       focusSecondsDelta,

@@ -21,12 +21,14 @@ export function AccomplishmentsPanel({
   weekEndDate,
   isOpen,
 }: AccomplishmentsPanelProps) {
-  const { reflections, loadFullHistory: loadAllReflections } = useReflections();
-  const { sessions, loadFullHistory: loadAllSessions } = useFocusSessions();
+  const { reflections, acquireFullHistory: acquireReflectionsHistory } = useReflections();
+  const { sessions, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
   useEffect(() => {
     if (!isOpen) return;
-    void Promise.all([loadAllReflections(), loadAllSessions()]);
-  }, [isOpen, loadAllReflections, loadAllSessions]);
+    const leases = [acquireReflectionsHistory(), acquireFocusHistory()];
+    void Promise.all(leases.map((lease) => lease.promise));
+    return () => leases.forEach((lease) => lease.release());
+  }, [isOpen, acquireReflectionsHistory, acquireFocusHistory]);
   const { sessions: chillSessions } = useChillSessions();
   const { settings } = useSettings();
   const chillTotal = totalChillSeconds(chillSessions, getReviewDayBounds(weekStartDate, settings.dayBoundaryHour)[0], getReviewDayBounds(weekEndDate, settings.dayBoundaryHour)[1]);

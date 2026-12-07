@@ -154,27 +154,37 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
 
 /* Regional color layers; opacity is the only animated property. No blur or
    continuous animation, and no permanently promoted full-screen surfaces. */
+@keyframes page-glow-fade-in { from { opacity: 0; } to { opacity: var(--page-glow-opacity, .38); } }
+@keyframes page-glow-fade-out { from { opacity: var(--page-glow-opacity, .38); } to { opacity: 0; } }
 .page-glow-stack { position: absolute; inset: 0; overflow: clip; pointer-events: none; z-index: -1; contain: strict; }
+.page-glow-stack--adaptive {
+  background-size: cover;
+  background-position: center;
+  background-repeat: no-repeat;
+}
 .page-glow {
   position: absolute;
   top: 0;
   left: 0;
-  width: min(72.25vw, 850px);
-  height: min(68vh, 680px);
+  /* Extend the upper-left tint visibly past the viewport center. */
+  width: 120vw;
+  height: 120vh;
   pointer-events: none;
   z-index: -1;
-  background-size: 100% 100%;
+  background-size: 210% 130%;
   background-repeat: no-repeat;
   contain: strict;
-  opacity: 1;
-  transition: opacity 500ms cubic-bezier(.22, 1, .36, 1);
+  opacity: var(--page-glow-opacity, .38);
 }
+.page-glow--incoming { animation: page-glow-fade-in 620ms cubic-bezier(.22, 1, .36, 1) both; }
+.page-glow--outgoing { animation: page-glow-fade-out 620ms cubic-bezier(.22, 1, .36, 1) both; }
 .page-glow-mesh {
   position: absolute;
   inset: 0;
   pointer-events: none;
   z-index: -1;
-  background-size: 100% 100%;
+  background-size: cover;
+  background-position: center;
   background-repeat: no-repeat;
   contain: strict;
 }
@@ -182,8 +192,6 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
   font-weight: 400;
 }
 .lumina-ecosystem .task-title { font-weight: 600; }
-@media (prefers-reduced-motion: reduce) { .page-glow { transition: none; } }
-html.reduce-motion .page-glow { transition: none; }
 
 /* Opt-in clear surfaces. Use transparent fills, fine outlines and inset edge
    reflections; never apply opacity to a container or sample/blur its backdrop. */

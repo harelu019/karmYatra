@@ -27,7 +27,9 @@ import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCategories } from '@/hooks/useCategories';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { useDayCycle } from '@/hooks/useDayCycle';
+import { useDayChallenges } from '@/hooks/useDayChallenges';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useHistoricalDayActivity } from '@/hooks/useHistoricalDayActivity';
 import { useHabits } from '@/hooks/useHabits';
 import { useReflections, type ReflectionEntry } from '@/hooks/useReflections';
 import { useTasks } from '@/hooks/useTasks';
@@ -36,6 +38,7 @@ import { calendarDayBounds, calendarFocusBlocks } from '@/utils/calendarFocusBlo
 import { formatVarianceLabel } from '@/utils/dayScheduleTiming';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { getHistoricalHabitsForDateWithMeta } from '@/utils/habitLibrary';
+import { CHALLENGE_STATUS_LABELS } from '@/utils/dayChallenges';
 
 interface DayDrilldownModalProps {
   dateId: string | null;
@@ -62,11 +65,13 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
   const opener = useRef<HTMLElement | null>(null);
   const { boundaryHour, todayId } = useActivityDay();
   const { reflections, saveReflection } = useReflections();
-  const { sessions: focusSessions } = useFocusSessions();
+  const { sessions: recentFocusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { allTasks, trashedTasks } = useTasks();
+  const historicalDay = useHistoricalDayActivity(dateId, open, boundaryHour);
   const { savedHabits, allHabitRecords, segments: daySegments, allDayHabits, historyLogs } = useHabits(dateId);
   const { dayRecords } = useDayCycle();
+  const challengeResults = useDayChallenges(dateId, dateId, open);
   const { categories } = useCategories();
 
   const { settings } = useSettings();
@@ -74,16 +79,23 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
   const [draftContent, setDraftContent] = useState<JournalContent>(() => journalForEntry());
   const [draftRating, setDraftRating] = useState(0);
   const [savingReflection, setSavingReflection] = useState(false);
+  const [savingFavorite, setSavingFavorite] = useState(false);
 
   const dayRecord = useMemo(
-    () => (dateId ? dayRecords.find((r) => r.dateId === dateId) ?? null : null),
-    [dayRecords, dateId],
+    () => (dateId ? dayRecords.find((r) => r.dateId === dateId) ?? historicalDay.dayRecord : historicalDay.dayRecord),
+    [dayRecords, dateId, historicalDay.dayRecord],
   );
 
   const reflection = useMemo(
-    () => (dateId ? reflections.find((r) => r.date === dateId) ?? null : null),
-    [reflections, dateId],
+    () => (dateId ? reflections.find((r) => r.date === dateId) ?? historicalDay.reflection : historicalDay.reflection),
+    [reflections, dateId, historicalDay.reflection],
   );
+
+  const focusSessions = useMemo(() => {
+    const byId = new Map(historicalDay.focusSessions.map((session) => [session.id, session]));
+    for (const session of recentFocusSessions) byId.set(session.id, session);
+    return [...byId.values()].sort((a, b) => a.startedAt.localeCompare(b.startedAt));
+  }, [historicalDay.focusSessions, recentFocusSessions]);
 
   useEffect(() => {
     setEditing(false);
@@ -93,8 +105,8 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
   const timelineBlocks = useMemo(() => {
     if (!dateId) return [];
-    return calendarFocusBlocks(focusSessions, dateId, chillSessions, null, Date.now(), settings.minSessionDurationSeconds).sort((a, b) => a.from - b.from);
-  }, [dateId, focusSessions, chillSessions, settings.minSessionDurationSeconds]);
+    return calendarFocusBlocks(focusSessions, dateId, chillSessions, null, Date.now(), settings.minSessionDurationSeconds, boundaryHour).sort((a, b) => a.from - b.from);
+  }, [dateId, focusSessions, chillSessions, settings.minSessionDurationSeconds, boundaryHour]);
 
   const focusTotalSec = useMemo(
     () =>
@@ -105,14 +117,14 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
   );
 
   const chillTotalSec = useMemo(
-    () => dateId ? totalChillSeconds(chillSessions, ...calendarDayBounds(dateId)) : 0,
-    [chillSessions, dateId],
+    () => dateId ? totalChillSeconds(chillSessions, ...calendarDayBounds(dateId, boundaryHour)) : 0,
+    [chillSessions, dateId, boundaryHour],
   );
 
   const dayTasks = useMemo(() => {
     if (!dateId) return [];
     const seen = new Set<string>();
-    const combined = [...allTasks, ...trashedTasks].filter((t) => {
+    const combined = [...historicalDay.tasks, ...allTasks, ...trashedTasks].filter((t) => {
       if (t.isInbox || seen.has(t.id)) return false;
       const isOnDate = t.dateId === dateId;
       const movedFromDate =
@@ -129,7 +141,7 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
         moveTo: task.dateId !== dateId ? task.dateId : undefined,
       }))
       .sort((a, b) => Number(a.movedAway) - Number(b.movedAway) || Number(Boolean(a.task.deletedAt)) - Number(Boolean(b.task.deletedAt)));
-  }, [allTasks, trashedTasks, dateId]);
+  }, [historicalDay.tasks, allTasks, trashedTasks, dateId]);
 
   const dayHabits = useMemo(() => {
     if (!dateId) return [];
@@ -190,6 +202,19 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
     }
   }
 
+  async function handleToggleFavorite() {
+    if (!reflection) return;
+    setSavingFavorite(true);
+    try {
+      await saveReflection({ ...reflection, favorite: !reflection.favorite });
+      toast.success(reflection.favorite ? 'Removed from favourites.' : 'Added to favourites.');
+    } catch {
+      toast.error('Could not update this favourite.');
+    } finally {
+      setSavingFavorite(false);
+    }
+  }
+
   if (typeof document === 'undefined') return null;
 
   const formattedDate = dateId
@@ -247,6 +272,8 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                   </span>
                   <span>·</span>
                   <span>Habits {completedHabits}/{dayHabits.length}</span>
+                  <span>·</span>
+                  <span>Challenges {challengeResults.challenges.length}</span>
                   {plannedBlocks.length > 0 && (
                     <>
                       <span>·</span>
@@ -302,6 +329,16 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
             {/* Side-by-Side Body */}
             <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scrollbar-thin">
+              {historicalDay.loading && (
+                <p role="status" className="mb-3 rounded-lg border border-border/50 bg-muted/25 px-3 py-2 text-[11px] text-muted-foreground">
+                  Checking this activity day for older saved records…
+                </p>
+              )}
+              {historicalDay.failedSources.length > 0 && (
+                <p role="status" className="mb-3 rounded-lg border border-amber-500/25 bg-amber-500/10 px-3 py-2 text-[11px] text-amber-800 dark:text-amber-200">
+                  Some older records could not be loaded ({historicalDay.failedSources.join(', ')}). Details from the current device cache are still shown where available.
+                </p>
+              )}
               <div className="grid grid-cols-1 gap-5 lg:grid-cols-12">
                 {/* Left Column: Journal Reflection + Habits & Tasks */}
                 <div className="flex flex-col gap-4 lg:col-span-6">
@@ -311,14 +348,19 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                         <MessageSquareText className="h-3.5 w-3.5 text-primary" />
                         <span>Daily Reflection</span>
                       </h3>
-                      <button
-                        type="button"
-                        onClick={() => setEditing((v) => !v)}
-                        className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
-                      >
-                        <PencilLine className="h-3 w-3" />
-                        <span>{editing ? 'Cancel' : reflection ? 'Edit' : 'Write'}</span>
-                      </button>
+                      <div className="flex items-center gap-1">
+                        {reflection && <button type="button" disabled={savingFavorite} onClick={() => void handleToggleFavorite()} aria-pressed={Boolean(reflection.favorite)} aria-label={reflection.favorite ? 'Remove day from favourites' : 'Add day to favourites'} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-amber-600 hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300">
+                          <Star className={`h-3.5 w-3.5 ${reflection.favorite ? 'fill-current' : ''}`} />
+                        </button>}
+                        <button
+                          type="button"
+                          onClick={() => setEditing((v) => !v)}
+                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
+                        >
+                          <PencilLine className="h-3 w-3" />
+                          <span>{editing ? 'Cancel' : reflection ? 'Edit' : 'Write'}</span>
+                        </button>
+                      </div>
                     </div>
 
                     {editing ? (
@@ -435,6 +477,36 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                       )}
                     </section>
                   </div>
+
+                  <section aria-labelledby="day-challenges-title" className="rounded-xl border border-border/60 bg-muted/15 p-3.5">
+                    <div className="mb-2 flex items-center justify-between gap-2">
+                      <h4 id="day-challenges-title" className="flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        <CheckCircle2 className="h-3.5 w-3.5 text-primary" />
+                        <span>Daily Challenges ({challengeResults.challenges.length})</span>
+                      </h4>
+                    </div>
+                    {challengeResults.loading ? (
+                      <p role="status" className="text-xs text-muted-foreground">Loading challenges…</p>
+                    ) : challengeResults.error ? (
+                      <p role="status" className="text-xs text-muted-foreground">Challenges could not be loaded for this day.</p>
+                    ) : challengeResults.challenges.length ? (
+                      <ul className="space-y-2">
+                        {challengeResults.challenges.map(challenge => (
+                          <li key={challenge.id} className="rounded-lg border border-border/45 bg-card/55 px-3 py-2">
+                            <div className="flex flex-wrap items-center justify-between gap-2">
+                              <p className="min-w-0 flex-1 break-words text-xs font-medium text-foreground">{challenge.title}</p>
+                              <span className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${challenge.status === 'met' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : challenge.status === 'unmet' ? 'bg-rose-500/10 text-rose-700 dark:text-rose-300' : 'bg-amber-500/10 text-amber-700 dark:text-amber-300'}`}>
+                                {CHALLENGE_STATUS_LABELS[challenge.status]}
+                              </span>
+                            </div>
+                            {challenge.notes && <p className="mt-1 whitespace-pre-wrap break-words text-[11px] leading-relaxed text-muted-foreground">{challenge.notes}</p>}
+                          </li>
+                        ))}
+                      </ul>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">No daily Challenges recorded for this activity day.</p>
+                    )}
+                  </section>
                 </div>
 
                 {/* Right Column: Planned Schedule Blocks + Chronological Focus & Chill Timeline */}
@@ -538,7 +610,9 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                       </div>
                     ) : (
                       <div className="rounded-lg border border-dashed border-border/60 px-4 py-8 text-center text-xs text-muted-foreground">
-                        No chronological focus or break blocks recorded on {dateId}.
+                        {historicalDay.failedSources.includes('focusSessions')
+                          ? `Focus and break records could not be loaded for ${dateId}.`
+                          : `No chronological focus or break blocks recorded on ${dateId}.`}
                       </div>
                     )}
 

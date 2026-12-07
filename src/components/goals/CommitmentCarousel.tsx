@@ -2,12 +2,14 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, Pause, Play } from 'lucide-react';
 import { useSettings } from '@/context/SettingsContext';
 import type { CommitmentImage } from '@/utils/commitmentImages';
+import { useImmersiveActive } from '@/hooks/useImmersiveActive';
 
 /** Off-screen and reduced-motion carousels remain still; manual navigation always works. */
 export function CommitmentCarousel({ images, title, broken = false, className = '' }: {
   images: CommitmentImage[]; title: string; broken?: boolean; className?: string;
 }) {
   const { settings } = useSettings();
+  const immersiveActive = useImmersiveActive();
   const root = useRef<HTMLDivElement>(null);
   const signature = images.map(image => image.id).join(':');
   const order = useMemo(() => {
@@ -33,10 +35,10 @@ export function CommitmentCarousel({ images, title, broken = false, className = 
     return () => { observer.disconnect(); media.removeEventListener('change', motion); document.removeEventListener('visibilitychange', visibility); };
   }, []);
   useEffect(() => {
-    if (images.length < 2 || paused || hovered || focused || reduced || !onScreen || !foreground) return;
+    if (images.length < 2 || paused || hovered || focused || reduced || !onScreen || !foreground || immersiveActive) return;
     const interval = window.setInterval(() => setPosition(value => value + 1), 7000);
     return () => window.clearInterval(interval);
-  }, [images.length, paused, hovered, focused, reduced, onScreen, foreground]);
+  }, [images.length, paused, hovered, focused, reduced, onScreen, foreground, immersiveActive]);
   if (!images.length) return null;
   const currentId = order[((position % order.length) + order.length) % order.length];
   const current = Math.max(0, images.findIndex(image => image.id === currentId));

@@ -14,6 +14,7 @@ import { isDesktopApp } from '@/lib/platform/runtime';
 import { saveDesktopWorkspaceSnapshot } from '@/lib/platform/desktopSnapshots';
 import { retryWorkspaceSync, useWorkspaceSyncHealth } from '@/lib/syncHealth';
 import { toast } from '@/lib/toast';
+import { useWallClock } from '@/hooks/useWallClock';
 
 type StorageInfo = { available: boolean; usage: number | null; quota: number | null; persistent: boolean | null };
 
@@ -133,14 +134,7 @@ export function OfflineDataHealthPanel({
   };
 
   const nextSyncAt = health.writeHealth.nextSyncAt;
-  const [nowMs, setNowMs] = React.useState(() => Date.now());
-
-  React.useEffect(() => {
-    if (health.mode !== 'scheduled' || nextSyncAt === null) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, [health.mode, nextSyncAt]);
+  const nowMs = useWallClock(1000, health.mode === 'scheduled' && nextSyncAt !== null);
 
   const secondsUntilSync =
     health.mode === 'scheduled' && nextSyncAt !== null

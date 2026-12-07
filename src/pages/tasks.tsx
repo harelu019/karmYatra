@@ -73,7 +73,7 @@ export default function TasksPage() {
   const [trashOpen, setTrashOpen] = useState(false);
   const route = useMemo(() => parseTaskListRoute(search), [search]);
   const deferredSearch = useDeferredValue(route.search);
-  const { loadFullHistory: loadAllTaskHistory } = tasks;
+  const { acquireFullHistory: acquireTaskHistory } = tasks;
   useEffect(() => {
     if (
       trashOpen
@@ -83,9 +83,11 @@ export default function TasksPage() {
       || deferredSearch.trim().length > 0
       || (route.view === 'day' && Boolean(route.date))
     ) {
-      void loadAllTaskHistory();
+      const lease = acquireTaskHistory();
+      void lease.promise;
+      return () => lease.release();
     }
-  }, [loadAllTaskHistory, trashOpen, route.view, route.scope, route.date, deferredSearch]);
+  }, [acquireTaskHistory, trashOpen, route.view, route.scope, route.date, deferredSearch]);
   const filtering = route.search !== deferredSearch;
   const titleRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
@@ -113,6 +115,7 @@ export default function TasksPage() {
   const [moveConfirmation, setMoveConfirmation] = useState('');
   const [notice, setNotice] = useState('');
   const [gridWeekDate, setGridWeekDate] = useState(() => new Date(`${todayId}T12:00:00`));
+  const [gridInfiniteScroll, setGridInfiniteScroll] = useState(false);
   const [gridSelectedDay, setGridSelectedDay] = useState(() => todayId);
 
   const displayedDate = route.view === 'today' ? todayId : route.view === 'day' ? route.date : '';
@@ -650,6 +653,8 @@ export default function TasksPage() {
                   <TaskWeekNavigation
                     todayId={todayId}
                     weekDate={gridWeekDate}
+                    infiniteScroll={gridInfiniteScroll}
+                    onInfiniteScrollChange={setGridInfiniteScroll}
                     onWeekChange={setGridWeekDate}
                     onSelectedDayChange={setGridSelectedDay}
                   />
@@ -683,6 +688,8 @@ export default function TasksPage() {
                 : isGridView && route.scope === 'view' ? (
                   <TaskWeeklyGrid
                     weekDate={gridWeekDate}
+                    todayId={todayId}
+                    infiniteScroll={gridInfiniteScroll}
                     selectedDay={gridSelectedDay}
                     onSelectedDayChange={setGridSelectedDay}
                     onOpenDate={openDate}

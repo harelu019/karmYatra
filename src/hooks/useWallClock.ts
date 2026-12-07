@@ -1,10 +1,13 @@
 import { useCallback, useSyncExternalStore } from 'react';
+import { useImmersiveActive } from './useImmersiveActive';
 
 type Clock = { value: number; listeners: Set<() => void>; timer?: ReturnType<typeof setTimeout>; stop?: () => void };
 const clocks = new Map<string, Clock>();
 
 /** Share one wall clock per resolution, and do no polling while the window is hidden. */
-export function useWallClock(resolutionMs = 30_000, enabled = true, origin = 0): number {
+export function useWallClock(resolutionMs = 30_000, enabled = true, origin = 0, keepRunningDuringImmersion = false): number {
+  const immersiveActive = useImmersiveActive();
+  const shouldRun = enabled && (!immersiveActive || keepRunningDuringImmersion);
   const offset = origin % resolutionMs;
   const key = `${resolutionMs}:${offset}`;
   let clock = clocks.get(key);
@@ -15,7 +18,7 @@ export function useWallClock(resolutionMs = 30_000, enabled = true, origin = 0):
   const current = clock;
   if (!current.listeners.size) current.value = Date.now();
   const subscribe = useCallback((listener: () => void) => {
-    if (!enabled) return () => {};
+    if (!shouldRun) return () => {};
     current.listeners.add(listener);
     if (current.listeners.size === 1) {
       const tick = () => {
@@ -34,7 +37,7 @@ export function useWallClock(resolutionMs = 30_000, enabled = true, origin = 0):
       current.listeners.delete(listener);
       if (!current.listeners.size) current.stop?.();
     };
-  }, [current, resolutionMs, enabled, offset]);
+  }, [current, resolutionMs, shouldRun, offset]);
   return useSyncExternalStore(subscribe, () => current.value, () => current.value);
 }
 

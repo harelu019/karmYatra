@@ -22,6 +22,7 @@ import { retryWorkspaceSync, useWorkspaceSyncHealth } from '@/lib/syncHealth';
 import { toast } from '@/lib/toast';
 import { Popover, PopoverClose, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
+import { useWallClock } from '@/hooks/useWallClock';
 
 interface SidebarConnectionStatusProps {
   collapsed: boolean;
@@ -74,14 +75,7 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
   };
 
   const nextSyncAt = health.writeHealth.nextSyncAt;
-  const [nowMs, setNowMs] = React.useState(() => Date.now());
-
-  React.useEffect(() => {
-    if (health.mode !== 'scheduled' || nextSyncAt === null) return;
-    setNowMs(Date.now());
-    const id = window.setInterval(() => setNowMs(Date.now()), 500);
-    return () => window.clearInterval(id);
-  }, [health.mode, nextSyncAt]);
+  const nowMs = useWallClock(1000, health.mode === 'scheduled' && nextSyncAt !== null);
 
   if (!uid) return null;
 

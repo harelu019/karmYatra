@@ -21,6 +21,7 @@ import {
 } from 'lucide-react';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useSettings } from '@/context/SettingsContext';
+import { useAuth } from '@/context/AuthContext';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useCategories } from '@/hooks/useCategories';
 import { useChillSessions } from '@/hooks/useChillSessions';
@@ -34,13 +35,16 @@ import { useTasks } from '@/hooks/useTasks';
 import { useWeeklyReview } from '@/hooks/useWeeklyReview';
 import { toast } from '@/lib/toast';
 import type { HabitDefinition } from '@/types/habits';
-import type { SavedAiCoachingResponse, SavedAnalysisReport } from '@/types/reports';
+import type { CoachingPlan, CoachingPlanReview, SavedAiCoachingResponse, SavedAnalysisReport } from '@/types/reports';
+import { updateCoachingReviewPlan } from '@/hooks/useAnalysisReports';
 import { computeCoachingFollowUpOutcome, type CoachingFollowUpOutcome } from '@/utils/coachingFollowUp';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { extractCoachingCommitments } from '@/utils/generateAnalysisPrompt';
-import { parseLocalDateId } from '@/utils/localDate';
+import { getLocalTodayId, parseLocalDateId } from '@/utils/localDate';
+import { validateCoachingPlan } from '@/utils/coachingPlan';
 
 type ArchiveFilter = 'all' | 'ai' | 'digest';
+type PlanFilter = 'all' | 'active' | 'reviewed' | 'without_plan';
 
 type ArchiveEntry =
   | {
@@ -50,6 +54,8 @@ type ArchiveEntry =
       subtitle: string;
       timestamp: string;
       content: string;
+      rangeStart?: string;
+      rangeEnd?: string;
       raw: SavedAnalysisReport;
     }
   | {
@@ -60,6 +66,8 @@ type ArchiveEntry =
       timestamp: string;
       content: string;
       promptUsed: string;
+      rangeStart?: string;
+      rangeEnd?: string;
       followUp?: CoachingFollowUpOutcome;
       raw: SavedAiCoachingResponse;
     };
@@ -72,6 +80,60 @@ interface AnalysisReportsProps {
   onDeleteAiResponse?: (id: string) => Promise<void>;
 }
 
+function newCoachingPlan(todayId: string): CoachingPlan {
+  const start = parseLocalDateId(todayId) ?? new Date();
+  const end = format(addDays(start, 6), 'yyyy-MM-dd');
+  return {
+    schemaVersion: 1,
+    title: 'New coaching experiment',
+    planDates: { start: todayId, end },
+    goal: '',
+    actionSteps: [],
+    successSignals: [],
+    fallback: '',
+    reviewDate: end,
+    evidenceReferences: [],
+  };
+}
+
+function planMarkdown(plan: CoachingPlan): string {
+  return [
+    `## ${plan.title}`,
+    `**Dates:** ${plan.planDates.start} to ${plan.planDates.end} · **Review:** ${plan.reviewDate}`,
+    '',
+    `**Goal:** ${plan.goal}`,
+    '',
+    '### Action steps',
+    ...plan.actionSteps.map(step => `- ${step}`),
+    '',
+    '### Success signals',
+    ...plan.successSignals.map(signal => `- ${signal}`),
+    '',
+    `**Low-capacity fallback:** ${plan.fallback}`,
+    ...(plan.evidenceReferences.length ? ['', '### Evidence references', ...plan.evidenceReferences.map(item => `- ${item}`)] : []),
+  ].join('\n');
+}
+
+function CoachingPlanEditor({ plan, onChange }: { plan: CoachingPlan; onChange: (next: CoachingPlan) => void }) {
+  const lines = (field: 'actionSteps' | 'successSignals' | 'evidenceReferences', value: string) =>
+    onChange({ ...plan, [field]: value.split('\n').map(item => item.trim()).filter(Boolean) });
+  return <div className="space-y-3">
+    <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Title</span><input maxLength={120} value={plan.title} onChange={event => onChange({ ...plan, title: event.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
+      <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Start</span><input type="date" value={plan.planDates.start} onChange={event => onChange({ ...plan, planDates: { ...plan.planDates, start: event.target.value } })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground" /></label>
+      <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>End</span><input type="date" value={plan.planDates.end} onChange={event => onChange({ ...plan, planDates: { ...plan.planDates, end: event.target.value } })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground" /></label>
+      <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Review date</span><input type="date" value={plan.reviewDate} onChange={event => onChange({ ...plan, reviewDate: event.target.value })} className="w-full rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground" /></label>
+    </div>
+    <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Goal</span><textarea maxLength={500} rows={2} value={plan.goal} onChange={event => onChange({ ...plan, goal: event.target.value })} className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+    <div className="grid gap-3 sm:grid-cols-2">
+      <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Action steps <span className="font-normal">(one per line, up to 3)</span></span><textarea rows={4} value={plan.actionSteps.join('\n')} onChange={event => lines('actionSteps', event.target.value)} className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+      <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Success signals <span className="font-normal">(one per line, up to 3)</span></span><textarea rows={4} value={plan.successSignals.join('\n')} onChange={event => lines('successSignals', event.target.value)} className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+    </div>
+    <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Low-capacity fallback</span><textarea maxLength={300} rows={2} value={plan.fallback} onChange={event => onChange({ ...plan, fallback: event.target.value })} className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+    <label className="block space-y-1 text-xs font-medium text-muted-foreground"><span>Evidence references <span className="font-normal">(optional, one per line, up to 8)</span></span><textarea rows={2} value={plan.evidenceReferences.join('\n')} onChange={event => lines('evidenceReferences', event.target.value)} className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-sm text-foreground" /></label>
+  </div>;
+}
+
 function formatSignedDurationDelta(deltaSeconds: number): string {
   if (deltaSeconds === 0) return '0m';
   const sign = deltaSeconds > 0 ? '+' : '-';
@@ -81,6 +143,27 @@ function formatSignedDurationDelta(deltaSeconds: number): string {
 function formatSignedPts(delta: number | null): string | null {
   if (delta === null) return null;
   return `${delta > 0 ? '+' : ''}${delta} pts`;
+}
+
+function coachingOutcomeLabel(result?: CoachingPlanReview['result']): string {
+  if (result === 'helped') return 'It helped';
+  if (result === 'not_helped') return 'It did not help';
+  if (result === 'unclear') return 'Unclear';
+  return 'Outcome not recorded';
+}
+
+function formatReviewDate(value?: string): string {
+  if (!value || !Number.isFinite(Date.parse(value))) return 'Date unavailable';
+  return new Date(value).toLocaleDateString();
+}
+
+function coachingReviewHistoryMarkdown(entry: SavedAiCoachingResponse): string[] {
+  const history = entry.planReviews?.length ? entry.planReviews : entry.planReview ? [entry.planReview] : [];
+  if (!history.length) return [];
+  return ['', '## Experiment review history', ...history.map((review, index) => {
+    const date = Number.isFinite(Date.parse(review.reviewedAt)) ? new Date(review.reviewedAt).toLocaleDateString() : 'Date unavailable';
+    return `${index + 1}. **${coachingOutcomeLabel(review.result)}** · ${date}${review.note ? ` — ${review.note}` : ''}`;
+  })];
 }
 
 function renderInlineBold(text: string): React.ReactNode {
@@ -200,17 +283,20 @@ export function AnalysisReports({
   onDeleteReport,
   onDeleteAiResponse,
 }: AnalysisReportsProps) {
+  const { user } = useAuth();
   const { settings } = useSettings();
   const { todayId, boundaryHour } = useActivityDay();
-  const { sessions: focusSessions, loadFullHistory: loadAllFocusSessions } = useFocusSessions();
+  const { sessions: focusSessions, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks, addTask, loadFullHistory: loadAllTasks } = useTasks();
+  const { allTasks, addTask, acquireFullHistory: acquireTasksHistory } = useTasks();
   const { savedHabits, historyLogs, addAllDayHabit } = useHabits(todayId);
   const { goals } = useGoals();
-  const { reflections, loadFullHistory: loadAllReflections } = useReflections();
+  const { reflections, acquireFullHistory: acquireReflectionsHistory } = useReflections();
   useEffect(() => {
-    void Promise.all([loadAllReflections(), loadAllFocusSessions(), loadAllTasks()]);
-  }, [loadAllReflections, loadAllFocusSessions, loadAllTasks]);
+    const leases = [acquireReflectionsHistory(), acquireFocusHistory(), acquireTasksHistory()];
+    void Promise.all(leases.map((lease) => lease.promise));
+    return () => leases.forEach((lease) => lease.release());
+  }, [acquireReflectionsHistory, acquireFocusHistory, acquireTasksHistory]);
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
   const { categories } = useCategories();
@@ -218,8 +304,11 @@ export function AnalysisReports({
 
   const [filter, setFilter] = useState<ArchiveFilter>('all');
   const [searchQuery, setSearchQuery] = useState('');
+  const [planFilter, setPlanFilter] = useState<PlanFilter>('all');
+  const [periodStart, setPeriodStart] = useState('');
+  const [periodEnd, setPeriodEnd] = useState('');
   const [selectedEntry, setSelectedEntry] = useState<ArchiveEntry | null>(null);
-  const [readerTab, setReaderTab] = useState<'content' | 'prompt' | 'actions'>('content');
+  const [readerTab, setReaderTab] = useState<'content' | 'plan' | 'prompt' | 'actions'>('content');
   const [confirmDeleteKey, setConfirmDeleteKey] = useState<string | null>(null);
   const [deletingKey, setDeletingKey] = useState<string | null>(null);
   const [copiedReader, setCopiedReader] = useState(false);
@@ -228,11 +317,30 @@ export function AnalysisReports({
   const [customCommitment, setCustomCommitment] = useState('');
   const [appliedActions, setAppliedActions] = useState<Record<string, string>>({});
   const [busyActionKey, setBusyActionKey] = useState<string | null>(null);
+  const [planDraft, setPlanDraft] = useState<CoachingPlan | null>(null);
+  const [editingPlan, setEditingPlan] = useState(false);
+  const [planResultDraft, setPlanResultDraft] = useState<CoachingPlanReview['result']>('unclear');
+  const [planNoteDraft, setPlanNoteDraft] = useState('');
+  const [savingPlan, setSavingPlan] = useState(false);
 
   const tomorrowId = useMemo(() => {
     const base = parseLocalDateId(todayId) ?? new Date();
     return format(addDays(base, 1), 'yyyy-MM-dd');
   }, [todayId]);
+
+  useEffect(() => {
+    if (!selectedEntry || selectedEntry.kind !== 'ai') {
+      setPlanDraft(null);
+      setEditingPlan(false);
+      setPlanNoteDraft('');
+      setPlanResultDraft('unclear');
+      return;
+    }
+    setPlanDraft(selectedEntry.raw.plan ?? null);
+    setEditingPlan(false);
+    setPlanNoteDraft(selectedEntry.raw.planReview?.note ?? '');
+    setPlanResultDraft(selectedEntry.raw.planReview?.result ?? 'unclear');
+  }, [selectedEntry?.id]);
 
   const combinedEntries = useMemo<ArchiveEntry[]>(() => {
     const digestEntries: ArchiveEntry[] = reports.map((report) => ({
@@ -246,6 +354,8 @@ export function AnalysisReports({
           : 'Five-Pillar Digest',
       timestamp: report.timestamp,
       content: report.content,
+      rangeStart: report.rangeStart,
+      rangeEnd: report.rangeEnd,
       raw: report,
     }));
 
@@ -257,6 +367,8 @@ export function AnalysisReports({
       timestamp: item.createdAt,
       content: item.aiResponse,
       promptUsed: item.generatedPrompt,
+      rangeStart: item.rangeStart,
+      rangeEnd: item.rangeEnd,
       followUp: computeCoachingFollowUpOutcome({
         entry: item,
         todayId,
@@ -297,21 +409,43 @@ export function AnalysisReports({
 
   const filteredEntries = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
+    const invalidPeriod = Boolean(periodStart && periodEnd && periodStart > periodEnd);
     return combinedEntries.filter((entry) => {
+      if (invalidPeriod) return false;
       if (filter === 'ai' && entry.kind !== 'ai') return false;
       if (filter === 'digest' && entry.kind !== 'digest') return false;
+      if (planFilter !== 'all') {
+        if (entry.kind !== 'ai') return false;
+        const hasPlan = Boolean(entry.raw.plan);
+        if (planFilter === 'without_plan' && hasPlan) return false;
+        if (planFilter === 'active' && (!hasPlan || (entry.raw.planStatus ?? 'active') !== 'active')) return false;
+        if (planFilter === 'reviewed' && (!hasPlan || entry.raw.planStatus !== 'reviewed')) return false;
+      }
+      if ((periodStart || periodEnd) && (!entry.rangeStart || !entry.rangeEnd || (periodEnd && entry.rangeStart > periodEnd) || (periodStart && entry.rangeEnd < periodStart))) return false;
       if (q) {
-        const hay = `${entry.title} ${entry.subtitle} ${entry.content}`.toLowerCase();
+        const planText = entry.kind === 'ai' && entry.raw.plan
+          ? `${entry.raw.plan.title} ${entry.raw.plan.goal} ${entry.raw.plan.actionSteps.join(' ')} ${entry.raw.plan.successSignals.join(' ')}`
+          : '';
+        const hay = `${entry.title} ${entry.subtitle} ${entry.content} ${planText}`.toLowerCase();
         if (!hay.includes(q)) return false;
       }
       return true;
     });
-  }, [combinedEntries, filter, searchQuery]);
+  }, [combinedEntries, filter, searchQuery, planFilter, periodStart, periodEnd]);
+
+  const hasUndatedRangeEntries = useMemo(
+    () => combinedEntries.some(entry => !entry.rangeStart || !entry.rangeEnd),
+    [combinedEntries],
+  );
+  const activePlansCount = aiResponses.filter(item => item.plan && (item.planStatus ?? 'active') === 'active').length;
 
   const commitments = useMemo(() => {
     if (!selectedEntry || selectedEntry.kind !== 'ai') return [];
     return extractCoachingCommitments(selectedEntry.content, 10);
   }, [selectedEntry]);
+  const planDraftValidation = planDraft
+    ? validateCoachingPlan(planDraft, todayId, { allowHistorical: Boolean(selectedEntry?.kind === 'ai' && selectedEntry.raw.plan) })
+    : null;
 
   async function executeDelete(entry: ArchiveEntry) {
     const key = `${entry.kind}:${entry.id}`;
@@ -347,7 +481,23 @@ export function AnalysisReports({
   }
 
   function handleDownloadMarkdown(entry: ArchiveEntry) {
-    const text = readerTab === 'prompt' && entry.kind === 'ai' ? entry.promptUsed : entry.content;
+    const text = readerTab === 'prompt' && entry.kind === 'ai'
+      ? entry.promptUsed
+      : entry.kind === 'ai'
+        ? [
+            `Provider: ${entry.raw.providerLabel || 'AI'}`,
+            `Selected period: ${entry.raw.rangeStart ?? 'unknown'} to ${entry.raw.rangeEnd ?? entry.raw.weekRange}`,
+            entry.raw.baselineStart && entry.raw.baselineEnd ? `Personal baseline: ${entry.raw.baselineStart} to ${entry.raw.baselineEnd}` : '',
+            entry.raw.promptVersion ? `Prompt version: ${entry.raw.promptVersion}` : '',
+            '',
+            '## Coaching Review',
+            entry.raw.aiResponse,
+            '',
+            entry.raw.plan ? '## Next-Step Plan' : '## Next-Step Plan',
+            entry.raw.plan ? planMarkdown(entry.raw.plan) : 'No structured plan saved.',
+            ...coachingReviewHistoryMarkdown(entry.raw),
+          ].filter(Boolean).join('\n')
+        : entry.content;
     const blob = new Blob([`# ${entry.title}\n\n${text}`], { type: 'text/markdown;charset=utf-8' });
     const url = URL.createObjectURL(blob);
     const link = document.createElement('a');
@@ -358,6 +508,84 @@ export function AnalysisReports({
     link.click();
     link.remove();
     URL.revokeObjectURL(url);
+  }
+
+  function applyPlanUpdateToSelection(update: { plan: CoachingPlan; planStatus: 'active' | 'reviewed'; planReview: CoachingPlanReview | null; planReviews?: CoachingPlanReview[] }) {
+    setSelectedEntry(current => {
+      if (!current || current.kind !== 'ai') return current;
+      const raw = { ...current.raw, ...update };
+      return { ...current, raw };
+    });
+  }
+
+  async function savePlan() {
+    if (!selectedEntry || selectedEntry.kind !== 'ai' || !planDraft || !user?.uid) return;
+    const checked = validateCoachingPlan(planDraft, todayId, { allowHistorical: Boolean(selectedEntry.raw.plan) });
+    if (checked.kind !== 'valid') {
+      toast.error(`Fix the plan before saving: ${checked.message}`);
+      return;
+    }
+    setSavingPlan(true);
+    try {
+      const update = { plan: checked.plan, planStatus: 'active' as const, planReview: selectedEntry.raw.planReview ?? null };
+      await updateCoachingReviewPlan(user.uid, selectedEntry.id, update);
+      setPlanDraft(checked.plan);
+      setEditingPlan(false);
+      applyPlanUpdateToSelection(update);
+      toast.success('Coaching plan saved.');
+    } catch (error) {
+      console.error('[AnalysisReports] Could not save coaching plan:', error);
+      toast.error('Could not save the coaching plan. Please retry.');
+    } finally {
+      setSavingPlan(false);
+    }
+  }
+
+  async function recordPlanOutcome() {
+    if (!selectedEntry || selectedEntry.kind !== 'ai' || !selectedEntry.raw.plan || !user?.uid) return;
+    setSavingPlan(true);
+    try {
+      const review: CoachingPlanReview = {
+        result: planResultDraft,
+        reviewedAt: new Date().toISOString(),
+        ...(planNoteDraft.trim() ? { note: planNoteDraft.trim().slice(0, 500) } : {}),
+      };
+      const update = {
+        plan: selectedEntry.raw.plan,
+        planStatus: 'reviewed' as const,
+        planReview: review,
+        planReviews: [
+          ...(selectedEntry.raw.planReviews ?? (selectedEntry.raw.planReview ? [selectedEntry.raw.planReview] : [])),
+          review,
+        ],
+      };
+      await updateCoachingReviewPlan(user.uid, selectedEntry.id, update);
+      applyPlanUpdateToSelection(update);
+      toast.success('Experiment outcome recorded.');
+    } catch (error) {
+      console.error('[AnalysisReports] Could not record experiment outcome:', error);
+      toast.error('Could not record this experiment outcome. Please retry.');
+    } finally {
+      setSavingPlan(false);
+    }
+  }
+
+  async function reopenPlan() {
+    if (!selectedEntry || selectedEntry.kind !== 'ai' || !selectedEntry.raw.plan || !user?.uid) return;
+    setSavingPlan(true);
+    try {
+      const update = { plan: selectedEntry.raw.plan, planStatus: 'active' as const, planReview: selectedEntry.raw.planReview ?? null, planReviews: selectedEntry.raw.planReviews ?? (selectedEntry.raw.planReview ? [selectedEntry.raw.planReview] : []) };
+      await updateCoachingReviewPlan(user.uid, selectedEntry.id, update);
+      setPlanNoteDraft('');
+      setPlanResultDraft('unclear');
+      applyPlanUpdateToSelection(update);
+      toast.success('Coaching plan reopened.');
+    } catch (error) {
+      console.error('[AnalysisReports] Could not reopen coaching plan:', error);
+      toast.error('Could not reopen this coaching plan. Please retry.');
+    } finally {
+      setSavingPlan(false);
+    }
   }
 
   async function handleCreateTaskFromCommitment(text: string, target: 'today' | 'tomorrow', idxKey: string) {
@@ -487,18 +715,43 @@ export function AnalysisReports({
         </div>
       </div>
 
+      <div className="grid grid-cols-1 gap-2 sm:grid-cols-[1fr_1fr_1.25fr]">
+        <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
+          <span>Period from</span>
+          <input type="date" value={periodStart} max={periodEnd || undefined} onChange={event => setPeriodStart(event.target.value)} aria-label="Filter reports from date" className="w-full rounded-lg border border-border/60 bg-card px-2.5 py-2 text-xs text-foreground" />
+        </label>
+        <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
+          <span>Period to</span>
+          <input type="date" value={periodEnd} min={periodStart || undefined} onChange={event => setPeriodEnd(event.target.value)} aria-label="Filter reports to date" className="w-full rounded-lg border border-border/60 bg-card px-2.5 py-2 text-xs text-foreground" />
+        </label>
+        <label className="space-y-1 text-[11px] font-semibold text-muted-foreground">
+          <span>Coaching plan status</span>
+          <select value={planFilter} onChange={event => setPlanFilter(event.target.value as PlanFilter)} className="w-full rounded-lg border border-border/60 bg-card px-2.5 py-2 text-xs text-foreground">
+            <option value="all">Any status</option>
+            <option value="active">Active plans</option>
+            <option value="reviewed">Reviewed plans</option>
+            <option value="without_plan">Reports without a plan</option>
+          </select>
+        </label>
+      </div>
+      {activePlansCount > 0 && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-primary/20 bg-primary/5 px-3.5 py-2.5">
+        <p className="text-xs text-foreground"><strong>{activePlansCount} active {activePlansCount === 1 ? 'experiment' : 'experiments'}</strong><span className="text-muted-foreground"> awaiting your review</span></p>
+        <button type="button" onClick={() => { setFilter('ai'); setPlanFilter('active'); setPeriodStart(''); setPeriodEnd(''); setSearchQuery(''); }} className="rounded-lg border border-primary/25 bg-card px-2.5 py-1.5 text-[11px] font-semibold text-primary hover:bg-primary/5">View active plans</button>
+      </div>}
+      {(periodStart || periodEnd) && hasUndatedRangeEntries && <p className="text-[11px] leading-relaxed text-muted-foreground">Older archive items without exact date-range metadata are hidden while a period filter is active.</p>}
+
       {/* Empty States */}
       {combinedEntries.length === 0 ? (
         <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-border bg-muted/10 px-6 py-10 text-center">
           <BookOpen className="mb-2.5 h-8 w-8 text-muted-foreground/45" />
-          <h4 className="text-sm font-semibold text-foreground">No Saved Digests or AI Guidance Yet</h4>
+          <h4 className="text-sm font-semibold text-foreground">No Saved Digests or Coaching Reviews Yet</h4>
           <p className="mt-1 max-w-sm text-xs leading-relaxed text-muted-foreground">
-            Compile a factual digest above or copy the 7-Week AI Prompt, paste back your AI coach’s guidance, and archive it here.
+            Compile a factual digest above or create a Coaching Review from the selected telemetry range.
           </p>
         </div>
       ) : filteredEntries.length === 0 ? (
         <div className="rounded-xl border border-dashed border-border bg-muted/10 p-6 text-center text-xs text-muted-foreground">
-          No archived items match “{searchQuery}”.
+          {periodStart && periodEnd && periodStart > periodEnd ? 'Choose a valid period: the start date must be on or before the end date.' : 'No archived items match the current search and filters.'}
         </div>
       ) : (
         <div className="divide-y divide-border/50 overflow-hidden rounded-2xl border border-border/60 app-panel-fill">
@@ -544,6 +797,9 @@ export function AnalysisReports({
                       {dateStr}
                     </span>
                     <span>{entry.subtitle}</span>
+                    {entry.kind === 'ai' && entry.raw.plan && <span className={`rounded-full px-2 py-0.5 font-sans font-semibold ${entry.raw.planStatus === 'reviewed' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-primary/10 text-primary'}`}>
+                      {entry.raw.planStatus === 'reviewed' ? 'Reviewed' : 'Active plan'} · review {entry.raw.plan.reviewDate}
+                    </span>}
                     {followUp?.hasFollowUpData && (
                       <span className="text-foreground">
                         Next {followUp.followUpDays}d:{' '}
@@ -742,6 +998,15 @@ export function AnalysisReports({
                       </button>
                       <button
                         type="button"
+                        onClick={() => setReaderTab('plan')}
+                        className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
+                          readerTab === 'plan' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'
+                        }`}
+                      >
+                        Next-Step Plan{selectedEntry.raw.planStatus === 'active' && selectedEntry.raw.plan ? ' · Active' : ''}
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => setReaderTab('actions')}
                         className={`rounded-lg px-3 py-1 text-xs font-semibold transition-colors ${
                           readerTab === 'actions' ? 'bg-card text-foreground shadow-2xs' : 'text-muted-foreground hover:text-foreground'
@@ -764,7 +1029,64 @@ export function AnalysisReports({
                   )}
 
                   <div className="min-h-0 flex-1 overflow-y-auto px-5 py-4 scrollbar-thin">
-                    {readerTab === 'prompt' && selectedEntry.kind === 'ai' ? (
+                    {readerTab === 'plan' && selectedEntry.kind === 'ai' ? (
+                      <div className="mx-auto max-w-3xl space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <div>
+                            <h4 className="text-sm font-semibold text-foreground">Next-Step Plan / Experiment</h4>
+                            <p className="mt-1 text-xs text-muted-foreground">Review and edit this plan independently. Saving it never changes the original AI response or creates app tasks.</p>
+                          </div>
+                          {selectedEntry.raw.plan && <span className={`rounded-full px-2.5 py-1 text-[11px] font-semibold ${selectedEntry.raw.planStatus === 'reviewed' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300' : 'bg-primary/10 text-primary'}`}>
+                            {selectedEntry.raw.planStatus === 'reviewed' ? 'Reviewed' : 'Active'}
+                          </span>}
+                        </div>
+                        {editingPlan && planDraft ? (
+                          <div className="space-y-4 rounded-xl border border-border/60 bg-muted/15 p-4">
+                            <CoachingPlanEditor plan={planDraft} onChange={setPlanDraft} />
+                            {planDraftValidation?.kind === 'invalid' && <p role="alert" className="text-xs text-rose-600 dark:text-rose-400">{planDraftValidation.message}</p>}
+                            <div className="flex flex-wrap justify-end gap-2">
+                              <button type="button" onClick={() => { setEditingPlan(false); setPlanDraft(selectedEntry.raw.plan ?? null); }} className="rounded-lg border border-border px-3 py-2 text-xs font-semibold text-muted-foreground hover:text-foreground">Cancel</button>
+                              <button type="button" disabled={savingPlan || planDraftValidation?.kind !== 'valid'} onClick={() => void savePlan()} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">{savingPlan ? 'Saving…' : selectedEntry.raw.plan ? 'Save plan' : 'Add plan'}</button>
+                            </div>
+                          </div>
+                        ) : planDraft ? (
+                          <div className="space-y-3 rounded-xl border border-border/60 bg-muted/15 p-4">
+                            <MarkdownDocument content={planMarkdown(planDraft)} />
+                            <div className="flex justify-end">
+                              <button type="button" onClick={() => setEditingPlan(true)} className="rounded-lg border border-border/70 bg-card px-3 py-2 text-xs font-semibold text-foreground hover:border-primary/40">Edit plan</button>
+                            </div>
+                          </div>
+                        ) : (
+                          <div className="rounded-xl border border-dashed border-border/60 p-5 text-center">
+                            <p className="text-xs leading-relaxed text-muted-foreground">This Coaching Review has no structured plan. You can keep it as a report or add a plan manually.</p>
+                            <button type="button" onClick={() => { setPlanDraft(newCoachingPlan(todayId)); setEditingPlan(true); }} className="mt-3 rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground">Add a plan</button>
+                          </div>
+                        )}
+                        {selectedEntry.raw.plan && !editingPlan && (selectedEntry.raw.planStatus === 'reviewed' ? (
+                          <section className="rounded-xl border border-emerald-500/20 bg-emerald-500/5 p-4">
+                            <h5 className="text-xs font-semibold text-foreground">Experiment outcome · {coachingOutcomeLabel(selectedEntry.raw.planReview?.result)}</h5>
+                            <p className="mt-1 text-[11px] text-muted-foreground">Reviewed {formatReviewDate(selectedEntry.raw.planReview?.reviewedAt)}</p>
+                            {selectedEntry.raw.planReview?.note && <p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-foreground">{selectedEntry.raw.planReview.note}</p>}
+                            <button type="button" disabled={savingPlan} onClick={() => void reopenPlan()} className="mt-3 rounded-lg border border-border/70 bg-card px-3 py-2 text-xs font-semibold text-foreground">Reopen plan</button>
+                          </section>
+                        ) : (
+                          <section className="space-y-3 rounded-xl border border-border/60 bg-muted/15 p-4">
+                            <div>
+                              <h5 className="text-xs font-semibold text-foreground">Review the experiment</h5>
+                              <p className="mt-1 text-[11px] leading-relaxed text-muted-foreground">Record what happened when the review date arrives. This is your report of the outcome, not a causal score.</p>
+                            </div>
+                            {selectedEntry.raw.planReview && <p className="rounded-lg bg-card/70 px-3 py-2 text-[11px] text-muted-foreground">Previous outcome: <strong className="text-foreground">{coachingOutcomeLabel(selectedEntry.raw.planReview.result)}</strong> · {formatReviewDate(selectedEntry.raw.planReview.reviewedAt)}</p>}
+                            <div className="flex flex-wrap gap-2">
+                              {([
+                                ['helped', 'It helped'], ['not_helped', 'It did not help'], ['unclear', 'Unclear'],
+                              ] as const).map(([result, label]) => <button key={result} type="button" aria-pressed={planResultDraft === result} onClick={() => setPlanResultDraft(result)} className={`rounded-full border px-3 py-1.5 text-xs font-semibold ${planResultDraft === result ? 'border-primary bg-primary/10 text-primary' : 'border-border bg-card text-muted-foreground'}`}>{label}</button>)}
+                            </div>
+                            <label className="block space-y-1 text-[11px] font-medium text-muted-foreground"><span>What happened? <span className="font-normal">(optional)</span></span><textarea maxLength={500} rows={2} value={planNoteDraft} onChange={event => setPlanNoteDraft(event.target.value)} placeholder="Add your own short note about the result." className="w-full resize-y rounded-lg border border-border bg-background px-3 py-2 text-xs text-foreground" /></label>
+                            <div className="flex justify-end"><button type="button" disabled={savingPlan} onClick={() => void recordPlanOutcome()} className="rounded-lg bg-primary px-3 py-2 text-xs font-semibold text-primary-foreground disabled:opacity-50">{savingPlan ? 'Saving…' : 'Record outcome'}</button></div>
+                          </section>
+                        ))}
+                      </div>
+                    ) : readerTab === 'prompt' && selectedEntry.kind === 'ai' ? (
                       <pre className="whitespace-pre-wrap rounded-xl border border-border/60 bg-muted/30 p-3.5 font-mono text-xs leading-relaxed text-foreground">
                         {selectedEntry.promptUsed}
                       </pre>
@@ -909,7 +1231,9 @@ export function AnalysisReports({
                           void handleCopyEntry(
                             readerTab === 'prompt' && selectedEntry.kind === 'ai'
                               ? selectedEntry.promptUsed
-                              : selectedEntry.content,
+                              : readerTab === 'plan' && selectedEntry.kind === 'ai'
+                                ? selectedEntry.raw.plan ? planMarkdown(selectedEntry.raw.plan) : 'No plan saved.'
+                                : selectedEntry.content,
                           )
                         }
                         className="ui-control flex items-center gap-1.5 rounded-xl border border-border/70 bg-card px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:bg-muted"

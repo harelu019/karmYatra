@@ -9,6 +9,7 @@ import {
   onSnapshot,
   orderBy,
   query,
+  updateDoc,
 } from '@/lib/dataStore';
 import { useAuth } from '../context/AuthContext';
 import { db } from '../lib/firebase';
@@ -25,6 +26,14 @@ interface ReflectionEntry {
   improve: string;
   createdAt: string;
   rating?: number;
+}
+
+export type CoachingPlanUpdate = Pick<SavedAiCoachingResponse, 'plan' | 'planStatus' | 'planReview' | 'planReviews'>;
+
+export async function updateCoachingReviewPlan(uid: string, entryId: string, update: CoachingPlanUpdate): Promise<void> {
+  if (!uid || !entryId) throw new Error('Open a workspace before updating a coaching plan.');
+  const entryRef = doc(db, 'users', uid, 'analysisHistory', entryId);
+  await updateDoc(entryRef, update);
 }
 
 export interface GenerateDigestOptions {
@@ -161,6 +170,14 @@ export function useAnalysisReports() {
     };
   };
 
+  const updateAiCoachingPlan = async (
+    entryId: string,
+    update: CoachingPlanUpdate,
+  ): Promise<void> => {
+    if (!uid) throw new Error('User not authenticated');
+    await updateCoachingReviewPlan(uid, entryId, update);
+  };
+
   const generateAndSave = async (
     input: 'weekly' | 'monthly' | GenerateDigestOptions,
     legacyReflections?: ReflectionEntry[],
@@ -274,6 +291,7 @@ ${responses.length ? responses.join('\n') : '- No responses recorded.'}
     saveReport,
     deleteReport,
     saveAiResponse,
+    updateAiCoachingPlan,
     deleteAiResponse,
     generateAndSave,
   };

@@ -58,12 +58,14 @@ export function CommandPaletteDialog({
   const tasks = useTasks();
   const { goals, loading: goalsLoading, updateGoal } = useGoals();
   const { savedHabits, historyLogs, updateHistoryState } = useHabits();
-  const { reflections, isLoaded: reflectionsLoaded, loadFullHistory: loadAllReflections } = useReflections();
-  const { loadFullHistory: loadAllTasks } = tasks;
+  const { reflections, isLoaded: reflectionsLoaded, acquireFullHistory: acquireReflectionsHistory } = useReflections();
+  const { acquireFullHistory: acquireTasksHistory } = tasks;
   useEffect(() => {
     if (!open) return;
-    void Promise.all([loadAllTasks(), loadAllReflections()]);
-  }, [open, loadAllTasks, loadAllReflections]);
+    const leases = [acquireTasksHistory(), acquireReflectionsHistory()];
+    void Promise.all(leases.map((lease) => lease.promise));
+    return () => leases.forEach((lease) => lease.release());
+  }, [open, acquireTasksHistory, acquireReflectionsHistory]);
 
   const run = (action: () => void) => {
     keepFocus.current = false;

@@ -17,7 +17,7 @@ import './alert-center.css';
 
 function AlarmClock() {
   const { settings } = useSettings();
-  const clock = useWallClock(1000);
+  const clock = useWallClock(1000, true, 0, true);
   const date = new Date(clock);
   return (
     <time className="font-mono text-lg font-semibold tabular-nums text-foreground" dateTime={date.toISOString()}>
@@ -165,7 +165,7 @@ export function AlarmPanel() {
         <div className="mt-2 flex flex-wrap items-center gap-2">
           {active[0].timerContext?.breakDeadline !== undefined && (
             <span className="font-mono text-sm font-semibold">
-              <ChillOvertimeClock deadline={active[0].timerContext.breakDeadline} plannedSeconds={active[0].timerContext.breakDurationSeconds} />
+              <ChillOvertimeClock deadline={active[0].timerContext.breakDeadline} plannedSeconds={active[0].timerContext.breakDurationSeconds} keepRunningDuringImmersion />
             </span>
           )}
           <Button

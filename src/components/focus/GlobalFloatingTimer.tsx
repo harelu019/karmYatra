@@ -9,6 +9,7 @@ import { clampFloatingPosition } from "@/utils/viewportPosition";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { CssPresence } from "@/components/ui/css-motion";
 import { FocusTimerPill } from './FocusTimerPill';
+import { useImmersiveActive } from '@/hooks/useImmersiveActive';
 import { toast } from "@/lib/toast";
 import { useSettings } from "@/context/SettingsContext";
 
@@ -60,12 +61,13 @@ export function GlobalFloatingTimer() {
   }, []);
 
   const timer = useFocusTimer();
+  const immersiveActive = useImmersiveActive();
   const { settings } = useSettings();
   const { activeSession, startTimer, pauseTimer, resumeTimer, chill, stopChill } = timer;
   const desktop = isDesktopApp();
 
   const isFocusRoute = location.split("?")[0] === "/focus";
-  const visible = !isFocusRoute && settings.showFloatingFocusStarter;
+  const visible = !immersiveActive && !isFocusRoute && settings.showFloatingFocusStarter;
 
   const isRunning = Boolean(chill) || activeSession?.status === "running";
   const isPaused = activeSession?.status === "paused";

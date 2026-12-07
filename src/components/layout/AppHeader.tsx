@@ -116,7 +116,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
 
   // Route title & icon mapping
   const getPageHeaderInfo = (loc: string): { title: string; titleNode?: React.ReactNode; icon: any; color: string } => {
-    if (loc === '/') return { title: 'Today', icon: Sun, color: 'text-amber-500' };
+    if (loc === '/') return { title: 'Today', icon: Sun, color: 'text-amber-600 dark:text-amber-400' };
     if (loc.startsWith('/tasks')) return { title: 'Tasks List', icon: ListChecks, color: 'text-primary' };
     if (loc.startsWith('/planner')) return { title: 'Planner', icon: CalendarClock, color: 'text-indigo-400' };
     if (loc.startsWith('/habit-templates')) return { title: 'Habits · Templates', icon: Activity, color: 'text-teal-400' };
@@ -126,13 +126,13 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
     if (loc.startsWith('/focus')) return { title: 'Focus', titleNode: <FocusLabel />, icon: Timer, color: 'text-rose-400' };
     if (loc.startsWith('/habit-tracker')) return { title: 'Habits · Tracker', icon: Activity, color: 'text-teal-400' };
     if (loc.startsWith('/analysis')) return { title: 'Analysis', icon: BarChart2, color: 'text-violet-400' };
-    if (loc.startsWith('/kaalchakra')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
-    if (loc.startsWith('/goals')) return { title: 'Goals', icon: Target, color: 'text-amber-400' };
+    if (loc.startsWith('/kaalchakra')) return { title: 'Goals', icon: Target, color: 'text-amber-600 dark:text-amber-400' };
+    if (loc.startsWith('/goals')) return { title: 'Goals', icon: Target, color: 'text-amber-600 dark:text-amber-400' };
     if (loc.startsWith('/promises')) return { title: 'Promises', icon: ShieldCheck, color: 'text-blue-400' };
     if (loc.startsWith('/flashback')) return { title: 'Flashback', icon: Sparkles, color: 'text-pink-400' };
-    if (loc.startsWith('/trophies')) return { title: 'Trophies', icon: Trophy, color: 'text-yellow-400' };
+    if (loc.startsWith('/trophies')) return { title: 'Trophies', icon: Trophy, color: 'text-amber-600 dark:text-amber-400' };
     if (loc.startsWith('/accomplishments')) return { title: 'Archive', icon: Archive, color: 'text-purple-400' };
-    if (loc.startsWith('/settings')) return { title: 'Settings', icon: Settings, color: 'text-muted-foreground' };
+    if (loc.startsWith('/settings')) return { title: 'Settings', icon: Settings, color: 'text-sky-500 dark:text-sky-300' };
     return { title: 'karmyatra.', icon: Sparkles, color: 'text-primary' };
   };
 
@@ -154,7 +154,7 @@ export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
               <Menu className="w-5 h-5" />
             </button>
             <h1 className="flex items-center gap-2 whitespace-nowrap font-serif text-xl font-semibold tracking-tight text-foreground sm:text-2xl lg:text-[28px]">
-              <span className={`flex shrink-0 items-center justify-center rounded-xl bg-muted/60 p-1.5 ${headerInfo.color}`}>
+              <span data-page-accent-icon className={`flex shrink-0 items-center justify-center rounded-xl bg-muted/60 p-1.5 ${headerInfo.color}`}>
                 <HeaderIcon className="w-4 h-4 sm:w-5 sm:h-5" />
               </span>
               <span>{headerInfo.titleNode ?? headerInfo.title}</span>

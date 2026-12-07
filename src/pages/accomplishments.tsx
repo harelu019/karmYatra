@@ -7,15 +7,15 @@ import { totalChillSeconds } from '@/utils/chillTime';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { Skeleton } from '@/components/ui/skeleton';
 import * as React from "react";
-import { useState, useMemo, useEffect, useRef } from "react";
+import { useState, useMemo, useEffect } from "react";
 import { endOfMonth, format, parseISO } from "date-fns";
 import { EntryDetailModal } from "@/components/EntryDetailModal";
-import { useReflections, ReflectionEntry } from "@/hooks/useReflections";
+import { useReflections, ReflectionEntry, REFLECTION_ARCHIVE_PAGE_SIZE } from "@/hooks/useReflections";
 import { DayRating } from "@/components/DayRating";
 import { Search, CalendarDays, ChevronRight, Star } from "lucide-react";
 import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 
-const ARCHIVE_PAGE_SIZE = 36;
+const ARCHIVE_PAGE_SIZE = REFLECTION_ARCHIVE_PAGE_SIZE;
 
 function EntryCard({
   entry,
@@ -132,8 +132,7 @@ function EntryCard({
 }
 
 export default function accomplishments() {
-  const { reflections, isLoaded, saveReflection, error, loadFullHistory } = useReflections();
-  useEffect(() => { void loadFullHistory(); }, [loadFullHistory]);
+  const { reflections, isLoaded, saveReflection, error, hasOlderEntries, loadingOlderEntries, loadOlderEntries, loadReflectionByDate, releasePagedHistory } = useReflections();
   const [entryOpener, setEntryOpener] = useState<HTMLElement | null>(null);
   const [selectedEntry, setSelectedEntry] = useState<ReflectionEntry | null>(
     null,
@@ -148,24 +147,25 @@ export default function accomplishments() {
   const [showFavOnly, setShowFavOnly] = useState(false);
   const [ratingFilter, setRatingFilter] = useState("all");
   const [visibleCount, setVisibleCount] = useState(ARCHIVE_PAGE_SIZE);
-  const loadMoreRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => () => releasePagedHistory(), [releasePagedHistory]);
 
   useEffect(() => {
     if (!isLoaded) return;
-    const openDate = (requestedDate: string | null) => {
+    const openDate = async (requestedDate: string | null) => {
       if (!requestedDate) return;
-      const requestedEntry = reflections.find((entry) => entry.date === requestedDate);
+      const requestedEntry = await loadReflectionByDate(requestedDate);
       if (requestedEntry) {
         setEntryOpener(null);
         setSelectedEntry(requestedEntry);
         window.history.replaceState(window.history.state, '', window.location.pathname);
       }
     };
-    openDate(new URLSearchParams(window.location.search).get('date'));
-    const handleOpen = (event: Event) => openDate((event as CustomEvent<{ date?: string }>).detail?.date ?? null);
+    void openDate(new URLSearchParams(window.location.search).get('date'));
+    const handleOpen = (event: Event) => { void openDate((event as CustomEvent<{ date?: string }>).detail?.date ?? null); };
     window.addEventListener('lumina_journal_open', handleOpen);
     return () => window.removeEventListener('lumina_journal_open', handleOpen);
-  }, [isLoaded, reflections]);
+  }, [isLoaded, loadReflectionByDate]);
 
   useEffect(() => {
     const clear = () => {
@@ -205,23 +205,7 @@ export default function accomplishments() {
     () => filteredEntries.slice(0, visibleCount),
     [filteredEntries, visibleCount],
   );
-  const hasMoreEntries = visibleCount < filteredEntries.length;
-
-  useEffect(() => {
-    if (!hasMoreEntries) return;
-    const node = loadMoreRef.current;
-    if (!node || typeof IntersectionObserver === "undefined") return;
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          setVisibleCount((prev) => Math.min(filteredEntries.length, prev + ARCHIVE_PAGE_SIZE));
-        }
-      },
-      { rootMargin: "320px 0px" },
-    );
-    observer.observe(node);
-    return () => observer.disconnect();
-  }, [hasMoreEntries, filteredEntries.length]);
+  const hasMoreEntries = visibleCount < filteredEntries.length || hasOlderEntries;
 
   const uniqueMonths = useMemo(() => {
     const months = new Set<string>();
@@ -266,7 +250,7 @@ export default function accomplishments() {
             <p className="text-sm text-muted-foreground mt-1.5">
               {reflections.length === 0
                 ? "No entries yet — start reflecting on the Today tab."
-                : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} in total`}
+                : `${reflections.length} journal ${reflections.length === 1 ? "entry" : "entries"} loaded${hasOlderEntries ? " · older entries available" : " in total"}`}
             </p>
             {chillTotal > 0 && <Link href="/focus?tab=break" className="mt-2 inline-flex rounded-lg bg-teal-600/10 px-2 py-1 text-xs font-medium text-teal-800 hover:underline dark:text-teal-200">Break Time · {chillTotal < 60 ? `${chillTotal}s` : formatDurationSeconds(chillTotal)}</Link>}
             <div className="h-1 w-12 bg-gradient-to-r from-primary to-primary/25 rounded-full mt-3" />
@@ -287,6 +271,11 @@ export default function accomplishments() {
               variant="hero"
               containerClassName="flex-1"
             />
+            {hasOlderEntries && (
+              <p className="text-xs text-muted-foreground">
+                Search, month, and favourite filters cover loaded entries. Load older entries below to expand the archive.
+              </p>
+            )}
 
             {/* Month filter + Rating filter + Favourites — wraps on small screens */}
             <div
@@ -397,13 +386,25 @@ export default function accomplishments() {
                 ))}
               </div>
               {hasMoreEntries && (
-                <div ref={loadMoreRef} className="flex justify-center pb-10">
+                <div className="flex justify-center pb-10">
                   <button
                     type="button"
-                    onClick={() => setVisibleCount((prev) => Math.min(filteredEntries.length, prev + ARCHIVE_PAGE_SIZE))}
+                    disabled={loadingOlderEntries}
+                    onClick={async () => {
+                      if (visibleCount < filteredEntries.length) {
+                        setVisibleCount((prev) => Math.min(filteredEntries.length, prev + ARCHIVE_PAGE_SIZE));
+                        return;
+                      }
+                      await loadOlderEntries();
+                      setVisibleCount((prev) => prev + ARCHIVE_PAGE_SIZE);
+                    }}
                     className="rounded-xl border border-border/70 bg-card px-4 py-2 text-xs font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground transition-colors"
                   >
-                    Show more entries ({filteredEntries.length - visibleCount} remaining)
+                    {loadingOlderEntries
+                      ? "Loading older entries…"
+                      : visibleCount < filteredEntries.length
+                        ? `Show more entries (${filteredEntries.length - visibleCount} remaining)`
+                        : "Load older entries"}
                   </button>
                 </div>
               )}

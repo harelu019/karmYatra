@@ -7,6 +7,7 @@ import { AppSidebar } from './AppSidebar';
 import { AppHeader } from './AppHeader';
 import { Link, useLocation } from 'wouter';
 import { Sun, ListChecks, Timer, CalendarDays, MoreHorizontal } from 'lucide-react';
+import { useTheme } from 'next-themes';
 
 interface MainLayoutProps {
   children: React.ReactNode;
@@ -16,25 +17,17 @@ interface MainLayoutProps {
 
 export function MainLayout({ children, onOpenQuickAdd, onOpenSearch }: MainLayoutProps) {
   const { settings } = useSettings();
+  const { resolvedTheme } = useTheme();
   const [isMobileOpen, setIsMobileOpen] = useState(false);
   const [location] = useLocation();
   const mainScrollRef = React.useRef<HTMLElement | null>(null);
   const frameRef = React.useRef<HTMLDivElement>(null);
+  const [pageTint, setPageTint] = React.useState<string | null>(null);
 
-  const pageTint = location === '/' ? 'hsl(var(--chart-3) / .40)'
-    : location.startsWith('/schedule') || location.startsWith('/daily-blocks') ? 'hsl(var(--chart-2) / .38)'
-    : location.startsWith('/boards') ? 'hsl(var(--chart-1) / .40)'
-    : location.startsWith('/tasks') ? 'hsl(var(--primary) / .40)'
-    : location.startsWith('/focus') ? 'hsl(var(--chart-5) / .38)'
-    : location.startsWith('/habit-templates') || location.startsWith('/habit-tracker') ? 'hsl(var(--chart-1) / .38)'
-    : location.startsWith('/analysis') ? 'hsl(var(--primary) / .38)'
-    : location.startsWith('/kaalchakra') ? 'hsl(var(--chart-3) / .35)'
-    : location.startsWith('/goals') ? 'hsl(var(--chart-3) / .38)'
-    : location.startsWith('/promises') ? 'hsl(var(--chart-2) / .38)'
-    : location.startsWith('/flashback') ? 'hsl(var(--chart-5) / .40)'
-    : location.startsWith('/trophies') ? 'hsl(var(--chart-3) / .38)'
-    : location.startsWith('/accomplishments') ? 'hsl(var(--chart-4) / .38)'
-    : 'hsl(var(--primary) / .36)';
+  React.useLayoutEffect(() => {
+    const icon = frameRef.current?.querySelector<HTMLElement>('[data-page-accent-icon]');
+    if (icon) setPageTint(window.getComputedStyle(icon).color);
+  }, [location, resolvedTheme]);
 
   React.useLayoutEffect(() => {
     const main = mainScrollRef.current;

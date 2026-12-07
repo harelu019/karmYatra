@@ -30,30 +30,38 @@ export type PromiseUpdate = Omit<Partial<UserPromise>, 'archivedAt' | 'completed
   description?: string | null;
 };
 
-export function usePromises() {
+export function usePromises(options: { enabled?: boolean } = {}) {
+  const enabled = options.enabled ?? true;
   const { user } = useAuth();
   const { settings } = useSettings();
   const uid = user?.uid ?? '';
 
-  const cached = uid ? localCache.get<UserPromise[]>(uid, 'promises') : null;
+  const cached = enabled && uid ? localCache.get<UserPromise[]>(uid, 'promises') : null;
 
-  const [promises, setPromises] = useState<UserPromise[]>(cached ?? []);
+  const [promises, setPromises] = useState<UserPromise[]>(() => cached ?? []);
   const [baseUid, setBaseUid] = useState(uid);
-  const [loading, setLoading] = useState(cached === null);
+  const [loading, setLoading] = useState(enabled && cached === null);
   const [error, setError] = useState<string | null>(null);
   const [snapshotUid, setSnapshotUid] = useState('');
-  const queued = useOfflineIntentRecords(uid);
-  const visiblePromises = useMemo(() => baseUid === uid ? projectOfflineIntents(promises, queued.items, 'promise', snapshotUid !== uid) : [], [promises, queued.items, snapshotUid, uid, baseUid]);
+  const queued = useOfflineIntentRecords(enabled ? uid : undefined);
+  const visiblePromises = useMemo(() => enabled && baseUid === uid ? projectOfflineIntents(promises, queued.items, 'promise', snapshotUid !== uid) : [], [enabled, promises, queued.items, snapshotUid, uid, baseUid]);
   const promiseIntents = matchingIntents(queued.items, 'promise');
   const pendingChanges = promiseIntents.filter(item => item.state !== 'failed').length;
   const failedChanges = promiseIntents.filter(item => item.state === 'failed');
 
   useEffect(() => {
-    if (uid && baseUid === uid && !loading) localCache.set(uid, 'promises', visiblePromises.map(({ images: _images, ...metadata }) => metadata));
-  }, [uid, baseUid, loading, visiblePromises]);
+    if (enabled && uid && baseUid === uid && !loading) localCache.set(uid, 'promises', visiblePromises.map(({ images: _images, ...metadata }) => metadata));
+  }, [enabled, uid, baseUid, loading, visiblePromises]);
 
   useEffect(() => {
     setBaseUid(uid);
+    if (!enabled) {
+      setPromises([]);
+      setSnapshotUid('');
+      setLoading(false);
+      setError(null);
+      return;
+    }
     if (!uid) {
       setPromises([]);
       setLoading(false);
@@ -148,7 +156,7 @@ export function usePromises() {
     return () => {
       unsubscribe();
     };
-  }, [uid]);
+  }, [uid, enabled]);
 
   const addPromise = async (newPromise: NewPromise): Promise<void> => {
     if (!uid) throw new Error('User not authenticated');
@@ -288,8 +296,8 @@ export function usePromises() {
     pendingChanges,
     queuedChangeErrors: [...(queued.error ? [queued.error] : []), ...failedChanges.map(item => `${item.label}: ${item.lastError || 'This change needs review in Sync status.'}`)],
     statusNeedsConnection: Boolean(uid && uid !== LOCAL_WORKSPACE_UID),
-    loading,
-    error,
+    loading: enabled && loading,
+    error: enabled ? error : null,
     addPromise,
     updatePromise,
     deletePromise,

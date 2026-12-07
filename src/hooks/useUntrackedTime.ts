@@ -53,7 +53,7 @@ export function useUntrackedTime(isFocusRunning: boolean = false) {
     wasRunningRef.current = isFocusRunning;
   }, [uid, isFocusRunning]);
 
-  const now = useWallClock(1000, Boolean(uid) && !isFocusRunning);
+  const now = useWallClock(1000, Boolean(uid) && !isFocusRunning, 0, true);
   useEffect(() => {
     if (!uid || isFocusRunning) return;
     try {

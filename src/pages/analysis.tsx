@@ -39,6 +39,7 @@ import type { AnalysisRangePreset } from '@/types/reports';
 import { computeAnalysisTelemetry, resolveAnalysisWindow } from '@/utils/analysisTelemetry';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { generateMemorySnapshot } from '@/utils/generateAnalysisPrompt';
+import { analysisWindowNeedsFullHistory } from '@/utils/analysisHistoryWindow';
 
 type AnalysisTabId = 'overview' | 'trends' | 'reports';
 
@@ -77,13 +78,10 @@ export default function Analysis() {
     generateAndSave,
   } = useAnalysisReports();
 
-  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError, loadFullHistory: loadAllReflections } = useReflections();
-  const { sessions: focusSessions, loading: focusLoading, loadFullHistory: loadAllFocusSessions } = useFocusSessions();
+  const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError, acquireFullHistory: acquireReflectionsHistory } = useReflections();
+  const { sessions: focusSessions, loading: focusLoading, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
-  const { allTasks, trashedTasks, loading: tasksLoading, loadFullHistory: loadAllTasks } = useTasks();
-  useEffect(() => {
-    void Promise.all([loadAllReflections(), loadAllFocusSessions(), loadAllTasks()]);
-  }, [loadAllReflections, loadAllFocusSessions, loadAllTasks]);
+  const { allTasks, trashedTasks, loading: tasksLoading, acquireFullHistory: acquireTasksHistory } = useTasks();
   const { savedHabits, allHabitRecords, historyLogs, savedHabitsLoading } = useHabits();
   const { goals, loading: goalsLoading } = useGoals();
   const { allReviews } = useWeeklyReview();
@@ -92,6 +90,7 @@ export default function Analysis() {
   const { coreWhyNote, updateCoreWhyNote } = useCoreWhyNote();
 
   const [preset, setPreset] = useState<AnalysisRangePreset>('7d');
+  const [loadingRequiredHistory, setLoadingRequiredHistory] = useState(false);
   const [customStart, setCustomStart] = useState('');
   const [customEnd, setCustomEnd] = useState('');
   const [activeTab, setActiveTab] = useState<AnalysisTabId>(() => parseTabParam(search) ?? 'overview');
@@ -133,6 +132,28 @@ export default function Analysis() {
     [preset, todayId, settings.weekStartsOn, customStart, customEnd],
   );
 
+  const needsFullHistory = useMemo(
+    () => analysisWindowNeedsFullHistory(windowSpec.baselineStartDateId),
+    [windowSpec.baselineStartDateId],
+  );
+
+  useEffect(() => {
+    if (!needsFullHistory) {
+      setLoadingRequiredHistory(false);
+      return;
+    }
+    let active = true;
+    setLoadingRequiredHistory(true);
+    const leases = [acquireReflectionsHistory(), acquireFocusHistory(), acquireTasksHistory()];
+    void Promise.all(leases.map((lease) => lease.promise)).finally(() => {
+      if (active) setLoadingRequiredHistory(false);
+    });
+    return () => {
+      active = false;
+      leases.forEach((lease) => lease.release());
+    };
+  }, [needsFullHistory, acquireReflectionsHistory, acquireFocusHistory, acquireTasksHistory]);
+
   const telemetry = useMemo(
     () =>
       computeAnalysisTelemetry({
@@ -173,8 +194,8 @@ export default function Analysis() {
     ],
   );
 
-  const isBootstrapping =
-    !reflectionsLoaded && focusLoading && tasksLoading && savedHabitsLoading && goalsLoading;
+  const isBootstrapping = loadingRequiredHistory ||
+    (!reflectionsLoaded && focusLoading && tasksLoading && savedHabitsLoading && goalsLoading);
 
   const digestType =
     preset === '7w'

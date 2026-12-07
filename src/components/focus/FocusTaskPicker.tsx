@@ -33,10 +33,10 @@ import type { FocusTaskTarget } from '@/types/focus';
 
 const BUCKETS = ['All', 'Overdue', 'Today', 'Upcoming', 'Unscheduled', 'Completed'] as const;
 
-function TaskProgressText({ taskId, progress, live, target, compact = false }: {
-  taskId: string; progress: ReturnType<typeof useTaskFocusProgress>; live: boolean; target?: number; compact?: boolean;
+function TaskProgressText({ taskId, progress, live, target, compact = false, keepRunningDuringImmersion = false }: {
+  taskId: string; progress: ReturnType<typeof useTaskFocusProgress>; live: boolean; target?: number; compact?: boolean; keepRunningDuringImmersion?: boolean;
 }) {
-  const now = useWallClock(1000, live);
+  const now = useWallClock(1000, live, 0, keepRunningDuringImmersion);
   const { runSeconds, totalSeconds } = progress(taskId, live ? now : undefined);
   return <>
     <p className={`font-mono text-[11px] ${compact ? 'mt-0.5 tabular-nums opacity-60' : 'text-muted-foreground font-medium'}`}>
@@ -361,7 +361,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     <div data-focus-task-picker="true" className={`focus-task-reveal group relative z-20 mx-auto w-full max-w-lg ${minimal ? 'min-h-[44px]' : ''}`}>
       {minimal ? <p title={task?.title ?? session?.taskTitle ?? session?.focusHabit?.name ?? 'No focus item linked'} className="min-h-5 truncate text-sm font-bold opacity-45">{task?.title ?? session?.taskTitle ?? session?.focusHabit?.name ?? 'No focus item linked'}</p> : null}
       {session?.focusHabit && session.taskId && session.taskId !== `habit:${session.focusHabit.habitId}` && <p className="truncate text-[11px] font-medium opacity-80" title={session.focusHabit.name}>Tracking {session.focusHabit.name}</p>}
-      {session?.taskId && <TaskProgressText taskId={session.taskId} progress={progress} live={live} target={currentTarget} compact />}
+      {session?.taskId && <TaskProgressText taskId={session.taskId} progress={progress} live={live} target={currentTarget} compact keepRunningDuringImmersion={immersive} />}
       <div className={`${minimal ? 'focus-task-options flex flex-wrap items-center justify-center transition-opacity' : 'flex flex-wrap items-center gap-2'}`}>
         <button ref={optionsTrigger} type="button" onClick={openPicker} className={`${plain} inline-flex items-center`}>
           {minimal ? session?.taskId ? 'Change focus item' : 'Choose an item to focus' : 'Choose focus items & order'}

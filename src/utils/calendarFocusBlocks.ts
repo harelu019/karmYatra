@@ -1,6 +1,7 @@
 import type { FocusSession } from '@/types/focus';
 import type { ActiveChill, ChillSession } from '@/types/chill';
 import { chillDeadline } from './chillTime';
+import { activityDayBounds } from './activityDay';
 
 export interface RecordedCalendarBlock {
   id: string;
@@ -17,7 +18,11 @@ export interface RecordedCalendarBlock {
   overtimeSeconds?: number;
 }
 
-export function calendarDayBounds(dateId: string): [number, number] {
+export function calendarDayBounds(dateId: string, dayBoundaryHour = 0): [number, number] {
+  if (dayBoundaryHour !== 0) {
+    const activityBounds = activityDayBounds(dateId, dayBoundaryHour);
+    if (activityBounds) return [activityBounds[0].getTime(), activityBounds[1].getTime()];
+  }
   const start = new Date(`${dateId}T00:00:00`);
   const end = new Date(start);
   end.setDate(end.getDate() + 1);
@@ -35,9 +40,9 @@ function splitBreakTiming(rawFrom: number, rawTo: number, dayFrom: number, dayTo
 
 /** Calendar placement clips to local midnight; reporting can use a different study-day boundary. */
 export function calendarFocusBlocks(
-  sessions: FocusSession[], dateId: string, chillSessions: ChillSession[] = [], activeChill?: ActiveChill | null, now = Date.now(), minDurationSeconds = 60,
+  sessions: FocusSession[], dateId: string, chillSessions: ChillSession[] = [], activeChill?: ActiveChill | null, now = Date.now(), minDurationSeconds = 60, dayBoundaryHour = 0,
 ): RecordedCalendarBlock[] {
-  const [start, end] = calendarDayBounds(dateId);
+  const [start, end] = calendarDayBounds(dateId, dayBoundaryHour);
   const minute = (value: number) => {
     if (value === end) return 1440;
     const date = new Date(value);

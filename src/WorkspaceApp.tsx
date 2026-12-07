@@ -19,6 +19,7 @@ import { toast } from "@/lib/toast";
 import { useWorkspaceConnectionNotice } from "@/hooks/useWorkspaceConnectionNotice";
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
+import { useImmersiveActive } from "@/hooks/useImmersiveActive";
 
 const GlobalQuickAddModal = lazy(() => import("@/components/capture/GlobalQuickAddModal").then((module) => ({ default: module.GlobalQuickAddModal })));
 const LazyDayClosureRecovery = lazy(() => import("@/components/day/DayClosureRecovery").then((module) => ({ default: module.DayClosureRecovery })));
@@ -226,6 +227,7 @@ function PageLoader() {
 function Router() {
   const [location] = useLocation();
   const { settings } = useSettings();
+  const immersiveActive = useImmersiveActive();
 
   useEffect(() => {
     if (!settings.preloadCommonScreens) return;
@@ -283,7 +285,7 @@ function Router() {
   }, [settings.preloadCommonScreens]);
 
   return (
-    <div data-fit-viewport={location.startsWith("/focus")} className={`workspace-route-frame w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0" : ""}`}>
+    <div data-fit-viewport={location.startsWith("/focus")} data-screen-suspended={immersiveActive || undefined} className={`workspace-route-frame w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0" : ""}`}>
       <div key={location} className={`workspace-route-panel min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0" : ""}`}>
           <Suspense fallback={<PageLoader />}>
             <ErrorBoundary key={location} fallbackTitle="This tab could not load" fallbackAction="reload" onError={() => {

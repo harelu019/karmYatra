@@ -5,6 +5,7 @@ import { purgeTrashedTask } from '@/utils/purgeTrashedTask';
 import { useSettings } from "@/context/SettingsContext";
 import { taskDuplicateInput } from '@/utils/taskDuplicate';
 import { normalizeTaskTitle } from "@/utils/taskTitle";
+import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
 import { blockTaskLinkPatch, type BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import { useActivityDay } from "./useActivityDay";
 import { createContext, createElement, useContext, type ReactNode } from "react";
@@ -72,6 +73,7 @@ import {
 } from '../utils/taskCommandRules';
 import type { TaskUndoAction } from '../utils/taskRecovery';
 import { compareTaskManualOrder, taskTimestamp } from '../utils/taskLists';
+import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 export type { TaskEdits } from '../utils/taskCommandRules';
 
 const FINISHED_HISTORY_LIMIT = 50;
@@ -106,7 +108,7 @@ export interface UseTasksReturn {
   loading: boolean;
   hasFullHistory: boolean;
   loadingHistory: boolean;
-  loadFullHistory: () => Promise<SegmentTask[]>;
+  acquireFullHistory: () => HistoryLease<SegmentTask[]>;
   error: string | null;
   addTask: (task: NewSegmentTask) => Promise<SegmentTask | void>;
   duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
@@ -216,7 +218,10 @@ function useTasksState(): UseTasksReturn {
   const [error, setError] = useState<string | null>(null);
   const archiveTasksRef = useRef<SegmentTask[]>([]);
   const hotSlicesRef = useRef<Map<string, SegmentTask[]>>(new Map());
-  const historyPromiseRef = useRef<{ uid: string; promise: Promise<SegmentTask[]> } | null>(null);
+  const historyScopeRef = useRef<HistoryLeaseScope>(createHistoryLeaseScope(uid));
+  if (historyScopeRef.current.uid !== uid) historyScopeRef.current = createHistoryLeaseScope(uid);
+  const loadedHistoryScopeRef = useRef<HistoryLeaseScope | null>(null);
+  const historyPromiseRef = useRef<{ scope: HistoryLeaseScope; promise: Promise<SegmentTask[]> } | null>(null);
 
   const createdAtIso = (value: SegmentTask['createdAt']): string =>
     typeof value === 'string'
@@ -244,10 +249,12 @@ function useTasksState(): UseTasksReturn {
   useEffect(() => {
     hasFullHistoryRef.current = false;
     setHasFullHistory(false);
-    setLoadingHistory(false);
+    const pendingCurrentUidHistory = historyPromiseRef.current?.scope.uid === uid;
+    setLoadingHistory(pendingCurrentUidHistory);
     archiveTasksRef.current = [];
+    loadedHistoryScopeRef.current = null;
     hotSlicesRef.current = new Map();
-    historyPromiseRef.current = null;
+    if (historyPromiseRef.current?.scope.uid !== uid) historyPromiseRef.current = null;
 
     if (!uid) {
       setTasks([]);
@@ -267,7 +274,7 @@ function useTasksState(): UseTasksReturn {
     }
 
     const tasksRef = collection(db, 'users', uid, 'segmentTasks');
-    const hotWindowStartDate = format(subDays(new Date(), 90), 'yyyy-MM-dd');
+    const hotWindowStartDate = format(subDays(new Date(), HOT_DATA_WINDOW_DAYS), 'yyyy-MM-dd');
     const hotQueries: Array<[string, ReturnType<typeof query>]> = [
       ['recent', query(tasksRef, where('dateId', '>=', hotWindowStartDate), orderBy('dateId', 'desc'))],
       ['pending', query(tasksRef, where('status', '==', 'pending'))],
@@ -338,10 +345,15 @@ function useTasksState(): UseTasksReturn {
     };
   }, [uid, buildHotUnion, buildMergedTasks]);
 
-  const loadFullHistory = useCallback(async (): Promise<SegmentTask[]> => {
+  const loadFullHistory = useCallback(async (scope: HistoryLeaseScope): Promise<SegmentTask[]> => {
     if (!uid) return [];
-    if (hasFullHistoryRef.current) return latestTasks.current;
-    if (historyPromiseRef.current?.uid === uid) return historyPromiseRef.current.promise;
+    if (loadedHistoryScopeRef.current === scope && hasFullHistoryRef.current) {
+      return buildMergedTasks(buildHotUnion());
+    }
+    if (historyPromiseRef.current?.scope === scope) {
+      setLoadingHistory(true);
+      return historyPromiseRef.current.promise;
+    }
     const targetUid = uid;
     setLoadingHistory(true);
     let promise!: Promise<SegmentTask[]>;
@@ -349,7 +361,7 @@ function useTasksState(): UseTasksReturn {
       try {
         const tasksRef = collection(db, 'users', targetUid, 'segmentTasks');
         const fullSnap = await getFullCollectionQuery(query(tasksRef, orderBy('createdAt', 'desc')));
-        if (activeUid.current !== targetUid) return [];
+        if (activeUid.current !== targetUid || historyScopeRef.current !== scope || scope.consumers === 0) return [];
         const all: SegmentTask[] = fullSnap.docs.map((docSnap) => ({
           id: docSnap.id,
           ...(docSnap.data() as Omit<SegmentTask, 'id'>),
@@ -357,20 +369,37 @@ function useTasksState(): UseTasksReturn {
         archiveTasksRef.current = all;
         const merged = buildMergedTasks(buildHotUnion());
         hasFullHistoryRef.current = true;
+        loadedHistoryScopeRef.current = scope;
         setHasFullHistory(true);
+        latestTasks.current = merged;
         setTasks(merged);
         return merged;
       } catch (err) {
         console.error('[useTasks] Failed to load full task history:', err);
         return latestTasks.current;
       } finally {
-        if (activeUid.current === targetUid) setLoadingHistory(false);
+        if (activeUid.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);
         if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
       }
     })();
-    historyPromiseRef.current = { uid: targetUid, promise };
+    historyPromiseRef.current = { scope, promise };
     return promise;
   }, [uid, buildHotUnion, buildMergedTasks]);
+
+  const acquireFullHistory = useCallback((): HistoryLease<SegmentTask[]> => {
+    const scope = historyScopeRef.current;
+    return acquireHistoryLease(scope, () => loadFullHistory(scope), () => {
+      if (historyScopeRef.current !== scope || activeUid.current !== scope.uid) return;
+      archiveTasksRef.current = [];
+      loadedHistoryScopeRef.current = null;
+      hasFullHistoryRef.current = false;
+      setHasFullHistory(false);
+      setLoadingHistory(false);
+      const hot = buildHotUnion();
+      latestTasks.current = hot;
+      setTasks(hot);
+    });
+  }, [buildHotUnion, loadFullHistory]);
 
   // Today's materialization is independent of browsing and uses the same
   // canonical validation as explicit Focus. The deterministic ID handles races.
@@ -1033,7 +1062,7 @@ function useTasksState(): UseTasksReturn {
     loading,
     hasFullHistory,
     loadingHistory,
-    loadFullHistory,
+    acquireFullHistory,
     error,
     addTask,
     duplicateTask,

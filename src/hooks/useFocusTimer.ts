@@ -38,6 +38,7 @@ import { isDesktopApp } from "@/lib/platform/runtime";
 import { webAlertAudio } from "@/lib/alerts/web/audio";
 import { samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
+import { useImmersiveActive } from './useImmersiveActive';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
 import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, focusStartDay, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
 import { acknowledgeAlert } from '@/lib/alerts/service';
@@ -1676,8 +1677,11 @@ export function useFocusTimer() {
 }
 
 /** Subscribe only a countdown display to second-by-second updates. */
-export function useFocusTimerDisplay() {
+export function useFocusTimerDisplay(keepRunningDuringImmersion = false) {
   const clock = useContext(FocusClockContext);
   if (!clock) throw new Error("useFocusTimerDisplay requires FocusTimerProvider");
-  return useSyncExternalStore(clock.subscribe, clock.getSnapshot, clock.getSnapshot);
+  const immersiveActive = useImmersiveActive();
+  const enabled = !immersiveActive || keepRunningDuringImmersion;
+  const subscribe = useCallback((listener: () => void) => enabled ? clock.subscribe(listener) : () => {}, [clock, enabled]);
+  return useSyncExternalStore(subscribe, clock.getSnapshot, clock.getSnapshot);
 }

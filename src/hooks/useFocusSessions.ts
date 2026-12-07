@@ -23,8 +23,8 @@ import { FocusSession, type FocusTaskWork } from "../types/focus";
 import { getFocusDateId, getSessionFocusDayId } from "../utils/focusTime";
 import { useSettings } from "../context/SettingsContext";
 import { toast } from "@/lib/toast";
-
-const HOT_WINDOW_DAYS = 90;
+import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
+import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 
 export interface NewFocusSessionInput {
   recordId?: string;
@@ -166,15 +166,20 @@ function useFocusSessionsState() {
   const hotSessionsRef = useRef<FocusSession[]>(cached ?? []);
   const archiveSessionsRef = useRef<FocusSession[]>([]);
   const deletedIdsRef = useRef<Set<string>>(new Set());
-  const historyPromiseRef = useRef<{ uid: string; promise: Promise<FocusSession[]> } | null>(null);
+  const historyScopeRef = useRef<HistoryLeaseScope>(createHistoryLeaseScope(uid));
+  if (historyScopeRef.current.uid !== uid) historyScopeRef.current = createHistoryLeaseScope(uid);
+  const loadedHistoryScopeRef = useRef<HistoryLeaseScope | null>(null);
+  const historyPromiseRef = useRef<{ scope: HistoryLeaseScope; promise: Promise<FocusSession[]> } | null>(null);
 
   useEffect(() => {
     hasFullHistoryRef.current = false;
     setHasFullHistory(false);
-    setLoadingHistory(false);
+    const pendingCurrentUidHistory = historyPromiseRef.current?.scope.uid === uid;
+    setLoadingHistory(pendingCurrentUidHistory);
     archiveSessionsRef.current = [];
+    loadedHistoryScopeRef.current = null;
     deletedIdsRef.current = new Set();
-    historyPromiseRef.current = null;
+    if (historyPromiseRef.current?.scope.uid !== uid) historyPromiseRef.current = null;
 
     if (!uid) {
       hotSessionsRef.current = [];
@@ -194,7 +199,7 @@ function useFocusSessionsState() {
       setLoading(true);
     }
 
-    const hotWindowStartIso = `${format(subDays(new Date(), HOT_WINDOW_DAYS), 'yyyy-MM-dd')}T00:00:00.000Z`;
+    const hotWindowStartIso = `${format(subDays(new Date(), HOT_DATA_WINDOW_DAYS), 'yyyy-MM-dd')}T00:00:00.000Z`;
     const colRef = collection(db, "users", uid, "focusSessions");
     const q = query(colRef, where("startedAt", ">=", hotWindowStartIso), orderBy("startedAt", "desc"));
 
@@ -223,10 +228,15 @@ function useFocusSessionsState() {
     return () => unsubscribe();
   }, [uid]);
 
-  const loadFullHistory = useCallback(async (): Promise<FocusSession[]> => {
+  const loadFullHistory = useCallback(async (scope: HistoryLeaseScope): Promise<FocusSession[]> => {
     if (!uid) return [];
-    if (hasFullHistoryRef.current) return sessionsRef.current;
-    if (historyPromiseRef.current?.uid === uid) return historyPromiseRef.current.promise;
+    if (loadedHistoryScopeRef.current === scope && hasFullHistoryRef.current) {
+      return mergeFocusSessions(hotSessionsRef.current, archiveSessionsRef.current, deletedIdsRef.current);
+    }
+    if (historyPromiseRef.current?.scope === scope) {
+      setLoadingHistory(true);
+      return historyPromiseRef.current.promise;
+    }
     const targetUid = uid;
     setLoadingHistory(true);
     let promise!: Promise<FocusSession[]>;
@@ -234,27 +244,44 @@ function useFocusSessionsState() {
       try {
         const colRef = collection(db, "users", targetUid, "focusSessions");
         const snapshot = await getFullCollectionQuery(query(colRef, orderBy("startedAt", "desc")));
-        if (activeUidRef.current !== targetUid) return [];
+        if (activeUidRef.current !== targetUid || historyScopeRef.current !== scope || scope.consumers === 0) return [];
         const all = snapshot.docs.map((docSnap) =>
           mapDocToFocusSession(docSnap, targetUid, dayBoundaryHourRef.current),
         );
         archiveSessionsRef.current = all;
         const merged = mergeFocusSessions(hotSessionsRef.current, all, deletedIdsRef.current);
         hasFullHistoryRef.current = true;
+        loadedHistoryScopeRef.current = scope;
         setHasFullHistory(true);
+        sessionsRef.current = merged;
         setSessions(merged);
         return merged;
       } catch (err) {
         console.error("[useFocusSessions] Failed to load full history:", err);
         return sessionsRef.current;
       } finally {
-        if (activeUidRef.current === targetUid) setLoadingHistory(false);
+        if (activeUidRef.current === targetUid && historyScopeRef.current === scope) setLoadingHistory(false);
         if (historyPromiseRef.current?.promise === promise) historyPromiseRef.current = null;
       }
     })();
-    historyPromiseRef.current = { uid: targetUid, promise };
+    historyPromiseRef.current = { scope, promise };
     return promise;
   }, [uid]);
+
+  const acquireFullHistory = useCallback((): HistoryLease<FocusSession[]> => {
+    const scope = historyScopeRef.current;
+    return acquireHistoryLease(scope, () => loadFullHistory(scope), () => {
+      if (historyScopeRef.current !== scope || activeUidRef.current !== scope.uid) return;
+      archiveSessionsRef.current = [];
+      loadedHistoryScopeRef.current = null;
+      hasFullHistoryRef.current = false;
+      setHasFullHistory(false);
+      setLoadingHistory(false);
+      const hot = mergeFocusSessions(hotSessionsRef.current, [], deletedIdsRef.current);
+      sessionsRef.current = hot;
+      setSessions(hot);
+    });
+  }, [loadFullHistory]);
 
   const addSession = async (input: NewFocusSessionInput): Promise<string> => {
     if (!uid) throw new Error("User not authenticated");
@@ -413,8 +440,9 @@ function useFocusSessionsState() {
   }, [sessions, todayFocusDateId, settings.dayBoundaryHour]);
 
   const exportData = async (exportFormat: "json" | "csv") => {
+    const historyLease = acquireFullHistory();
     try {
-      const exportSessions = await loadFullHistory();
+      const exportSessions = await historyLease.promise;
       if (exportFormat === "json") {
         const saved = await saveTextFile(`karmyatra_focus_sessions_${Date.now()}.json`, JSON.stringify(exportSessions, null, 2), { name: "Focus sessions", extensions: ["json"] });
         if (saved) toast.success("Focus sessions exported as JSON");
@@ -456,6 +484,8 @@ function useFocusSessionsState() {
       }
     } catch (error) {
       toast.error(error instanceof Error ? error.message : "Could not export focus sessions");
+    } finally {
+      historyLease.release();
     }
   };
 
@@ -467,7 +497,7 @@ function useFocusSessionsState() {
     loading,
     hasFullHistory,
     loadingHistory,
-    loadFullHistory,
+    acquireFullHistory,
     error,
     addSession,
     editSession,

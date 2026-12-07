@@ -1,5 +1,9 @@
 import * as React from 'react';
+import { useTheme } from 'next-themes';
 import { usePrefersReducedMotion } from '@/hooks/usePrefersReducedMotion';
+import staticColorfulBackground from '@/assets/static-colorful-background.webp';
+import adaptivePageGlowBackground from '@/assets/adaptive-page-glow.webp';
+import darkStaticBackground from '@/assets/dark-static-background-candidate-3.png';
 import {
   bakeRadialTexture,
   buildCssRadialBackground,
@@ -7,17 +11,24 @@ import {
   type RadialBlobSpec,
 } from '@/utils/bakedGradient';
 
-const STATIC_MESH_BLOBS: readonly RadialBlobSpec[] = [
-  { cxPct: 0, cyPct: 0, rxPct: 51, ryPct: 46, color: 'hsl(var(--primary) / .20)', stopPct: 73 },
-  { cxPct: 100, cyPct: 0, rxPct: 99, ryPct: 86, color: 'hsl(var(--chart-5) / .42)', stopPct: 71 },
-  { cxPct: 100, cyPct: 100, rxPct: 94, ryPct: 75, color: 'hsl(var(--chart-2) / .40)', stopPct: 74 },
-  { cxPct: 50, cyPct: 12, rxPct: 72, ryPct: 68, color: 'hsl(var(--chart-4) / .32)', stopPct: 70 },
-];
+const PAGE_GLOW_CROSSFADE_MS = 620;
+const PAGE_GLOW_CLEANUP_MS = PAGE_GLOW_CROSSFADE_MS + 80;
+
+const PAGE_GLOW_BACKGROUNDS = {
+  light: {
+    static: staticColorfulBackground,
+    adaptive: adaptivePageGlowBackground,
+  },
+  dark: {
+    static: darkStaticBackground,
+    adaptive: darkStaticBackground,
+  },
+} as const;
 
 function useBakedRadialImage(blobs: readonly RadialBlobSpec[]): string {
   const themeRevision = useThemePaletteRevision();
   const [bakedUrl, setBakedUrl] = React.useState<string | null>(null);
-  const blobKey = blobs.map((b) => `${b.cxPct}:${b.cyPct}:${b.color}:${b.stopPct}`).join('|');
+  const blobKey = blobs.map((b) => `${b.cxPct}:${b.cyPct}:${b.rxPct}:${b.ryPct}:${b.color}:${b.stopPct}`).join('|');
 
   React.useLayoutEffect(() => {
     setBakedUrl(bakeRadialTexture(blobs));
@@ -26,98 +37,123 @@ function useBakedRadialImage(blobs: readonly RadialBlobSpec[]): string {
   return bakedUrl ? `url("${bakedUrl}")` : buildCssRadialBackground(blobs);
 }
 
-function StaticMeshLayer() {
-  const backgroundImage = useBakedRadialImage(STATIC_MESH_BLOBS);
-  return <div aria-hidden="true" className="page-glow-mesh" style={{ backgroundImage }} />;
+function StaticMeshLayer({ image }: { image: string }) {
+  return <div aria-hidden="true" className="page-glow-mesh" style={{ backgroundImage: `url("${image}")` }} />;
 }
 
-function GlowLayer({ tint, opacity }: { tint: string; opacity: number }) {
+function GlowLayer({
+  tint,
+  entering = false,
+  exiting = false,
+  onAnimationEnd,
+}: {
+  tint: string;
+  entering?: boolean;
+  exiting?: boolean;
+  onAnimationEnd?: React.AnimationEventHandler<HTMLDivElement>;
+}) {
   const blobs = React.useMemo<readonly RadialBlobSpec[]>(
-    () => [{ cxPct: 20, cyPct: 15, color: tint, stopPct: 72 }],
+    () => [{ cxPct: 3.333333, cyPct: 5, rxPct: 85, ryPct: 85, color: tint, stopPct: 72 }],
     [tint],
   );
   const backgroundImage = useBakedRadialImage(blobs);
-  return <div className="page-glow" style={{ opacity, backgroundImage }} />;
+  return (
+    <div
+      className={`page-glow${entering ? ' page-glow--incoming' : ''}${exiting ? ' page-glow--outgoing' : ''}`}
+      style={{ backgroundImage }}
+      onAnimationEnd={entering ? onAnimationEnd : undefined}
+    />
+  );
 }
 
 /**
  * Ambient workspace background:
- * - Static mode: renders one pre-baked 256x256 mesh layer (zero per-pixel radial shaders).
- * - Adaptive mode: mounts a single pre-baked glow layer at rest and only mounts a second
- *   compositor layer during the 550ms route crossfade.
+ * - Static mode: renders one optimized, static image layer (zero per-pixel radial shaders).
+ * - Adaptive mode: uses the supplied image as its base, then crossfades one pre-baked
+ *   header-icon-tinted glow above it using opacity only.
  */
-export function PageGlow({ tint, staticPalette, reduceMotion }: { tint: string; staticPalette: boolean; reduceMotion: boolean }) {
+export function PageGlow({ tint, staticPalette, reduceMotion }: { tint: string | null; staticPalette: boolean; reduceMotion: boolean }) {
+  const { resolvedTheme } = useTheme();
   const systemReduced = usePrefersReducedMotion();
   const immediate = reduceMotion || systemReduced;
-  const [activeTint, setActiveTint] = React.useState(tint);
+  const backgrounds = PAGE_GLOW_BACKGROUNDS[resolvedTheme === 'dark' ? 'dark' : 'light'];
+  const [activeTint, setActiveTint] = React.useState<string | null>(tint);
+  const activeTintRef = React.useRef(tint);
   const [fadingFrom, setFadingFrom] = React.useState<string | null>(null);
-  const [incomingVisible, setIncomingVisible] = React.useState(true);
   const busy = React.useRef(false);
-  const pendingTint = React.useRef<string | null>(null);
-  const frame = React.useRef(0);
   const timer = React.useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
 
   const startTransition = React.useCallback((nextTint: string) => {
-    setFadingFrom((prev) => prev ?? activeTint);
+    const fromTint = activeTintRef.current;
+    if (!fromTint) {
+      activeTintRef.current = nextTint;
+      setActiveTint(nextTint);
+      return;
+    }
+    if (nextTint === fromTint) return;
+    setFadingFrom(fromTint);
+    activeTintRef.current = nextTint;
     setActiveTint(nextTint);
-    setIncomingVisible(false);
     busy.current = true;
-
-    cancelAnimationFrame(frame.current);
-    frame.current = requestAnimationFrame(() => {
-      frame.current = requestAnimationFrame(() => setIncomingVisible(true));
-    });
-
     clearTimeout(timer.current);
     timer.current = setTimeout(() => {
-      setFadingFrom(null);
+      if (!busy.current) return;
       busy.current = false;
-      const queued = pendingTint.current;
-      pendingTint.current = null;
-      if (queued && queued !== nextTint) {
-        startTransition(queued);
-      }
-    }, 550);
-  }, [activeTint]);
+      setFadingFrom(null);
+    }, PAGE_GLOW_CLEANUP_MS);
+  }, []);
 
-  React.useEffect(() => {
+  const finishTransition = React.useCallback((event: React.AnimationEvent<HTMLDivElement>) => {
+    if (event.animationName !== 'page-glow-fade-in' || !busy.current) return;
+    clearTimeout(timer.current);
+    busy.current = false;
+    setFadingFrom(null);
+  }, []);
+
+  React.useLayoutEffect(() => {
     if (staticPalette || immediate) {
-      cancelAnimationFrame(frame.current);
       clearTimeout(timer.current);
       busy.current = false;
-      pendingTint.current = null;
       setFadingFrom(null);
+      activeTintRef.current = tint;
       setActiveTint(tint);
-      setIncomingVisible(true);
       return;
     }
-    if (tint === activeTint && !busy.current) return;
-    if (busy.current) {
-      pendingTint.current = tint;
-      return;
-    }
+    if (!tint) return;
+    if (busy.current || tint === activeTintRef.current) return;
     startTransition(tint);
-  }, [tint, staticPalette, immediate, activeTint, startTransition]);
+  }, [tint, staticPalette, immediate, fadingFrom, startTransition]);
 
   React.useEffect(() => () => {
-    cancelAnimationFrame(frame.current);
     clearTimeout(timer.current);
   }, []);
 
   if (staticPalette) {
     return (
       <div aria-hidden="true" className="page-glow-stack">
-        <StaticMeshLayer />
+        {backgrounds.static && <StaticMeshLayer image={backgrounds.static} />}
       </div>
     );
   }
 
   return (
-    <div aria-hidden="true" className="page-glow-stack">
-      {fadingFrom && fadingFrom !== activeTint && !immediate && (
-        <GlowLayer key={`out:${fadingFrom}`} tint={fadingFrom} opacity={1} />
+    <div
+      aria-hidden="true"
+      className="page-glow-stack page-glow-stack--adaptive"
+      style={{
+        backgroundImage: backgrounds.adaptive ? `url("${backgrounds.adaptive}")` : undefined,
+        '--page-glow-opacity': resolvedTheme === 'dark' ? 0.42 : 0.30,
+      } as React.CSSProperties}
+    >
+      {activeTint && fadingFrom && fadingFrom !== activeTint && !immediate && (
+        <GlowLayer key={`out:${fadingFrom}`} tint={fadingFrom} exiting />
       )}
-      <GlowLayer key={`in:${activeTint}`} tint={activeTint} opacity={immediate || incomingVisible ? 1 : 0} />
+      {activeTint && <GlowLayer
+        key={`in:${activeTint}`}
+        tint={activeTint}
+        entering={Boolean(fadingFrom && fadingFrom !== activeTint && !immediate)}
+        onAnimationEnd={finishTransition}
+      />}
     </div>
   );
 }

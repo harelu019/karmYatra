@@ -12,6 +12,7 @@ import {
 } from 'lucide-react';
 import type { AnalysisTelemetrySnapshot } from '@/utils/analysisTelemetry';
 import { formatDurationSeconds } from '@/utils/focusTime';
+import { buildAnalysisInsights } from '@/utils/analysisInsights';
 
 interface AnalysisOverviewTabProps {
   telemetry: AnalysisTelemetrySnapshot;
@@ -24,9 +25,45 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
   const totalFocusAndChill = focus.totalSeconds + chill.totalSeconds;
   const focusSharePct = totalFocusAndChill > 0 ? Math.round((focus.totalSeconds / totalFocusAndChill) * 100) : 0;
   const chillSharePct = totalFocusAndChill > 0 ? 100 - focusSharePct : 0;
+  const insights = buildAnalysisInsights(telemetry);
 
   return (
-    <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
+    <div className="space-y-4">
+      <section aria-labelledby="analysis-direction-title" className="space-y-3 rounded-2xl border border-border/60 app-panel-fill p-4 sm:p-5">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div>
+            <h2 id="analysis-direction-title" className="text-sm font-semibold text-foreground">Direction at a glance</h2>
+            <p className="mt-1 text-xs text-muted-foreground">
+              {window.startDateId}–{window.endDateId} · Compared with your personal baseline {window.baselineStartDateId}–{window.baselineEndDateId}
+            </p>
+          </div>
+          <span className="rounded-full border border-border/60 bg-muted/30 px-2.5 py-1 text-[10px] font-mono tabular-nums text-muted-foreground">{window.dayCount} activity days</span>
+        </div>
+        <p className="max-w-4xl text-sm leading-relaxed text-foreground">{insights.directionSummary}</p>
+        <div className="grid grid-cols-1 gap-3 lg:grid-cols-3">
+          {insights.cards.map(card => (
+            <article key={card.id} className="flex min-w-0 flex-col gap-2.5 rounded-xl border border-border/55 bg-card/65 p-3.5 transition-colors hover:border-primary/25">
+              <h3 className="text-xs font-semibold text-foreground">{card.title}</h3>
+              <p className="text-xs font-medium leading-relaxed text-foreground">{card.observation}</p>
+              <div className="space-y-1.5 border-t border-border/45 pt-2 text-[11px] leading-relaxed text-muted-foreground">
+                <p><strong className="font-semibold text-foreground">Evidence:</strong> {card.evidence}</p>
+                <p><strong className="font-semibold text-foreground">Coverage:</strong> {card.coverage}</p>
+              </div>
+              <p className="text-[11px] leading-relaxed text-muted-foreground"><strong className="font-semibold text-foreground">Confidence:</strong> {card.confidence}</p>
+              <p className="text-[11px] leading-relaxed text-muted-foreground">{card.interpretation}</p>
+              {card.experiment && <details className="group border-t border-border/45 pt-2">
+                <summary className="cursor-pointer list-none text-[11px] font-semibold text-primary outline-none focus-visible:ring-2 focus-visible:ring-primary/50">
+                  <span>Optional small experiment</span><span aria-hidden="true" className="ml-1 inline-block transition-transform group-open:rotate-90">›</span>
+                </summary>
+                <p className="mt-2 text-[11px] leading-relaxed text-muted-foreground">{card.experiment}</p>
+              </details>}
+            </article>
+          ))}
+        </div>
+        <p className="text-[10px] leading-relaxed text-muted-foreground">These comparisons describe records in Karmyatra. Missing entries are unknown; a relationship between signals does not establish cause.</p>
+      </section>
+
+      <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
       {/* 1. Focus & Chill Energy Allocation */}
       <section className="flex flex-col gap-4 rounded-2xl border border-border/60 app-panel-fill p-5">
         <div className="flex items-start justify-between gap-3">
@@ -444,6 +481,7 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
           )}
         </div>
       </section>
+      </div>
     </div>
   );
 }

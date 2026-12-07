@@ -755,6 +755,12 @@ html.reduce-motion .focus-immersion-cloud {
 
 /* Keep active background animations at rest without universal * selector recalc. */
 html[data-focus-immersive="true"] .lumina-app-frame :is(.animate-pulse, .loading-shimmer::after, .sidebar-glass, .page-glow, .kc-cross-stroke) { animation-play-state: paused !important; }
+html[data-focus-immersive="true"] .lumina-app-frame,
+html[data-focus-immersive="true"] .lumina-app-frame * { visibility: hidden !important; pointer-events: none !important; animation-play-state: paused !important; transition-property: none !important; }
+html[data-focus-immersive="true"] .lumina-app-frame *::before,
+html[data-focus-immersive="true"] .lumina-app-frame *::after { animation-play-state: paused !important; transition-property: none !important; }
+/* Zen covers the workspace, so skip painting its otherwise hidden color layer. */
+html[data-focus-immersive="true"] .lumina-app-frame .page-glow-stack { display: none !important; }
 .break-overtime-readout { font-size: min(1em, clamp(1.25rem, 5.5vw, 3.5rem)); }
 .focus-stage { color: hsl(var(--foreground)); }
 .focus-stage[data-resting="true"] { color: hsl(165 45% 42%); }
@@ -844,21 +850,38 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
   transition: padding var(--ui-motion-standard) var(--sidebar-motion), border-color var(--ui-motion-fast) var(--sidebar-motion);
 }
 .sidebar-brandmark {
+  position: relative;
+  overflow: hidden;
   border: 1px solid rgba(255, 237, 178, 0.45);
-  background: linear-gradient(135deg, #f5c442 0%, #ffd978 38%, #e6a724 82%, #d4931a 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.6), 0 4px 12px -3px rgba(245, 196, 66, 0.45);
+  background: linear-gradient(145deg, #fff0a0 0%, #ffdf78 24%, #f5c442 55%, #e6a724 82%, #c98712 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.82), inset 0 -1px 0 rgba(133, 81, 0, 0.2);
   color: #4a2e00;
-  transition: transform var(--ui-motion-standard) var(--sidebar-motion);
+  transition: transform var(--ui-motion-standard) var(--sidebar-motion), box-shadow var(--ui-motion-standard) var(--sidebar-motion);
+}
+.sidebar-brandmark::before {
+  content: '';
+  position: absolute;
+  z-index: 0;
+  inset: 1px;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(148deg, rgba(255, 255, 255, 0.78) 0%, rgba(255, 255, 255, 0.24) 21%, transparent 48%);
+}
+.sidebar-brandmark svg {
+  position: relative;
+  z-index: 1;
 }
 .dark .sidebar-brandmark {
-  border: 1px solid rgba(255, 237, 178, 0.3);
-  background: linear-gradient(135deg, #ffdf78 0%, #f7c948 45%, #d4931a 100%);
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 4px 14px -3px rgba(247, 201, 72, 0.4);
+  border: 1px solid rgba(255, 244, 196, 0.58);
+  background: linear-gradient(145deg, #fff4bd 0%, #ffe27d 24%, #f7c948 55%, #e0a51b 82%, #bd7e0f 100%);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.86), inset 0 -1px 0 rgba(102, 56, 0, 0.26);
   color: #2b1800;
 }
 .sidebar-wordmark {
   color: #c4820c;
   background: linear-gradient(135deg, #e59a11 0%, #c4820c 55%, #a16402 100%);
+  font-size: 21px;
+  font-weight: 900;
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -878,6 +901,7 @@ html.reduce-motion .end-day-closing .end-day-panel { animation-duration: 1ms; tr
     background-clip: border-box;
     -webkit-text-fill-color: CanvasText;
     color: CanvasText;
+    text-shadow: none;
   }
 }
 .sidebar-section-label { color: hsl(var(--muted-foreground) / .88); }

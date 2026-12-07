@@ -55,6 +55,50 @@
 .dark .tasks-capacity-over { color: hsl(38 85% 65%); }
 .tasks-view-enter { animation: tasks-view-in var(--ui-motion-standard) var(--tasks-motion-ease) backwards; }
 .tasks-list-layout { display: grid; align-items: start; gap: 1.25rem; }
+/* Seven-day planner: content-sized columns with independent task-list scrolling. */
+.task-week-grid {
+  display: grid;
+  grid-auto-flow: column;
+  grid-auto-columns: clamp(16rem, 20vw, 18.5rem);
+  grid-template-rows: minmax(0, 1fr);
+  align-items: stretch;
+  gap: .75rem;
+  width: 100%;
+  height: clamp(20rem, calc(100dvh - 20rem), 46rem);
+  min-width: 0;
+  overflow-x: auto;
+  overflow-y: hidden;
+  overscroll-behavior-x: contain;
+  scrollbar-width: thin;
+  scrollbar-color: hsl(var(--primary) / .35) transparent;
+  padding-bottom: .35rem;
+}
+.task-week-grid:focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
+.task-week-day {
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  overflow: hidden;
+}
+.task-week-day-header { flex: none; }
+.task-week-day-list {
+  min-width: 0;
+  min-height: 0;
+  flex: 1;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  scrollbar-gutter: stable;
+}
+.task-week-task:not([data-status="finished"]) { background-color: hsl(var(--background) / .4); }
+.task-week-task:not([data-status="finished"]):hover,
+.task-week-task:not([data-status="finished"]):focus-within { background-color: hsl(var(--background) / .5); }
+.task-week-task[data-status="finished"] { background-color: hsl(var(--muted) / .3); opacity: .7; }
+@media (max-width: 640px) {
+  .task-week-grid {
+    grid-auto-columns: clamp(15.5rem, 82vw, 18rem);
+    height: clamp(18rem, calc(100dvh - 18rem), 40rem);
+  }
+}
 
 /* Quiet date headings sit outside the same rounded list surface used by Today. */
 .tasks-section { background: transparent; }

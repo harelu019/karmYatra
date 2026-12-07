@@ -8,13 +8,14 @@ import { useWallClock } from '@/hooks/useWallClock';
 import { formatDigitalTimer } from '@/utils/focusTime';
 import { formatBreakOvertime } from '@/utils/chillTime';
 import { canChangeFocusMode } from '@/utils/focusTimerRules';
+import { useImmersiveActive } from '@/hooks/useImmersiveActive';
 
 export type FocusTimer = ReturnType<typeof useFocusTimer>;
 export type ImmersionRequest = 'focus' | 'standalone-break';
 export function openImmersion(mode: ImmersionRequest = 'focus') { window.dispatchEvent(new CustomEvent('karmyatra:open-immersion', { detail: mode })); }
 
 function FocusClockReadout({ flow, resting, targetSeconds, immersive = false }: { flow: boolean; resting: boolean; targetSeconds: number; immersive?: boolean }) {
-  const seconds = useFocusTimerDisplay();
+  const seconds = useFocusTimerDisplay(immersive);
   const breakTargetReached = resting && seconds <= 0;
   const breakOvertime = breakTargetReached ? Math.abs(seconds) : 0;
   const remaining = resting ? Math.max(0, seconds) : Math.max(0, targetSeconds - seconds);
@@ -25,10 +26,10 @@ function FocusClockReadout({ flow, resting, targetSeconds, immersive = false }: 
     {!flow && <div role="progressbar" aria-label="Phase progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(progress)} className="mx-auto mt-5 h-1 max-w-64 overflow-hidden rounded-full bg-current/10"><div className="h-full origin-left rounded-full bg-current opacity-60 transition-transform duration-500" style={{ transform: `scaleX(${progress / 100})` }} /></div>}</>;
 }
 
-function FocusStageControls({ timer, idle, running, resting, flow, chillRunning, reviewHold }: {
-  timer: FocusTimer; idle: boolean; running: boolean; resting: boolean; flow: boolean; chillRunning: boolean; reviewHold: boolean;
+function FocusStageControls({ timer, idle, running, resting, flow, chillRunning, reviewHold, immersive }: {
+  timer: FocusTimer; idle: boolean; running: boolean; resting: boolean; flow: boolean; chillRunning: boolean; reviewHold: boolean; immersive: boolean;
 }) {
-  const displaySeconds = useFocusTimerDisplay();
+  const displaySeconds = useFocusTimerDisplay(immersive);
   const breakTargetReached = resting && !idle && displaySeconds <= 0;
   if (breakTargetReached && !flow) {
     return (
@@ -51,17 +52,20 @@ function FocusStageControls({ timer, idle, running, resting, flow, chillRunning,
 /** One responsive stage for the focus page and immersive focus / rest. */
 export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; immersive?: boolean }) {
   const { settings } = useSettings();
+  const immersiveActive = useImmersiveActive();
+  const screenSuspended = immersiveActive && !immersive;
   const stage = useRef<HTMLElement>(null);
   const [density, setDensity] = useState('relaxed');
   useEffect(() => {
+    if (screenSuspended) return;
     const observer = new ResizeObserver(([entry]) => {
       const height = entry.contentRect.height;
       setDensity(height < 240 ? 'tight' : height < 340 ? 'compact' : height < 430 ? 'cozy' : 'relaxed');
     });
     if (stage.current) observer.observe(stage.current);
     return () => observer.disconnect();
-  }, []);
-  const now = useWallClock(60_000);
+  }, [screenSuspended]);
+  const now = useWallClock(60_000, true, 0, immersive);
   const clockFormatter = useMemo(() => new Intl.DateTimeFormat(undefined, {
     hour: settings.timeFormat === '24h' ? '2-digit' : 'numeric', minute: '2-digit',
     hourCycle: settings.timeFormat === '12h' ? 'h12' : 'h23',
@@ -92,7 +96,7 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
         <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} immersive={immersive} />
         <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Break paused' : 'Focus paused'}</p>
       </div>
-      <FocusStageControls timer={timer} idle={idle} running={running} resting={resting} flow={flow} chillRunning={chillRunning} reviewHold={Boolean(session?.reviewHold)} />
+      <FocusStageControls timer={timer} idle={idle} running={running} resting={resting} flow={flow} chillRunning={chillRunning} reviewHold={Boolean(session?.reviewHold)} immersive={immersive} />
       {!idle && <div className="focus-stage-extra flex items-center justify-center gap-4 text-[11px] opacity-65">
         {!flow && <button type="button" onClick={timer.removeFiveMinutes} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><Minus className="h-3 w-3" />5 minutes</button>}
         {!flow && <button type="button" onClick={timer.addFiveMinutes} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 hover:bg-current/10"><Plus className="h-3 w-3" />5 minutes</button>}

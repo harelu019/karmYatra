@@ -104,7 +104,7 @@ export function AlertCard({
       <p className="mt-0.5 break-words text-xs text-muted-foreground">{row.body}</p>
       {row.status === 'active' && context?.breakDeadline !== undefined && (
         <p className="mt-2 font-mono text-lg font-semibold">
-          <ChillOvertimeClock deadline={context.breakDeadline} plannedSeconds={context.breakDurationSeconds} />
+          <ChillOvertimeClock deadline={context.breakDeadline} plannedSeconds={context.breakDurationSeconds} keepRunningDuringImmersion />
         </p>
       )}
       {context && (context.focusCycles !== undefined || context.breakCycles !== undefined || context.taskTitle) && (

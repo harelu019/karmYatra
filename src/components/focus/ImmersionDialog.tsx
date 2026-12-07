@@ -3,6 +3,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { Minimize2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useSettings } from '@/context/SettingsContext';
+import { beginImmersiveActivity } from '@/utils/immersiveActivity';
 
 export type ImmersionMode = 'focus' | 'cycle-break' | 'standalone-break';
 
@@ -17,9 +18,9 @@ function ImmersionScene({ children, onExitComplete }: { children: React.ReactNod
   const exitComplete = React.useRef(onExitComplete);
   exitComplete.current = onExitComplete;
   React.useEffect(() => {
-    document.documentElement.dataset.focusImmersive = 'true';
+    const endImmersiveActivity = beginImmersiveActivity();
     return () => {
-      delete document.documentElement.dataset.focusImmersive;
+      endImmersiveActivity();
       exitComplete.current?.();
     };
   }, []);
@@ -78,17 +79,20 @@ export function ImmersionDialog({
             content.current?.focus({ preventScroll: true });
           }}
           onCloseAutoFocus={(event) => {
-            // Immersion is opened by a shared event, so there is no Radix Trigger.
+            // Restore focus after the workspace becomes visible at exit completion.
             event.preventDefault();
-            if (opener.current?.isConnected && opener.current !== document.body) {
-              opener.current.focus({ preventScroll: true });
-            } else {
-              document.getElementById('workspace-main')?.focus({ preventScroll: true });
-            }
           }}
           className="focus-immersion fixed inset-0 z-[10001] h-screen h-[100dvh] min-h-0 overflow-hidden outline-none"
         >
-          <ImmersionScene onExitComplete={() => { if (!open) onExitComplete?.(); }}>
+          <ImmersionScene onExitComplete={() => {
+            if (!open) {
+              requestAnimationFrame(() => {
+                if (opener.current?.isConnected && opener.current !== document.body) opener.current.focus({ preventScroll: true });
+                else document.getElementById('workspace-main')?.focus({ preventScroll: true });
+              });
+              onExitComplete?.();
+            }
+          }}>
             <header className="grid shrink-0 grid-cols-[1fr_auto_1fr] items-center gap-3 border-b border-[var(--immersion-border)] px-4 py-3 sm:px-8 sm:py-5">
               <Dialog.Title className="text-[10px] font-bold uppercase tracking-[.22em] text-[var(--immersion-ink-muted)]">
                 {MODE_LABELS[scene.mode]}

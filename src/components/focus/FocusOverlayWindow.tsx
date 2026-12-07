@@ -21,7 +21,7 @@ interface FocusSnapshot {
 }
 
 function PinnedFocusClock({ session }: { session: ActiveFocusSession | null }) {
-  const now = useWallClock(1000, session?.status === 'running', session?.lastTickAt);
+  const now = useWallClock(1000, session?.status === 'running', session?.lastTickAt, true);
   if (!session) return <>25:00</>;
   const elapsed = getElapsedSeconds(session, now);
   const seconds = session.phase === 'focus' ? Math.round(elapsed) : Math.max(0, Math.ceil(session.targetDurationSeconds - elapsed));
@@ -91,7 +91,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
   };
 
   return (
-    <FocusTimerPill label={chill ? "Pinned Break timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "BREAK" : phase} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} /> : <PinnedFocusClock session={activeSession} />} stopInstead={Boolean(chill)} toggleDisabled={!chill && (focusBlocked || Boolean(activeSession?.reviewHold))}
+    <FocusTimerPill label={chill ? "Pinned Break timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "BREAK" : phase} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} keepRunningDuringImmersion /> : <PinnedFocusClock session={activeSession} />} stopInstead={Boolean(chill)} toggleDisabled={!chill && (focusBlocked || Boolean(activeSession?.reviewHold))}
       onToggle={() => {
         if (!chill) { sendAction("toggle"); return; }
         void emitTo("main", "desktop:focus-overlay-end-break", { uid, id: chill.id }).catch(() => {

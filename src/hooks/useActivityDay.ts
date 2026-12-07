@@ -5,7 +5,7 @@ import { useWallClock } from './useWallClock';
 
 export function useActivityDay() {
   const { settings } = useSettings();
-  const now = new Date(useWallClock());
+  const now = new Date(useWallClock(60_000, true, 0, true));
   const boundaryHour = normalizeDayBoundary(settings.dayBoundaryHour);
   const todayId = activityDateId(now, boundaryHour);
   const calendarId = toLocalDateId(now);

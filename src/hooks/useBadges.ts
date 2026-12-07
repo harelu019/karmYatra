@@ -18,15 +18,17 @@ interface UseBadgesReturn {
 }
 
 export function useBadges(): UseBadgesReturn {
-  const { reflections, isLoaded, loadingHistory: reflectionsHistoryLoading, loadFullHistory: loadAllReflections } = useReflections();
+  const { reflections, isLoaded, loadingHistory: reflectionsHistoryLoading, acquireFullHistory: acquireReflectionsHistory } = useReflections();
   const { goals, loading: goalsLoading } = useGoals();
   const { promises, loading: promisesLoading } = usePromises();
   const { reports, loading: reportsLoading } = useAnalysisReports();
-  const { sessions, loading: sessionsLoading, loadingHistory: sessionsHistoryLoading, loadFullHistory: loadAllSessions } = useFocusSessions();
+  const { sessions, loading: sessionsLoading, loadingHistory: sessionsHistoryLoading, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
 
   useEffect(() => {
-    void Promise.all([loadAllReflections(), loadAllSessions()]);
-  }, [loadAllReflections, loadAllSessions]);
+    const leases = [acquireReflectionsHistory(), acquireFocusHistory()];
+    void Promise.all(leases.map((lease) => lease.promise));
+    return () => leases.forEach((lease) => lease.release());
+  }, [acquireReflectionsHistory, acquireFocusHistory]);
 
   const { badges, stats } = useMemo(
     () => {
