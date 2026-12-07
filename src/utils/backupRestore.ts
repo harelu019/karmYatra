@@ -8,9 +8,11 @@ import { listOfflineIntents } from '@/lib/offlineIntentQueue';
 import { projectOfflineIntents } from './offlineIntentProjection';
 import { projectCheckInNotes } from './checkInNotesProjection';
 import { readAccountOutbox } from '@/lib/storage/localDatabase';
+import { restoreBackupValue, serializeBackupValue } from './backupValues';
+import { sessionTimestampIso } from './sessionTime';
 
 export interface KarmyatraFullBackup {
-  schemaVersion: 2;
+  schemaVersion: 3;
   exportedAt: string;
   source: 'Karmyatra Ecosystem Plan 2';
   verification?: 'server-verified' | 'cached-offline';
@@ -48,11 +50,11 @@ export async function exportAllUserData(uid: string): Promise<{ saved: boolean; 
     data.reflections = projectCheckInNotes(reflections, intents).map(item => ({ ...item, id: item.id || item.date }));
   }
   const payload: KarmyatraFullBackup = {
-    schemaVersion: 2,
+    schemaVersion: 3,
     exportedAt: new Date().toISOString(),
     source: 'Karmyatra Ecosystem Plan 2',
     verification: cachedOffline ? 'cached-offline' : 'server-verified',
-    data,
+    data: serializeBackupValue(data) as KarmyatraFullBackup['data'],
   };
   const saved = await saveTextFile(
     `karmyatra_full_backup_${Date.now()}.json`,
@@ -69,6 +71,28 @@ export interface BackupRestoreProgress {
   collection?: BackupCollection;
 }
 
+function normalizeRestoredSessionDates(data: Partial<Record<BackupCollection, BackupItem[]>>) {
+  const dateFields: Partial<Record<'focusSessions' | 'chillSessions', string[]>> = {
+    focusSessions: ['startedAt', 'endedAt', 'createdAt', 'updatedAt'],
+    chillSessions: ['startedAt', 'endedAt'],
+  };
+  for (const collectionName of ['focusSessions', 'chillSessions'] as const) {
+    const fields = dateFields[collectionName]!;
+    const items = data[collectionName];
+    if (!items) continue;
+    data[collectionName] = items.map(item => {
+      const restored = { ...item };
+      for (const field of fields) {
+        if (!(field in restored)) continue;
+        const normalized = sessionTimestampIso(restored[field]);
+        if (normalized !== null) restored[field] = normalized;
+      }
+      return restored;
+    });
+  }
+  return data;
+}
+
 export async function importUserData(
   uid: string,
   jsonString: string,
@@ -76,7 +100,8 @@ export async function importUserData(
 ): Promise<{ success: boolean; message: string }> {
   if (!uid) throw new Error('User not authenticated');
   onProgress?.({ stage: 'validating', current: 0, total: 0 });
-  const data = await validateBackupText(jsonString);
+  const restoredData = restoreBackupValue(await validateBackupText(jsonString)) as Partial<Record<BackupCollection, BackupItem[]>>;
+  const data = normalizeRestoredSessionDates(restoredData);
   const totalItems = BACKUP_COLLECTIONS.reduce((total, name) => total + (data[name]?.length ?? 0), 0);
   let totalRestored = 0;
   try {
@@ -86,7 +111,7 @@ export async function importUserData(
       for (const group of chunks(items)) {
         const batch = writeBatch(db);
         for (const { id, ...rest } of group) {
-          batch.set(doc(db, 'users', uid, name, id), rest, { merge: true });
+          batch.set(doc(db, 'users', uid, name, id), rest);
         }
         await batch.commit();
         totalRestored += group.length;

@@ -123,7 +123,7 @@ test('migration accepts account envelopes, preserves newer docs and never resurr
   assert.equal(converted.length, 5);
   assert.equal(converted.find(item => item.path.endsWith('dailyHabits/2026-11-24'))?.data.segments instanceof Array, true);
   assert.deepEqual(converted.find(item => item.path.endsWith('dailyHabits/2026-11-24'))?.data.segments, [{ id: 'segment' }]);
-  assert.deepEqual(converted.find(item => item.path.includes('/reflections/'))?.data.createdAt, { __karmyatra_timestamp_v1: 10000 });
+  assert.deepEqual(converted.find(item => item.path.includes('/reflections/'))?.data.createdAt, { __karmyatra_timestamp_v1: { seconds: 10, nanoseconds: 0 } });
   const goal = `users/${uid}/goals/goal`;
   await commitLocalMutations([{ path: goal, apply: () => ({ title: 'newer' }) }]);
   assert.equal(await migrateLocalWorkspaceDocuments(uid, converted), 4);

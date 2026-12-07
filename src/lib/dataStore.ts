@@ -204,12 +204,23 @@ export const serverTimestamp = () => {
   const value = cloud.serverTimestamp(); transforms.set(value, { kind: 'timestamp', value: { [TIMESTAMP_TAG]: Date.now() } }); return value;
 };
 const decode = (value: unknown): LocalTransform | undefined => {
-  if (value instanceof cloud.Timestamp) return { kind: 'timestamp', value: { [TIMESTAMP_TAG]: value.toMillis() } };
+  if (value instanceof cloud.Timestamp) return { kind: 'timestamp', value: { [TIMESTAMP_TAG]: { seconds: value.seconds, nanoseconds: value.nanoseconds } } };
   return value && typeof value === 'object' ? transforms.get(value) : undefined;
 };
 function revive(value: unknown): any {
   if (!value || typeof value !== 'object') return value;
-  if (TIMESTAMP_TAG in value) return cloud.Timestamp.fromMillis((value as Record<string, number>)[TIMESTAMP_TAG]);
+  if (TIMESTAMP_TAG in value) {
+    const stored = (value as Record<string, unknown>)[TIMESTAMP_TAG];
+    if (typeof stored === 'number' && Number.isFinite(stored)) return cloud.Timestamp.fromMillis(stored);
+    if (stored && typeof stored === 'object') {
+      const parts = stored as Record<string, unknown>;
+      if (Number.isSafeInteger(parts.seconds) && Number.isInteger(parts.nanoseconds) &&
+          (parts.nanoseconds as number) >= 0 && (parts.nanoseconds as number) < 1_000_000_000) {
+        try { return new cloud.Timestamp(parts.seconds as number, parts.nanoseconds as number); }
+        catch { /* Keep malformed legacy data inspectable instead of failing the entire snapshot. */ }
+      }
+    }
+  }
   if (Array.isArray(value)) return value.map(revive);
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, revive(item)]));
 }

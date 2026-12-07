@@ -174,7 +174,7 @@ test('upgrade migration seeds native cached security and image documents once wi
   await select(uid);
   assert.equal((await sync.readLocalDocument(securityPath))?.data.pinHash, 'cached-pin');
   assert.equal((await sync.readLocalDocument(promisePath))?.data.image, 'data:image/png;base64,abc');
-  assert.deepEqual((await sync.readLocalDocument(promisePath))?.data.createdAt, { __karmyatra_timestamp_v1: 2000 });
+  assert.deepEqual((await sync.readLocalDocument(promisePath))?.data.createdAt, { __karmyatra_timestamp_v1: { seconds: 2, nanoseconds: 0 } });
   assert.equal(await sync.isWorkspaceCacheMigrated(uid), true);
   await sync.commitLocalMutations([{ path: securityPath, apply: () => undefined }]);
   const before = state.cacheReads;

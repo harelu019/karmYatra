@@ -62,6 +62,25 @@ test('device writes resolve and survive fresh reads without a server', async () 
   assert.equal(read.data()?.createdAt.toMillis(), 12345);
   assert.deepEqual(read.data()?.nested, { keep: true, change: 2 });
 });
+
+test('device workspace preserves Firestore timestamp nanoseconds across durable reads', async () => {
+  const ref = doc(db, path('precise-timestamp'));
+  const original = new Timestamp(1_700_000_000, 123_456_789);
+  await setDoc(ref, { at: original });
+  const restored = (await getDoc(ref)).data()?.at as Timestamp;
+  assert.ok(restored instanceof Timestamp);
+  assert.equal(restored.seconds, original.seconds);
+  assert.equal(restored.nanoseconds, original.nanoseconds);
+});
+
+test('full backup style batch set replaces stale session fields in the device workspace', async () => {
+  const ref = doc(db, path('restore-session'));
+  await setDoc(ref, { startedAt: 'old', staleField: true });
+  const batch = writeBatch(db);
+  batch.set(ref, { startedAt: 'restored', durationSeconds: 1500 });
+  await batch.commit();
+  assert.deepEqual((await getDoc(ref)).data(), { startedAt: 'restored', durationSeconds: 1500 });
+});
 test('atomic batch rolls back earlier changes if a later update fails', async () => {
   const first = doc(db, path('atomic-first'));
   const batch = writeBatch(db);

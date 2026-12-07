@@ -11,7 +11,7 @@ export type BackupItem = Record<string, unknown> & { id: string };
 /** Validate every collection before the first write, including document path safety. */
 export function validateBackup(parsed: unknown): Partial<Record<BackupCollection, BackupItem[]>> {
   if (!parsed || typeof parsed !== 'object' || !('schemaVersion' in parsed) ||
-      ![1, 2].includes(Number(parsed.schemaVersion))) throw new Error('Unrecognized backup schema version');
+      ![1, 2, 3].includes(Number(parsed.schemaVersion))) throw new Error('Unrecognized backup schema version');
   const data = 'data' in parsed ? parsed.data : parsed;
   if (!data || typeof data !== 'object' || Array.isArray(data)) throw new Error('Invalid backup data');
   const validated: Partial<Record<BackupCollection, BackupItem[]>> = {};

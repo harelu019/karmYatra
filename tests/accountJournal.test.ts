@@ -26,6 +26,16 @@ test('create, delete and retry after server acknowledgement use safe preconditio
   assert.throws(() => reconcileJournalOp({ title: 'Newer remote' }, remove), /another device/);
 });
 
+test('full backup style set replaces a document without retaining stale fields', () => {
+  const op: JournalOp = {
+    kind: 'set', path: 'users/a/focusSessions/session-a',
+    baseline: { startedAt: 'old', staleField: true },
+    data: { startedAt: 'restored', durationSeconds: 1500 },
+  };
+  assert.deepEqual(applyJournalOp(op.baseline, op), { startedAt: 'restored', durationSeconds: 1500 });
+  assert.deepEqual(reconcileJournalOp(op.baseline, op), { startedAt: 'restored', durationSeconds: 1500 });
+});
+
 test('journal serializes public transform semantics and replays arrays in order', () => {
   const union = {}; const remove = {}; const stamp = {};
   const decode = (value: unknown) => value === union ? { kind: 'union' as const, values: ['two'] } : value === remove ? { kind: 'remove' as const, values: ['one'] } : value === stamp ? { kind: 'timestamp' as const, value: { __karmyatra_timestamp_v1: 123 } } : undefined;

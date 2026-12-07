@@ -11,7 +11,7 @@ const TIMESTAMP_TAG = '__karmyatra_timestamp_v1';
 
 function normalize(data: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   return data ? mergeLocalValues({}, data, value => value instanceof cloud.Timestamp
-    ? { kind: 'timestamp', value: { [TIMESTAMP_TAG]: value.toMillis() } } : undefined, true) : undefined;
+    ? { kind: 'timestamp', value: { [TIMESTAMP_TAG]: { seconds: value.seconds, nanoseconds: value.nanoseconds } } } : undefined, true) : undefined;
 }
 
 /** Rebase the chosen record while replaying newer edits in their original order.

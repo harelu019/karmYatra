@@ -7,6 +7,7 @@ import { localCache } from '@/lib/localCache';
 import { toast } from '@/lib/toast';
 import type { ChillSession } from '@/types/chill';
 import { makeChillRecord } from '@/utils/chillTime';
+import { sessionTimestampMillis } from '@/utils/sessionTime';
 
 function useChillSessionStore() {
   const { user } = useAuth();
@@ -56,7 +57,10 @@ function useChillSessionStore() {
       const records = snapshot.docs.flatMap(item => {
         const data = item.data() as ChillSession;
         if (data.source !== 'timer' && data.source !== 'untracked') return [];
-        const record = makeChillRecord(item.id, Date.parse(data.startedAt), Date.parse(data.endedAt), data.source,
+        const startedAt = sessionTimestampMillis(data.startedAt);
+        const endedAt = sessionTimestampMillis(data.endedAt);
+        if (startedAt === null || endedAt === null) return [];
+        const record = makeChillRecord(item.id, startedAt, endedAt, data.source,
           typeof data.notes === 'string' ? data.notes : '', data.mode, data.rating, data.ratingNote, data.plannedDurationSeconds);
         return record ? [record] : [];
       });

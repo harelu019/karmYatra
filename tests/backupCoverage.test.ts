@@ -9,6 +9,16 @@ test('full backup export and restore include saved AI coaching responses', () =>
   assert.deepEqual(validateBackup(backup).analysisHistory, [response]);
 });
 
+test('version 3 full backups validate both focus and break session collections', () => {
+  const focus = { id: 'focus-a', startedAt: '2026-12-07T10:00:00.000Z', endedAt: '2026-12-07T10:25:00.000Z', durationSeconds: 1500 };
+  const chill = { id: 'break-a', startedAt: '2026-12-07T10:25:00.000Z', endedAt: '2026-12-07T10:30:00.000Z', durationSeconds: 300, source: 'timer' };
+  assert.ok(BACKUP_COLLECTIONS.includes('focusSessions'));
+  assert.ok(BACKUP_COLLECTIONS.includes('chillSessions'));
+  assert.deepEqual(validateBackup({ schemaVersion: 3, data: { focusSessions: [focus], chillSessions: [chill] } }), {
+    focusSessions: [focus], chillSessions: [chill],
+  });
+});
+
 test('old backups remain valid without the newly covered coaching history', () => {
   assert.deepEqual(validateBackup({ schemaVersion: 2, data: { analysisReports: [] } }), { analysisReports: [] });
 });

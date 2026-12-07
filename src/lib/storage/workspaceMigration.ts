@@ -24,9 +24,11 @@ function normalize(value: unknown): unknown {
   if (!isRecord(value)) return value;
   const seconds = value.seconds ?? value._seconds;
   const nanos = value.nanoseconds ?? value._nanoseconds;
-  if (typeof seconds === 'number' && typeof nanos === 'number'
-      && Object.keys(value).every(key => ['seconds', 'nanoseconds', '_seconds', '_nanoseconds'].includes(key))) {
-    return { [TIMESTAMP_TAG]: seconds * 1000 + nanos / 1_000_000 };
+  const timestampType = value.type === undefined || value.type === 'firestore/timestamp/1.0';
+  if (timestampType && Number.isSafeInteger(seconds) && Number.isInteger(nanos)
+      && (nanos as number) >= 0 && (nanos as number) < 1_000_000_000
+      && Object.keys(value).every(key => ['type', 'seconds', 'nanoseconds', '_seconds', '_nanoseconds'].includes(key))) {
+    return { [TIMESTAMP_TAG]: { seconds, nanoseconds: nanos } };
   }
   return Object.fromEntries(Object.entries(value).map(([key, item]) => [key, normalize(item)]));
 }

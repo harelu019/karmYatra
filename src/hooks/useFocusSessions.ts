@@ -21,6 +21,7 @@ import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
 import { FocusSession, type FocusTaskWork } from "../types/focus";
 import { getFocusDateId, getSessionFocusDayId } from "../utils/focusTime";
+import { sessionTimestampIso } from "../utils/sessionTime";
 import { useSettings } from "../context/SettingsContext";
 import { toast } from "@/lib/toast";
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
@@ -88,14 +89,19 @@ function inferLegacyFocusRunId(documentId: string): string | undefined {
 
 function mapDocToFocusSession(docSnap: { id: string; data: () => Record<string, any> }, uid: string, dayBoundaryHour: number): FocusSession {
   const data = docSnap.data();
+  const fallbackStartedAt = new Date().toISOString();
+  const startedAt = sessionTimestampIso(data.startedAt) ?? fallbackStartedAt;
+  const endedAt = sessionTimestampIso(data.endedAt) ?? startedAt;
+  const createdAt = sessionTimestampIso(data.createdAt) ?? fallbackStartedAt;
+  const updatedAt = sessionTimestampIso(data.updatedAt) ?? createdAt;
   return {
     schemaVersion: 1,
     id: docSnap.id,
     uid,
     mode: data.mode || "pomodoro",
     phase: data.phase || "focus",
-    startedAt: data.startedAt || new Date().toISOString(),
-    endedAt: data.endedAt || new Date().toISOString(),
+    startedAt,
+    endedAt,
     durationSeconds: typeof data.durationSeconds === "number" ? data.durationSeconds : 0,
     targetDurationSeconds:
       typeof data.targetDurationSeconds === "number" ? data.targetDurationSeconds : 1500,
@@ -118,13 +124,13 @@ function mapDocToFocusSession(docSnap: { id: string; data: () => Record<string, 
     segmentName: data.segmentName ?? null,
     subject: data.subject ?? null,
     categoryId: data.categoryId ?? null,
-    attributedDayId: getFocusDateId(new Date(data.startedAt || Date.now()), dayBoundaryHour),
+    attributedDayId: getFocusDateId(new Date(startedAt), dayBoundaryHour),
     notes: data.notes || "",
     distractions: Array.isArray(data.distractions) ? data.distractions : [],
     rating: typeof data.rating === "number" ? data.rating : undefined,
     ratingNote: data.ratingNote || undefined,
-    createdAt: data.createdAt || new Date().toISOString(),
-    updatedAt: data.updatedAt || new Date().toISOString(),
+    createdAt,
+    updatedAt,
     isManual: Boolean(data.isManual),
   };
 }
