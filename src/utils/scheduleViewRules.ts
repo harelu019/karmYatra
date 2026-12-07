@@ -10,9 +10,12 @@ export function compareScheduleTasksUnscheduledFirst(a: SegmentTask, b: SegmentT
     return aScheduled ? 1 : -1;
   }
   if (a.scheduledTime && b.scheduledTime) {
-    return a.scheduledTime.localeCompare(b.scheduledTime);
+    const byTime = a.scheduledTime.localeCompare(b.scheduledTime);
+    if (byTime !== 0) return byTime;
   }
-  return 0;
+  const byPriority = (a.priority ?? 4) - (b.priority ?? 4);
+  if (byPriority !== 0) return byPriority;
+  return a.title.localeCompare(b.title) || a.id.localeCompare(b.id);
 }
 
 export interface ScheduleLayerVisibilityOptions {
@@ -26,6 +29,7 @@ export interface ScheduleLayerVisibilityOptions {
 export interface ScheduleLayerVisibility {
   showPlan: boolean;
   showLogged: boolean;
+  showMonthRecorded: boolean;
   showForecast: boolean;
 }
 
@@ -40,18 +44,28 @@ export function resolveScheduleLayerVisibility(
     weekTimelineFilter = 'planned',
   } = options;
 
+  if (quick) {
+    return { showPlan: true, showLogged: false, showMonthRecorded: false, showForecast: false };
+  }
+
   if (viewMode === 'week') {
     return {
       showPlan: weekTimelineFilter === 'planned' || weekTimelineFilter === 'both',
       showLogged: weekTimelineFilter === 'logged' || weekTimelineFilter === 'both',
+      showMonthRecorded: false,
       showForecast: false,
     };
   }
 
+  if (viewMode === 'month') {
+    return { showPlan: true, showLogged: false, showMonthRecorded: false, showForecast: false };
+  }
+
   return {
     showPlan: true,
-    showLogged: Boolean(showRecorded),
-    showForecast: !quick && !hasSidePanel,
+    showLogged: Boolean(showRecorded) && !hasSidePanel,
+    showMonthRecorded: false,
+    showForecast: !hasSidePanel,
   };
 }
 
@@ -73,16 +87,18 @@ export interface RecordedCapsuleLayout {
 export function resolveRecordedCapsuleLayout(
   options: RecordedCapsuleLayoutOptions,
 ): RecordedCapsuleLayout {
-  const { viewMode, showPlan, showLogged, scheduleTimelineLayout } = options;
+  const { viewMode, quick = false, showPlan, showLogged, scheduleTimelineLayout } = options;
 
-  if (!showLogged) {
+  // The renderer mounts the recorded lane only for split or full-width modes.
+  // Combined day/week views must keep split and capsule enabled together.
+  if (quick || viewMode === 'month' || !showLogged) {
     return { split: false, useCapsule: false, capsuleFullWidth: false };
   }
   if (!showPlan) {
     return { split: false, useCapsule: true, capsuleFullWidth: true };
   }
-  if (viewMode === 'day' && scheduleTimelineLayout === 'split') {
-    return { split: true, useCapsule: false, capsuleFullWidth: false };
+  if (viewMode === 'week' || (viewMode === 'day' && scheduleTimelineLayout === 'split')) {
+    return { split: true, useCapsule: true, capsuleFullWidth: false };
   }
-  return { split: false, useCapsule: true, capsuleFullWidth: false };
+  return { split: false, useCapsule: false, capsuleFullWidth: false };
 }

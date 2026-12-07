@@ -178,7 +178,11 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const setLocation = (href: string) => { onQuickNavigate?.(); navigate(href); };
   const search = useSearch();
   const openedCalendarLink = React.useRef('');
-  const { sessions, editSession, deleteSession } = useFocusSessions();
+  const { workspaceUid: focusWorkspaceUid, sessions, editSession, deleteSession, subscribeToSessionRange } = useFocusSessions();
+  const [rangeFocusSessions, setRangeFocusSessions] = useState<FocusSession[]>([]);
+  const [rangeFocusScope, setRangeFocusScope] = useState('');
+  const [rangeFocusLoading, setRangeFocusLoading] = useState(false);
+  const [rangeFocusError, setRangeFocusError] = useState(false);
   const { sessions: savedBreakSessions } = useChillSessions();
   const { chill, stopChill, activeSession, remoteConflict, remoteChill, pendingFocusRecords } = useFocusTimer();
   const chillSessions = React.useMemo(() => mergeBreakSessions(savedBreakSessions, activeSession, clock.getTime()), [savedBreakSessions, activeSession, clock.getTime()]);
@@ -186,7 +190,8 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const openRecordedBlock = (block: RecordedCalendarBlock, anchor: HTMLElement) => {
     setChillOpener(anchor);
     if (block.session) {
-      const saved = sessions.find(session => session.id === block.session?.id);
+      const saved = (rangeFocusScope === focusWorkspaceUid ? rangeFocusSessions : []).find(session => session.id === block.session?.id)
+        ?? sessions.find(session => session.id === block.session?.id);
       if (saved) setEditingFocusSession(saved);
       else setLocation('/focus');
     }
@@ -386,6 +391,38 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const scheduleDateIds = useMemo(() => viewMode === 'month' ? monthDays.map(toDateId) : viewMode === 'week' ? weekDateIds : [toDateId(selectedDate)], [viewMode, monthDays, weekDateIds, selectedDate]);
   const segmentsByDate = useScheduleSegments(scheduleDateIds);
   const selectedDateId = toDateId(selectedDate);
+  const visibleWeekStartId = weekDateIds[0];
+  const visibleWeekEndId = weekDateIds.at(-1);
+  const visibleFocusRange = useMemo(() => {
+    if (quick || (viewMode === 'month' && !showPlannerSummary)) return null;
+    if (!visibleWeekStartId || !visibleWeekEndId) return null;
+    // Day view also exposes a weekly focus summary, so its visible range is the
+    // same week as the timeline navigation rather than only the selected day.
+    return [calendarDayBounds(visibleWeekStartId)[0], calendarDayBounds(visibleWeekEndId)[1]] as const;
+  }, [quick, viewMode, showPlannerSummary, visibleWeekStartId, visibleWeekEndId]);
+  useEffect(() => {
+    setRangeFocusSessions([]);
+    setRangeFocusScope(focusWorkspaceUid);
+    setRangeFocusLoading(Boolean(visibleFocusRange));
+    setRangeFocusError(false);
+    if (!visibleFocusRange) return;
+    return subscribeToSessionRange(visibleFocusRange[0], visibleFocusRange[1], (rangeSessions, loading) => {
+      setRangeFocusScope(focusWorkspaceUid);
+      setRangeFocusSessions(rangeSessions);
+      setRangeFocusLoading(loading);
+    }, error => {
+      console.error('[Schedule] Could not load focus sessions for the visible date range:', error);
+      setRangeFocusError(true);
+    });
+  }, [visibleFocusRange, focusWorkspaceUid, subscribeToSessionRange]);
+  const visibleFocusSessions = useMemo(() => {
+    const scopedRangeSessions = rangeFocusScope === focusWorkspaceUid ? rangeFocusSessions : [];
+    const byId = new Map(scopedRangeSessions.map(session => [session.id, session]));
+    // The provider's current/optimistic records take precedence over historical
+    // range snapshots for the same session ID.
+    for (const session of sessions) byId.set(session.id, session);
+    return [...byId.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt));
+  }, [rangeFocusSessions, rangeFocusScope, focusWorkspaceUid, sessions]);
   const { savedHabits: habitLibrary, segments: selectedDaySegments, loading: blocksLoading, historyLogs, createSegment, updateSegment, updateSegmentPlacement, deleteSegment, deleteSegmentOnDate, duplicateSegment, splitSegment, moveSegmentToTomorrow, saveSegmentTemplate, updateHabitState, updateHistoryState } = useHabits(selectedDateId);
   const trackingSegment = selectedDaySegments.find((segment) => segment.id === trackingSegmentId) ?? null;
   const trackingTasks = useMemo(() => {
@@ -460,9 +497,9 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     const ids = new Set([...scheduleDateIds, ...weekDateIds]);
     return Object.fromEntries([...ids].map(dateId => {
       const bounds = calendarDayBounds(dateId);
-      return [dateId, Math.round(sessions.reduce((total, session) => total + focusSecondsWithin(session, ...bounds), 0) / 60)];
+      return [dateId, Math.round(visibleFocusSessions.reduce((total, session) => total + focusSecondsWithin(session, ...bounds), 0) / 60)];
     }));
-  }, [scheduleDateIds, weekDateIds, sessions]);
+  }, [scheduleDateIds, weekDateIds, visibleFocusSessions]);
   const totalFocusMinutes = focusMinutesByDate[selectedDateId] ?? 0;
   const plannedMinutes = (dateId: string) => (tasksByDate[dateId] ?? [])
     .filter((task) => task.status !== 'dropped')
@@ -808,8 +845,8 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       description: 'Linked tasks will stay in your task list.', confirm: 'Delete block', run: () => deleteSegmentOnDate(block.id, dateId) });
 
   const now = clock.getTime();
-  const recordedFocus = useMemo(() => recordedFocusForCalendar(sessions, pendingFocusRecords, activeSession, now),
-    [sessions, pendingFocusRecords, activeSession, now]);
+  const recordedFocus = useMemo(() => recordedFocusForCalendar(visibleFocusSessions, pendingFocusRecords, activeSession, now),
+    [visibleFocusSessions, pendingFocusRecords, activeSession, now]);
   const [selectedDayStart, selectedDayEnd] = calendarDayBounds(selectedDateId);
   const forecastSession = remoteConflict?.focusQueue?.length ? remoteConflict : activeSession;
   const manualBreak = chill ?? remoteChill;
@@ -1279,6 +1316,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             <Button size="sm" variant="ghost" onClick={() => setLocation(`/daily-blocks?date=${selectedDateId}`)}>Manage blocks</Button>
             <Button size="sm" variant="ghost" aria-expanded={showPlannerSummary} aria-controls={summaryId} onClick={() => setShowPlannerSummary(value => !value)}>{showPlannerSummary ? 'Back to calendar' : 'Summary'}</Button>
           </div>
+          {rangeFocusLoading && <span role="status" aria-live="polite" className="text-xs text-muted-foreground">Loading logged sessions…</span>}
+          {rangeFocusError && <span role="status" aria-live="polite" className="text-xs text-amber-700 dark:text-amber-300">
+            Some saved focus sessions could not be refreshed for this date range.
+          </span>}
           {chill ? <div className="flex items-center gap-2 text-xs text-muted-foreground">
             <Coffee className="size-4 text-teal-600" /><ChillClock session={chill} />
             <Button size="sm" variant="outline" onClick={() => void stopChill(Date.now(), chill.id)}>End Break</Button>

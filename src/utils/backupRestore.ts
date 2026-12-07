@@ -9,7 +9,6 @@ import { projectOfflineIntents } from './offlineIntentProjection';
 import { projectCheckInNotes } from './checkInNotesProjection';
 import { readAccountOutbox } from '@/lib/storage/localDatabase';
 import { restoreBackupValue, serializeBackupValue } from './backupValues';
-import { sessionTimestampIso } from './sessionTime';
 
 export interface KarmyatraFullBackup {
   schemaVersion: 3;
@@ -71,28 +70,6 @@ export interface BackupRestoreProgress {
   collection?: BackupCollection;
 }
 
-function normalizeRestoredSessionDates(data: Partial<Record<BackupCollection, BackupItem[]>>) {
-  const dateFields: Partial<Record<'focusSessions' | 'chillSessions', string[]>> = {
-    focusSessions: ['startedAt', 'endedAt', 'createdAt', 'updatedAt'],
-    chillSessions: ['startedAt', 'endedAt'],
-  };
-  for (const collectionName of ['focusSessions', 'chillSessions'] as const) {
-    const fields = dateFields[collectionName]!;
-    const items = data[collectionName];
-    if (!items) continue;
-    data[collectionName] = items.map(item => {
-      const restored = { ...item };
-      for (const field of fields) {
-        if (!(field in restored)) continue;
-        const normalized = sessionTimestampIso(restored[field]);
-        if (normalized !== null) restored[field] = normalized;
-      }
-      return restored;
-    });
-  }
-  return data;
-}
-
 export async function importUserData(
   uid: string,
   jsonString: string,
@@ -100,8 +77,9 @@ export async function importUserData(
 ): Promise<{ success: boolean; message: string }> {
   if (!uid) throw new Error('User not authenticated');
   onProgress?.({ stage: 'validating', current: 0, total: 0 });
-  const restoredData = restoreBackupValue(await validateBackupText(jsonString)) as Partial<Record<BackupCollection, BackupItem[]>>;
-  const data = normalizeRestoredSessionDates(restoredData);
+  // Preserve restored Firestore values (including timestamp precision) exactly;
+  // session readers normalize them only when displaying or calculating dates.
+  const data = restoreBackupValue(await validateBackupText(jsonString)) as Partial<Record<BackupCollection, BackupItem[]>>;
   const totalItems = BACKUP_COLLECTIONS.reduce((total, name) => total + (data[name]?.length ?? 0), 0);
   let totalRestored = 0;
   try {

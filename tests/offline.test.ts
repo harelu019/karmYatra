@@ -5,6 +5,7 @@ import { initializeApp, deleteApp } from 'firebase/app';
 import { getFirestore } from 'firebase/firestore';
 import { doc, collection, getDoc, getDocs, getFullCollectionQuery, setDoc, updateDoc, deleteDoc, writeBatch, runTransaction, onSnapshot, query, orderBy, where, limit, FieldPath, Timestamp, serverTimestamp, arrayUnion, deleteField } from '../src/lib/dataStore';
 import { LOCAL_WORKSPACE_UID, commitLocalMutations, readLocalDocument } from '../src/lib/storage/localDatabase';
+import { focusSessionRangeQueries } from '../src/utils/focusSessionRangeQueries';
 import { getRecurrenceOccurrenceId } from '../src/utils/taskRecurrence';
 
 // Browser channel behavior is separate from storage; do not open Node's persistent channel.
@@ -388,6 +389,47 @@ test('local queries handle relational bounds, null fields, and Timestamp compari
   assert.deepEqual(notOther.docs.map((d) => d.id).sort(), ['five-score', 'zero-score']);
 });
 
+test('schedule range queries find ISO and legacy Timestamp focus sessions without loading unrelated dates', async () => {
+  const sessions = collection(db, 'users', LOCAL_WORKSPACE_UID, 'focusSessions');
+  const rangeStart = new Date(2026, 11, 7, 0, 0, 0, 0).getTime();
+  const rangeEnd = new Date(2026, 11, 8, 0, 0, 0, 0).getTime();
+  const priorDay = new Date(rangeStart);
+  priorDay.setDate(priorDay.getDate() - 1);
+  const prefix = `schedule-range-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+  const ids = [`${prefix}-iso-overnight`, `${prefix}-timestamp`, `${prefix}-long-timestamp-overlap`, `${prefix}-outside`];
+
+  await setDoc(doc(sessions, ids[0]), {
+    startedAt: new Date(priorDay.getTime() + 23 * 60 * 60 * 1000).toISOString(),
+    endedAt: new Date(rangeStart + 15 * 60 * 1000).toISOString(),
+    phase: 'focus',
+  });
+  await setDoc(doc(sessions, ids[1]), {
+    startedAt: Timestamp.fromMillis(rangeStart + 60 * 60 * 1000),
+    endedAt: Timestamp.fromMillis(rangeStart + 90 * 60 * 1000),
+    phase: 'focus',
+  });
+  await setDoc(doc(sessions, ids[2]), {
+    startedAt: Timestamp.fromMillis(rangeStart - 48 * 60 * 60 * 1000),
+    endedAt: Timestamp.fromMillis(rangeStart + 5 * 60 * 1000),
+    phase: 'focus',
+  });
+  await setDoc(doc(sessions, ids[3]), {
+    startedAt: new Date(priorDay.getTime() - 24 * 60 * 60 * 1000).toISOString(),
+    endedAt: new Date(priorDay.getTime() - 23 * 60 * 60 * 1000).toISOString(),
+    phase: 'focus',
+  });
+
+  try {
+    const snapshots = await Promise.all(focusSessionRangeQueries(sessions, rangeStart, rangeEnd).map(getDocs));
+    const found = new Set(snapshots.flatMap(snapshot => snapshot.docs.map(record => record.id)));
+    assert.ok(found.has(ids[0]), 'overnight ISO session should be included');
+    assert.ok(found.has(ids[1]), 'legacy Timestamp session should be included');
+    assert.ok(found.has(ids[2]), 'long Timestamp session ending inside the range should be included');
+    assert.equal(found.has(ids[3]), false, 'out-of-range session should be excluded');
+  } finally {
+    await Promise.all(ids.map(id => deleteDoc(doc(sessions, id))));
+  }
+});
 
 test('failed intents block dependent command chains and allow unrelated commands to sync', async () => {
   const { enqueueOfflineIntent, flushOfflineIntents, listOfflineIntents, dismissOfflineIntent } = await import('../src/lib/offlineIntentQueue');

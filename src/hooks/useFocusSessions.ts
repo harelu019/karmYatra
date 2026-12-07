@@ -2,6 +2,7 @@ import { focusHabitCredits, normalizeFocusHabitWork } from '@/utils/focusHabitWo
 import { normalizeTaskWork, scaleTaskWork } from '@/utils/focusQueue';
 import { createContext, createElement, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { format, subDays } from "date-fns";
+import { focusSessionRangeQueries } from '@/utils/focusSessionRangeQueries';
 import { createCsv } from "../utils/csv";
 import { saveTextFile } from "@/lib/platform/files";
 import {
@@ -289,6 +290,79 @@ function useFocusSessionsState() {
     });
   }, [loadFullHistory]);
 
+  const subscribeToSessionRange = useCallback((
+    rangeStartMs: number,
+    rangeEndMs: number,
+    onSessions: (sessions: FocusSession[], loading: boolean) => void,
+    onError?: (error: Error) => void,
+  ): (() => void) => {
+    if (!uid) {
+      onSessions([], false);
+      return () => {};
+    }
+    const rangeStartDate = new Date(rangeStartMs);
+    const rangeEndDate = new Date(rangeEndMs);
+    if (!Number.isFinite(rangeStartDate.getTime()) || !Number.isFinite(rangeEndDate.getTime()) || rangeEndMs <= rangeStartMs) {
+      onError?.(new Error('Invalid focus-session date range.'));
+      onSessions([], false);
+      return () => {};
+    }
+
+    const targetUid = uid;
+    const sessionsRef = collection(db, 'users', targetUid, 'focusSessions');
+    const queries = focusSessionRangeQueries(sessionsRef, rangeStartMs, rangeEndMs);
+    const results: FocusSession[][] = [[], [], [], []];
+    const initialized = [false, false, false, false];
+    let pendingInitialSnapshots = queries.length;
+    let disposed = false;
+
+    const publish = () => {
+      if (disposed || activeUidRef.current !== targetUid) return;
+      const byId = new Map<string, FocusSession>();
+      for (const records of results) for (const session of records) byId.set(session.id, session);
+      onSessions([...byId.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)), pendingInitialSnapshots > 0);
+    };
+
+    onSessions([], true);
+    const unsubscribers: Array<() => void> = [];
+    try {
+      queries.forEach((rangeQuery, index) => {
+        unsubscribers.push(onSnapshot(
+          rangeQuery,
+          snapshot => {
+            if (disposed || activeUidRef.current !== targetUid) return;
+            results[index] = snapshot.docs.map(docSnap => mapDocToFocusSession(docSnap, targetUid, dayBoundaryHourRef.current));
+            if (!initialized[index]) {
+              initialized[index] = true;
+              pendingInitialSnapshots -= 1;
+            }
+            publish();
+          },
+          error => {
+            if (disposed || activeUidRef.current !== targetUid) return;
+            if (!initialized[index]) {
+              initialized[index] = true;
+              pendingInitialSnapshots -= 1;
+              publish();
+            }
+            onError?.(error);
+          },
+        ));
+      });
+    } catch (failure) {
+      disposed = true;
+      unsubscribers.forEach(unsubscribe => unsubscribe());
+      onSessions([], false);
+      onError?.(failure instanceof Error ? failure : new Error('Could not subscribe to focus sessions for this date range.'));
+      return () => {};
+    }
+
+    return () => {
+      disposed = true;
+      unsubscribers.forEach(unsubscribe => unsubscribe());
+    };
+  }, [uid]);
+
   const addSession = async (input: NewFocusSessionInput): Promise<string> => {
     if (!uid) throw new Error("User not authenticated");
 
@@ -498,12 +572,14 @@ function useFocusSessionsState() {
   const habitCredits = useMemo(() => focusHabitCredits(sessions, settings.dayBoundaryHour), [sessions, settings.dayBoundaryHour]);
 
   return {
+    workspaceUid: uid,
     sessions,
     habitCredits,
     loading,
     hasFullHistory,
     loadingHistory,
     acquireFullHistory,
+    subscribeToSessionRange,
     error,
     addSession,
     editSession,
