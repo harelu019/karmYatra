@@ -1,7 +1,7 @@
 import { JournalPrompts } from '@/components/JournalPrompts';
 import { DayRating } from '@/components/DayRating';
 import { useSettings } from '@/context/SettingsContext';
-import { journalForEntry, journalPatch, journalRatingScale, legacyJournalMethod, type JournalContent } from '@/utils/journalMethods';
+import { journalForEntry, journalPatch, journalRatingScale, type JournalContent } from '@/utils/journalMethods';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Dialog, DialogContent, DialogTitle } from '@/components/ui/dialog';
@@ -99,9 +99,9 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
 
   useEffect(() => {
     setEditing(false);
-    setDraftContent(journalForEntry(reflection, dateId < todayId ? legacyJournalMethod : settings.journalMethod));
+    setDraftContent(journalForEntry(reflection, settings.journalMethod));
     setDraftRating(reflection?.rating ?? 0);
-  }, [dateId, reflection, todayId, settings.journalMethod]);
+  }, [dateId, reflection, settings.journalMethod]);
 
   const timelineBlocks = useMemo(() => {
     if (!dateId) return [];

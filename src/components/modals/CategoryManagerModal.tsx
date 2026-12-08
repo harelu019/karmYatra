@@ -76,7 +76,7 @@ export function CategoryManagerModal({
   onClose,
   onSelectCategory,
 }: CategoryManagerModalProps) {
-  const { categories, addCategory, editCategory, archiveCategory, mergeCategories } = useCategories();
+  const { categories, addCategory, editCategory, mergeCategories, unassignAndArchiveCategory } = useCategories();
 
   const [isEditing, setIsEditing] = useState(false);
   const [editingCatId, setEditingCatId] = useState<string | null>(null);
@@ -86,6 +86,7 @@ export function CategoryManagerModal({
   const [isSubject, setIsSubject] = useState(false);
 
   const [confirmDeleteCat, setConfirmDeleteCat] = useState<Category | null>(null);
+  const [deleteTargetId, setDeleteTargetId] = useState<string>('');
 
 
   const startCreate = () => {
@@ -142,15 +143,20 @@ export function CategoryManagerModal({
 
   const handleDelete = async (cat: Category) => {
     try {
-      // Reallocate tasks from this category to general if needed
-      await mergeCategories(cat.id, 'cat_general');
+      const targetId = deleteTargetId && deleteTargetId !== cat.id ? deleteTargetId : '';
+      if (targetId) {
+        await mergeCategories(cat.id, targetId);
+      } else {
+        await unassignAndArchiveCategory(cat.id);
+      }
       toast.success(`Category "${cat.name}" removed`);
       if (selectedCategoryId === cat.id) {
-        onSelectCategory('cat_general');
+        onSelectCategory(targetId || null);
       }
       setConfirmDeleteCat(null);
-    } catch (err: any) {
-      toast.error(err?.message || 'Failed to delete category');
+      setDeleteTargetId('');
+    } catch (err: unknown) {
+      toast.error(err instanceof Error ? err.message : 'Failed to delete category');
     }
   };
 
@@ -195,13 +201,30 @@ export function CategoryManagerModal({
               <span>Delete &quot;{confirmDeleteCat.name}&quot;?</span>
             </div>
             <p className="text-xs text-muted-foreground">
-              Any tasks currently assigned to this category will be safely moved
-              to <strong>General</strong>.
+              Choose where to move linked tasks and focus sessions, or leave them <strong>Uncategorized</strong>.
             </p>
+            <select
+              value={deleteTargetId}
+              onChange={(e) => setDeleteTargetId(e.target.value)}
+              aria-label="Reassign linked items to"
+              className="w-full h-9 px-2.5 rounded-xl border border-border bg-background text-xs text-foreground"
+            >
+              <option value="">Uncategorized</option>
+              {categories
+                .filter((c) => c.id !== confirmDeleteCat.id)
+                .map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+            </select>
             <div className="flex items-center justify-end gap-2 pt-1">
               <button
                 type="button"
-                onClick={() => setConfirmDeleteCat(null)}
+                onClick={() => {
+                  setConfirmDeleteCat(null);
+                  setDeleteTargetId('');
+                }}
                 className="py-1.5 px-3 rounded-lg border border-border text-xs text-foreground hover:bg-muted"
               >
                 Cancel
@@ -359,9 +382,9 @@ export function CategoryManagerModal({
                   Ø
                 </div>
                 <div>
-                  <span className="font-semibold block">No Category</span>
+                  <span className="font-semibold block">Uncategorized</span>
                   <span className="text-[10px] text-muted-foreground">
-                    General unsorted task
+                    No category assigned
                   </span>
                 </div>
               </div>
@@ -373,12 +396,6 @@ export function CategoryManagerModal({
               {categories.map((cat) => {
                 const IconComp = ICON_MAP[cat.icon || 'Bookmark'] || Tag;
                 const isSelected = selectedCategoryId === cat.id;
-                const isDefaultSystem = [
-                  'cat_physics',
-                  'cat_chem',
-                  'cat_maths',
-                  'cat_general',
-                ].includes(cat.id);
 
                 return (
                   <div
@@ -426,19 +443,18 @@ export function CategoryManagerModal({
                       >
                         <Edit2 className="w-3.5 h-3.5" />
                       </button>
-                      {!isDefaultSystem && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setConfirmDeleteCat(cat);
-                          }}
-                          title="Delete category"
-                          className="p-1.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 opacity-0 group-hover:opacity-100 transition"
-                        >
-                          <Trash2 className="w-3.5 h-3.5" />
-                        </button>
-                      )}
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          setConfirmDeleteCat(cat);
+                          setDeleteTargetId('');
+                        }}
+                        title="Delete category"
+                        className="p-1.5 rounded-lg text-rose-400 hover:text-rose-300 hover:bg-rose-500/15 opacity-0 group-hover:opacity-100 transition"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
                     </div>
                   </div>
                 );

@@ -23,6 +23,8 @@ import { Slider } from '@/components/ui/slider';
 import { Switch } from '@/components/ui/switch';
 import { TimePickerField } from '@/components/ui/time-picker';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
+import { useCategories } from '@/hooks/useCategories';
+import { normalizeDefaultSubjectSettingValue, resolveDefaultFocusCategory } from '@/utils/categoryResolution';
 
 function SettingsNumberControl({
   label,
@@ -348,6 +350,7 @@ export default function SettingsPage() {
   } = useSettings();
 
   const { user, isLocalWorkspace, openDeviceWorkspace, switchToAccountWorkspace, signOut } = useAuth();
+  const { categories: userActiveCategories } = useCategories();
   const uid = user?.uid ?? "";
 
   const [activeCategory, setActiveCategory] = React.useState<SettingsCategory>(() => {
@@ -948,10 +951,24 @@ export default function SettingsPage() {
                       const disabledDesktopRuntime = def.category === "desktop" && !isDesktopApp();
                       const disabledByStartupOff = def.id === "startMinimized" && !settings.launchAtStartup;
                       const controlDisabled = disabledByLowResource || disabledDesktopRuntime || disabledByStartupOff;
-                      const selectOptions = def.options ? [
-                        ...def.options,
-                        ...(def.id === 'soundDefault' ? settings.ambientPresets.map(preset => ({ value: `preset:${preset.id}`, label: preset.name })) : []),
-                      ] : [];
+                      const selectOptions = def.id === 'defaultSubject'
+                        ? [
+                            { value: 'other', label: 'Uncategorized' },
+                            ...userActiveCategories.map((cat) => ({ value: cat.id, label: cat.name })),
+                          ]
+                        : def.options
+                          ? [
+                              ...def.options,
+                              ...(def.id === 'soundDefault' ? settings.ambientPresets.map(preset => ({ value: `preset:${preset.id}`, label: preset.name })) : []),
+                            ]
+                          : [];
+                      const isStaleDefaultSubject = def.id === 'defaultSubject'
+                        && Boolean(val)
+                        && val !== 'other'
+                        && !resolveDefaultFocusCategory(String(val), userActiveCategories);
+                      const selectValue = def.id === 'defaultSubject'
+                        ? normalizeDefaultSubjectSettingValue(String(val || ''), userActiveCategories)
+                        : String(val);
                       return (
                         <div
                           key={def.id}
@@ -977,6 +994,7 @@ export default function SettingsPage() {
                             </div>
                             <p className="text-[11px] text-muted-foreground leading-relaxed">
                               {def.description}
+                              {isStaleDefaultSubject && <span className="mt-1 block text-muted-foreground">Saved category was archived or deleted; new sessions use Uncategorized.</span>}
                               {disabledByLowResource && <span id="neumorphism-low-resource" className="mt-1 block text-primary">Currently disabled by low resource mode.</span>}
                               {disabledByStartupOff && !disabledDesktopRuntime && <span id="start-minimized-requires-startup" className="mt-1 block text-muted-foreground">Turn on Launch at startup above to use Start minimized.</span>}
                             </p>
@@ -1016,7 +1034,7 @@ export default function SettingsPage() {
                             ) : def.type === "select" && def.options ? (
                               <div className="flex items-center gap-2">
                                 <Select
-                                  value={String(val)}
+                                  value={selectValue}
                                   disabled={controlDisabled}
                                   onValueChange={(nextStr) => {
                                     const selected = selectOptions.find((option) => String(option.value) === nextStr);

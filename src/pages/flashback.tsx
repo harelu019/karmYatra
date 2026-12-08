@@ -8,6 +8,7 @@ import { EntryCompareView, type DayContextSummary } from "@/components/EntryComp
 import { EntryDetailModal } from "@/components/EntryDetailModal";
 import { useAuth } from "@/context/AuthContext";
 import { useActivityDay } from "@/hooks/useActivityDay";
+import { useCategories } from "@/hooks/useCategories";
 import { useChillSessions } from "@/hooks/useChillSessions";
 import { useDayCycle } from "@/hooks/useDayCycle";
 import { useFocusSessions } from "@/hooks/useFocusSessions";
@@ -37,6 +38,7 @@ export default function Flashback() {
   const { reflections, getReflectionByDate, error, isLoaded, acquireFullHistory: acquireReflectionsHistory } = useReflections();
   const { oldEntries, totalEntries, currentPick, pickRandom } = useRandomEntry(reflections, isLoaded);
   const { dayRecords } = useDayCycle();
+  const { allCategories } = useCategories();
   const { sessions: focusSessions, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { allTasks, acquireFullHistory: acquireTasksHistory } = useTasks();
@@ -123,6 +125,7 @@ export default function Flashback() {
         history: historyLogs,
         priorities: dayRecord?.topPriorities ?? [],
         rating: dayRecord?.summarySnapshot?.rating ?? 0,
+        categories: allCategories,
       });
 
       const habitsCompleted = historicalHabits.filter(
@@ -149,7 +152,7 @@ export default function Flashback() {
         endVarianceMinutes: dayRecord?.endVarianceMinutes,
       };
     };
-  }, [dayRecords, dayPlanCache, allTasks, savedHabits, allHabitRecords, historyLogs, today, boundaryHour, focusSessions, chillSessions]);
+  }, [dayRecords, dayPlanCache, allTasks, savedHabits, allHabitRecords, historyLogs, today, boundaryHour, focusSessions, chillSessions, allCategories]);
 
   const oldContext = useMemo(
     () => (currentPick ? buildDayContext(currentPick.date) : null),

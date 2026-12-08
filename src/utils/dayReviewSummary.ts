@@ -1,3 +1,5 @@
+import type { Category } from '../types/categories';
+import { buildCategoryLookupIndex, resolveCategoryReference } from './categoryResolution';
 import { focusIntervalOverlap } from './focusIntervals';
 import type { ChillSession } from '../types/chill';
 import { totalChillSeconds } from './chillTime';
@@ -35,8 +37,10 @@ export function focusSecondsWithin(session: FocusSession, start: number, end: nu
 export function buildDayReviewSummary(input: {
   dateId: string; todayId?: string; dayBoundaryHour: number; sessions: FocusSession[]; tasks: SegmentTask[];
   chillSessions?: ChillSession[]; habits: HabitDefinition[]; history: HabitHistory; priorities: string[]; rating: number;
+  categories?: readonly Category[];
 }): DaySummarySnapshot {
   const [start, end] = getReviewDayBounds(input.dateId, input.dayBoundaryHour);
+  const categoryIndex = input.categories ? buildCategoryLookupIndex(input.categories) : null;
   let total = 0, longest = 0, count = 0;
   const categories: Record<string, number> = {};
   const hours = new Array<number>(24).fill(0);
@@ -44,8 +48,10 @@ export function buildDayReviewSummary(input: {
     const seconds = focusSecondsWithin(session, start, end);
     if (!seconds) continue;
     total += seconds; longest = Math.max(longest, seconds); count++;
-    const category = session.categoryId || 'cat_general';
-    categories[category] = (categories[category] || 0) + seconds;
+    const categoryKey = categoryIndex
+      ? resolveCategoryReference(session, categoryIndex).key
+      : (session.categoryId || '__uncategorized__');
+    categories[categoryKey] = (categories[categoryKey] || 0) + seconds;
     // Walk actual local hour intervals, including DST changes.
     for (let cursor = start; cursor < end; cursor += 3_600_000) {
       hours[new Date(cursor).getHours()] += focusSecondsWithin(session, cursor, Math.min(end, cursor + 3_600_000));

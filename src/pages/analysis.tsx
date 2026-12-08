@@ -79,14 +79,14 @@ export default function Analysis() {
   } = useAnalysisReports();
 
   const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError, acquireFullHistory: acquireReflectionsHistory } = useReflections();
-  const { sessions: focusSessions, loading: focusLoading, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
+  const { sessions: focusSessions, loading: focusLoading, acquireFullHistory: acquireFocusHistory, assignCategoryToSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { allTasks, trashedTasks, loading: tasksLoading, acquireFullHistory: acquireTasksHistory } = useTasks();
   const { savedHabits, allHabitRecords, historyLogs, savedHabitsLoading } = useHabits();
   const { goals, loading: goalsLoading } = useGoals();
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
-  const { categories } = useCategories();
+  const { categories, allCategories } = useCategories();
   const { coreWhyNote, updateCoreWhyNote } = useCoreWhyNote();
 
   const [preset, setPreset] = useState<AnalysisRangePreset>('7d');
@@ -172,7 +172,7 @@ export default function Analysis() {
         reflections,
         weeklyReviews: allReviews,
         dayRecords,
-        categories,
+        categories: allCategories,
       }),
     [
       windowSpec,
@@ -190,7 +190,7 @@ export default function Analysis() {
       reflections,
       allReviews,
       dayRecords,
-      categories,
+      allCategories,
     ],
   );
 
@@ -546,7 +546,17 @@ export default function Analysis() {
           {/* Tab Panels */}
           <div key={activeTab} className="ui-enter-surface">
             {activeTab === 'overview' && (
-              <AnalysisOverviewTab telemetry={telemetry} onOpenDay={setInspectingDateId} />
+              <AnalysisOverviewTab
+                telemetry={telemetry}
+                categories={categories}
+                onReassignCategory={async (sessionIds, target) => {
+                  const count = await assignCategoryToSessions(sessionIds, target);
+                  toast.success(
+                    `Reassigned ${count} ${count === 1 ? 'session' : 'sessions'} to ${target.name}`,
+                  );
+                }}
+                onOpenDay={setInspectingDateId}
+              />
             )}
             {activeTab === 'trends' && (
               <AnalysisTrendsTab telemetry={telemetry} onOpenDay={setInspectingDateId} />

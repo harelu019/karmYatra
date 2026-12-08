@@ -139,10 +139,23 @@ export default function TasksPage() {
   const searchIndex = useMemo(() => (hasSearchQuery ? indexTaskSearch(tasks.allTasks) : EMPTY_SEARCH_INDEX), [hasSearchQuery, tasks.allTasks]);
   const categoryById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
   const goalById = useMemo(() => new Map(goals.map((goal) => [goal.id, goal])), [goals]);
+  const availableTags = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const task of tasks.allTasks) {
+      if (task.deletedAt) continue;
+      for (const raw of task.tags ?? []) {
+        const trimmed = raw.trim();
+        if (!trimmed) continue;
+        const key = trimmed.toLocaleLowerCase();
+        if (!map.has(key)) map.set(key, trimmed);
+      }
+    }
+    return Array.from(map.values()).sort((a, b) => a.localeCompare(b));
+  }, [tasks.allTasks]);
   const overdueCount = tasks.overdueTasks.length;
-  const { view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, status, schedule, repeat, duration, sort } = route;
-  const filterRoute = useMemo(() => ({ view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, status, schedule, repeat, duration, sort, search: deferredSearch, taskId: '' }),
-    [view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, status, schedule, repeat, duration, sort, deferredSearch]);
+  const { view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, tags, status, schedule, repeat, due, duration, estimateMin, estimateMax, sort, sortDir } = route;
+  const filterRoute = useMemo(() => ({ view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, tags, status, schedule, repeat, due, duration, estimateMin, estimateMax, sort, sortDir, search: deferredSearch, taskId: '' }),
+    [view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, tags, status, schedule, repeat, due, duration, estimateMin, estimateMax, sort, sortDir, deferredSearch]);
   const listKey = [route.view, displayedDate, upcoming ? windowStart : '', route.scope].join(':');
   const sections = useMemo(() => makeTaskListSections({
     route: filterRoute, todayId, savedTasks: tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex,
@@ -166,7 +179,7 @@ export default function TasksPage() {
   const selecting = !isRecurringView && !isGridView && (bulkMode || visibleSelection.size > 0);
   const pendingSection = visible.find((section) => section.id === 'pending');
   const pendingRows = pendingSection?.entries ?? [];
-  const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && !filtering;
+  const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && route.sortDir === 'asc' && !filtering;
   const count = sections.reduce((total, section) => total + section.entries.length, 0);
   const inspectorTask = route.taskId ? tasks.getTaskById(route.taskId) ?? null : null;
   const presentation = useMemo(() => placeTaskStatusOverlays(visible, statusOverlays, collapsed), [collapsed, statusOverlays, visible]);
@@ -318,7 +331,12 @@ export default function TasksPage() {
     }
     function onClearFilters() {
       setFiltersOpen(false);
-      updateRoute({ search: '', categoryId: '', categoryIds: [], goalId: '', priority: null, priorities: [], status: null, schedule: null, repeat: null, duration: null, sort: 'default', scope: 'view' });
+      updateRoute({
+        search: '', categoryId: '', categoryIds: [], goalId: '',
+        priority: null, priorities: [], tags: [], status: null,
+        schedule: null, repeat: null, due: null, duration: null,
+        estimateMin: null, estimateMax: null, sort: 'default', sortDir: 'asc', scope: 'view',
+      });
       setNotice('Filters cleared.');
     }
     function onNewItem() {
@@ -561,8 +579,8 @@ export default function TasksPage() {
   }
 
   const recurringFilter = useCallback((task: SegmentTask) => matchesTaskListFilters(
-    task, filterRoute, searchIndex, filterRoute.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean),
-  ), [filterRoute, searchIndex]);
+    task, filterRoute, searchIndex, filterRoute.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean), todayId,
+  ), [filterRoute, searchIndex, todayId]);
   const heading = route.view === 'day' ? displayedDate === tomorrow ? 'Tomorrow' : formatTaskDate(displayedDate, true) : titles[route.view];
   const captureDate = route.view === 'all' ? 'inbox' : (displayedDate || todayId);
   const captureLabel = captureDate === 'inbox' ? 'Plan later' : captureDate === todayId ? 'Today' : captureDate === tomorrow ? 'Tomorrow' : formatTaskDate(captureDate);
@@ -573,7 +591,23 @@ export default function TasksPage() {
   const canBulkAct = !filtering && selectedIds.length > 0 && selectedIds.every((id) => !rowActions.has(id) && !statusOverlays.has(id));
   const selectedTasks = visible.flatMap((section) => section.entries.filter(({ task }) => visibleSelection.has(task.id)).map(({ task }) => task));
   const showDate = route.view === 'all' || route.scope === 'all' || route.view === 'overdue' || route.view === 'history';
-  const hasFilters = Boolean(route.search || route.categoryIds.length || route.categoryId || route.goalId || route.priorities.length || route.priority || route.schedule || route.repeat || route.duration || route.status && route.view !== 'history');
+  const hasFilters = Boolean(
+    route.search
+    || route.categoryIds.length
+    || route.categoryId
+    || route.goalId
+    || route.priorities.length
+    || route.priority
+    || route.tags.length
+    || route.schedule
+    || route.repeat
+    || route.due
+    || route.duration
+    || route.estimateMin !== null
+    || route.estimateMax !== null
+    || ((route.sort !== 'default' || route.sortDir !== 'asc') && route.view !== 'recurring')
+    || (route.status && route.view !== 'history')
+  );
 
   useEffect(() => {
     if (!canBulkAct || modal || route.taskId) return;
@@ -625,6 +659,8 @@ export default function TasksPage() {
       <div className="workspace-page space-y-4">
         <TaskTrash open={trashOpen} onOpenChange={setTrashOpen} />
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
+          availableTags={availableTags}
+          matchCount={isGridView || isRecurringView ? undefined : count}
           overdueCount={overdueCount} templateCount={tasks.taskTemplates.length}
           canBulkEdit={!isRecurringView && !isGridView} bulkMode={selecting} bulkDisabled={!tasks.loading && visibleIds.size === 0}
           selectedCount={visibleSelection.size}

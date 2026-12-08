@@ -106,7 +106,7 @@ export function CoachingStudioPanel({
   const { savedHabits, allHabitRecords, historyLogs, loading: habitsLoading, error: habitsError, savedHabitsLoading, savedHabitsError } = useHabits();
   const { allReviews } = useWeeklyReview();
   const { dayRecords } = useDayCycle();
-  const { categories } = useCategories();
+  const { allCategories } = useCategories();
   const { saveAiResponse } = useAnalysisReports();
   const { coreWhyNote, saveState: whySavedState, updateCoreWhyNote } = useCoreWhyNote();
 
@@ -265,7 +265,7 @@ export function CoachingStudioPanel({
       reflections,
       weeklyReviews: allReviews,
       dayRecords,
-      categories,
+      categories: allCategories,
     });
   }, [
     externalTelemetry,
@@ -286,7 +286,7 @@ export function CoachingStudioPanel({
     reflections,
     allReviews,
     dayRecords,
-    categories,
+    allCategories,
   ]);
 
   const detailedExport = includeItemDetails && (includeTasks || includeHabits || includeGoals || includeFocus || includeWholeTruth);
@@ -318,7 +318,7 @@ export function CoachingStudioPanel({
       goals: includeGoals ? goals : [],
       dayRecords: includeWholeTruth ? dayRecords : [],
       focusSessions: includeFocus ? focusSessions : [],
-      categories: includeTasks ? categories : [],
+      categories: includeTasks ? allCategories : [],
       includeGoalLinks: includeGoals,
       includeNotes: includeItemNotes,
       includeWholeTruth,
@@ -326,7 +326,7 @@ export function CoachingStudioPanel({
       detailedExport, itemDetailsLoading, itemDetailsError, telemetry.window, todayId, boundaryHour,
       includeTasks, getTasksForDates, trashedTasks, includeWholeTruth, includeHabits, savedHabits,
       allHabitRecords, allDayHabitsMap, historyLogs, includeGoals, goals, dayRecords, includeFocus,
-      focusSessions, categories, includeItemNotes,
+      focusSessions, allCategories, includeItemNotes,
     ]);
 
   const hasAnySignal = useMemo(() => {

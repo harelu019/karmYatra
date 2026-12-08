@@ -107,3 +107,28 @@ export async function persistCategoryMerge(
     throw error;
   }
 }
+
+/** Unassigns a category from linked tasks and focus sessions before archiving it. */
+export async function persistCategoryUnassignAndArchive(
+  db: Firestore,
+  uid: string,
+  sourceId: string,
+): Promise<void> {
+  const sourceRef = doc(db, 'users', uid, 'categories', sourceId);
+  for (const name of ['segmentTasks', 'focusSessions']) {
+    const snapshot = await getDocs(query(collection(db, 'users', uid, name), where('categoryId', '==', sourceId)));
+    for (let offset = 0; offset < snapshot.docs.length; offset += WRITE_CHUNK_SIZE) {
+      const batch = writeBatch(db);
+      snapshot.docs.slice(offset, offset + WRITE_CHUNK_SIZE).forEach((item) => {
+        batch.update(item.ref, {
+          categoryId: null,
+          ...(name === 'focusSessions' ? { subject: null } : {}),
+        });
+      });
+      await batch.commit();
+    }
+  }
+  const nowIso = new Date().toISOString();
+  await writeBatch(db).update(sourceRef, { archivedAt: nowIso, updatedAt: nowIso }).commit();
+}
+

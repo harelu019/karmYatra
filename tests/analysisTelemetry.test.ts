@@ -457,3 +457,78 @@ test('compileFivePillarDigest and generateCoachingPrompt produce accurate zero-h
   });
   assert.match(brutalToughLove, /Brutal Truth · Caring Tough Love/);
 });
+
+test('computeAnalysisTelemetry groups archived categories and labels unassigned sessions Uncategorized without phantom defaults', () => {
+  const window = resolveAnalysisWindow({
+    preset: '7d',
+    todayId: '2026-11-12',
+    weekStartsOn: 'monday',
+  });
+
+  const archivedChem: Category = {
+    id: 'cat-archived-chem',
+    name: 'Organic Chem',
+    color: '#ef4444',
+    icon: 'Flame',
+    order: 2,
+    isSubject: true,
+    createdAt: '2026-01-01T00:00:00Z',
+    archivedAt: '2026-11-01T00:00:00Z',
+  };
+
+  const telemetry = computeAnalysisTelemetry({
+    window,
+    todayId: '2026-11-12',
+    dayBoundaryHour: 4,
+    weekStartsOn: 'monday',
+    focusSessions: [
+      {
+        id: 'fs-active',
+        schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 1800,
+        mode: 'flow', phase: 'focus', durationSeconds: 1800,
+        startedAt: localIso('2026-11-12', 9, 0), endedAt: localIso('2026-11-12', 9, 30),
+        categoryId: 'cat-physics', completed: true,
+      },
+      {
+        id: 'fs-legacy-other',
+        schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 900,
+        mode: 'flow', phase: 'focus', durationSeconds: 900,
+        startedAt: localIso('2026-11-12', 10, 0), endedAt: localIso('2026-11-12', 10, 15),
+        subject: 'other', completed: true,
+      },
+      {
+        id: 'fs-archived',
+        schemaVersion: 1, uid: 'u1', createdAt: '2026-01-01T00:00:00Z', updatedAt: '2026-01-01T00:00:00Z', targetDurationSeconds: 1200,
+        mode: 'flow', phase: 'focus', durationSeconds: 1200,
+        startedAt: localIso('2026-11-12', 11, 0), endedAt: localIso('2026-11-12', 11, 20),
+        categoryId: 'cat-archived-chem', subject: 'Organic Chem', completed: true,
+      },
+    ],
+    chillSessions: [],
+    tasks: [],
+    habits: [],
+    habitHistory: {},
+    goals: [],
+    reflections: [],
+    weeklyReviews: [],
+    categories: [...CATEGORIES, archivedChem],
+  });
+
+  const names = telemetry.focus.categories.map((c) => c.name);
+  assert.equal(names.includes('General'), false);
+  assert.equal(names.includes('Work'), false);
+
+  const uncat = telemetry.focus.categories.find((c) => c.kind === 'uncategorized');
+  assert.ok(uncat);
+  assert.equal(uncat.name, 'Uncategorized');
+  assert.equal(uncat.seconds, 900);
+  assert.deepEqual(uncat.sessionIds, ['fs-legacy-other']);
+
+  const archived = telemetry.focus.categories.find((c) => c.kind === 'archived_group');
+  assert.ok(archived);
+  assert.equal(archived.name, 'Archived');
+  assert.equal(archived.seconds, 1200);
+  assert.equal(archived.archivedItems?.length, 1);
+  assert.equal(archived.archivedItems?.[0].name, 'Organic Chem');
+});
+

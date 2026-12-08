@@ -4,9 +4,11 @@ import { Button } from '@/components/ui/button';
 import { DateField } from '@/components/ui/date-field';
 import { Dialog, DialogClose, DialogContent, DialogDescription, DialogTitle } from '@/components/ui/dialog';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
+import { useCategories } from '@/hooks/useCategories';
 import { useTasks } from '@/hooks/useTasks';
 import { toast } from '@/lib/toast';
-import { FocusSession, FocusSubject } from '@/types/focus';
+import { FocusSession } from '@/types/focus';
+import { resolveCategoryReference } from '@/utils/categoryResolution';
 import { formatDurationSeconds } from '@/utils/focusTime';
 
 interface EditSessionModalProps {
@@ -105,10 +107,16 @@ function EditSessionDialogContent({
   anchorElement?: HTMLElement | null;
 }) {
   const { allTasks } = useTasks();
+  const { categories, allCategories } = useCategories();
+
+  const initialResolved = React.useMemo(
+    () => resolveCategoryReference(session, allCategories),
+    [session, allCategories],
+  );
 
   const [startedAt, setStartedAt] = React.useState(() => toLocalDateTimeInput(session.startedAt));
   const [endedAt, setEndedAt] = React.useState(() => toLocalDateTimeInput(session.endedAt));
-  const [subject, setSubject] = React.useState<FocusSubject>((session.subject as FocusSubject) || 'other');
+  const [selectedCategoryId, setSelectedCategoryId] = React.useState<string>(() => initialResolved.categoryId ?? '');
   const [taskId, setTaskId] = React.useState<string>(session.taskId || '');
   const [rating, setRating] = React.useState<number | undefined>(
     typeof session.rating === 'number' && session.rating >= 1 && session.rating <= 5 ? session.rating : undefined,
@@ -122,7 +130,7 @@ function EditSessionDialogContent({
   React.useEffect(() => {
     setStartedAt(toLocalDateTimeInput(session.startedAt));
     setEndedAt(toLocalDateTimeInput(session.endedAt));
-    setSubject((session.subject as FocusSubject) || 'other');
+    setSelectedCategoryId(resolveCategoryReference(session, allCategories).categoryId ?? '');
     setTaskId(session.taskId || '');
     setRating(
       typeof session.rating === 'number' && session.rating >= 1 && session.rating <= 5
@@ -132,7 +140,7 @@ function EditSessionDialogContent({
     setNotes(session.notes || session.ratingNote || '');
     setConfirmDelete(false);
     setError('');
-  }, [session]);
+  }, [session, allCategories]);
 
   const oldStart = Date.parse(session.startedAt);
   const oldEnd = Date.parse(session.endedAt);
@@ -174,6 +182,7 @@ function EditSessionDialogContent({
     try {
       const linked = allTasks.find((t) => t.id === taskId);
       const trimmedNotes = notes.trim();
+      const chosenCategory = allCategories.find((c) => c.id === selectedCategoryId) ?? null;
       await onSave(session.id, {
         startedAt: new Date(previewStart).toISOString(),
         endedAt: new Date(previewEnd).toISOString(),
@@ -186,7 +195,8 @@ function EditSessionDialogContent({
               })),
             }
           : {}),
-        subject,
+        categoryId: chosenCategory?.id ?? null,
+        subject: chosenCategory?.name ?? null,
         taskId: linked ? linked.id : null,
         taskTitle: linked ? linked.title : null,
         rating: rating ?? undefined,
@@ -257,14 +267,11 @@ function EditSessionDialogContent({
               <span className="text-muted-foreground">Total focus</span>
               <div className="flex flex-wrap items-center gap-2 font-mono tabular-nums">
                 <span className="font-semibold text-foreground">{derivedLabel}</span>
-                {session.subject && (
-                  <>
-                    <span aria-hidden="true" className="text-muted-foreground/50">·</span>
-                    <span className="font-sans text-muted-foreground capitalize">
-                      {session.subject === 'other' ? 'General' : session.subject}
-                    </span>
-                  </>
-                )}
+                <span aria-hidden="true" className="text-muted-foreground/50">·</span>
+                <span className="inline-flex items-center gap-1.5 font-sans text-muted-foreground">
+                  <span className="h-2 w-2 rounded-full shrink-0" style={{ backgroundColor: initialResolved.color }} />
+                  {initialResolved.displayLabel}
+                </span>
               </div>
             </div>
 
@@ -303,13 +310,23 @@ function EditSessionDialogContent({
             <div className="grid gap-4 sm:grid-cols-2">
               <label className="block space-y-1.5">
                 <span className="block text-xs font-medium text-muted-foreground">Focus category</span>
-                <input
-                  type="text"
-                  value={subject === 'other' ? '' : subject}
-                  onChange={(event) => setSubject(event.target.value.trimStart() || 'other')}
-                  placeholder="General, work, learning..."
-                  className="h-9 w-full rounded-xl border border-border/80 bg-background px-3 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-colors"
-                />
+                <select
+                  value={selectedCategoryId}
+                  onChange={(event) => setSelectedCategoryId(event.target.value)}
+                  className="h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-primary/25 focus:border-primary transition-colors"
+                >
+                  <option value="">Uncategorized</option>
+                  {categories.map((cat) => (
+                    <option key={cat.id} value={cat.id}>
+                      {cat.name}
+                    </option>
+                  ))}
+                  {initialResolved.kind === 'archived' && initialResolved.categoryId && !categories.some((c) => c.id === initialResolved.categoryId) && (
+                    <option value={initialResolved.categoryId}>
+                      {initialResolved.displayLabel}
+                    </option>
+                  )}
+                </select>
               </label>
 
               <label className="block space-y-1.5">

@@ -281,3 +281,106 @@ test('duration filter buckets compose cleanly in All view and nextProgressiveCou
   assert.equal(nextProgressiveCount(24, 0, 28), 0);
 });
 
+test('sort directions, new sort modes, tags, due status, and custom estimate range compose accurately', () => {
+  const saved: SegmentTask[] = [
+    task('t-a', {
+      title: 'Alpha task',
+      order: 1,
+      priority: 1,
+      estimatedMinutes: 15,
+      dueDate: '2026-11-10', // overdue relative to today (2026-11-11)
+      tags: ['Urgent', 'Physics'],
+      createdAt: '2026-11-01T08:00:00Z',
+    }),
+    task('t-b', {
+      title: 'Beta task',
+      order: 2,
+      priority: 3,
+      estimatedMinutes: 50,
+      dueDate: today,
+      tags: ['Deep'],
+      createdAt: '2026-11-03T08:00:00Z',
+    }),
+    task('t-c', {
+      title: 'Gamma task',
+      order: 3,
+      dueDate: tomorrow,
+      tags: ['urgent'],
+      createdAt: '2026-11-02T08:00:00Z',
+    }),
+    task('t-d', {
+      title: 'Delta task',
+      order: 4,
+      estimatedMinutes: 30,
+      createdAt: '2026-11-04T08:00:00Z',
+    }),
+  ];
+
+  // Reversed default order
+  assert.deepEqual(
+    sections('sort=default&dir=desc', saved)[0].entries.map(({ task }) => task.id),
+    ['t-d', 't-c', 't-b', 't-a'],
+  );
+
+  // Estimate sort asc & desc keep unestimated (t-c) at the bottom in both directions
+  assert.deepEqual(
+    sections('sort=estimate&dir=asc', saved)[0].entries.map(({ task }) => task.id),
+    ['t-a', 't-d', 't-b', 't-c'],
+  );
+  assert.deepEqual(
+    sections('sort=estimate&dir=desc', saved)[0].entries.map(({ task }) => task.id),
+    ['t-b', 't-d', 't-a', 't-c'],
+  );
+
+  // Due date sort asc & desc keep no-due (t-d) at the bottom
+  assert.deepEqual(
+    sections('sort=dueDate&dir=asc', saved)[0].entries.map(({ task }) => task.id),
+    ['t-a', 't-b', 't-c', 't-d'],
+  );
+  assert.deepEqual(
+    sections('sort=dueDate&dir=desc', saved)[0].entries.map(({ task }) => task.id),
+    ['t-c', 't-b', 't-a', 't-d'],
+  );
+
+  // Created date sort desc
+  assert.deepEqual(
+    sections('sort=createdAt&dir=desc', saved)[0].entries.map(({ task }) => task.id),
+    ['t-d', 't-b', 't-c', 't-a'],
+  );
+
+  // Custom estimate range filters
+  assert.deepEqual(
+    sections('estMin=20&estMax=55', saved)[0].entries.map(({ task }) => task.id),
+    ['t-b', 't-d'],
+  );
+  assert.deepEqual(
+    sections('estMin=0&estMax=20', saved)[0].entries.map(({ task }) => task.id),
+    ['t-a', 't-c'],
+  );
+  assert.deepEqual(sections('estMin=60&estMax=20', saved), []);
+
+  // Multi-tag matching (case-insensitive)
+  assert.deepEqual(
+    sections('tags=urgent', saved)[0].entries.map(({ task }) => task.id),
+    ['t-a', 't-c'],
+  );
+
+  // Due status filters
+  assert.deepEqual(sections('due=overdue', saved)[0].entries.map(({ task }) => task.id), ['t-a']);
+  assert.deepEqual(sections('due=due_today', saved)[0].entries.map(({ task }) => task.id), ['t-b']);
+  assert.deepEqual(sections('due=due_upcoming', saved)[0].entries.map(({ task }) => task.id), ['t-c']);
+  assert.deepEqual(sections('due=no_due', saved)[0].entries.map(({ task }) => task.id), ['t-d']);
+  assert.deepEqual(sections('due=has_due', saved)[0].entries.map(({ task }) => task.id), ['t-a', 't-b', 't-c']);
+
+  // Route URL roundtrip preserves new params cleanly
+  const route = parseTaskListRoute('?view=all&tags=Urgent,Physics&due=overdue&estMin=15&estMax=45&sort=estimate&dir=desc');
+  assert.deepEqual(route.tags, ['Urgent', 'Physics']);
+  assert.equal(route.due, 'overdue');
+  assert.equal(route.estimateMin, 15);
+  assert.equal(route.estimateMax, 45);
+  assert.equal(route.sort, 'estimate');
+  assert.equal(route.sortDir, 'desc');
+  assert.deepEqual(parseTaskListRoute(taskListHref(route).split('?')[1]), route);
+});
+
+

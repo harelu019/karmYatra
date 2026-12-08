@@ -11,8 +11,14 @@ import {
   getSessionFocusDayId,
   GranularityRange,
 } from "@/utils/focusTime";
-import { FocusMode, FocusSession, FocusSubject } from "@/types/focus";
+import { FocusMode, FocusSession } from "@/types/focus";
+import { useCategories } from "@/hooks/useCategories";
 import { useSettings } from "@/context/SettingsContext";
+import {
+  buildCategoryLookupIndex,
+  buildSessionCategoryFilterOptions,
+  resolveCategoryReference,
+} from "@/utils/categoryResolution";
 import { MiniBarChart, MiniDonutChart } from "@/components/charts/MiniCharts";
 import {
   Calendar,
@@ -21,6 +27,7 @@ import {
   TrendingUp,
   Clock,
   Flame,
+  FolderInput,
   Target,
   Award,
   Download,
@@ -38,12 +45,17 @@ import { addDays, subDays, addWeeks, subWeeks, addMonths, subMonths, addYears, s
 import { ManualSessionModal } from "./ManualSessionModal";
 import { EditSessionModal } from "./EditSessionModal";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
+import { toast } from "@/lib/toast";
 
 interface FocusStatsViewProps {
   sessions: FocusSession[];
   onAddSession: (session: NewFocusSessionInput) => Promise<string>;
   onEditSession: (sessionId: string, edits: Partial<FocusSession>) => Promise<void>;
   onDeleteSession: (sessionId: string) => Promise<void>;
+  onAssignCategory?: (
+    sessionIds: readonly string[],
+    targetCategory: { id: string; name: string } | null,
+  ) => Promise<number>;
   onExport: (format: "json" | "csv") => void;
   todayFocusSeconds: number;
 }
@@ -53,16 +65,37 @@ export function FocusStatsView({
   onAddSession,
   onEditSession,
   onDeleteSession,
+  onAssignCategory,
   onExport,
   todayFocusSeconds,
 }: FocusStatsViewProps) {
   const { settings } = useSettings();
+  const { categories: activeCategories, allCategories } = useCategories();
 
   const [granularity, setGranularity] = React.useState<"day" | "week" | "month" | "year" | "all">("day");
   const [anchorDate, setAnchorDate] = React.useState<Date>(() => parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
   const [selectedSessionToEdit, setSelectedSessionToEdit] = React.useState<FocusSession | null>(null);
   const [editOpener, setEditOpener] = React.useState<HTMLElement | null>(null);
   const [isManualModalOpen, setIsManualModalOpen] = React.useState(false);
+  const [reassignOpen, setReassignOpen] = React.useState(false);
+  const [reassigning, setReassigning] = React.useState(false);
+  const reassignRef = React.useRef<HTMLDivElement>(null);
+
+  React.useEffect(() => {
+    if (!reassignOpen) return;
+    const onDown = (e: MouseEvent) => {
+      if (reassignRef.current && !reassignRef.current.contains(e.target as Node)) setReassignOpen(false);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setReassignOpen(false);
+    };
+    document.addEventListener("mousedown", onDown);
+    document.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onDown);
+      document.removeEventListener("keydown", onKey);
+    };
+  }, [reassignOpen]);
 
   // Filters for session history
   const [historySearch, setHistorySearch] = React.useState("");
@@ -88,8 +121,10 @@ export function FocusStatsView({
   }, [granularity, anchorDate, settings.weekStartsOn, settings.dayBoundaryHour]);
 
   const metrics = React.useMemo(() => {
-    return computeFocusMetrics(sessions, range, settings.dayBoundaryHour);
-  }, [sessions, range, settings.dayBoundaryHour]);
+    return computeFocusMetrics(sessions, range, settings.dayBoundaryHour, allCategories);
+  }, [sessions, range, settings.dayBoundaryHour, allCategories]);
+
+  const categoryIndex = React.useMemo(() => buildCategoryLookupIndex(allCategories), [allCategories]);
 
   const streaks = React.useMemo(() => {
     return calculateFocusStreaks(sessions, settings.dayBoundaryHour);
@@ -129,15 +164,37 @@ export function FocusStatsView({
   const todayFocusMinutes = Math.round(todayFocusSeconds / 60);
   const goalProgressPercent = Math.min(100, Math.round((todayFocusMinutes / dailyGoalMinutes) * 100));
 
-  const focusCategories = React.useMemo(() => Object.entries(metrics.subjectMinutes)
+  const focusCategories = React.useMemo(() => Object.entries(metrics.categoryMinutes ?? {})
     .filter(([, minutes]) => minutes > 0)
     .sort((a, b) => b[1] - a[1])
-    .map(([key, minutes], index) => ({
-      key,
-      name: key === 'other' ? 'General' : key.replace(/\b\w/g, (character) => character.toUpperCase()),
-      value: minutes,
-      color: ['#3b82f6', '#10b981', '#f59e0b', '#8b5cf6', '#ec4899', '#06b6d4'][index % 6],
-    })), [metrics.subjectMinutes]);
+    .map(([key, minutes]) => {
+      const resolved = resolveCategoryReference({ categoryId: key }, categoryIndex);
+      return {
+        key,
+        name: resolved.displayLabel,
+        kind: resolved.kind,
+        value: minutes,
+        color: resolved.color,
+      };
+    }), [metrics.categoryMinutes, categoryIndex]);
+
+  const uncategorizedRangeSessionIds = React.useMemo(() => {
+    const startId = format(range.startDate, "yyyy-MM-dd");
+    const endId = format(range.endDate, "yyyy-MM-dd");
+    return sessions
+      .filter((s) => {
+        if (s.phase !== "focus") return false;
+        const dayId = getSessionFocusDayId(s, settings.dayBoundaryHour);
+        if (dayId < startId || dayId > endId) return false;
+        return resolveCategoryReference(s, categoryIndex).kind === "uncategorized";
+      })
+      .map((s) => s.id);
+  }, [sessions, range.startDate, range.endDate, settings.dayBoundaryHour, categoryIndex]);
+
+  const categoryFilterOptions = React.useMemo(
+    () => buildSessionCategoryFilterOptions(sessions, allCategories),
+    [sessions, allCategories],
+  );
 
   // Chart data: daily bars or hourly bars
   const chartData = React.useMemo(() => {
@@ -170,16 +227,17 @@ export function FocusStatsView({
     return sessions.filter((s) => {
       if (historyDate && getSessionFocusDayId(s, settings.dayBoundaryHour) !== historyDate) return false;
       if (modeFilter !== "all" && s.mode !== modeFilter) return false;
-      if (subjectFilter !== "all" && (s.subject || "other").toLowerCase() !== subjectFilter) return false;
+      const resolved = resolveCategoryReference(s, categoryIndex);
+      if (subjectFilter !== "all" && resolved.key !== subjectFilter) return false;
       if (q) {
         const matchTitle = s.taskTitle?.toLowerCase().includes(q) || s.taskAttributions?.some(part => part.taskTitle?.toLowerCase().includes(q));
         const matchNotes = s.notes?.toLowerCase().includes(q);
-        const matchSubj = s.subject?.toLowerCase().includes(q);
+        const matchSubj = resolved.displayLabel.toLowerCase().includes(q);
         if (!matchTitle && !matchNotes && !matchSubj) return false;
       }
       return true;
     });
-  }, [sessions, modeFilter, subjectFilter, historySearch, historyDate, settings.dayBoundaryHour]);
+  }, [sessions, modeFilter, subjectFilter, historySearch, historyDate, settings.dayBoundaryHour, categoryIndex]);
 
   // Task breakdown: aggregated time per task
   const taskBreakdown = React.useMemo(() => {
@@ -432,7 +490,59 @@ export function FocusStatsView({
         <div className="lg:col-span-4 flex flex-col gap-4">
           {/* Subject Distribution Donut */}
           <div className="p-5 rounded-3xl border border-border/60 app-panel-fill flex flex-col gap-3">
-            <h4 className="font-semibold text-sm text-foreground">Focus Categories</h4>
+            <div className="flex items-center justify-between gap-2">
+              <h4 className="font-semibold text-sm text-foreground">Focus Categories</h4>
+              {onAssignCategory && uncategorizedRangeSessionIds.length > 0 && (
+                <div className="relative" ref={reassignRef}>
+                  <button
+                    type="button"
+                    disabled={activeCategories.length === 0 || reassigning}
+                    onClick={() => setReassignOpen((prev) => !prev)}
+                    aria-expanded={reassignOpen}
+                    title={activeCategories.length === 0 ? "Create an active category first" : "Reassign Uncategorized sessions"}
+                    className="inline-flex items-center gap-1 rounded-lg border border-border/60 bg-background/60 px-2 py-1 text-[10px] font-semibold text-muted-foreground hover:border-primary/40 hover:text-foreground disabled:opacity-45 whitespace-nowrap transition-colors"
+                  >
+                    <FolderInput className="w-3 h-3" />
+                    <span>Reassign Uncategorized</span>
+                  </button>
+                  {reassignOpen && activeCategories.length > 0 && (
+                    <div
+                      role="menu"
+                      aria-label="Reassign uncategorized focus sessions"
+                      className="app-popup-surface absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-border/75 bg-popover p-1 shadow-xl"
+                    >
+                      <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                        Move {uncategorizedRangeSessionIds.length} {uncategorizedRangeSessionIds.length === 1 ? "session" : "sessions"} to
+                      </p>
+                      <div className="max-h-48 overflow-y-auto">
+                        {activeCategories.map((cat) => (
+                          <button
+                            key={cat.id}
+                            type="button"
+                            role="menuitem"
+                            disabled={reassigning}
+                            onClick={async () => {
+                              setReassigning(true);
+                              try {
+                                const count = await onAssignCategory(uncategorizedRangeSessionIds, { id: cat.id, name: cat.name });
+                                toast.success(`Reassigned ${count} ${count === 1 ? "session" : "sessions"} to ${cat.name}`);
+                                setReassignOpen(false);
+                              } finally {
+                                setReassigning(false);
+                              }
+                            }}
+                            className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-popover-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                          >
+                            <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: cat.color }} />
+                            <span className="truncate">{cat.name}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              )}
+            </div>
             <div className="h-40 w-full flex items-center justify-center">
               <MiniDonutChart
                 data={subjectPieData}
@@ -441,7 +551,7 @@ export function FocusStatsView({
                 renderTooltip={(entry) => (
                   <div className="app-glass-surface rounded-xl border border-border bg-card p-2 text-xs shadow-xl">
                     <p className="font-bold text-foreground">{entry.name}</p>
-                    <p className="text-primary font-mono">{entry.value} mins</p>
+                    <p className="text-primary font-mono tabular-nums">{entry.value} mins</p>
                   </div>
                 )}
               />
@@ -450,10 +560,10 @@ export function FocusStatsView({
             {/* Focus category totals */}
             <div className="grid grid-cols-2 gap-2 pt-2 border-t border-border/40 text-xs">
               {focusCategories.map(({ key, name, value, color }) => (
-                <div key={key} className="flex items-center gap-1.5">
-                  <span className="h-2.5 w-2.5 rounded-full" style={{ backgroundColor: color }} />
+                <div key={key} className="flex items-center gap-1.5 min-w-0">
+                  <span className="h-2.5 w-2.5 shrink-0 rounded-full" style={{ backgroundColor: color }} />
                   <span className="truncate text-muted-foreground">{name}:</span>
-                  <span className="ml-auto font-mono font-bold text-foreground">{value}m</span>
+                  <span className="ml-auto font-mono font-bold tabular-nums text-foreground">{value}m</span>
                 </div>
               ))}
             </div>
@@ -544,8 +654,8 @@ export function FocusStatsView({
               className="px-2.5 py-1 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground"
             >
               <option value="all">All categories</option>
-              {Array.from(new Set(sessions.map((session) => (session.subject || 'other').toLowerCase()))).sort().map((subject) => (
-                <option key={subject} value={subject}>{subject === 'other' ? 'General' : subject}</option>
+              {categoryFilterOptions.map((option) => (
+                <option key={option.key} value={option.key}>{option.label}</option>
               ))}
             </select>
           </div>
@@ -560,6 +670,7 @@ export function FocusStatsView({
           ) : (
             filteredHistory.slice(0, historyLimit).map((s) => {
               const sessionDate = parseISO(s.startedAt);
+              const resolved = resolveCategoryReference(s, categoryIndex);
               return (
                 <div
                   key={s.id}
@@ -581,11 +692,10 @@ export function FocusStatsView({
                         <span className="font-semibold text-foreground">
                           {s.taskAttributions?.length ? s.taskAttributions.map(part => part.taskTitle || "Unlinked Focus").join(" → ") : s.taskTitle || "Unlinked Focus"}
                         </span>
-                        {s.subject && (
-                          <span className="px-2 py-0.5 rounded-md text-[10px] uppercase font-bold bg-muted text-muted-foreground border border-border/40">
-                            {s.subject}
-                          </span>
-                        )}
+                        <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-muted text-muted-foreground border border-border/40">
+                          <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: resolved.color }} />
+                          <span>{resolved.displayLabel}</span>
+                        </span>
                         {s.rating && (
                           <span className="flex items-center text-amber-400 text-[11px] font-bold">
                             {s.rating} ★

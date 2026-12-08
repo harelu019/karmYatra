@@ -2,19 +2,24 @@ import type { SegmentTask, TaskPriority, TaskStatus } from '@/types/tasks';
 import { parseLocalDateId, toLocalDateId } from './localDate';
 
 const views = ['all', 'today', 'day', 'upcoming', 'overdue', 'recurring', 'history', 'grid'] as const;
-const sorts = ['default', 'date', 'priority', 'title'] as const;
+const sorts = ['default', 'date', 'priority', 'title', 'estimate', 'dueDate', 'createdAt'] as const;
+const sortDirections = ['asc', 'desc'] as const;
 const statuses = ['pending', 'finished', 'dropped'] as const;
 const scheduleFilters = ['unscheduled', 'scheduled', 'timed', 'untimed'] as const;
 const repeatFilters = ['non_repeating', 'repeating'] as const;
 const durationFilters = ['quick', 'medium', 'deep', 'unestimated'] as const;
+const dueFilters = ['has_due', 'overdue', 'due_today', 'due_upcoming', 'no_due'] as const;
 export const UNCATEGORIZED_FILTER = '__none__';
 export const TASK_LIST_WINDOW = 14;
 export const TASK_LIST_PAGE_SIZE = 80;
 export const TASK_SELECTION_LIMIT = 450;
 
+export type TaskSortMode = typeof sorts[number];
+export type TaskSortDirection = typeof sortDirections[number];
 export type TaskScheduleFilter = typeof scheduleFilters[number];
 export type TaskRepeatFilter = typeof repeatFilters[number];
 export type TaskDurationFilter = typeof durationFilters[number];
+export type TaskDueFilter = typeof dueFilters[number];
 
 export function isUnscheduledTask(task: Pick<SegmentTask, 'isInbox' | 'dateId'>): boolean {
   return Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
@@ -48,11 +53,16 @@ export interface TaskListRoute {
   goalId: string;
   priority: TaskPriority | null;
   priorities: readonly TaskPriority[];
+  tags: readonly string[];
   status: TaskStatus | null;
   schedule: TaskScheduleFilter | null;
   repeat: TaskRepeatFilter | null;
+  due: TaskDueFilter | null;
   duration: TaskDurationFilter | null;
-  sort: typeof sorts[number];
+  estimateMin: number | null;
+  estimateMax: number | null;
+  sort: TaskSortMode;
+  sortDir: TaskSortDirection;
 }
 
 function isOneOf<T extends string>(values: readonly T[], value: string): value is T {
@@ -77,6 +87,31 @@ function parsePriorities(params: URLSearchParams): TaskPriority[] {
   return [...new Set(raw)].sort((a, b) => a - b);
 }
 
+function parseTagsParam(params: URLSearchParams): string[] {
+  const raw = params.get('tags');
+  if (!raw) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const part of raw.split(',')) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLocaleLowerCase();
+    if (!seen.has(key)) {
+      seen.add(key);
+      out.push(trimmed);
+    }
+  }
+  return out;
+}
+
+function parseEstimateBound(value: string): number | null {
+  const trimmed = value.trim();
+  if (!trimmed) return null;
+  const parsed = Number(trimmed);
+  if (!Number.isFinite(parsed) || parsed < 0) return null;
+  return Math.floor(parsed);
+}
+
 export function parseTaskListRoute(search: string): TaskListRoute {
   const params = new URLSearchParams(search);
   const read = (key: string) => params.get(key) ?? '';
@@ -84,12 +119,17 @@ export function parseTaskListRoute(search: string): TaskListRoute {
   const start = parseLocalDateId(read('start')) ? read('start') : '';
   const view = read('view');
   const sort = read('sort');
+  const sortDir = read('dir');
   const status = read('status');
   const schedule = read('schedule');
   const repeat = read('repeat');
+  const due = read('due');
   const duration = read('duration');
+  const estimateMin = parseEstimateBound(read('estMin'));
+  const estimateMax = parseEstimateBound(read('estMax'));
   const categoryIds = parseCategoryIds(params);
   const priorities = parsePriorities(params);
+  const tags = parseTagsParam(params);
   const query = read('search').slice(0, 200);
   const goalId = read('goalId');
   // Old goal/search links were workspace-wide. Explicit scope takes precedence.
@@ -109,11 +149,16 @@ export function parseTaskListRoute(search: string): TaskListRoute {
     goalId,
     priority: singlePriority,
     priorities,
+    tags,
     status: eligibleStatus ? status : null,
     schedule: isOneOf(scheduleFilters, schedule) ? schedule : null,
     repeat: isOneOf(repeatFilters, repeat) ? repeat : null,
+    due: isOneOf(dueFilters, due) ? due : null,
     duration: isOneOf(durationFilters, duration) ? duration : null,
+    estimateMin,
+    estimateMax,
     sort: isOneOf(sorts, sort) ? sort : 'default',
+    sortDir: isOneOf(sortDirections, sortDir) ? sortDir : 'asc',
   };
 }
 
@@ -132,11 +177,16 @@ export function taskListHref(route: TaskListRoute): string {
   const pris = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
   if (pris.length === 1) query.set('priority', String(pris[0]));
   else if (pris.length > 1) query.set('priorities', pris.join(','));
+  if (route.tags.length) query.set('tags', route.tags.join(','));
   if (route.status) query.set('status', route.status);
   if (route.schedule) query.set('schedule', route.schedule);
   if (route.repeat) query.set('repeat', route.repeat);
+  if (route.due) query.set('due', route.due);
   if (route.duration) query.set('duration', route.duration);
+  if (route.estimateMin !== null && route.estimateMin >= 0) query.set('estMin', String(route.estimateMin));
+  if (route.estimateMax !== null && route.estimateMax >= 0) query.set('estMax', String(route.estimateMax));
   if (route.sort !== 'default') query.set('sort', route.sort);
+  if (route.sortDir === 'desc') query.set('dir', 'desc');
   return query.size ? `/tasks?${query}` : '/tasks';
 }
 
@@ -210,6 +260,7 @@ export function matchesTaskListFilters(
   route: TaskListRoute,
   searchIndex: ReadonlyMap<string, string>,
   terms: readonly string[],
+  todayId?: string,
 ): boolean {
   const categories = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
   if (categories.length) {
@@ -219,6 +270,10 @@ export function matchesTaskListFilters(
   if (route.goalId && task.goalId !== route.goalId) return false;
   const priorities = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
   if (priorities.length && (!task.priority || !priorities.includes(task.priority))) return false;
+  if (route.tags.length) {
+    const taskTags = new Set((task.tags ?? []).map((tag) => tag.trim().toLocaleLowerCase()).filter(Boolean));
+    if (!route.tags.some((tag) => taskTags.has(tag.trim().toLocaleLowerCase()))) return false;
+  }
   if (route.schedule) {
     const unscheduled = isUnscheduledTask(task);
     if (route.schedule === 'unscheduled' && !unscheduled) return false;
@@ -231,12 +286,38 @@ export function matchesTaskListFilters(
     if (route.repeat === 'repeating' && !repeating) return false;
     if (route.repeat === 'non_repeating' && repeating) return false;
   }
+  if (route.due) {
+    const effectiveToday = todayId || toLocalDateId(new Date());
+    const due = task.dueDate;
+    if (route.due === 'has_due' && !due) return false;
+    if (route.due === 'no_due' && Boolean(due)) return false;
+    if (route.due === 'overdue' && (!due || due >= effectiveToday)) return false;
+    if (route.due === 'due_today' && due !== effectiveToday) return false;
+    if (route.due === 'due_upcoming' && (!due || due <= effectiveToday)) return false;
+  }
   if (route.duration) {
     const mins = task.estimatedMinutes ?? 0;
     if (route.duration === 'quick' && !(mins > 0 && mins <= 15)) return false;
     if (route.duration === 'medium' && !(mins > 15 && mins <= 45)) return false;
     if (route.duration === 'deep' && !(mins > 45)) return false;
     if (route.duration === 'unestimated' && mins > 0) return false;
+  }
+  if (route.estimateMin !== null || route.estimateMax !== null) {
+    const est = typeof task.estimatedMinutes === 'number' && Number.isFinite(task.estimatedMinutes)
+      ? task.estimatedMinutes
+      : null;
+    if (route.estimateMin !== null) {
+      if (route.estimateMin > 0) {
+        if (est === null || est < route.estimateMin) return false;
+      }
+    }
+    if (route.estimateMax !== null) {
+      if (route.estimateMin === 0) {
+        if ((est ?? 0) > route.estimateMax) return false;
+      } else if (est === null || est <= 0 || est > route.estimateMax) {
+        return false;
+      }
+    }
   }
   return matchesTaskSearch(task, searchIndex, terms);
 }
@@ -301,21 +382,14 @@ export function makeTaskListSections({ route, todayId, savedTasks, savedIds, day
     ? savedTasks : dayTasks;
   const eligible = source.filter((task) => {
     if (route.status && task.status !== route.status) return false;
-    if (!matchesTaskListFilters(task, route, searchIndex, terms)) return false;
+    if (!matchesTaskListFilters(task, route, searchIndex, terms, todayId)) return false;
     if (allView || route.scope === 'all') return true;
     if (route.view === 'overdue') return overdueTaskReason(task, todayId) !== null;
     if (route.view === 'history') return task.status === (route.status ?? 'finished');
     return route.status ? true : route.view === 'upcoming' ? task.status === 'pending' : task.status !== 'dropped';
   });
-  const ordered = [...eligible].sort((a, b) => {
-    if (route.sort === 'priority') {
-      const priority = (a.priority ?? 4) - (b.priority ?? 4);
-      if (priority) return priority;
-    }
-    if (route.sort === 'title') {
-      const title = titleSort.compare(a.title, b.title);
-      if (title) return title;
-    }
+  const dirFactor = route.sortDir === 'desc' ? -1 : 1;
+  const compareDefaultBase = (a: SegmentTask, b: SegmentTask): number => {
     if ((route.scope === 'view' && route.view === 'history' && route.sort !== 'date')
       || (allView && route.sort === 'default' && a.status !== 'pending' && b.status !== 'pending')) {
       const recency = taskTimestamp(b.completedAt ?? b.updatedAt ?? b.createdAt) - taskTimestamp(a.completedAt ?? a.updatedAt ?? a.createdAt);
@@ -336,6 +410,57 @@ export function makeTaskListSections({ route, todayId, savedTasks, savedIds, day
     const date = aKey.localeCompare(bKey);
     if (date) return date;
     return compareTaskManualOrder(a, b);
+  };
+  const ordered = [...eligible].sort((a, b) => {
+    if (route.sort === 'priority') {
+      const aHas = typeof a.priority === 'number' && a.priority >= 1 && a.priority <= 3;
+      const bHas = typeof b.priority === 'number' && b.priority >= 1 && b.priority <= 3;
+      if (aHas !== bHas) return aHas ? -1 : 1;
+      if (aHas && bHas && a.priority !== b.priority) {
+        return ((a.priority as number) - (b.priority as number)) * dirFactor;
+      }
+      return compareDefaultBase(a, b);
+    }
+    if (route.sort === 'title') {
+      const title = titleSort.compare(a.title, b.title);
+      if (title) return title * dirFactor;
+      return compareDefaultBase(a, b);
+    }
+    if (route.sort === 'estimate') {
+      const aEst = typeof a.estimatedMinutes === 'number' && a.estimatedMinutes > 0 ? a.estimatedMinutes : null;
+      const bEst = typeof b.estimatedMinutes === 'number' && b.estimatedMinutes > 0 ? b.estimatedMinutes : null;
+      if ((aEst !== null) !== (bEst !== null)) return aEst !== null ? -1 : 1;
+      if (aEst !== null && bEst !== null && aEst !== bEst) {
+        return (aEst - bEst) * dirFactor;
+      }
+      return compareDefaultBase(a, b);
+    }
+    if (route.sort === 'dueDate') {
+      const aDue = a.dueDate?.trim() || null;
+      const bDue = b.dueDate?.trim() || null;
+      if ((aDue !== null) !== (bDue !== null)) return aDue !== null ? -1 : 1;
+      if (aDue !== null && bDue !== null) {
+        const cmp = aDue.localeCompare(bDue);
+        if (cmp) return cmp * dirFactor;
+      }
+      return compareDefaultBase(a, b);
+    }
+    if (route.sort === 'createdAt') {
+      const diff = taskTimestamp(a.createdAt) - taskTimestamp(b.createdAt);
+      if (diff) return diff * dirFactor;
+      return compareDefaultBase(a, b);
+    }
+    if (route.sort === 'date') {
+      const aUnscheduled = isUnscheduledTask(a);
+      const bUnscheduled = isUnscheduledTask(b);
+      if (aUnscheduled !== bUnscheduled) return aUnscheduled ? 1 : -1;
+      if (!aUnscheduled && !bUnscheduled) {
+        const cmp = a.dateId.localeCompare(b.dateId);
+        if (cmp) return cmp * dirFactor;
+      }
+      return compareTaskManualOrder(a, b);
+    }
+    return compareDefaultBase(a, b) * dirFactor;
   });
   const entries: TaskListEntry[] = ordered.map((task) => ({ kind: savedIds.has(task.id) ? 'saved' : 'projected', task }));
   if (allView) {

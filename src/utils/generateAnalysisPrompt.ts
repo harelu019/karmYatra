@@ -9,6 +9,8 @@ import type { BrutalTruthStyle, CoachingAnalysisFocus, CoachingOutputMode, Coach
 import type { AnalysisTelemetrySnapshot } from './analysisTelemetry';
 import type { AnalysisItemDetails } from './analysisItemDetails';
 import { totalChillSeconds } from './chillTime';
+import type { Category } from '../types/categories';
+import { buildCategoryLookupIndex, resolveCategoryReference } from './categoryResolution';
 import { formatDurationSeconds } from './focusTime';
 import { getLocalTodayId, parseLocalDateId } from './localDate';
 
@@ -69,6 +71,7 @@ export function generateAnalysisPrompt(
   timeframeLabel = 'week',
   focusSessions?: FocusSession[],
   chill?: { sessions: ChillSession[]; start: number; end: number },
+  categories: readonly Category[] = [],
 ): string {
   const dateRange = formatEntryRange(entries);
   const entryCount = entries.length;
@@ -177,10 +180,11 @@ Use the numbered sections above. Be direct, constructive, and specific. Avoid ge
     const focusOnly = focusSessions.filter((s) => s.phase === 'focus' && s.durationSeconds >= 60);
     const totalSec = focusOnly.reduce((sum, s) => sum + s.durationSeconds, 0);
     if (totalSec > 0) {
+      const categoryIndex = buildCategoryLookupIndex(categories);
       const subjectMap: Record<string, number> = {};
       focusOnly.forEach((s) => {
-        const subj = s.subject ? s.subject.charAt(0).toUpperCase() + s.subject.slice(1) : 'General';
-        subjectMap[subj] = (subjectMap[subj] || 0) + s.durationSeconds;
+        const resolved = resolveCategoryReference(s, categoryIndex);
+        subjectMap[resolved.displayLabel] = (subjectMap[resolved.displayLabel] || 0) + s.durationSeconds;
       });
 
       const subjectLines = Object.entries(subjectMap).map(

@@ -90,9 +90,9 @@ export function GlobalQuickAddModal({
           <div className="text-[11px] text-muted-foreground/80 leading-relaxed px-1">
             Tip: Type{" "}
             <code className="text-primary font-mono bg-muted/60 px-1 py-0.5 rounded">
-              Prepare presentation @today @14:30 ~1h #work !1
+              Prepare slides //check metrics// @today @14:30 ~1h #work !1
             </code>{" "}
-            or use the symbol buttons. Press <kbd className="font-mono bg-muted px-1 rounded">Enter</kbd> to save.
+            or edit the seeded tokens directly. Press <kbd className="font-mono bg-muted px-1 rounded">Enter</kbd> to save.
           </div>
         </div>
       </Dialog.Content>

@@ -2,9 +2,12 @@ import { DateField } from '@/components/ui/date-field';
 import * as React from "react";
 import { X, Check, Calendar, Clock, Plus } from "lucide-react";
 import { format } from "date-fns";
-import { FocusMode, FocusSubject } from "@/types/focus";
+import { FocusMode } from "@/types/focus";
 import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
+import { useCategories } from "@/hooks/useCategories";
+import { useSettings } from "@/context/SettingsContext";
 import { useTasks } from "@/hooks/useTasks";
+import { resolveDefaultFocusCategory } from "@/utils/categoryResolution";
 import { toast } from "@/lib/toast";
 
 interface ManualSessionModalProps {
@@ -15,16 +18,29 @@ interface ManualSessionModalProps {
 
 export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionModalProps) {
   const { allTasks } = useTasks();
+  const { categories } = useCategories();
+  const { settings } = useSettings();
+
+  const defaultCat = React.useMemo(
+    () => resolveDefaultFocusCategory(settings.defaultSubject, categories),
+    [settings.defaultSubject, categories],
+  );
 
   const [date, setDate] = React.useState(format(new Date(), "yyyy-MM-dd"));
   const [time, setTime] = React.useState(format(new Date(), "HH:mm"));
   const [durationMins, setDurationMins] = React.useState(45);
   const [mode, setMode] = React.useState<FocusMode>("pomodoro");
-  const [subject, setSubject] = React.useState<FocusSubject>("other");
+  const [selectedCategoryId, setSelectedCategoryId] = React.useState<string>(() => defaultCat?.id ?? "");
   const [taskId, setTaskId] = React.useState<string>("");
   const [rating, setRating] = React.useState<number>(4);
   const [notes, setNotes] = React.useState<string>("");
   const [submitting, setSubmitting] = React.useState(false);
+
+  React.useEffect(() => {
+    if (isOpen) {
+      setSelectedCategoryId(defaultCat?.id ?? "");
+    }
+  }, [isOpen, defaultCat?.id]);
 
   if (!isOpen) return null;
 
@@ -54,6 +70,7 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
 
       const endDateTime = new Date(startDateTime.getTime() + durationMins * 60 * 1000);
       const linked = allTasks.find((t) => t.id === taskId);
+      const chosenCategory = categories.find((c) => c.id === selectedCategoryId) ?? null;
 
       await onSave({
         mode,
@@ -67,7 +84,8 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
         taskTitle: linked ? linked.title : null,
         segmentId: linked ? linked.segmentId : null,
         segmentName: linked ? linked.segmentName : null,
-        subject,
+        categoryId: chosenCategory?.id ?? null,
+        subject: chosenCategory?.name ?? null,
         notes: notes.trim() || undefined,
         rating,
         isManual: true,
@@ -155,13 +173,19 @@ export function ManualSessionModal({ isOpen, onClose, onSave }: ManualSessionMod
           <div className="grid grid-cols-2 gap-3">
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Focus category</label>
-              <input
-                type="text"
-                value={subject === 'other' ? '' : subject}
-                onChange={(e) => setSubject(e.target.value.trimStart() || 'other')}
-                placeholder="General, work, learning..."
+              <select
+                value={selectedCategoryId}
+                onChange={(e) => setSelectedCategoryId(e.target.value)}
+                aria-label="Focus category"
                 className="w-full px-3 py-1.5 rounded-xl border border-border bg-muted/30 text-xs text-foreground"
-              />
+              >
+                <option value="">Uncategorized</option>
+                {categories.map((cat) => (
+                  <option key={cat.id} value={cat.id}>
+                    {cat.name}
+                  </option>
+                ))}
+              </select>
             </div>
             <div className="space-y-1">
               <label className="text-xs text-muted-foreground">Focus Quality (1-5)</label>

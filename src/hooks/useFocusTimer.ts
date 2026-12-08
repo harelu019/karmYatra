@@ -32,7 +32,9 @@ import { toast } from "@/lib/toast";
 import { NewFocusSessionInput } from "./useFocusSessions";
 import { readActiveSession, getElapsedSeconds, createPreparedFocusSession } from "../utils/activeFocusSession";
 import { useDayCycle } from "./useDayCycle";
+import { useCategories } from "./useCategories";
 import { useTasks } from './useTasks';
+import { resolveDefaultFocusCategory } from '@/utils/categoryResolution';
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { webAlertAudio } from "@/lib/alerts/web/audio";
@@ -80,6 +82,18 @@ function useFocusTimerEngine() {
   const { user } = useAuth();
   const uid = user?.uid ?? "";
   const { getAttributedDayId } = useDayCycle();
+  const { categories: activeCategories, allCategories } = useCategories();
+  const activeCategoriesRef = useRef(activeCategories);
+  activeCategoriesRef.current = activeCategories;
+  const allCategoriesRef = useRef(allCategories);
+  allCategoriesRef.current = allCategories;
+  const defaultCategoryFields = useCallback(() => {
+    const cat = resolveDefaultFocusCategory(settings.defaultSubject, activeCategoriesRef.current);
+    return {
+      categoryId: cat?.id ?? null,
+      subject: (cat?.name ?? null) as FocusSubject | null,
+    };
+  }, [settings.defaultSubject]);
   const { getTaskById, loading: tasksLoading } = useTasks();
   const isPendingFocusTarget = useCallback((target: FocusTaskTarget) => target.taskId.startsWith('goal:') ||
     getTaskById(target.taskId)?.status === 'pending', [getTaskById]);
@@ -888,8 +902,8 @@ function useFocusTimerEngine() {
       taskTitle: activeSession?.taskTitle ?? null,
       segmentId: activeSession?.segmentId ?? null,
       segmentName: activeSession?.segmentName ?? null,
-      subject: activeSession?.subject || (settings.defaultSubject as FocusSubject),
-      categoryId: activeSession?.categoryId ?? null,
+      subject: activeSession ? (activeSession.subject ?? null) : defaultCategoryFields().subject,
+      categoryId: activeSession ? (activeSession.categoryId ?? null) : defaultCategoryFields().categoryId,
       ...(queuedTarget ? focusTaskFields(queuedTarget) : {}),
       attributedDayId: focusStartDay(activeSession, getAttributedDayId()),
       notes: activeSession?.notes || "",
@@ -1058,7 +1072,8 @@ function useFocusTimerEngine() {
       taskTitle: null,
       segmentId: null,
       segmentName: null,
-      subject: settings.defaultSubject as FocusSubject,
+      categoryId: defaultCategoryFields().categoryId,
+      subject: defaultCategoryFields().subject,
       notes: "",
       distractions: [],
       deviceId: CLIENT_DEVICE_ID,
@@ -1223,8 +1238,8 @@ function useFocusTimerEngine() {
         taskTitle: null,
         segmentId: null,
         segmentName: null,
-        subject: settings.defaultSubject as FocusSubject,
-        categoryId: null,
+        subject: defaultCategoryFields().subject,
+        categoryId: defaultCategoryFields().categoryId,
         attributedDayId: getAttributedDayId(),
         notes: "",
         distractions: [],
@@ -1342,8 +1357,8 @@ function useFocusTimerEngine() {
       taskTitle: null,
       segmentId: null,
       segmentName: null,
-      subject: settings.defaultSubject as FocusSubject,
-      categoryId: null,
+      subject: defaultCategoryFields().subject,
+      categoryId: defaultCategoryFields().categoryId,
       attributedDayId: getAttributedDayId(),
       notes: "",
       distractions: [],
@@ -1352,6 +1367,9 @@ function useFocusTimerEngine() {
       lastHeartbeat: Date.now(),
     };
     const now = Date.now();
+    const linkedCategory = categoryId
+      ? (allCategoriesRef.current.find((c) => c.id === categoryId) ?? activeCategoriesRef.current.find((c) => c.id === categoryId) ?? null)
+      : null;
     const updated: ActiveFocusSession = {
       ...base,
       ...(base.taskId !== taskId && base.phase === 'focus' ? { ...rebaseTaskSwitch(base, getElapsedSeconds(base, now), now), activeIntervals: activeFocusIntervals(base, now) } : {}),
@@ -1361,7 +1379,7 @@ function useFocusTimerEngine() {
       taskTitle,
       segmentId,
       segmentName,
-      ...(categoryId !== undefined ? { categoryId } : {}),
+      ...(categoryId !== undefined ? { categoryId, subject: (linkedCategory?.name ?? null) as FocusSubject | null } : {}),
     };
     if (!persistActiveSession(updated)) return false;
     toast.success(taskId ? `Linked to "${taskTitle}"` : "Task unlinked");
@@ -1477,9 +1495,13 @@ function useFocusTimerEngine() {
 
   const setCategory = (categoryId: string | null) => {
     if (!activeSession) return;
+    const matched = categoryId
+      ? (allCategoriesRef.current.find((c) => c.id === categoryId) ?? activeCategoriesRef.current.find((c) => c.id === categoryId) ?? null)
+      : null;
     const updated: ActiveFocusSession = {
       ...activeSession,
       categoryId,
+      subject: (matched?.name ?? null) as FocusSubject | null,
     };
     persistActiveSession(updated);
   };
@@ -1497,12 +1519,14 @@ function useFocusTimerEngine() {
     const stored = fresh ? null : getActiveSession();
     if (stored) return stored;
     const now = Date.now();
+    const defaults = defaultCategoryFields();
     return createPreparedFocusSession({
       now,
       sessionId: `sess_${now}_${Math.random().toString(36).substring(2, 7)}`,
       mode: lastFocusMode,
       durationSeconds: lastFocusMode === 'flow' ? 0 : (lastFocusMode === 'ultradian' ? settings.ultradianFocusDuration : settings.pomodoroFocusDuration) * 60,
-      subject: settings.defaultSubject,
+      subject: defaults.subject,
+      categoryId: defaults.categoryId,
       attributedDayId: getAttributedDayId(),
       deviceId: CLIENT_DEVICE_ID,
       deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",

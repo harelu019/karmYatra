@@ -1,31 +1,88 @@
+import { useEffect, useRef, useState } from 'react';
 import { journalFields, journalRatingScale } from '@/utils/journalMethods';
 import {
   AlertCircle,
+  Archive,
   CheckCircle2,
+  ChevronDown,
+  ChevronRight,
   Clock,
   Flame,
+  FolderInput,
   ListChecks,
   MessageSquareText,
   Star,
   Target,
   Zap,
 } from 'lucide-react';
+import { CssCollapse } from '@/components/ui/css-motion';
+import type { Category } from '@/types/categories';
 import type { AnalysisTelemetrySnapshot } from '@/utils/analysisTelemetry';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { buildAnalysisInsights } from '@/utils/analysisInsights';
 
 interface AnalysisOverviewTabProps {
   telemetry: AnalysisTelemetrySnapshot;
+  categories?: readonly Category[];
+  onReassignCategory?: (
+    sessionIds: readonly string[],
+    targetCategory: { id: string; name: string },
+  ) => Promise<void>;
   onOpenDay?: (dateId: string) => void;
 }
 
-export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTabProps) {
+export function AnalysisOverviewTab({
+  telemetry,
+  categories = [],
+  onReassignCategory,
+  onOpenDay,
+}: AnalysisOverviewTabProps) {
   const { window, focus, chill, tasks, habits, goals, reflections } = telemetry;
+  const [archivedExpanded, setArchivedExpanded] = useState(false);
+  const [showAllCategories, setShowAllCategories] = useState(false);
+  const [reassignOpenKey, setReassignOpenKey] = useState<string | null>(null);
+  const [reassigning, setReassigning] = useState(false);
+  const reassignMenuRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!reassignOpenKey) return;
+    const handlePointerDown = (event: MouseEvent) => {
+      if (reassignMenuRef.current && !reassignMenuRef.current.contains(event.target as Node)) {
+        setReassignOpenKey(null);
+      }
+    };
+    const handleKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        setReassignOpenKey(null);
+      }
+    };
+    document.addEventListener('mousedown', handlePointerDown);
+    document.addEventListener('keydown', handleKeyDown);
+    return () => {
+      document.removeEventListener('mousedown', handlePointerDown);
+      document.removeEventListener('keydown', handleKeyDown);
+    };
+  }, [reassignOpenKey]);
 
   const totalFocusAndChill = focus.totalSeconds + chill.totalSeconds;
   const focusSharePct = totalFocusAndChill > 0 ? Math.round((focus.totalSeconds / totalFocusAndChill) * 100) : 0;
   const chillSharePct = totalFocusAndChill > 0 ? 100 - focusSharePct : 0;
   const insights = buildAnalysisInsights(telemetry);
+
+  const visibleCategories = showAllCategories || focus.categories.length <= 6
+    ? focus.categories
+    : focus.categories.slice(0, 6);
+
+  async function handleAssignTarget(sessionIds: readonly string[] | undefined, target: Category) {
+    if (!onReassignCategory || !sessionIds?.length || reassigning) return;
+    setReassigning(true);
+    try {
+      await onReassignCategory(sessionIds, { id: target.id, name: target.name });
+      setReassignOpenKey(null);
+    } finally {
+      setReassigning(false);
+    }
+  }
 
   return (
     <div className="space-y-4">
@@ -148,25 +205,142 @@ export function AnalysisOverviewTab({ telemetry, onOpenDay }: AnalysisOverviewTa
               </span>
             </div>
             <div className="space-y-1.5">
-              {focus.categories.slice(0, 5).map((cat) => (
-                <div key={cat.categoryId} className="flex items-center gap-2.5 text-xs">
-                  <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: cat.color }} />
-                  <span className="w-28 truncate text-foreground">{cat.name}</span>
-                  <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted/50">
-                    <div
-                      className="h-full rounded-full"
-                      style={{ width: `${cat.sharePercent}%`, backgroundColor: cat.color }}
-                    />
+              {visibleCategories.map((cat) => {
+                const isArchivedGroup = cat.kind === 'archived_group' && (cat.archivedItems?.length ?? 0) > 0;
+                const isUncategorized = cat.kind === 'uncategorized';
+                const canReassign = Boolean(isUncategorized && onReassignCategory && cat.sessionIds?.length);
+                const menuOpen = reassignOpenKey === cat.categoryId;
+
+                return (
+                  <div key={cat.categoryId} className="space-y-1">
+                    <div className="flex items-center gap-2.5 text-xs">
+                      {isArchivedGroup ? (
+                        <Archive className="h-3 w-3 shrink-0 text-muted-foreground" aria-hidden="true" />
+                      ) : (
+                        <span className="h-2 w-2 shrink-0 rounded-full" style={{ backgroundColor: cat.color }} />
+                      )}
+
+                      <div className="flex w-32 shrink-0 items-center gap-1 min-w-0">
+                        {isArchivedGroup ? (
+                          <button
+                            type="button"
+                            onClick={() => setArchivedExpanded((prev) => !prev)}
+                            aria-expanded={archivedExpanded}
+                            className="inline-flex items-center gap-1 truncate font-medium text-foreground hover:text-primary transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+                          >
+                            <span className="truncate">
+                              {cat.name} ({cat.archivedItems?.length ?? 0})
+                            </span>
+                            {archivedExpanded ? (
+                              <ChevronDown className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            ) : (
+                              <ChevronRight className="h-3.5 w-3.5 shrink-0 text-muted-foreground" />
+                            )}
+                          </button>
+                        ) : (
+                          <span className="truncate text-foreground" title={cat.name}>
+                            {cat.name}
+                          </span>
+                        )}
+                      </div>
+
+                      <div className="h-1.5 flex-1 overflow-hidden rounded-full bg-muted/50">
+                        <div
+                          className="h-full rounded-full transition-[width] duration-300"
+                          style={{ width: `${cat.sharePercent}%`, backgroundColor: cat.color }}
+                        />
+                      </div>
+
+                      {canReassign && (
+                        <div className="relative shrink-0" ref={menuOpen ? reassignMenuRef : undefined}>
+                          <button
+                            type="button"
+                            disabled={categories.length === 0 || reassigning}
+                            onClick={() => setReassignOpenKey(menuOpen ? null : cat.categoryId)}
+                            aria-expanded={menuOpen}
+                            title={categories.length === 0 ? 'Create an active category first' : 'Reassign these sessions to a category'}
+                            className="inline-flex items-center gap-1 rounded-md border border-border/60 bg-background/60 px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-primary/40 hover:text-foreground disabled:opacity-45 whitespace-nowrap transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          >
+                            <FolderInput className="h-3 w-3" aria-hidden="true" />
+                            <span>Reassign</span>
+                          </button>
+                          {menuOpen && categories.length > 0 && (
+                            <div
+                              role="menu"
+                              aria-label="Reassign uncategorized sessions"
+                              className="app-popup-surface absolute right-0 top-full z-30 mt-1.5 w-48 rounded-xl border border-border/75 bg-popover p-1 shadow-xl"
+                            >
+                              <p className="px-2 py-1 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+                                Move {cat.sessionIds?.length ?? 0} {cat.sessionIds?.length === 1 ? 'session' : 'sessions'} to
+                              </p>
+                              <div className="max-h-48 overflow-y-auto">
+                                {categories.map((target) => (
+                                  <button
+                                    key={target.id}
+                                    type="button"
+                                    role="menuitem"
+                                    disabled={reassigning}
+                                    onClick={() => void handleAssignTarget(cat.sessionIds, target)}
+                                    className="flex w-full items-center gap-2 rounded-lg px-2 py-1.5 text-left text-xs text-popover-foreground hover:bg-muted transition-colors disabled:opacity-50"
+                                  >
+                                    <span
+                                      className="h-2 w-2 shrink-0 rounded-full"
+                                      style={{ backgroundColor: target.color }}
+                                    />
+                                    <span className="truncate">{target.name}</span>
+                                  </button>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                        </div>
+                      )}
+
+                      <span className="w-16 shrink-0 text-right font-mono tabular-nums text-muted-foreground">
+                        {formatDurationSeconds(cat.seconds)}
+                      </span>
+                      <span className="w-9 shrink-0 text-right font-mono tabular-nums text-foreground font-semibold">
+                        {cat.sharePercent}%
+                      </span>
+                    </div>
+
+                    {isArchivedGroup && (
+                      <CssCollapse open={archivedExpanded} innerClassName="pl-5 pt-1 space-y-1">
+                        {cat.archivedItems?.map((item) => (
+                          <div key={item.categoryId} className="flex items-center gap-2.5 text-[11px] text-muted-foreground">
+                            <span className="h-1.5 w-1.5 shrink-0 rounded-full" style={{ backgroundColor: item.color }} />
+                            <span className="w-28 shrink-0 truncate" title={item.name}>
+                              {item.name} <span className="opacity-70">(Archived)</span>
+                            </span>
+                            <div className="h-1 flex-1 overflow-hidden rounded-full bg-muted/40">
+                              <div
+                                className="h-full rounded-full opacity-75"
+                                style={{ width: `${item.sharePercent}%`, backgroundColor: item.color }}
+                              />
+                            </div>
+                            <span className="w-16 shrink-0 text-right font-mono tabular-nums">
+                              {formatDurationSeconds(item.seconds)}
+                            </span>
+                            <span className="w-9 shrink-0 text-right font-mono tabular-nums">
+                              {item.sharePercent}%
+                            </span>
+                          </div>
+                        ))}
+                      </CssCollapse>
+                    )}
                   </div>
-                  <span className="w-20 text-right font-mono tabular-nums text-muted-foreground">
-                    {formatDurationSeconds(cat.seconds)}
-                  </span>
-                  <span className="w-9 text-right font-mono tabular-nums text-foreground font-semibold">
-                    {cat.sharePercent}%
-                  </span>
-                </div>
-              ))}
+                );
+              })}
             </div>
+            {focus.categories.length > 6 && (
+              <button
+                type="button"
+                onClick={() => setShowAllCategories((prev) => !prev)}
+                className="text-[11px] font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring rounded"
+              >
+                {showAllCategories ? 'Show fewer' : `Show all (${focus.categories.length})`}
+              </button>
+            )}
           </div>
         )}
       </section>

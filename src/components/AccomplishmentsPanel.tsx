@@ -8,6 +8,8 @@ import { BookOpen, ChevronDown, Timer, Sparkles } from 'lucide-react';
 import { useEffect, useMemo, useState } from 'react';
 import { useReflections } from '@/hooks/useReflections';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
+import { useCategories } from '@/hooks/useCategories';
+import { buildCategoryLookupIndex, resolveCategoryReference } from '@/utils/categoryResolution';
 import { formatDurationSeconds, getFocusDateId } from '@/utils/focusTime';
 
 interface AccomplishmentsPanelProps {
@@ -23,6 +25,7 @@ export function AccomplishmentsPanel({
 }: AccomplishmentsPanelProps) {
   const { reflections, acquireFullHistory: acquireReflectionsHistory } = useReflections();
   const { sessions, acquireFullHistory: acquireFocusHistory } = useFocusSessions();
+  const { allCategories } = useCategories();
   useEffect(() => {
     if (!isOpen) return;
     const leases = [acquireReflectionsHistory(), acquireFocusHistory()];
@@ -55,13 +58,23 @@ export function AccomplishmentsPanel({
   );
 
   const subjectBreakdown = useMemo(() => {
-    const map: Record<string, number> = {};
+    const categoryIndex = buildCategoryLookupIndex(allCategories);
+    const map = new Map<string, { label: string; color: string; seconds: number }>();
     weekFocusSessions.forEach((s) => {
-      const subj = s.subject ? s.subject.charAt(0).toUpperCase() + s.subject.slice(1) : 'General';
-      map[subj] = (map[subj] || 0) + s.durationSeconds;
+      const resolved = resolveCategoryReference(s, categoryIndex);
+      const existing = map.get(resolved.key);
+      if (existing) {
+        existing.seconds += s.durationSeconds;
+      } else {
+        map.set(resolved.key, {
+          label: resolved.displayLabel,
+          color: resolved.color,
+          seconds: s.durationSeconds,
+        });
+      }
     });
-    return Object.entries(map).sort((a, b) => b[1] - a[1]);
-  }, [weekFocusSessions]);
+    return Array.from(map.values()).sort((a, b) => b.seconds - a.seconds);
+  }, [weekFocusSessions, allCategories]);
 
   if (!isOpen) return null;
 
@@ -88,13 +101,14 @@ export function AccomplishmentsPanel({
 
           {subjectBreakdown.length > 0 && (
             <div className="flex flex-wrap gap-1.5 pt-1 border-t border-primary/10">
-              {subjectBreakdown.map(([subj, sec]) => (
+              {subjectBreakdown.map((item) => (
                 <span
-                  key={subj}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg bg-card border border-border/50 text-[10px] font-medium text-foreground"
+                  key={item.label}
+                  className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-lg bg-card border border-border/50 text-[10px] font-medium text-foreground"
                 >
-                  <span className="text-primary font-bold">{subj}:</span>
-                  <span>{formatDurationSeconds(sec)}</span>
+                  <span className="h-1.5 w-1.5 rounded-full shrink-0" style={{ backgroundColor: item.color }} />
+                  <span className="font-bold">{item.label}:</span>
+                  <span className="tabular-nums">{formatDurationSeconds(item.seconds)}</span>
                 </span>
               ))}
             </div>

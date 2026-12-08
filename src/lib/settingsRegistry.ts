@@ -479,14 +479,11 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "defaultSubject",
     category: "focus",
     label: "Default Focus Category",
-    description: "Default category tag applied to new focus sessions.",
+    description: "Default category applied to new focus sessions (synced with your active categories).",
     type: "select",
     defaultValue: "other",
     options: [
-      { value: "other", label: "General" },
-      { value: "work", label: "Work" },
-      { value: "learning", label: "Learning" },
-      { value: "personal", label: "Personal" },
+      { value: "other", label: "Uncategorized" },
     ],
   },
   {

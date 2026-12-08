@@ -128,3 +128,122 @@ export function moveJournalPrompt(method: JournalMethod, from: number, to: numbe
   prompts.splice(to, 0, prompts.splice(from, 1)[0]);
   return { ...method, prompts };
 }
+
+export const JOURNAL_ACCENT_PALETTE = [
+  { label: 'Amber', hex: '#eab308' },
+  { label: 'Teal', hex: '#14b8a6' },
+  { label: 'Violet', hex: '#8b5cf6' },
+  { label: 'Rose', hex: '#f43f5e' },
+  { label: 'Emerald', hex: '#10b981' },
+  { label: 'Orange', hex: '#f97316' },
+  { label: 'Indigo', hex: '#6366f1' },
+  { label: 'Sky', hex: '#0ea5e9' },
+  { label: 'Slate', hex: '#64748b' },
+] as const;
+
+export function areJournalMethodsEqual(a: JournalMethod, b: JournalMethod): boolean {
+  if (a.name !== b.name || a.stars !== b.stars || a.prompts.length !== b.prompts.length) return false;
+  return a.prompts.every((prompt, index) => {
+    const other = b.prompts[index];
+    return Boolean(other) && prompt.heading === other.heading && prompt.color.toLowerCase() === other.color.toLowerCase();
+  });
+}
+
+export interface JournalMethodApplyPayload {
+  method: JournalMethod;
+  /** Maps each prompt index in `method` back to the prompt index it originated from, or `null` if newly added. */
+  originIndices?: Array<number | null>;
+}
+
+export interface DroppedJournalPrompt {
+  index: number;
+  heading: string;
+  answer: string;
+}
+
+export type JournalRatingMigration =
+  | { kind: 'none'; from: number; to: number }
+  | { kind: 'kept'; from: number; to: number }
+  | { kind: 'clamped'; from: number; to: number; max: number }
+  | { kind: 'cleared'; from: number; to: 0 };
+
+export interface JournalMigrationAnalysis {
+  nextContent: JournalContent;
+  nextRating: number;
+  keptCount: number;
+  droppedPrompts: DroppedJournalPrompt[];
+  ratingMigration: JournalRatingMigration;
+  hasContentLoss: boolean;
+}
+
+/**
+ * Migrates an active journal entry and rating to a target method while preserving
+ * existing answers across reorders, heading edits, color changes, and additions.
+ * Only removed non-empty answers or reduced/disabled ratings count as content loss.
+ */
+export function analyzeJournalMigration(
+  current: JournalContent,
+  currentRating: number,
+  targetMethod: JournalMethod,
+  originIndices?: Array<number | null>,
+): JournalMigrationAnalysis {
+  const normalizedTarget = normalizeJournalMethod(targetMethod);
+  const resolvedOrigins: Array<number | null> = normalizedTarget.prompts.map((_, targetIndex) => {
+    if (originIndices && targetIndex < originIndices.length) {
+      const origin = originIndices[targetIndex];
+      return typeof origin === 'number' && origin >= 0 && origin < current.method.prompts.length ? origin : null;
+    }
+    return targetIndex < current.method.prompts.length ? targetIndex : null;
+  });
+
+  const usedOrigins = new Set<number>();
+  const nextAnswers = normalizedTarget.prompts.map((_, targetIndex) => {
+    const origin = resolvedOrigins[targetIndex];
+    if (origin === null || usedOrigins.has(origin)) return '';
+    usedOrigins.add(origin);
+    return current.answers[origin] ?? '';
+  });
+
+  const droppedPrompts: DroppedJournalPrompt[] = [];
+  current.method.prompts.forEach((prompt, index) => {
+    if (usedOrigins.has(index)) return;
+    const answer = current.answers[index] ?? '';
+    if (answer.trim()) {
+      droppedPrompts.push({ index, heading: prompt.heading, answer: answer.trim() });
+    }
+  });
+
+  const keptCount = nextAnswers.filter(answer => Boolean(answer.trim())).length;
+  const safeRating = Number.isFinite(currentRating) ? Math.max(0, currentRating) : 0;
+
+  let nextRating = safeRating;
+  let ratingMigration: JournalRatingMigration = { kind: 'none', from: safeRating, to: safeRating };
+  if (safeRating > 0) {
+    if (normalizedTarget.stars === 0) {
+      nextRating = 0;
+      ratingMigration = { kind: 'cleared', from: safeRating, to: 0 };
+    } else if (safeRating > normalizedTarget.stars) {
+      nextRating = normalizedTarget.stars;
+      ratingMigration = { kind: 'clamped', from: safeRating, to: normalizedTarget.stars, max: normalizedTarget.stars };
+    } else {
+      ratingMigration = { kind: 'kept', from: safeRating, to: safeRating };
+    }
+  } else {
+    nextRating = 0;
+  }
+
+  const hasContentLoss =
+    droppedPrompts.length > 0 ||
+    ratingMigration.kind === 'cleared' ||
+    ratingMigration.kind === 'clamped';
+
+  return {
+    nextContent: { method: normalizedTarget, answers: nextAnswers },
+    nextRating,
+    keptCount,
+    droppedPrompts,
+    ratingMigration,
+    hasContentLoss,
+  };
+}
+

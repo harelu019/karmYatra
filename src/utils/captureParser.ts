@@ -205,6 +205,76 @@ export function parseRecurrenceToken(raw: string): TaskRecurrence | null {
   return null;
 }
 
+export interface DefaultCaptureSeedOptions {
+  initialValue?: string;
+  defaultDateId?: string;
+  activityTodayId: string;
+  defaultTaskDuration?: number;
+}
+
+/**
+ * Builds an explicit smart-capture seed containing editable default tokens
+ * (e.g. " @today ~30m") so users can see and remove/change defaults inline.
+ */
+export function buildDefaultCaptureSeed({
+  initialValue = '',
+  defaultDateId,
+  activityTodayId,
+  defaultTaskDuration,
+}: DefaultCaptureSeedOptions): string {
+  const base = initialValue.trim();
+  const existing = base ? parseSmartCapture(base, {
+    referenceDate: /^\d{4}-\d{2}-\d{2}$/.test(activityTodayId)
+      ? new Date(`${activityTodayId}T12:00:00`)
+      : undefined,
+  }) : null;
+
+  const tokens: string[] = [];
+  const targetDate = defaultDateId ?? activityTodayId;
+
+  if (!existing?.dateId && targetDate && targetDate !== 'inbox') {
+    let tomorrowId = '';
+    const parts = activityTodayId.split('-').map(Number);
+    if (parts.length === 3 && parts.every((n) => Number.isFinite(n))) {
+      const next = new Date(parts[0], parts[1] - 1, parts[2] + 1);
+      tomorrowId = formatDateId(next);
+    }
+    if (targetDate === activityTodayId) {
+      tokens.push('@today');
+    } else if (tomorrowId && targetDate === tomorrowId) {
+      tokens.push('@tomorrow');
+    } else {
+      tokens.push(`@${targetDate}`);
+    }
+  }
+
+  const durationMins = typeof defaultTaskDuration === 'number' && Number.isFinite(defaultTaskDuration) && defaultTaskDuration > 0
+    ? Math.round(defaultTaskDuration)
+    : 0;
+  if (existing?.estimatedMinutes === undefined && durationMins > 0) {
+    tokens.push(`~${durationMins}m`);
+  }
+
+  const suffix = tokens.join(' ');
+  if (!suffix) return base;
+  return base ? `${base} ${suffix}` : ` ${suffix}`;
+}
+
+function findClosingNoteDelimiter(text: string, contentStart: number): number {
+  for (let i = contentStart; i < text.length - 1; i++) {
+    if (text[i] === '/' && text[i + 1] === '/') {
+      const prev = i > contentStart ? text[i - 1] : '';
+      // Do not mistake URL schemes (https://, http://) or escaped \// inside a note for a closing delimiter.
+      if (prev === ':' || prev === '\\') {
+        i += 1;
+        continue;
+      }
+      return i;
+    }
+  }
+  return -1;
+}
+
 /**
  * Main Smart Capture Parser
  * Pure, forgiving, non-destructive.
@@ -214,29 +284,39 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
   const warnings: string[] = [];
   const refDate = options.referenceDate || new Date();
 
-  // First, extract note if '//' exists and is not escaped
-  let mainText = rawInput;
-  let notes: string | undefined = undefined;
-
-  // A URL such as https://example.com is title text, not a note delimiter.
-  const noteIndex = mainText.search(/(?<!\S)\/\//);
-  if (noteIndex !== -1) {
-    const rawNote = mainText.slice(noteIndex);
-    notes = mainText.slice(noteIndex + 2).trim();
-    mainText = mainText.slice(0, noteIndex);
+  // Extract // note // blocks (or unclosed trailing // note) by masking their spans with spaces
+  // so remaining tokens keep exact [start, end) indices relative to rawInput.
+  let maskedText = rawInput;
+  const noteChunks: string[] = [];
+  while (true) {
+    const match = maskedText.match(/(?<!\S)\/\//);
+    if (!match || match.index === undefined) break;
+    const noteStart = match.index;
+    const contentStart = noteStart + 2;
+    const closeIdx = findClosingNoteDelimiter(maskedText, contentStart);
+    const noteEnd = closeIdx !== -1 ? closeIdx + 2 : maskedText.length;
+    const contentEnd = closeIdx !== -1 ? closeIdx : maskedText.length;
+    const rawNote = rawInput.slice(noteStart, noteEnd);
+    const chunk = rawInput.slice(contentStart, contentEnd).trim();
+    noteChunks.push(chunk);
     tokens.push({
       type: 'note',
       raw: rawNote,
-      start: noteIndex,
-      end: rawInput.length,
-      value: notes,
-      label: `Note: ${notes.slice(0, 20)}${notes.length > 20 ? '...' : ''}`,
+      start: noteStart,
+      end: noteEnd,
+      value: chunk,
+      label: chunk ? `${chunk.slice(0, 28)}${chunk.length > 28 ? '...' : ''}` : 'Empty note',
     });
+    maskedText =
+      maskedText.slice(0, noteStart)
+      + ' '.repeat(noteEnd - noteStart)
+      + maskedText.slice(noteEnd);
   }
+  const notes: string | undefined = noteChunks.length > 0 ? noteChunks.filter(Boolean).join('\n') : undefined;
 
   // Split words while respecting escaped characters (\@, \~, \#, \>, \!, \^)
   // We match tokens that start with an unescaped symbol
-  const words = mainText.split(/(\s+)/);
+  const words = maskedText.split(/(\s+)/);
   const remainingTitleWords: string[] = [];
 
   let dateId: string | undefined;
@@ -433,6 +513,7 @@ export function parseSmartCapture(rawInput: string, options: ParseOptions = {}):
 
   // Clean up title spacing
   const title = remainingTitleWords.join('').replace(/\s+/g, ' ').trim();
+  tokens.sort((a, b) => a.start - b.start);
 
   return {
     title,

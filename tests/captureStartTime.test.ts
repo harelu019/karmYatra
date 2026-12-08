@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { parseSmartCapture } from '../src/utils/captureParser';
+import { buildDefaultCaptureSeed, parseSmartCapture } from '../src/utils/captureParser';
 
 test('day, start time, duration and note remain independent', () => {
   const result = parseSmartCapture('Physics @today @15:30 ~2h //Review mechanics', { referenceDate: new Date(2026, 10, 11, 12) });
@@ -34,3 +34,58 @@ test('new category intent is metadata; last category wins and existing names mat
   assert.equal(lastNew.categoryName, 'Mechanics');
   assert.equal(lastNew.isNewCategory, true);
 });
+
+test('closed // note // delimiters preserve trailing title text, URLs inside notes, and following tokens', () => {
+  const raw = 'Write report //see https://docs.example.com/a/b for Q3 numbers // @today ~45m !1';
+  const res = parseSmartCapture(raw, { referenceDate: new Date(2026, 10, 11, 12) });
+  assert.equal(res.title, 'Write report');
+  assert.equal(res.notes, 'see https://docs.example.com/a/b for Q3 numbers');
+  assert.equal(res.dateId, '2026-11-11');
+  assert.equal(res.estimatedMinutes, 45);
+  assert.equal(res.priority, 1);
+  assert.deepEqual(
+    res.tokens.map((t) => [t.type, raw.slice(t.start, t.end)]),
+    [
+      ['note', '//see https://docs.example.com/a/b for Q3 numbers //'],
+      ['date', '@today'],
+      ['duration', '~45m'],
+      ['priority', '!1'],
+    ],
+  );
+
+  // Closing // tightly attached before next token or mid-title still isolates note cleanly
+  const inline = parseSmartCapture('Read //chapter 4//and summarize ~30m');
+  assert.equal(inline.title, 'Read and summarize');
+  assert.equal(inline.notes, 'chapter 4');
+  assert.equal(inline.estimatedMinutes, 30);
+
+  // Standalone URL in title without // note remains in title
+  const withUrl = parseSmartCapture('Bookmark https://example.com/path @today ~15m', { referenceDate: new Date(2026, 10, 11, 12) });
+  assert.equal(withUrl.title, 'Bookmark https://example.com/path');
+  assert.equal(withUrl.notes, undefined);
+  assert.equal(withUrl.estimatedMinutes, 15);
+});
+
+test('buildDefaultCaptureSeed formats visible editable @today and ~duration defaults', () => {
+  assert.equal(
+    buildDefaultCaptureSeed({ activityTodayId: '2026-11-11', defaultTaskDuration: 35 }),
+    ' @today ~35m',
+  );
+  assert.equal(
+    buildDefaultCaptureSeed({ defaultDateId: '2026-11-12', activityTodayId: '2026-11-11', defaultTaskDuration: 30 }),
+    ' @tomorrow ~30m',
+  );
+  assert.equal(
+    buildDefaultCaptureSeed({ defaultDateId: 'inbox', activityTodayId: '2026-11-11', defaultTaskDuration: 30 }),
+    ' ~30m',
+  );
+  assert.equal(
+    buildDefaultCaptureSeed({ initialValue: 'Call Sam @tomorrow', activityTodayId: '2026-11-11', defaultTaskDuration: 30 }),
+    'Call Sam @tomorrow ~30m',
+  );
+  assert.equal(
+    buildDefaultCaptureSeed({ initialValue: 'Call Sam ~20m', activityTodayId: '2026-11-11', defaultTaskDuration: 30 }),
+    'Call Sam ~20m @today',
+  );
+});
+

@@ -9,6 +9,14 @@ import {
   subDays,
 } from 'date-fns';
 import type { Category } from '@/types/categories';
+import {
+  ARCHIVED_CATEGORY_GROUP_ID,
+  ARCHIVED_GROUP_COLOR,
+  buildCategoryLookupIndex,
+  resolveCategoryReference,
+  UNCATEGORIZED_CATEGORY_ID,
+  UNCATEGORIZED_COLOR,
+} from './categoryResolution';
 import type { ChillSession } from '@/types/chill';
 import type { DayRecord } from '@/types/dayCycle';
 import type { FocusMode, FocusSession } from '@/types/focus';
@@ -48,6 +56,9 @@ export interface CategoryAllocation {
   minutes: number;
   sharePercent: number;
   sessionsCount: number;
+  kind?: 'active' | 'archived_group' | 'archived' | 'uncategorized';
+  archivedItems?: CategoryAllocation[];
+  sessionIds?: string[];
 }
 
 export interface TaskAllocation {
@@ -759,8 +770,7 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
 
   const [windowStartMs] = getReviewDayBounds(window.startDateId, dayBoundaryHour);
   const [, windowEndMs] = getReviewDayBounds(window.endDateId, dayBoundaryHour);
-  const categoryLookup = new Map(categories.map((cat) => [cat.id, cat]));
-  const categoryByName = new Map(categories.map((cat) => [cat.name.toLowerCase(), cat]));
+  const categoryIndex = buildCategoryLookupIndex(categories);
 
   // ── 1. Daily Focus & Chill Walk + Deep Focus Session Aggregation ────────
   const hourlyMinutes = new Array<number>(24).fill(0);
@@ -774,7 +784,9 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
     ultradian: { seconds: 0, minutes: 0, count: 0, sharePercent: 0 },
     flow: { seconds: 0, minutes: 0, count: 0, sharePercent: 0 },
   };
-  const categoryMap = new Map<string, { name: string; color: string; seconds: number; count: number }>();
+  const activeCategoryMap = new Map<string, { name: string; color: string; seconds: number; count: number; sessionIds: string[] }>();
+  const archivedCategoryMap = new Map<string, { name: string; color: string; seconds: number; count: number; sessionIds: string[] }>();
+  const uncategorizedEntry = { seconds: 0, count: 0, sessionIds: [] as string[] };
   const taskWorkMap = new Map<string, { title: string; seconds: number; count: number }>();
   const distractionMap = new Map<string, { label: string; count: number; lastSeenAt: string }>();
   const ratingCounts: Record<1 | 2 | 3 | 4 | 5, number> = { 1: 0, 2: 0, 3: 0, 4: 0, 5: 0 };
@@ -807,22 +819,37 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
     modeBreakdown[mode].seconds += overlap;
     modeBreakdown[mode].count += 1;
 
-    // Resolve category metadata safely
-    const matchedCategory =
-      (session.categoryId ? categoryLookup.get(session.categoryId) : undefined) ??
-      (session.subject ? categoryLookup.get(session.subject) : undefined) ??
-      (session.subject ? categoryByName.get(session.subject.toLowerCase()) : undefined);
-    const catKey = matchedCategory?.id ?? (session.subject?.toLowerCase() || 'general');
-    const catName =
-      matchedCategory?.name ??
-      (session.subject && session.subject.toLowerCase() !== 'other'
-        ? session.subject.replace(/\b\w/g, (ch) => ch.toUpperCase())
-        : 'General');
-    const catColor = matchedCategory?.color ?? FALLBACK_COLORS[categoryMap.size % FALLBACK_COLORS.length];
-    const currentCat = categoryMap.get(catKey) ?? { name: catName, color: catColor, seconds: 0, count: 0 };
-    currentCat.seconds += overlap;
-    currentCat.count += 1;
-    categoryMap.set(catKey, currentCat);
+    // Resolve category metadata strictly against real active/archived categories
+    const resolvedCat = resolveCategoryReference(session, categoryIndex);
+    if (resolvedCat.kind === 'active') {
+      const curr = activeCategoryMap.get(resolvedCat.key) ?? {
+        name: resolvedCat.label,
+        color: resolvedCat.color,
+        seconds: 0,
+        count: 0,
+        sessionIds: [],
+      };
+      curr.seconds += overlap;
+      curr.count += 1;
+      curr.sessionIds.push(session.id);
+      activeCategoryMap.set(resolvedCat.key, curr);
+    } else if (resolvedCat.kind === 'archived') {
+      const curr = archivedCategoryMap.get(resolvedCat.key) ?? {
+        name: resolvedCat.label,
+        color: resolvedCat.color,
+        seconds: 0,
+        count: 0,
+        sessionIds: [],
+      };
+      curr.seconds += overlap;
+      curr.count += 1;
+      curr.sessionIds.push(session.id);
+      archivedCategoryMap.set(resolvedCat.key, curr);
+    } else {
+      uncategorizedEntry.seconds += overlap;
+      uncategorizedEntry.count += 1;
+      uncategorizedEntry.sessionIds.push(session.id);
+    }
 
     // Task attributions
     const scale = session.durationSeconds > 0 ? overlap / session.durationSeconds : 1;
@@ -932,7 +959,7 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
     item.sharePercent = totalFocusSeconds > 0 ? Math.round((item.seconds / totalFocusSeconds) * 100) : 0;
   }
 
-  const categoriesSorted: CategoryAllocation[] = Array.from(categoryMap.entries())
+  const activeAllocations: CategoryAllocation[] = Array.from(activeCategoryMap.entries())
     .map(([categoryId, data]) => ({
       categoryId,
       name: data.name,
@@ -941,9 +968,61 @@ export function computeAnalysisTelemetry(input: ComputeAnalysisTelemetryInput): 
       minutes: Math.round(data.seconds / 60),
       sharePercent: totalFocusSeconds > 0 ? Math.round((data.seconds / totalFocusSeconds) * 100) : 0,
       sessionsCount: data.count,
+      kind: 'active' as const,
+      sessionIds: data.sessionIds,
+    }))
+    .filter((item) => item.seconds > 0);
+
+  const archivedItems: CategoryAllocation[] = Array.from(archivedCategoryMap.entries())
+    .map(([categoryId, data]) => ({
+      categoryId,
+      name: data.name,
+      color: data.color,
+      seconds: Math.round(data.seconds),
+      minutes: Math.round(data.seconds / 60),
+      sharePercent: totalFocusSeconds > 0 ? Math.round((data.seconds / totalFocusSeconds) * 100) : 0,
+      sessionsCount: data.count,
+      kind: 'archived' as const,
+      sessionIds: data.sessionIds,
     }))
     .filter((item) => item.seconds > 0)
     .sort((a, b) => b.seconds - a.seconds);
+
+  const combinedCategories: CategoryAllocation[] = [...activeAllocations];
+  if (archivedItems.length > 0) {
+    const archivedSeconds = archivedItems.reduce((sum, item) => sum + item.seconds, 0);
+    combinedCategories.push({
+      categoryId: ARCHIVED_CATEGORY_GROUP_ID,
+      name: 'Archived',
+      color: ARCHIVED_GROUP_COLOR,
+      seconds: archivedSeconds,
+      minutes: Math.round(archivedSeconds / 60),
+      sharePercent: totalFocusSeconds > 0 ? Math.round((archivedSeconds / totalFocusSeconds) * 100) : 0,
+      sessionsCount: archivedItems.reduce((sum, item) => sum + item.sessionsCount, 0),
+      kind: 'archived_group',
+      archivedItems,
+      sessionIds: archivedItems.flatMap((item) => item.sessionIds ?? []),
+    });
+  }
+
+  if (uncategorizedEntry.seconds > 0) {
+    const uncatSec = Math.round(uncategorizedEntry.seconds);
+    if (uncatSec > 0) {
+      combinedCategories.push({
+        categoryId: UNCATEGORIZED_CATEGORY_ID,
+        name: 'Uncategorized',
+        color: UNCATEGORIZED_COLOR,
+        seconds: uncatSec,
+        minutes: Math.round(uncatSec / 60),
+        sharePercent: totalFocusSeconds > 0 ? Math.round((uncatSec / totalFocusSeconds) * 100) : 0,
+        sessionsCount: uncategorizedEntry.count,
+        kind: 'uncategorized',
+        sessionIds: uncategorizedEntry.sessionIds,
+      });
+    }
+  }
+
+  const categoriesSorted: CategoryAllocation[] = combinedCategories.sort((a, b) => b.seconds - a.seconds);
 
   const taskById = new Map(tasks.map((task) => [task.id, task]));
   const topTasks: TaskAllocation[] = Array.from(taskWorkMap.entries())

@@ -13,7 +13,9 @@ import {
   isSameDay,
   parseISO,
 } from "date-fns";
+import type { Category } from "../types/categories";
 import { FocusSession } from "../types/focus";
+import { buildCategoryLookupIndex, resolveCategoryReference } from "./categoryResolution";
 
 /**
  * Returns the "focus day date string" (yyyy-MM-dd).
@@ -240,8 +242,10 @@ export interface FocusMetricsSummary {
 export function computeFocusMetrics(
   sessions: FocusSession[],
   range: GranularityRange,
-  dayBoundaryHour: number = 4
+  dayBoundaryHour: number = 4,
+  allCategories: readonly Category[] = []
 ): FocusMetricsSummary {
+  const categoryIndex = buildCategoryLookupIndex(allCategories);
   const rangeStartId = format(range.startDate, "yyyy-MM-dd");
   const rangeEndId = format(range.endDate, "yyyy-MM-dd");
   const rangeStartMs = range.startDate.getTime();
@@ -298,13 +302,9 @@ export function computeFocusMetrics(
         }
 
         const mins = Math.round(s.durationSeconds / 60);
-        // Subject breakdown
-        const subj = s.subject ? s.subject.toLowerCase() : "other";
-        subjectMinutes[subj] = (subjectMinutes[subj] || 0) + mins;
-
-        // Category breakdown
-        const catKey = s.categoryId || subj;
-        categoryMinutes[catKey] = (categoryMinutes[catKey] || 0) + mins;
+        const resolved = resolveCategoryReference(s, categoryIndex);
+        subjectMinutes[resolved.key] = (subjectMinutes[resolved.key] || 0) + mins;
+        categoryMinutes[resolved.key] = (categoryMinutes[resolved.key] || 0) + mins;
 
         // Mode breakdown
         const mode = s.mode || "pomodoro";

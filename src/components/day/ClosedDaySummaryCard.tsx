@@ -19,6 +19,7 @@ import type { ReflectionEntry } from '@/hooks/useReflections';
 import type { FocusSession } from '@/types/focus';
 import type { ChillSession } from '@/types/chill';
 import { useSettings } from '@/context/SettingsContext';
+import { useCategories } from '@/hooks/useCategories';
 import { buildDayReviewSummary } from '@/utils/dayReviewSummary';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { formatVarianceLabel } from '@/utils/dayScheduleTiming';
@@ -62,6 +63,7 @@ export function ClosedDaySummaryCard({
   onInspectFullSummary,
 }: ClosedDaySummaryCardProps) {
   const { settings } = useSettings();
+  const { allCategories } = useCategories();
   const [reopening, setReopening] = useState(false);
 
   const snapshot = useMemo(() => {
@@ -77,6 +79,7 @@ export function ClosedDaySummaryCard({
       history: historyLogs,
       priorities: dayRecord.topPriorities ?? [],
       rating: reflection?.rating ?? 0,
+      categories: allCategories,
     });
   }, [
     dayRecord.summarySnapshot,
@@ -90,6 +93,7 @@ export function ClosedDaySummaryCard({
     habits,
     historyLogs,
     reflection?.rating,
+    allCategories,
   ]);
 
   const priorityTasks = useMemo(() => {

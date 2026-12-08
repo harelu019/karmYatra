@@ -1,6 +1,6 @@
 import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
-import { journalPatch, journalRatingOutOfFive, legacyJournalMethod } from '@/utils/journalMethods';
+import { journalPatch, journalRatingOutOfFive } from '@/utils/journalMethods';
 import { mergeBreakSessions } from '@/utils/cycleBreaks';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { ChillClock } from '@/components/chill/ChillClock';
@@ -42,6 +42,7 @@ import { useCategories } from "../../hooks/useCategories";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useHabits } from "../../hooks/useHabits";
 import { formatDurationSeconds } from "../../utils/focusTime";
+import { resolveCategoryReference } from "../../utils/categoryResolution";
 import { toast } from "@/lib/toast";
 import { format, parseISO } from "date-fns";
 import { useAuth } from "../../context/AuthContext";
@@ -85,7 +86,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
   const { activeSession, chill, remoteChill, getChill, stopChill, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
   const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
-  const { categories } = useCategories();
+  const { allCategories } = useCategories();
   const { scheduledHabits, savedHabitsLoading, savedHabitsError, historyLogs, loading: habitsLoading, templatesLoading, error: habitsError, updateHistoryState } = useHabits(targetDateId);
   const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
   const { settings } = useSettings();
@@ -255,7 +256,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     rating: dirtyRef.current.rating ? dayRating : source.rating,
     journal: dirtyRef.current.journal ? journalText : source.journal,
   };
-  const journal = journalForReview(values, targetDateId < todayId ? legacyJournalMethod : settings.journalMethod);
+  const journal = journalForReview(values, settings.journalMethod);
   const reviewedJournal = journalPatch(journal, values.rating);
   const conflicts = draftReadyKey === `${user?.uid ?? ''}:${targetDateId}`
     ? reviewConflicts(values, dirtyRef.current, baseRef.current, source) : [];
@@ -323,6 +324,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     dateId: targetDateId, todayId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions, chillSessions: mergeBreakSessions(chillSessions, activeSession),
     tasks: todayTasks, habits: scheduledHabits,
     history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: journalRatingOutOfFive(reviewedJournal) ?? 0,
+    categories: allCategories,
   });
   const { totalFocusSeconds, totalChillSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
     topPrioritiesTotal, topPrioritiesCompleted, longestSessionSeconds, bestFocusHour, focusTimePerCategory } = snapshot;
@@ -491,7 +493,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                   Focus category breakdown:
                 </span>
                 {Object.entries(focusTimePerCategory).map(([catId, secs]) => {
-                  const cat = categories.find((c) => c.id === catId);
+                  const resolved = resolveCategoryReference({ categoryId: catId }, allCategories);
                   return (
                     <span
                       key={catId}
@@ -499,10 +501,10 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                     >
                       <span
                         className="w-2 h-2 rounded-full"
-                        style={{ backgroundColor: cat?.color || "#818cf8" }}
+                        style={{ backgroundColor: resolved.color }}
                       />
-                      <span>{cat?.name || "General"}:</span>
-                      <strong className="font-mono font-bold text-foreground">
+                      <span>{resolved.displayLabel}:</span>
+                      <strong className="font-mono font-bold tabular-nums text-foreground">
                         {Math.round(secs / 60)}m
                       </strong>
                     </span>
@@ -556,7 +558,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 {[...pendingTasks, ...completedTasks].map((task, index) => {
                   const completed = task.status === 'finished';
                   const currentAction = effectiveTriage[task.id] ?? 'carry';
-                  const category = categories.find((c) => c.id === task.categoryId);
+                  const category = allCategories.find((c) => c.id === task.categoryId);
                   const seriesId = getTaskSeriesId(task);
                   const collision = collisionOwner.get(seriesId) === task.id ? regularTasksTomorrow.get(seriesId) : undefined;
                   const keepBoth = seriesKeepingBoth.has(seriesId);

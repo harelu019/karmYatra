@@ -23,6 +23,7 @@ import {
   Layers,
 } from "lucide-react";
 import {
+  buildDefaultCaptureSeed,
   parseSmartCapture,
   ParsedCaptureResult,
   ParsedCaptureToken,
@@ -89,27 +90,57 @@ export function SmartCaptureInput({
   const [captureFocused, setCaptureFocused] = useState(false);
   const { user } = useAuth();
   const { settings } = useSettings();
+  const { todayId: activityTodayId } = useActivityDay();
+  const defaultSeed = useMemo(
+    () =>
+      buildDefaultCaptureSeed({
+        initialValue,
+        defaultDateId,
+        activityTodayId,
+        defaultTaskDuration: settings.defaultTaskDuration,
+      }),
+    [initialValue, defaultDateId, activityTodayId, settings.defaultTaskDuration],
+  );
+  const promptEndIndex = initialValue.trim().length;
   const detailsId = useId();
   const uid = user?.uid ?? '';
   const draftKey = captureDraftKey(uid, captureScope);
   const [restored] = useState(() => readCaptureDraft(draftKey));
-  const [rawText, setRawText] = useState(restored?.rawText ?? initialValue);
-  const [showDetails, setShowDetails] = useState(restored?.showDetails ?? Boolean(defaultScheduledTime));
-  const [fields, setFields] = useState<CaptureFields>(restored?.fields ?? {});
+  const restoredMatchesSeed = Boolean(
+    restored && restored.rawText === defaultSeed && Object.keys(restored.fields).length === 0 && !restored.showDetails,
+  );
+  const hasRestoredDraft = Boolean(restored && !restoredMatchesSeed);
+  const [rawText, setRawText] = useState(() => (hasRestoredDraft && restored ? restored.rawText : defaultSeed));
+  const [showDetails, setShowDetails] = useState((hasRestoredDraft ? restored?.showDetails : undefined) ?? Boolean(defaultScheduledTime));
+  const [fields, setFields] = useState<CaptureFields>((hasRestoredDraft ? restored?.fields : undefined) ?? {});
   const [remembered, setRemembered] = useState<CaptureFields>(() => readCaptureDefaults(uid));
-  const [draftRestored, setDraftRestored] = useState(Boolean(restored));
+  const [draftRestored, setDraftRestored] = useState(hasRestoredDraft);
+  const lastSeedRef = useRef(defaultSeed);
   const storageWarning = useRef(false);
   const currentDraft = useRef({ rawText, fields });
   currentDraft.current = { rawText, fields };
+  useEffect(() => {
+    const prevSeed = lastSeedRef.current;
+    if (prevSeed !== defaultSeed) {
+      lastSeedRef.current = defaultSeed;
+      if (!draftRestored && Object.keys(fields).length === 0 && rawText === prevSeed) {
+        setRawText(defaultSeed);
+      }
+    }
+  }, [defaultSeed, draftRestored, fields, rawText]);
   useLayoutEffect(() => {
     if (!uid) return;
+    const isUntouchedSeed = rawText === defaultSeed && Object.keys(fields).length === 0 && !showDetails;
     try {
-      if (rawText || Object.keys(fields).length) localStorage.setItem(draftKey, JSON.stringify({ rawText, fields, showDetails, savedAt: Date.now() }));
-      else localStorage.removeItem(draftKey);
+      if (!isUntouchedSeed && (rawText || Object.keys(fields).length)) {
+        localStorage.setItem(draftKey, JSON.stringify({ rawText, fields, showDetails, savedAt: Date.now() }));
+      } else {
+        localStorage.removeItem(draftKey);
+      }
     } catch {
       if (!storageWarning.current) { storageWarning.current = true; toast.error('Task draft could not be saved on this device. Keep this form open until you save the task.'); }
     }
-  }, [draftKey, uid, rawText, fields, showDetails]);
+  }, [draftKey, uid, rawText, defaultSeed, fields, showDetails]);
   useEffect(() => {
     const refresh = () => setRemembered(readCaptureDefaults(uid));
     const changed = (event: StorageEvent) => { if (event.key === captureDefaultsKey(uid)) refresh(); };
@@ -130,7 +161,6 @@ export function SmartCaptureInput({
   const [isSegmentModalOpen, setIsSegmentModalOpen] = useState(false);
   const [isPriorityModalOpen, setIsPriorityModalOpen] = useState(false);
 
-  const { todayId: activityTodayId } = useActivityDay();
   const inputRef = useRef<HTMLInputElement>(null);
   const highlightRef = useRef<HTMLDivElement>(null);
   const feedbackId = useId();
@@ -138,10 +168,20 @@ export function SmartCaptureInput({
   const { segments } = useHabits();
   const availableSegments: TimeSegment[] = segments || [];
 
+  const placeCaretAtPromptStart = () => {
+    const input = inputRef.current;
+    if (!input) return;
+    input.setSelectionRange(promptEndIndex, promptEndIndex);
+  };
+
   useEffect(() => {
     if (autoFocus && inputRef.current) {
       inputRef.current.focus();
+      if (!draftRestored && rawText === defaultSeed) {
+        placeCaretAtPromptStart();
+      }
     }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [autoFocus]);
 
   // Parse on the fly
@@ -153,8 +193,9 @@ export function SmartCaptureInput({
     });
   }, [rawText, categories, availableSegments, activityTodayId]);
 
+  // Date & estimate defaults are visibly seeded into the input box; deleting their tokens omits them instead of silently re-applying defaults.
   const effectiveEstimatedMinutes =
-    fields.estimatedMinutes ?? parsed.estimatedMinutes ?? remembered.estimatedMinutes;
+    fields.estimatedMinutes ?? parsed.estimatedMinutes;
   const effectiveRecurrence = fields.recurrence !== undefined ? fields.recurrence ?? undefined : parsed.recurrence ?? remembered.recurrence ?? undefined;
   const effectiveCategoryId =
     fields.categoryId ?? (parsed.isNewCategory ? undefined : parsed.categoryId ?? defaultCategoryId ?? (categories.some(category => category.id === remembered.categoryId && !category.archivedAt) ? remembered.categoryId : undefined));
@@ -164,14 +205,12 @@ export function SmartCaptureInput({
     fields.segmentId ?? parsed.segmentId ?? defaultSegmentId ?? (availableSegments.some(segment => segment.id === remembered.segmentId) ? remembered.segmentId : undefined);
   const effectiveSegment = availableSegments.find((s) => s.id === effectiveSegmentId);
 
-  const effectiveDateId = fields.dateId ?? parsed.dateId ?? defaultDateId ?? (remembered.dateId && remembered.dateId >= activityTodayId ? remembered.dateId : activityTodayId);
+  const effectiveDateId = fields.dateId ?? parsed.dateId ?? 'inbox';
   const effectiveScheduledTime = fields.scheduledTime ?? parsed.scheduledTime ?? defaultScheduledTime ?? remembered.scheduledTime;
   const inheritedAttributes = [
-    { key: 'dateId' as keyof CaptureFields, label: remembered.dateId && !fields.dateId && !parsed.dateId && !defaultDateId ? effectiveDateId : '' },
     { key: 'scheduledTime' as keyof CaptureFields, label: remembered.scheduledTime && fields.scheduledTime === undefined && !parsed.scheduledTime && !defaultScheduledTime ? effectiveScheduledTime : '' },
     { key: 'categoryId' as keyof CaptureFields, label: remembered.categoryId === effectiveCategoryId && !fields.categoryId && !parsed.categoryId && !parsed.isNewCategory ? effectiveCategory?.name : '' },
     { key: 'priority' as keyof CaptureFields, label: remembered.priority && fields.priority === undefined && !parsed.priority ? `Priority ${effectivePriority}` : '' },
-    { key: 'estimatedMinutes' as keyof CaptureFields, label: remembered.estimatedMinutes && fields.estimatedMinutes === undefined && parsed.estimatedMinutes === undefined ? `${effectiveEstimatedMinutes}m` : '' },
     { key: 'recurrence' as keyof CaptureFields, label: remembered.recurrence && fields.recurrence === undefined && !parsed.recurrence ? getRecurrenceLabel(effectiveRecurrence) : '' },
     { key: 'segmentId' as keyof CaptureFields, label: remembered.segmentId === effectiveSegmentId && !fields.segmentId && !parsed.segmentId ? effectiveSegment?.name : '' },
   ].filter(attribute => Boolean(attribute.label));
@@ -288,9 +327,14 @@ export function SmartCaptureInput({
         if (stored && captureDraftSignature(stored.rawText, stored.fields) === submittedState) localStorage.removeItem(draftKey);
       } catch { /* Keep recoverable content when storage is unavailable. */ }
       if (captureDraftSignature(currentDraft.current.rawText, currentDraft.current.fields) === submittedState) {
-        setDraftRestored(false); setRawText(''); setFields({});
+        setDraftRestored(false);
+        setRawText(defaultSeed);
+        setFields({});
         if (onClose && closeOnSuccess) onClose();
-        else if (autoFocus) inputRef.current?.focus();
+        else if (autoFocus || document.activeElement === inputRef.current) {
+          inputRef.current?.focus();
+          requestAnimationFrame(() => placeCaretAtPromptStart());
+        }
       }
     } catch (error) { setSaveError(error instanceof Error ? error.message : 'Could not save the task. Please try again.'); }
     finally { setSavingTask(false); }
@@ -305,6 +349,8 @@ export function SmartCaptureInput({
       ? "P3 · Low"
       : "No Priority";
 
+  const showLiveFeedback = captureFocused || rawText !== defaultSeed || Object.keys(fields).length > 0;
+
   return (
     <>
       {saveError && <p role="alert" className="mb-2 text-xs text-destructive">{saveError}</p>}
@@ -313,7 +359,7 @@ export function SmartCaptureInput({
         onFocusCapture={inline ? () => setCaptureFocused(true) : undefined}
         onBlurCapture={inline ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCaptureFocused(false); } : undefined}
       >
-        <CssCollapse open={draftRestored}><div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span>Draft restored · continue where you left off</span><button type="button" onClick={() => { setRawText(''); setFields({}); setShowDetails(false); setDraftRestored(false); inputRef.current?.focus(); }} className="rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground">Discard draft</button></div></CssCollapse>
+        <CssCollapse open={draftRestored}><div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span>Draft restored · continue where you left off</span><button type="button" onClick={() => { setRawText(defaultSeed); setFields({}); setShowDetails(false); setDraftRestored(false); inputRef.current?.focus(); requestAnimationFrame(() => placeCaretAtPromptStart()); }} className="rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground">Discard draft</button></div></CssCollapse>
         {!inline && inheritedLabels.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"><span className="font-semibold">Last used attributes</span>{inheritedLabels.map((label, index) => <span key={index} className="rounded-md border border-primary/20 bg-primary/5 px-1.5 py-1 text-primary">{label}</span>)}<button type="button" onClick={() => remember({})} title="Stop applying last used attributes to new tasks" aria-label="Reset last used task attributes" className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground"><X className="h-3 w-3" />Reset</button></div>}
         <form onSubmit={handleSave} className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
           <div className="capture-entry relative flex items-center">
@@ -327,6 +373,22 @@ export function SmartCaptureInput({
               type="text"
               value={rawText}
               onChange={(e) => setRawText(e.target.value)}
+              onFocus={(e) => {
+                if (rawText === defaultSeed && e.currentTarget.selectionStart === 0 && e.currentTarget.selectionEnd === rawText.length) {
+                  requestAnimationFrame(() => placeCaretAtPromptStart());
+                }
+              }}
+              onMouseUp={(e) => {
+                if (
+                  rawText === defaultSeed
+                  && !initialValue.trim()
+                  && defaultSeed.startsWith(' ')
+                  && e.currentTarget.selectionStart === 1
+                  && e.currentTarget.selectionEnd === 1
+                ) {
+                  e.currentTarget.setSelectionRange(0, 0);
+                }
+              }}
               onScroll={syncHighlightScroll}
               onCompositionEnd={syncHighlightScroll}
               placeholder={placeholder}
@@ -354,7 +416,7 @@ export function SmartCaptureInput({
             )}
           </div>
 
-          <CssCollapse open={Boolean(inline && inheritedAttributes.length > 0 && (captureFocused || Boolean(rawText.trim()) || showDetails))}>
+          <CssCollapse open={Boolean(inline && inheritedAttributes.length > 0 && showLiveFeedback)}>
             <div className="capture-inline-defaults" aria-label="Remembered task attributes">
               <span>Using</span>
               {inheritedAttributes.map(({ key, label }) => <button key={key} type="button" aria-label={`Stop remembering ${label}`}
@@ -371,24 +433,24 @@ export function SmartCaptureInput({
           </CssCollapse>
 
           <div id={feedbackId} className="space-y-2 empty:hidden" aria-live="polite" aria-atomic="true">
-            {compact && rawText.trim() && <p className="px-1 text-xs text-muted-foreground">
+            {compact && showLiveFeedback && <p className="px-1 text-xs text-muted-foreground">
               {effectiveDateId === 'inbox'
                 ? 'Saved as unscheduled (plan later).'
                 : `Planned for ${effectiveDateId === activityTodayId ? 'today' : formatTaskDate(effectiveDateId)}.`}
             </p>}
-            {tokenFeedback.length > 0 && <div className="flex flex-wrap gap-1.5">
+            {tokenFeedback.length > 0 && (!inline || showLiveFeedback) && <div className="flex flex-wrap gap-1.5">
               {tokenFeedback.map(({ token, label, state }) => {
                 const Icon = tokenIcons[token.type];
                 const color = state === 'warning' ? 'border-amber-500/30 bg-amber-500/10 text-amber-800 dark:text-amber-300'
                   : state === 'overridden' ? 'border-border bg-muted/50 text-muted-foreground' : `border-transparent ${tokenColors[token.type]}`;
                 return <span key={token.start} className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] transition-colors ${color}`}>
                   <Icon className="h-3 w-3 shrink-0" aria-hidden="true" />
-                  <span className="min-w-0 break-words"><code className="font-mono">{token.type === 'note' ? '//' : token.raw}</code><span aria-hidden="true"> → </span><span>{label}</span></span>
+                  <span className="min-w-0 break-words"><code className="font-mono">{token.type === 'note' ? (token.raw.endsWith('//') && token.raw.length > 2 ? '// … //' : '//') : token.raw}</code><span aria-hidden="true"> → </span><span>{label}</span></span>
                 </span>;
               })}
             </div>}
             {parsed.warnings.map((warning, index) => <p key={index} className="flex items-start gap-1.5 text-[11px] text-amber-800 dark:text-amber-300"><AlertCircle className="mt-0.5 h-3 w-3 shrink-0" aria-hidden="true" />{warning}</p>)}
-            {rawText.trim() && !parsed.title && <p className="text-[11px] text-muted-foreground">Add a task title before saving. Shortcuts only set its details.</p>}
+            {rawText.trim() && rawText !== defaultSeed && !parsed.title && <p className="text-[11px] text-muted-foreground">Add a task title before saving. Shortcuts only set its details.</p>}
           </div>
 
           {/* Feature-Full Attribute Grid */}
@@ -617,7 +679,7 @@ export function SmartCaptureInput({
               { id: 'segment', icon: FolderGit2, label: effectiveSegment ? `>${effectiveSegment.name}` : '>segment', active: Boolean(effectiveSegment), action: () => insertSymbol('>') },
               { id: 'priority', icon: Flag, label: effectivePriority ? `!${effectivePriority} ${priorityLabel}` : '!priority', active: Boolean(effectivePriority), action: () => insertSymbol('!') },
               { id: 'repeat', icon: Repeat, label: effectiveRecurrence ? getRecurrenceLabel(effectiveRecurrence) : '^repeat', active: Boolean(effectiveRecurrence), action: () => insertSymbol('^') },
-              { id: 'note', icon: FileText, label: '//note', active: Boolean((fields.notes ?? parsed.notes)?.trim()), action: () => setShowDetails(true) },
+              { id: 'note', icon: FileText, label: '//note//', active: Boolean((fields.notes ?? parsed.notes)?.trim()), action: () => setShowDetails(true) },
             ].map(({ id, icon: Icon, label, active, action }) => <button key={id} type="button" onClick={action}
               aria-label={`Edit ${id}${active ? ' (set)' : ''}`} title={`Edit ${id}${active ? ' · already set' : ''}`}
               className={`inline-flex max-w-full items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold transition-colors ${active ? 'border-primary/30 bg-primary/15 text-primary hover:bg-primary/25' : 'border-transparent bg-muted/60 hover:bg-muted hover:text-foreground'}`}>

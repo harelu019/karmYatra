@@ -43,6 +43,7 @@ export default function FocusPage() {
     addSession,
     editSession,
     deleteSession,
+    assignCategoryToSessions,
     todayFocusSeconds,
     exportData,
     acquireFullHistory: acquireFocusHistory,
@@ -195,7 +196,7 @@ export default function FocusPage() {
             </div>
           ) : (
             <div key="focus-stats" className="ui-enter-surface flex min-h-0 flex-1 flex-col items-start gap-6 overflow-y-auto">
-              <React.Suspense fallback={<div role="status" className="p-8 text-muted-foreground">Loading focus history…</div>}><FocusStatsView sessions={sessions} onAddSession={addSession} onEditSession={editSession} onDeleteSession={deleteSession} onExport={exportData} todayFocusSeconds={todayFocusSeconds} /></React.Suspense>
+              <React.Suspense fallback={<div role="status" className="p-8 text-muted-foreground">Loading focus history…</div>}><FocusStatsView sessions={sessions} onAddSession={addSession} onEditSession={editSession} onDeleteSession={deleteSession} onAssignCategory={assignCategoryToSessions} onExport={exportData} todayFocusSeconds={todayFocusSeconds} /></React.Suspense>
             </div>
           )}
         </div>

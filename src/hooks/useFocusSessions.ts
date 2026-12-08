@@ -16,6 +16,7 @@ import {
   query,
   orderBy,
   where,
+  writeBatch,
 } from "@/lib/dataStore";
 import { db } from "../lib/firebase";
 import { useAuth } from "../context/AuthContext";
@@ -569,6 +570,46 @@ function useFocusSessionsState() {
     }
   };
 
+  const assignCategoryToSessions = useCallback(async (
+    sessionIds: readonly string[],
+    targetCategory: { id: string; name: string } | null,
+  ): Promise<number> => {
+    if (!uid) throw new Error("User not authenticated");
+    const uniqueIds = [...new Set(sessionIds.filter(Boolean))];
+    if (uniqueIds.length === 0) return 0;
+
+    const updatedAt = new Date().toISOString();
+    const categoryId = targetCategory ? targetCategory.id : null;
+    const subject = targetCategory ? targetCategory.name : null;
+
+    for (let offset = 0; offset < uniqueIds.length; offset += 400) {
+      const batch = writeBatch(db);
+      const chunk = uniqueIds.slice(offset, offset + 400);
+      for (const sessionId of chunk) {
+        batch.update(doc(db, "users", uid, "focusSessions", sessionId), {
+          categoryId,
+          subject,
+          updatedAt,
+        });
+      }
+      await batch.commit();
+    }
+
+    const idSet = new Set(uniqueIds);
+    const applyPatch = (list: FocusSession[]) =>
+      list.map((s) => (idSet.has(s.id) ? { ...s, categoryId, subject, updatedAt } : s));
+
+    hotSessionsRef.current = applyPatch(hotSessionsRef.current);
+    archiveSessionsRef.current = applyPatch(archiveSessionsRef.current);
+    setSessions((previous) => {
+      const updated = applyPatch(previous);
+      localCache.set(uid, "focusSessions", hotSessionsRef.current);
+      return updated;
+    });
+
+    return uniqueIds.length;
+  }, [uid]);
+
   const habitCredits = useMemo(() => focusHabitCredits(sessions, settings.dayBoundaryHour), [sessions, settings.dayBoundaryHour]);
 
   return {
@@ -584,6 +625,7 @@ function useFocusSessionsState() {
     addSession,
     editSession,
     deleteSession,
+    assignCategoryToSessions,
     getSessionsForDate,
     getFocusSecondsForTask,
     todayFocusSeconds,
