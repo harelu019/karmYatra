@@ -68,9 +68,13 @@ Desktop builds need Rust 1.90 or newer and the platform prerequisites listed in 
 
 - Native ambient loops must remain Ogg/Vorbis because the Tauri Rodio build enables the `vorbis` decoder. Browser playback uses the M4A files. `tests/ambientAudio.test.ts` checks that these platform assets and decoder features stay aligned.
 - Saved ambient sound settings must not start audio during app launch. Playback requires a user action in the current run; this prevents a persisted mix from recreating a launch crash loop.
+- Today and Tasks share `TaskRowBody`; pass `todayPriority` from the Today item so both top-of-day cues and assigned P1/P2/P3 badges remain visible in their respective views.
+- The All tasks quick filters include one toggle for any explicitly assigned P1/P2/P3 priority. Keep this distinct from the day-specific top-priority marker.
+- The AI Coaching Prompt Studio adds selected day-start priorities to item-level task exports. Keep the saved closure completion count separate from current task state, and label estimates, manually entered actuals, and Focus-attributed time distinctly; do not infer unrecorded work.
 - Native audio starts on its worker thread and must report recoverable decoder/device failures to the UI. Release panic mode is `unwind` so the worker can catch and recover from a panic; do not switch it to `abort` without redesigning recovery.
-- `performanceMode` means low-resource mode and defaults to on. It is per-device. Inactive workspace routes unmount after exactly 10 seconds; shared providers remain mounted, but state held only inside the unloaded page is reset. Do not silently change this retention interval or promise preservation of page-local drafts.
-- When low-resource mode is off, route retention and optional idle preloading favor faster navigation. Motion must respect the app setting and the operating system reduced-motion preference; keep transitions limited to cheap opacity/transform changes.
+- `performanceMode` means visual low-resource mode and defaults to on. It is per-device and controls visual effects and optional idle preloading.
+- `unloadInactiveTabs` is a separate per-device setting, on by default. It unmounts inactive workspace routes after exactly 10 seconds; shared providers remain mounted, but state held only inside the unloaded page is reset. Do not silently change this retention interval or promise preservation of page-local drafts.
+- Motion must respect the app setting and operating-system reduced-motion preference; keep transitions limited to cheap opacity/transform changes.
 - `npm test` does not execute Rust tests. CI must keep `npm run test:native` on the desktop matrix so decoder and native lifecycle regressions are exercised on supported operating systems.
 - Automated tests validate the audio decoder and route-retention policy, but CI has no physical audio device and does not measure user-visible RAM savings. Follow `docs/RELEASE_VALIDATION.md` on target systems before making release claims.
 - `npm run lint` currently aliases `tsc --noEmit`; there is no separate ESLint command configured.

@@ -1,9 +1,9 @@
-/** Route retention rules used by WorkspaceApp. Low-resource mode keeps shared providers alive but releases inactive page state after ten seconds. */
+/** Route retention rules used by WorkspaceApp. The separate tab setting releases inactive page state after ten seconds while shared providers stay mounted. */
 export const INACTIVE_WORKSPACE_UNMOUNT_MS = 10_000;
 
-/** Normal mode keeps visited screens ready; low resource mode unloads them after ten seconds. */
-export function workspaceRouteRetentionMs(performanceMode: boolean): number | null {
-  return performanceMode ? INACTIVE_WORKSPACE_UNMOUNT_MS : null;
+/** Return the fixed grace period only when inactive-tab unloading is enabled. */
+export function workspaceRouteRetentionMs(unloadInactiveTabs: boolean): number | null {
+  return unloadInactiveTabs ? INACTIVE_WORKSPACE_UNMOUNT_MS : null;
 }
 
 export interface RetainedWorkspaceRoute {

@@ -53,6 +53,7 @@ export interface LuminaSettings {
   theme: ThemePreference;
   reduceMotion: boolean;
   performanceMode: boolean;
+  unloadInactiveTabs: boolean;
   colorfulBackgroundMode: 'adaptive' | 'static';
   transparentSurfaces: boolean;
   neumorphism: boolean;

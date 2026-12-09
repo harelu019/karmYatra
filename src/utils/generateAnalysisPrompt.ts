@@ -358,6 +358,9 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
     '## Coaching contract',
     '- Be attentive, specific, curious, and collaborative. Do not claim to be a human friend or to remember information that is not present in this prompt or confirmed provider memory.',
     '- Ground every factual claim in the supplied records. Separate observation, interpretation, and hypothesis. Correlation is exploratory, not proof of cause.',
+    ...(includeTasks && itemDetails?.dailyPriorities?.length
+      ? ['- For day-start priority records, distinguish the saved closure total from each task’s current status. Compare estimates, manually recorded actual time, and Focus-tracked time as separate measures; missing tracking is not zero work.']
+      : []),
     '- Explain thin samples and missing data. Do not diagnose health or personality, use universal productivity benchmarks, shame the user, or invent context.',
     `- Tone: ${toneMeta.label}. ${toneMeta.guidance}`,
     `- Analysis focus: ${focusLabel}. ${focusGuidance.map(item => item.guidance).join(' ') || 'No single lens was selected; use a balanced overview.'}`,
@@ -598,6 +601,7 @@ export function generateCoachingPrompt(options: CoachingPromptOptions): string {
   if (itemDetails) {
     const groups = [
       { title: 'Tasks by planned date', rows: includeTasks ? itemDetails.tasks : [] },
+      { title: 'Day-start priority outcomes and time', rows: includeTasks ? (itemDetails.dailyPriorities ?? []) : [] },
       { title: 'Moved & rescheduled tasks (move trail)', rows: includeTasks && includeWholeTruth ? (itemDetails.movedTasks ?? []) : [] },
       { title: 'Deleted / trashed tasks', rows: includeTasks && includeWholeTruth ? (itemDetails.trashedTasks ?? []) : [] },
       { title: 'Habit outcomes (including archived & deleted)', rows: includeHabits ? itemDetails.habits : [] },

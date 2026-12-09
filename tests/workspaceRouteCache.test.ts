@@ -1,4 +1,4 @@
-// Protect inactive-route retention, the ten-second low-resource limit, and preload policy.
+// Protect the separate inactive-tab retention setting and its ten-second limit.
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -10,6 +10,7 @@ import {
 } from '../src/lib/workspaceRouteCache';
 
 test('inactive workspace screens keep a ten-second return window, then unmount', () => {
+  assert.equal(DEFAULT_SETTINGS.unloadInactiveTabs, true);
   assert.equal(DEFAULT_SETTINGS.performanceMode, true);
   const today = [{ location: '/', inactiveSince: null }];
   const tasks = activateWorkspaceRoute(today, '/', '/tasks', 100);
@@ -48,6 +49,7 @@ test('normal mode keeps screens ready, while low resource mode uses the ten-seco
   assert.equal(workspaceRouteRetentionMs(false), null);
   assert.deepEqual(pruneInactiveWorkspaceRoutes(route, '/tasks', 60_000, undefined, null), route);
   assert.equal(workspaceRouteRetentionMs(true), INACTIVE_WORKSPACE_UNMOUNT_MS);
+  assert.equal(workspaceRouteRetentionMs(false), null);
 });
 
 test('screen transitions stay lightweight and follow animation and low resource preferences', () => {
@@ -61,14 +63,15 @@ test('screen transitions stay lightweight and follow animation and low resource 
 test('workspace shell wires retention to timeouts, focus recovery, and shared providers', () => {
   const shell = readFileSync('src/WorkspaceApp.tsx', 'utf8');
 
-  assert.match(shell, /workspaceRouteRetentionMs\(settings\.performanceMode\)/);
+  assert.match(shell, /workspaceRouteRetentionMs\(settings\.unloadInactiveTabs\)/);
+  assert.match(shell, /shouldPreloadWorkspaceRoutes\(settings\.preloadCommonScreens, settings\.performanceMode\)/);
   assert.match(shell, /window\.setTimeout\(\(\) =>/);
   assert.match(shell, /pruneInactiveWorkspaceRoutes\(/);
   assert.match(shell, /document\.addEventListener\('visibilitychange', pruneExpiredScreens\)/);
   assert.match(shell, /window\.addEventListener\('focus', pruneExpiredScreens\)/);
   assert.match(shell, /data-route-inactive=\{!active \|\| undefined\}/);
 
-  // Shared data and the single focus timer stay outside the route panels that low-resource mode unloads.
+  // Shared data and the single focus timer stay outside route panels that the separate setting unloads.
   assert.match(shell, /<AppDataProviders key=\{uid\}>[\s\S]*?<FocusTimerProvider>[\s\S]*?<MainLayout[\s\S]*?<Router \/>[\s\S]*?<\/FocusTimerProvider>[\s\S]*?<\/AppDataProviders>/);
 });
 

@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Goal } from '../src/types/goals';
+import type { DayRecord } from '../src/types/dayCycle';
+import type { FocusSession } from '../src/types/focus';
 import type { HabitDefinition, HabitHistory } from '../src/types/habits';
 import type { SegmentTask } from '../src/types/tasks';
 import { buildAnalysisChallengeDetails, buildAnalysisItemDetails } from '../src/utils/analysisItemDetails';
@@ -74,6 +76,42 @@ test('coaching export only includes item detail for enabled sources', () => {
   assert.match(preview, /## Item-level data[\s\S]*visible goal record/);
   assert.doesNotMatch(preview, /private|\| Tasks \||\| Habits % \|/);
   assert.doesNotMatch(generateCoachingPrompt(options), /## Item-level data|private/);
+});
+
+test('daily priority prompt details separate closure outcome, estimates, manual time, and Focus tracking', () => {
+  const priorityTask: SegmentTask = {
+    ...task, id: 'priority-task', dateId: '2026-11-11', title: 'Prepare physics notes',
+    estimatedMinutes: 45, actualMinutes: 50,
+  };
+  const record: DayRecord = {
+    id: '2026-11-11', dateId: '2026-11-11', status: 'closed', createdAt: '2026-11-11T04:00:00.000Z',
+    topPriorities: ['priority-task'],
+    summarySnapshot: {
+      totalFocusSeconds: 1800, totalChillSeconds: 0, sessionsCount: 1, longestSessionSeconds: 1800,
+      bestFocusHour: 10, focusTimePerCategory: {}, tasksPlanned: 1, tasksCompleted: 0,
+      habitsCompleted: 0, habitsTotal: 0, topPrioritiesCompleted: 0, topPrioritiesTotal: 1,
+    },
+  };
+  const focusSession = {
+    phase: 'focus', durationSeconds: 1800, startedAt: '2026-11-11T06:00:00.000Z', endedAt: '2026-11-11T06:30:00.000Z',
+    taskId: 'priority-task', taskAttributions: [{ taskId: 'priority-task', durationSeconds: 1800 }],
+  } as FocusSession;
+  const details = buildAnalysisItemDetails({
+    window, todayId, dayBoundaryHour, tasks: [priorityTask], habits: [], habitHistory: {}, goals: [], categories: [],
+    dayRecords: [record], focusSessions: [focusSession], includeGoalLinks: false, includeNotes: false,
+  });
+
+  assert.match(details.dailyPriorities?.join('\n') ?? '', /2026-11-11 · 1 day-start priority task · closure snapshot 0\/1 completed/);
+  assert.match(details.dailyPriorities?.join('\n') ?? '', /"Prepare physics notes" · currently pending · estimate 45 min · manually recorded actual 50 min · Focus-tracked 30m/);
+
+  const telemetry = computeAnalysisTelemetry({
+    window, todayId, dayBoundaryHour, weekStartsOn: 'monday', tasks: [priorityTask], habits: [], habitHistory: {},
+    goals: [], categories: [], reflections: [], chillSessions: [], focusSessions: [focusSession], dayRecords: [record],
+  });
+  const prompt = generateCoachingPrompt({ telemetry, includeTasks: true, itemDetails: details });
+  assert.match(prompt, /### Day-start priority outcomes and time[\s\S]*closure snapshot 0\/1 completed[\s\S]*Focus-tracked 30m/);
+  assert.match(prompt, /missing tracking is not zero work/);
+  assert.doesNotMatch(prompt, /private task text/);
 });
 
 test('challenge export reports won, lost and open with separately controlled notes', () => {

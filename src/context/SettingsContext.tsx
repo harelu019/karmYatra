@@ -54,7 +54,7 @@ function readDeviceSettings(uid: string): Partial<DeviceSettings> {
     const value: unknown = raw ? JSON.parse(raw) : null;
     if (value && typeof value === "object" && !Array.isArray(value)) parsed = value as Record<string, unknown>;
   } catch { /* Continue reading independent per-device preferences below. */ }
-  for (const key of ["reduceMotion", "transparentSurfaces", "neumorphism", "launchAtStartup", "startMinimized", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
+  for (const key of ["reduceMotion", "unloadInactiveTabs", "transparentSurfaces", "neumorphism", "launchAtStartup", "startMinimized", "showSystemTray", "closeToTray", "globalQuickCaptureShortcut", "backupReminderEnabled"] as const) {
     if (typeof parsed[key] === "boolean") result[key] = parsed[key];
   }
   if (parsed.colorfulBackgroundMode === 'adaptive' || parsed.colorfulBackgroundMode === 'static') result.colorfulBackgroundMode = parsed.colorfulBackgroundMode;
@@ -80,6 +80,7 @@ async function saveDeviceSettings(uid: string, settings: LuminaSettings): Promis
   const values: DeviceSettings = {
     reduceMotion: settings.reduceMotion,
     performanceMode: settings.performanceMode,
+    unloadInactiveTabs: settings.unloadInactiveTabs,
     colorfulBackgroundMode: settings.colorfulBackgroundMode,
     transparentSurfaces: settings.transparentSurfaces,
     neumorphism: settings.neumorphism,

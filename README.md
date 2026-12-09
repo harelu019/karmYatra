@@ -17,7 +17,7 @@ Screenshots are not included yet. Add maintainer-approved screenshots of Today, 
 - Review activity and export structured coaching prompts.
 - Work offline with local storage; optionally sign in for Firebase-backed synchronization.
 - Install as a PWA or use the native desktop shell on Windows, macOS, and Linux.
-- Choose a low-resource mode, enabled by default, that releases inactive workspace screens after ten seconds.
+- Choose a separate inactive-tab unloading setting, enabled by default, that releases inactive workspace screens after ten seconds.
 
 ## Technology
 
@@ -85,7 +85,7 @@ See [AGENTS.md](AGENTS.md) for contributor instructions and [docs/ARCHITECTURE.m
 
 ## Low-resource mode behavior
 
-Low-resource mode is on by default and saved per device. It keeps the active screen mounted, then unmounts an inactive screen after a fixed ten-second grace period. The selected screen is restored when revisited, while transient state held only inside the unloaded screen is reset. Shared task, timer, and workspace providers live above the route switch and remain mounted. Turning low-resource mode off keeps visited screens mounted for faster return navigation; idle route preloading is also available in that mode.
+The separate **Unload inactive tabs** setting is on by default and saved per device. It keeps the active screen mounted, then unmounts an inactive screen after a fixed ten-second grace period. The selected screen is restored when revisited, while transient state held only inside the unloaded screen is reset. Shared task, timer, and workspace providers live above the route switch and remain mounted. Turning this setting off keeps visited screens mounted for faster return navigation. The separate **Low resource mode** setting controls visual effects and optional idle preloading.
 
 ## License
 

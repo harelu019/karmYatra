@@ -109,6 +109,7 @@ export function TaskListToolbar({
   const tomorrow = shiftTaskDate(todayId, 1);
   const selectedCategoryIds = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
   const selectedPriorities = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
+  const allPrioritiesSelected = selectedPriorities.length === 3;
   const hasCustomEstimate = route.estimateMin !== null || route.estimateMax !== null;
   const hasNonDefaultSort = (route.sort !== 'default' || route.sortDir !== 'asc') && route.view !== 'recurring';
   const activeFilters =
@@ -311,6 +312,15 @@ export function TaskListToolbar({
                 </button>
               );
             })}
+            <button
+              type="button"
+              aria-label="Filter tasks by assigned priority"
+              aria-pressed={allPrioritiesSelected}
+              onClick={() => onChange({ priorities: allPrioritiesSelected ? [] : [1, 2, 3], priority: null })}
+              className={`tasks-filter-chip ${allPrioritiesSelected ? 'tasks-filter-chip-active' : ''}`}
+            >
+              Priority
+            </button>
             {inlineCategories.length > 0 && <span className="h-4 w-px bg-border/60" aria-hidden="true" />}
             {inlineCategories.map((category) => {
               const pressed = selectedCategoryIds.includes(category.id);

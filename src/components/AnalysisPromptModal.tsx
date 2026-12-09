@@ -316,8 +316,10 @@ export function CoachingStudioPanel({
       allDayHabitsMap: includeWholeTruth ? allDayHabitsMap : {},
       habitHistory: historyLogs,
       goals: includeGoals ? goals : [],
-      dayRecords: includeWholeTruth ? dayRecords : [],
-      focusSessions: includeFocus ? focusSessions : [],
+      // Day-start priority outcomes need their saved day records and task-attributed
+      // focus time even when the user has unchecked the separate Focus summary.
+      dayRecords: includeTasks ? dayRecords : [],
+      focusSessions: includeTasks ? focusSessions : [],
       categories: includeTasks ? allCategories : [],
       includeGoalLinks: includeGoals,
       includeNotes: includeItemNotes,
@@ -333,6 +335,7 @@ export function CoachingStudioPanel({
     return (
       Boolean(itemDetails && (
         itemDetails.tasks.length ||
+        itemDetails.dailyPriorities?.length ||
         itemDetails.trashedTasks?.length ||
         itemDetails.movedTasks?.length ||
         itemDetails.habits.length ||
@@ -860,7 +863,7 @@ export function CoachingStudioPanel({
               <label className="flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/60 bg-background/55 p-3 text-sm text-foreground">
                 <input type="checkbox" checked={detailedExport} onChange={(event) => setIncludeItemDetails(event.target.checked)}
                   disabled={!includeTasks && !includeHabits && !includeGoals && !includeFocus && !includeWholeTruth} className="mt-0.5 size-4 shrink-0 accent-primary disabled:opacity-40" />
-                <span><span className="block font-semibold">Include individual tasks, habits, and goals</span><span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">Adds selected records as references in the prompt.</span></span>
+                <span><span className="block font-semibold">Include individual tasks, habits, and goals</span><span className="mt-0.5 block text-xs leading-relaxed text-muted-foreground">Adds selected records and day-start priority outcomes, including estimates and recorded focus time.</span></span>
               </label>
               <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
                 <label className={`flex cursor-pointer items-start gap-2.5 rounded-xl border border-border/60 bg-background/55 p-3 text-sm ${canIncludeNotes ? 'text-foreground' : 'text-muted-foreground'}`}>

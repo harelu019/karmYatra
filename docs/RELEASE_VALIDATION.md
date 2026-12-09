@@ -14,12 +14,12 @@ On each supported desktop OS, using a clean install and a real output device:
 
 ## Low-resource route behavior
 
-Run the same route sequence with low-resource mode on and off. Use the same account, data, build, screen size, and idle wait each time.
+Run the same route sequence with **Unload inactive tabs** on and off. Use the same account, data, build, screen size, and idle wait each time. Test **Low resource mode** separately to confirm it changes visual effects/preloading without changing route retention.
 
-1. Open Today, Tasks, Focus, and Settings. With low-resource mode on, move away from each page and confirm it stays mounted for less than ten seconds, then unloads at the ten-second boundary. Returning before expiry should cancel that page's unload.
+1. Open Today, Tasks, Focus, and Settings. With inactive-tab unloading on, move away from each page and confirm it stays mounted for less than ten seconds, then unloads at the ten-second boundary. Returning before expiry should cancel that page's unload.
 2. Confirm that a page-local form or filter resets after its page unloads, while shared task data and the single focus timer continue to work. Save important edits before leaving the page.
 3. Repeat while the browser tab or desktop window is backgrounded for more than ten seconds, then return. Visibility/focus recovery should prune expired pages promptly.
-4. With low-resource mode off, confirm visited pages remain mounted and transitions honor both the app's animation choice and the OS reduced-motion setting.
+4. With inactive-tab unloading off, confirm visited pages remain mounted. Separately toggle visual low-resource mode and confirm it does not change route retention. Transitions should honor the app's animation choice and the OS reduced-motion setting.
 5. Compare memory after the same navigation sequence and a consistent idle period. Count the app's renderer/WebView child processes as well as its main process. On macOS and Linux, include WebKit content processes; on Windows, include WebView2 renderer processes. Record OS, WebView/browser version, build, route sequence, and measurements. Repeat at least three times and compare medians.
 
 Use the browser task manager or OS process tools where available. `performance.measureUserAgentSpecificMemory()` may help in a supported browser context, but it does not provide a cross-platform Tauri measurement. Do not compare absolute numbers across operating systems or claim a savings percentage without same-platform before/after data. CI intentionally avoids fixed RAM thresholds because shared runners are noisy.

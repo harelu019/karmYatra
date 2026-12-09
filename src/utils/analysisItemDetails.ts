@@ -9,6 +9,7 @@ import { activityDateId } from './activityDay';
 import { isHabitCompletedOnDate, type ResolvedAnalysisWindow } from './analysisTelemetry';
 import { CHALLENGE_STATUS_LABELS, type DayChallenge } from './dayChallenges';
 import { focusSecondsWithin, getReviewDayBounds } from './dayReviewSummary';
+import { formatDurationSeconds } from './focusTime';
 import { formatVarianceLabel } from './dayScheduleTiming';
 import { getHabitsScheduledForDate, getHistoricalHabitsForDateWithMeta, type HabitLibraryRecords } from './habitLibrary';
 import { getHabitTargetBounds, getHabitTargetLabel } from './habitTargets';
@@ -22,6 +23,7 @@ export interface DailyScheduleDocSummary {
 
 export interface AnalysisItemDetails {
   tasks: string[];
+  dailyPriorities?: string[];
   trashedTasks?: string[];
   movedTasks?: string[];
   habits: string[];
@@ -102,6 +104,63 @@ export function buildAnalysisItemDetails({
   const inRange = (date: string | undefined) => Boolean(date && date >= startDateId && date <= endDateId);
   const goalsById = new Map(includeGoalLinks ? goals.map(goal => [goal.id, goal]) : []);
   const categoryNames = new Map(categories.map(category => [category.id, category.name]));
+
+  // Keep daily picks separate from P1/P2/P3: a user can choose any task as a
+  // day-start priority, and the closure snapshot is the reliable daily total.
+  const priorityTasks = new Map(tasks.map(task => [task.id, task]));
+  const focusSecondsByTaskAndDay = new Map<string, number>();
+  for (const record of dayRecords) {
+    if (!inRange(record.dateId)) continue;
+    const [dayStart, dayEnd] = getReviewDayBounds(record.dateId, dayBoundaryHour);
+    for (const session of focusSessions) {
+      const overlapSeconds = focusSecondsWithin(session, dayStart, dayEnd);
+      if (overlapSeconds <= 0) continue;
+      // Saved task splits can span the day boundary, so scale them to the
+      // portion of this session that actually belongs to the reviewed day.
+      const scale = overlapSeconds / session.durationSeconds;
+      const allocations = session.taskAttributions?.length
+        ? session.taskAttributions
+        : session.taskId
+          ? [{ taskId: session.taskId, durationSeconds: session.durationSeconds }]
+          : [];
+      for (const allocation of allocations) {
+        if (!allocation.taskId || !Number.isFinite(allocation.durationSeconds)) continue;
+        const key = `${record.dateId}:${allocation.taskId}`;
+        focusSecondsByTaskAndDay.set(key, (focusSecondsByTaskAndDay.get(key) ?? 0) + allocation.durationSeconds * scale);
+      }
+    }
+  }
+  const dailyPriorityLines = dayRecords
+    .filter(record => inRange(record.dateId) && (record.topPriorities?.length ?? 0) > 0)
+    .sort((a, b) => a.dateId.localeCompare(b.dateId))
+    .flatMap(record => {
+      const priorities = [...new Set(record.topPriorities ?? [])];
+      const snapshot = record.summarySnapshot;
+      const rows = priorities.map(priorityId => {
+        const task = priorityTasks.get(priorityId) ?? tasks.find(candidate => candidate.title === priorityId);
+        if (!task) return `  - ${quoted(priorityId)} · task record unavailable`;
+
+        // Current task state can change after closure. Show its completion date
+        // alongside the saved daily aggregate instead of claiming false history.
+        const completedOn = task.status === 'finished' ? dateOf(task.completedAt, dayBoundaryHour) : undefined;
+        const outcome = task.status === 'finished'
+          ? `currently finished${completedOn ? ` on ${completedOn}` : ''}`
+          : `currently ${task.status}`;
+        const estimate = task.estimatedMinutes && task.estimatedMinutes > 0
+          ? ` · estimate ${task.estimatedMinutes} min` : '';
+        const recorded = task.actualMinutes && task.actualMinutes > 0
+          ? ` · manually recorded actual ${task.actualMinutes} min` : '';
+        const trackedSeconds = focusSecondsByTaskAndDay.get(`${record.dateId}:${task.id}`) ?? 0;
+        const tracked = trackedSeconds > 0
+          ? ` · Focus-tracked ${formatDurationSeconds(Math.round(trackedSeconds))}`
+          : ' · Focus-tracked time not recorded';
+        return `  - ${quoted(task.title)} · ${outcome}${estimate}${recorded}${tracked}`;
+      });
+      const closure = snapshot
+        ? ` · closure snapshot ${snapshot.topPrioritiesCompleted}/${snapshot.topPrioritiesTotal} completed`
+        : '';
+      return [`- ${record.dateId} · ${priorities.length} day-start priority task${priorities.length === 1 ? '' : 's'}${closure}`, ...rows];
+    });
 
   const taskLines = tasks.filter(task => inRange(task.dateId) && !task.deletedAt && !task.isInbox)
     .sort((a, b) => a.dateId.localeCompare(b.dateId))
@@ -290,6 +349,7 @@ export function buildAnalysisItemDetails({
 
   return {
     tasks: taskLines,
+    dailyPriorities: dailyPriorityLines,
     trashedTasks: trashedTaskLines,
     movedTasks: movedTaskLines,
     habits: habitLines,

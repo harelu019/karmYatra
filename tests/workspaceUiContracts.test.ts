@@ -21,6 +21,24 @@ test('Planner route is retired from navigation and consolidated into Tasks List 
   assert.match(tasks, /TaskWeekNavigation/);
 });
 
+test('Today task rows pass top-priority state and show assigned priority badges', () => {
+  const todayItem = read('src/components/today/TodayTaskItem.tsx');
+  const rowBody = read('src/components/tasks/TaskRowBody.tsx');
+
+  assert.match(todayItem, /<TaskRowBody[\s\S]*todayPriority=\{todayPriority\}/);
+  assert.match(rowBody, /todayPriority &&[\s\S]*Today priority/);
+  assert.match(rowBody, /task\.priority === 1[\s\S]*P1 High/);
+  assert.match(rowBody, /task\.priority === 2[\s\S]*P2 Med/);
+  assert.match(rowBody, /task\.priority === 3[\s\S]*P3 Low/);
+});
+
+test('All tasks has a one-tap filter for tasks with any assigned priority', () => {
+  const toolbar = read('src/components/tasks/TaskListToolbar.tsx');
+  assert.match(toolbar, /aria-label="Filter tasks by assigned priority"/);
+  assert.match(toolbar, /priorities: allPrioritiesSelected \? \[\] : \[1, 2, 3\]/);
+  assert.match(toolbar, /aria-pressed=\{allPrioritiesSelected\}/);
+});
+
 test('Promises and Goals headers remove redundant hero titles/descriptions and align actions on one row', () => {
   const promises = read('src/pages/promises.tsx');
   const goalsPage = read('src/pages/goals.tsx');

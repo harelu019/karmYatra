@@ -240,7 +240,7 @@ function Router() {
     matrix: FEATURES.taskBoards && settings.showMatrixTab,
     trophies: settings.showTrophiesTab,
   });
-  const getRouteRetentionMs = () => workspaceRouteRetentionMs(settings.performanceMode);
+  const getRouteRetentionMs = () => workspaceRouteRetentionMs(settings.unloadInactiveTabs);
   const [retainedRoutes, setRetainedRoutes] = useState<RetainedWorkspaceRoute[]>([
     { location, inactiveSince: null },
   ]);
@@ -262,7 +262,7 @@ function Router() {
       canRetainRoute,
     ));
     previousLocation.current = location;
-  }, [location, settings.showMatrixTab, settings.showTrophiesTab, settings.performanceMode, settings.reduceMotion]);
+  }, [location, settings.showMatrixTab, settings.showTrophiesTab, settings.unloadInactiveTabs, settings.reduceMotion]);
 
   useEffect(() => {
     // Normal mode keeps visited screens ready; low resource mode gives each a ten-second grace period.
@@ -291,7 +291,7 @@ function Router() {
       for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
       routeTimers.current.clear();
     };
-  }, [retainedRoutes, location, settings.showMatrixTab, settings.showTrophiesTab, settings.performanceMode]);
+  }, [retainedRoutes, location, settings.showMatrixTab, settings.showTrophiesTab, settings.unloadInactiveTabs]);
 
   useEffect(() => () => {
     for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
@@ -308,7 +308,7 @@ function Router() {
       document.removeEventListener('visibilitychange', pruneExpiredScreens);
       window.removeEventListener('focus', pruneExpiredScreens);
     };
-  }, [settings.showMatrixTab, settings.showTrophiesTab, settings.performanceMode]);
+  }, [settings.showMatrixTab, settings.showTrophiesTab, settings.unloadInactiveTabs]);
 
   useEffect(() => {
     if (!shouldPreloadWorkspaceRoutes(settings.preloadCommonScreens, settings.performanceMode)) return;

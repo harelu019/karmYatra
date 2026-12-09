@@ -15,11 +15,11 @@ The small entry point and the application shell have different responsibilities:
 
 `src/WorkspaceApp.tsx` retains visited, eligible routes according to `src/lib/workspaceRouteCache.ts`:
 
-- Low-resource mode is on by default and stored per device.
+- The separate **Unload inactive tabs** setting is on by default and stored per device. **Low resource mode** controls visual effects and optional preloading independently.
 - The active route stays mounted. A route left inactive for ten seconds is removed from the retained route set and unmounted.
 - Core providers above the route switch continue running. Local component state inside an unloaded page is released and resets when that page is opened again.
 - Disabled feature routes and redirects are not retained. Idle preloading is paused while low-resource mode is on.
-- With low-resource mode off, previously visited routes stay mounted for the current workspace session. Optional preload settings can load common routes during idle time.
+- With inactive-tab unloading off, previously visited routes stay mounted for the current workspace session. Optional preload settings can load common routes during idle time when visual low-resource mode is off.
 - Route transitions use short opacity/transform motion only when low-resource mode is off and reduced motion is not requested. These properties avoid per-frame layout measurement.
 
 Browser tabs and Tauri WebViews run the same policy code. Timer and browser background throttling can delay a JavaScript timeout, so `WorkspaceApp` also prunes inactive routes after visibility/focus changes. The fixed delay is a retention policy, not a guarantee of a specific operating-system RAM reduction. Measure resident and renderer memory on target devices before claiming savings.
@@ -31,7 +31,7 @@ Feature screens call shared domain hooks in `src/hooks/`. Hooks expose the works
 - A local/device workspace reads and writes through the IndexedDB-backed adapters in `src/lib/storage/`.
 - A signed-in account uses Firestore. Local snapshots and queued mutations support responsive offline behavior; account sync reconciles queued writes when the active account is available again.
 - `src/lib/localCache.ts` and `src/lib/storage/deviceState.ts` provide caches and device preferences. Avoid making large synchronous collections the source of truth in Web Storage.
-- `src/context/SettingsContext.tsx` combines account-level settings with device-specific settings. Low-resource mode, reduced motion, and route preloading are device-specific preferences.
+- `src/context/SettingsContext.tsx` combines account-level settings with device-specific settings. Visual low-resource mode, reduced motion, inactive-tab unloading, and route preloading are device-specific preferences.
 - Keep subscription ownership in shared providers/hooks and close listeners when owners change. This avoids duplicate Firestore and native subscriptions during route changes.
 
 ## Audio and native boundary

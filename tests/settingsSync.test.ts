@@ -9,6 +9,11 @@ test('device settings and unchanged arrays do not produce account writes', () =>
     { reduceMotion: true, performanceMode: true, customJournalMethods: [] },
     () => null,
   ), {});
+  assert.deepEqual(accountSettingsPatch(
+    { unloadInactiveTabs: false },
+    { unloadInactiveTabs: true },
+    () => null,
+  ), {});
 });
 
 test('a metadata-only cache refresh leaves the previous serialized cache untouched', () => {
