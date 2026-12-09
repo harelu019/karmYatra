@@ -1,3 +1,5 @@
+// Composes the Today workspace from the day's tasks, routines, focus, and review controls.
+
 import { requestFocusedDelete } from '@/components/FocusedDelete';
 import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
 import { useShortcutHints, shortcutBinding } from '@/hooks/useKeyboardShortcuts';
@@ -896,6 +898,7 @@ export default function HomePage() {
                 <ul {...blockReorder.handlers} className="task-reorder-list app-panel">
                   {[...pendingBlockTasks, ...completedBlockTasks].map(task => (
                     <TodayTaskItem key={task.id} listInstance="today-block" task={task} completion={completion}
+                      todayPriority={Boolean(todayRecord?.topPriorities?.includes(task.id))}
                       category={categories.find(category => category.id === task.categoryId)}
                       activeBlockName={currentBlock.segment.name}
                       scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
@@ -926,6 +929,7 @@ export default function HomePage() {
               <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
                 {filteredActiveTasks.map(task => (
                   <TodayTaskItem key={task.id} task={task} completion={completion}
+                    todayPriority={Boolean(todayRecord?.topPriorities?.includes(task.id))}
                     category={categories.find(category => category.id === task.categoryId)}
                     activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                     scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
@@ -964,6 +968,7 @@ export default function HomePage() {
                         <TodayTaskItem
                           key={task.id}
                           task={task}
+                          todayPriority={Boolean(todayRecord?.topPriorities?.includes(task.id))}
                           completion={completion}
                           category={category}
                           activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}

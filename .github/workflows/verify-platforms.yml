@@ -1,6 +1,8 @@
 name: Verify release platforms
 
 on:
+  push:
+    branches: [main, work]
   workflow_dispatch:
   pull_request:
 
@@ -32,6 +34,8 @@ jobs:
             bundle: deb
           - runner: windows-2022
             bundle: nsis
+          - runner: macos-14
+            bundle: dmg
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
@@ -46,5 +50,5 @@ jobs:
       - uses: dtolnay/rust-toolchain@stable
       - run: npm ci
       - run: npm run build:tauri
-      - run: cargo test --manifest-path src-tauri/Cargo.toml --locked
+      - run: npm run test:native
       - run: npm run tauri:build -- --bundles ${{ matrix.bundle }}

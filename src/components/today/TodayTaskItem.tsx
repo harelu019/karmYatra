@@ -1,3 +1,5 @@
+// Renders a task in the Today agenda with the shared priority and timer cues.
+
 import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
@@ -14,6 +16,7 @@ interface TodayTaskItemProps {
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
   activeBlockName?: string;
+  todayPriority?: boolean;
   scheduledNow?: boolean;
   completion: ReturnType<typeof useSmoothCompletion>;
   listInstance?: string;
@@ -29,6 +32,7 @@ export function TodayTaskItem({
   onStartFocus,
   onInspect,
   activeBlockName,
+  todayPriority = false,
   scheduledNow = false,
   completion,
   listInstance,
@@ -69,7 +73,8 @@ export function TodayTaskItem({
       className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
       onClick={(event) => { event.stopPropagation(); onInspect(task); }}>{task.title}{activeBlockName && <span className="sr-only"> · Active block: {activeBlockName}</span>}{scheduledNow && !isCompleted && <span className="sr-only"> · Scheduled now</span>}</button>} />;
 
-  const row = <div className={itemClassName} data-active-block={Boolean(activeBlockName) || undefined} data-active-scheduled={(scheduledNow && !isCompleted) || undefined} data-task-reorder-content>{innerContent}</div>;
+  const row = <div className={itemClassName} data-task-priority={task.priority ?? undefined} data-today-priority={todayPriority || undefined}
+    data-active-block={Boolean(activeBlockName) || undefined} data-active-scheduled={(scheduledNow && !isCompleted) || undefined} data-task-reorder-content>{innerContent}</div>;
 
   if (canDrag) return <li className="ui-enter-surface" style={{ overflow: 'visible' }}
     id={rowId} data-task-reorder-row={task.id} data-completing={settling}>{row}</li>;

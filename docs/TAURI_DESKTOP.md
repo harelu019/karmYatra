@@ -111,9 +111,10 @@ remain inside the browser window.
 - The ambient mixer uses a dedicated native audio worker on desktop. Three
   noise sources and seven original synthesized nature soundscapes work offline.
   Active layers share one output stream; their gains are smoothed in place,
-  with coalesced slider updates. The bundled PCM nature loops play directly
-  from embedded bytes without copying a decoded buffer. The browser build
-  retains the same sounds and mixer controls using Web Audio. See
+  with coalesced slider updates. Compact Ogg/Vorbis loops are embedded in the
+  app and decoded by Rodio when playback starts. The worker recovers from
+  decoder or device panics and reports playback errors to the UI. Browser builds
+  use M4A assets and Web Audio. See
   [ambient preset evidence and limitations](AMBIENT_SOUND_PRESETS.md).
 - One-shot native alarm streams release their audio device after playback. Alarm
   ramps compute the existing gain envelope during playback and share the ringtone

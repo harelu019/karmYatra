@@ -1,3 +1,5 @@
+// Loads past habit records on demand so closed history views do not hold extra subscriptions.
+
 import { useCallback, useSyncExternalStore } from 'react';
 import { collection, onSnapshot } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
@@ -20,10 +22,11 @@ function storeFor(uid: string) {
   }
   return store;
 }
-export function useHistoricalHabits(uid: string): Snapshot {
+/** Closed screens can opt out so they do not keep the shared history listener alive. */
+export function useHistoricalHabits(uid: string, enabled = true): Snapshot {
   const store = uid ? storeFor(uid) : undefined;
   const subscribe = useCallback((listener: () => void) => {
-    if (!store) return () => {};
+    if (!store || !enabled) return () => {};
     store.listeners.add(listener);
     if (!store.stop) {
       const notify = () => store.listeners.forEach(update => update());
@@ -43,6 +46,6 @@ export function useHistoricalHabits(uid: string): Snapshot {
       store.listeners.delete(listener);
       if (!store.listeners.size) { store.stop?.(); store.stop = undefined; }
     };
-  }, [store, uid]);
+  }, [store, uid, enabled]);
   return useSyncExternalStore(subscribe, () => store?.snapshot ?? empty, () => empty);
 }

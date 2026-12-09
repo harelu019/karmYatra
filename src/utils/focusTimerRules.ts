@@ -1,3 +1,5 @@
+// Holds pure timer transition rules shared by focus UI, persistence, and alert handling.
+
 import type { ActiveFocusSession } from '../types/focus';
 import { getElapsedSeconds } from './activeFocusSession';
 import { activeFocusIntervals } from './focusIntervals';
@@ -69,7 +71,19 @@ export function shouldStartAmbient(sound: string, soundEnabled: boolean, explici
   return soundEnabled && sound !== 'none' && !explicitlyMuted;
 }
 
-export function shouldStartAmbientInitially(sound: string, soundEnabled: boolean, onlyInSession: boolean, session: ActiveFocusSession | null): boolean {
-  return shouldStartAmbient(sound, soundEnabled, false) &&
-    (!onlyInSession || (session?.status === 'running' && session.phase === 'focus'));
+/**
+ * Timer settings can restart playback after a user has enabled audio once.
+ * They must not turn saved preferences into automatic audio on app launch.
+ */
+export function shouldAutoStartAmbientInFocus(
+  sound: string,
+  soundEnabled: boolean,
+  explicitlyMuted: boolean,
+  session: ActiveFocusSession | null,
+  userStartedAudioThisRun: boolean,
+): boolean {
+  return userStartedAudioThisRun &&
+    shouldStartAmbient(sound, soundEnabled, explicitlyMuted) &&
+    session?.status === 'running' &&
+    session.phase === 'focus';
 }

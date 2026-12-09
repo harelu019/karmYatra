@@ -1,3 +1,5 @@
+// Owns the Day Closure review, including its tracked-time summary and journal draft.
+
 import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
 import { journalPatch, journalRatingOutOfFive } from '@/utils/journalMethods';
@@ -12,7 +14,7 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { shiftTaskDate, formatTaskTime } from '@/utils/taskLists';
 import { getOccurrenceDate, getTaskSeriesId } from '@/utils/taskRecurrence';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
-import { Check, ChevronDown } from 'lucide-react';
+import { Check, ChevronDown, Coffee, Hourglass, Sunrise, Timer, type LucideIcon } from 'lucide-react';
 import { KaalchakraExperience } from '@/components/kaalchakra/KaalchakraExperience';
 import { KaalchakraDayReview } from '@/context/KaalchakraContext';
 import { EveningReviewShell } from './EveningReviewShell';
@@ -41,7 +43,7 @@ import { useFocusTimer } from "../../hooks/useFocusTimer";
 import { useCategories } from "../../hooks/useCategories";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useHabits } from "../../hooks/useHabits";
-import { formatDurationSeconds } from "../../utils/focusTime";
+import { formatDurationMinutes, formatDurationSeconds } from "../../utils/focusTime";
 import { resolveCategoryReference } from "../../utils/categoryResolution";
 import { toast } from "@/lib/toast";
 import { format, parseISO } from "date-fns";
@@ -51,6 +53,10 @@ import { fireDayCelebration } from "../../lib/confetti";
 import { isDaySaving } from "../../lib/dayClosure";
 import { carriesTask, planTaskTriage, restoreTaskTriage, type TaskTriageAction } from '@/lib/dayClosureIntent';
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from "../../utils/dayReviewSummary";
+import { computeTodayWakingTimelineSummary } from '@/utils/todayDurationTotals';
+import { remainingWakingMinutesUntilDayEnd } from '@/utils/dayWindow';
+import { computeHistoricalPlanningInsights } from '@/utils/planningFeedback';
+import { useWallClock } from '@/hooks/useWallClock';
 import { useSettings } from "../../context/SettingsContext";
 import { computeDayTimingStatus, formatVarianceLabel } from "@/utils/dayScheduleTiming";
 import { doc, onSnapshot } from '@/lib/dataStore';
@@ -72,6 +78,40 @@ function TriageButton({ selected, onClick, children }: { selected: boolean; onCl
   </button>;
 }
 
+// Keep the closure metrics shaped like Today so time and progress are easy to scan.
+function DayReviewMetric({ icon: Icon, label, value, detail, tone = 'neutral' }: {
+  icon: LucideIcon;
+  label: string;
+  value: string;
+  detail: string;
+  tone?: 'neutral' | 'focus' | 'break' | 'success' | 'sky' | 'amber' | 'violet' | 'primary';
+}) {
+  const tones = {
+    neutral: 'border-border/60 bg-card/60',
+    focus: 'border-emerald-500/30 bg-emerald-500/[0.045]',
+    break: 'border-teal-500/30 bg-teal-500/[0.045]',
+    success: 'border-emerald-500/25 bg-emerald-500/[0.035]',
+    sky: 'border-sky-500/25 bg-sky-500/[0.035]',
+    amber: 'border-amber-500/25 bg-amber-500/[0.035]',
+    violet: 'border-violet-500/25 bg-violet-500/[0.035]',
+    primary: 'border-primary/25 bg-primary/[0.035]',
+  };
+  const iconTones = {
+    neutral: 'text-muted-foreground', focus: 'text-emerald-600 dark:text-emerald-300',
+    break: 'text-teal-700 dark:text-teal-300', success: 'text-emerald-600 dark:text-emerald-300',
+    sky: 'text-sky-700 dark:text-sky-300', amber: 'text-amber-700 dark:text-amber-300',
+    violet: 'text-violet-700 dark:text-violet-300', primary: 'text-primary',
+  };
+  return <div className={`day-review-metric min-w-0 rounded-2xl border p-3 ${tones[tone]}`}>
+    <div className="flex items-center justify-between gap-2 text-[10px] font-semibold uppercase tracking-wider text-muted-foreground">
+      <span className="truncate">{label}</span>
+      <Icon aria-hidden="true" className={`size-3.5 shrink-0 ${iconTones[tone]}`} />
+    </div>
+    <p className="mt-1 font-mono text-base font-bold tabular-nums text-foreground sm:text-lg">{value}</p>
+    <p className="mt-0.5 truncate text-[10px] tabular-nums text-muted-foreground" title={detail}>{detail}</p>
+  </div>;
+}
+
 export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const { user } = useAuth();
   const { openDay, todayId, queueDayReview, dayRecords, pendingReviews } = useDayCycle();
@@ -82,14 +122,16 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const journalDraft = useDraftJournal(isOpen ? user?.uid ?? '' : '', targetDateId);
   const [targetDay, setTargetDay] = useState<{ dateId: string; record?: DayRecord; loaded: boolean; error?: string }>({ dateId: targetDateId, loaded: false });
   const targetDayRecord = targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find(record => record.dateId === targetDateId);
-  const { getTasksForDate, setTaskStatus, loading: tasksLoading, error: tasksError } = useTasks();
+  const { allTasks, getTasksForDate, setTaskStatus, loading: tasksLoading, error: tasksError } = useTasks();
   const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
-  const { activeSession, chill, remoteChill, getChill, stopChill, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
+  const { activeSession, chill, remoteChill, remoteConflict, pendingFocusRecords, getChill, stopChill, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
   const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
   const { allCategories } = useCategories();
-  const { scheduledHabits, savedHabitsLoading, savedHabitsError, historyLogs, loading: habitsLoading, templatesLoading, error: habitsError, updateHistoryState } = useHabits(targetDateId);
+  // The closure dialog is present on Today even when closed, so do not keep its habit listeners alive in the background.
+  const { scheduledHabits, savedHabitsLoading, savedHabitsError, historyLogs, loading: habitsLoading, templatesLoading, error: habitsError, updateHistoryState } = useHabits(targetDateId, isOpen);
   const { reflections, isLoaded: reflectionsLoaded, error: reflectionsError } = useReflections();
   const { settings } = useSettings();
+  const reviewClock = useWallClock(60_000, isOpen);
   const [reviewStart, reviewEnd] = getReviewDayBounds(targetDateId, settings.dayBoundaryHour);
   const runningChillInReview = [chill, remoteChill].some(session => session && session.startedAt < reviewEnd && Date.now() >= reviewStart);
   const assertTimersForReview = () => {
@@ -108,6 +150,22 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const reviewSessions = useMemo(() => pausedFocusToSave
     ? [...sessions.filter(session => session.id !== pausedFocusToSave.id), pausedFocusToSave]
     : sessions, [sessions, pausedFocusToSave]);
+  const wakingTimeline = useMemo(() => isOpen ? computeTodayWakingTimelineSummary({
+    sessions: reviewSessions,
+    pendingFocusRecords,
+    chillSessions,
+    activeSession,
+    chill,
+    remoteChill,
+    remoteConflict,
+    todayId: targetDateId,
+    settings,
+    now: reviewClock,
+    actualStartTime: targetDayRecord?.startedAt,
+    actualEndTime: targetDayRecord?.status === 'closed' ? targetDayRecord.endedAt : undefined,
+    isDayNotStarted: targetDayRecord?.status === 'not_started',
+  }) : null, [isOpen, reviewSessions, pendingFocusRecords, chillSessions, activeSession, chill, remoteChill, remoteConflict,
+    targetDateId, settings, reviewClock, targetDayRecord?.startedAt, targetDayRecord?.endedAt, targetDayRecord?.status]);
 
   const [dayRating, setDayRating] = useState<number>(0);
   const [journalText, setJournalText] = useState<string>();
@@ -132,6 +190,14 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const tomorrowId = shiftTaskDate(targetDateId, 1);
   const tomorrowTasks = useMemo(() => isOpen ? getTasksForDate(tomorrowId).filter(task => task.status === "pending") : [], [getTasksForDate, isOpen, tomorrowId]);
   const todayTasks = useMemo(() => getTasksForDate(targetDateId), [getTasksForDate, targetDateId]);
+  const planningInsights = useMemo(() => isOpen ? computeHistoricalPlanningInsights({
+    allTasks,
+    dayTasks: todayTasks,
+    sessions: reviewSessions,
+    todayId: targetDateId,
+    settings,
+    now: reviewClock,
+  }) : null, [isOpen, allTasks, todayTasks, reviewSessions, targetDateId, settings, reviewClock]);
   const existingReflection = useMemo(
     () => reflections.find((e: ReflectionEntry) => e.date === targetDateId),
     [reflections, targetDateId]
@@ -328,6 +394,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   });
   const { totalFocusSeconds, totalChillSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,
     topPrioritiesTotal, topPrioritiesCompleted, longestSessionSeconds, bestFocusHour, focusTimePerCategory } = snapshot;
+  const timeLeftMinutes = remainingWakingMinutesUntilDayEnd(targetDateId, settings, reviewClock);
   const statsLoading = chillLoading || tasksLoading || sessionsLoading || habitsLoading || templatesLoading || savedHabitsLoading || !reflectionsLoaded || targetDay.dateId !== targetDateId || !targetDay.loaded;
   const statsError = chillError || tasksError || sessionsError || habitsError || savedHabitsError || reflectionsError || targetDay.error;
 
@@ -421,69 +488,36 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               </h3>
             </div>
 
-            <div className="grid grid-cols-2 gap-3 sm:grid-cols-3">
-              {/* Focus Time */}
-              <div className="p-3.5 rounded-2xl bg-card border border-border/60 shadow-xs">
-                <span className="text-[11px] font-semibold text-muted-foreground block">
-                  Focus Time
-                </span>
-                <span className="font-mono text-lg sm:text-xl font-bold text-foreground block mt-0.5">
-                  {formatDurationSeconds(totalFocusSeconds)}
-                </span>
-                <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                  {snapshot.sessionsCount} {snapshot.sessionsCount === 1 ? "session" : "sessions"} · local day boundary
-                </span>
-              </div>
-
-              <div className="rounded-2xl border border-teal-600/25 bg-card p-3.5 shadow-xs">
-                <span className="block text-[11px] font-semibold text-muted-foreground">Break Time</span>
-                <span className="mt-0.5 block font-mono text-lg font-bold text-teal-700 sm:text-xl dark:text-teal-300">{formatDurationSeconds(totalChillSeconds ?? 0)}</span>
-              </div>
-
-              {/* Tasks */}
-              <div className="p-3.5 rounded-2xl bg-card border border-border/60 shadow-xs">
-                <span className="text-[11px] font-semibold text-muted-foreground block">
-                  Tasks Finished
-                </span>
-                <span className="font-mono text-lg sm:text-xl font-bold text-emerald-500 block mt-0.5">
-                  {tasksCompleted} / {tasksPlanned}
-                </span>
-                <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                  {tasksPlanned > 0
-                    ? `${Math.round((tasksCompleted / tasksPlanned) * 100)}% completion`
-                    : "0 tasks"}
-                </span>
-              </div>
-
-              {/* Habits */}
-              <div className="p-3.5 rounded-2xl bg-card border border-border/60 shadow-xs">
-                <span className="text-[11px] font-semibold text-muted-foreground block">
-                  Habits Done
-                </span>
-                <span className="font-mono text-lg sm:text-xl font-bold text-indigo-400 block mt-0.5">
-                  {habitsCompleted} / {habitsTotal}
-                </span>
-                <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                  {habitsTotal > 0
-                    ? `${Math.round((habitsCompleted / habitsTotal) * 100)}% habits`
-                    : "No habits"}
-                </span>
-              </div>
-
-              {/* Longest Sprint */}
-              <div className="p-3.5 rounded-2xl bg-card border border-border/60 shadow-xs">
-                <span className="text-[11px] font-semibold text-muted-foreground block">
-                  Peak Sprint
-                </span>
-                <span className="font-mono text-lg sm:text-xl font-bold text-amber-500 block mt-0.5">
-                  {longestSessionSeconds > 0
-                    ? formatDurationSeconds(longestSessionSeconds)
-                    : "0m"}
-                </span>
-                <span className="text-[10px] text-muted-foreground mt-0.5 block">
-                  {bestFocusHour !== null ? `Best: ${bestFocusHour}:00` : "Single run"}
-                </span>
-              </div>
+            {/* These cards reuse Today’s simple labels and timer colors for quick scanning. */}
+            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
+              <DayReviewMetric icon={Timer} tone="focus" label="Focus" value={sessionsLoading ? '…' : sessionsError ? '—' : formatDurationSeconds(totalFocusSeconds)}
+                detail={sessionsError ? 'Focus sessions unavailable' : `${snapshot.sessionsCount} ${snapshot.sessionsCount === 1 ? 'session' : 'sessions'}`} />
+              <DayReviewMetric icon={Coffee} tone="break" label="Break" value={chillLoading ? '…' : chillError ? '—' : formatDurationSeconds(totalChillSeconds ?? 0)}
+                detail={chillError ? 'Break records unavailable' : 'Recorded rest'} />
+              <DayReviewMetric icon={CheckCircle2} tone="success" label="Tasks done"
+                value={tasksLoading ? '…' : tasksError ? '—' : `${tasksCompleted}/${tasksPlanned}`}
+                detail={tasksError ? 'Task records unavailable' : tasksPlanned ? `${Math.round((tasksCompleted / tasksPlanned) * 100)}% completed` : 'No tasks'} />
+              <DayReviewMetric icon={Flame} label="Habits"
+                value={habitsLoading || templatesLoading || savedHabitsLoading ? '…' : habitsError || savedHabitsError ? '—' : `${habitsCompleted}/${habitsTotal}`}
+                detail={habitsTotal ? `${Math.round((habitsCompleted / habitsTotal) * 100)}% completed` : 'No scheduled habits'} />
+              <DayReviewMetric icon={Target} tone="primary" label="Top priorities"
+                value={targetDay.dateId === targetDateId && targetDay.loaded ? `${topPrioritiesCompleted}/${topPrioritiesTotal}` : '…'}
+                detail={topPrioritiesTotal ? `${Math.round((topPrioritiesCompleted / topPrioritiesTotal) * 100)}% completed` : 'None selected'} />
+              <DayReviewMetric icon={Flame} tone="amber" label="Peak sprint"
+                value={longestSessionSeconds > 0 ? formatDurationSeconds(longestSessionSeconds) : '0m'}
+                detail={bestFocusHour !== null ? `Best hour: ${bestFocusHour}:00` : 'No focus session yet'} />
+              <DayReviewMetric icon={Clock} label="Estimate left"
+                value={tasksLoading || sessionsLoading ? '…' : tasksError || sessionsError ? '—' : formatDurationMinutes(planningInsights?.adjustedRemainingMinutes ?? 0)}
+                detail="For unfinished tasks" />
+              <DayReviewMetric icon={Clock} tone="sky" label="Time left"
+                value={timeLeftMinutes === null ? '—' : formatDurationMinutes(timeLeftMinutes)}
+                detail={timeLeftMinutes === null ? 'Set a day end time' : 'Before scheduled day end'} />
+              <DayReviewMetric icon={Hourglass} tone="amber" label="Untracked"
+                value={sessionsLoading || sessionsError || chillLoading || chillError ? '…' : formatDurationMinutes(wakingTimeline?.untrackedMinutes ?? 0)}
+                detail="Of waking time" />
+              <DayReviewMetric icon={Sunrise} tone="violet" label="Day spent"
+                value={formatDurationMinutes(wakingTimeline?.elapsedWakingMinutes ?? 0)}
+                detail={targetDayRecord?.startedAt ? 'Since day start' : 'Since planned wake time'} />
             </div>
 
             {/* Category Focus Distribution Chips */}

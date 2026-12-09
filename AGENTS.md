@@ -1,0 +1,82 @@
+# Agent and contributor guide
+
+This file is the canonical project guide. Read it before changing code. Keep tool-specific files as short pointers to this document.
+
+## Project overview
+
+karmyatra. is an offline-first personal productivity and reflection workspace for planning, tasks, focus sessions, habits, goals, promises, and day reviews. The same React application runs in a browser/PWA and inside a Tauri 2 desktop shell. The stack is React 18, TypeScript 6, Vite 6, Tailwind CSS 4, Rust, IndexedDB, and optional Firebase Authentication/Firestore synchronization.
+
+## Architecture map
+
+- `src/main.tsx` installs web/PWA startup and update handling, then mounts `src/App.tsx`.
+- `src/App.tsx` owns theme, authentication, settings, startup readiness, and the top-level error boundary. It lazy-loads `src/WorkspaceApp.tsx` after authentication.
+- `src/WorkspaceApp.tsx` owns the route switch, shared focus timer, persistent data providers, global controls, and retained-screen policy. Screens are lazy-loaded from `src/pages/`.
+- `src/components/AppDataProviders.tsx` keeps shared task, focus-session, category, goal, day-cycle, reflection, and calendar subscriptions above page navigation. Feature components should use these providers/hooks instead of opening duplicate subscriptions.
+- Domain hooks in `src/hooks/` own shared React state and operations. UI components should call the hook/API rather than reaching around the storage boundary.
+- `src/lib/dataStore.ts` is the application data boundary. Device workspaces use IndexedDB-backed local storage; signed-in account workspaces use Firestore with local snapshots, queued/replayed writes, and network recovery. `src/lib/storage/` contains local database and device-state adapters; `src/lib/accountSync.ts` owns account synchronization.
+- `src/context/SettingsContext.tsx` combines account settings with device-local preferences. Motion, preload, and low-resource policies are applied through settings and small policy modules.
+- The web audio implementation and browser M4A assets live under `src/` and `public/audio/ambient/`. Tauri audio is handled by `src-tauri/src/ambient_audio.rs` and embedded Ogg/Vorbis assets in `src-tauri/audio/ambient/`.
+- `src-tauri/src/lib.rs` wires Rust services, commands, and desktop lifecycle. Keep native audio and desktop ownership in Rust rather than starting duplicate engines in React windows.
+- `src/workers/` contains web workers; `src/sw.js` owns PWA caching and update behavior. Tauri builds disable the PWA service worker.
+- `tests/*.test.ts` are built by `scripts/test.mjs` with esbuild and run in isolated Node processes. Rust tests are separate and run with `npm run test:native`.
+- `scripts/` contains active build, test, release, and asset-generation helpers. Historical one-off patch scripts with no current callers have been removed.
+- `docs/ARCHITECTURE.md` describes the startup, routing, storage, and audio data flows in more detail.
+- `docs/RELEASE_VALIDATION.md` lists the hardware and real-memory smoke checks required before publishing desktop installers.
+
+## Commands
+
+Run from the repository root with Node.js 22 and npm:
+
+| Purpose | Command |
+| --- | --- |
+| Install exactly from the npm lockfile | `npm ci` |
+| Web development server | `npm run dev` |
+| Tauri development app | `npm run tauri:dev` |
+| TypeScript validation | `npm run typecheck` |
+| Compatibility lint command (currently TypeScript validation only) | `npm run lint` |
+| Frontend regression tests | `npm test` |
+| Rust/Tauri native tests | `npm run test:native` |
+| Web/PWA production build | `npm run build` |
+| Tauri-compatible frontend build | `npm run build:tauri` |
+| Desktop bundle for the current OS | `npm run tauri:build` |
+
+Desktop builds need Rust 1.90 or newer and the platform prerequisites listed in `README.md` and `.github/workflows/verify-platforms.yml`. The CI matrix builds Windows, macOS, and Linux; local tests only cover the host platform.
+
+## Conventions
+
+- Keep domain logic in `src/lib/` or focused hooks, and keep rendering in components/pages. Follow the closest existing pattern before adding an abstraction.
+- Keep one clear owner for shared timers, subscriptions, and native services. Clean up subscriptions, timers, workers, and event listeners when their owner unmounts.
+- Keep local/offline writes durable before reporting success. Account sync must remain scoped to the active user and recover safely from transient network errors.
+- Preserve browser and Tauri behavior when changing shared code. Use `src/lib/platform/` or existing runtime adapters for platform-specific behavior.
+- Add concise, easy-English comments to new or changed code where intent, lifecycle, edge cases, or a non-obvious decision would otherwise be unclear. Prefer explaining why. Document public APIs with useful parameter, return, and side-effect details.
+- Name tests after the behavior they protect. Add policy tests for pure rules and native tests for Rust decoding/commands. A frontend test does not cover Rust code unless it invokes or mirrors the native behavior explicitly.
+- Keep formatting and imports consistent with neighboring files. Do not add a dependency to solve a problem already handled by the stack.
+- Treat `package-lock.json` and `src-tauri/Cargo.lock` as generated lockfiles. npm is the canonical install and CI package manager; keep the secondary `bun.lock` synchronized only if Bun support is intentionally maintained.
+
+## Non-negotiable quality standard
+
+- Ship production-grade, reliable, optimized code that is straightforward to maintain.
+- Design mobile-first and verify responsive layouts when UI changes.
+- Comment all new or changed code clearly enough for the next maintainer.
+- Verify relevant tests, type checks, builds, and runtime behavior before declaring work complete. For native changes, run native tests and build the relevant desktop target.
+- Prefer surgical edits over rewrites. Preserve the existing architecture and user data.
+- Do not guess about unspecified requirements or delete/rename ambiguous files. Ask the maintainer when a decision could change behavior, data, public API, licensing, or project history.
+- Do not claim measured resource savings without comparing the same workload and target platform before and after the change.
+- Any structure change, feature addition, or architectural decision must update this `AGENTS.md` in the same change.
+
+## Decisions and gotchas
+
+- Native ambient loops must remain Ogg/Vorbis because the Tauri Rodio build enables the `vorbis` decoder. Browser playback uses the M4A files. `tests/ambientAudio.test.ts` checks that these platform assets and decoder features stay aligned.
+- Saved ambient sound settings must not start audio during app launch. Playback requires a user action in the current run; this prevents a persisted mix from recreating a launch crash loop.
+- Native audio starts on its worker thread and must report recoverable decoder/device failures to the UI. Release panic mode is `unwind` so the worker can catch and recover from a panic; do not switch it to `abort` without redesigning recovery.
+- `performanceMode` means low-resource mode and defaults to on. It is per-device. Inactive workspace routes unmount after exactly 10 seconds; shared providers remain mounted, but state held only inside the unloaded page is reset. Do not silently change this retention interval or promise preservation of page-local drafts.
+- When low-resource mode is off, route retention and optional idle preloading favor faster navigation. Motion must respect the app setting and the operating system reduced-motion preference; keep transitions limited to cheap opacity/transform changes.
+- `npm test` does not execute Rust tests. CI must keep `npm run test:native` on the desktop matrix so decoder and native lifecycle regressions are exercised on supported operating systems.
+- Automated tests validate the audio decoder and route-retention policy, but CI has no physical audio device and does not measure user-visible RAM savings. Follow `docs/RELEASE_VALIDATION.md` on target systems before making release claims.
+- `npm run lint` currently aliases `tsc --noEmit`; there is no separate ESLint command configured.
+- The previous resource optimization playbook contains historical measurements and proposed plans. Treat current source and `docs/ARCHITECTURE.md` as authoritative.
+- The repository has no selected license yet. Do not add an MIT badge or infer a license; the maintainer must choose one before public reuse is authorized.
+- `.env.example` contains blank Firebase web configuration fields. `VITE_` values are client-visible configuration, not server secrets. Never commit service account files, private keys, OAuth client-secret JSON, or production `.env` files.
+- `.pwa-config-11148.ts` was an unused tracked copy of a temporary config created by `tests/pwaManifest.test.ts`; it is removed as stale test output. The test itself creates and cleans a process-specific temporary file.
+- `metadata.json` is not referenced by the Vite app or CI. It appears to describe a separate AI Studio host integration; confirm that host's needs before deleting it.
+- `bun.lock` has no CI or documented install path. npm remains canonical; decide whether Bun is intentionally supported before removing its lockfile.

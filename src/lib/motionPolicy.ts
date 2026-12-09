@@ -1,9 +1,10 @@
+// Applies the user's and operating system's motion choices consistently across the app.
+
 export function applyMotionPreference(reduceMotion: boolean, performanceMode = false) {
   const media = window.matchMedia('(prefers-reduced-motion: reduce)');
   const apply = () => {
     const disabled = reduceMotion || media.matches;
-    // Performance mode removes expensive rendering effects while CSS motion stays
-    // governed by the user's animation choice and OS accessibility setting.
+    // Low resource mode suppresses screen motion; the OS reduced-motion choice always applies.
     document.documentElement.classList.toggle('reduce-motion', disabled);
     document.documentElement.classList.toggle('performance-mode', performanceMode);
   };

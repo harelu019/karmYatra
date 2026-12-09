@@ -1,3 +1,5 @@
+// Owns shared live habit state and coordinates habit records with linked task updates.
+
 import { useTasks } from './useTasks';
 import type { BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import { useFocusSessions } from './useFocusSessions';
@@ -513,7 +515,8 @@ function templateToSegment(template: SegmentTemplate, seenIds: Set<string>): Tim
   };
 }
 
-export function useHabits(selectedDateId?: string): UseHabitsReturn {
+/** Set enabled to false when a closed screen should release habit listeners. */
+export function useHabits(selectedDateId?: string, enabled = true): UseHabitsReturn {
   const { saveBlockWithTaskLinks, getTasksForDate } = useTasks();
   const { todayId } = useActivityDay();
   const dateId = selectedDateId ?? todayId;
@@ -526,7 +529,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   currentDayScope.current = dayScope;
   const [loadedDayScope, setLoadedDayScope] = useState<string | null>(cached !== null ? dayScope : null);
   const cachedTemplates = uid ? localCache.get<HabitTemplates>(uid, 'habitTemplates') : null;
-  const historical = useHistoricalHabits(uid);
+  const historical = useHistoricalHabits(uid, enabled);
   const [definitionsUid, setDefinitionsUid] = useState(uid);
   const [habitDefinitions, setHabitDefinitions] = useState<HabitLibraryRecords>(cachedTemplates?.habitDefinitions ?? {});
 
@@ -563,7 +566,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
   const [dayDocExists, setDayDocExists] = useState<boolean | null>(null);
 
   useEffect(() => {
-    if (!uid) {
+    if (!uid || !enabled) {
       setSegments([]);
       setAllDayHabits([]);
       setWishlistHabits([]);
@@ -623,12 +626,12 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     );
 
     return () => unsubscribe();
-  }, [uid, dateId, cacheKey]);
+  }, [uid, dateId, cacheKey, enabled]);
 
   // Read-only listener on the previous day's doc, surfacing only its overnight-overflow
   // segments (endsNextDay: true) so today's grid can render the tail end of an overnight block.
   useEffect(() => {
-    if (!uid) {
+    if (!uid || !enabled) {
       setPreviousDaySegments([]);
       return;
     }
@@ -650,10 +653,10 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     );
 
     return () => unsubscribe();
-  }, [uid, dateId]);
+  }, [uid, dateId, enabled]);
 
   useEffect(() => {
-    if (!uid) {
+    if (!uid || !enabled) {
       setDefinitionsUid(uid);
       setHabitDefinitions({});
       setSegmentTemplates([]);
@@ -716,10 +719,10 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     );
 
     return () => unsubscribe();
-  }, [uid]);
+  }, [uid, enabled]);
 
   useEffect(() => {
-    if (!uid || templatesSnapshotConfirmedUid !== uid) return;
+    if (!enabled || !uid || templatesSnapshotConfirmedUid !== uid) return;
     if (seededSystemForUidRef.current === uid) return;
     seededSystemForUidRef.current = uid;
     if (systemHabitsSeeded) return;
@@ -740,7 +743,7 @@ export function useHabits(selectedDateId?: string): UseHabitsReturn {
     ).catch((err) => {
       console.warn('[useHabits] Failed to seed built-in Start/End On Time habits:', err);
     });
-  }, [uid, templatesSnapshotConfirmedUid, systemHabitsSeeded, habitDefinitions, todayId]);
+  }, [uid, enabled, templatesSnapshotConfirmedUid, systemHabitsSeeded, habitDefinitions, todayId]);
 
   const persistDailyHabits = async (
     nextSegments: TimeSegment[],

@@ -1,3 +1,5 @@
+// Shows one habit's Day Closure result and keeps its controls aligned with the habit tracker.
+
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Check, Flame } from 'lucide-react';
 import type { HabitDefinition, HabitHistory, HabitState, HabitStatus } from '@/types/habits';
@@ -11,9 +13,9 @@ import { Input } from '@/components/ui/input';
 import { DayReviewItem } from './DayReviewItem';
 
 const selectedStatusClasses: Record<HabitStatus, string> = {
-  finished: 'border-emerald-700 bg-emerald-700 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-emerald-950',
-  skipped: 'border-yellow-400 bg-yellow-400 text-yellow-950 dark:border-yellow-400 dark:bg-yellow-400 dark:text-yellow-950',
-  pending: 'border-primary bg-primary text-primary-foreground',
+  finished: 'border-emerald-600 bg-emerald-600 text-white dark:border-emerald-400 dark:bg-emerald-400 dark:text-emerald-950',
+  skipped: 'border-pink-600 bg-pink-600 text-white dark:border-pink-400 dark:bg-pink-400 dark:text-pink-950',
+  pending: 'border-rose-600 bg-rose-600 text-white dark:border-rose-400 dark:bg-rose-400 dark:text-rose-950',
 };
 
 export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave }: {
@@ -28,6 +30,7 @@ export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave
   const { unit } = getHabitTargetBounds(habit);
   const numeric = habit.type !== 'checkmark';
   const status = state.status === 'finished' ? 'Completed' : state.status === 'skipped' ? 'Skipped' : 'Pending';
+  const statusTone = state.status === 'finished' ? 'success' : state.status === 'skipped' ? 'skipped' : 'pending';
   const habitHistory = history[habit.id];
   const streak = useMemo(() => {
     const date = parseLocalDateId(dateId);
@@ -76,12 +79,12 @@ export function DayReviewHabitCard({ habit, state, history, dateId, busy, onSave
     </form>}
   </>;
 
-  return <DayReviewItem title={habit.name} detail={<span className="flex flex-wrap items-center justify-end gap-2">
+  return <DayReviewItem title={habit.name} className={`day-review-result day-review-result--${statusTone}`} detail={<span className="flex flex-wrap items-center justify-end gap-2">
       {amount && <span>{amount}</span>}
       {streak !== null && <span title={'Streak through ' + dateId} className="inline-flex items-center gap-1 rounded-full bg-amber-500/10 px-2 py-1 text-amber-800 dark:text-amber-300">
         <Flame aria-hidden="true" className="size-3.5" />{streak} {streakUnit}{streak === 1 ? '' : 's'} streak
       </span>}
     </span>} actions={controls}
-    marker={<HabitIcon name={habit.icon} className="size-4 shrink-0 self-center text-primary" />} />;
+    marker={<HabitIcon name={habit.icon} className={`size-4 shrink-0 self-center ${statusTone === 'success' ? 'text-emerald-700 dark:text-emerald-300' : statusTone === 'skipped' ? 'text-pink-700 dark:text-pink-300' : 'text-rose-700 dark:text-rose-300'}`} />} />;
 }
 

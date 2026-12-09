@@ -1,5 +1,56 @@
+/* Global app styles, including the low-cost route motion policy used by WorkspaceApp. */
+
 @import "tailwindcss";
 @import "tw-animate-css";
+
+/* Keep background screens inert; low resource mode releases their page state after ten seconds. */
+.workspace-route-frame { position: relative; }
+.workspace-route-panel[data-route-inactive] {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  pointer-events: none;
+  contain: layout paint style;
+  visibility: hidden;
+}
+.workspace-route-panel[data-route-active] { position: relative; z-index: 1; visibility: visible; }
+
+/* Short opacity and transform changes stay cheap and turn off in low resource mode. */
+html:not(.performance-mode):not(.reduce-motion) .workspace-route-panel {
+  transition: opacity 140ms ease, transform 140ms ease, visibility 0s linear 140ms;
+}
+html:not(.performance-mode):not(.reduce-motion) .workspace-route-panel[data-route-inactive] {
+  opacity: 0;
+  transform: translateY(3px);
+  visibility: hidden;
+}
+html:not(.performance-mode):not(.reduce-motion) .workspace-route-panel[data-route-active] {
+  opacity: 1;
+  transform: translateY(0);
+  visibility: visible;
+  transition-delay: 0s;
+  animation: workspace-route-enter 140ms ease-out both;
+}
+@keyframes workspace-route-enter {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+html.performance-mode .workspace-route-panel[data-route-inactive] { display: none; }
+html.reduce-motion .workspace-route-panel { transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  .workspace-route-panel { transition: none !important; }
+  .workspace-route-panel[data-route-active] { animation: none !important; }
+}
+
+/* Priority is visible in both Today and Tasks without changing row height. */
+html .app-row[data-task-priority="1"], html .tasks-row[data-task-priority="1"] { border-color: hsl(350 75% 52% / .38); background-color: hsl(350 75% 52% / .06); }
+html .app-row[data-task-priority="2"], html .tasks-row[data-task-priority="2"] { border-color: hsl(38 85% 50% / .38); background-color: hsl(38 85% 50% / .055); }
+html .app-row[data-task-priority="3"], html .tasks-row[data-task-priority="3"] { border-color: hsl(205 75% 48% / .36); background-color: hsl(205 75% 48% / .05); }
+html .app-row[data-today-priority], html .tasks-row[data-today-priority] { position: relative; }
+html .app-row[data-today-priority]::before, html .tasks-row[data-today-priority]::before {
+  content: ""; position: absolute; inset-block: 0; left: 0; width: 3px; border-radius: 0 3px 3px 0;
+  background: hsl(var(--primary) / .76); pointer-events: none;
+}
 
 /* Shared content frame: every workspace tab follows Today's outer gutters. */
 .workspace-page {
@@ -1315,6 +1366,14 @@ html.reduce-motion :is(.capture-dialog-shade, .capture-dialog-sheet) { animation
   background: hsl(152 65% 45% / .12);
   border-color: hsl(152 60% 40% / .35);
 }
+.day-review-bento-item.day-review-result {
+  background-image: none;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+.day-review-result--success { background-color: hsl(152 65% 45% / .12); border-color: hsl(152 60% 40% / .38); }
+.day-review-result--pending { background-color: hsl(350 75% 52% / .09); border-color: hsl(350 75% 48% / .34); }
+.day-review-result--skipped { background-color: hsl(330 78% 55% / .10); border-color: hsl(330 70% 52% / .36); }
+html:is(.reduce-motion, .performance-mode) .day-review-result { transition: none; }
 .day-review-bento-item:focus-within { border-color: hsl(var(--primary) / .6); }
 .day-review-bento-break { flex: 0 0 100%; height: 0; margin-bottom: calc(-1 * var(--day-review-gap)); }
 @container (min-width: 560px) {

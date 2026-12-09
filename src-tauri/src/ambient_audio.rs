@@ -1,25 +1,25 @@
-//! Original synthesized stereo ambience, shared byte-for-byte with the web app.
-//! Stream AAC/M4A frames directly from embedded bytes without keeping a decoded PCM buffer in memory.
+//! Keep a compact Vorbis copy for Tauri; the browser continues to use the M4A files.
+//! Rodio 0.20's Symphonia MP4 decoder can panic on these AAC loops during startup.
 
 use rodio::{source::SamplesConverter, Decoder, Source};
 use std::{io::Cursor, time::Duration};
 
-type M4aDecoder = SamplesConverter<Decoder<Cursor<&'static [u8]>>, f32>;
+type OggDecoder = SamplesConverter<Decoder<Cursor<&'static [u8]>>, f32>;
 
 pub struct EmbeddedLoop {
     bytes: &'static [u8],
-    decoder: M4aDecoder,
+    decoder: OggDecoder,
     channels: u16,
     pub sample_rate: u32,
 }
 
 impl EmbeddedLoop {
-    pub fn from_m4a(bytes: &'static [u8]) -> Result<Self, String> {
-        if bytes.len() < 12 || &bytes[4..8] != b"ftyp" {
-            return Err("Invalid ambient M4A".into());
+    pub fn from_ogg(bytes: &'static [u8]) -> Result<Self, String> {
+        if bytes.len() < 4 || &bytes[..4] != b"OggS" {
+            return Err("Invalid ambient Ogg file".into());
         }
         let decoder = Decoder::new(Cursor::new(bytes))
-            .map_err(|error| format!("Ambient M4A could not be decoded: {error}"))?;
+            .map_err(|error| format!("Ambient Ogg could not be decoded: {error}"))?;
         let channels = decoder.channels();
         let sample_rate = decoder.sample_rate();
         if channels != 2 || !(8_000..=48_000).contains(&sample_rate) {
@@ -67,16 +67,16 @@ impl Source for EmbeddedLoop {
 
 pub fn embedded_loop(sound: &str) -> Option<Result<EmbeddedLoop, String>> {
     let bytes: &'static [u8] = match sound {
-        "rain" => include_bytes!("../../public/audio/ambient/rain.m4a"),
-        "ocean" => include_bytes!("../../public/audio/ambient/ocean.m4a"),
-        "summer_night" => include_bytes!("../../public/audio/ambient/summer_night.m4a"),
-        "birds" => include_bytes!("../../public/audio/ambient/birds.m4a"),
-        "stream" => include_bytes!("../../public/audio/ambient/stream.m4a"),
-        "fireplace" => include_bytes!("../../public/audio/ambient/fireplace.m4a"),
-        "storm" => include_bytes!("../../public/audio/ambient/storm.m4a"),
+        "rain" => include_bytes!("../audio/ambient/rain.ogg"),
+        "ocean" => include_bytes!("../audio/ambient/ocean.ogg"),
+        "summer_night" => include_bytes!("../audio/ambient/summer_night.ogg"),
+        "birds" => include_bytes!("../audio/ambient/birds.ogg"),
+        "stream" => include_bytes!("../audio/ambient/stream.ogg"),
+        "fireplace" => include_bytes!("../audio/ambient/fireplace.ogg"),
+        "storm" => include_bytes!("../audio/ambient/storm.ogg"),
         _ => return None,
     };
-    Some(EmbeddedLoop::from_m4a(bytes))
+    Some(EmbeddedLoop::from_ogg(bytes))
 }
 
 #[cfg(test)]
@@ -84,9 +84,15 @@ mod tests {
     use super::*;
 
     #[test]
-    fn every_loop_is_stereo_m4a_and_repeats_across_the_loop_seam() {
+    fn every_loop_is_stereo_ogg_and_repeats_across_the_loop_seam() {
+        let mut panicked_assets = Vec::new();
         for id in ["rain", "ocean", "summer_night", "birds", "stream", "fireplace", "storm"] {
-            let mut source = embedded_loop(id).unwrap().unwrap();
+            // Keep decoder panics tied to an asset name so a native test failure is actionable.
+            let decoded = std::panic::catch_unwind(|| embedded_loop(id).unwrap().unwrap());
+            let Ok(mut source) = decoded else {
+                panicked_assets.push(id);
+                continue;
+            };
             assert_eq!(source.sample_rate, 22_050);
             assert_eq!(source.channels, 2);
             let mut count = 0usize;
@@ -97,11 +103,12 @@ mod tests {
             }
             assert!(count > 20 * 22_050 * 2);
         }
+        assert!(panicked_assets.is_empty(), "Ambient assets panicked while opening: {panicked_assets:?}");
     }
 
     #[test]
     fn malformed_audio_and_unknown_sources_are_rejected() {
-        assert!(EmbeddedLoop::from_m4a(b"bad").is_err());
+        assert!(EmbeddedLoop::from_ogg(b"bad").is_err());
         assert!(embedded_loop("binaural_alpha").is_none());
     }
 }

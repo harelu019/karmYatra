@@ -1,3 +1,5 @@
+// Renders task-list rows and connects row actions to shared task and keyboard policies.
+
 import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
@@ -23,6 +25,7 @@ interface TaskRowProps {
   category?: Category;
   goal?: { title: string } | null;
   focusSeconds?: number;
+  todayPriority?: boolean;
   reason?: string | null;
   selected: boolean;
   selecting: boolean;
@@ -38,7 +41,7 @@ interface TaskRowProps {
 }
 
 const TaskRow = memo(function TaskRow({ entry, category, goal, focusSeconds = 0, reason, selected, selecting, inspecting,
-  pending, showDate, showCompletedAt, moveUp, moveDown, onInspect, onAction, onSelect }: TaskRowProps) {
+  todayPriority = false, pending, showDate, showCompletedAt, moveUp, moveDown, onInspect, onAction, onSelect }: TaskRowProps) {
   const { settings } = useSettings();
   const titleButton = useRef<HTMLButtonElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -57,14 +60,14 @@ const TaskRow = memo(function TaskRow({ entry, category, goal, focusSeconds = 0,
   const scheduledNow = hasScheduledWindow && !complete && !dropped && isScheduledTaskActiveNow(task, clockNow, settings.defaultTaskDuration);
 
   return (
-    <div ref={row} className="tasks-row app-row group" data-task-reorder-content data-selected={selected || undefined} data-inspecting={inspecting || undefined}
+    <div ref={row} className="tasks-row app-row group" data-task-reorder-content data-task-priority={task.priority ?? undefined} data-today-priority={todayPriority || undefined} data-selected={selected || undefined} data-inspecting={inspecting || undefined}
       data-active-scheduled={scheduledNow || undefined}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button, input, label, a, [role="menuitem"]')) return;
         if (selecting) onSelect(task.id, event.shiftKey);
       }}
       data-finishing={pending === 'complete' || undefined} data-completing={pending === 'complete' || undefined} aria-busy={Boolean(pending)}>
-      <TaskRowBody task={task} category={category} goal={goal} recordedMinutes={focusSeconds / 60} completed={complete}
+      <TaskRowBody task={task} category={category} goal={goal} recordedMinutes={focusSeconds / 60} completed={complete} todayPriority={todayPriority}
         disabled={Boolean(pending)} selecting={selecting} onComplete={(event) => onAction(task.id, task.status === 'pending' ? 'complete' : 'reopen', event.currentTarget)}
         onFocus={() => onAction(task.id, 'focus')}
         checkbox={selecting ? <button type="button" role="checkbox" aria-checked={selected} disabled={Boolean(pending)} data-selection-toggle

@@ -1,6 +1,6 @@
-"""Render original synthetic nature ambience (not field recordings).
+"""Render the browser M4A and Tauri Ogg copies of synthetic ambience.
 Reproduce: python scripts/generate-ambient.py (NumPy 2.3.5 + SciPy 1.17.0).
-Only build-time DSP; clients loop compact stereo PCM without synthesis work.
+Only build-time DSP; playback loops compact encoded files without synthesis work.
 """
 from pathlib import Path
 import wave
@@ -11,6 +11,7 @@ RATE, SECONDS = 22050, 20
 N = RATE * SECONDS
 T = np.arange(N) / RATE
 ROOT = Path(__file__).resolve().parents[1] / 'public/audio/ambient'
+TAURI_ROOT = Path(__file__).resolve().parents[1] / 'src-tauri/audio/ambient'
 
 
 def noise(rng, low=30, high=9000, slope=0):
@@ -113,10 +114,12 @@ def render(kind, seed):
 if __name__ == '__main__':
     import subprocess
     ROOT.mkdir(parents=True, exist_ok=True)
+    TAURI_ROOT.mkdir(parents=True, exist_ok=True)
     for i, kind in enumerate(('rain', 'ocean', 'summer_night', 'birds', 'stream', 'fireplace', 'storm')):
         pcm = render(kind, 84721 + i)
         wav_path = ROOT / f'{kind}.wav'
         m4a_path = ROOT / f'{kind}.m4a'
+        ogg_path = TAURI_ROOT / f'{kind}.ogg'
         with wave.open(str(wav_path), 'wb') as output:
             output.setparams((2, 2, RATE, N, 'NONE', 'not compressed'))
             output.writeframes(pcm.tobytes())
@@ -125,5 +128,11 @@ if __name__ == '__main__':
             '-c:a', 'aac', '-b:a', '64k', '-ar', str(RATE), '-ac', '2',
             '-movflags', '+faststart', str(m4a_path),
         ], check=True)
+        # Tauri uses Vorbis because Rodio's MP4 decoder can panic on M4A startup.
+        subprocess.run([
+            'ffmpeg', '-v', 'error', '-y', '-i', str(wav_path),
+            '-c:a', 'libvorbis', '-q:a', '4', '-ar', str(RATE), '-ac', '2',
+            str(ogg_path),
+        ], check=True)
         wav_path.unlink()
-        print(f'{kind}: {SECONDS}s stereo AAC/M4A, {m4a_path.stat().st_size:,} bytes')
+        print(f'{kind}: M4A {m4a_path.stat().st_size:,} bytes, Tauri Ogg {ogg_path.stat().st_size:,} bytes')

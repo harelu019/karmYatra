@@ -1,7 +1,9 @@
+// Cover focus timer transitions and recovery rules without needing a running UI.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, holdCycleBreakForReview, pauseFocusClock,
-  releaseCycleBreakReview, resumeFocusQueueClock, shouldStartAmbient, shouldStartAmbientInitially } from '../src/utils/focusTimerRules';
+  releaseCycleBreakReview, resumeFocusQueueClock, shouldAutoStartAmbientInFocus, shouldStartAmbient } from '../src/utils/focusTimerRules';
 import { getElapsedSeconds, readActiveSession } from '../src/utils/activeFocusSession';
 import { cycleBreakRecords } from '../src/utils/cycleBreaks';
 import type { ActiveFocusSession } from '../src/types/focus';
@@ -59,8 +61,14 @@ test('selected ambient sound starts when enabled unless explicitly muted', () =>
   assert.equal(shouldStartAmbient('none', true, false), false);
   assert.equal(shouldStartAmbient('brown', false, false), false);
   assert.equal(shouldStartAmbient('brown', true, true), false);
-  assert.equal(shouldStartAmbientInitially('brown', true, false, null), true);
-  assert.equal(shouldStartAmbientInitially('brown', true, true, null), false);
-  assert.equal(shouldStartAmbientInitially('brown', true, true, { ...initial, status: 'running' }), true);
-  assert.equal(shouldStartAmbientInitially('brown', true, true, { ...initial, status: 'running', phase: 'shortBreak' }), false);
+});
+
+test('saved ambient mixes never autoplay after launch; Focus phase changes only resume audio started this run', () => {
+  const runningFocus = { ...run };
+  assert.equal(shouldAutoStartAmbientInFocus('mix', true, false, runningFocus, false), false);
+  assert.equal(shouldAutoStartAmbientInFocus('mix', true, false, runningFocus, true), true);
+  assert.equal(shouldAutoStartAmbientInFocus('mix', true, false, { ...runningFocus, phase: 'shortBreak' }, true), false);
+  assert.equal(shouldAutoStartAmbientInFocus('mix', false, false, runningFocus, true), false);
+  assert.equal(shouldAutoStartAmbientInFocus('mix', true, true, runningFocus, true), false);
+  assert.equal(shouldAutoStartAmbientInFocus('none', true, false, runningFocus, true), false);
 });

@@ -1,4 +1,6 @@
-import { Suspense, lazy, useEffect, useState, useSyncExternalStore, type ComponentType } from "react";
+// Owns workspace navigation, shared providers, and route retention. Shared timers and data stay above the screen cache.
+
+import { Suspense, lazy, useEffect, useRef, useState, useSyncExternalStore, type ComponentType } from "react";
 import { Switch, Route, Router as WouterRouter, Redirect, useLocation } from "wouter";
 import { FEATURES } from "@/lib/features";
 import { preloadRoutes } from "@/lib/routePreload";
@@ -20,6 +22,11 @@ import { useWorkspaceConnectionNotice } from "@/hooks/useWorkspaceConnectionNoti
 import { getStartupProgress, subscribeStartupProgress, reportStartupStep } from "@/lib/loadingCoordinator";
 import { startBackgroundActivity, type BackgroundActivityHandle } from "@/lib/backgroundActivities";
 import { useImmersiveActive } from "@/hooks/useImmersiveActive";
+import {
+  activateWorkspaceRoute,
+  isRetainableWorkspaceRoute, pruneInactiveWorkspaceRoutes, shouldPreloadWorkspaceRoutes,
+  workspaceRouteRetentionMs, type RetainedWorkspaceRoute,
+} from "@/lib/workspaceRouteCache";
 
 const GlobalQuickAddModal = lazy(() => import("@/components/capture/GlobalQuickAddModal").then((module) => ({ default: module.GlobalQuickAddModal })));
 const LazyDayClosureRecovery = lazy(() => import("@/components/day/DayClosureRecovery").then((module) => ({ default: module.DayClosureRecovery })));
@@ -205,8 +212,7 @@ const Settings        = trackedLazyPage("Settings", () => import("@/pages/settin
 const Guide           = trackedLazyPage("Guide", () => import("@/pages/guide"));
 const NotFound        = trackedLazyPage("This page", () => import("@/pages/not-found"));
 
-function PageLoader() {
-  const [location] = useLocation();
+function PageLoader({ route }: { route: string }) {
   const startupStatus = useSyncExternalStore(subscribeStartupProgress, () => getStartupProgress().status, () => getStartupProgress().status);
   if (startupStatus === 'loading') return null;
   const pageName = ({
@@ -215,7 +221,7 @@ function PageLoader() {
     '/promises': 'Promises', '/daily-blocks': 'Daily blocks', '/habit-tracker': 'Habit tracker',
     '/analysis': 'Analysis', '/flashback': 'Flashback', '/trophies': 'Trophies',
     '/focus': 'Focus', '/settings': 'Settings', '/guide': 'Guide',
-  } as Record<string, string>)[location] ?? 'this page';
+  } as Record<string, string>)[route] ?? 'this page';
   return (
     <div role="status" aria-label={`Loading ${pageName}`} className="flex min-h-[min(40vh,20rem)] items-center justify-center gap-2.5 py-8 text-sm font-medium text-muted-foreground">
       <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
@@ -228,9 +234,84 @@ function Router() {
   const [location] = useLocation();
   const { settings } = useSettings();
   const immersiveActive = useImmersiveActive();
+  const previousLocation = useRef(location);
+  const routeTimers = useRef(new Map<string, number>());
+  const canRetainRoute = (candidate: string) => isRetainableWorkspaceRoute(candidate, {
+    matrix: FEATURES.taskBoards && settings.showMatrixTab,
+    trophies: settings.showTrophiesTab,
+  });
+  const getRouteRetentionMs = () => workspaceRouteRetentionMs(settings.performanceMode);
+  const [retainedRoutes, setRetainedRoutes] = useState<RetainedWorkspaceRoute[]>([
+    { location, inactiveSince: null },
+  ]);
 
   useEffect(() => {
-    if (!settings.preloadCommonScreens) return;
+    const previous = previousLocation.current;
+    const now = Date.now();
+    const reactivatedTimer = routeTimers.current.get(location);
+    if (reactivatedTimer !== undefined) {
+      window.clearTimeout(reactivatedTimer);
+      routeTimers.current.delete(location);
+    }
+
+    setRetainedRoutes(routes => activateWorkspaceRoute(
+      pruneInactiveWorkspaceRoutes(routes, previous, now, canRetainRoute, getRouteRetentionMs()),
+      previous,
+      location,
+      now,
+      canRetainRoute,
+    ));
+    previousLocation.current = location;
+  }, [location, settings.showMatrixTab, settings.showTrophiesTab, settings.performanceMode, settings.reduceMotion]);
+
+  useEffect(() => {
+    // Normal mode keeps visited screens ready; low resource mode gives each a ten-second grace period.
+    for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
+    routeTimers.current.clear();
+    const retentionMs = getRouteRetentionMs();
+    if (retentionMs === null) return;
+    const now = Date.now();
+    for (const route of retainedRoutes) {
+      if (route.location === location || route.inactiveSince === null) continue;
+      const remainingMs = retentionMs - (now - route.inactiveSince);
+      if (remainingMs <= 0) {
+        setRetainedRoutes(routes => pruneInactiveWorkspaceRoutes(
+          routes, previousLocation.current, Date.now(), canRetainRoute, retentionMs,
+        ));
+        continue;
+      }
+      routeTimers.current.set(route.location, window.setTimeout(() => {
+        routeTimers.current.delete(route.location);
+        setRetainedRoutes(routes => pruneInactiveWorkspaceRoutes(
+          routes, previousLocation.current, Date.now(), canRetainRoute, getRouteRetentionMs(),
+        ));
+      }, remainingMs));
+    }
+    return () => {
+      for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
+      routeTimers.current.clear();
+    };
+  }, [retainedRoutes, location, settings.showMatrixTab, settings.showTrophiesTab, settings.performanceMode]);
+
+  useEffect(() => () => {
+    for (const timer of routeTimers.current.values()) window.clearTimeout(timer);
+    routeTimers.current.clear();
+  }, []);
+
+  useEffect(() => {
+    // Background browser and WebView timers may be delayed, so remove old screens when the app returns.
+    const pruneExpiredScreens = () => setRetainedRoutes(routes =>
+      pruneInactiveWorkspaceRoutes(routes, previousLocation.current, Date.now(), canRetainRoute, getRouteRetentionMs()));
+    document.addEventListener('visibilitychange', pruneExpiredScreens);
+    window.addEventListener('focus', pruneExpiredScreens);
+    return () => {
+      document.removeEventListener('visibilitychange', pruneExpiredScreens);
+      window.removeEventListener('focus', pruneExpiredScreens);
+    };
+  }, [settings.showMatrixTab, settings.showTrophiesTab, settings.performanceMode]);
+
+  useEffect(() => {
+    if (!shouldPreloadWorkspaceRoutes(settings.preloadCommonScreens, settings.performanceMode)) return;
     const loaders = [
       () => import("@/pages/tasks"),
       () => import("@/pages/focus"),
@@ -282,18 +363,26 @@ function Router() {
       if (preloadActivityTimer !== undefined) window.clearTimeout(preloadActivityTimer);
       preloadActivity.current?.cancel();
     };
-  }, [settings.preloadCommonScreens]);
+  }, [settings.preloadCommonScreens, settings.performanceMode]);
 
   return (
-    <div data-fit-viewport={location.startsWith("/focus")} data-screen-suspended={immersiveActive || undefined} className={`workspace-route-frame w-full min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0" : ""}`}>
-      <div key={location} className={`workspace-route-panel min-w-0 ${location.startsWith("/focus") ? "h-full min-h-0" : ""}`}>
-          <Suspense fallback={<PageLoader />}>
-            <ErrorBoundary key={location} fallbackTitle="This tab could not load" fallbackAction="reload" onError={() => {
+    <div data-fit-viewport={location.startsWith("/focus")} data-screen-suspended={immersiveActive || undefined}
+      className={"workspace-route-frame w-full min-w-0 " + (location.startsWith("/focus") ? "h-full min-h-0" : "")}>
+      {[...new Set([...retainedRoutes.map(route => route.location), location])].map(route => {
+        const active = route === location;
+        return <div key={route} aria-hidden={!active} ref={node => {
+          // Set inert on the real element so background screens cannot receive keyboard focus.
+          if (node) (node as HTMLDivElement & { inert: boolean }).inert = !active;
+        }} data-route-active={active || undefined}
+          data-route-inactive={!active || undefined}
+          className={"workspace-route-panel min-w-0 " + (route.startsWith("/focus") ? "h-full min-h-0" : "")}>
+          <Suspense fallback={<PageLoader route={route} />}>
+            <ErrorBoundary key={route} fallbackTitle="This tab could not load" fallbackAction="reload" onError={() => {
               const current = getStartupProgress();
               reportStartupStep('route', 'fallback', 'This screen could not open.', current.runId);
               reportStartupStep('interactive', 'fallback', 'A recovery screen is available.', current.runId);
             }}>
-              <Switch location={location}>
+              <Switch location={route}>
                 <Route path="/"                component={Home} />
                 <Route path="/inbox"><Redirect to="/tasks" /></Route>
                 <Route path="/boards">{FEATURES.taskBoards && settings.showMatrixTab ? <Boards /> : <Redirect to="/tasks" />}</Route>
@@ -318,7 +407,8 @@ function Router() {
               </Switch>
             </ErrorBoundary>
           </Suspense>
-      </div>
+        </div>;
+      })}
     </div>
   );
 }

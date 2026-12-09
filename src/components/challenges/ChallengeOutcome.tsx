@@ -1,3 +1,5 @@
+// Provides the shared challenge result controls used by Today and Day Closure.
+
 import { fireConfettiAtElement } from '@/lib/confetti';
 import { useId, useRef, useState } from 'react';
 import { ArrowRight, CalendarCheck, Check, Circle, X } from 'lucide-react';
@@ -8,9 +10,14 @@ import { formatTaskDate, shiftTaskDate } from '@/utils/taskLists';
 
 const statusIcons = { open: Circle, met: Check, unmet: X };
 const statusColors: Record<ChallengeStatus, string> = {
-  open: 'bg-amber-500/10 text-amber-900 dark:text-amber-300',
+  open: 'bg-rose-500/10 text-rose-800 dark:text-rose-300',
   met: 'bg-emerald-600/10 text-emerald-800 dark:text-emerald-300',
-  unmet: 'bg-red-500/10 text-red-800 dark:text-red-300',
+  unmet: 'bg-pink-500/10 text-pink-800 dark:text-pink-300',
+};
+const selectedStatusButtonColors: Record<ChallengeStatus, string> = {
+  open: 'border-rose-500/40 bg-rose-500/10 text-rose-800 dark:text-rose-300',
+  met: 'border-emerald-500/40 bg-emerald-500/10 text-emerald-800 dark:text-emerald-300',
+  unmet: 'border-pink-500/40 bg-pink-500/10 text-pink-800 dark:text-pink-300',
 };
 
 export function ChallengeOutcome({ status }: { status: ChallengeStatus }) {
@@ -29,7 +36,7 @@ export function ChallengeOutcomeControls({ title, status, busy, onChange }: {
   return <div role="group" aria-label={`Outcome for ${title}`} className="flex flex-wrap gap-1">
     {CHALLENGE_STATUSES.map(option => (
       <Button key={option} type="button" size="sm" variant="outline" disabled={busy} aria-pressed={status === option}
-        className={cn('min-h-8 px-2.5 shadow-none', status === option && 'border-primary/40 bg-primary/10 text-primary')}
+        className={cn('min-h-8 px-2.5 shadow-none', status === option && selectedStatusButtonColors[option])}
         onClick={event => {
           if (status === option) return;
           const button = event.currentTarget;

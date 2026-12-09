@@ -1,3 +1,6 @@
+//! Wires the Rust services and commands exposed to the Tauri desktop shell.
+//! Keep native capabilities and long-lived desktop owners inside this crate.
+
 #[cfg(desktop)]
 mod ambient_audio;
 #[cfg(desktop)]
@@ -424,6 +427,28 @@ mod desktop {
             Ok(())
         }
 
+        /// A decoder or output backend can panic even when its API returns
+        /// an error. Keep that failure inside the audio worker and clear any
+        /// sinks that were opened before the panic.
+        fn start_with_recovery(&mut self, layers: Vec<AmbientLayer>, volume: f32) -> Result<(), String> {
+            let result = recover_ambient_start(|| self.start(layers, volume));
+            if result.is_err() {
+                // Cleanup can also call into the audio backend, so keep it inside the recovery boundary.
+                if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| self.force_stop())).is_err() {
+                    eprintln!("[desktop audio] Ambient playback cleanup also panicked; releasing the worker state.");
+                    let sinks = std::mem::take(&mut self.ambient_sinks);
+                    let fading_sinks = std::mem::take(&mut self.fading_sinks);
+                    let handle = self.ambient_handle.take();
+                    let stream = self.stream.take();
+                    self.stream_release_at = None;
+                    if std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| drop((sinks, fading_sinks, handle, stream)))).is_err() {
+                        eprintln!("[desktop audio] Ambient audio resources could not be dropped cleanly.");
+                    }
+                }
+            }
+            result
+        }
+
         fn open_ambient_layers(&mut self, wanted: HashMap<String, f32>, divisor: f32, volume: f32, handle: &rodio::OutputStreamHandle) -> Result<(), String> {
             self.ambient_handle = Some(handle.clone());
             self.ambient_volume = if volume.is_finite() { volume.clamp(0.0, 1.0) } else { 0.0 };
@@ -508,6 +533,18 @@ mod desktop {
         }
     }
 
+    /// Release builds must unwind here so a panic in playback does not abort
+    /// the whole Tauri process before the audio worker can recover.
+    fn recover_ambient_start<T>(start: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(start)).unwrap_or_else(|panic| {
+            let reason = panic.downcast_ref::<&str>().copied()
+                .or_else(|| panic.downcast_ref::<String>().map(String::as_str))
+                .unwrap_or("unknown audio backend panic");
+            eprintln!("[desktop audio] Ambient playback panic recovered: {reason}");
+            Err("Ambient playback stopped after an internal audio error. Try Play again.".to_owned())
+        })
+    }
+
     enum NativeAudioCommand {
         Start {
             layers: Vec<AmbientLayer>,
@@ -577,8 +614,7 @@ mod desktop {
                                 volume,
                                 reply,
                             } => {
-                                let result = engine.start(layers, volume);
-                                if result.is_err() { engine.force_stop(); }
+                                let result = engine.start_with_recovery(layers, volume);
                                 let _ = reply.send(result);
                             }
                             NativeAudioCommand::Stop { reply } => {
@@ -2027,6 +2063,15 @@ mod desktop {
             engine.stop();
             engine.release_finished_ambient();
             assert!(engine.next_ambient_cleanup_at().is_none());
+        }
+
+        #[test]
+        fn ambient_start_panics_become_recoverable_playback_errors() {
+            let result = recover_ambient_start::<()>(|| panic!("simulated decoder panic"));
+            assert_eq!(
+                result.expect_err("audio panic should be reported, not propagated"),
+                "Ambient playback stopped after an internal audio error. Try Play again."
+            );
         }
     }
 }

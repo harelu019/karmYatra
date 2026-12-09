@@ -1,3 +1,5 @@
+// Defines safe defaults, validation, and descriptions shared by settings storage and the Settings screen.
+
 import { AMBIENT_SOUNDS, BUILTIN_AMBIENT_MIXES } from './ambientSounds';
 import { ambientMixForSelection, normalizeAmbientPresets } from './ambientMixer';
 import { KEYBOARD_LAYOUT_VERSION, migrateKeyboardBindings } from '@/utils/keyboardPolicy';
@@ -290,7 +292,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "performanceMode",
     category: "performance",
     label: "Low resource mode",
-    description: "Turn off colorful backgrounds and large glow shadows to reduce graphics work. Timers, reminders and syncing continue independently.",
+    description: "Unload inactive workspace screens after 10 seconds and skip idle preloading. When off, visited screens stay ready in the background for faster returns. Also turns off colorful backgrounds and large glow shadows. Timers, reminders and syncing continue independently.",
     type: "boolean",
     defaultValue: true,
     isPerDevice: true,
@@ -309,7 +311,7 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     id: "preloadCommonScreens",
     category: "performance",
     label: "Preload common screens",
-    description: "Load the Tasks, Focus and Schedule screens during idle time so they open faster. This uses extra background CPU and network activity.",
+    description: "Load the Tasks, Focus and Schedule screens during idle time so they open faster. This uses extra memory and background activity, and is paused while low resource mode is on.",
     type: "boolean",
     defaultValue: false,
     isPerDevice: true,

@@ -1,3 +1,5 @@
+// Protect Day Closure habit outcome colors and result labels from drifting apart.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
@@ -17,16 +19,17 @@ function button(html: string, label: string) {
   return result;
 }
 
-test('saved habit status selects only its matching pill with the requested fill', () => {
+test('habit result cards and controls use one matching color for each saved status', () => {
   for (const [status, label, fill] of [
-    ['finished', 'Complete', 'bg-emerald-700'],
-    ['skipped', 'Skip', 'bg-yellow-400'],
-    ['pending', 'Unmark', 'bg-primary'],
+    ['finished', 'Complete', 'bg-emerald-600'],
+    ['skipped', 'Skip', 'bg-pink-600'],
+    ['pending', 'Unmark', 'bg-rose-600'],
   ] as const) {
     const html = render({ status });
     const selected = button(html, label);
     assert.match(selected, /aria-pressed="true"/);
     assert.ok(selected.includes(fill));
+    assert.ok(html.includes(`day-review-result--${status === 'finished' ? 'success' : status === 'pending' ? 'pending' : 'skipped'}`));
     assert.equal((html.match(/aria-pressed="true"/g) ?? []).length, 1);
   }
 });
@@ -56,7 +59,7 @@ test('streak tracking preference and weekly units are respected', () => {
 
 test('numeric completion highlights its saved value control without a manual completion override', () => {
   const html = render({ status: 'finished', value: 10 }, { ...habit, type: 'numerical', targetAtLeast: 10, unit: 'pages' });
-  assert.ok(button(html, 'Save value').includes('bg-emerald-700'));
+  assert.ok(button(html, 'Save value').includes('bg-emerald-600'));
   assert.doesNotMatch(html, />Complete<\/button>/);
   assert.match(html, /10 pages/);
 });

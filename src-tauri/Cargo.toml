@@ -1,3 +1,5 @@
+# Embedded desktop ambience is Ogg/Vorbis; keep AAC/MP4 decoding out of the native build.
+
 [package]
 name = "karmyatra"
 version = "1.17.0"
@@ -22,7 +24,7 @@ tauri-plugin-opener = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock"] }
-rodio = { version = "0.20.1", default-features = false, features = ["symphonia-aac", "symphonia-isomp4"] }
+rodio = { version = "0.20.1", default-features = false, features = ["vorbis"] }
 base64 = "0.22"
 rand = "0.8"
 sha2 = "0.10"
@@ -39,5 +41,7 @@ windows-sys = { version = "0.61", features = ["Win32_Storage_FileSystem"] }
 codegen-units = 1
 lto = true
 opt-level = "z"
-panic = "abort"
+# Let the native audio worker recover from a device or decoder panic without
+# terminating the whole desktop app. The worker reports the failed playback.
+panic = "unwind"
 strip = true

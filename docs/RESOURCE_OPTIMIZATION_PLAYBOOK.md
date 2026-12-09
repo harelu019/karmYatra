@@ -1,8 +1,10 @@
 # `karmyatra.` Resource Optimization & Lighter UI Component Playbook
 
-> **Status:** Implemented (Verified with `npm test`, `npm run lint`, and production build)  
+> **Status:** Historical audit and implementation log. Its initial inventory and proposed work predate the current code.
 > **Scope:** CPU, GPU, RAM, Battery, Bundle Size, PWA Cache, and Tauri v2 Desktop Footprint  
 > **Non-Goal:** Preserve the visual aesthetic, typography, translucent surfaces, palettes, keyboard accessibility, and feature set—while replacing heavy runtime machinery with lighter equivalents.
+
+> **Maintenance note:** Some baseline tables and open questions below are stale snapshots, not current facts or active requests. The later implementation log records changes that superseded parts of those tables. For current architecture and low-resource behavior, use [the architecture guide](ARCHITECTURE.md), [the contributor guide](../AGENTS.md), and verify the source. Native ambience now uses Ogg/Vorbis, browser ambience uses M4A, and the app has no Framer Motion dependency.
 
 ---
 
@@ -190,6 +192,8 @@ Implement the agreed resource optimizations in docs/RESOURCE_OPTIMIZATION_PLAYBO
 ---
 
 ## 7. Discussion Decisions & Implementation Log
+- **Ambient decoder recovery and route memory policy:** Tauri now embeds compressed Ogg/Vorbis copies while the browser retains M4A assets. Native decoder and device panics are contained on the audio worker and surfaced as recoverable playback errors; saved ambient mixes do not auto-start on app launch. Low-resource mode defaults on and unmounts inactive routes after ten seconds while shared data providers remain mounted. These behaviors are covered by Rust and frontend regression tests; they do not imply a measured RAM reduction on every device.
+- **Priority and day-closure status cues:** Priority tasks and top-of-day priorities have distinct cues in Today and Tasks. Day Closure uses outcome colors for habits and challenges and presents focus and tracked-time indicators consistently with Today.
 - **Dead dependencies & root overhead removed:** Removed `@tanstack/react-query` (`QueryClientProvider` at `src/App.tsx`), unused shadcn wrapper files (`drawer`, `input-otp`, `carousel`, `resizable`, `chart`), and unused packages (`react-icons`, `@tailwindcss/typography`, `vaul`, `input-otp`, `embla-carousel-react`, `react-resizable-panels`).
 - **GPU blur & idle animation elimination:** Replaced full-viewport `filter: blur(72px)` + continuous infinite drift on `.focus-immersion-cloud` (`src/index.css`) with smooth multi-stop radial gradients; stripped full-screen `backdrop-blur-xs` from `FocusTaskPicker` & `AssignUntrackedModal`; removed universal `*` animation-pause selector overhead; ensured `DesktopBridge` polls countdowns only during active sessions.
 - **Recharts replaced with zero-dependency primitives (`src/components/charts/MiniCharts.tsx`):** Migrated `FocusStatsView.tsx` and `AnalysisTrendsTab.tsx` to keyboard-accessible CSS/SVG `MiniBarChart`, `MiniDonutChart`, and `MiniDualLineChart`, eliminating `recharts`, `victory-vendor`, `d3-*`, and the `~440 KB` `vendor-charts` bundle chunk.

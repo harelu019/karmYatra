@@ -1,3 +1,5 @@
+// Owns the app-wide focus and break timer, including user-started ambient playback.
+
 import { ambientMixForSelection, ambientSelectionForMix, focusAmbientPlaybackBlock } from '@/lib/ambientMixer';
 import { normalizeAmbientMix, type AmbientMix } from '@/lib/ambientSounds';
 import { deviceStateStorage } from '@/lib/storage/deviceState';
@@ -42,7 +44,7 @@ import { samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { useImmersiveActive } from './useImmersiveActive';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
-import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, focusStartDay, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldStartAmbient, shouldStartAmbientInitially } from '@/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, focusStartDay, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldAutoStartAmbientInFocus, shouldStartAmbient } from '@/utils/focusTimerRules';
 import { acknowledgeAlert } from '@/lib/alerts/service';
 
 function cycleBreakEndAlertId(session: Pick<ActiveFocusSession, 'sessionId' | 'phase' | 'startedAt' | 'targetDurationSeconds'>): string {
@@ -166,9 +168,9 @@ function useFocusTimerEngine() {
   const pendingMixEditRef = useRef(false);
   const currentMixSignature = JSON.stringify(currentMix);
   const savedMixSignature = JSON.stringify(settings.ambientMix);
-  const [soundPlaying, setSoundPlaying] = useState<boolean>(() =>
-    shouldStartAmbientInitially(settings.ambientMix.length ? 'mix' : 'none', settings.soundEnabled, settings.playAmbientOnlyInSession, activeSession)
-  );
+  // Keep saved mixes silent after launch. Audio should start from a Play action
+  // or a timer action this run, so a failed device cannot trap the app in a restart loop.
+  const [soundPlaying, setSoundPlaying] = useState(false);
   const setCurrentMixFromUser = (layers: AmbientMix, selection?: string, persist = true) => {
     const mix = normalizeAmbientMix(layers);
     pendingMixEditRef.current = !persist;
@@ -177,7 +179,9 @@ function useFocusTimerEngine() {
   };
   const setCurrentSoundFromUser = (sound: string) => setCurrentMixFromUser(ambientMixForSelection(sound, currentMix, settings.ambientPresets), sound);
   const ambientMutedRef = useRef(false);
+  const ambientPlaybackStartedThisRunRef = useRef(false);
   const setSoundPlayingFromUser = (playing: boolean) => {
+    ambientPlaybackStartedThisRunRef.current = true;
     ambientMutedRef.current = !playing;
     setSoundPlaying(playing);
   };
@@ -679,24 +683,25 @@ function useFocusTimerEngine() {
     };
   }, [activeSession, settings, soundPlaying]);
 
-  // Apply account/default changes without interrupting an in-progress slider
-  // gesture or undoing an explicit Stop.
+  // Keep the selected mix in sync with settings, but never treat a saved mix
+  // or turning sound feedback back on as permission to start playback.
   useEffect(() => {
     if (!pendingMixEditRef.current) setCurrentMix(settings.ambientMix);
-    const selectedMix = pendingMixEditRef.current ? currentMix : settings.ambientMix;
-    setSoundPlaying(shouldStartAmbient(selectedMix.length ? 'mix' : 'none', settings.soundEnabled, ambientMutedRef.current) &&
-      (!settings.playAmbientOnlyInSession || (activeSessionRef.current?.status === "running" && activeSessionRef.current.phase === "focus")));
+    if (!settings.soundEnabled) {
+      ambientPlaybackStartedThisRunRef.current = false;
+      ambientMutedRef.current = false;
+      setSoundPlaying(false);
+    }
   }, [savedMixSignature, settings.soundEnabled, settings.playAmbientOnlyInSession]);
 
-  // Ambient sound automatic control based on playAmbientOnlyInSession setting
+  // Once the user starts audio this run, keep it aligned with Focus phases.
+  // A saved running timer alone must not start sound during application startup.
   useEffect(() => {
     if (settings.playAmbientOnlyInSession) {
-      const isRunningFocus = activeSession?.status === "running" && activeSession?.phase === "focus";
-      if (isRunningFocus && shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) {
-        setSoundPlaying(true);
-      } else {
-        setSoundPlaying(false);
-      }
+      setSoundPlaying(shouldAutoStartAmbientInFocus(
+        currentSound, settings.soundEnabled, ambientMutedRef.current, activeSession,
+        ambientPlaybackStartedThisRunRef.current,
+      ));
     }
   }, [activeSession?.status, activeSession?.phase, settings.playAmbientOnlyInSession, settings.soundEnabled, currentSound, currentMixSignature]);
 
@@ -835,6 +840,7 @@ function useFocusTimerEngine() {
 
   // User actions
   const activateSessionAmbientFromGesture = () => {
+    ambientPlaybackStartedThisRunRef.current = true;
     if (!isDesktopApp()) void webAlertAudio.activate();
     if (!shouldStartAmbient(currentSound, settings.soundEnabled, ambientMutedRef.current)) return;
     void focusAudio.resumeFromUserGesture().then((ready) => {

@@ -1,3 +1,5 @@
+// Resolves theme-aware CSS colors before building stable gradients for app surfaces.
+
 import { useEffect, useState } from 'react';
 
 export interface RadialBlobSpec {
@@ -54,11 +56,68 @@ export function buildCssRadialBackground(blobs: readonly RadialBlobSpec[]): stri
   if (!blobs.length) return 'none';
   return blobs
     .map((b) => {
-      const rx = b.rxPct !== undefined ? `${b.rxPct}%` : '50%';
-      const ry = b.ryPct !== undefined ? `${b.ryPct}%` : '50%';
-      return `radial-gradient(ellipse ${rx} ${ry} at ${b.cxPct}% ${b.cyPct}%, ${b.color} 0%, transparent ${b.stopPct}%)`;
+      const size = b.rxPct !== undefined || b.ryPct !== undefined
+        ? ` ${b.rxPct ?? 50}% ${b.ryPct ?? 50}%`
+        : '';
+      // CSS already starts the first color at 0%, so keeping it implicit is shorter and easier to read.
+      return `radial-gradient(ellipse${size} at ${b.cxPct}% ${b.cyPct}%, ${b.color}, transparent ${b.stopPct}%)`;
     })
     .join(', ');
+}
+
+/** Resolve CSS variables from one computed style object, including nested fallbacks. */
+export function resolveCssColorVars(
+  value: string,
+  styles?: Pick<CSSStyleDeclaration, 'getPropertyValue'>,
+): string {
+  const computed = styles ?? (typeof document !== 'undefined' ? getComputedStyle(document.documentElement) : undefined);
+
+  function resolve(input: string, resolving: Set<string>, depth: number): string {
+    if (depth >= 16) return input;
+    let output = '';
+    let cursor = 0;
+
+    while (cursor < input.length) {
+      const start = input.indexOf('var(', cursor);
+      if (start < 0) return output + input.slice(cursor);
+      output += input.slice(cursor, start);
+
+      let end = start + 4;
+      let nested = 1;
+      while (end < input.length && nested > 0) {
+        if (input[end] === '(') nested++;
+        else if (input[end] === ')') nested--;
+        end++;
+      }
+      if (nested > 0) return output + input.slice(start);
+
+      const expression = input.slice(start + 4, end - 1);
+      let comma = -1;
+      let innerDepth = 0;
+      for (let index = 0; index < expression.length; index++) {
+        if (expression[index] === '(') innerDepth++;
+        else if (expression[index] === ')') innerDepth--;
+        else if (expression[index] === ',' && innerDepth === 0) { comma = index; break; }
+      }
+
+      const name = (comma < 0 ? expression : expression.slice(0, comma)).trim();
+      const fallback = comma < 0 ? undefined : expression.slice(comma + 1).trim();
+      const definition = name.startsWith('--') ? computed?.getPropertyValue(name).trim() : '';
+      if (definition && !resolving.has(name)) {
+        const next = new Set(resolving);
+        next.add(name);
+        output += resolve(definition, next, depth + 1);
+      } else if (fallback) {
+        output += resolve(fallback, resolving, depth + 1);
+      } else {
+        output += input.slice(start, end);
+      }
+      cursor = end;
+    }
+    return output;
+  }
+
+  return resolve(value, new Set(), 0);
 }
 
 export function bakeRadialTexture(blobs: readonly RadialBlobSpec[]): string | null {

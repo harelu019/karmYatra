@@ -1,3 +1,5 @@
+// Renders a task's main content and priority cues inside Today and Tasks rows.
+
 import { useId, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { Bell, Check, FileText, Pause, Play, Repeat, Target } from 'lucide-react';
 import { useGoals } from '@/hooks/useGoals';
@@ -14,6 +16,7 @@ interface TaskRowBodyProps {
   goal?: { title: string } | null;
   recordedMinutes: number;
   completed: boolean;
+  todayPriority?: boolean;
   disabled?: boolean;
   selecting?: boolean;
   title?: ReactNode;
@@ -33,7 +36,7 @@ function duration(minutes?: number) {
 
 /** The same task presentation in Today and the extended task lists. */
 export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinutes, completed, disabled, selecting, title, checkbox,
-  metadata, trailing, onComplete, onFocus }: TaskRowBodyProps) {
+  todayPriority = false, metadata, trailing, onComplete, onFocus }: TaskRowBodyProps) {
   const { settings } = useSettings();
   const { goals } = useGoals();
   const { activeSession } = useFocusTimer();
@@ -62,8 +65,10 @@ export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinute
             {title ?? <span className={`task-title completion-title text-xs font-medium tracking-tight sm:text-sm ${task.status === 'finished' ? 'line-through text-muted-foreground' : completed ? 'text-muted-foreground' : 'text-foreground'}`}>{task.title}</span>}
             <div className="mt-0.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-[10px] text-muted-foreground empty:hidden">
               {category && <span className="inline-flex items-center gap-1 font-semibold"><span className="h-1.5 w-1.5 rounded-full" style={{ backgroundColor: category.color || '#6366f1' }} />{category.name}</span>}
-              {task.priority === 1 && <span className="rounded border border-rose-500/20 bg-rose-500/10 px-1.5 font-bold text-rose-500">!1 High</span>}
-              {task.priority === 2 && <span className="rounded border border-amber-500/20 bg-amber-500/10 px-1.5 font-bold text-amber-500">!2 Med</span>}
+              {todayPriority && <span title="Chosen as one of today’s top priorities" className="inline-flex items-center gap-1 rounded-full border border-primary/25 bg-primary/10 px-1.5 py-0.5 font-semibold text-primary"><Target className="size-2.5" aria-hidden="true" />Today priority</span>}
+              {task.priority === 1 && <span className="rounded border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-bold text-rose-700 dark:text-rose-300">P1 High</span>}
+              {task.priority === 2 && <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-800 dark:text-amber-300">P2 Med</span>}
+              {task.priority === 3 && <span className="rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-bold text-sky-800 dark:text-sky-300">P3 Low</span>}
               {subtasks.length > 0 && <span className="tabular-nums">[{subtasks.filter(item => item.completed).length}/{subtasks.length}]</span>}
               {metadata}
               {task.scheduledTime && taskReminderEnabled(task) && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5" title="Start reminder"><Bell className="size-2.5" aria-hidden="true" /><span>{task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore}m before</span></span>}

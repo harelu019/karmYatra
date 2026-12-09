@@ -1,3 +1,5 @@
+// Shows challenge outcomes during Day Closure and applies edits through shared challenge controls.
+
 import { useRef, useState } from 'react';
 import { ChallengeDateActions, ChallengeOutcome, ChallengeOutcomeControls } from '@/components/challenges/ChallengeOutcome';
 import { Button } from '@/components/ui/button';
@@ -47,6 +49,7 @@ export function DayReviewChallenges({ dateId, todayId, onBusyChange }: { dateId:
     </div> : loading ? <p role="status" className="text-xs text-muted-foreground">Loading challenges…</p>
       : challenges.length ? <DayReviewGrid>
         {challenges.map(challenge => <DayReviewItem key={challenge.id} title={challenge.title} notes={challenge.notes}
+          className={`day-review-result day-review-result--${challenge.status === 'met' ? 'success' : challenge.status === 'unmet' ? 'skipped' : 'pending'}`}
           detail={<ChallengeOutcome status={challenge.status} />}
           actions={<div className="space-y-1.5">
             <ChallengeOutcomeControls title={challenge.title} status={challenge.status} busy={busy}

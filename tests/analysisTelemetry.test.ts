@@ -1,3 +1,5 @@
+// Check that analysis summaries keep their expected telemetry and coaching context.
+
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import type { Category } from '../src/types/categories';
@@ -406,9 +408,10 @@ test('compileFivePillarDigest and generateCoachingPrompt produce accurate zero-h
   });
   assert.equal(isBrutalTruthStyle('balanced'), false);
   assert.doesNotMatch(analytical, /Private Promise Must Stay Hidden/);
-  assert.match(analytical, /Balanced Performance Coach/);
+  assert.match(analytical, /^# Coaching Review — Weekly direction/);
+  assert.match(analytical, /Tone: Supportive\./);
 
-  // Brutal Truth Ego-Check without explicit coreWhyNote triggers AI-memory-first + guided discovery instructions
+  // Legacy style choices map to current analysis focus and response-tone controls.
   assert.equal(isBrutalTruthStyle('brutal_ego_check'), true);
   assert.equal(isBrutalTruthStyle('brutal_witty'), true);
   assert.equal(isBrutalTruthStyle('brutal_tough_love'), true);
@@ -435,27 +438,29 @@ test('compileFivePillarDigest and generateCoachingPrompt produce accurate zero-h
     includePromises: true,
   });
 
-  assert.match(brutalEgo, /Brutal Truth · Ego-Check Reality/);
-  assert.match(brutalEgo, /Stage 1 — Full Telemetry Report & Unfiltered Verdict/);
-  assert.match(brutalEgo, /Ask ONLY Question 1 first, then STOP writing and WAIT for my reply/);
-  assert.match(brutalEgo, /Check your saved AI memory FIRST/);
-  assert.match(brutalEgo, /ask and guide me to uncover it together during our post-report chat/);
+  assert.match(brutalEgo, /^# Coaching Review — Friction/);
+  assert.match(brutalEgo, /- Tone: Candid\./);
+  assert.match(brutalEgo, /Then provide one Next-Step Plan/);
+  assert.match(brutalEgo, /Ask one relevant follow-up question and stop/);
+  assert.match(brutalEgo, /Memory is optional and provider-dependent/);
   assert.match(brutalEgo, /Private Promise Must Stay Hidden/);
 
-  // Brutal Truth Witty with user Core Why Note injects the note explicitly
+  // The legacy witty choice keeps its tone and includes a supplied Core Why note.
   const brutalWitty = generateCoachingPrompt({
     telemetry,
     coachingStyle: 'brutal_witty',
     coreWhyNote: 'Proving to myself I finish what I start.',
   });
-  assert.match(brutalWitty, /Brutal Truth · Blunt & Witty Roast/);
+  assert.match(brutalWitty, /^# Coaching Review — Friction/);
+  assert.match(brutalWitty, /- Tone: Light and witty\./);
   assert.match(brutalWitty, /Proving to myself I finish what I start\./);
 
   const brutalToughLove = generateCoachingPrompt({
     telemetry,
     coachingStyle: 'brutal_tough_love',
   });
-  assert.match(brutalToughLove, /Brutal Truth · Caring Tough Love/);
+  assert.match(brutalToughLove, /^# Coaching Review — Weekly direction/);
+  assert.match(brutalToughLove, /- Tone: Candid\./);
 });
 
 test('computeAnalysisTelemetry groups archived categories and labels unassigned sessions Uncategorized without phantom defaults', () => {

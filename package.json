@@ -2,6 +2,12 @@
   "name": "karmyatra",
   "version": "1.17.0",
   "private": true,
+  "description": "Offline-first personal workspace for planning, focus, habits, goals, and reflection.",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/nmn-programmer/karmYatra.git"
+  },
+  "homepage": "https://github.com/nmn-programmer/karmYatra#readme",
   "type": "module",
   "scripts": {
     "dev": "vite --host 0.0.0.0 --port 3000",
@@ -13,7 +19,8 @@
     "tauri:build": "node scripts/tauri-package.mjs",
     "typecheck": "tsc --noEmit",
     "lint": "tsc --noEmit",
-    "test": "node scripts/test.mjs"
+    "test": "node scripts/test.mjs",
+    "test:native": "cargo test --manifest-path src-tauri/Cargo.toml --locked"
   },
   "dependencies": {
     "@hookform/resolvers": "^3.10.0",

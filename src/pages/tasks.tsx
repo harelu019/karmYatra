@@ -1,3 +1,5 @@
+// Provides the task inbox and list views, with priority cues shared with Today.
+
 import { TaskTrash } from '@/components/tasks/TaskTrash';
 import { useExitRetainedValue } from '@/components/ui/use-exit-retained-value';
 import { useCallback, useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
@@ -17,6 +19,7 @@ import { TaskSection, type TaskRowAction } from '@/components/tasks/TaskListRows
 import { TaskDateNavigation, TaskListToolbar } from '@/components/tasks/TaskListToolbar';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useDayCycle } from '@/hooks/useDayCycle';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -61,6 +64,7 @@ function errorMessage(error: unknown) {
 
 export default function TasksPage() {
   const { todayId } = useActivityDay();
+  const { todayRecord } = useDayCycle();
   const tasks = useTasks();
   const { categories } = useCategories();
   const { goals } = useGoals();
@@ -746,6 +750,7 @@ export default function TasksPage() {
                           } : undefined}
                           rows={section.entries.map((entry, index) => ({
                             entry, category: categoryById.get(entry.task.categoryId ?? ''), goal: goalById.get(entry.task.goalId ?? '') ?? null, focusSeconds: taskFocusProgress(entry.task.id).totalSeconds,
+                            todayPriority: Boolean(todayRecord?.topPriorities?.includes(entry.task.id)),
                             reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
                             pending: statusOverlays.get(entry.task.id)?.action ?? rowActions.get(entry.task.id),
                             selected: visibleSelection.has(entry.task.id), selecting,

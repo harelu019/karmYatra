@@ -1,3 +1,5 @@
+// Protect the browser/native audio asset split and prevent saved mixes from auto-playing at launch.
+
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -33,22 +35,34 @@ function browser() {
   return { ctx, engine: new FocusAudioEngine() };
 }
 
-test('catalog has compact offline AAC/M4A loops for every nature source, with stereo 22.05 kHz content and no pre-decoded Vec<f32>', () => {
+test('browser uses compact offline M4A loops and Tauri embeds compact Ogg loops', () => {
   const native = readFileSync('src-tauri/src/ambient_audio.rs', 'utf8');
+  const nativeManifest = readFileSync('src-tauri/Cargo.toml', 'utf8');
   const assets = AMBIENT_SOUNDS.filter(sound => 'asset' in sound);
   assert.equal(assets.length, 7);
-  let totalBytes = 0;
+  let browserBytes = 0;
+  let nativeBytes = 0;
   for (const sound of assets) {
     if (!('asset' in sound)) continue;
-    assert.ok(sound.asset.endsWith('.m4a'), `${sound.id} uses compressed .m4a`);
-    assert.ok(native.includes(`"${sound.id}" => include_bytes!("../../public/audio/ambient/${sound.asset}")`));
-    const bytes = readFileSync(`public/audio/ambient/${sound.asset}`);
-    assert.equal(bytes.toString('ascii', 4, 8), 'ftyp', `${sound.id} has valid ISO BMFF/M4A header`);
-    assert.ok(bytes.length > 80 * 1024 && bytes.length < 300 * 1024, `${sound.id} size ${bytes.length} is compact`);
-    totalBytes += bytes.length;
+    assert.ok(sound.asset.endsWith('.m4a'), `${sound.id} uses a browser M4A`);
+    const browserFile = readFileSync(`public/audio/ambient/${sound.asset}`);
+    assert.equal(browserFile.toString('ascii', 4, 8), 'ftyp', `${sound.id} has a valid M4A header`);
+    assert.ok(browserFile.length > 80 * 1024 && browserFile.length < 300 * 1024, `${sound.id} browser asset size ${browserFile.length} is compact`);
+    browserBytes += browserFile.length;
+
+    const nativePath = `src-tauri/audio/ambient/${sound.id}.ogg`;
+    const nativeFile = readFileSync(nativePath);
+    assert.ok(native.includes(`"${sound.id}" => include_bytes!("../audio/ambient/${sound.id}.ogg")`));
+    assert.equal(nativeFile.toString('ascii', 0, 4), 'OggS', `${sound.id} has a valid Ogg header`);
+    assert.ok(nativeFile.length > 40 * 1024 && nativeFile.length < 300 * 1024, `${sound.id} native asset size ${nativeFile.length} is compact`);
+    nativeBytes += nativeFile.length;
     assert.equal(new URL(ambientAssetUrl(sound.id)!, 'https://example.test/focus/nested/').pathname, `/audio/ambient/${sound.asset}`);
   }
-  assert.ok(totalBytes < 1.5 * 1024 * 1024, `Total ambient audio bundle (${totalBytes} bytes) stays under 1.5 MB`);
+  assert.ok(browserBytes < 1.5 * 1024 * 1024, `Total browser audio assets (${browserBytes} bytes) stay under 1.5 MB`);
+  assert.ok(nativeBytes < 1.5 * 1024 * 1024, `Total native audio assets (${nativeBytes} bytes) stay under 1.5 MB`);
+  assert.match(native, /EmbeddedLoop::from_ogg\(bytes\)/);
+  assert.match(nativeManifest, /rodio = \{[^\n]*features = \["vorbis"\]/);
+  assert.doesNotMatch(nativeManifest, /symphonia-(?:aac|isomp4)/);
   const config = readFileSync('vite.config.ts', 'utf8');
   const sw = readFileSync('src/sw.js', 'utf8');
   assert.doesNotMatch(config, /globPatterns:.*(?:wav|m4a)/);
