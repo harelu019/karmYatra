@@ -14,6 +14,8 @@ import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/component
 import { shiftTaskDate, formatTaskTime } from '@/utils/taskLists';
 import { getOccurrenceDate, getTaskSeriesId } from '@/utils/taskRecurrence';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
+import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
+import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
 import { Check, ChevronDown, Coffee, Hourglass, Sunrise, Timer, type LucideIcon } from 'lucide-react';
 import { KaalchakraExperience } from '@/components/kaalchakra/KaalchakraExperience';
 import { KaalchakraDayReview } from '@/context/KaalchakraContext';
@@ -114,7 +116,7 @@ function DayReviewMetric({ icon: Icon, label, value, detail, tone = 'neutral' }:
 
 export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const { user } = useAuth();
-  const { openDay, todayId, queueDayReview, dayRecords, pendingReviews } = useDayCycle();
+  const { openDay, todayId, queueDayReview, dayRecords, pendingReviews, setTopPrioritiesForDate } = useDayCycle();
   const reviewDate = useRef<string | null>(null);
   if (!isOpen) reviewDate.current = null;
   else if (!reviewDate.current || dateId && dateId !== reviewDate.current) reviewDate.current = dateId || openDay?.dateId || todayId;
@@ -122,7 +124,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const journalDraft = useDraftJournal(isOpen ? user?.uid ?? '' : '', targetDateId);
   const [targetDay, setTargetDay] = useState<{ dateId: string; record?: DayRecord; loaded: boolean; error?: string }>({ dateId: targetDateId, loaded: false });
   const targetDayRecord = targetDay.dateId === targetDateId ? targetDay.record : dayRecords.find(record => record.dateId === targetDateId);
-  const { allTasks, getTasksForDate, setTaskStatus, loading: tasksLoading, error: tasksError } = useTasks();
+  const { allTasks, getTasksForDate, setTaskStatus, addTask, loading: tasksLoading, error: tasksError } = useTasks();
   const { sessions, loading: sessionsLoading, error: sessionsError } = useFocusSessions();
   const { activeSession, chill, remoteChill, remoteConflict, pendingFocusRecords, getChill, stopChill, assertPausedTimerForDayReview, releasePausedTimerForDayReview } = useFocusTimer();
   const { sessions: chillSessions, loading: chillLoading, error: chillError } = useChillSessions();
@@ -188,6 +190,15 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   // Journal reflection states
   const [tomorrowExpanded, setTomorrowExpanded] = useState(true);
   const tomorrowId = shiftTaskDate(targetDateId, 1);
+  const tomorrowRecord = useMemo(
+    () => dayRecords.find((record) => record.dateId === tomorrowId),
+    [dayRecords, tomorrowId],
+  );
+  const [tomorrowPrioritiesSaving, setTomorrowPrioritiesSaving] = useState(false);
+  const [optimisticTomorrowPriorities, setOptimisticTomorrowPriorities] = useState<string[] | null>(null);
+  useEffect(() => {
+    setOptimisticTomorrowPriorities(null);
+  }, [tomorrowId, tomorrowRecord?.topPriorities]);
   const tomorrowTasks = useMemo(() => isOpen ? getTasksForDate(tomorrowId).filter(task => task.status === "pending") : [], [getTasksForDate, isOpen, tomorrowId]);
   const todayTasks = useMemo(() => getTasksForDate(targetDateId), [getTasksForDate, targetDateId]);
   const planningInsights = useMemo(() => isOpen ? computeHistoricalPlanningInsights({
@@ -417,6 +428,50 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       .filter(task => getTaskSeriesId(task) === seriesId).map(task => [task.id, action])) }));
   };
 
+  const recommendedPrioritiesLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
+  const selectedTomorrowPriorities = optimisticTomorrowPriorities ?? tomorrowRecord?.topPriorities ?? [];
+  const carriedTaskIdSet = useMemo(() => new Set(carried.map((task) => task.id)), [carried]);
+  const tomorrowPriorityCandidates = useMemo(() => {
+    const seen = new Set<string>();
+    return [...planned, ...carried].filter((task) => {
+      if (seen.has(task.id)) return false;
+      seen.add(task.id);
+      return true;
+    });
+  }, [planned, carried]);
+
+  const handleToggleTomorrowPriority = async (taskId: string) => {
+    if (!tomorrowId || tomorrowPrioritiesSaving) return;
+    const result = toggleStartDayPriority(selectedTomorrowPriorities, taskId, recommendedPrioritiesLimit);
+    if (result.added && result.isOverRecommendedLimit) {
+      toast.warning(
+        `You’ve chosen ${result.next.length} priorities for tomorrow (recommended limit is ${recommendedPrioritiesLimit}).`,
+      );
+    }
+    setOptimisticTomorrowPriorities(result.next);
+    setTomorrowPrioritiesSaving(true);
+    try {
+      await setTopPrioritiesForDate(tomorrowId, result.next);
+    } catch (error) {
+      setOptimisticTomorrowPriorities(null);
+      toast.error(error instanceof Error ? error.message : 'Could not save tomorrow’s priorities.');
+    } finally {
+      setTomorrowPrioritiesSaving(false);
+    }
+  };
+
+  const handleQuickAddTomorrowTask = async (title: string) => {
+    if (!tomorrowId) return;
+    await addTask({
+      title,
+      dateId: tomorrowId,
+      segmentId: '',
+      segmentName: '',
+      order: tomorrowTasks.length,
+    });
+    toast.success('Added task for tomorrow.');
+  };
+
   const handleFinishEndDay = async () => {
     if (submittingRef.current || taskUpdateLock.current || reviewItemSaving || conflicts.length || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`) return;
     const uid = user?.uid;
@@ -432,6 +487,14 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       setIsSubmitting(true);
       setSubmitError(null);
       localCache.set(uid, `endDayDraft:${targetDateId}`, draftData());
+      // Prune any pre-picked priority whose unfinished task was moved back to keep/drop.
+      if (tomorrowId && selectedTomorrowPriorities.length > 0) {
+        const candidateIds = new Set(tomorrowPriorityCandidates.map((task) => task.id));
+        const pruned = selectedTomorrowPriorities.filter((id) => candidateIds.has(id));
+        if (pruned.length !== selectedTomorrowPriorities.length) {
+          await setTopPrioritiesForDate(tomorrowId, pruned).catch(() => {});
+        }
+      }
       // The dialog closes only after its full recovery intent is in IndexedDB.
       await queueDayReview({
         dateId: targetDateId, tasks: pendingTasks, triage: effectiveTriage, snapshot, pausedFocus: pausedFocusToSave,
@@ -673,6 +736,21 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
         </DayReviewGrid> : <p className="px-2 py-2 text-xs text-muted-foreground">No tasks planned for tomorrow.</p>}
       </CollapsibleContent>
     </Collapsible>,
+    tomorrowPriorities: tomorrowId ? (
+      <div className="border-t border-border/50 pt-4">
+        <TomorrowPrioritiesPicker
+          tomorrowDateId={tomorrowId}
+          tasks={tomorrowPriorityCandidates}
+          carriedTaskIds={carriedTaskIdSet}
+          selectedPriorities={selectedTomorrowPriorities}
+          onTogglePriority={handleToggleTomorrowPriority}
+          onQuickAddTask={handleQuickAddTomorrowTask}
+          categories={allCategories}
+          recommendedLimit={recommendedPrioritiesLimit}
+          saving={tomorrowPrioritiesSaving}
+        />
+      </div>
+    ) : null,
     goals: <DayReviewGoals />,
     challenges: <DayReviewChallenges key={targetDateId} dateId={targetDateId} todayId={todayId} onBusyChange={setChallengeSaving} />,
     promises: <DayReviewPromises key={targetDateId} />,

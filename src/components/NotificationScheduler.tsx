@@ -100,7 +100,7 @@ export function NotificationScheduler() {
         if (c.settings.syncAttentionNotifications && c.googleCalendar.connection && (syncStatus === 'error' || syncStatus === 'needs-reconnect')) {
           facts.push({id:`sync:${dateKey(new Date(now))}:${syncStatus}`, category:'maintenance', fireAt:now,
             title:syncStatus === 'needs-reconnect' ? 'Reconnect Google Calendar' : 'Calendar sync needs attention',
-            body:'Open the Google Calendar connection in Settings to resume updates.', route:'/settings?category=plugins'});
+            body:'Open the Google Calendar connection in Settings to resume updates.', route:'/settings?category=controlsIntegrations'});
         }
         for (const [id,fact] of extras) {
           if (fact.fireAt < now - DAY && !rows.some(r => r.id === id && r.status === 'active')) extras.delete(id);
@@ -160,7 +160,7 @@ export function NotificationScheduler() {
         if (latest.current.settings.alertCategoryPolicies?.[category]?.enabled === false) throw new Error('Enable this alert category to test its delivery.');
         if (!isDesktopApp()) void webAlertAudio.activate();
         const id = `test:${globalThis.crypto?.randomUUID?.() ?? Date.now().toString(36)}`;
-        extras.set(id,{id,category,title:'Test alert',body:'Check the sound and notification for this category.',route:'/settings?category=notificationsSound',fireAt:Date.now() + Math.max(0, delaySeconds)*1000});
+        extras.set(id,{id,category,title:'Test alert',body:'Check the sound and notification for this category.',route:'/settings?category=notifications',fireAt:Date.now() + Math.max(0, delaySeconds)*1000});
         wake();
         return {id, cancel() { extras.delete(id); wake(); }};
       }});

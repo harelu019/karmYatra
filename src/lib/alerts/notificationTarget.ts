@@ -17,7 +17,7 @@ export interface NotificationClients {
 
 export function alertRoute(route: string, taskId?: string): string | null {
   if (typeof route !== 'string' || /[\u0000-\u001f\u007f]/.test(route) ||
-    !/^\/(?:$|focus(?:\?tab=break)?$|tasks$|schedule(?:\?[^#\\]*)?$|analysis$|settings\?category=(?:data|plugins|notificationsSound)$)/.test(route)) {
+    !/^\/(?:$|focus(?:\?tab=break)?$|tasks$|schedule(?:\?[^#\\]*)?$|analysis$|settings\?category=(?:appearance|dayRhythm|focusSound|tasksPlanner|notifications|controlsIntegrations|accountData|data|plugins|notificationsSound)$)/.test(route)) {
     return null;
   }
   return typeof taskId === 'string' && taskId && route === '/tasks' ? `/tasks?taskId=${encodeURIComponent(taskId)}` : route;

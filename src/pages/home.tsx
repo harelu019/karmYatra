@@ -48,6 +48,7 @@ import { TodayTaskItem } from '@/components/today/TodayTaskItem';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { ForgottenDayBanner } from '@/components/day/ForgottenDayBanner';
 import { StartDayModal } from '@/components/day/StartDayModal';
+import { StartDayCard } from '@/components/day/StartDayCard';
 import { EndDayModal } from '@/components/day/EndDayModal';
 import { ClosedDaySummaryCard } from '@/components/day/ClosedDaySummaryCard';
 import { useLocation, useSearch } from 'wouter';
@@ -64,7 +65,8 @@ import { OverdueTasksCard } from '@/components/day/OverdueTasksCard';
 import { currentDailyBlock, isScheduledTaskActiveNow } from '@/utils/dailyBlockTime';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { formatShortClock, resolveDayBoundaryTimes } from '@/utils/dayWindow';
-import { computeDayTimingStatus, formatVarianceLabel, isClockPassedForDate } from '@/utils/dayScheduleTiming';
+import { isClockPassedForDate } from '@/utils/dayScheduleTiming';
+import { sortTasksWithTopPriorities } from '@/utils/taskLists';
 
 function formatMinutesToHours(mins: number): string {
   if (mins <= 0) return '0m';
@@ -78,7 +80,7 @@ function formatMinutesToHours(mins: number): string {
 export default function HomePage() {
   const [location, setLocation] = useLocation();
   const search = useSearch();
-  const { todayId, currentDayState, loading: dayLoading, todayRecord, openDay, isYesterdayOpen, reopenDay } = useDayCycle();
+  const { todayId, currentDayState, loading: dayLoading, todayRecord, dayRecords, openDay, isYesterdayOpen, reopenDay } = useDayCycle();
   const completion = useSmoothCompletion();
   const taskApi = useTasks();
   const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, getTasksForDate } = taskApi;
@@ -124,6 +126,8 @@ export default function HomePage() {
     else setEndDayModalOpen(true);
   };
   useEffect(() => {
+    // When Today shows the inline StartDayCard, do not cover it with a redundant modal popup on arrival.
+    if (isNotStartedView) return;
     if (!user?.uid || dayLoading || currentDayState !== 'not_started' || isYesterdayOpen) return;
     if (!settings.autoPromptStartDay) return;
     if (!isClockPassedForDate(todayId, settings.dayStartTime, 'start', undefined, now.getTime())) return;
@@ -135,6 +139,7 @@ export default function HomePage() {
     } catch {}
     setStartDayModalOpen(true);
   }, [
+    isNotStartedView,
     user?.uid,
     dayLoading,
     currentDayState,
@@ -197,10 +202,11 @@ export default function HomePage() {
   const otherDateBlockTaskIds = new Set(sameBlockDay ? [] : visibleBlockTasks.map(task => task.id));
   const habitDateId = currentBlock?.dateId ?? todayId;
   const currentBlockDone = currentBlockHabits.filter(habit => historyLogs[habit.id]?.[habitDateId]?.status === 'finished').length;
-  // Split tasks into active vs completed
+  // Split tasks into active vs completed, floating daily top priorities on top when enabled.
   const activeTasks = useMemo(() => {
-    return todayTasks.filter((t) => t.status === 'pending');
-  }, [todayTasks]);
+    const pending = todayTasks.filter((t) => t.status === 'pending');
+    return sortTasksWithTopPriorities(pending, todayRecord?.topPriorities, settings.prioritizeTopTasksOnTop);
+  }, [todayTasks, todayRecord?.topPriorities, settings.prioritizeTopTasksOnTop]);
 
   const completedTasks = useMemo(() => {
     return todayTasks.filter((t) => t.status === 'finished');
@@ -219,8 +225,16 @@ export default function HomePage() {
     return orderedActiveTasks.filter((t) => t.categoryId === selectedCategoryId);
   }, [orderedActiveTasks, selectedCategoryId]);
 
-  const remoteBlockTasks = useMemo(() => sameBlockDay ? [] : getTasksForDate(blockDateId)
-    .filter(task => task.status === 'pending'), [sameBlockDay, blockDateId, getTasksForDate]);
+  const blockDayPriorities = useMemo(() => {
+    if (sameBlockDay) return todayRecord?.topPriorities;
+    return dayRecords.find((record) => record.dateId === blockDateId)?.topPriorities;
+  }, [sameBlockDay, todayRecord?.topPriorities, dayRecords, blockDateId]);
+
+  const remoteBlockTasks = useMemo(() => {
+    if (sameBlockDay) return [];
+    const pending = getTasksForDate(blockDateId).filter(task => task.status === 'pending');
+    return sortTasksWithTopPriorities(pending, blockDayPriorities, settings.prioritizeTopTasksOnTop);
+  }, [sameBlockDay, blockDateId, getTasksForDate, blockDayPriorities, settings.prioritizeTopTasksOnTop]);
   const remoteBlockOrder = useTaskReorder(remoteBlockTasks, blockDateId);
   const blockOrder = sameBlockDay ? taskOrder : remoteBlockOrder;
   const visibleBlockIds = new Set(visibleBlockTasks.map(task => task.id));
@@ -487,54 +501,10 @@ export default function HomePage() {
       <div className="flex min-w-0 flex-col gap-5">
 
       {/* ── 1. Top Section: Yesterday's Reflection & Weekly Review Nudge ── */}
-      <YesterdayReflectionBanner />
+      {!isNotStartedView && <YesterdayReflectionBanner />}
       <WeeklyReviewNudge />
       <div ref={mobileChallengeTrigger} className="xl:hidden">{challengesEntry}</div>
       <PinnedChallenges challenges={todayChallenges.challenges} />
-
-      {/* ── Start Today Prompt Banner when not started ── */}
-      <CssPresence open={isNotStartedView}>
-        {(state) => {
-          const preview = computeDayTimingStatus({
-            dateId: todayId,
-            timestampIso: now.toISOString(),
-            expectedTime: settings.dayStartTime,
-            dayStartTime: settings.dayStartTime,
-            graceMinutes: settings.dayScheduleGraceMinutes,
-            kind: 'start',
-          });
-          const label = formatVarianceLabel(preview.varianceMinutes, preview.status);
-          return (
-            <div
-              key="start-day-banner"
-              data-state={state}
-              className="ui-presence-surface app-panel flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3"
-            >
-              <div className="flex min-w-0 items-center gap-3">
-                <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-600 dark:text-amber-400">
-                  <Sunrise className="h-4 w-4" aria-hidden="true" />
-                </span>
-                <div className="min-w-0">
-                  <p className="text-xs font-bold text-foreground">
-                    Ready to start Today
-                  </p>
-                  <p className="text-[11px] text-muted-foreground tabular-nums">
-                    Expected wake-up {formatShortClock(settings.dayStartTime, settings.timeFormat)} · {label}
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setStartDayModalOpen(true)}
-                className="inline-flex min-h-10 shrink-0 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-              >
-                <Sunrise className="h-3.5 w-3.5" aria-hidden="true" />
-                <span>Start Today</span>
-              </button>
-            </div>
-          );
-        }}
-      </CssPresence>
 
       {/* ── Gentle Bedtime Indicator when expected Day End time arrives ── */}
       <CssPresence open={isBedtimeReached}>
@@ -860,7 +830,11 @@ export default function HomePage() {
         </div>
       </div>
 
-      {isTodayClosedView && todayRecord ? (
+      {isNotStartedView ? (
+        <div key="start-day-card" className="ui-enter-surface">
+          <StartDayCard />
+        </div>
+      ) : isTodayClosedView && todayRecord ? (
         <div key="closed-day-summary" className="ui-enter-surface">
           <ClosedDaySummaryCard
             dayRecord={todayRecord}
@@ -898,7 +872,7 @@ export default function HomePage() {
                 <ul {...blockReorder.handlers} className="task-reorder-list app-panel">
                   {[...pendingBlockTasks, ...completedBlockTasks].map(task => (
                     <TodayTaskItem key={task.id} listInstance="today-block" task={task} completion={completion}
-                      todayPriority={Boolean(todayRecord?.topPriorities?.includes(task.id))}
+                      todayPriority={Boolean(blockDayPriorities?.includes(task.id))}
                       category={categories.find(category => category.id === task.categoryId)}
                       activeBlockName={currentBlock.segment.name}
                       scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}

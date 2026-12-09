@@ -233,6 +233,66 @@ export function compareTaskManualOrder(a: SegmentTask, b: SegmentTask): number {
     || taskTimestamp(b.createdAt) - taskTimestamp(a.createdAt) || a.id.localeCompare(b.id);
 }
 
+/**
+ * Floats pending tasks included in `topPriorityIds` above regular pending tasks
+ * while preserving the user's priority pick order on top and original order elsewhere.
+ */
+export function sortTasksWithTopPriorities<T extends Pick<SegmentTask, 'id' | 'status'>>(
+  tasks: readonly T[],
+  topPriorityIds: readonly string[] | undefined,
+  enabled = true,
+): T[] {
+  if (!enabled || !topPriorityIds?.length || tasks.length < 2) return [...tasks];
+  const rank = new Map<string, number>();
+  topPriorityIds.forEach((id, index) => {
+    if (!rank.has(id)) rank.set(id, index);
+  });
+  if (!rank.size) return [...tasks];
+  const prioritized: T[] = [];
+  const regularPending: T[] = [];
+  const nonPending: T[] = [];
+  for (const task of tasks) {
+    if (task.status !== 'pending') {
+      nonPending.push(task);
+    } else if (rank.has(task.id)) {
+      prioritized.push(task);
+    } else {
+      regularPending.push(task);
+    }
+  }
+  if (!prioritized.length) return [...tasks];
+  prioritized.sort((a, b) => rank.get(a.id)! - rank.get(b.id)!);
+  return [...prioritized, ...regularPending, ...nonPending];
+}
+
+function promoteTopPrioritiesWithinDates(
+  tasks: readonly SegmentTask[],
+  topPrioritiesByDate: ReadonlyMap<string, readonly string[]>,
+): SegmentTask[] {
+  if (!topPrioritiesByDate.size || tasks.length < 2) return [...tasks];
+  const result = [...tasks];
+  let index = 0;
+  while (index < result.length) {
+    const item = result[index];
+    if (item.status !== 'pending' || isUnscheduledTask(item)) {
+      index += 1;
+      continue;
+    }
+    const dateKey = item.dateId;
+    let end = index + 1;
+    while (end < result.length && result[end].status === 'pending' && !isUnscheduledTask(result[end]) && result[end].dateId === dateKey) {
+      end += 1;
+    }
+    const priorities = topPrioritiesByDate.get(dateKey);
+    if (priorities?.length && end - index > 1) {
+      const sortedSlice = sortTasksWithTopPriorities(result.slice(index, end), priorities, true);
+      result.splice(index, end - index, ...sortedSlice);
+    }
+    index = end;
+  }
+  return result;
+}
+
 export function overdueTaskReason(task: SegmentTask, todayId: string): string | null {
   if (task.status !== 'pending') return null;
   if (task.dueDate && task.dueDate < todayId) return 'Deadline passed';
@@ -372,9 +432,14 @@ interface TaskListInput {
   dayTasks: readonly SegmentTask[];
   dateWindow: readonly string[];
   searchIndex: ReadonlyMap<string, string>;
+  prioritizeTopTasksOnTop?: boolean;
+  topPrioritiesByDate?: ReadonlyMap<string, readonly string[]>;
 }
 
-export function makeTaskListSections({ route, todayId, savedTasks, savedIds, dayTasks, dateWindow, searchIndex }: TaskListInput): TaskListSection[] {
+export function makeTaskListSections({
+  route, todayId, savedTasks, savedIds, dayTasks, dateWindow, searchIndex,
+  prioritizeTopTasksOnTop = false, topPrioritiesByDate,
+}: TaskListInput): TaskListSection[] {
   if (route.view === 'recurring' || route.view === 'grid') return [];
   const terms = route.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const allView = route.view === 'all';
@@ -462,7 +527,10 @@ export function makeTaskListSections({ route, todayId, savedTasks, savedIds, day
     }
     return compareDefaultBase(a, b) * dirFactor;
   });
-  const entries: TaskListEntry[] = ordered.map((task) => ({ kind: savedIds.has(task.id) ? 'saved' : 'projected', task }));
+  const orderedWithPriorities = prioritizeTopTasksOnTop && topPrioritiesByDate?.size && route.sort === 'default' && route.view !== 'overdue' && route.view !== 'history'
+    ? promoteTopPrioritiesWithinDates(ordered, topPrioritiesByDate)
+    : ordered;
+  const entries: TaskListEntry[] = orderedWithPriorities.map((task) => ({ kind: savedIds.has(task.id) ? 'saved' : 'projected', task }));
   if (allView) {
     if (route.status === 'finished') {
       const rows = entries.filter(({ task }) => task.status === 'finished');

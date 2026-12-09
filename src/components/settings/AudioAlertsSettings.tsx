@@ -35,7 +35,7 @@ export function AudioAlertsSettings() {
     <CalendarReminderSources />
     {isDesktopApp() && <details className="rounded-xl border border-border/60 p-3 text-sm">
       <summary className="cursor-pointer font-semibold">Desktop background delivery</summary>
-      <p className="my-2 text-xs text-muted-foreground">Tray behavior and Keep running after close are configured under Settings → Desktop. Quitting ends desktop reminders until you reopen karmyatra.</p>
+      <p className="my-2 text-xs text-muted-foreground">Tray behavior and Keep running after close are configured under Settings → Controls &amp; Integrations. Quitting ends desktop reminders until you reopen karmyatra.</p>
       <Button size="sm" variant="outline" onClick={() => void invoke('quit_desktop_app').catch(() => toast.error('Could not quit karmyatra.'))}>Quit karmyatra.</Button>
     </details>}
     {!isDesktopApp() && <p className="text-xs text-muted-foreground">Keep karmyatra. open for browser reminders. A sleeping computer or suspended tab can delay them.</p>}

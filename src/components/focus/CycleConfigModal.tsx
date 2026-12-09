@@ -103,7 +103,7 @@ export function CycleConfigModal({
 
   const handleReset = async () => {
     try {
-      await resetCategory("focus");
+      await resetCategory("focusSound");
       toast.success("Cycle defaults restored");
     } catch {
       toast.error("Could not restore defaults");

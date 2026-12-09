@@ -9,10 +9,11 @@ export interface StartDayPriorityClassification {
 export function classifyStartDayPriority(
   selectedPriorities: readonly string[],
   taskId: string,
+  recommendedLimit = START_DAY_RECOMMENDED_PRIORITIES,
 ): StartDayPriorityClassification {
   const index = selectedPriorities.indexOf(taskId);
   const isSelected = index !== -1;
-  const isOverLimit = isSelected && index >= START_DAY_RECOMMENDED_PRIORITIES;
+  const isOverLimit = isSelected && index >= recommendedLimit;
   return { isSelected, isOverLimit, index };
 }
 
@@ -25,6 +26,7 @@ export interface ToggleStartDayPriorityResult {
 export function toggleStartDayPriority(
   selectedPriorities: readonly string[],
   taskId: string,
+  recommendedLimit = START_DAY_RECOMMENDED_PRIORITIES,
 ): ToggleStartDayPriorityResult {
   const isSelected = selectedPriorities.includes(taskId);
   if (isSelected) {
@@ -32,14 +34,14 @@ export function toggleStartDayPriority(
     return {
       next,
       added: false,
-      isOverRecommendedLimit: next.length > START_DAY_RECOMMENDED_PRIORITIES,
+      isOverRecommendedLimit: next.length > recommendedLimit,
     };
   } else {
     const next = [...selectedPriorities, taskId];
     return {
       next,
       added: true,
-      isOverRecommendedLimit: next.length > START_DAY_RECOMMENDED_PRIORITIES,
+      isOverRecommendedLimit: next.length > recommendedLimit,
     };
   }
 }

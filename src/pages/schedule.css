@@ -451,6 +451,44 @@ button.schedule-date-number:hover { background: hsl(var(--muted)); }
   );
   color: hsl(var(--muted-foreground));
 }
+.schedule-capsule-band-interactive[data-kind="untracked"]:hover,
+.schedule-capsule-band-interactive[data-kind="untracked"]:focus-visible {
+  background: repeating-linear-gradient(
+    135deg,
+    color-mix(in srgb, hsl(var(--primary)) 10%, hsl(var(--muted) / 0.45)) 0 8px,
+    color-mix(in srgb, hsl(var(--primary)) 18%, hsl(var(--muted) / 0.6)) 8px 9px
+  );
+  color: hsl(var(--foreground));
+}
+
+.schedule-untracked-rail {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  right: 2px;
+  width: 12px;
+  pointer-events: none;
+  z-index: 2;
+}
+.schedule-untracked-rail-band {
+  position: absolute;
+  right: 0;
+  width: 8px;
+  transform-origin: right center;
+  pointer-events: auto;
+  border-radius: 9999px;
+  border: 1px dashed hsl(var(--muted-foreground) / 0.45);
+  background: hsl(var(--muted) / 0.55);
+  cursor: pointer;
+  transition: transform 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+.schedule-untracked-rail-band:hover,
+.schedule-untracked-rail-band:focus-visible {
+  transform: scaleX(1.65);
+  border-color: hsl(var(--primary));
+  background: hsl(var(--primary) / 0.25);
+  outline: none;
+}
 
 .schedule-capsule-band-interactive {
   cursor: pointer;
@@ -470,9 +508,11 @@ button.schedule-date-number:hover { background: hsl(var(--muted)); }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .schedule-capsule-band { transition: none; }
+  .schedule-capsule-band,
+  .schedule-untracked-rail-band { transition: none; }
 }
-:root.reduce-motion .schedule-capsule-band { transition: none; }
+:root.reduce-motion .schedule-capsule-band,
+:root.reduce-motion .schedule-untracked-rail-band { transition: none; }
 
 .schedule-toolbar-heading,
 .schedule-toolbar-views,

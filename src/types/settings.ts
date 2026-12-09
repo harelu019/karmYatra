@@ -1,9 +1,18 @@
 import type { ThemePreference } from '@/lib/themes';
 import type { AlertCategoryPolicies } from '@/lib/alerts/policy';
 import type { DayReviewSection } from '@/utils/dayReviewSections';
-// ── karmyatra. Settings Schema v1.2 ──────────────────────────────────────────
+
+// ── karmyatra. Settings Schema v1.3 ──────────────────────────────────────────
 export type SettingsCategory =
   | "appearance"
+  | "dayRhythm"
+  | "focusSound"
+  | "tasksPlanner"
+  | "notifications"
+  | "controlsIntegrations"
+  | "accountData";
+
+export type LegacySettingsCategory =
   | "performance"
   | "focus"
   | "plannerTasks"
@@ -18,6 +27,8 @@ export type SettingsCategory =
   | "accountSecurity"
   | "about";
 
+export type AnySettingsCategory = SettingsCategory | LegacySettingsCategory;
+
 export type SettingType = "boolean" | "number" | "string" | "select" | "time" | "day-review-sections" | "journal-method";
 
 export interface SettingOption {
@@ -29,6 +40,8 @@ export interface SettingOption {
 export interface SettingDefinition<T = any> {
   id: string;
   category: SettingsCategory;
+  /** Grouping sub-section heading inside the Settings tab. */
+  section: string;
   label: string;
   description: string;
   type: SettingType;
@@ -45,7 +58,7 @@ export interface SettingDefinition<T = any> {
 
 export interface LuminaSettings {
   schemaVersion: 1;
-  // Appearance
+  // Appearance & Workspace
   immersionAppearance: "site" | "dark";
   trashRetention: "off" | "week" | "month" | "quarter";
   customJournalMethods: import("@/utils/journalMethods").SavedJournalMethod[];
@@ -61,7 +74,7 @@ export interface LuminaSettings {
   compactDensity: boolean;
   showMatrixTab: boolean;
   showTrophiesTab: boolean;
-  // Focus
+  // Focus & Sound
   pomodoroFocusDuration: number;
   pomodoroShortBreakDuration: number;
   pomodoroLongBreakDuration: number;
@@ -87,7 +100,8 @@ export interface LuminaSettings {
   minSessionDurationSeconds: number;
   breakInspirationEnabled: boolean;
   breakInspirationMode: "shared" | "separate";
-  // Planner & Tasks
+  // Tasks & Commitments
+  prioritizeTopTasksOnTop: boolean;
   defaultTaskDuration: number;
   autoCapitalizeTasks: boolean;
   finishedTaskHistoryLimit: number;
@@ -97,9 +111,8 @@ export interface LuminaSettings {
   sleepBlockStart: string;
   sleepBlockEnd: string;
   promiseHealLimit: number;
-  // Journal
+  // Day Rhythm & Journal
   draftAutoSaveIntervalMs: number;
-  // Day & Time
   dayStartTime: string;
   dayEndTime: string;
   dayScheduleGraceMinutes: number;
@@ -107,14 +120,14 @@ export interface LuminaSettings {
   dayReviewSections: DayReviewSection[];
   weekStartsOn: "monday" | "sunday";
   timeFormat: "12h" | "24h";
-  // Keyboard
+  // Controls & Integrations
   enableShortcuts: boolean;
   enableCharacterShortcuts: boolean;
   showKeyboardHints: boolean;
   keyboardBindings: Record<string, string>;
   sequenceTimeoutMs: number;
   shiftFToggleFocus: boolean;
-  // Notifications & Sound
+  // Notifications & Sound Alerts
   alertCategoryPolicies?: AlertCategoryPolicies;
   alertSoundPaused: boolean;
   alertVolume: number;
@@ -136,14 +149,14 @@ export interface LuminaSettings {
   weeklyReviewDay: "monday" | "tuesday" | "wednesday" | "thursday" | "friday" | "saturday" | "sunday";
   weeklyReviewTime: string;
   syncAttentionNotifications: boolean;
-  // Plan 2: Smart Capture Grammar
+  // Smart Capture Grammar
   symbolDate: string;
   symbolDuration: string;
   symbolCategory: string;
   symbolSegment: string;
   symbolPriority: string;
   symbolRecurrence: string;
-  // Plan 2: Day Lifecycle
+  // Day Lifecycle
   autoPromptStartDay: boolean;
   defaultTriageAction: "carry" | "drop";
   topPrioritiesCount: number;

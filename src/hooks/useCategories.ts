@@ -16,7 +16,12 @@ import { useAuth } from "../context/AuthContext";
 import { localCache } from "../lib/localCache";
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
 import { Category, DEFAULT_CATEGORIES } from "../types/categories";
-import { persistCategoryMerge, persistCategoryOrder, persistCategoryUnassignAndArchive } from "@/utils/categoryPersistence";
+import {
+  persistCategoryDelete,
+  persistCategoryMerge,
+  persistCategoryOrder,
+  persistCategoryUnassignAndArchive,
+} from "@/utils/categoryPersistence";
 
 function useCategoriesState() {
   const { user } = useAuth();
@@ -209,6 +214,14 @@ function useCategoriesState() {
     await persistCategoryUnassignAndArchive(db, uid, sourceId);
   };
 
+  const deleteCategory = async (
+    sourceId: string,
+    options?: { targetCategoryId?: string | null },
+  ): Promise<void> => {
+    if (!uid) throw new Error('A signed-in workspace is required.');
+    await persistCategoryDelete(db, uid, sourceId, options);
+  };
+
   return {
     categories: activeCategories,
     allCategories: categories,
@@ -223,6 +236,7 @@ function useCategoriesState() {
     reorderCategories,
     mergeCategories,
     unassignAndArchiveCategory,
+    deleteCategory,
   };
 }
 

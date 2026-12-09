@@ -4,6 +4,7 @@ export const DAY_REVIEW_SECTIONS = {
   rating: 'Day rating',
   reflection: 'Reflection',
   tomorrow: 'Tomorrow’s tasks',
+  tomorrowPriorities: 'Tomorrow’s top priorities',
   calendar: 'Goal Calendar',
   goals: 'Goals',
   promises: 'Promises',

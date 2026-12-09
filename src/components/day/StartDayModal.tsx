@@ -24,12 +24,15 @@ interface StartDayModalProps {
 }
 
 export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
-  const { yesterdayRecord, startDay, todayId } = useDayCycle();
+  const { yesterdayRecord, todayRecord, startDay, todayId } = useDayCycle();
   const { todayTasks, overdueTasks } = useTasks();
   const { reflections } = useReflections();
   const { settings } = useSettings();
+  const recommendedLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
 
   const [selectedPriorities, setSelectedPriorities] = useState<string[]>([]);
+  const [prefilledFromNightBefore, setPrefilledFromNightBefore] = useState(false);
+  const seededForOpenRef = useRef(false);
   const [nowIso, setNowIso] = useState(() => new Date().toISOString());
 
   useEffect(() => {
@@ -38,6 +41,26 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
     const id = window.setInterval(() => setNowIso(new Date().toISOString()), 30000);
     return () => window.clearInterval(id);
   }, [isOpen]);
+
+  useEffect(() => {
+    if (!isOpen) {
+      seededForOpenRef.current = false;
+      setPrefilledFromNightBefore(false);
+      setSelectedPriorities([]);
+      return;
+    }
+    if (seededForOpenRef.current) return;
+    const preset = todayRecord?.topPriorities ?? [];
+    if (!preset.length) return;
+    if (!todayTasks.length) return;
+    const validIds = new Set(todayTasks.filter((task) => task.status === 'pending').map((task) => task.id));
+    const validPreset = preset.filter((id) => validIds.has(id));
+    if (validPreset.length > 0) {
+      seededForOpenRef.current = true;
+      setSelectedPriorities(validPreset);
+      setPrefilledFromNightBefore(true);
+    }
+  }, [isOpen, todayRecord?.topPriorities, todayTasks]);
 
   const startingRef = useRef(false);
   const [starting, setStarting] = useState(false);
@@ -60,13 +83,14 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   );
 
   const togglePriority = (taskId: string) => {
+    seededForOpenRef.current = true;
     setSelectedPriorities((prev) => {
-      const result = toggleStartDayPriority(prev, taskId);
+      const result = toggleStartDayPriority(prev, taskId, recommendedLimit);
       if (result.added && result.isOverRecommendedLimit) {
         toast.warning(
-          result.next.length === 4
-            ? "You’ve picked a 4th priority — recommended limit is 3."
-            : `You’ve selected ${result.next.length} priorities (recommended limit is 3).`
+          result.next.length === recommendedLimit + 1
+            ? `You’ve picked a ${recommendedLimit + 1}th priority — recommended limit is ${recommendedLimit}.`
+            : `You’ve selected ${result.next.length} priorities (recommended limit is ${recommendedLimit}).`
         );
       }
       return result.next;
@@ -207,23 +231,30 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
           </div>
         )}
 
-        {/* Choose Top 3 Priorities for Today */}
+        {/* Choose Top Priorities for Today */}
         <div className="space-y-2.5">
-          <div className="flex items-center justify-between">
-            <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-              <Target className="w-3.5 h-3.5 text-primary" />
-              Pick up to 3 Top Priorities for Today
-            </h3>
-            <span className={`text-xs font-mono tabular-nums ${selectedPriorities.length > START_DAY_RECOMMENDED_PRIORITIES ? 'font-semibold text-rose-500' : 'text-muted-foreground'}`}>
-              {selectedPriorities.length}/{START_DAY_RECOMMENDED_PRIORITIES}
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap items-center gap-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                <Target className="w-3.5 h-3.5 text-primary" />
+                Pick up to {recommendedLimit} Top Priorities for Today
+              </h3>
+              {prefilledFromNightBefore && (
+                <span className="rounded-md bg-primary/12 px-2 py-0.5 text-[10px] font-semibold text-primary">
+                  Pre-filled from night before
+                </span>
+              )}
+            </div>
+            <span className={`text-xs font-mono tabular-nums ${selectedPriorities.length > recommendedLimit ? 'font-semibold text-rose-500' : 'text-muted-foreground'}`}>
+              {selectedPriorities.length}/{recommendedLimit}
             </span>
           </div>
 
-          {selectedPriorities.length > START_DAY_RECOMMENDED_PRIORITIES && (
+          {selectedPriorities.length > recommendedLimit && (
             <div role="alert" className="flex items-center gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 px-3 py-2 text-xs text-rose-700 dark:text-rose-300">
               <AlertTriangle className="h-3.5 w-3.5 shrink-0 text-rose-500" aria-hidden="true" />
               <span>
-                You&apos;ve chosen {selectedPriorities.length} priorities (recommended max is {START_DAY_RECOMMENDED_PRIORITIES}). 4th and later selections are marked in red.
+                You&apos;ve chosen {selectedPriorities.length} priorities (recommended max is {recommendedLimit}). Selections past {recommendedLimit} are marked in red.
               </span>
             </div>
           )}
@@ -235,7 +266,7 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
           ) : (
             <div className="space-y-1.5 max-h-48 overflow-y-auto pr-1">
               {todayTasks.map((task) => {
-                const { isSelected, isOverLimit } = classifyStartDayPriority(selectedPriorities, task.id);
+                const { isSelected, isOverLimit } = classifyStartDayPriority(selectedPriorities, task.id, recommendedLimit);
                 return (
                   <button
                     key={task.id}

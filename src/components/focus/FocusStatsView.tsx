@@ -31,27 +31,18 @@ import {
   Target,
   Award,
   Download,
-  Plus,
   Filter,
   Search,
   Star,
-  Edit,
-  Trash2,
   FileSpreadsheet,
   FileJson,
   CheckCircle,
 } from "lucide-react";
 import { addDays, subDays, addWeeks, subWeeks, addMonths, subMonths, addYears, subYears, format, parseISO, eachDayOfInterval } from "date-fns";
-import { ManualSessionModal } from "./ManualSessionModal";
-import { EditSessionModal } from "./EditSessionModal";
-import { NewFocusSessionInput } from "@/hooks/useFocusSessions";
 import { toast } from "@/lib/toast";
 
 interface FocusStatsViewProps {
   sessions: FocusSession[];
-  onAddSession: (session: NewFocusSessionInput) => Promise<string>;
-  onEditSession: (sessionId: string, edits: Partial<FocusSession>) => Promise<void>;
-  onDeleteSession: (sessionId: string) => Promise<void>;
   onAssignCategory?: (
     sessionIds: readonly string[],
     targetCategory: { id: string; name: string } | null,
@@ -62,9 +53,6 @@ interface FocusStatsViewProps {
 
 export function FocusStatsView({
   sessions,
-  onAddSession,
-  onEditSession,
-  onDeleteSession,
   onAssignCategory,
   onExport,
   todayFocusSeconds,
@@ -74,9 +62,6 @@ export function FocusStatsView({
 
   const [granularity, setGranularity] = React.useState<"day" | "week" | "month" | "year" | "all">("day");
   const [anchorDate, setAnchorDate] = React.useState<Date>(() => parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
-  const [selectedSessionToEdit, setSelectedSessionToEdit] = React.useState<FocusSession | null>(null);
-  const [editOpener, setEditOpener] = React.useState<HTMLElement | null>(null);
-  const [isManualModalOpen, setIsManualModalOpen] = React.useState(false);
   const [reassignOpen, setReassignOpen] = React.useState(false);
   const [reassigning, setReassigning] = React.useState(false);
   const reassignRef = React.useRef<HTMLDivElement>(null);
@@ -315,17 +300,8 @@ export function FocusStatsView({
           </div>
         )}
 
-        {/* Actions: Log Session, Export */}
+        {/* Actions: Export */}
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setIsManualModalOpen(true)}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-primary text-primary-foreground text-xs font-semibold shadow-sm hover:bg-primary/95 transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            Log Session
-          </button>
-
           <div className="app-glass-surface flex items-center gap-1 bg-muted/60 p-0.5 rounded-xl border border-border/40">
             <button
               type="button"
@@ -618,7 +594,7 @@ export function FocusStatsView({
           <div>
             <h4 className="font-semibold text-base text-foreground">Session History</h4>
             <p className="text-xs text-muted-foreground">
-              Complete chronological audit trail. Edit or delete any past session.
+              Complete chronological audit trail of logged sessions. Edit or remove sessions in Schedule.
             </p>
           </div>
 
@@ -724,28 +700,6 @@ export function FocusStatsView({
                     <span className="font-mono text-sm font-bold text-primary">
                       {formatDurationSeconds(s.durationSeconds)}
                     </span>
-
-                    <div className="flex items-center gap-1 opacity-80 group-hover:opacity-100 transition">
-                      <button
-                        type="button"
-                        onClick={(event) => {
-                          setEditOpener(event.currentTarget);
-                          setSelectedSessionToEdit(s);
-                        }}
-                        className="p-1.5 text-muted-foreground hover:text-foreground hover:bg-muted rounded-lg transition"
-                        title="Edit session"
-                      >
-                        <Edit className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => onDeleteSession(s.id)}
-                        className="p-1.5 text-muted-foreground hover:text-destructive hover:bg-destructive/10 rounded-lg transition"
-                        title="Delete session"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
                   </div>
                 </div>
               );
@@ -754,22 +708,6 @@ export function FocusStatsView({
         </div>
         {filteredHistory.length > 0 && <div className="flex items-center justify-between gap-3 text-xs text-muted-foreground"><span role="status" aria-live="polite">Showing {Math.min(historyLimit, filteredHistory.length)} of {filteredHistory.length}</span>{historyLimit < filteredHistory.length && <button type="button" onClick={() => setHistoryLimit(current => current + 30)} className="rounded-xl border border-border px-3 py-2 font-semibold text-foreground hover:bg-muted">Load more sessions</button>}</div>}
       </div>
-
-      {/* Manual Add Session Modal */}
-      <ManualSessionModal
-        isOpen={isManualModalOpen}
-        onClose={() => setIsManualModalOpen(false)}
-        onSave={onAddSession}
-      />
-
-      {/* Edit Session Modal */}
-      <EditSessionModal
-        session={selectedSessionToEdit}
-        anchorElement={editOpener}
-        onClose={() => setSelectedSessionToEdit(null)}
-        onSave={onEditSession}
-        onDelete={onDeleteSession}
-      />
     </div>
   );
 }

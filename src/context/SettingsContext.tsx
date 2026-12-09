@@ -10,6 +10,7 @@ import { db } from "@/lib/firebase";
 import { useAuth } from "@/context/AuthContext";
 import { localCache } from "@/lib/localCache";
 import {
+  CATEGORY_METADATA,
   DEFAULT_SETTINGS,
   SETTINGS_REGISTRY,
   sanitizeSettings,
@@ -339,10 +340,10 @@ export function SettingsProvider({ children }: { children: React.ReactNode }) {
     for (const d of defs) {
       (updates as any)[d.id] = d.defaultValue;
     }
-    if (category === 'keyboard') updates.keyboardBindings = DEFAULT_SETTINGS.keyboardBindings;
-    if (category === 'notificationsSound') updates.alertCategoryPolicies = {};
+    if (category === 'controlsIntegrations') updates.keyboardBindings = DEFAULT_SETTINGS.keyboardBindings;
+    if (category === 'focusSound') updates.alertCategoryPolicies = {};
     await updateSettings(updates);
-    toast.success(`Reset ${category} to defaults`);
+    toast.success(`Reset ${CATEGORY_METADATA[category].label} to defaults`);
   };
 
   const resetAllSettings = async () => {

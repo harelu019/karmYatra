@@ -7,7 +7,7 @@ import { projectRecurringTasks } from '../src/utils/taskRecurrence';
 import { taskMoveFields } from '../src/utils/taskCommandRules';
 import {
   formatTaskDate, indexTaskSearch, matchesTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
-  taskDateWindow, taskListHref, UNCATEGORIZED_FILTER, visibleTaskSelection, type TaskListRoute,
+  sortTasksWithTopPriorities, taskDateWindow, taskListHref, UNCATEGORIZED_FILTER, visibleTaskSelection, type TaskListRoute,
 } from '../src/utils/taskLists';
 import type { SegmentTask } from '../src/types/tasks';
 
@@ -381,6 +381,49 @@ test('sort directions, new sort modes, tags, due status, and custom estimate ran
   assert.equal(route.sort, 'estimate');
   assert.equal(route.sortDir, 'desc');
   assert.deepEqual(parseTaskListRoute(taskListHref(route).split('?')[1]), route);
+});
+
+test('sortTasksWithTopPriorities floats chosen priority pending tasks to the top without mutating manual order when disabled', () => {
+  const items = [
+    task('a', { order: 1 }),
+    task('b', { order: 2 }),
+    task('c', { order: 3 }),
+    task('done', { order: 4, status: 'finished' }),
+  ];
+  assert.deepEqual(
+    sortTasksWithTopPriorities(items, ['c', 'done', 'b'], true).map((t) => t.id),
+    ['c', 'b', 'a', 'done'],
+  );
+  assert.deepEqual(
+    sortTasksWithTopPriorities(items, ['c', 'b'], false).map((t) => t.id),
+    ['a', 'b', 'c', 'done'],
+  );
+
+  const todayAndTomorrow = [
+    task('t1', { order: 1, dateId: today }),
+    task('t2', { order: 2, dateId: today }),
+    task('tm1', { order: 1, dateId: tomorrow }),
+    task('tm2', { order: 2, dateId: tomorrow }),
+  ];
+  const prioritiesByDate = new Map<string, readonly string[]>([
+    [today, ['t2']],
+    [tomorrow, ['tm2']],
+  ]);
+  const upcomingSections = makeTaskListSections({
+    route: parseTaskListRoute('view=upcoming'),
+    todayId: today,
+    savedTasks: todayAndTomorrow,
+    savedIds: new Set(todayAndTomorrow.map((t) => t.id)),
+    dayTasks: todayAndTomorrow.filter((t) => t.dateId === tomorrow),
+    dateWindow: [tomorrow],
+    searchIndex: indexTaskSearch(todayAndTomorrow),
+    prioritizeTopTasksOnTop: true,
+    topPrioritiesByDate: prioritiesByDate,
+  });
+  assert.deepEqual(
+    upcomingSections[0].entries.map(({ task }) => task.id),
+    ['tm2', 'tm1'],
+  );
 });
 
 

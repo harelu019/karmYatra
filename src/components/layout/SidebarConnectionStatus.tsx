@@ -384,7 +384,7 @@ export function SidebarConnectionStatus({ collapsed, onNavigate }: SidebarConnec
 
           <PopoverClose asChild>
             <Link
-              href="/settings?category=data"
+              href="/settings?category=accountData"
               onClick={onNavigate}
               className="inline-flex h-8 shrink-0 items-center whitespace-nowrap rounded-lg border border-border/70 px-2.5 text-[11px] font-medium text-foreground transition-colors hover:bg-muted"
             >

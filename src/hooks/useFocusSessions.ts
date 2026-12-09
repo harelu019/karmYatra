@@ -320,7 +320,11 @@ function useFocusSessionsState() {
     const publish = () => {
       if (disposed || activeUidRef.current !== targetUid) return;
       const byId = new Map<string, FocusSession>();
-      for (const records of results) for (const session of records) byId.set(session.id, session);
+      for (const records of results) {
+        for (const session of records) {
+          if (!deletedIdsRef.current.has(session.id)) byId.set(session.id, session);
+        }
+      }
       onSessions([...byId.values()].sort((a, b) => Date.parse(b.startedAt) - Date.parse(a.startedAt)), pendingInitialSnapshots > 0);
     };
 

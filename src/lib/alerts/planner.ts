@@ -134,7 +134,7 @@ export function scheduledFacts(tasks: SegmentTask[], settings: LuminaSettings, n
     if (now >= due) {
       const period = Math.floor((now - due) / ((backupAt ? 7 : 30) * day));
       facts.push({id:`backup:${uid}:${period}`, category:'maintenance', fireAt:now,
-        title:'Time for a backup', body:'Save a copy of your workspace in Data & Storage.', route:'/settings?category=data'});
+        title:'Time for a backup', body:'Save a copy of your workspace in Account, Data & About.', route:'/settings?category=accountData'});
     }
   }
   return facts;

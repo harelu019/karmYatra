@@ -77,6 +77,7 @@ test('All workspace search bars use WorkspaceSearchInput with no raw search inpu
     'src/components/focus/FocusStatsView.tsx',
     'src/components/focus/FocusTaskPicker.tsx',
     'src/components/KeyboardShortcutsModal.tsx',
+    'src/components/day/PastJournalsModal.tsx',
   ];
 
   for (const file of searchBarFiles) {
@@ -99,4 +100,35 @@ test('GlobalShortcuts removes the G-then prefix popup modal while retaining sile
   assert.doesNotMatch(gs, /karmyatra-keyboard-prefix/);
   assert.doesNotMatch(gs, /then…/);
   assert.match(gs, /armed\.current = start\.first/);
+});
+
+test('HomePage replaces top brief banner, start strip, and active task list with interactive StartDayCard before Start Day while keeping metrics', () => {
+  const home = read('src/pages/home.tsx');
+  const startCard = read('src/components/day/StartDayCard.tsx');
+  const pastModal = read('src/components/day/PastJournalsModal.tsx');
+
+  assert.match(home, /\{!isNotStartedView && <YesterdayReflectionBanner \/>\}/);
+  assert.match(home, /\{isNotStartedView \? \(\s*<div key="start-day-card"[\s\S]*<StartDayCard \/>/);
+  assert.doesNotMatch(home, /key="start-day-banner"/);
+  assert.match(home, /if \(isNotStartedView\) return;/);
+
+  assert.match(startCard, /toggleStartDayPriority/);
+  assert.match(startCard, /startDay\(\{ topPriorities: priorities \}\)/);
+  assert.match(startCard, /<CssCollapse open=\{!briefCollapsed\}>/);
+  assert.match(startCard, /<PastJournalsModal/);
+  assert.match(pastModal, /loadOlderEntries/);
+});
+
+test('TodayJournalModal auto-saves with debouncing without a manual Save button while historical drilldown preserves explicit Save', () => {
+  const todayModal = read('src/components/today/TodayJournalModal.tsx');
+  const drilldown = read('src/components/analysis/DayDrilldownModal.tsx');
+
+  assert.doesNotMatch(todayModal, /type="submit"/);
+  assert.doesNotMatch(todayModal, /Save journal/);
+  assert.doesNotMatch(todayModal, /Save changes/);
+  assert.match(todayModal, /AUTO_SAVE_DELAY_MS/);
+  assert.match(todayModal, /scheduleAutoSave/);
+  assert.match(todayModal, /flushAutoSave/);
+  assert.match(todayModal, /visibilitychange/);
+  assert.match(drilldown, /handleSaveJournal/);
 });

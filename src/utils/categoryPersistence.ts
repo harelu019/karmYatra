@@ -1,5 +1,5 @@
 import {
-  collection, doc, getDocs, query, runTransaction, where, writeBatch,
+  collection, deleteDoc, doc, getDocs, query, runTransaction, where, writeBatch,
 } from '@/lib/dataStore';
 import type { Firestore } from 'firebase/firestore';
 import { LOCAL_WORKSPACE_UID } from '@/lib/storage/localDatabase';
@@ -108,15 +108,18 @@ export async function persistCategoryMerge(
   }
 }
 
-/** Unassigns a category from linked tasks and focus sessions before archiving it. */
+/** Unassigns a category from linked tasks, focus sessions, and habits before archiving it. */
 export async function persistCategoryUnassignAndArchive(
   db: Firestore,
   uid: string,
   sourceId: string,
 ): Promise<void> {
   const sourceRef = doc(db, 'users', uid, 'categories', sourceId);
-  for (const name of ['segmentTasks', 'focusSessions']) {
+  for (const name of ['segmentTasks', 'focusSessions', 'habits']) {
     const snapshot = await getDocs(query(collection(db, 'users', uid, name), where('categoryId', '==', sourceId)));
+    if (uid !== LOCAL_WORKSPACE_UID && snapshot.metadata.fromCache) {
+      throw new Error('Connect to the internet before archiving categories.');
+    }
     for (let offset = 0; offset < snapshot.docs.length; offset += WRITE_CHUNK_SIZE) {
       const batch = writeBatch(db);
       snapshot.docs.slice(offset, offset + WRITE_CHUNK_SIZE).forEach((item) => {
@@ -130,5 +133,83 @@ export async function persistCategoryUnassignAndArchive(
   }
   const nowIso = new Date().toISOString();
   await writeBatch(db).update(sourceRef, { archivedAt: nowIso, updatedAt: nowIso }).commit();
+}
+
+/**
+ * Permanently removes a category document after moving all linked tasks, focus
+ * sessions, and habits to `targetCategoryId` (or unassigning them when omitted).
+ */
+export async function persistCategoryDelete(
+  db: Firestore,
+  uid: string,
+  sourceId: string,
+  options?: { targetCategoryId?: string | null },
+): Promise<void> {
+  const rawTarget = options?.targetCategoryId?.trim() || null;
+  const targetId = rawTarget && rawTarget !== sourceId ? rawTarget : null;
+  const sourceRef = doc(db, 'users', uid, 'categories', sourceId);
+  const targetRef = targetId ? doc(db, 'users', uid, 'categories', targetId) : null;
+
+  let targetName: string | null = null;
+  if (targetRef) {
+    await runTransaction(db, async transaction => {
+      const targetSnap = await transaction.get(targetRef);
+      if (!targetSnap.exists() || targetSnap.data().archivedAt) {
+        throw new Error('Choose an active destination category.');
+      }
+      const rawName = targetSnap.data().name;
+      targetName = typeof rawName === 'string' && rawName.trim() ? rawName.trim() : null;
+    }, { workspaceUid: uid });
+  }
+
+  for (const name of ['segmentTasks', 'focusSessions', 'habits']) {
+    const snapshot = await getDocs(query(collection(db, 'users', uid, name), where('categoryId', '==', sourceId)));
+    if (uid !== LOCAL_WORKSPACE_UID && snapshot.metadata.fromCache) {
+      throw new Error('Connect to the internet before deleting categories.');
+    }
+    for (let offset = 0; offset < snapshot.docs.length; offset += WRITE_CHUNK_SIZE) {
+      const references = snapshot.docs.slice(offset, offset + WRITE_CHUNK_SIZE).map(item => item.ref);
+      if (targetRef && targetId) {
+        await runTransaction(db, async transaction => {
+          const [targetSnap, ...records] = await Promise.all([
+            transaction.get(targetRef),
+            ...references.map(reference => transaction.get(reference)),
+          ]);
+          if (!targetSnap.exists() || targetSnap.data().archivedAt) {
+            throw new Error('Choose an active destination category.');
+          }
+          records.forEach((record, index) => {
+            if (record.exists() && record.data().categoryId === sourceId) {
+              transaction.update(references[index], {
+                categoryId: targetId,
+                ...(name === 'focusSessions' && targetName ? { subject: targetName } : {}),
+              });
+            }
+          });
+        }, { workspaceUid: uid });
+      } else {
+        const batch = writeBatch(db);
+        references.forEach(ref => {
+          batch.update(ref, {
+            categoryId: null,
+            ...(name === 'focusSessions' ? { subject: null } : {}),
+          });
+        });
+        await batch.commit();
+      }
+    }
+  }
+
+  if (targetRef) {
+    await runTransaction(db, async transaction => {
+      const targetSnap = await transaction.get(targetRef);
+      if (!targetSnap.exists() || targetSnap.data().archivedAt) {
+        throw new Error('Choose an active destination category.');
+      }
+      transaction.delete(sourceRef);
+    }, { workspaceUid: uid });
+  } else {
+    await deleteDoc(sourceRef);
+  }
 }
 

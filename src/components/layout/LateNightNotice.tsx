@@ -27,7 +27,7 @@ export function LateNightNotice() {
       <p className="text-xs leading-relaxed text-muted-foreground">Tasks, habits and your journal stay on the active day. Events and goal deadlines follow the calendar date. An open Day Closure keeps its date after the cutoff.</p>
       <div className="flex flex-wrap gap-2">
         <Button variant="secondary" size="sm" onClick={() => go('/')}>Open active day</Button>
-        <Button variant="outline" size="sm" onClick={() => go('/settings?category=dayTime')}>Change day-end time</Button>
+        <Button variant="outline" size="sm" onClick={() => go('/settings?category=dayRhythm')}>Change day-end time</Button>
       </div>
     </PopoverContent>
   </Popover>;

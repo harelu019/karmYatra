@@ -30,6 +30,8 @@ interface Props {
   onClose: () => void;
   startedAt: number;
   endedAt: number;
+  targetDateId?: string;
+  allowTimeAdjustment?: boolean;
   onAssigned: () => void;
   canAssign: () => boolean;
 }
@@ -42,11 +44,30 @@ const BREAK_RATING_LABELS: Record<number, string> = {
   1: 'Hard to unwind',
 };
 
-const TAB_OPTIONS: ReadonlyArray<{ id: UntrackedTaskTab; label: string }> = [
-  { id: 'today', label: 'Today' },
-  { id: 'overdue', label: 'Overdue' },
-  { id: 'completed', label: 'Done today' },
-];
+function toClockInput(ms: number): string {
+  const d = new Date(ms);
+  return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
+}
+
+function parseClockOnDate(baseMs: number, clock: string, fallbackMs: number): number {
+  const match = /^([01]\d|2[0-3]):([0-5]\d)$/.exec(clock);
+  if (!match) return Number.NaN;
+  const base = new Date(baseMs);
+  const candidate = new Date(
+    base.getFullYear(),
+    base.getMonth(),
+    base.getDate(),
+    Number(match[1]),
+    Number(match[2]),
+    0,
+    0,
+  ).getTime();
+  // Preserve end-of-day midnight bounds when the user keeps the upper bound or crosses midnight.
+  if (candidate < baseMs && fallbackMs - baseMs <= 86_400_000 && new Date(fallbackMs).getDate() !== base.getDate()) {
+    return candidate + 86_400_000;
+  }
+  return candidate;
+}
 
 function formatRangeClock(startedAt: number, endedAt: number, is12h: boolean): string {
   const formatter = new Intl.DateTimeFormat(undefined, {
@@ -63,16 +84,31 @@ export function AssignUntrackedModal(props: Props) {
     [props.isOpen, props.startedAt, props.endedAt],
   );
   const renderedInterval = useExitRetainedValue(interval);
-  return renderedInterval ? <AssignUntrackedForm key={renderedInterval.startedAt} {...props} {...renderedInterval} /> : null;
+  return renderedInterval
+    ? <AssignUntrackedForm key={`${renderedInterval.startedAt}:${renderedInterval.endedAt}`} {...props} {...renderedInterval} />
+    : null;
 }
 
-function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedAt, onAssigned, canAssign }: Props) {
+function AssignUntrackedForm({
+  isOpen,
+  anchorElement,
+  onClose,
+  startedAt,
+  endedAt,
+  targetDateId,
+  allowTimeAdjustment = false,
+  onAssigned,
+  canAssign,
+}: Props) {
   const { todayId } = useActivityDay();
+  const effectiveDateId = targetDateId || todayId;
+  const isTargetToday = effectiveDateId === todayId;
   const { user } = useAuth();
   const { settings } = useSettings();
   const {
     todayTasks,
     overdueTasks,
+    getTasksForDates,
     addTask,
     prepareTaskForFocus,
   } = useTasks();
@@ -80,15 +116,33 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
   const { save: saveChill } = useChillSessions();
   const { addSession, getFocusSecondsForTask } = useFocusSessions();
 
+  const tabOptions = useMemo<ReadonlyArray<{ id: UntrackedTaskTab; label: string }>>(
+    () => [
+      { id: 'today', label: isTargetToday ? 'Today' : formatTaskDate(effectiveDateId) },
+      { id: 'overdue', label: 'Overdue' },
+      { id: 'completed', label: isTargetToday ? 'Done today' : 'Completed' },
+    ],
+    [effectiveDateId, isTargetToday],
+  );
+
+  const dayCandidateTasks = useMemo(
+    () => (effectiveDateId === todayId ? todayTasks : getTasksForDates([effectiveDateId])),
+    [effectiveDateId, todayId, todayTasks, getTasksForDates],
+  );
+
   const buckets = useMemo(
-    () => buildUntrackedTaskBuckets({ todayTasks, overdueTasks, todayId }),
-    [todayTasks, overdueTasks, todayId],
+    () => buildUntrackedTaskBuckets({ todayTasks: dayCandidateTasks, overdueTasks, todayId: effectiveDateId }),
+    [dayCandidateTasks, overdueTasks, effectiveDateId],
   );
 
   const totalCandidateCount = buckets.today.length + buckets.overdue.length + buckets.completed.length;
   const initialTab = useMemo(() => pickInitialUntrackedTab(buckets), []);
   const initialList = buckets[initialTab];
 
+  const initialStartClock = useMemo(() => toClockInput(startedAt), [startedAt]);
+  const initialEndClock = useMemo(() => toClockInput(endedAt), [endedAt]);
+  const [startClock, setStartClock] = useState(initialStartClock);
+  const [endClock, setEndClock] = useState(initialEndClock);
   const [mode, setMode] = useState<'existing' | 'new' | 'chill'>(totalCandidateCount > 0 ? 'existing' : 'new');
   const [taskTab, setTaskTab] = useState<UntrackedTaskTab>(initialTab);
   const [searchQuery, setSearchQuery] = useState('');
@@ -129,7 +183,35 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
     [allCandidateTasks, taskId],
   );
 
-  const seconds = Math.max(1, Math.floor((endedAt - startedAt) / 1000));
+  const effectiveStartMs = useMemo(() => {
+    if (!allowTimeAdjustment || startClock === initialStartClock) return startedAt;
+    return parseClockOnDate(startedAt, startClock, endedAt);
+  }, [allowTimeAdjustment, startClock, initialStartClock, startedAt, endedAt]);
+
+  const effectiveEndMs = useMemo(() => {
+    if (!allowTimeAdjustment || endClock === initialEndClock) return endedAt;
+    return parseClockOnDate(startedAt, endClock, endedAt);
+  }, [allowTimeAdjustment, endClock, initialEndClock, startedAt, endedAt]);
+
+  const timeRangeError = useMemo(() => {
+    if (!Number.isFinite(effectiveStartMs) || !Number.isFinite(effectiveEndMs)) {
+      return 'Enter a valid start and end time.';
+    }
+    if (effectiveStartMs < startedAt - 60_000 || effectiveEndMs > endedAt + 60_000) {
+      return `Keep the range within ${formatRangeClock(startedAt, endedAt, settings.timeFormat === '12h')}.`;
+    }
+    if (effectiveEndMs <= effectiveStartMs) {
+      return 'End time must be after start time.';
+    }
+    if (effectiveEndMs > Date.now() + 60_000) {
+      return 'Logged sessions cannot extend into the future.';
+    }
+    return '';
+  }, [effectiveStartMs, effectiveEndMs, startedAt, endedAt, settings.timeFormat]);
+
+  const clampedStartMs = !timeRangeError ? Math.max(startedAt, effectiveStartMs) : startedAt;
+  const clampedEndMs = !timeRangeError ? Math.min(endedAt, effectiveEndMs) : endedAt;
+  const seconds = Math.max(1, Math.floor((clampedEndMs - clampedStartMs) / 1000));
   const minutes = Math.floor(seconds / 60);
 
   // Keep selected task valid if visible list changes while previous selection disappeared
@@ -170,12 +252,12 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
     if (task.scheduledTime) parts.push(formatTaskTime(task.scheduledTime));
     if (task.segmentName) parts.push(task.segmentName);
     if (tab === 'overdue') {
-      const reason = overdueTaskReason(task, todayId);
-      const refDate = task.dueDate && task.dueDate < todayId ? task.dueDate : task.dateId;
+      const reason = overdueTaskReason(task, effectiveDateId);
+      const refDate = task.dueDate && task.dueDate < effectiveDateId ? task.dueDate : task.dateId;
       if (refDate) parts.push(`${reason === 'Deadline passed' ? 'Due' : 'Planned'} ${formatTaskDate(refDate)}`);
     }
     if (tab === 'completed') {
-      parts.push('Completed today');
+      parts.push(isTargetToday ? 'Completed today' : 'Completed');
     }
     const loggedMins = Math.floor(getFocusSecondsForTask(task.id) / 60);
     if (task.estimatedMinutes && task.estimatedMinutes > 0) {
@@ -187,20 +269,20 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
   };
 
   const save = async () => {
-    if (saving) return;
+    if (saving || timeRangeError) return;
     setSaving(true);
     const assign = async () => {
       if (!canAssign()) {
-        toast.info('That untracked interval has changed. Open the reminder again.');
+        toast.info('That untracked interval has changed. Open it again to refresh.');
         onClose();
         return;
       }
       if (mode === 'chill') {
         const trimmedNotes = breakNotes.trim();
         const record = makeChillRecord(
-          `untracked_${startedAt}`,
-          startedAt,
-          endedAt,
+          `untracked_${clampedStartMs}`,
+          clampedStartMs,
+          clampedEndMs,
           'untracked',
           trimmedNotes,
           undefined,
@@ -217,7 +299,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
       if (mode === 'new') {
         const created = await addTask({
           title: title.trim(),
-          dateId: todayId,
+          dateId: effectiveDateId,
           segmentId: '',
           segmentName: '',
           estimatedMinutes: Math.max(1, Math.round(seconds / 60)),
@@ -230,19 +312,23 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
         task = await prepareTaskForFocus(task.id, { allowFinished: task.status === 'finished' });
       }
       if (!task) throw new Error('Please select a task');
+      const taskCategory = task.categoryId ? getCategory(task.categoryId) : undefined;
       await addSession({
-        recordId: `untracked_${startedAt}`,
+        recordId: `untracked_${clampedStartMs}`,
         mode: 'pomodoro',
         phase: 'focus',
         completed: true,
         isManual: true,
         durationSeconds: seconds,
         targetDurationSeconds: seconds,
-        startedAt: new Date(startedAt).toISOString(),
-        endedAt: new Date(endedAt).toISOString(),
+        startedAt: new Date(clampedStartMs).toISOString(),
+        endedAt: new Date(clampedEndMs).toISOString(),
         taskId: task.id,
         taskTitle: task.title,
+        segmentId: task.segmentId ?? null,
+        segmentName: task.segmentName ?? null,
         categoryId: task.categoryId || null,
+        subject: taskCategory?.name ?? null,
         notes: focusNotes.trim() || 'Assigned from untracked time',
       });
       onAssigned();
@@ -268,7 +354,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
     }
   };
 
-  const otherTabMatches = TAB_OPTIONS.filter(
+  const otherTabMatches = tabOptions.filter(
     (tab) => tab.id !== taskTab && filteredByTab[tab.id].length > 0,
   );
 
@@ -281,10 +367,10 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
         contextualSide="top"
         anchorElement={anchorElement}
         overlayClassName="z-50 bg-black/50"
-        className="z-[52] w-[95vw] max-w-xl gap-0 overflow-hidden rounded-3xl p-0"
+        className="z-[52] flex max-h-[calc(100dvh-2rem)] w-[95vw] max-w-xl flex-col gap-0 overflow-hidden rounded-3xl p-0"
         style={{ '--contextual-max-width': '580px' } as React.CSSProperties}
       >
-        <DialogHeader className="border-b border-amber-300/70 bg-amber-50 p-5 pr-12 sm:p-6 dark:border-amber-500/30 dark:bg-amber-950/70">
+        <DialogHeader className="shrink-0 border-b border-amber-300/70 bg-amber-50 p-5 pr-12 sm:p-6 dark:border-amber-500/30 dark:bg-amber-950/70">
           <DialogTitle className="flex items-center gap-2">
             <Clock3 aria-hidden="true" className="h-5 w-5 text-amber-800 dark:text-amber-300" />
             Assign untracked time
@@ -297,12 +383,43 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
               Choose how to log this time.
             </span>
             <span className="text-xs font-medium tabular-nums opacity-80">
-              {formatRangeClock(startedAt, endedAt, settings.timeFormat === '12h')}
+              {formatRangeClock(clampedStartMs, clampedEndMs, settings.timeFormat === '12h')}
             </span>
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-4 p-5 sm:p-6">
+        <div className="min-h-0 flex-1 space-y-4 overflow-y-auto p-5 sm:p-6">
+          {allowTimeAdjustment && (
+            <div className="rounded-2xl border border-border/60 bg-muted/25 p-3">
+              <div className="grid grid-cols-2 gap-3">
+                <label className="space-y-1 text-xs">
+                  <span className="font-medium text-muted-foreground">Start time</span>
+                  <input
+                    type="time"
+                    value={startClock}
+                    onChange={(event) => setStartClock(event.target.value)}
+                    className="h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-mono text-xs text-foreground"
+                  />
+                </label>
+                <label className="space-y-1 text-xs">
+                  <span className="font-medium text-muted-foreground">End time</span>
+                  <input
+                    type="time"
+                    value={endClock}
+                    onChange={(event) => setEndClock(event.target.value)}
+                    className="h-9 w-full rounded-xl border border-border/80 bg-background px-2.5 font-mono text-xs text-foreground"
+                  />
+                </label>
+              </div>
+              {timeRangeError ? (
+                <p role="alert" className="mt-2 text-xs font-medium text-destructive">{timeRangeError}</p>
+              ) : (
+                <p className="mt-1.5 text-[11px] text-muted-foreground">
+                  Adjust the start or end time to log a portion of this untracked window.
+                </p>
+              )}
+            </div>
+          )}
           {/* Primary mode switcher */}
           <div className="neu-track flex gap-1 rounded-xl bg-muted p-1 text-sm" role="tablist" aria-label="Time assignment mode">
             {([
@@ -373,7 +490,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                   aria-label="Task schedule buckets"
                 >
                   <div className="flex flex-wrap items-center gap-1">
-                    {TAB_OPTIONS.map((tab) => {
+                    {tabOptions.map((tab) => {
                       const active = taskTab === tab.id;
                       const count = searchQuery.trim()
                         ? filteredByTab[tab.id].length
@@ -408,7 +525,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                 {/* Task list preserving manual drag order */}
                 <div
                   role="listbox"
-                  aria-label={`${TAB_OPTIONS.find((item) => item.id === taskTab)?.label ?? 'Today'} tasks`}
+                  aria-label={`${tabOptions.find((item) => item.id === taskTab)?.label ?? 'Today'} tasks`}
                   onKeyDown={handleTaskListKeyDown}
                   className="neu-inset max-h-[min(34dvh,15rem)] space-y-1 overflow-y-auto overscroll-contain rounded-2xl border border-border/60 bg-muted/20 p-1.5"
                 >
@@ -538,7 +655,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
                     maxLength={200}
                   />
                   <p className="text-xs text-muted-foreground">
-                    Creates a task for Today with an estimate of {Math.max(1, Math.round(seconds / 60))}m and logs this interval to it.
+                    Creates a task for {isTargetToday ? 'Today' : formatTaskDate(effectiveDateId)} with an estimate of {Math.max(1, Math.round(seconds / 60))}m and logs this interval to it.
                   </p>
                 </div>
 
@@ -642,7 +759,7 @@ function AssignUntrackedForm({ isOpen, anchorElement, onClose, startedAt, endedA
           <Button
             className="border-amber-400 bg-amber-300 text-amber-950 hover:bg-amber-400"
             onClick={() => void save()}
-            disabled={saving || (mode === 'new' ? !title.trim() : mode === 'existing' && !selectedTask)}
+            disabled={saving || Boolean(timeRangeError) || (mode === 'new' ? !title.trim() : mode === 'existing' && !selectedTask)}
           >
             {saving ? 'Saving…' : mode === 'chill' ? 'Log as Break' : 'Assign time'}
           </Button>

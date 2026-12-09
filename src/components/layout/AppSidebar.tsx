@@ -375,7 +375,7 @@ export function AppSidebar({
           <DropdownMenuContent side="top" align="start" className="max-w-[min(90vw,280px)]">
             <DropdownMenuLabel className="truncate">{user?.displayName || 'Your account'}{user?.email && <span className="block truncate text-xs font-normal text-muted-foreground">{user.email}</span>}</DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem asChild><Link href="/settings?category=accountSecurity" onClick={onMobileClose}><UserRound className="mr-2 h-4 w-4" />Account settings</Link></DropdownMenuItem>
+            <DropdownMenuItem asChild><Link href="/settings?category=accountData" onClick={onMobileClose}><UserRound className="mr-2 h-4 w-4" />Account settings</Link></DropdownMenuItem>
             <DropdownMenuItem onClick={() => void signOut()}><LogOut className="mr-2 h-4 w-4" />Sign out</DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

@@ -89,7 +89,11 @@ function useChillSessionStore() {
   const remove = useCallback(async (id: string) => {
     if (deviceStateStorage.getItem(pendingKey + id)) throw new Error('Wait for this session to sync before deleting it.');
     await deleteDoc(doc(db, 'users', uid, 'chillSessions', id));
-    setSaved(previous => previous.filter(record => record.id !== id));
+    setSaved(previous => {
+      const next = previous.filter(record => record.id !== id);
+      localCache.set(uid, 'chillSessions', next);
+      return next;
+    });
   }, [uid, pendingKey]);
 
   const sessions = useMemo(() => [...new Map([...saved, ...pending].map(record => [record.id, record])).values()]

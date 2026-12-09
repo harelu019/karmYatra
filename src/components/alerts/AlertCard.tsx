@@ -165,7 +165,7 @@ export function AlertCard({
             size="sm"
             onClick={() => {
               onOpen?.();
-              navigate('/settings?category=notificationsSound');
+              navigate('/settings?category=notifications');
             }}
           >
             Check delivery

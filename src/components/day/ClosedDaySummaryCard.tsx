@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { format, parseISO } from 'date-fns';
 import {
   BookOpen,
@@ -20,11 +20,17 @@ import type { FocusSession } from '@/types/focus';
 import type { ChillSession } from '@/types/chill';
 import { useSettings } from '@/context/SettingsContext';
 import { useCategories } from '@/hooks/useCategories';
+import { useDayCycle } from '@/hooks/useDayCycle';
+import { useTasks } from '@/hooks/useTasks';
 import { buildDayReviewSummary } from '@/utils/dayReviewSummary';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { formatVarianceLabel } from '@/utils/dayScheduleTiming';
 import { journalFields, journalRatingScale } from '@/utils/journalMethods';
 import { formatShortClock } from '@/utils/dayWindow';
+import { shiftTaskDate } from '@/utils/taskLists';
+import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
+import { toast } from '@/lib/toast';
+import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
 
 interface ClosedDaySummaryCardProps {
   dayRecord: DayRecord;
@@ -64,7 +70,58 @@ export function ClosedDaySummaryCard({
 }: ClosedDaySummaryCardProps) {
   const { settings } = useSettings();
   const { allCategories } = useCategories();
+  const { dayRecords, setTopPrioritiesForDate } = useDayCycle();
+  const { getTasksForDates, addTask } = useTasks();
   const [reopening, setReopening] = useState(false);
+
+  const tomorrowId = useMemo(() => shiftTaskDate(dayRecord.dateId, 1), [dayRecord.dateId]);
+  const tomorrowRecord = useMemo(
+    () => (tomorrowId ? dayRecords.find((record) => record.dateId === tomorrowId) : undefined),
+    [dayRecords, tomorrowId],
+  );
+  const tomorrowPendingTasks = useMemo(
+    () => (tomorrowId ? getTasksForDates([tomorrowId]).filter((task) => task.status === 'pending' && !task.deletedAt) : []),
+    [getTasksForDates, tomorrowId],
+  );
+  const [optimisticTomorrowPriorities, setOptimisticTomorrowPriorities] = useState<string[] | null>(null);
+  const [savingTomorrowPriorities, setSavingTomorrowPriorities] = useState(false);
+  useEffect(() => {
+    setOptimisticTomorrowPriorities(null);
+  }, [tomorrowId, tomorrowRecord?.topPriorities]);
+  const recommendedPrioritiesLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
+  const selectedTomorrowPriorities = optimisticTomorrowPriorities ?? tomorrowRecord?.topPriorities ?? [];
+
+  const handleToggleTomorrowPriority = async (taskId: string) => {
+    if (!tomorrowId || savingTomorrowPriorities) return;
+    const result = toggleStartDayPriority(selectedTomorrowPriorities, taskId, recommendedPrioritiesLimit);
+    if (result.added && result.isOverRecommendedLimit) {
+      toast.warning(
+        `You’ve chosen ${result.next.length} priorities for tomorrow (recommended limit is ${recommendedPrioritiesLimit}).`,
+      );
+    }
+    setOptimisticTomorrowPriorities(result.next);
+    setSavingTomorrowPriorities(true);
+    try {
+      await setTopPrioritiesForDate(tomorrowId, result.next);
+    } catch (error) {
+      setOptimisticTomorrowPriorities(null);
+      toast.error(error instanceof Error ? error.message : 'Could not save tomorrow’s priorities.');
+    } finally {
+      setSavingTomorrowPriorities(false);
+    }
+  };
+
+  const handleQuickAddTomorrowTask = async (title: string) => {
+    if (!tomorrowId) return;
+    await addTask({
+      title,
+      dateId: tomorrowId,
+      segmentId: '',
+      segmentName: '',
+      order: tomorrowPendingTasks.length,
+    });
+    toast.success('Added task for tomorrow.');
+  };
 
   const snapshot = useMemo(() => {
     if (dayRecord.summarySnapshot) return dayRecord.summarySnapshot;
@@ -414,6 +471,23 @@ export function ClosedDaySummaryCard({
                 Tomorrow&apos;s intention: &ldquo;{dayRecord.intentionsForTomorrow}&rdquo;
               </blockquote>
             )}
+          </div>
+        )}
+
+        {/* Night-Before Next-Day Priorities (always visible after closing the day) */}
+        {tomorrowId && (
+          <div className="rounded-2xl border border-primary/20 bg-primary/[0.03] p-4">
+            <TomorrowPrioritiesPicker
+              tomorrowDateId={tomorrowId}
+              tasks={tomorrowPendingTasks}
+              selectedPriorities={selectedTomorrowPriorities}
+              onTogglePriority={handleToggleTomorrowPriority}
+              onQuickAddTask={handleQuickAddTomorrowTask}
+              categories={allCategories}
+              recommendedLimit={recommendedPrioritiesLimit}
+              saving={savingTomorrowPriorities}
+              subtitle="Set tomorrow’s top targets before sleep — they’ll pre-fill at Start Day and float to the top of your lists."
+            />
           </div>
         )}
       </div>

@@ -25,14 +25,16 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import { ChillClock } from '@/components/chill/ChillClock';
 import { ChillSessionDialog } from '@/components/chill/ChillSessionDialog';
-import { RecordedActivityCapsuleView, RecordedTimeTile } from '@/components/chill/RecordedTimeLane';
-import { buildRecordedActivityCapsule } from '@/utils/recordedActivityCapsule';
+import { RecordedActivityCapsuleView, RecordedTimeTile, RecordedUntrackedRail } from '@/components/chill/RecordedTimeLane';
+import { buildRecordedActivityCapsules, type RecordedCapsuleBand } from '@/utils/recordedActivityCapsule';
 import { calendarDayBounds, calendarFocusBlocks, type RecordedCalendarBlock } from '@/utils/calendarFocusBlocks';
 import { totalChillSeconds } from '@/utils/chillTime';
 import { focusSecondsWithin } from '@/utils/dayReviewSummary';
-import { resolveDayBoundaryTimes } from '@/utils/dayWindow';
+import { resolveDayBoundaryTimes, resolveWakingIntervalsForDay } from '@/utils/dayWindow';
 import { recordedFocusForCalendar } from '@/utils/recordedFocusForCalendar';
 import type { ChillSession } from '@/types/chill';
+import { AssignUntrackedModal } from '@/components/today/AssignUntrackedModal';
+import { ManualSessionModal } from '@/components/focus/ManualSessionModal';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { EventEditor } from '@/components/schedule/EventEditor';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
@@ -171,6 +173,8 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const [chillOpener, setChillOpener] = useState<HTMLElement | null>(null);
   const [editingChill, setEditingChill] = useState<ChillSession | null>(null);
   const [editingFocusSession, setEditingFocusSession] = useState<FocusSession | null>(null);
+  const [assigningUntracked, setAssigningUntracked] = useState<{ from: number; to: number; dateId: string } | null>(null);
+  const [manualSessionSeed, setManualSessionSeed] = useState<{ dateId: string; time?: string; kind?: 'focus' | 'break' } | null>(null);
   const nowMarker = React.useRef<HTMLDivElement>(null);
   const clock = new Date(useWallClock());
   const nowMinutes = clock.getHours() * 60 + clock.getMinutes();
@@ -178,12 +182,12 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
   const setLocation = (href: string) => { onQuickNavigate?.(); navigate(href); };
   const search = useSearch();
   const openedCalendarLink = React.useRef('');
-  const { workspaceUid: focusWorkspaceUid, sessions, editSession, deleteSession, subscribeToSessionRange } = useFocusSessions();
+  const { workspaceUid: focusWorkspaceUid, sessions, addSession, editSession, deleteSession, subscribeToSessionRange } = useFocusSessions();
   const [rangeFocusSessions, setRangeFocusSessions] = useState<FocusSession[]>([]);
   const [rangeFocusScope, setRangeFocusScope] = useState('');
   const [rangeFocusLoading, setRangeFocusLoading] = useState(false);
   const [rangeFocusError, setRangeFocusError] = useState(false);
-  const { sessions: savedBreakSessions } = useChillSessions();
+  const { sessions: savedBreakSessions, save: saveChill } = useChillSessions();
   const { chill, stopChill, activeSession, remoteConflict, remoteChill, pendingFocusRecords } = useFocusTimer();
   const chillSessions = React.useMemo(() => mergeBreakSessions(savedBreakSessions, activeSession, clock.getTime()), [savedBreakSessions, activeSession, clock.getTime()]);
   const selectedChillSeconds = totalChillSeconds(chillSessions, ...calendarDayBounds(toDateId(selectedDate)));
@@ -200,6 +204,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       else setEditingChill(block.chill);
     }
     if (block.kind === 'chill-running') setLocation('/focus?tab=break');
+  };
+  const openUntrackedBand = (band: RecordedCapsuleBand, dateId: string, anchor: HTMLElement) => {
+    setChillOpener(anchor);
+    setAssigningUntracked({ from: band.from, to: band.to, dateId });
   };
   const { allTasks, storedTasks, getTaskById, getTasksForDates, addTask, editTask, toggleTaskStatus, setTaskStatus, applyRecurringBlockSuggestion } = useTasks();
   const { categories } = useCategories();
@@ -973,22 +981,30 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
     });
     const showRecordedLane = split || capsuleFullWidth;
     const isToday = dateId === todayId;
-    const activityCapsule = useCapsule && showLogged
-      ? buildRecordedActivityCapsule({ blocks: timeline, dateId, isToday, now })
-      : null;
+    const wakeWindows = showLogged
+      ? resolveWakingIntervalsForDay(dateId, todayId, now, settings)
+      : undefined;
+    const activityCapsules = showLogged
+      ? buildRecordedActivityCapsules({ blocks: timeline, dateId, isToday, now, wakeWindows })
+      : [];
+    const primaryCapsule = activityCapsules.at(-1) ?? null;
+    const singleLayoutUntrackedBands = !showRecordedLane && showLogged
+      ? activityCapsules.flatMap((capsule) => capsule.bands.filter((band) => band.kind === 'untracked'))
+      : [];
     const timelineItems = split || useCapsule
       ? layoutOverlappingCalendar<TimelineItem>(plan, anchorBlock)
       : layoutOverlappingCalendar<TimelineItem>([...plan, ...logged, ...projected], anchorBlock);
-    const forecastAfterCapsule = activityCapsule
-      ? projected.filter((tile) => tile.item.type === 'forecast' && tile.item.value.from >= activityCapsule.to)
+    const forecastAfterCapsule = primaryCapsule
+      ? projected.filter((tile) => tile.item.type === 'forecast' && tile.item.value.from >= primaryCapsule.to)
       : projected;
     const recordedItems = split ? layoutOverlappingCalendar<TimelineItem>(forecastAfterCapsule) : [];
     const itemMinimum = HOUR_HEIGHT / 2;
     const planWidth = calendarLaneMinimumWidth(timelineItems, itemMinimum, 4);
+    const hasCapsules = activityCapsules.length > 0;
     const recordedWidth = split
-      ? Math.max(activityCapsule ? Math.max(96, itemMinimum * 1.5) : 0, calendarLaneMinimumWidth(recordedItems, itemMinimum, 4))
+      ? Math.max(hasCapsules ? Math.max(96, itemMinimum * 1.5) : 0, calendarLaneMinimumWidth(recordedItems, itemMinimum, 4))
       : capsuleFullWidth
-        ? (activityCapsule ? Math.max(128, itemMinimum * 2) : 0)
+        ? (hasCapsules ? Math.max(128, itemMinimum * 2) : 0)
         : 0;
     const dayMinimum = Math.ceil(split ? Math.max(planWidth / 0.63, (recordedWidth + 1) / 0.37) : Math.max(planWidth, recordedWidth)) + 1;
     const [dayStart, dayEnd] = calendarDayBounds(dateId);
@@ -1096,24 +1112,46 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         <div data-schedule-timeline={dateId} className="schedule-time-grid"
           style={{ height: HOURS.length * HOUR_HEIGHT, '--schedule-hour': `${HOUR_HEIGHT}px` } as React.CSSProperties}
           onDragOver={event => event.preventDefault()} onDrop={event => handleTaskDrop(event, dateId, slotMinute(event))}
-          onDoubleClick={event => { if (event.target === event.currentTarget && !gesture.consumeClick()) openNewEvent(dateId, slotMinute(event)); }}>
+          onDoubleClick={event => {
+            if (event.target !== event.currentTarget || gesture.consumeClick()) return;
+            const minute = slotMinute(event);
+            const rect = event.currentTarget.getBoundingClientRect();
+            const relX = rect.width > 0 ? (event.clientX - rect.left) / rect.width : 0;
+            const inRecordedColumn = showRecordedLane && (capsuleFullWidth || (split && relX >= 0.63));
+            if (inRecordedColumn && dateId <= todayId) {
+              const rounded = Math.max(0, Math.min(1435, Math.round(minute / 5) * 5));
+              setChillOpener(null);
+              setManualSessionSeed({ dateId, time: clockLabel(rounded) });
+              return;
+            }
+            openNewEvent(dateId, minute);
+          }}>
           {sleepRanges.filter(([start, end]) => end > start).map(([start, end]) => <div key={start} className="schedule-sleep-range"
-            style={geometry(start, end, 0)}><button type="button" onClick={() => setLocation('/settings?category=dayTime#sleep-block-settings')} title="Day & sleep window settings">Sleep</button></div>)}
+            style={geometry(start, end, 0)}><button type="button" onClick={() => setLocation('/settings?category=dayRhythm#sleep-block-settings')} title="Day & sleep window settings">Sleep</button></div>)}
           {quickDragMinute !== null && <div aria-hidden="true" className="schedule-drop-preview"
             style={{ top: quickDragMinute / 60 * HOUR_HEIGHT, minHeight: 18 }}>{clockLabel(quickDragMinute)}</div>}
           {dateId === selectedDateId && cursorMinute !== null && <span data-keyboard-time-cursor className="schedule-keyboard-cursor"
             style={{ top: cursorMinute / 60 * HOUR_HEIGHT, height: HOUR_HEIGHT / 2 }}
             role="status">{clockLabel(cursorMinute)} · Enter to add event</span>}
           <div className={`schedule-plan-lane ${split ? 'schedule-plan-lane-split' : ''}`}>{timelineItems.map(renderPlacement)}</div>
+          {singleLayoutUntrackedBands.length > 0 && (
+            <RecordedUntrackedRail
+              bands={singleLayoutUntrackedBands}
+              hourHeight={HOUR_HEIGHT}
+              onAssignUntracked={(band, anchor) => openUntrackedBand(band, dateId, anchor)}
+            />
+          )}
           {showRecordedLane && (
             <div className={`schedule-recorded-lane ${capsuleFullWidth ? 'schedule-recorded-lane-full' : ''}`}>
-              {activityCapsule && (
+              {activityCapsules.map((capsule) => (
                 <RecordedActivityCapsuleView
-                  capsule={activityCapsule}
+                  key={`${dateId}:${capsule.from}`}
+                  capsule={capsule}
                   hourHeight={HOUR_HEIGHT}
                   onOpen={openRecordedBlock}
+                  onAssignUntracked={(band, anchor) => openUntrackedBand(band, dateId, anchor)}
                 />
-              )}
+              ))}
               {recordedItems.map(renderPlacement)}
             </div>
           )}
@@ -1241,7 +1279,38 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
 
       {createPortal(<>
       <ChillSessionDialog anchorElement={chillOpener} session={editingChill} onClose={() => setEditingChill(null)} />
-      <EditSessionModal anchorElement={chillOpener} session={editingFocusSession} onClose={() => setEditingFocusSession(null)} onSave={editSession} onDelete={async (id) => { await deleteSession(id); setEditingFocusSession(null); }} />
+      <EditSessionModal
+        anchorElement={chillOpener}
+        session={editingFocusSession}
+        onClose={() => setEditingFocusSession(null)}
+        onSave={editSession}
+        onDelete={async (id) => {
+          await deleteSession(id);
+          setRangeFocusSessions((prev) => prev.filter((session) => session.id !== id));
+          setEditingFocusSession(null);
+        }}
+      />
+      <AssignUntrackedModal
+        anchorElement={chillOpener}
+        isOpen={Boolean(assigningUntracked)}
+        onClose={() => setAssigningUntracked(null)}
+        startedAt={assigningUntracked?.from ?? 0}
+        endedAt={assigningUntracked?.to ?? 0}
+        targetDateId={assigningUntracked?.dateId}
+        allowTimeAdjustment
+        canAssign={() => Boolean(assigningUntracked && assigningUntracked.to > assigningUntracked.from)}
+        onAssigned={() => setAssigningUntracked(null)}
+      />
+      <ManualSessionModal
+        isOpen={Boolean(manualSessionSeed)}
+        onClose={() => setManualSessionSeed(null)}
+        onSave={addSession}
+        onSaveBreak={saveChill}
+        defaultDateId={manualSessionSeed?.dateId}
+        defaultTime={manualSessionSeed?.time}
+        defaultKind={manualSessionSeed?.kind}
+        anchorElement={chillOpener}
+      />
       <EventEditor open={Boolean(editingEvent || eventSeed)} event={editingEvent}
         initial={eventSeed ?? { title: '', dateId: selectedDateId, startTime: '09:00', endTime: '09:30', isAllDay: false }}
         goals={goals} onClose={() => { setEditingEvent(null); setEventSeed(null); }}
@@ -1303,6 +1372,15 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
             }}>
               <DropdownMenuItem onSelect={() => { addSelection.current = () => setTaskSeed({ date: selectedDateId }); }}>Task</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { addSelection.current = () => openNewEvent(); }}>Event</DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => {
+                addSelection.current = () => {
+                  const seedDate = selectedDateId > todayId ? todayId : selectedDateId;
+                  const seedMinutes = seedDate === todayId ? Math.max(0, nowMinutes - 45) : 9 * 60;
+                  const rounded = Math.max(0, Math.min(1435, Math.round(seedMinutes / 5) * 5));
+                  setChillOpener(addTrigger.current);
+                  setManualSessionSeed({ dateId: seedDate, time: clockLabel(rounded), kind: 'focus' });
+                };
+              }}>Focus / Break session</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { if (!showTemplates) togglePlansPanel(); else setShowPlannerSummary(false); }}>Reusable plan</DropdownMenuItem>
               <DropdownMenuItem onSelect={() => { addSelection.current = () => { setViewMode('day'); openSegmentModal(); }; }}>Daily block</DropdownMenuItem>
             </DropdownMenuContent>
@@ -1495,7 +1573,25 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
               })}</div>
             </section>
             <section className="rounded-xl border border-border p-4">
-              <h2 className="mb-3 text-sm font-semibold">{format(selectedDate, 'MMM d')}</h2>
+              <div className="mb-3 flex items-center justify-between gap-2">
+                <h2 className="text-sm font-semibold">{format(selectedDate, 'MMM d')}</h2>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="outline"
+                  className="h-7 gap-1 px-2.5 text-xs"
+                  onClick={(event) => {
+                    const seedDate = selectedDateId > todayId ? todayId : selectedDateId;
+                    const seedMinutes = seedDate === todayId ? Math.max(0, nowMinutes - 45) : 9 * 60;
+                    const rounded = Math.max(0, Math.min(1435, Math.round(seedMinutes / 5) * 5));
+                    setChillOpener(event.currentTarget);
+                    setManualSessionSeed({ dateId: seedDate, time: clockLabel(rounded), kind: 'focus' });
+                  }}
+                >
+                  <Plus className="size-3" aria-hidden="true" />
+                  Log session
+                </Button>
+              </div>
               <p className="flex items-center gap-2 text-xs"><Timer className="size-4 text-amber-600" />{formatMinutes(totalFocusMinutes)} focused</p>
               <p className="mt-2 flex items-center gap-2 text-xs"><Coffee className="size-4 text-teal-600" />{selectedChillSeconds > 0 && selectedChillSeconds < 60 ? `${selectedChillSeconds}s` : formatMinutes(Math.floor(selectedChillSeconds / 60))} on break</p>
               <div className="mt-2 max-h-36 overflow-y-auto">

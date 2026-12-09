@@ -117,3 +117,44 @@ export function formatShortClock(clock: string, timeFormat: '12h' | '24h'): stri
   const hour12 = hour24 % 12 === 0 ? 12 : hour24 % 12;
   return minute === 0 ? `${hour12} ${suffix}` : `${hour12}:${String(minute).padStart(2, '0')} ${suffix}`;
 }
+
+/**
+ * Returns the elapsed waking-hour epoch intervals within a local calendar date (`YYYY-MM-DD`).
+ * Future portions of today (`> now`) and sleeping intervals (`resolveRestCutouts`) are excluded.
+ */
+export function resolveWakingIntervalsForDay(
+  dateId: string,
+  todayId: string,
+  now: number,
+  settings: DayWindowSettings,
+): Array<{ from: number; to: number }> {
+  if (!dateId || dateId > todayId) return [];
+  const dayStartDate = new Date(`${dateId}T00:00:00`);
+  if (!Number.isFinite(dayStartDate.getTime())) return [];
+  const dayStartMs = dayStartDate.getTime();
+  const dayEndDate = new Date(dayStartDate);
+  dayEndDate.setDate(dayEndDate.getDate() + 1);
+  const calendarDayEndMs = dayEndDate.getTime();
+  const limitEndMs = dateId === todayId ? Math.min(calendarDayEndMs, now) : calendarDayEndMs;
+  if (!Number.isFinite(limitEndMs) || limitEndMs <= dayStartMs) return [];
+
+  const cutouts = resolveRestCutouts(dayStartMs, limitEndMs, settings);
+  if (cutouts.length === 0) {
+    return [{ from: dayStartMs, to: limitEndMs }];
+  }
+
+  const intervals: Array<{ from: number; to: number }> = [];
+  let cursor = dayStartMs;
+  for (const cutout of cutouts) {
+    if (cutout.start > cursor) {
+      intervals.push({ from: cursor, to: Math.min(limitEndMs, cutout.start) });
+    }
+    cursor = Math.max(cursor, cutout.end);
+    if (cursor >= limitEndMs) break;
+  }
+  if (cursor < limitEndMs) {
+    intervals.push({ from: cursor, to: limitEndMs });
+  }
+  return intervals.filter((span) => span.to > span.from);
+}
+

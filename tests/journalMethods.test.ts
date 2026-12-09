@@ -30,7 +30,7 @@ test('legacy journal records and explicit End Day draft changes survive hydratio
 
 test('Journal settings expose the original default and round-trip presets and custom methods', () => {
   const definition = SETTINGS_REGISTRY.find(setting => setting.id === 'journalMethod');
-  assert.equal(definition?.category, 'journal');
+  assert.equal(definition?.category, 'dayRhythm');
   assert.equal(definition?.type, 'journal-method');
   assert.deepEqual(definition?.defaultValue, legacyJournalMethod);
   assert.deepEqual(sanitizeSettings({}).journalMethod, legacyJournalMethod);

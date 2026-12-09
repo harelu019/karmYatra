@@ -60,10 +60,12 @@ export function RecordedActivityCapsuleView({
   capsule,
   hourHeight,
   onOpen,
+  onAssignUntracked,
 }: {
   capsule: RecordedActivityCapsule;
   hourHeight: number;
   onOpen: (block: RecordedCalendarBlock, anchor: HTMLElement) => void;
+  onAssignUntracked?: (band: RecordedCapsuleBand, anchor: HTMLElement) => void;
 }) {
   const topPx = (capsule.startMinute / 60) * hourHeight;
   const rawHeightPx = ((capsule.endMinute - capsule.startMinute) / 60) * hourHeight;
@@ -83,21 +85,23 @@ export function RecordedActivityCapsuleView({
     };
 
     if (band.kind === 'untracked') {
-      const label = `Untracked · ${time} · ${duration}`;
+      const label = `Untracked · ${time} · ${duration} — Click to log as Focus or Break`;
       return (
-        <div
+        <button
           key={band.id}
+          type="button"
           style={bandStyle}
           data-kind="untracked"
           data-last={isLast || undefined}
           title={label}
           aria-label={label}
-          className="schedule-capsule-band"
+          onClick={(event) => onAssignUntracked?.(band, event.currentTarget)}
+          className="schedule-capsule-band schedule-capsule-band-interactive"
         >
           {sliceHeightPx >= 24 ? (
             <>
-              <Hourglass className="schedule-capsule-icon opacity-65" aria-hidden="true" />
-              <span className="min-w-0 flex-1">
+              <Hourglass className="schedule-capsule-icon opacity-70" aria-hidden="true" />
+              <span className="min-w-0 flex-1 text-left">
                 <span className="block truncate font-medium">Untracked</span>
                 {sliceHeightPx >= 42 && (
                   <span className="block truncate text-[10px] opacity-75">{time} · {duration}</span>
@@ -108,9 +112,9 @@ export function RecordedActivityCapsuleView({
               )}
             </>
           ) : sliceHeightPx >= 11 ? (
-            <span className="truncate text-[10px] font-medium opacity-75">Untracked · {duration}</span>
+            <span className="truncate text-left text-[10px] font-medium opacity-80">Untracked · {duration}</span>
           ) : null}
-        </div>
+        </button>
       );
     }
 
@@ -207,3 +211,39 @@ export function RecordedActivityCapsuleView({
     </>
   );
 }
+
+export function RecordedUntrackedRail({
+  bands,
+  hourHeight,
+  onAssignUntracked,
+}: {
+  bands: RecordedCapsuleBand[];
+  hourHeight: number;
+  onAssignUntracked: (band: RecordedCapsuleBand, anchor: HTMLElement) => void;
+}) {
+  if (bands.length === 0) return null;
+  return (
+    <div className="schedule-untracked-rail" aria-label="Untracked waking intervals">
+      {bands.map((band) => {
+        const seconds = Math.max(1, Math.round((band.to - band.from) / 1000));
+        const duration = formatBandDuration(seconds);
+        const time = `${format(band.from, 'HH:mm')}–${format(band.to, 'HH:mm')}`;
+        const topPx = (band.startMinute / 60) * hourHeight;
+        const heightPx = Math.max(10, ((band.endMinute - band.startMinute) / 60) * hourHeight);
+        const label = `Untracked · ${time} · ${duration} — Click to log as Focus or Break`;
+        return (
+          <button
+            key={band.id}
+            type="button"
+            title={label}
+            aria-label={label}
+            style={{ top: topPx, height: heightPx }}
+            onClick={(event) => onAssignUntracked(band, event.currentTarget)}
+            className="schedule-untracked-rail-band"
+          />
+        );
+      })}
+    </div>
+  );
+}
+

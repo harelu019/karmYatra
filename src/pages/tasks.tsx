@@ -64,7 +64,7 @@ function errorMessage(error: unknown) {
 
 export default function TasksPage() {
   const { todayId } = useActivityDay();
-  const { todayRecord } = useDayCycle();
+  const { todayRecord, dayRecords } = useDayCycle();
   const tasks = useTasks();
   const { categories } = useCategories();
   const { goals } = useGoals();
@@ -160,10 +160,26 @@ export default function TasksPage() {
   const { view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, tags, status, schedule, repeat, due, duration, estimateMin, estimateMax, sort, sortDir } = route;
   const filterRoute = useMemo(() => ({ view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, tags, status, schedule, repeat, due, duration, estimateMin, estimateMax, sort, sortDir, search: deferredSearch, taskId: '' }),
     [view, date, start, scope, categoryId, categoryIds, goalId, priority, priorities, tags, status, schedule, repeat, due, duration, estimateMin, estimateMax, sort, sortDir, deferredSearch]);
+  const topPrioritiesByDate = useMemo(() => {
+    const map = new Map<string, readonly string[]>();
+    for (const record of dayRecords) {
+      if (record.topPriorities?.length) map.set(record.dateId, record.topPriorities);
+    }
+    if (todayRecord?.topPriorities?.length) map.set(todayRecord.dateId, todayRecord.topPriorities);
+    return map;
+  }, [dayRecords, todayRecord]);
   const listKey = [route.view, displayedDate, upcoming ? windowStart : '', route.scope].join(':');
   const sections = useMemo(() => makeTaskListSections({
-    route: filterRoute, todayId, savedTasks: tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex,
-  }), [filterRoute, todayId, tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex]);
+    route: filterRoute,
+    todayId,
+    savedTasks: tasks.allTasks,
+    savedIds,
+    dayTasks,
+    dateWindow,
+    searchIndex,
+    prioritizeTopTasksOnTop: settings.prioritizeTopTasksOnTop,
+    topPrioritiesByDate,
+  }), [filterRoute, todayId, tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex, settings.prioritizeTopTasksOnTop, topPrioritiesByDate]);
   const openCount = sections.reduce((total, section) => total + (collapsed.has(section.id) ? 0 : section.entries.length), 0);
   const offset = Math.min(pageOffset, Math.max(0, Math.floor((openCount - 1) / TASK_LIST_PAGE_SIZE) * TASK_LIST_PAGE_SIZE));
   const sectionsPageIndependently = (Boolean(displayedDate) || route.view === 'all') && route.scope === 'view';
@@ -750,7 +766,7 @@ export default function TasksPage() {
                           } : undefined}
                           rows={section.entries.map((entry, index) => ({
                             entry, category: categoryById.get(entry.task.categoryId ?? ''), goal: goalById.get(entry.task.goalId ?? '') ?? null, focusSeconds: taskFocusProgress(entry.task.id).totalSeconds,
-                            todayPriority: Boolean(todayRecord?.topPriorities?.includes(entry.task.id)),
+                            todayPriority: Boolean(topPrioritiesByDate.get(entry.task.dateId)?.includes(entry.task.id)),
                             reason: route.view === 'overdue' ? overdueTaskReason(entry.task, todayId) : null,
                             pending: statusOverlays.get(entry.task.id)?.action ?? rowActions.get(entry.task.id),
                             selected: visibleSelection.has(entry.task.id), selecting,

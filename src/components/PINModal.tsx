@@ -24,6 +24,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
   const viewOnly = mode === 'verify' && Boolean(onVerifiedForView);
   const live = useRef(false);
   const opener = useRef<HTMLElement | null>(null);
+  const dialogContentRef = useRef<HTMLDivElement | null>(null);
   const submitting = useRef(false);
   useEffect(() => {
     live.current = isOpen;
@@ -242,9 +243,13 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
       } else if (e.key === 'Backspace') {
         e.preventDefault();
         handleBackspace();
-      } else if (e.key === 'Enter' && (!viewOnly || !(e.target instanceof HTMLButtonElement))) {
-        e.preventDefault();
-        handleSubmit();
+      } else if (e.key === 'Enter') {
+        const isSecondaryAction =
+          e.target instanceof HTMLElement && Boolean(e.target.closest('[data-pin-secondary-action="true"]'));
+        if (!isSecondaryAction) {
+          e.preventDefault();
+          handleSubmit();
+        }
       } else if (e.key === 'Escape' && onClose && !viewOnly) {
         e.preventDefault();
         onClose();
@@ -293,17 +298,34 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
 
   if (!isOpen) return null;
 
+  const titleLabel =
+    mode === 'verify'
+      ? 'Unlock Promises'
+      : mode === 'remove'
+        ? 'Remove PIN'
+        : step === 'verify-current'
+          ? 'Verify current PIN'
+          : step === 'input'
+            ? 'Create PIN'
+            : 'Confirm PIN';
+
   const content = <>
           {/* Header */}
           <div className="flex items-center justify-between pb-4 border-b border-border/50">
             <div className="flex items-center gap-2">
-              <Lock className="w-4 h-4 text-primary" />
-              <span className="text-sm font-semibold text-foreground">
-                {mode === 'verify' ? 'Unlock Promises' : mode === 'remove' ? 'Remove PIN' : step === 'verify-current' ? 'Verify current PIN' : step === 'input' ? 'Create PIN' : 'Confirm PIN'}
-              </span>
+              <Lock className="w-4 h-4 text-primary" aria-hidden="true" />
+              <Dialog.Title className="text-sm font-semibold text-foreground">
+                {titleLabel}
+              </Dialog.Title>
             </div>
             {onClose && (
-              <button type="button" aria-label="Close Promises PIN" onClick={onClose} className="p-1 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground">
+              <button
+                type="button"
+                data-pin-secondary-action="true"
+                aria-label="Close Promises PIN"
+                onClick={onClose}
+                className="p-1.5 rounded-full hover:bg-muted text-muted-foreground hover:text-foreground transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
                 <X className="w-4 h-4" />
               </button>
             )}
@@ -320,6 +342,8 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
                 Please wait {secondsRemaining} seconds before trying again.
               </p>
               {!viewOnly && <button
+                type="button"
+                data-pin-secondary-action="true"
                 onClick={() => setShowForgotConfirm(true)}
                 className="mt-4 text-xs font-semibold text-rose-400 hover:text-rose-300 underline"
               >
@@ -352,6 +376,8 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
 
               <div className="flex items-center gap-3 mt-4">
                 <button
+                  type="button"
+                  data-pin-secondary-action="true"
                   onClick={() => setShowForgotConfirm(false)}
                   disabled={loading}
                   className="flex-1 h-11 rounded-xl font-semibold text-xs border border-border hover:bg-muted text-foreground transition-colors"
@@ -359,6 +385,8 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
                   Cancel
                 </button>
                 <button
+                  type="button"
+                  data-pin-secondary-action="true"
                   onClick={handleForgotPINReset}
                   disabled={!resetConfirmChecked || loading}
                   className="flex-1 h-11 rounded-xl font-semibold text-xs bg-rose-500 hover:bg-rose-600 disabled:opacity-40 disabled:cursor-not-allowed text-white transition-colors flex items-center justify-center gap-1.5"
@@ -402,10 +430,11 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
               </div>
 
               {/* Custom Number Keypad */}
-              <div className="grid grid-cols-3 gap-3.5 w-full max-w-[280px]">
+              <div className="grid grid-cols-3 gap-3.5 w-full max-w-[280px] justify-items-center">
                 {['1', '2', '3', '4', '5', '6', '7', '8', '9'].map((num) => (
                   <button
                     key={num}
+                    type="button"
                     onClick={() => handleKeyPress(num)}
                     disabled={loading}
                     className="w-16 h-16 rounded-full bg-muted/40 hover:bg-muted text-lg font-bold text-foreground border border-border/30 active:scale-95 transition-[transform,background-color] flex items-center justify-center"
@@ -414,18 +443,23 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
                   </button>
                 ))}
                 <button
+                  type="button"
+                  data-pin-secondary-action="true"
                   onClick={handleClear}
                   className="w-16 h-16 rounded-full text-xs font-semibold text-muted-foreground hover:text-foreground active:scale-95 transition-[transform,color] flex items-center justify-center"
                 >
                   Clear
                 </button>
                 <button
+                  type="button"
                   onClick={() => handleKeyPress('0')}
                   className="w-16 h-16 rounded-full bg-muted/40 hover:bg-muted text-lg font-bold text-foreground border border-border/30 active:scale-95 transition-[transform,background-color] flex items-center justify-center"
                 >
                   0
                 </button>
                 <button
+                  type="button"
+                  data-pin-secondary-action="true"
                   onClick={handleBackspace}
                   className="w-16 h-16 rounded-full text-xs font-semibold text-muted-foreground hover:text-foreground active:scale-95 transition-[transform,color] flex items-center justify-center"
                 >
@@ -436,6 +470,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
               {/* Submit button for setup, change, and verify modes */}
               {(mode === 'verify' || mode === 'setup' || mode === 'change' || mode === 'remove') && (
                 <button
+                  type="button"
                   onClick={handleSubmit}
                   disabled={loading || pin.length < 4}
                   className="w-full max-w-[280px] h-12 rounded-2xl bg-primary text-white font-bold text-[14px] shadow-lg shadow-primary/20 disabled:opacity-40 disabled:cursor-not-allowed transition-opacity flex items-center justify-center gap-1.5"
@@ -448,6 +483,8 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
               {/* Forgot PIN trigger in verify mode */}
               {mode === 'verify' && !viewOnly && attempts > 0 && (
                 <button
+                  type="button"
+                  data-pin-secondary-action="true"
                   onClick={() => setShowForgotConfirm(true)}
                   className="text-xs text-muted-foreground hover:text-rose-400 transition-colors underline"
                 >
@@ -458,28 +495,31 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
           )}
   </>;
 
-  if (viewOnly) return <Dialog.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose?.(); }}>
-    <Dialog.Portal>
-      <Dialog.Overlay className="fixed inset-0 z-[220] bg-black/55 motion-safe:animate-in motion-safe:fade-in" />
-      <Dialog.Content aria-describedby={undefined}
-        onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
-        onCloseAutoFocus={(event) => {
-          if (opener.current?.isConnected) { event.preventDefault(); opener.current.focus({ preventScroll: true }); }
-        }}
-        className="app-popup-surface fixed left-1/2 top-1/2 z-[221] max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto rounded-3xl border border-border bg-card p-5 shadow-2xl outline-none motion-safe:animate-in motion-safe:fade-in">
-        <Dialog.Title className="sr-only">Unlock Promises for Day Closure</Dialog.Title>
-        {content}
-      </Dialog.Content>
-    </Dialog.Portal>
-  </Dialog.Root>;
-
   return (
-    <div className="ui-enter-fade fixed inset-0 z-50 flex items-end sm:items-center justify-center bg-black/80 surface-tint">
-      <div className="absolute inset-0" onClick={onClose} />
-      <div role="dialog" aria-modal="true"
-        className="ui-enter-surface app-popup-surface relative z-10 w-full sm:max-w-md bg-card border-t sm:border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl overflow-hidden p-6">
-        {content}
-      </div>
-    </div>
+    <Dialog.Root open={isOpen} onOpenChange={(open) => { if (!open) onClose?.(); }}>
+      <Dialog.Portal>
+        <Dialog.Overlay className="fixed inset-0 z-[220] bg-black/65 surface-tint motion-safe:animate-in motion-safe:fade-in" />
+        <Dialog.Content
+          ref={dialogContentRef}
+          tabIndex={-1}
+          aria-describedby={undefined}
+          onOpenAutoFocus={(event) => {
+            opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+            // Focus the dialog surface itself rather than the Close button so typing + Enter submits the PIN.
+            event.preventDefault();
+            dialogContentRef.current?.focus({ preventScroll: true });
+          }}
+          onCloseAutoFocus={(event) => {
+            if (opener.current?.isConnected) {
+              event.preventDefault();
+              opener.current.focus({ preventScroll: true });
+            }
+          }}
+          className="app-popup-surface fixed left-1/2 top-1/2 z-[221] max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-2xl outline-none motion-safe:animate-in motion-safe:fade-in"
+        >
+          {content}
+        </Dialog.Content>
+      </Dialog.Portal>
+    </Dialog.Root>
   );
 }

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildRecordedActivityCapsule } from '../src/utils/recordedActivityCapsule';
+import { buildRecordedActivityCapsule, buildRecordedActivityCapsules } from '../src/utils/recordedActivityCapsule';
 import type { RecordedCalendarBlock } from '../src/utils/calendarFocusBlocks';
 
 const DATE_ID = '2026-11-20';
@@ -94,6 +94,38 @@ test('buildRecordedActivityCapsule resolves overlaps into non-overlapping bands 
     [
       ['chill', 10],
       ['focus', 20],
+    ],
+  );
+});
+
+test('buildRecordedActivityCapsules exposes full waking-hour untracked spans while isolating sleep-hour logs', () => {
+  const wakeFrom = new Date(2026, 10, 20, 8, 0, 0, 0).getTime();
+  const wakeTo = new Date(2026, 10, 20, 12, 0, 0, 0).getTime();
+  const sleepFocus = makeBlock('focus:sleep', 'focus', 2, 0, 30, 'Late study');
+  const daytimeFocus = makeBlock('focus:day', 'focus', 9, 0, 60, 'Deep work');
+
+  const capsules = buildRecordedActivityCapsules({
+    blocks: [sleepFocus, daytimeFocus],
+    dateId: DATE_ID,
+    isToday: false,
+    now: wakeTo,
+    wakeWindows: [{ from: wakeFrom, to: wakeTo }],
+  });
+
+  assert.equal(capsules.length, 2);
+  // Sleep session capsule has only the manual session, not sleep-hour untracked gaps
+  assert.deepEqual(capsules[0].bands.map((b) => b.kind), ['focus']);
+  assert.equal(capsules[0].from, sleepFocus.from);
+  assert.equal(capsules[0].to, sleepFocus.to);
+  // Waking capsule covers 08:00 -> 12:00 with clickable untracked spans around the logged focus block
+  assert.equal(capsules[1].from, wakeFrom);
+  assert.equal(capsules[1].to, wakeTo);
+  assert.deepEqual(
+    capsules[1].bands.map((b) => [b.kind, Math.round((b.to - b.from) / 60_000)]),
+    [
+      ['untracked', 60],
+      ['focus', 60],
+      ['untracked', 120],
     ],
   );
 });

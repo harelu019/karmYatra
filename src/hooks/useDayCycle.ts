@@ -247,6 +247,7 @@ function useDayCycleState() {
       kind: 'start',
     });
 
+    const existing = dayRecords.find((r) => r.dateId === targetDateId);
     const newRecord: DayRecord = {
       id: targetDateId,
       dateId: targetDateId,
@@ -256,8 +257,8 @@ function useDayCycleState() {
       graceMinutesApplied: startTiming.graceMinutes,
       startVarianceMinutes: startTiming.varianceMinutes,
       startStatus: startTiming.status,
-      topPriorities: options?.topPriorities || [],
-      createdAt: now,
+      topPriorities: options?.topPriorities ?? existing?.topPriorities ?? [],
+      createdAt: existing?.createdAt ?? now,
       updatedAt: now,
     };
 
@@ -342,10 +343,10 @@ function useDayCycleState() {
     await endDay({ dateId });
   };
 
-  // Set Top Priorities for today
-  const setTopPriorities = async (priorities: string[]): Promise<void> => {
+  // Save top priorities on an arbitrary day record so users can plan tomorrow the night before.
+  const setTopPrioritiesForDate = async (dateId: string, priorities: string[]): Promise<void> => {
     if (!uid) throw new Error('Open a workspace before saving priorities.');
-    const targetDateId = openDay?.dateId || todayId;
+    const targetDateId = dateId || todayId;
     const now = new Date().toISOString();
     const existing = dayRecords.find((r) => r.dateId === targetDateId);
 
@@ -365,6 +366,11 @@ function useDayCycleState() {
       : updatedRecord), { merge: true });
   };
 
+  // Set Top Priorities for today
+  const setTopPriorities = async (priorities: string[]): Promise<void> => {
+    await setTopPrioritiesForDate(openDay?.dateId || todayId, priorities);
+  };
+
   return {
     dayRecords,
     loading,
@@ -381,6 +387,7 @@ function useDayCycleState() {
     reopenDay,
     quickCloseDay,
     setTopPriorities,
+    setTopPrioritiesForDate,
     pendingReviews,
     reviewRecoveryError,
     queueDayReview,
