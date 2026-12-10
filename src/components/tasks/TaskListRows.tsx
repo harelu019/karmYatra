@@ -231,6 +231,7 @@ export interface PowerballSectionHandlers {
   allowNesting?: boolean;
   onNestAsSubtask?: (childId: string, parentId: string) => void | Promise<unknown>;
   onUnnestToGap?: (taskId: string, orderedRootIds: string[]) => void | Promise<unknown>;
+  onReorderSubtasks?: (parentId: string, orderedChildIds: string[]) => void | Promise<unknown>;
   onIslandAction?: (taskId: string, action: PowerballActionIslandZone) => void | Promise<unknown>;
   onDragStateChange?: (state: { activeId?: string; hoveredAction: PowerballActionIslandZone | null }) => void;
 }
@@ -271,6 +272,7 @@ function PowerballRows({
     onCancel: order.cancel,
     onNestAsSubtask: powerball.onNestAsSubtask,
     onUnnestToGap: powerball.onUnnestToGap,
+    onReorderSubtasks: powerball.onReorderSubtasks,
     onIslandAction: powerball.onIslandAction,
   });
 

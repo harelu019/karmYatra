@@ -592,9 +592,36 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
       onConfirm={() => confirmAction === 'discard' ? performClose() : performTrash()}
     />
   </>;
-  if (inline) return <aside aria-label="Task details" className="task-inspector tasks-view-enter flex max-h-[calc(100dvh-11rem)] min-h-0 w-full flex-col overflow-hidden rounded-xl border border-border bg-card">{content}</aside>;
+  const handleDrawerKeyDown = (event: React.KeyboardEvent<HTMLElement>) => {
+    if (
+      event.key !== 'ArrowRight'
+      || event.altKey
+      || event.ctrlKey
+      || event.metaKey
+      || event.shiftKey
+      || event.defaultPrevented
+      || event.nativeEvent.isComposing
+    ) {
+      return;
+    }
+    if (confirmAction || durationOpen || categoryOpen || repeatOpen || dateOpen) return;
+    const target = event.target instanceof HTMLElement ? event.target : null;
+    if (
+      target?.closest(
+        'input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"], [role="slider"], [role="spinbutton"], [role="menuitem"], [data-keyboard-calendar]',
+      )
+    ) {
+      return;
+    }
+    event.preventDefault();
+    event.stopPropagation();
+    close();
+  };
+
+  if (inline) return <aside aria-label="Task details" onKeyDown={handleDrawerKeyDown} className="task-inspector tasks-view-enter flex max-h-[calc(100dvh-11rem)] min-h-0 w-full flex-col overflow-hidden rounded-xl border border-border bg-card">{content}</aside>;
   return <Sheet open={isOpen && Boolean(currentTask)} onOpenChange={(open) => { if (!open) close(); }}>
     <SheetContent side="right" aria-describedby={undefined}
+      onKeyDown={handleDrawerKeyDown}
       onOpenAutoFocus={(event) => {
         const current = document.activeElement;
         openingControl.current = current instanceof HTMLElement && current !== document.body ? current : null;

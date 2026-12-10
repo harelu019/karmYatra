@@ -25,6 +25,8 @@ import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { usePowerballTaskActions } from '@/hooks/usePowerballTaskActions';
+import { useSubtaskPick } from '@/hooks/useSubtaskPick';
+import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
 import { useRecordedMinutesByTaskId, useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { focusTaskTarget } from '@/utils/focusQueue';
 import { useTasks } from '@/hooks/useTasks';
@@ -38,7 +40,6 @@ import { toast } from '@/lib/toast';
 import type { NewSegmentTask, RecurrenceEditScope, SegmentTask } from '@/types/tasks';
 import type { BulkTaskEdits } from '@/utils/taskCommandRules';
 import { mergeUnnestedOrder, type PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
-import { wouldNestCreateCycle } from '@/utils/taskCommandRules';
 import {
   FOCUS_TODAY_TASKS_EVENT,
   consumePendingFocusTodayTasks,
@@ -128,7 +129,6 @@ export default function TasksPage() {
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(closedSections);
   const [focusTodayTick, setFocusTodayTick] = useState(0);
-  const [subtaskPick, setSubtaskPick] = useState<{ childId: string; title: string } | null>(null);
   const [pageOffset, setPageOffset] = useState(0);
   const [sectionOffsets, setSectionOffsets] = useState<ReadonlyMap<string, number>>(new Map());
   const [modal, setModal] = useState<TaskModal | null>(null);
@@ -240,13 +240,11 @@ export default function TasksPage() {
     setBulkMode(false);
     setSelected(new Set());
     setCollapsed(closedSections);
-    setSubtaskPick(null);
     setPageOffset(0);
   }, [listKey]);
   useEffect(() => {
     setPageOffset(0);
     setSectionOffsets(new Map());
-    setSubtaskPick(null);
     statusOverlaysRef.current.clear();
     setStatusOverlays(new Map());
     const timers = statusTimers.current;
@@ -427,25 +425,16 @@ export default function TasksPage() {
   }, [bulkMode, closeSelection, visibleSelection.size]);
 
   useEffect(() => {
-    if (!onTasksTab || (!selecting && !subtaskPick) || modal || route.taskId) return;
+    if (!onTasksTab || !selecting || modal || route.taskId) return;
     function closeOnEscape(event: KeyboardEvent) {
       if (!onTasksTab || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
       if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       event.preventDefault();
-      if (subtaskPick) {
-        const childId = subtaskPick.childId;
-        setSubtaskPick(null);
-        requestAnimationFrame(() => {
-          const source = tasksRef.current?.querySelector<HTMLElement>(`[data-task-open][data-keyboard-item="${CSS.escape(childId)}"]`);
-          if (source) focusKeyboardElement(source);
-        });
-        return;
-      }
       closeSelection(Boolean(document.activeElement?.closest('.tasks-bulk-drawer')));
     }
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [closeSelection, modal, onTasksTab, route.taskId, selecting, subtaskPick]);
+  }, [closeSelection, modal, onTasksTab, route.taskId, selecting]);
 
   useEffect(() => {
     if (!onTasksTab || !settings.enableShortcuts) return;
@@ -558,7 +547,13 @@ export default function TasksPage() {
     return saved && changed;
   }, [run]);
 
-  const { executeIslandAction } = usePowerballTaskActions({
+  const {
+    executeIslandAction,
+    reorderSubtasks,
+    newCategoryTarget,
+    closeNewCategoryModal,
+    handleSelectNewCategory,
+  } = usePowerballTaskActions({
     fallbackDateId: displayedDate || todayId,
     onNotice: setNotice,
   });
@@ -569,6 +564,24 @@ export default function TasksPage() {
       if (ok) setNotice('Added as subtask.');
     });
   }, [run]);
+
+  const {
+    subtaskPick,
+    setSubtaskPick,
+    cancelSubtaskPick,
+    handleArrowLeftTask,
+  } = useSubtaskPick({
+    containerRef: tasksRef,
+    active: onTasksTab && !modal && !route.taskId,
+    disabled: selecting || filtering || isGridView || isRecurringView || Boolean(route.taskId),
+    allTasks: tasks.allTasks,
+    onNest: handleNestAsSubtask,
+    onNotice: setNotice,
+  });
+
+  useEffect(() => {
+    setSubtaskPick(null);
+  }, [filterRoute, listKey, setSubtaskPick]);
 
   const handleUnnestToGap = useCallback(async (taskId: string, orderedVisibleIds: string[]) => {
     const { sections: allSections, tasks: api, route: activeRoute, upcomingManualOrder: canUpcomingOrder, manualOrder: canDayOrder } = current.current;
@@ -594,30 +607,6 @@ export default function TasksPage() {
       if (ok) setNotice('Moved subtask to main list.');
     });
   }, [run]);
-
-  const handleArrowLeftTask = useCallback((task: SegmentTask) => {
-    if (task.status !== 'pending' || selecting || filtering || isRecurringView || isGridView) return;
-    if (!subtaskPick) {
-      setSubtaskPick({ childId: task.id, title: task.title });
-      return;
-    }
-    if (task.id === subtaskPick.childId) {
-      setNotice('Arrow up or down to pick a parent task, press ← on it to nest, or Esc to cancel.');
-      return;
-    }
-    if (wouldNestCreateCycle(tasks.allTasks, subtaskPick.childId, task.id)) {
-      setNotice('Cannot nest a parent inside one of its own subtasks.');
-      return;
-    }
-    const childId = subtaskPick.childId;
-    setSubtaskPick(null);
-    void handleNestAsSubtask(childId, task.id).then(() => {
-      requestAnimationFrame(() => {
-        const parentButton = tasksRef.current?.querySelector<HTMLElement>(`[data-task-open][data-keyboard-item="${CSS.escape(task.id)}"]`);
-        if (parentButton) focusKeyboardElement(parentButton);
-      });
-    });
-  }, [filtering, handleNestAsSubtask, isGridView, isRecurringView, selecting, subtaskPick, tasks.allTasks]);
 
   const handleUnnestChildTask = useCallback((child: SegmentTask) => {
     if (selecting || filtering || isRecurringView || isGridView) return;
@@ -672,6 +661,7 @@ export default function TasksPage() {
     enabled: !selecting && !filtering && !isRecurringView && !isGridView,
     onNestAsSubtask: handleNestAsSubtask,
     onUnnestToGap: handleUnnestToGap,
+    onReorderSubtasks: reorderSubtasks,
     onIslandAction: executeIslandAction,
     onDragStateChange: handlePowerballDragStateChange,
   }), [
@@ -682,6 +672,7 @@ export default function TasksPage() {
     handleUnnestToGap,
     isGridView,
     isRecurringView,
+    reorderSubtasks,
     selecting,
   ]);
 
@@ -1033,16 +1024,7 @@ export default function TasksPage() {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => {
-                      const childId = subtaskPick.childId;
-                      setSubtaskPick(null);
-                      requestAnimationFrame(() => {
-                        const source = tasksRef.current?.querySelector<HTMLElement>(
-                          `[data-task-open][data-keyboard-item="${CSS.escape(childId)}"]`,
-                        );
-                        if (source) focusKeyboardElement(source);
-                      });
-                    }}
+                    onClick={() => cancelSubtaskPick(true)}
                   >
                     Cancel
                   </Button>
@@ -1156,6 +1138,15 @@ export default function TasksPage() {
           categories={categories}
           hoveredAction={powerballDrag.hoveredAction}
         />
+        {newCategoryTarget && (
+          <CategoryManagerModal
+            isOpen
+            initialCreateOpen
+            selectedCategoryId={newCategoryTarget.categoryId}
+            onClose={closeNewCategoryModal}
+            onSelectCategory={(categoryId) => { void handleSelectNewCategory(categoryId); }}
+          />
+        )}
       </div>
       <Dialog open={Boolean(modal)} onOpenChange={(open) => { if (!open && !modalBusy) openModal(null); }}>
         {renderedModal && <DialogContent contextual={renderedModal.kind !== 'trash'} anchorElement={modalOpenerRef.current} className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {

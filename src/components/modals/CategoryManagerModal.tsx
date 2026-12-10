@@ -19,6 +19,7 @@ import { toast } from '@/lib/toast';
 interface CategoryManagerModalProps {
   isOpen: boolean;
   selectedCategoryId?: string | null;
+  initialCreateOpen?: boolean;
   onClose: () => void;
   onSelectCategory: (categoryId: string | null) => void;
 }
@@ -26,6 +27,7 @@ interface CategoryManagerModalProps {
 export function CategoryManagerModal({
   isOpen,
   selectedCategoryId,
+  initialCreateOpen = false,
   onClose,
   onSelectCategory,
 }: CategoryManagerModalProps) {
@@ -49,6 +51,20 @@ export function CategoryManagerModal({
   const [confirmDeleteCat, setConfirmDeleteCat] = useState<Category | null>(null);
   const [deleteTargetId, setDeleteTargetId] = useState<string>('');
   const [submitting, setSubmitting] = useState(false);
+
+  React.useEffect(() => {
+    if (isOpen && initialCreateOpen) {
+      setEditingCatId(null);
+      setName('');
+      setColor('#8b5cf6');
+      setIcon('Bookmark');
+      setIsSubject(false);
+      setIsEditing(true);
+    } else if (!isOpen) {
+      setIsEditing(false);
+      setEditingCatId(null);
+    }
+  }, [isOpen, initialCreateOpen]);
 
   const syncDefaultSubject = (removedId: string, targetId?: string | null) => {
     if (settings.defaultSubject === removedId) {

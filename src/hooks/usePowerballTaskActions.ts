@@ -1,6 +1,6 @@
 // Shared execution handler for bottom Powerball Action Island drops across Today and Tasks views.
 
-import { useCallback, useRef } from 'react';
+import { useCallback, useRef, useState } from 'react';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -20,6 +20,7 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
   const { dayRecords, todayRecord, setTopPrioritiesForDate } = useDayCycle();
   const { toggleFocusTask } = useFocusTimer();
   const tasksApi = useTasks();
+  const [newCategoryTarget, setNewCategoryTarget] = useState<{ id: string; categoryId?: string } | null>(null);
 
   const latest = useRef({
     todayId,
@@ -97,6 +98,10 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
       }
 
       if (action.zone === 'category') {
+        if (action.createNew) {
+          setNewCategoryTarget({ id: taskId, categoryId: task.categoryId });
+          return;
+        }
         if (action.categoryId === undefined) return;
         await api.editTask(taskId, { categoryId: action.categoryId });
         notify(action.categoryId ? 'Category updated.' : 'Category cleared.');
@@ -104,39 +109,13 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
       }
 
       if (action.zone === 'priority') {
-        const level = action.level ?? 'today';
+        const level = action.level;
+        if (!level) return;
         const targetDate = isUnscheduledTask(task) ? (fallbackDateId || activeTodayId) : (task.dateId || activeTodayId);
         const existingRecord = targetDate === activeTodayId && activeTodayRecord
           ? activeTodayRecord
           : records.find((record) => record.dateId === targetDate);
         const prevTop = [...(existingRecord?.topPriorities ?? [])];
-
-        if (level === 'today') {
-          if (isUnscheduledTask(task)) {
-            await api.editTask(taskId, { priority: task.priority === 1 ? null : 1 });
-            notify(task.priority === 1 ? 'Priority cleared.' : 'Marked high priority.');
-            return;
-          }
-          const currentlyTop = prevTop.includes(taskId);
-          const nextTop = currentlyTop
-            ? prevTop.filter((id) => id !== taskId)
-            : [...prevTop, taskId];
-          await saveDayPriorities(targetDate, nextTop, { skipAutoPromote: true });
-          await api.promoteTasksToTopForDate(
-            targetDate,
-            currentlyTop ? [] : [taskId],
-            {
-              label: currentlyTop ? 'Removed day priority' : 'Marked as day priority',
-              recordUndo: true,
-              sideEffect: {
-                undo: () => saveDayPriorities(targetDate, prevTop, { skipAutoPromote: true }),
-                redo: () => saveDayPriorities(targetDate, nextTop, { skipAutoPromote: true }),
-              },
-            },
-          );
-          notify(currentlyTop ? 'Removed from day priorities.' : 'Marked as day priority.');
-          return;
-        }
 
         if (level === 'clear') {
           if (prevTop.includes(taskId)) {
@@ -162,5 +141,36 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
     }
   }, [notify]);
 
-  return { executeIslandAction };
+  const closeNewCategoryModal = useCallback(() => {
+    setNewCategoryTarget(null);
+  }, []);
+
+  const handleSelectNewCategory = useCallback(async (categoryId: string | null) => {
+    const target = newCategoryTarget;
+    setNewCategoryTarget(null);
+    if (!target || categoryId === undefined) return;
+    try {
+      await latest.current.tasksApi.editTask(target.id, { categoryId });
+      notify(categoryId ? 'Category updated.' : 'Category cleared.');
+    } catch (error) {
+      toast.error(error instanceof Error && error.message.length < 220 ? error.message : 'Could not update category.');
+    }
+  }, [newCategoryTarget, notify]);
+
+  const reorderSubtasks = useCallback(async (parentId: string, orderedChildIds: readonly string[]) => {
+    try {
+      return await latest.current.tasksApi.reorderSubtasks(parentId, orderedChildIds);
+    } catch (error) {
+      toast.error(error instanceof Error && error.message.length < 220 ? error.message : 'Could not reorder subtasks.');
+      return false;
+    }
+  }, []);
+
+  return {
+    executeIslandAction,
+    reorderSubtasks,
+    newCategoryTarget,
+    closeNewCategoryModal,
+    handleSelectNewCategory,
+  };
 }

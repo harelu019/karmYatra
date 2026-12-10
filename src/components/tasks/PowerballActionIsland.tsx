@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarPlus, Pause, Play, Star, Tag, X, XCircle } from 'lucide-react';
+import { CalendarPlus, Pause, Play, Plus, Star, Tag, X, XCircle } from 'lucide-react';
 import { CssPresence } from '@/components/ui/css-motion';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import type { Category } from '@/types/categories';
@@ -23,11 +23,10 @@ export interface PowerballActionIslandProps {
 }
 
 const PRIORITY_OPTIONS: Array<{
-  level: 'today' | 1 | 2 | 3 | 'clear';
+  level: 1 | 2 | 3 | 'clear';
   label: string;
   toneClass: string;
 }> = [
-  { level: 'today', label: 'Day priority', toneClass: 'text-primary border-primary/40 bg-primary/10' },
   { level: 1, label: 'P1 High', toneClass: 'text-rose-700 dark:text-rose-300 border-rose-500/35 bg-rose-500/10' },
   { level: 2, label: 'P2 Med', toneClass: 'text-amber-800 dark:text-amber-300 border-amber-500/35 bg-amber-500/10' },
   { level: 3, label: 'P3 Low', toneClass: 'text-sky-800 dark:text-sky-300 border-sky-500/35 bg-sky-500/10' },
@@ -45,7 +44,7 @@ export function hitTestPowerballIsland(x: number, y: number): PowerballActionIsl
   const priorityChip = el.closest<HTMLElement>('[data-action-island-priority]');
   if (priorityChip) {
     const raw = priorityChip.dataset.actionIslandPriority;
-    if (raw === 'today' || raw === 'clear') return { zone: 'priority', level: raw };
+    if (raw === 'clear') return { zone: 'priority', level: raw };
     if (raw === '1' || raw === '2' || raw === '3') {
       return { zone: 'priority', level: Number(raw) as TaskPriority };
     }
@@ -54,6 +53,7 @@ export function hitTestPowerballIsland(x: number, y: number): PowerballActionIsl
   const categoryChip = el.closest<HTMLElement>('[data-action-island-category]');
   if (categoryChip) {
     const raw = categoryChip.dataset.actionIslandCategory ?? '';
+    if (raw === '__new__') return { zone: 'category', createNew: true };
     return { zone: 'category', categoryId: raw === '__none__' ? null : raw };
   }
 
@@ -78,7 +78,6 @@ export function PowerballActionIsland({
   activeTaskId,
   categories,
   hoveredAction,
-  isTodayPriority = false,
   currentPriority,
   currentCategoryId,
 }: PowerballActionIslandProps) {
@@ -113,7 +112,7 @@ export function PowerballActionIsland({
       return () => window.clearTimeout(timer);
     }
     if (hoveredAction?.zone === 'category') {
-      if (hoveredAction.categoryId !== undefined || expandedDrawer === 'category') {
+      if (hoveredAction.categoryId !== undefined || hoveredAction.createNew || expandedDrawer === 'category') {
         setExpandedDrawer('category');
         return;
       }
@@ -131,6 +130,7 @@ export function PowerballActionIsland({
     hoveredAction?.zone,
     hoveredAction && 'level' in hoveredAction ? hoveredAction.level : undefined,
     hoveredAction && 'categoryId' in hoveredAction ? hoveredAction.categoryId : undefined,
+    hoveredAction && 'createNew' in hoveredAction ? hoveredAction.createNew : undefined,
   ]);
 
   const portalTarget = typeof document === 'undefined'
@@ -142,7 +142,7 @@ export function PowerballActionIsland({
   const activeZone = hoveredAction?.zone ?? null;
 
   return createPortal(
-    <CssPresence open={open}>
+    <CssPresence open={open} durationMs={220}>
       {(state) => (
         <div
           data-state={state}
@@ -162,8 +162,7 @@ export function PowerballActionIsland({
                     const isHovered =
                       hoveredAction?.zone === 'priority' && hoveredAction.level === option.level;
                     const isCurrent =
-                      (option.level === 'today' && isTodayPriority) ||
-                      (typeof option.level === 'number' && currentPriority === option.level);
+                      typeof option.level === 'number' && currentPriority === option.level;
                     return (
                       <div
                         key={String(option.level)}
@@ -172,7 +171,6 @@ export function PowerballActionIsland({
                         data-selected={isCurrent || undefined}
                         className={`powerball-island-chip ${option.toneClass}`}
                       >
-                        {option.level === 'today' && <Star className="size-3" />}
                         {option.level === 'clear' && <X className="size-3" />}
                         <span>{option.label}</span>
                       </div>
@@ -219,6 +217,16 @@ export function PowerballActionIsland({
                       </div>
                     );
                   })}
+                  <div
+                    data-action-island-category="__new__"
+                    data-active={
+                      (hoveredAction?.zone === 'category' && hoveredAction.createNew) || undefined
+                    }
+                    className="powerball-island-chip border-dashed border-primary/45 bg-primary/10 text-primary"
+                  >
+                    <Plus className="size-3 shrink-0" />
+                    <span>New category</span>
+                  </div>
                 </div>
               </div>
             )}

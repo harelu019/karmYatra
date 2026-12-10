@@ -13,7 +13,7 @@ import { DayReviewGoals, DayReviewPromises } from './DayReviewCommitments';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { shiftTaskDate, formatTaskTime } from '@/utils/taskLists';
 import { getOccurrenceDate, getTaskSeriesId } from '@/utils/taskRecurrence';
-import { partitionDayReviewSections, type DayReviewSection } from '@/utils/dayReviewSections';
+import { type DayReviewSection } from '@/utils/dayReviewSections';
 import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
 import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
 import { Check, ChevronDown, Coffee, Hourglass, Sunrise, Timer, type LucideIcon } from 'lucide-react';
@@ -760,14 +760,11 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       history={historyLogs} dateId={targetDateId} todayId={todayId} loading={habitsLoading || templatesLoading || savedHabitsLoading} error={habitsError || savedHabitsError} onUpdate={updateHistoryState} onBusyChange={setHabitSaving} />,
   };
 
-  const { left: leftSectionIds, right: rightSectionIds } = partitionDayReviewSections(settings.dayReviewSections);
-  const renderedLeftSections = leftSectionIds.filter((id) => Boolean(sections[id]));
-  const renderedRightSections = rightSectionIds.filter((id) => Boolean(sections[id]));
-  const twoColumnDesktop = renderedLeftSections.length > 0 && renderedRightSections.length > 0;
+  const renderedSections = settings.dayReviewSections.filter((id) => Boolean(sections[id]));
 
   return (
     <EveningReviewShell open={isOpen} onClose={closeReview} busy={isSubmitting || reviewItemSaving} closing={isClosing}>
-      <div className="app-popup-surface end-day-panel relative w-full max-w-6xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
+      <div className="app-popup-surface end-day-panel relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
 
         {/* ── Sticky Header ── */}
         <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
@@ -823,30 +820,12 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             </div>
           )}
 
-          <div
-            data-day-closure-columns={twoColumnDesktop ? '2' : '1'}
-            className={twoColumnDesktop
-              ? 'grid grid-cols-1 gap-6 items-start lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.95fr)]'
-              : 'grid grid-cols-1 gap-6 items-start'}
-          >
-            {renderedLeftSections.length > 0 && (
-              <div className="day-review-column min-w-0 space-y-5">
-                {renderedLeftSections.map((sectionId, idx) => (
-                  <div key={sectionId} className={idx > 0 ? 'border-t border-border/50 pt-5' : undefined}>
-                    {sections[sectionId]}
-                  </div>
-                ))}
+          <div className="space-y-6">
+            {renderedSections.map((sectionId, idx) => (
+              <div key={sectionId} className={idx > 0 ? 'border-t border-border/50 pt-5' : undefined}>
+                {sections[sectionId]}
               </div>
-            )}
-            {renderedRightSections.length > 0 && (
-              <div className="day-review-column min-w-0 space-y-5">
-                {renderedRightSections.map((sectionId, idx) => (
-                  <div key={sectionId} className={idx > 0 ? 'border-t border-border/50 pt-5' : undefined}>
-                    {sections[sectionId]}
-                  </div>
-                ))}
-              </div>
-            )}
+            ))}
           </div>
         </div>
 

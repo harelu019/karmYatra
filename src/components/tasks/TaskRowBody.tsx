@@ -71,7 +71,7 @@ export function TaskRowBody({
     ? resolvedGoal ?? undefined
     : task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
   const [notesOpen, setNotesOpen] = useState(false);
-  const [subtasksOpen, setSubtasksOpen] = useState(false);
+  const [subtasksOpen, setSubtasksOpen] = useState(true);
   const notesId = useId();
   const subtasksId = useId();
 

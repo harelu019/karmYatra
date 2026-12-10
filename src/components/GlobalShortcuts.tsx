@@ -523,7 +523,10 @@ export function GlobalShortcuts() {
             }
             return;
           }
-          const items = section ? activeKeyboardItems(section) : [];
+          const inSubtaskPick = Boolean(focusedItem.closest('[data-subtask-pick-mode="true"]'));
+          const items = section
+            ? (inSubtaskPick ? visibleKeyboardElements(section, '[data-keyboard-item][data-task-open]') : activeKeyboardItems(section))
+            : [];
           const next = items[items.indexOf(focusedItem) + (previous ? -1 : 1)];
           if (next) {
             event.preventDefault();

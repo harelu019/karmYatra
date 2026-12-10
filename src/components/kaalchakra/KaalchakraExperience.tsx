@@ -114,14 +114,19 @@ function KaalchakraView(props: ViewProps) {
         monthHeaderActions={reviewDate && <RitualDock todayId={todayId} state={state} targetRef={todayRef} onPrepare={onPrepare} onReset={onReset} onHover={setHover} />} />
       <div className="kc-legend"><span><Flag className="h-3 w-3" />Deadline</span></div>
     </div>
-    {!compact && <aside className="kc-aside" aria-label="Goals and selected day">
+    <aside className="kc-aside" aria-label="Goals and selected day">
       <GoalOverview onManage={props.onManage} onCountdown={props.onCountdown} />
-      <DayDetails dateId={props.selectedDate} onEvent={props.onEvent} />
-    </aside>}
+      {compact ? (
+        <details open={compactDetailsOpen} onToggle={event => setCompactDetailsOpen(event.currentTarget.open)} className="kc-compact-details">
+          <summary>Events &amp; reflection · {format(parseLocalDateId(props.selectedDate)!, 'd MMM')}</summary>
+          <DayDetails dateId={props.selectedDate} onEvent={props.onEvent} />
+        </details>
+      ) : (
+        <DayDetails dateId={props.selectedDate} onEvent={props.onEvent} />
+      )}
+    </aside>
     </div>
     {calendar.eventError && <p role="alert" className="mt-2 text-xs text-destructive">{calendar.eventError}</p>}
-    {compact && <GoalOverview onManage={props.onManage} onCountdown={props.onCountdown} />}
-    {compact && <details open={compactDetailsOpen} onToggle={event => setCompactDetailsOpen(event.currentTarget.open)} className="kc-compact-details"><summary>Events & reflection · {format(parseLocalDateId(props.selectedDate)!, 'd MMM')}</summary><DayDetails dateId={props.selectedDate} onEvent={props.onEvent} /></details>}
   </div>;
 }
 

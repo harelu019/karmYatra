@@ -20,7 +20,10 @@ import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import { usePowerballTaskActions } from '@/hooks/usePowerballTaskActions';
+import { useSubtaskPick } from '@/hooks/useSubtaskPick';
 import { PowerballActionIsland } from '@/components/tasks/PowerballActionIsland';
+import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
+import { focusKeyboardElement, markKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
 import { TaskBulkDrawer } from '@/components/tasks/TaskBulkDrawer';
 import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { mergeUnnestedOrder } from '@/utils/taskPowerballDrag';
@@ -809,13 +812,61 @@ export default function HomePage() {
     }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not save task order. Please try again.'));
   };
 
-  const { executeIslandAction } = usePowerballTaskActions({ fallbackDateId: todayId });
+  const {
+    executeIslandAction,
+    reorderSubtasks,
+    newCategoryTarget,
+    closeNewCategoryModal,
+    handleSelectNewCategory,
+  } = usePowerballTaskActions({ fallbackDateId: todayId });
 
-  const handleNestAsSubtask = (childId: string, parentId: string) => {
-    void taskApi.nestTaskAsSubtask(childId, parentId)
-      .then((ok) => { if (ok) toast('Marked as subtask.'); })
-      .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not link subtask.'));
-  };
+  const handleNestAsSubtask = useCallback(async (childId: string, parentId: string) => {
+    try {
+      const ok = await taskApi.nestTaskAsSubtask(childId, parentId);
+      if (ok) toast('Marked as subtask.');
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : 'Could not link subtask.');
+    }
+  }, [taskApi]);
+
+  const {
+    subtaskPick,
+    cancelSubtaskPick,
+    handleArrowLeftTask,
+  } = useSubtaskPick({
+    containerRef: homeRef,
+    active: onTodayTab && !isNotStartedView && !isTodayClosedView && !bulkModal && !inspectingTask && !startDayModalOpen && !endDayModalOpen && !daySummaryOpen && !journalDate && !challengesOpen,
+    disabled: selecting || isNotStartedView || isTodayClosedView || Boolean(inspectingTask),
+    allTasks: taskApi.allTasks,
+    onNest: handleNestAsSubtask,
+    onNotice: (message) => toast.info(message),
+  });
+
+  const handleUnnestChildTask = useCallback((child: SegmentTask) => {
+    if (selecting) return;
+    cancelSubtaskPick(false);
+    const inBlock = Boolean(child.parentTaskId && pendingBlockTasks.some((item) => item.id === child.parentTaskId));
+    const fullRoots = inBlock ? (sameBlockDay ? activeTasks : remoteBlockTasks) : activeTasks;
+    const targetDate = inBlock ? blockDateId : todayId;
+    const rootIds = fullRoots.map((item) => item.id).filter((id) => id !== child.id);
+    const parentIdx = child.parentTaskId ? rootIds.indexOf(child.parentTaskId) : -1;
+    if (parentIdx >= 0) rootIds.splice(parentIdx + 1, 0, child.id);
+    else rootIds.push(child.id);
+
+    void taskApi.unnestAndReorderTask(child.id, rootIds, targetDate)
+      .then((ok) => {
+        if (!ok) return;
+        toast('Moved subtask to main list.');
+        markKeyboardNavigation();
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const promoted = homeRef.current?.querySelector<HTMLElement>(`[data-task-open][data-task-id="${CSS.escape(child.id)}"]`);
+            if (promoted) focusKeyboardElement(promoted);
+          });
+        });
+      })
+      .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not promote subtask.'));
+  }, [activeTasks, blockDateId, cancelSubtaskPick, pendingBlockTasks, remoteBlockTasks, sameBlockDay, selecting, taskApi, todayId]);
 
   const handleUnnestToGap = (
     taskId: string,
@@ -842,6 +893,7 @@ export default function HomePage() {
     allowNesting: !selecting,
     scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(taskOrder, filteredActiveTasks, ids),
+    onReorderSubtasks: reorderSubtasks,
     onCommit: () => commitOrder(taskOrder, activeTasks),
     onCancel: taskOrder.cancel,
     onNestAsSubtask: handleNestAsSubtask,
@@ -858,6 +910,7 @@ export default function HomePage() {
     allowNesting: !selecting,
     scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(blockOrder, pendingBlockTasks, ids),
+    onReorderSubtasks: reorderSubtasks,
     onCommit: () => commitOrder(blockOrder, sameBlockDay ? activeTasks : remoteBlockTasks),
     onCancel: blockOrder.cancel,
     onNestAsSubtask: handleNestAsSubtask,
@@ -1250,13 +1303,33 @@ export default function HomePage() {
             />
 
             <div className="space-y-6" data-keyboard-primary tabIndex={-1}>
+            {subtaskPick && (
+              <div role="status" aria-live="polite" className="tasks-subtask-pick-bar">
+                <div className="min-w-0 flex-1">
+                  <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
+                    Pick parent for “{subtaskPick.title}”
+                  </p>
+                  <p className="text-[11px] text-muted-foreground">
+                    Move with ↑ / ↓ and press ← on a pending parent task · Esc to cancel
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => cancelSubtaskPick(true)}
+                >
+                  Cancel
+                </Button>
+              </div>
+            )}
             {currentBlock && <section className="space-y-2" data-keyboard-list data-keyboard-priority-list aria-labelledby="today-block-tasks-heading">
               <h2 id="today-block-tasks-heading" className="px-1 text-sm font-semibold">
                 Current block · {currentBlock.segment.name}
               </h2>
               {visibleBlockTasks.length > 0 ? <>
                 <div className="sr-only" role="status">{blockReorder.announcement}</div>
-                <ul {...blockReorder.handlers} className="task-reorder-list app-panel">
+                <ul {...blockReorder.handlers} data-subtask-pick-mode={subtaskPick ? 'true' : undefined} className="task-reorder-list app-panel">
                   {[...pendingBlockTasks, ...completedBlockTasks].map(task => (
                     <TodayTaskItem key={task.id} listInstance="today-block" task={task} completion={completion}
                       todayPriority={Boolean(blockDayPriorities?.includes(task.id))}
@@ -1267,7 +1340,11 @@ export default function HomePage() {
                       childTasks={blockHierarchy.childrenByParentId.get(task.id)}
                       childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
                       onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
+                      onUnnestChildTask={handleUnnestChildTask}
                       onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
+                      subtaskPickSource={subtaskPick?.childId === task.id}
+                      subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
+                      onArrowLeftTask={handleArrowLeftTask}
                       onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                       selecting={selecting}
                       selected={visibleSelection.has(task.id)}
@@ -1294,7 +1371,7 @@ export default function HomePage() {
                 </div>
               )}
               <div className="sr-only" role="status">{taskReorder.announcement}</div>
-              <ul {...taskReorder.handlers} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
+              <ul {...taskReorder.handlers} data-subtask-pick-mode={subtaskPick ? 'true' : undefined} className={`task-reorder-list ${filteredActiveTasks.length ? 'app-panel' : ''}`}>
                 {filteredActiveTasks.map(task => (
                   <TodayTaskItem key={task.id} task={task} completion={completion}
                     todayPriority={Boolean(todayRecord?.topPriorities?.includes(task.id))}
@@ -1305,7 +1382,11 @@ export default function HomePage() {
                     childTasks={todayHierarchy.childrenByParentId.get(task.id)}
                     childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
                     onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
+                    onUnnestChildTask={handleUnnestChildTask}
                     onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
+                    subtaskPickSource={subtaskPick?.childId === task.id}
+                    subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
+                    onArrowLeftTask={handleArrowLeftTask}
                     onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                     selecting={selecting}
                     selected={visibleSelection.has(task.id)}
@@ -1571,6 +1652,15 @@ export default function HomePage() {
         currentPriority={powerballActiveTask?.priority}
         currentCategoryId={powerballActiveTask?.categoryId}
       />
+      {newCategoryTarget && (
+        <CategoryManagerModal
+          isOpen
+          initialCreateOpen
+          selectedCategoryId={newCategoryTarget.categoryId}
+          onClose={closeNewCategoryModal}
+          onSelectCategory={(categoryId) => { void handleSelectNewCategory(categoryId); }}
+        />
+      )}
     </div>
   );
 }

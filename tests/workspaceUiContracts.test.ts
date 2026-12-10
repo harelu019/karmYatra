@@ -133,15 +133,17 @@ test('TodayJournalModal auto-saves with debouncing without a manual Save button 
   assert.match(drilldown, /handleSaveJournal/);
 });
 
-test('EndDayModal runs hooks unconditionally above early returns and renders a two-column desktop split', () => {
+test('EndDayModal runs hooks unconditionally above early returns, renders sections sequentially, and Goal Calendar compact view uses side-by-side columns', () => {
   const endDay = read('src/components/day/EndDayModal.tsx');
+  const kaalchakra = read('src/components/kaalchakra/KaalchakraExperience.tsx');
   const firstReturnIndex = endDay.indexOf('if (!isOpen) return null');
   assert.ok(firstReturnIndex > 0);
   const afterEarlyReturn = endDay.slice(firstReturnIndex);
   assert.doesNotMatch(afterEarlyReturn, /\buseMemo\(/);
   assert.doesNotMatch(afterEarlyReturn, /\buseEffect\(/);
-  assert.match(endDay, /partitionDayReviewSections/);
-  assert.match(endDay, /lg:grid-cols-\[minmax\(0,1\.25fr\)_minmax\(320px,0\.95fr\)\]/);
+  assert.match(endDay, /settings\.dayReviewSections\.filter/);
+  assert.doesNotMatch(endDay, /partitionDayReviewSections/);
+  assert.match(kaalchakra, /<aside className="kc-aside"[\s\S]*<GoalOverview[\s\S]*kc-compact-details/);
 });
 
 test('Goal Calendar uses rounded-square cells without inline event text inside day tiles', () => {
@@ -179,8 +181,12 @@ test('Global W focuses Today tasks list, Shift toggles/inverts bulk selection on
     assert.match(page, /<PowerballActionIsland[\s\S]*open=\{!selecting &&/);
   }
   assert.match(tasks, /FOCUS_TODAY_TASKS_EVENT/);
-  assert.match(tasks, /handleArrowLeftTask/);
+  assert.match(tasks, /useSubtaskPick/);
   assert.match(tasks, /handleUnnestChildTask/);
+  assert.match(home, /useSubtaskPick/);
+  assert.match(home, /handleUnnestChildTask/);
+  assert.match(todayItem, /onArrowLeftTask/);
+  assert.match(gs, /data-subtask-pick-mode/);
 });
 
 test('Tasks sub-tabs keep All, Today, Grid visible with a 4th MoreVertical overflow menu skipped by tab cycling', () => {
@@ -210,8 +216,17 @@ test('Powerball drop line, Action Island layout/Drop/Pause state, keyboard reord
   );
   assert.match(island, /isFocusing[\s\S]*Pause/);
   assert.doesNotMatch(island, /data-action-island-zone="trash"/);
+  assert.doesNotMatch(island, /Day priority/);
+  assert.match(island, /data-action-island-category="__new__"/);
   assert.match(islandActions, /action\.zone === 'drop'/);
 
   assert.doesNotMatch(notFound, /Did you forget to add the page to the router\?/);
   assert.match(notFound, /Page not found/);
+
+  const inspector = read('src/components/today/TaskInspectorDrawer.tsx');
+  assert.match(inspector, /handleDrawerKeyDown/);
+  assert.match(inspector, /event\.key !== 'ArrowRight'/);
+
+  const rowBody = read('src/components/tasks/TaskRowBody.tsx');
+  assert.match(rowBody, /\[subtasksOpen,\s*setSubtasksOpen\]\s*=\s*useState\(true\)/);
 });

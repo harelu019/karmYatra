@@ -16,7 +16,11 @@ interface TodayTaskItemProps {
   childTasks?: readonly SegmentTask[];
   childFocusMinutes?: (childId: string) => number;
   onToggleChildTask?: (childId: string) => void;
+  onUnnestChildTask?: (child: SegmentTask) => void;
   onToggleChecklistItem?: (subtaskId: string) => void;
+  subtaskPickSource?: boolean;
+  subtaskPickCandidate?: boolean;
+  onArrowLeftTask?: (task: SegmentTask) => void;
   onToggleStatus: (id: string) => void | Promise<void>;
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
@@ -39,7 +43,11 @@ export function TodayTaskItem({
   childTasks,
   childFocusMinutes,
   onToggleChildTask,
+  onUnnestChildTask,
   onToggleChecklistItem,
+  subtaskPickSource,
+  subtaskPickCandidate,
+  onArrowLeftTask,
   onToggleStatus,
   onStartFocus,
   onInspect,
@@ -93,6 +101,7 @@ export function TodayTaskItem({
       childFocusMinutes={childFocusMinutes}
       onToggleChildTask={onToggleChildTask}
       onInspectChildTask={(child) => onInspect(child)}
+      onUnnestChildTask={onUnnestChildTask}
       onToggleChecklistItem={onToggleChecklistItem}
       onComplete={handleCheckboxClick}
       onFocus={handlePlayClick}
@@ -135,6 +144,12 @@ export function TodayTaskItem({
               event.preventDefault();
               event.stopPropagation();
               onInspect(task);
+              return;
+            }
+            if (event.key === 'ArrowLeft' && onArrowLeftTask) {
+              event.preventDefault();
+              event.stopPropagation();
+              onArrowLeftTask(task);
             }
           }}
           className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${selecting ? 'cursor-pointer' : ''} ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
@@ -160,6 +175,8 @@ export function TodayTaskItem({
       data-selected={selected || undefined}
       data-active-block={Boolean(activeBlockName) || undefined}
       data-active-scheduled={(scheduledNow && !isCompleted) || undefined}
+      data-subtask-pick-source={subtaskPickSource || undefined}
+      data-subtask-pick-candidate={subtaskPickCandidate || undefined}
       data-task-reorder-content
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button, input, label, a, [role="menuitem"]')) return;

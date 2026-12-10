@@ -117,6 +117,7 @@ export interface UseTasksReturn {
   duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
   editTask: (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => Promise<void>;
   reorderTasks: (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]) => Promise<boolean>;
+  reorderSubtasks: (parentId: string, orderedChildIds: readonly string[]) => Promise<boolean>;
   nestTaskAsSubtask: (childId: string, parentId: string) => Promise<boolean>;
   unnestAndReorderTask: (taskId: string, orderedRootIds?: readonly string[], targetDateId?: string) => Promise<boolean>;
   promoteTasksToTopForDate: (
@@ -714,6 +715,29 @@ function useTasksState(): UseTasksReturn {
     return action.changes.length > 0;
   };
 
+  const reorderSubtasks = async (parentId: string, orderedChildIds: readonly string[]): Promise<boolean> => {
+    if (orderedChildIds.length < 2) return false;
+    const siblings = latestTasks.current.filter(
+      (task) => !task.deletedAt && task.parentTaskId === parentId,
+    );
+    if (siblings.length < 2) return false;
+    const siblingIds = siblings.map((task) => task.id);
+    const requested = orderedChildIds.filter((id) => siblingIds.includes(id));
+    if (requested.length < 2) return false;
+    const action = await commitTaskChanges(
+      commandContext,
+      siblingIds,
+      'Subtasks reordered',
+      (current) => reconcileTaskOrder(
+        current.filter((task) => !task.deletedAt && task.parentTaskId === parentId),
+        requested,
+      ),
+      { skipUnavailable: true },
+    );
+    rememberUndo(action);
+    return action.changes.length > 0;
+  };
+
   const nestTaskAsSubtask = async (childId: string, parentId: string): Promise<boolean> => {
     if (wouldNestCreateCycle(latestTasks.current, childId, parentId)) return false;
     const parent = getTaskById(parentId);
@@ -1281,6 +1305,7 @@ function useTasksState(): UseTasksReturn {
     duplicateTask,
     editTask,
     reorderTasks,
+    reorderSubtasks,
     nestTaskAsSubtask,
     unnestAndReorderTask,
     promoteTasksToTopForDate,
