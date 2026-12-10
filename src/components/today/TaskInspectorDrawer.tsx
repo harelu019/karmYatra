@@ -94,11 +94,19 @@ function InspectorTile({ title, icon: Icon, summary, tone, wide, children }: {
 const fieldSelect = 'min-h-9 w-full min-w-0 rounded-xl border border-input bg-background px-2.5 text-sm focus-visible:outline-ring';
 
 export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline = false, onRestoreFocus, onReschedule }: TaskInspectorDrawerProps) {
-  const { allTasks, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addSubtask, toggleSubtask, deleteSubtask, prepareTaskForFocus } = useTasks();
+  const { allTasks, getTaskById, editTask, editTaskRecurrence, moveTaskDate, deleteTask, duplicateTask, addSubtask, toggleSubtask, deleteSubtask, toggleTaskStatus, unnestAndReorderTask, prepareTaskForFocus } = useTasks();
   const currentTask = useMemo(() => initialTask ? getTaskById(initialTask.id) ?? allTasks.find((item) => item.id === initialTask.id) ?? initialTask : null, [allTasks, getTaskById, initialTask]);
   const lastTask = useRef<SegmentTask | null>(null);
   if (currentTask) lastTask.current = currentTask;
   const task = currentTask ?? lastTask.current;
+  const parentTask = useMemo(
+    () => (task?.parentTaskId ? getTaskById(task.parentTaskId) ?? allTasks.find((item) => item.id === task.parentTaskId && !item.deletedAt) ?? null : null),
+    [allTasks, getTaskById, task?.parentTaskId],
+  );
+  const linkedChildTasks = useMemo(
+    () => (task ? allTasks.filter((item) => !item.deletedAt && item.parentTaskId === task.id) : []),
+    [allTasks, task],
+  );
   const { categories } = useCategories();
   const { goals } = useGoals();
   const { sessions } = useFocusSessions();
@@ -323,6 +331,21 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     <div className="task-inspector-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-5" aria-busy={saving || movingDate}>
       <div className="task-inspector-grid grid items-start gap-2.5" key={task.id}>
         <section className="task-inspector-tile task-inspector-title min-w-0 space-y-3 p-3.5" data-wide>
+          {parentTask && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-lg border border-primary/25 bg-primary/[0.06] px-2.5 py-1.5 text-xs">
+              <span className="min-w-0 truncate text-foreground/85">
+                Subtask of <strong className="font-semibold text-foreground">{parentTask.title}</strong>
+              </span>
+              <button
+                type="button"
+                disabled={saving || movingDate}
+                onClick={() => run(unnestAndReorderTask(task.id), 'Could not detach subtask')}
+                className="shrink-0 font-semibold text-primary hover:underline focus-visible:outline-ring"
+              >
+                Move out
+              </button>
+            </div>
+          )}
           <div className="space-y-1.5">
             <Label htmlFor={controlsId + '-title'}>Title</Label>
             <Input ref={titleInput} id={controlsId + '-title'} value={draft.title} disabled={saving} autoComplete="off"
@@ -444,7 +467,42 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
             placeholder="Add notes or equations…" onChange={(event) => update('notes', event.target.value)} />
         </InspectorTile>
 
-        <InspectorTile title="Checklist" icon={ClipboardList} tone="activity" summary={completedSubtasks + ' of ' + subtasks.length + ' completed'} wide>
+        <InspectorTile
+          title={linkedChildTasks.length > 0 ? 'Subtasks & checklist' : 'Checklist'}
+          icon={ClipboardList}
+          tone="activity"
+          summary={`${completedSubtasks + linkedChildTasks.filter((item) => item.status === 'finished').length} of ${subtasks.length + linkedChildTasks.length} completed`}
+          wide
+        >
+          {linkedChildTasks.length > 0 && (
+            <ul className="divide-y divide-border/50 rounded-lg border border-border/50 bg-background/40 px-2.5">
+              {linkedChildTasks.map((child) => {
+                const done = child.status === 'finished';
+                return (
+                  <li key={child.id} className="flex items-center gap-2 py-2">
+                    <button
+                      type="button"
+                      onClick={() => run(toggleTaskStatus(child.id), 'Could not update subtask')}
+                      aria-pressed={done}
+                      className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
+                    >
+                      <span aria-hidden="true" data-checked={done} className="task-completion-checkbox size-4">
+                        <Check />
+                      </span>
+                      <span className={done ? 'min-w-0 break-words text-muted-foreground line-through' : 'min-w-0 break-words font-medium'}>{child.title}</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => run(unnestAndReorderTask(child.id), 'Could not move subtask out')}
+                      className="shrink-0 rounded px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-muted hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      Move out
+                    </button>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
           {subtasks.length > 0 && <ul className="divide-y divide-border/50">
             {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-1.5">
               <button type="button" onClick={() => run(toggleSubtask(task.id, item.id), 'Could not update subtask')}

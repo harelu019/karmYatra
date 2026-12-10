@@ -9,7 +9,16 @@ export interface TaskUndoChange {
   mutationId: string;
   previousMutationId?: string;
 }
-export interface TaskUndoAction { uid: string; label: string; changes: TaskUndoChange[] }
+export interface TaskUndoSideEffect {
+  undo: () => Promise<void>;
+  redo: () => Promise<void>;
+}
+export interface TaskUndoAction {
+  uid: string;
+  label: string;
+  changes: TaskUndoChange[];
+  sideEffect?: TaskUndoSideEffect;
+}
 
 export function makeTaskUndo(task: SegmentTask, patch: Record<string, unknown>, mutationId: string, afterTask?: SegmentTask): TaskUndoChange {
   const before: Record<string, unknown> = {};

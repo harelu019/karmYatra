@@ -10,23 +10,42 @@ import {
   TASK_REORDER_DRAG_DISTANCE,
   type TaskRowPress,
 } from '@/utils/taskReorderGesture';
+import {
+  buildOrderedIdsForGap,
+  computeGapOffsets,
+  resolvePowerballHover,
+  type PowerballActionIslandZone,
+  type PowerballDropResolution,
+  type PowerballRowBox,
+} from '@/utils/taskPowerballDrag';
+import { hitTestPowerballIsland } from '@/components/tasks/PowerballActionIsland';
 import { crossedIntoTodayAgenda, sendTodayAgendaDrag, TODAY_AGENDA_CLOSED } from '@/utils/todayAgendaDrop';
 
 const ROW = '[data-task-reorder-row]';
 const CONTENT = '[data-task-reorder-content]';
 const OPEN = '[data-task-open]';
-const CONTROL = 'button, a, input, select, textarea, label, [draggable="true"], [contenteditable="true"], [data-task-notes]';
+const SUBTASK_DRAG = '[data-subtask-drag-id]';
+const SUBTASK_OPEN = '[data-subtask-open]';
+const IMMEDIATE_DRAG = '[data-task-drag-immediate]';
+const CONTROL = 'button, a, input, select, textarea, label, [draggable="true"], [contenteditable="true"], [data-task-notes], [data-task-subtasks]';
 
-interface ReorderOptions {
+export interface ReorderOptions {
   ids: string[];
   busy: boolean;
   scope?: string;
+  mode?: 'reorder' | 'powerball';
+  allowGapReorder?: boolean;
+  allowNesting?: boolean;
+  disabledNestIds?: ReadonlySet<string>;
   scheduleInTodayAgenda?: boolean;
   scrollContainer?: string;
   onStart?: () => void;
   onReorder: (ids: string[]) => void;
   onCommit: () => void;
   onCancel: () => void;
+  onNestAsSubtask?: (childId: string, parentId: string) => void | Promise<unknown>;
+  onUnnestToGap?: (taskId: string, orderedRootIds: string[]) => void | Promise<unknown>;
+  onIslandAction?: (taskId: string, action: PowerballActionIslandZone) => void | Promise<unknown>;
 }
 
 interface Tap {
@@ -36,23 +55,31 @@ interface Tap {
 }
 
 interface Drag {
+  mode: 'reorder' | 'powerball';
   list: HTMLElement;
   row: HTMLElement;
+  subtaskEl: HTMLElement | null;
   content: HTMLElement;
   rows: HTMLElement[];
   scroll: HTMLElement | null;
   bottomNav: HTMLElement | null;
   offset: number;
   id: string;
+  label: string;
+  isSubtask: boolean;
+  parentId?: string;
   startX: number;
   x: number;
   y: number;
   agenda: HTMLElement | null;
   ghost: HTMLElement | null;
+  powerball: HTMLElement | null;
+  ballCaption: HTMLElement | null;
   frame: number;
   time: number;
   index: number;
   initialIndex: number;
+  lastResolution: PowerballDropResolution;
 }
 
 interface Press {
@@ -60,19 +87,58 @@ interface Press {
   stop: () => void;
 }
 
-function rowFor(target: EventTarget | null, list: HTMLElement): HTMLElement | null {
-  if (!(target instanceof Element)) return null;
-  const row = target.closest<HTMLElement>(ROW);
-  const control = target.closest(CONTROL);
-  return row?.parentElement === list && (!control || control.matches(OPEN)) ? row : null;
+interface DragTargetMatch {
+  id: string;
+  row: HTMLElement;
+  subtaskEl: HTMLElement | null;
+  isSubtask: boolean;
+  parentId?: string;
+  immediateTouchDrag: boolean;
+  openTarget: HTMLElement | null;
+  label: string;
 }
 
-function openRow(row: HTMLElement) {
-  const button = row.querySelector<HTMLButtonElement>(OPEN);
-  if (button?.isConnected) {
-    button.focus({ preventScroll: true });
-    button.click();
+function matchDragTarget(target: EventTarget | null, list: HTMLElement, mode: 'reorder' | 'powerball'): DragTargetMatch | null {
+  if (!(target instanceof Element)) return null;
+  const row = target.closest<HTMLElement>(ROW);
+  if (!row || row.parentElement !== list) return null;
+
+  if (mode === 'powerball') {
+    const subtaskEl = target.closest<HTMLElement>(SUBTASK_DRAG);
+    if (subtaskEl && row.contains(subtaskEl)) {
+      const subtaskId = subtaskEl.dataset.subtaskDragId;
+      const immediate = Boolean(target.closest(IMMEDIATE_DRAG));
+      const control = target.closest('button, a, input, select, textarea, label, [contenteditable="true"]');
+      if (subtaskId && (!control || control.matches(SUBTASK_OPEN) || immediate)) {
+        return {
+          id: subtaskId,
+          row,
+          subtaskEl,
+          isSubtask: true,
+          parentId: subtaskEl.dataset.subtaskParentId || row.dataset.taskReorderRow,
+          immediateTouchDrag: immediate,
+          openTarget: control?.matches(SUBTASK_OPEN) ? (control as HTMLElement) : null,
+          label: subtaskEl.dataset.reorderLabel || subtaskEl.querySelector(SUBTASK_OPEN)?.textContent || 'Subtask',
+        };
+      }
+      return null;
+    }
   }
+
+  const taskId = row.dataset.taskReorderRow;
+  if (!taskId) return null;
+  const control = target.closest(CONTROL);
+  if (control && !control.matches(OPEN)) return null;
+
+  return {
+    id: taskId,
+    row,
+    subtaskEl: null,
+    isSubtask: false,
+    immediateTouchDrag: Boolean(target.closest(IMMEDIATE_DRAG)),
+    openTarget: control?.matches(OPEN) ? (control as HTMLElement) : target.closest<HTMLElement>(OPEN),
+    label: row.dataset.reorderLabel ?? row.querySelector(OPEN)?.textContent ?? 'Task',
+  };
 }
 
 function moveId(ids: string[], from: number, to: number): string[] {
@@ -81,17 +147,38 @@ function moveId(ids: string[], from: number, to: number): string[] {
   return order;
 }
 
-/** Match the held pointer to layout slots even when the workspace scrolls under it. */
+function islandActionEquals(a: PowerballActionIslandZone | null, b: PowerballActionIslandZone | null): boolean {
+  if (a === b) return true;
+  if (!a || !b || a.zone !== b.zone) return false;
+  if (a.zone === 'priority' && b.zone === 'priority') return a.level === b.level;
+  if (a.zone === 'category' && b.zone === 'category') return a.categoryId === b.categoryId;
+  return true;
+}
+
+/**
+ * Unifies pointer task drag gestures across simple Y-reorder lists (Focus Queue)
+ * and XY Powerball drag/gap-split/subtask-nest/action-island lists (Today & Tasks).
+ */
 export function useTaskReorderGesture(options: ReorderOptions) {
   const { settings } = useSettings();
+  const mode = options.mode ?? 'reorder';
   const latest = useRef(options);
   latest.current = options;
   const press = useRef<Press | null>(null);
   const tap = useRef<Tap | null>(null);
   const drag = useRef<Drag | null>(null);
   const suppressClick = useRef(false);
+  const lastIslandZone = useRef<PowerballActionIslandZone | null>(null);
   const [activeId, setActiveId] = useState<string>();
+  const [hoveredIslandAction, setHoveredIslandAction] = useState<PowerballActionIslandZone | null>(null);
   const [announcement, setAnnouncement] = useState('');
+
+  function updateIslandHover(next: PowerballActionIslandZone | null) {
+    if (!islandActionEquals(lastIslandZone.current, next)) {
+      lastIslandZone.current = next;
+      setHoveredIslandAction(next);
+    }
+  }
 
   function clearTap() {
     if (!tap.current) return;
@@ -110,19 +197,123 @@ export function useTaskReorderGesture(options: ReorderOptions) {
   function syncRows(active: Drag) {
     const ids = new Set(latest.current.ids);
     active.rows = Array.from(active.list.children).filter((child): child is HTMLElement =>
-      child instanceof HTMLElement && ids.has(child.dataset.taskReorderRow ?? '')
+      child instanceof HTMLElement && ids.has(child.dataset.taskReorderRow ?? ''),
     );
-    active.index = active.rows.indexOf(active.row);
+    active.index = active.isSubtask ? -1 : active.rows.indexOf(active.row);
   }
 
-  function position(active: Drag, reorder: boolean) {
+  function clearPowerballVisuals(active: Drag) {
+    for (const row of active.rows) {
+      row.style.removeProperty('transform');
+      delete row.dataset.powerballNestTarget;
+      delete row.dataset.powerballSource;
+    }
+    if (active.subtaskEl) {
+      delete active.subtaskEl.dataset.taskSubtaskDragging;
+    }
+    delete active.list.dataset.taskPowerballDragging;
+    active.powerball?.remove();
+    active.powerball = null;
+    active.ballCaption = null;
+    updateIslandHover(null);
+  }
+
+  function positionPowerballClone(active: Drag) {
+    const ball = active.powerball;
+    if (!ball) return;
+    const width = ball.offsetWidth || 52;
+    const height = ball.offsetHeight || 52;
+    const tx = Math.round(active.x - width / 2);
+    const ty = Math.round(active.y - height / 2);
+    ball.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+  }
+
+  function updatePowerballState(active: Drag): PowerballDropResolution {
+    positionPowerballClone(active);
+    const across = overAgendaSide(active);
+    const agendaTarget = across ? agendaAt(active.x, active.y) : null;
+    showAgendaDrag(active, agendaTarget);
+
+    // Measure un-transformed layout coords (`offsetTop` / `offsetHeight`) so gap transforms never cause feedback jitter.
+    const listRect = active.list.getBoundingClientRect();
+    const listContentTop = listRect.top + active.list.clientTop;
+    const disabledNest = latest.current.disabledNestIds;
+    const boxes: PowerballRowBox[] = active.rows.map((row, index) => {
+      const top = listContentTop + row.offsetTop;
+      const height = row.offsetHeight;
+      const rowId = row.dataset.taskReorderRow ?? '';
+      return {
+        id: rowId,
+        index,
+        top,
+        bottom: top + height,
+        height,
+        nestAllowed: !disabledNest?.has(rowId),
+      };
+    });
+
+    const islandZone = agendaTarget ? null : hitTestPowerballIsland(active.x, active.y);
+    const allowGap = latest.current.allowGapReorder ?? true;
+    const allowNest = latest.current.allowNesting ?? true;
+
+    const hover = resolvePowerballHover({
+      x: active.x,
+      y: active.y,
+      listLeft: listRect.left,
+      listRight: listRect.right,
+      rows: boxes,
+      draggedId: active.id,
+      draggedIndex: active.initialIndex,
+      isSubtaskDrag: active.isSubtask,
+      draggedParentId: active.parentId,
+      allowGapReorder: allowGap,
+      allowNesting: allowNest,
+      agendaTargetActive: Boolean(agendaTarget),
+      islandZone,
+    });
+
+    const offsets = computeGapOffsets(boxes, hover.gapIndex);
+    active.rows.forEach((row, index) => {
+      const offset = offsets[index] ?? 0;
+      if (offset) row.style.transform = `translate3d(0, ${offset}px, 0)`;
+      else row.style.removeProperty('transform');
+
+      const rowId = row.dataset.taskReorderRow ?? '';
+      if (hover.nestParentId && rowId === hover.nestParentId) {
+        row.dataset.powerballNestTarget = 'true';
+      } else {
+        delete row.dataset.powerballNestTarget;
+      }
+    });
+
+    updateIslandHover(hover.resolution.kind === 'island' ? hover.resolution.action : null);
+
+    if (active.powerball) {
+      if (hover.resolution.kind === 'nest') active.powerball.dataset.tone = 'nest';
+      else if (hover.resolution.kind === 'gap') active.powerball.dataset.tone = 'gap';
+      else if (hover.resolution.kind === 'island') {
+        active.powerball.dataset.tone = hover.resolution.action.zone === 'trash' ? 'trash' : 'action';
+      } else {
+        active.powerball.dataset.tone = 'neutral';
+      }
+    }
+
+    active.lastResolution = hover.resolution;
+    return hover.resolution;
+  }
+
+  function positionSimpleReorder(active: Drag, reorder: boolean) {
     const top = active.list.getBoundingClientRect().top + active.list.clientTop;
     const dragTop = active.y - active.offset;
     const translate = dragTop - top - active.row.offsetTop;
     active.content.style.translate = `0 ${translate}px`;
     if (!reorder || active.index < 0) return active.index;
-    const to = taskReorderTargetIndex(active.rows.length, active.index, dragTop - top + active.row.offsetHeight / 2,
-      (index) => active.rows[index].offsetTop + active.rows[index].offsetHeight / 2);
+    const to = taskReorderTargetIndex(
+      active.rows.length,
+      active.index,
+      dragTop - top + active.row.offsetHeight / 2,
+      (index) => active.rows[index].offsetTop + active.rows[index].offsetHeight / 2,
+    );
     if (to !== active.index) {
       const ids = active.rows.map((row) => row.dataset.taskReorderRow!);
       latest.current.onReorder(moveId(ids, active.index, to));
@@ -132,7 +323,8 @@ export function useTaskReorderGesture(options: ReorderOptions) {
 
   function agendaAt(x: number, y: number) {
     return latest.current.scheduleInTodayAgenda && document.documentElement.dataset.todayAgendaOpen === 'true'
-      ? document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-today-agenda-drop]') ?? null : null;
+      ? document.elementFromPoint(x, y)?.closest<HTMLElement>('[data-today-agenda-drop]') ?? null
+      : null;
   }
 
   function showAgendaDrag(active: Drag, target: HTMLElement | null) {
@@ -145,14 +337,16 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       active.ghost?.remove();
       active.ghost = null;
       delete active.row.dataset.taskReorderScheduling;
+      if (active.powerball) active.powerball.style.opacity = '';
       return;
     }
     target.dataset.taskReorderScrolling = '';
     active.row.dataset.taskReorderScheduling = '';
+    if (active.powerball) active.powerball.style.opacity = '0';
     if (!active.ghost) {
       const ghost = document.createElement('div');
       ghost.className = 'task-reorder-agenda-ghost';
-      ghost.textContent = active.row.dataset.reorderLabel ?? active.row.querySelector(OPEN)?.textContent ?? 'Task';
+      ghost.textContent = active.label;
       ghost.setAttribute('aria-hidden', 'true');
       document.body.appendChild(ghost);
       active.ghost = ghost;
@@ -172,6 +366,34 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       active.frame = 0;
       const elapsed = Math.min(34, now - active.time || 16);
       active.time = now;
+
+      if (active.mode === 'powerball') {
+        const res = updatePowerballState(active);
+        const scroll = active.agenda ?? (res.kind === 'island' ? null : active.scroll);
+        if (scroll) {
+          const viewport = scroll.getBoundingClientRect();
+          const islandEl = document.querySelector<HTMLElement>('[data-powerball-island] .powerball-action-island');
+          const bottomObstacle = active.agenda
+            ? undefined
+            : (islandEl?.getBoundingClientRect() ?? active.bottomNav?.getBoundingClientRect());
+          const bottom = bottomObstacle?.height ? Math.min(viewport.bottom, bottomObstacle.top - 8) : viewport.bottom;
+          const speed = taskReorderEdgeSpeed(active.y, viewport.top, bottom);
+          if (speed && (active.agenda || !overAgendaSide(active))) {
+            const list = active.list.getBoundingClientRect();
+            const available = active.agenda ? Infinity : speed < 0 ? viewport.top - list.top : list.bottom - bottom;
+            if (available > 0) {
+              const previous = scroll.scrollTop;
+              scroll.scrollTop += Math.sign(speed) * Math.min(available, Math.max(1, Math.abs(speed) * elapsed / 1000));
+              if (scroll.scrollTop !== previous) schedule(active);
+            }
+          }
+        }
+        if (active.agenda) {
+          sendTodayAgendaDrag(active.agenda, { kind: 'preview', taskId: active.id, y: active.y });
+        }
+        return;
+      }
+
       const across = overAgendaSide(active);
       const target = across ? agendaAt(active.x, active.y) : null;
       showAgendaDrag(active, target);
@@ -192,7 +414,7 @@ export function useTaskReorderGesture(options: ReorderOptions) {
         }
       }
       if (target) sendTodayAgendaDrag(target, { kind: 'preview', taskId: active.id, y: active.y });
-      else if (!across) position(active, true);
+      else if (!across) positionSimpleReorder(active, true);
     });
   }
 
@@ -202,31 +424,47 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     drag.current = null;
     window.cancelAnimationFrame(active.frame);
     showAgendaDrag(active, null);
-    active.content.style.removeProperty('translate');
+    if (active.mode === 'powerball') {
+      clearPowerballVisuals(active);
+    } else {
+      active.content.style.removeProperty('translate');
+    }
     delete active.row.dataset.taskReorderActive;
     if (active.scroll) delete active.scroll.dataset.taskReorderScrolling;
     setActiveId(undefined);
+
+    if (active.mode === 'powerball') {
+      if (!keepOrder) {
+        latest.current.onCancel();
+      }
+      return;
+    }
+
     if (keepOrder) {
-      if (index !== undefined && index >= 0 && index !== active.initialIndex) announce(active.row, index, active.rows.length);
+      if (index !== undefined && index >= 0 && index !== active.initialIndex) announce(active.label, index, active.rows.length);
       latest.current.onCommit();
     } else {
       latest.current.onCancel();
     }
   }
 
-  function announce(row: HTMLElement, index: number, length: number) {
-    setAnnouncement(`${row.dataset.reorderLabel ?? row.querySelector(OPEN)?.textContent ?? 'Task'}, position ${index + 1} of ${length}`);
+  function announce(label: string, index: number, length: number) {
+    setAnnouncement(`${label}, position ${index + 1} of ${length}`);
   }
 
   useLayoutEffect(() => {
     const active = drag.current;
     if (!active) return;
     syncRows(active);
-    if (active.index < 0 || options.busy) {
+    const invalidRoot = !active.isSubtask && active.index < 0;
+    const invalidSubtask = active.isSubtask && !active.row.isConnected;
+    if (invalidRoot || invalidSubtask || options.busy) {
       press.current?.stop();
       stopDrag(false);
+    } else if (active.mode === 'powerball') {
+      updatePowerballState(active);
     } else if (!active.agenda && !overAgendaSide(active)) {
-      position(active, false);
+      positionSimpleReorder(active, false);
     }
   });
 
@@ -240,25 +478,20 @@ export function useTaskReorderGesture(options: ReorderOptions) {
 
   function onPointerDownCapture(event: PointerEvent<HTMLElement>) {
     if (!event.isPrimary || event.button !== 0) return;
-    // A fresh primary press can recover from a release intercepted by a popup
-    // or by the browser before we received it.
     if (press.current) resetGesture();
     suppressClick.current = false;
     const list = event.currentTarget;
-    const selected = rowFor(event.target, list);
-    const taskId = selected?.dataset.taskReorderRow;
+    const match = matchDragTarget(event.target, list, mode);
     const canSchedule = options.scheduleInTodayAgenda && document.documentElement.dataset.todayAgendaOpen === 'true';
-    if (!selected || !taskId || options.busy || (options.ids.length < 2 && !canSchedule)) {
+    const minItems = mode === 'powerball' ? 1 : 2;
+    if (!match || options.busy || (options.ids.length < minItems && !canSchedule && !match.isSubtask)) {
       clearTap();
       return;
     }
-    const row = selected;
-    const id = taskId;
-    const title = event.target instanceof Element ? event.target.closest<HTMLElement>(OPEN) : null;
+
+    const { row, id, subtaskEl, isSubtask, parentId, immediateTouchDrag, openTarget, label } = match;
     const pressInfo = { id, pointerType: event.pointerType, x: event.clientX, y: event.clientY, time: event.timeStamp };
     const second = Boolean(tap.current && isTaskRowDoublePress(tap.current.press, pressInfo));
-    // A primed touch row needs touch-action set before the second pointerdown.
-    // Stay primed until the browser has finished dispatching that event.
     if (second) {
       window.clearTimeout(tap.current!.timer);
       event.preventDefault();
@@ -290,27 +523,81 @@ export function useTaskReorderGesture(options: ReorderOptions) {
         clearTap();
         active.x = next.clientX;
         active.y = next.clientY;
+        if (active.mode === 'powerball') {
+          const resolution = updatePowerballState(active);
+          if (resolution.kind === 'agenda' && active.agenda) {
+            sendTodayAgendaDrag(active.agenda, { kind: 'drop', taskId: active.id, y: active.y });
+            stopDrag(false);
+            return;
+          }
+          const currentRootIds = active.rows.map((item) => item.dataset.taskReorderRow!);
+          stopDrag(false);
+          if (resolution.kind === 'island') {
+            void latest.current.onIslandAction?.(active.id, resolution.action);
+            return;
+          }
+          if (resolution.kind === 'nest') {
+            void latest.current.onNestAsSubtask?.(active.id, resolution.parentId);
+            setAnnouncement(`Added ${active.label} as subtask`);
+            return;
+          }
+          if (resolution.kind === 'gap') {
+            const orderedIds = buildOrderedIdsForGap(
+              currentRootIds,
+              active.id,
+              active.initialIndex,
+              resolution.gapIndex,
+            );
+            if (active.isSubtask) {
+              void latest.current.onUnnestToGap?.(active.id, orderedIds);
+              setAnnouncement(`Moved ${active.label} to main list`);
+            } else {
+              const targetIdx = orderedIds.indexOf(active.id);
+              latest.current.onReorder(orderedIds);
+              latest.current.onCommit();
+              if (targetIdx >= 0 && targetIdx !== active.initialIndex) {
+                announce(active.label, targetIdx, orderedIds.length);
+              }
+            }
+            return;
+          }
+          latest.current.onCancel();
+          return;
+        }
+
         const across = overAgendaSide(active);
         const target = across ? agendaAt(active.x, active.y) : null;
         if (target) sendTodayAgendaDrag(target, { kind: 'drop', taskId: active.id, y: active.y });
         if (across) stopDrag(false);
-        else stopDrag(true, position(active, true));
+        else stopDrag(true, positionSimpleReorder(active, true));
         return;
       }
-      if (moved || rowFor(document.elementFromPoint(next.clientX, next.clientY), list) !== row) {
+
+      const targetMatch = matchDragTarget(document.elementFromPoint(next.clientX, next.clientY), list, mode);
+      if (moved || !targetMatch || targetMatch.id !== id) {
         clearTap();
         return;
       }
-      const releasedOnTitle = Boolean(title && title.contains(document.elementFromPoint(next.clientX, next.clientY)));
-      if (second) {
+      const releasedOnTitle = Boolean(openTarget && openTarget.contains(document.elementFromPoint(next.clientX, next.clientY)));
+      const triggerOpen = () => {
+        if (!releasedOnTitle || !openTarget?.isConnected) return;
+        openTarget.focus({ preventScroll: true });
+        openTarget.click();
+      };
+
+      if (second || immediateTouchDrag || pressInfo.pointerType !== 'touch') {
         clearTap();
-        if (releasedOnTitle) openRow(row);
+        triggerOpen();
         return;
       }
       row.dataset.taskReorderPrimed = pressInfo.pointerType;
       tap.current = {
-        press: { ...pressInfo, x: next.clientX, y: next.clientY, time: next.timeStamp }, row,
-        timer: window.setTimeout(() => { clearTap(); if (releasedOnTitle) openRow(row); }, TASK_REORDER_DOUBLE_PRESS_MS),
+        press: { ...pressInfo, x: next.clientX, y: next.clientY, time: next.timeStamp },
+        row,
+        timer: window.setTimeout(() => {
+          clearTap();
+          triggerOpen();
+        }, TASK_REORDER_DOUBLE_PRESS_MS),
       };
     }
 
@@ -322,20 +609,80 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       }
       const distance = Math.hypot(next.clientX - pressInfo.x, next.clientY - pressInfo.y);
       moved ||= distance >= TASK_REORDER_DRAG_DISTANCE;
-      if (!drag.current && !canStartTaskRowDrag(pressInfo.pointerType, second, distance)) return;
+      const canDrag = immediateTouchDrag
+        ? distance >= TASK_REORDER_DRAG_DISTANCE
+        : canStartTaskRowDrag(pressInfo.pointerType, second, distance);
+      if (!drag.current && !canDrag) return;
+
       if (!drag.current) {
         const content = row.querySelector<HTMLElement>(CONTENT);
-        if (!content || latest.current.busy || !latest.current.ids.includes(id)) return;
+        if (!content || latest.current.busy || (!isSubtask && !latest.current.ids.includes(id))) return;
         const scroll = list.closest<HTMLElement>(latest.current.scrollContainer ?? '#workspace-main');
+
+        let powerball: HTMLElement | null = null;
+        let ballCaption: HTMLElement | null = null;
+        if (mode === 'powerball') {
+          const portalTarget = document.querySelector('.lumina-app-frame') ?? document.body;
+          powerball = document.createElement('div');
+          powerball.className = 'task-powerball';
+          powerball.setAttribute('aria-hidden', 'true');
+          powerball.dataset.tone = 'neutral';
+
+          const core = document.createElement('span');
+          core.className = 'task-powerball-core';
+          const initial = (label.trim().slice(0, 2) || '•').toUpperCase();
+          core.textContent = initial;
+
+          ballCaption = document.createElement('span');
+          ballCaption.className = 'task-powerball-caption';
+          ballCaption.textContent = label;
+
+          powerball.appendChild(core);
+          powerball.appendChild(ballCaption);
+          const tx = Math.round(next.clientX - 26);
+          const ty = Math.round(next.clientY - 26);
+          powerball.style.transform = `translate3d(${tx}px, ${ty}px, 0)`;
+          portalTarget.appendChild(powerball);
+          requestAnimationFrame(() => {
+            if (powerball?.isConnected) powerball.dataset.morphed = 'true';
+          });
+        }
+
         const active: Drag = {
-          id, startX: pressInfo.x, x: next.clientX, agenda: null, ghost: null,
-          list, row, content, rows: [], index: -1, initialIndex: latest.current.ids.indexOf(id), scroll,
+          mode,
+          id,
+          label,
+          isSubtask,
+          parentId,
+          startX: pressInfo.x,
+          x: next.clientX,
+          agenda: null,
+          ghost: null,
+          powerball,
+          ballCaption,
+          list,
+          row,
+          subtaskEl,
+          content,
+          rows: [],
+          index: -1,
+          initialIndex: isSubtask ? -1 : latest.current.ids.indexOf(id),
+          scroll,
           bottomNav: latest.current.scrollContainer ? null : document.querySelector<HTMLElement>('[data-workspace-bottom-nav]'),
           offset: pressInfo.y - row.getBoundingClientRect().top,
-          y: next.clientY, frame: 0, time: next.timeStamp,
+          y: next.clientY,
+          frame: 0,
+          time: next.timeStamp,
+          lastResolution: { kind: 'cancel' },
         };
+
         latest.current.onStart?.();
         drag.current = active;
+        if (mode === 'powerball') {
+          list.dataset.taskPowerballDragging = 'true';
+          if (subtaskEl) subtaskEl.dataset.taskSubtaskDragging = 'true';
+          else row.dataset.powerballSource = 'true';
+        }
         row.dataset.taskReorderActive = '';
         if (scroll) scroll.dataset.taskReorderScrolling = '';
         syncRows(active);
@@ -361,10 +708,15 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       if (next.pointerId === pointerId) cancel();
     }, { signal, capture: true });
     window.addEventListener('blur', cancel, { signal });
-    document.addEventListener('visibilitychange', () => { if (document.hidden) cancel(); }, { signal });
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) cancel();
+    }, { signal });
     window.addEventListener('keydown', (key) => {
       if (key.key !== 'Escape' || !drag.current) return;
-      if (latest.current.onStart) { key.preventDefault(); key.stopImmediatePropagation(); }
+      if (latest.current.onStart || drag.current.mode === 'powerball') {
+        key.preventDefault();
+        key.stopImmediatePropagation();
+      }
       cancel();
     }, { signal, capture: true });
   }
@@ -385,17 +737,26 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     };
     const up = matches('list:moveUp');
     if (!up && !matches('list:moveDown')) return;
-    const row = rowFor(event.target, event.currentTarget);
-    const from = row ? options.ids.indexOf(row.dataset.taskReorderRow ?? '') : -1;
+    const row = event.target instanceof Element ? event.target.closest<HTMLElement>(ROW) : null;
+    if (!row || row.parentElement !== event.currentTarget) return;
+    const from = options.ids.indexOf(row.dataset.taskReorderRow ?? '');
     const to = from + (up ? -1 : 1);
-    if (!row || from < 0) return;
-    if (to < 0 || to >= options.ids.length) { event.preventDefault(); return; }
+    if (from < 0) return;
+    if (to < 0 || to >= options.ids.length) {
+      event.preventDefault();
+      return;
+    }
     event.preventDefault();
     clearTap();
     options.onReorder(moveId(options.ids, from, to));
     options.onCommit();
-    announce(row, to, options.ids.length);
+    announce(row.dataset.reorderLabel ?? row.querySelector(OPEN)?.textContent ?? 'Task', to, options.ids.length);
   }
 
-  return { activeId, announcement, handlers: { onPointerDownCapture, onClickCapture, onKeyDown } };
+  return {
+    activeId,
+    hoveredIslandAction,
+    announcement,
+    handlers: { onPointerDownCapture, onClickCapture, onKeyDown },
+  };
 }

@@ -66,13 +66,16 @@ import {
 import {
   assertTaskDate,
   normalizeRecurrenceRule,
+  planPriorityPromotionOrder,
   reconcileTaskOrder,
   taskEditFields,
+  wouldNestCreateCycle,
   type BulkTaskEdits,
   type TaskEdits,
+  type TaskPatch,
 } from '../utils/taskCommandRules';
-import type { TaskUndoAction } from '../utils/taskRecovery';
-import { compareTaskManualOrder, taskTimestamp } from '../utils/taskLists';
+import type { TaskUndoAction, TaskUndoSideEffect } from '../utils/taskRecovery';
+import { compareTaskManualOrder, isUnscheduledTask, taskTimestamp } from '../utils/taskLists';
 import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
 export type { TaskEdits } from '../utils/taskCommandRules';
 
@@ -114,6 +117,14 @@ export interface UseTasksReturn {
   duplicateTask: (taskId: string) => Promise<SegmentTask | void>;
   editTask: (taskId: string, edits: TaskEdits, expected?: Partial<SegmentTask>, scope?: TaskEditScope) => Promise<void>;
   reorderTasks: (reorderedTasks: SegmentTask[], baselineVisibleIds?: readonly string[]) => Promise<boolean>;
+  nestTaskAsSubtask: (childId: string, parentId: string) => Promise<boolean>;
+  unnestAndReorderTask: (taskId: string, orderedRootIds?: readonly string[], targetDateId?: string) => Promise<boolean>;
+  promoteTasksToTopForDate: (
+    dateId: string,
+    priorityIds: readonly string[],
+    options?: { label?: string; recordUndo?: boolean; sideEffect?: TaskUndoSideEffect },
+  ) => Promise<boolean>;
+  recordUndoSideEffect: (label: string, sideEffect: TaskUndoSideEffect) => void;
   setTaskQuadrant: (taskId: string, quadrant: 'do_first' | 'schedule' | 'delegate' | 'eliminate' | null) => Promise<void>;
   toggleTaskStatus: (taskId: string) => Promise<void>;
   setTaskStatus: (taskId: string, status: TaskStatus) => Promise<void>;
@@ -192,7 +203,13 @@ function useTasksState(): UseTasksReturn {
     if (!action || action.uid !== uid) return;
     historyBusy.current = true;
     try {
-      const inverse = await replayTaskChanges(commandContext, action);
+      const inverse = action.changes.length
+        ? await replayTaskChanges(commandContext, action)
+        : { uid: action.uid, label: action.label, changes: [] };
+      if (action.sideEffect) {
+        await (direction === 'undo' ? action.sideEffect.undo : action.sideEffect.redo)();
+        inverse.sideEffect = action.sideEffect;
+      }
       if (activeUid.current !== action.uid) return;
       source.current = source.current.filter((item) => item !== action);
       destination.current = [...destination.current.slice(-19), inverse];
@@ -203,12 +220,16 @@ function useTasksState(): UseTasksReturn {
   async function undoLastTaskAction(): Promise<void> { await travelTaskHistory('undo'); }
   async function redoLastTaskAction(): Promise<void> { await travelTaskHistory('redo'); }
   function rememberUndo(action: TaskUndoAction) {
-    if (activeUid.current !== action.uid || !action.changes.length) return;
+    if (activeUid.current !== action.uid || (!action.changes.length && !action.sideEffect)) return;
     undoStack.current = [...undoStack.current.slice(-19), action];
     redoStack.current = [];
     setUndoCount(undoStack.current.length);
     setRedoCount(0);
   }
+  const recordUndoSideEffect = (label: string, sideEffect: TaskUndoSideEffect) => {
+    if (!uid || activeUid.current !== uid) return;
+    rememberUndo({ uid, label, changes: [], sideEffect });
+  };
   const [templateSnapshot, setTemplateSnapshot] = useState({ uid, templates: cachedTemplates });
   const taskTemplates = templateSnapshot.uid === uid ? templateSnapshot.templates : cachedTemplates;
   const [loading, setLoading] = useState(cached === null);
@@ -466,6 +487,7 @@ function useTasksState(): UseTasksReturn {
       ...(task.priority ? { priority: task.priority } : {}),
       ...(task.dueDate ? { dueDate: task.dueDate } : {}),
       ...(Array.isArray(task.subtasks) ? { subtasks: task.subtasks } : {}),
+      ...(task.parentTaskId ? { parentTaskId: task.parentTaskId } : {}),
       ...(Array.isArray(task.tags) ? { tags: task.tags } : {}),
       ...(recurrence ? { recurrence } : {}),
       ...(task.templateId ? { templateId: task.templateId } : {}),
@@ -562,29 +584,92 @@ function useTasksState(): UseTasksReturn {
     }
     if (clearTemplateLink) Object.assign(patch, { linkedTemplateId: undefined, linkedTemplateName: undefined, resolved: undefined });
     if (!Object.keys(patch).length && date === undefined) return;
+
+    const primarySet = new Set(taskIds);
+    // Keep pending child subtasks attached to a rescheduled parent, and un-nest if moved alone away from its parent.
+    const movedChildIds = date !== undefined
+      ? tasks.filter((item) => item.status === 'pending' && item.parentTaskId && primarySet.has(item.parentTaskId) && !primarySet.has(item.id)).map((item) => item.id)
+      : [];
+    const targetIds = [...new Set([...taskIds, ...movedChildIds])];
+
+    const shouldPromotePriority = Boolean(
+      settings.prioritizeTopTasksOnTop
+      && !expected
+      && date === undefined
+      && patch.priority !== undefined,
+    );
+    let commitIds = targetIds;
+    let promotionDateId = '';
+    if (shouldPromotePriority) {
+      const sample = targetIds.map((id) => getTaskById(id)).find((task): task is SegmentTask =>
+        Boolean(task && task.status === 'pending' && !task.parentTaskId && task.priority !== patch.priority),
+      );
+      if (sample) {
+        promotionDateId = isUnscheduledTask(sample) ? 'inbox' : sample.dateId;
+        const peerIds = (promotionDateId === 'inbox'
+          ? tasks.filter((task) => isUnscheduledTask(task))
+          : projectRecurringTasks(latestTasks.current, [promotionDateId], todayId)
+        )
+          .filter((task) => task.status === 'pending' && !task.deletedAt && !task.parentTaskId)
+          .map((task) => task.id);
+        commitIds = [...new Set([...targetIds, ...peerIds])];
+      }
+    }
+
+    const targetIdSet = new Set(targetIds);
     const options = {
       captureOccurrenceEdits: true,
-      ...(!expected && date === undefined && edits.segmentId === undefined && edits.recurrence === undefined && !relinkByTime ? { queuePatch: patch } : {}),
+      skipUnavailable: shouldPromotePriority && commitIds.length > targetIds.length,
     };
-    const action = await commitTaskChanges(commandContext, taskIds, label, async (current, _now, transaction) => {
-      current.forEach((task) => assertExpectedTaskFields(task, expected));
+    const action = await commitTaskChanges(commandContext, commitIds, label, async (current, _now, transaction) => {
+      const primaryCurrent = current.filter((task) => targetIdSet.has(task.id));
+      primaryCurrent.forEach((task) => {
+        if (primarySet.has(task.id)) assertExpectedTaskFields(task, expected);
+      });
       const moves = date === undefined ? undefined : await getTaskMoveFields(
-        commandContext, transaction, current, date, edits.segmentId !== undefined,
+        commandContext, transaction, primaryCurrent, date, edits.segmentId !== undefined,
       );
       const days = new Map<string, TimeSegment[]>();
       const dateForSchedule = (task: SegmentTask) => date ?? (task.isInbox ? todayId : task.dateId);
       if (relinkByTime && edits.scheduledTime) {
-        const dated = [...new Set(current.map(dateForSchedule))].filter((dayId) => dayId && dayId !== 'inbox');
+        const dated = [...new Set(primaryCurrent.map(dateForSchedule))].filter((dayId) => dayId && dayId !== 'inbox');
         await Promise.all(dated.map(async dayId => {
           const snapshot = await transaction.get(doc(db, 'users', uid, 'dailyHabits', dayId));
           const blocks = snapshot.data()?.segments;
           days.set(dayId, Array.isArray(blocks) ? blocks : []);
         }));
       }
-      return new Map(current.map(task => [task.id, {
-        ...moves?.get(task.id), ...patch,
-        ...(relinkByTime ? taskBlockPlacement(days.get(dateForSchedule(task)) ?? [], edits.scheduledTime, task.segmentId) : {}),
-      }]));
+      const patchMap = new Map<string, TaskPatch>();
+      for (const task of primaryCurrent) {
+        const unlinkChildMovedAlone = Boolean(
+          date !== undefined
+          && task.parentTaskId
+          && !targetIdSet.has(task.parentTaskId)
+          && task.dateId !== date,
+        );
+        patchMap.set(task.id, {
+          ...moves?.get(task.id),
+          ...patch,
+          ...(unlinkChildMovedAlone ? { parentTaskId: undefined } : {}),
+          ...(relinkByTime ? taskBlockPlacement(days.get(dateForSchedule(task)) ?? [], edits.scheduledTime, task.segmentId) : {}),
+        });
+      }
+      if (shouldPromotePriority && promotionDateId) {
+        const sameDayRoots = current.filter((task) =>
+          task.status === 'pending'
+          && !task.deletedAt
+          && !task.parentTaskId
+          && (promotionDateId === 'inbox' ? isUnscheduledTask(task) : !isUnscheduledTask(task) && task.dateId === promotionDateId),
+        );
+        const newlyPromoted = targetIds.filter((id) => {
+          const task = sameDayRoots.find((item) => item.id === id);
+          return Boolean(task && task.priority !== patch.priority);
+        });
+        for (const [id, orderPatch] of planPriorityPromotionOrder(sameDayRoots, newlyPromoted)) {
+          patchMap.set(id, { ...patchMap.get(id), ...orderPatch });
+        }
+      }
+      return patchMap;
     }, options);
     rememberUndo(action);
   };
@@ -618,15 +703,129 @@ function useTasksState(): UseTasksReturn {
     if (reorderedTasks.length < 2) return false;
     const date = reorderedTasks[0].dateId;
     const visible = baselineVisibleIds && new Set(baselineVisibleIds);
-    const requested = reorderedTasks.filter((task) => task.dateId === date && (!visible || visible.has(task.id)))
+    const requested = reorderedTasks.filter((task) => task.dateId === date && !task.parentTaskId && (!visible || visible.has(task.id)))
       .map((task) => task.id);
     const current = projectRecurringTasks(latestTasks.current, [date], todayId);
-    const candidates = [...new Set([...current.filter((task) => task.status === 'pending').map((task) => task.id), ...requested])];
+    const candidates = [...new Set([...current.filter((task) => task.status === 'pending' && !task.parentTaskId).map((task) => task.id), ...requested])];
     const action = await commitTaskChanges(commandContext, candidates, 'Tasks reordered', (tasks) =>
-      reconcileTaskOrder(tasks.filter((task) => task.status === 'pending' && task.dateId === date), requested),
+      reconcileTaskOrder(tasks.filter((task) => task.status === 'pending' && !task.parentTaskId && task.dateId === date), requested),
     { skipUnavailable: true });
     rememberUndo(action);
     return action.changes.length > 0;
+  };
+
+  const nestTaskAsSubtask = async (childId: string, parentId: string): Promise<boolean> => {
+    if (wouldNestCreateCycle(latestTasks.current, childId, parentId)) return false;
+    const parent = getTaskById(parentId);
+    const child = getTaskById(childId);
+    if (!parent || !child || parent.deletedAt || child.deletedAt || parent.parentTaskId) return false;
+    // Flatten any existing children of `childId` onto `parentId` in the same undoable batch so nothing stays buried.
+    const grandChildIds = tasks
+      .filter((item) => item.parentTaskId === childId && item.id !== parentId && item.id !== childId)
+      .map((item) => item.id);
+    const alignDate = !parent.isInbox && parent.dateId && parent.dateId !== 'inbox'
+      && (child.isInbox || child.dateId !== parent.dateId);
+    const action = await commitTaskChanges(
+      commandContext,
+      [childId, parentId, ...grandChildIds],
+      'Added task as subtask',
+      async (current, _now, transaction) => {
+        const currentParent = current.find((item) => item.id === parentId);
+        const currentChild = current.find((item) => item.id === childId);
+        if (!currentParent || !currentChild || currentParent.parentTaskId) return new Map();
+        const patchMap = new Map<string, TaskPatch>();
+        let movePatch: TaskPatch = {};
+        if (alignDate && !currentParent.isInbox && currentParent.dateId !== 'inbox' && currentChild.dateId !== currentParent.dateId) {
+          const moves = await getTaskMoveFields(commandContext, transaction, [currentChild], currentParent.dateId, Boolean(currentParent.segmentId));
+          movePatch = moves.get(childId) ?? {};
+          if (currentParent.segmentId) {
+            movePatch = { ...movePatch, segmentId: currentParent.segmentId, segmentName: currentParent.segmentName };
+          }
+        }
+        patchMap.set(childId, { ...movePatch, parentTaskId: parentId });
+        for (const item of current) {
+          if (item.id !== childId && item.id !== parentId && item.parentTaskId === childId) {
+            patchMap.set(item.id, { parentTaskId: parentId });
+          }
+        }
+        return patchMap;
+      },
+      { captureOccurrenceEdits: true, skipUnavailable: grandChildIds.length > 0 },
+    );
+    rememberUndo(action);
+    return action.changes.length > 0;
+  };
+
+  const unnestAndReorderTask = async (
+    taskId: string,
+    orderedRootIds?: readonly string[],
+    targetDateId?: string,
+  ): Promise<boolean> => {
+    const target = getTaskById(taskId);
+    if (!target || !target.parentTaskId) return false;
+    const date = targetDateId ?? (target.isInbox ? 'inbox' : target.dateId);
+    const peerTasks = date === 'inbox'
+      ? tasks.filter((item) => isUnscheduledTask(item))
+      : projectRecurringTasks(latestTasks.current, [date], todayId);
+    const peerIds = peerTasks
+      .filter((item) => item.status === 'pending' && !item.deletedAt && (!item.parentTaskId || item.id === taskId))
+      .map((item) => item.id);
+    const candidateIds = [...new Set([taskId, ...peerIds, ...(orderedRootIds ?? [])])];
+    const action = await commitTaskChanges(commandContext, candidateIds, 'Moved subtask to main list', (current) => {
+      const patches = new Map<string, TaskPatch>([[taskId, { parentTaskId: undefined }]]);
+      if (orderedRootIds?.length) {
+        const simulated = current
+          .filter((item) =>
+            item.status === 'pending'
+            && !item.deletedAt
+            && (!item.parentTaskId || item.id === taskId)
+            && (date === 'inbox' ? isUnscheduledTask(item) : item.dateId === date),
+          )
+          .map((item) => item.id === taskId ? { ...item, parentTaskId: undefined } : item);
+        for (const [id, orderPatch] of reconcileTaskOrder(simulated, orderedRootIds)) {
+          patches.set(id, { ...patches.get(id), ...orderPatch });
+        }
+      }
+      return patches;
+    }, { skipUnavailable: true });
+    rememberUndo(action);
+    return action.changes.length > 0;
+  };
+
+  const promoteTasksToTopForDate = async (
+    dateId: string,
+    priorityIds: readonly string[],
+    options?: { label?: string; recordUndo?: boolean; sideEffect?: TaskUndoSideEffect },
+  ): Promise<boolean> => {
+    const targetDate = dateId || todayId;
+    const shouldPromote = Boolean(settings.prioritizeTopTasksOnTop && priorityIds.length);
+    const peerTasks = shouldPromote
+      ? (targetDate === 'inbox'
+        ? tasks.filter((item) => isUnscheduledTask(item))
+        : projectRecurringTasks(latestTasks.current, [targetDate], todayId))
+        .filter((item) => item.status === 'pending' && !item.deletedAt && !item.parentTaskId)
+      : [];
+    const candidateIds = [...new Set([...priorityIds, ...peerTasks.map((item) => item.id)])];
+    const action = shouldPromote && candidateIds.length
+      ? await commitTaskChanges(
+        commandContext,
+        candidateIds,
+        options?.label ?? 'Priority task moved to top',
+        (current) => planPriorityPromotionOrder(
+          current.filter((item) =>
+            item.status === 'pending'
+            && !item.deletedAt
+            && !item.parentTaskId
+            && (targetDate === 'inbox' ? isUnscheduledTask(item) : item.dateId === targetDate),
+          ),
+          priorityIds,
+        ),
+        { skipUnavailable: true },
+      )
+      : { uid, label: options?.label ?? 'Day priority updated', changes: [] };
+    if (options?.sideEffect) action.sideEffect = options.sideEffect;
+    if (options?.recordUndo !== false) rememberUndo(action);
+    return action.changes.length > 0 || Boolean(options?.sideEffect);
   };
 
   const setTaskQuadrant = async (taskId: string, quadrant: SegmentTask['matrixQuadrant'] | null) => {
@@ -649,8 +848,22 @@ function useTasksState(): UseTasksReturn {
   const skipRecurrenceOccurrence = (taskId: string) => changeStatuses([taskId], 'dropped', 'Occurrence skipped');
 
   const trashTasks = async (taskIds: string[], label: string) => {
-    rememberUndo(await commitTaskChanges(commandContext, taskIds, label, (tasks, now) =>
-      new Map(tasks.map((task) => [task.id, task.deletedAt ? {} : { deletedAt: now }])), { allowTrashed: true }));
+    const deletingSet = new Set(taskIds);
+    const orphanedChildIds = tasks
+      .filter((item) => item.parentTaskId && deletingSet.has(item.parentTaskId) && !deletingSet.has(item.id))
+      .map((item) => item.id);
+    const allAffected = [...new Set([...taskIds, ...orphanedChildIds])];
+    rememberUndo(await commitTaskChanges(commandContext, allAffected, label, (current, now) => {
+      const patches = new Map<string, TaskPatch>();
+      for (const task of current) {
+        if (deletingSet.has(task.id)) {
+          if (!task.deletedAt) patches.set(task.id, { deletedAt: now });
+        } else if (task.parentTaskId && deletingSet.has(task.parentTaskId)) {
+          patches.set(task.id, { parentTaskId: undefined });
+        }
+      }
+      return patches;
+    }, { allowTrashed: true, skipUnavailable: orphanedChildIds.length > 0 }));
   };
   const deleteTask = (taskId: string) => trashTasks([taskId], 'Task moved to Trash');
   const restoreTask = async (taskId: string) => {
@@ -1068,6 +1281,10 @@ function useTasksState(): UseTasksReturn {
     duplicateTask,
     editTask,
     reorderTasks,
+    nestTaskAsSubtask,
+    unnestAndReorderTask,
+    promoteTasksToTopForDate,
+    recordUndoSideEffect,
     setTaskQuadrant,
     toggleTaskStatus,
     setTaskStatus,

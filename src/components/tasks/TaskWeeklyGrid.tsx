@@ -12,9 +12,7 @@ import {
 } from '@/components/ui/dropdown-menu';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
-import { useDayCycle } from '@/hooks/useDayCycle';
-import { useSettings } from '@/context/SettingsContext';
-import { sortTasksWithTopPriorities } from '@/utils/taskLists';
+import { compareTaskManualOrder } from '@/utils/taskLists';
 import type { SegmentTask } from '@/types/tasks';
 
 const INFINITE_WINDOW_DAYS = 35;
@@ -139,15 +137,6 @@ export function TaskWeeklyGrid({
 }: TaskWeeklyGridProps) {
   const { getTasksForDates, todayTasks, toggleTaskStatus, moveTaskDate } = useTasks();
   const { categories } = useCategories();
-  const { dayRecords } = useDayCycle();
-  const { settings } = useSettings();
-  const topPrioritiesByDate = React.useMemo(() => {
-    const map = new Map<string, readonly string[]>();
-    for (const record of dayRecords) {
-      if (record.topPriorities?.length) map.set(record.dateId, record.topPriorities);
-    }
-    return map;
-  }, [dayRecords]);
   const categoryMap = React.useMemo(
     () => new Map(categories.map((c) => [c.id, c])),
     [categories],
@@ -431,18 +420,15 @@ export function TaskWeeklyGrid({
       grouped.set(task.dateId, list);
     }
 
-    for (const [dateId, list] of grouped.entries()) {
+    for (const [, list] of grouped.entries()) {
       list.sort((a, b) => {
         if (a.status !== b.status) return a.status === 'finished' ? 1 : -1;
         if (a.scheduledTime && b.scheduledTime) return a.scheduledTime.localeCompare(b.scheduledTime);
-        return (a.priority ?? 2) - (b.priority ?? 2);
+        return compareTaskManualOrder(a, b);
       });
-      if (settings.prioritizeTopTasksOnTop) {
-        grouped.set(dateId, sortTasksWithTopPriorities(list, topPrioritiesByDate.get(dateId), true));
-      }
     }
     return grouped;
-  }, [filterTask, getTasksForDates, todayId, todayTasks, visibleDateIds, visibleDateSet, settings.prioritizeTopTasksOnTop, topPrioritiesByDate]);
+  }, [filterTask, getTasksForDates, todayId, todayTasks, visibleDateIds, visibleDateSet]);
 
   const handleToggle = (event: React.MouseEvent, taskId: string) => {
     event.stopPropagation();

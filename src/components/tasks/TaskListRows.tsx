@@ -1,9 +1,9 @@
-// Renders task-list rows and connects row actions to shared task and keyboard policies.
+// Renders task-list rows and connects row actions, subtasks drawer, and Powerball gestures to shared task policies.
 
 import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
-import { memo, useRef, useState } from 'react';
+import { memo, useEffect, useRef, useState } from 'react';
 import { Check, ChevronDown, CalendarDays, MoreHorizontal } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
@@ -11,6 +11,8 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSepara
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import type { Category } from '@/types/categories';
+import type { SegmentTask } from '@/types/tasks';
+import type { PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
 import { TaskRowBody } from './TaskRowBody';
 import { ReorderInstructions } from './ReorderInstructions';
 import { getRecurrenceLabel } from '@/utils/taskRecurrence';
@@ -20,7 +22,7 @@ import { formatTaskDate, formatTaskTime, isUnscheduledTask, taskTimestamp, type 
 
 export type TaskRowAction = 'complete' | 'reopen' | 'focus' | 'reschedule' | 'reschedule-today' | 'template' | 'duplicate' | 'skip' | 'drop' | 'delete' | 'earlier' | 'later' | 'bulk-edit';
 
-interface TaskRowProps {
+export interface TaskRowProps {
   entry: TaskListEntry;
   category?: Category;
   goal?: { title: string } | null;
@@ -35,13 +37,38 @@ interface TaskRowProps {
   showCompletedAt: boolean;
   moveUp?: boolean;
   moveDown?: boolean;
+  childTasks?: readonly SegmentTask[];
+  childFocusMinutes?: (childId: string) => number;
+  onToggleChildTask?: (childId: string) => void;
+  onToggleChecklistItem?: (parentId: string, subtaskId: string) => void;
   onInspect: (id: string, source: HTMLButtonElement) => void;
   onAction: (id: string, action: TaskRowAction, source?: Element) => void;
   onSelect: (id: string, extend?: boolean) => void;
 }
 
-const TaskRow = memo(function TaskRow({ entry, category, goal, focusSeconds = 0, reason, selected, selecting, inspecting,
-  todayPriority = false, pending, showDate, showCompletedAt, moveUp, moveDown, onInspect, onAction, onSelect }: TaskRowProps) {
+const TaskRow = memo(function TaskRow({
+  entry,
+  category,
+  goal,
+  focusSeconds = 0,
+  reason,
+  selected,
+  selecting,
+  inspecting,
+  todayPriority = false,
+  pending,
+  showDate,
+  showCompletedAt,
+  moveUp,
+  moveDown,
+  childTasks,
+  childFocusMinutes,
+  onToggleChildTask,
+  onToggleChecklistItem,
+  onInspect,
+  onAction,
+  onSelect,
+}: TaskRowProps) {
   const { settings } = useSettings();
   const titleButton = useRef<HTMLButtonElement>(null);
   const menuTrigger = useRef<HTMLButtonElement>(null);
@@ -67,8 +94,21 @@ const TaskRow = memo(function TaskRow({ entry, category, goal, focusSeconds = 0,
         if (selecting) onSelect(task.id, event.shiftKey);
       }}
       data-finishing={pending === 'complete' || undefined} data-completing={pending === 'complete' || undefined} aria-busy={Boolean(pending)}>
-      <TaskRowBody task={task} category={category} goal={goal} recordedMinutes={focusSeconds / 60} completed={complete} todayPriority={todayPriority}
-        disabled={Boolean(pending)} selecting={selecting} onComplete={(event) => onAction(task.id, task.status === 'pending' ? 'complete' : 'reopen', event.currentTarget)}
+      <TaskRowBody
+        task={task}
+        category={category}
+        goal={goal}
+        recordedMinutes={focusSeconds / 60}
+        completed={complete}
+        todayPriority={todayPriority}
+        disabled={Boolean(pending)}
+        selecting={selecting}
+        childTasks={childTasks}
+        childFocusMinutes={childFocusMinutes}
+        onToggleChildTask={onToggleChildTask}
+        onInspectChildTask={(child, source) => onInspect(child.id, source)}
+        onToggleChecklistItem={onToggleChecklistItem ? (subId) => onToggleChecklistItem(task.id, subId) : undefined}
+        onComplete={(event) => onAction(task.id, task.status === 'pending' ? 'complete' : 'reopen', event.currentTarget)}
         onFocus={() => onAction(task.id, 'focus')}
         checkbox={selecting ? <button type="button" role="checkbox" aria-checked={selected} disabled={Boolean(pending)} data-selection-toggle
           className="tasks-select-hit task-status-control" aria-label={`Select ${task.title}`} onClick={(event) => {
@@ -156,21 +196,95 @@ const TaskRow = memo(function TaskRow({ entry, category, goal, focusSeconds = 0,
   );
 });
 
-function ManualRows({ rows, onReorder, scope }: { rows: TaskRowProps[]; onReorder: (ids: string[], baseline: string[]) => Promise<boolean>; scope?: string }) {
+export interface PowerballSectionHandlers {
+  enabled: boolean;
+  allowGapReorder?: boolean;
+  allowNesting?: boolean;
+  onNestAsSubtask?: (childId: string, parentId: string) => void | Promise<unknown>;
+  onUnnestToGap?: (taskId: string, orderedRootIds: string[]) => void | Promise<unknown>;
+  onIslandAction?: (taskId: string, action: PowerballActionIslandZone) => void | Promise<unknown>;
+  onDragStateChange?: (state: { activeId?: string; hoveredAction: PowerballActionIslandZone | null }) => void;
+}
+
+function PowerballRows({
+  rows,
+  manual,
+  onReorder,
+  scope,
+  powerball,
+}: {
+  rows: TaskRowProps[];
+  manual: boolean;
+  onReorder: (ids: string[], baseline: string[]) => Promise<boolean>;
+  scope?: string;
+  powerball: PowerballSectionHandlers;
+}) {
   const order = useTaskReorder(rows.map((row) => ({ ...row, id: row.entry.task.id })), scope);
   const values = order.items.map((row) => row.id);
   const selecting = Boolean(rows[0]?.selecting);
-  const gesture = useTaskReorderGesture({ ids: values, busy: order.busy || selecting, scope, onReorder: order.reorder,
-    onCommit: () => { void order.commit(onReorder); }, onCancel: order.cancel });
+  const disabledNestIds = new Set(
+    order.items.filter((row) => row.entry.task.status !== 'pending').map((row) => row.id),
+  );
+  const allowGapReorder = manual && (powerball.allowGapReorder ?? true);
 
-  return <>
-    <ReorderInstructions announcement={gesture.announcement} enabled={!selecting && values.length > 1} />
-    <ul {...gesture.handlers} className="tasks-rows task-reorder-list">
-      {order.items.map((row, index) => <li key={row.id} style={{ overflow: 'visible' }} data-task-reorder-row={row.id}>
-        <TaskRow {...row} moveUp={!selecting && index > 0} moveDown={!selecting && index < values.length - 1} />
-      </li>)}
-    </ul>
-  </>;
+  const gesture = useTaskReorderGesture({
+    ids: values,
+    busy: order.busy || selecting,
+    scope,
+    mode: 'powerball',
+    allowGapReorder,
+    allowNesting: !selecting && (powerball.allowNesting ?? true),
+    disabledNestIds,
+    onReorder: order.reorder,
+    onCommit: () => { void order.commit(onReorder); },
+    onCancel: order.cancel,
+    onNestAsSubtask: powerball.onNestAsSubtask,
+    onUnnestToGap: powerball.onUnnestToGap,
+    onIslandAction: powerball.onIslandAction,
+  });
+
+  const dragStateCallback = useRef(powerball.onDragStateChange);
+  dragStateCallback.current = powerball.onDragStateChange;
+  const isDraggingRef = useRef(false);
+  isDraggingRef.current = Boolean(gesture.activeId);
+
+  useEffect(() => {
+    dragStateCallback.current?.({
+      activeId: gesture.activeId,
+      hoveredAction: gesture.hoveredIslandAction,
+    });
+  }, [gesture.activeId, gesture.hoveredIslandAction]);
+
+  useEffect(() => {
+    return () => {
+      if (isDraggingRef.current) {
+        dragStateCallback.current?.({ activeId: undefined, hoveredAction: null });
+      }
+    };
+  }, []);
+
+  return (
+    <>
+      {manual && <ReorderInstructions announcement={gesture.announcement} enabled={!selecting && values.length > 1} />}
+      {!manual && <div className="sr-only" role="status">{gesture.announcement}</div>}
+      <ul {...gesture.handlers} className="tasks-rows task-reorder-list">
+        {order.items.map((row, index) => (
+          <li
+            key={row.id}
+            style={{ overflow: 'visible' }}
+            data-task-reorder-row={row.id}
+            data-reorder-label={row.entry.task.title}
+          >
+            <TaskRow
+              {...row}
+              moveUp={manual && !selecting && index > 0}
+              moveDown={manual && !selecting && index < values.length - 1}
+            />
+          </li>
+        ))}
+      </ul>
+    </>
+  );
 }
 
 interface TaskSectionProps {
@@ -178,27 +292,33 @@ interface TaskSectionProps {
   rows: TaskRowProps[];
   collapsed: boolean;
   manual: boolean;
+  powerball?: PowerballSectionHandlers;
   onToggle: (id: string) => void;
   onReorder: (ids: string[], baseline: string[]) => Promise<boolean>;
   scope?: string;
   paging?: { offset: number; size: number; onChange: (offset: number) => void };
 }
 
-export function TaskSection({ section, rows, collapsed, manual, onToggle, onReorder, scope, paging }: TaskSectionProps) {
+export function TaskSection({ section, rows, collapsed, manual, powerball, onToggle, onReorder, scope, paging }: TaskSectionProps) {
   const lastOpenRows = useRef(rows);
   if (!collapsed) lastOpenRows.current = rows;
   // Keep the outgoing content until Radix finishes its exit animation.
   const renderedRows = collapsed ? lastOpenRows.current : rows;
+  const interactivePowerball = Boolean(
+    powerball?.enabled
+    && section.id !== 'finished'
+    && section.id !== 'dropped',
+  );
   // Stream large non-manual lists incrementally across frames so tab switches stay instantaneous.
   const progressiveLimit = useProgressiveRenderCount(
     renderedRows.length,
-    `${scope ?? section.id}:${manual}`,
-    manual ? renderedRows.length : 24,
+    `${scope ?? section.id}:${manual || interactivePowerball}`,
+    manual || interactivePowerball ? renderedRows.length : 24,
     28,
   );
-  const displayRows = manual ? renderedRows : renderedRows.slice(0, progressiveLimit);
-  const list = manual
-    ? <ManualRows rows={renderedRows} onReorder={onReorder} scope={scope} />
+  const displayRows = manual || interactivePowerball ? renderedRows : renderedRows.slice(0, progressiveLimit);
+  const list = interactivePowerball && powerball
+    ? <PowerballRows rows={renderedRows} manual={manual} onReorder={onReorder} scope={scope} powerball={powerball} />
     : <ul className="tasks-rows">{displayRows.map((row) => <li key={row.entry.task.id}><TaskRow {...row} /></li>)}</ul>;
   const heading = <><span>{section.title}</span>{section.id !== 'overdue' && <span className="tasks-section-count">{section.total}</span>}</>;
   const pageControls = paging && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">

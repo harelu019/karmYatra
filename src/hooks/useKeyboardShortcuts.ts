@@ -172,6 +172,7 @@ export const REMAPPABLE_SHORTCUTS = [
   { id: 'tasks:search', label: 'Focus Tasks search', key: '/' },
   { id: 'view:search', label: 'Focus search on current tab', key: '/' },
   { id: 'tasks:filter', label: 'Open or focus tab filters', key: 'F' },
+  { id: 'tasks:bulkEdit', label: 'Toggle bulk edit mode', key: 'B' },
   { id: 'view:clearFilters', label: 'Clear active tab filters', key: 'Alt+Backspace' },
   { id: 'view:new', label: 'Create new item on current tab', key: 'N' },
   { id: 'schedule:previous', label: 'Schedule previous range', key: 'P' },

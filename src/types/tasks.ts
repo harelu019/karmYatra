@@ -84,8 +84,10 @@ export interface SegmentTask {
   priority?: TaskPriority;
   /** Due date (when it must be done) distinct from dateId (scheduled day) */
   dueDate?: string;
-  /** Checklist / subtasks */
+  /** Optional checklist / inline subtasks */
   subtasks?: TaskSubtask[];
+  /** Optional parent task id when nested as a lossless subtask under another task. */
+  parentTaskId?: string;
   /** Optional tags */
   tags?: string[];
   /** Optional outcome link to a goal. */
@@ -151,6 +153,7 @@ export type NewSegmentTask = Pick<SegmentTask, 'segmentId' | 'segmentName' | 'da
       | 'priority'
       | 'dueDate'
       | 'subtasks'
+      | 'parentTaskId'
       | 'tags'
       | 'goalId'
       | 'isInbox'

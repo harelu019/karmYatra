@@ -1,4 +1,5 @@
-import { useRef, useId, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { createPortal } from 'react-dom';
 import { CalendarDays, Check, ChevronDown, ListChecks, MoreHorizontal, Redo2, Repeat, SlidersHorizontal, Undo2, X } from 'lucide-react';
 import { RecurrencePickerModal } from '@/components/modals/RecurrencePickerModal';
 import { Button } from '@/components/ui/button';
@@ -83,16 +84,21 @@ interface Props {
   onQuickAction: (action: QuickAction, trigger?: HTMLButtonElement | null) => void;
   onApply: (edits: BulkTaskEdits, scope?: RecurrenceEditScope) => Promise<number>;
   moveReplacesOccurrence: (dateId: string) => boolean;
+  onExpandedChange?: (expanded: boolean) => void;
   presenceState?: 'open' | 'closed';
 }
 
-export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history, onClose, onQuickAction, onApply, moveReplacesOccurrence, presenceState = 'open' }: Props) {
+export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history, onClose, onQuickAction, onApply, moveReplacesOccurrence, onExpandedChange, presenceState = 'open' }: Props) {
   const menuTrigger = useRef<HTMLButtonElement>(null);
   const openingDialog = useRef(false);
   const { settings } = useSettings();
   const present = presenceState !== 'closed';
   const id = useId();
   const [expanded, setExpanded] = useState(false);
+  useEffect(() => {
+    onExpandedChange?.(expanded);
+    return () => onExpandedChange?.(false);
+  }, [expanded, onExpandedChange]);
   const [field, setField] = useState<Field>('categoryId');
   const [draft, setDraft] = useState<BulkTaskEdits>({});
   const [scope, setScope] = useState<RecurrenceEditScope>();
@@ -232,7 +238,11 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
     }
   }
 
-  return <section aria-labelledby={id + '-title'} data-state={presenceState} ref={(node) => { if (node) node.inert = !present; }} className="ui-presence-drawer-bottom tasks-bulk-drawer">
+  const portalTarget = typeof document !== 'undefined'
+    ? (document.querySelector('.lumina-app-frame') ?? document.body)
+    : null;
+
+  const drawer = <section aria-labelledby={id + '-title'} data-state={presenceState} ref={(node) => { if (node) node.inert = !present; }} className="ui-presence-drawer-bottom tasks-bulk-drawer">
     <div className="tasks-bulk-inner">
       <div className="tasks-bulk-header">
         <div className="tasks-bulk-heading">
@@ -326,4 +336,6 @@ export function TaskBulkDrawer({ tasks, categories, goals, ready, slow, history,
         onSave={(rule) => stage('recurrence', rule ?? null)} onClose={() => setRepeatOpen(false)} />}
     </div>
   </section>;
+
+  return portalTarget ? createPortal(drawer, portalTarget) : drawer;
 }

@@ -23,6 +23,7 @@ import { localCache } from "../lib/localCache";
 import { DayRecord, DayState, DaySummarySnapshot } from "../types/dayCycle";
 import { getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
 import { computeDayTimingStatus, SYS_HABIT_END_ON_TIME_ID, SYS_HABIT_START_ON_TIME_ID } from '@/utils/dayScheduleTiming';
+import { useTasks } from './useTasks';
 
 function sanitizeFirestorePayload<T>(obj: T): T {
   if (obj === undefined) return null as unknown as T;
@@ -47,6 +48,7 @@ function useDayCycleState() {
   useEffect(() => { activeUid.current = uid; return () => { activeUid.current = ''; }; }, [uid]);
   const { todayId, boundaryHour } = useActivityDay();
   const { settings } = useSettings();
+  const { promoteTasksToTopForDate } = useTasks();
   const [pendingReviews, setPendingReviews] = useState<PendingDayClosure[]>([]);
   const [reviewRecoveryError, setReviewRecoveryError] = useState<string | null>(null);
 
@@ -263,6 +265,9 @@ function useDayCycleState() {
     };
 
     await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(newRecord), { merge: true });
+    if (settings.prioritizeTopTasksOnTop && newRecord.topPriorities?.length) {
+      void promoteTasksToTopForDate(targetDateId, newRecord.topPriorities, { recordUndo: false }).catch(() => {});
+    }
     void autoLogSystemHabit(
       SYS_HABIT_START_ON_TIME_ID,
       targetDateId,
@@ -344,7 +349,11 @@ function useDayCycleState() {
   };
 
   // Save top priorities on an arbitrary day record so users can plan tomorrow the night before.
-  const setTopPrioritiesForDate = async (dateId: string, priorities: string[]): Promise<void> => {
+  const setTopPrioritiesForDate = async (
+    dateId: string,
+    priorities: string[],
+    options?: { skipAutoPromote?: boolean },
+  ): Promise<void> => {
     if (!uid) throw new Error('Open a workspace before saving priorities.');
     const targetDateId = dateId || todayId;
     const now = new Date().toISOString();
@@ -364,6 +373,13 @@ function useDayCycleState() {
     await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(existing
       ? { topPriorities: priorities, updatedAt: now }
       : updatedRecord), { merge: true });
+
+    const previous = new Set(existing?.topPriorities ?? []);
+    const newlyAdded = priorities.filter((id) => !previous.has(id));
+    if (!options?.skipAutoPromote && settings.prioritizeTopTasksOnTop && newlyAdded.length) {
+      // Bump newly prioritized tasks once so subsequent manual reordering stays free.
+      void promoteTasksToTopForDate(targetDateId, newlyAdded, { recordUndo: false }).catch(() => {});
+    }
   };
 
   // Set Top Priorities for today

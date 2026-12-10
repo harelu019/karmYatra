@@ -1,5 +1,6 @@
 import type { SegmentTask, TaskPriority, TaskStatus } from '@/types/tasks';
 import { parseLocalDateId, toLocalDateId } from './localDate';
+import { matchesSmartTaskSearch, parseTaskSearchQuery, type ParsedTaskSearchQuery, type TaskSearchMatchContext } from './taskSearchQuery';
 
 const views = ['all', 'today', 'day', 'upcoming', 'overdue', 'recurring', 'history', 'grid'] as const;
 const sorts = ['default', 'date', 'priority', 'title', 'estimate', 'dueDate', 'createdAt'] as const;
@@ -265,32 +266,41 @@ export function sortTasksWithTopPriorities<T extends Pick<SegmentTask, 'id' | 's
   return [...prioritized, ...regularPending, ...nonPending];
 }
 
-function promoteTopPrioritiesWithinDates(
-  tasks: readonly SegmentTask[],
-  topPrioritiesByDate: ReadonlyMap<string, readonly string[]>,
-): SegmentTask[] {
-  if (!topPrioritiesByDate.size || tasks.length < 2) return [...tasks];
-  const result = [...tasks];
-  let index = 0;
-  while (index < result.length) {
-    const item = result[index];
-    if (item.status !== 'pending' || isUnscheduledTask(item)) {
-      index += 1;
-      continue;
-    }
-    const dateKey = item.dateId;
-    let end = index + 1;
-    while (end < result.length && result[end].status === 'pending' && !isUnscheduledTask(result[end]) && result[end].dateId === dateKey) {
-      end += 1;
-    }
-    const priorities = topPrioritiesByDate.get(dateKey);
-    if (priorities?.length && end - index > 1) {
-      const sortedSlice = sortTasksWithTopPriorities(result.slice(index, end), priorities, true);
-      result.splice(index, end - index, ...sortedSlice);
-    }
-    index = end;
+/**
+ * Groups active linked child tasks under their parent task ID and indexes child
+ * text for parent-level search matching.
+ */
+export function collectTaskHierarchy(tasks: readonly SegmentTask[]): {
+  childrenByParentId: Map<string, SegmentTask[]>;
+  childSearchTextByParentId: Map<string, string>;
+} {
+  const byId = new Map<string, SegmentTask>();
+  for (const task of tasks) {
+    if (!task.deletedAt) byId.set(task.id, task);
   }
-  return result;
+  const childrenByParentId = new Map<string, SegmentTask[]>();
+  const childSearchTextByParentId = new Map<string, string>();
+  for (const task of tasks) {
+    if (task.deletedAt || !task.parentTaskId || task.parentTaskId === task.id) continue;
+    const parent = byId.get(task.parentTaskId);
+    if (!parent) continue;
+    const list = childrenByParentId.get(parent.id);
+    if (list) list.push(task);
+    else childrenByParentId.set(parent.id, [task]);
+  }
+  for (const [parentId, children] of childrenByParentId) {
+    children.sort((a, b) => {
+      const aDone = a.status === 'finished' ? 1 : a.status === 'dropped' ? 2 : 0;
+      const bDone = b.status === 'finished' ? 1 : b.status === 'dropped' ? 2 : 0;
+      if (aDone !== bDone) return aDone - bDone;
+      return compareTaskManualOrder(a, b);
+    });
+    childSearchTextByParentId.set(
+      parentId,
+      children.map((child) => `${child.title} ${child.notes ?? ''} ${(child.tags ?? []).join(' ')}`).join(' ').toLocaleLowerCase(),
+    );
+  }
+  return { childrenByParentId, childSearchTextByParentId };
 }
 
 export function overdueTaskReason(task: SegmentTask, todayId: string): string | null {
@@ -321,6 +331,8 @@ export function matchesTaskListFilters(
   searchIndex: ReadonlyMap<string, string>,
   terms: readonly string[],
   todayId?: string,
+  searchContext?: TaskSearchMatchContext,
+  parsedQuery?: ParsedTaskSearchQuery,
 ): boolean {
   const categories = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
   if (categories.length) {
@@ -379,6 +391,13 @@ export function matchesTaskListFilters(
       }
     }
   }
+  if (route.search.trim()) {
+    const query = parsedQuery ?? parseTaskSearchQuery(route.search);
+    return matchesSmartTaskSearch(task, query, searchIndex, {
+      todayId,
+      ...searchContext,
+    });
+  }
   return matchesTaskSearch(task, searchIndex, terms);
 }
 
@@ -434,20 +453,32 @@ interface TaskListInput {
   searchIndex: ReadonlyMap<string, string>;
   prioritizeTopTasksOnTop?: boolean;
   topPrioritiesByDate?: ReadonlyMap<string, readonly string[]>;
+  recordedMinutesByTaskId?: ReadonlyMap<string, number>;
+  categoryNameById?: ReadonlyMap<string, string>;
+  childSearchTextByParentId?: ReadonlyMap<string, string>;
 }
 
 export function makeTaskListSections({
   route, todayId, savedTasks, savedIds, dayTasks, dateWindow, searchIndex,
-  prioritizeTopTasksOnTop = false, topPrioritiesByDate,
+  topPrioritiesByDate, recordedMinutesByTaskId, categoryNameById, childSearchTextByParentId,
 }: TaskListInput): TaskListSection[] {
   if (route.view === 'recurring' || route.view === 'grid') return [];
   const terms = route.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
+  const parsedQuery = route.search.trim() ? parseTaskSearchQuery(route.search) : undefined;
   const allView = route.view === 'all';
   const source = allView || route.scope === 'all' || route.view === 'history' || route.view === 'overdue'
     ? savedTasks : dayTasks;
+  const resolvedChildSearch = childSearchTextByParentId ?? collectTaskHierarchy(source).childSearchTextByParentId;
+  const searchContext: TaskSearchMatchContext = {
+    todayId,
+    topPrioritiesByDate,
+    recordedMinutesByTaskId,
+    categoryNameById,
+    childSearchTextByParentId: resolvedChildSearch,
+  };
   const eligible = source.filter((task) => {
     if (route.status && task.status !== route.status) return false;
-    if (!matchesTaskListFilters(task, route, searchIndex, terms, todayId)) return false;
+    if (!matchesTaskListFilters(task, route, searchIndex, terms, todayId, searchContext, parsedQuery)) return false;
     if (allView || route.scope === 'all') return true;
     if (route.view === 'overdue') return overdueTaskReason(task, todayId) !== null;
     if (route.view === 'history') return task.status === (route.status ?? 'finished');
@@ -527,10 +558,28 @@ export function makeTaskListSections({
     }
     return compareDefaultBase(a, b) * dirFactor;
   });
-  const orderedWithPriorities = prioritizeTopTasksOnTop && topPrioritiesByDate?.size && route.sort === 'default' && route.view !== 'overdue' && route.view !== 'history'
-    ? promoteTopPrioritiesWithinDates(ordered, topPrioritiesByDate)
-    : ordered;
-  const entries: TaskListEntry[] = orderedWithPriorities.map((task) => ({ kind: savedIds.has(task.id) ? 'saved' : 'projected', task }));
+  const sectionBucketForTask = (task: SegmentTask): string => {
+    if (allView) {
+      if (route.status === 'finished' || (!route.status && task.status === 'finished')) return 'finished';
+      if (route.status === 'dropped' || (!route.status && task.status === 'dropped')) return 'dropped';
+      return isUnscheduledTask(task) ? 'unscheduled' : 'scheduled';
+    }
+    if (route.scope === 'all') return 'results';
+    if (route.view === 'upcoming') return task.dateId;
+    if (route.view === 'today' || route.view === 'day') return task.status;
+    return route.view;
+  };
+  const visibleSectionBuckets = new Map<string, string>(
+    ordered.map((task) => [task.id, sectionBucketForTask(task)]),
+  );
+  // Hide child tasks from the top-level list only when their parent is in the exact same section bucket,
+  // preventing duplicate rows while keeping orphaned or differently-filtered children directly accessible.
+  const visibleRoots = ordered.filter((task) => {
+    if (!task.parentTaskId) return true;
+    const parentBucket = visibleSectionBuckets.get(task.parentTaskId);
+    return !parentBucket || parentBucket !== visibleSectionBuckets.get(task.id);
+  });
+  const entries: TaskListEntry[] = visibleRoots.map((task) => ({ kind: savedIds.has(task.id) ? 'saved' : 'projected', task }));
   if (allView) {
     if (route.status === 'finished') {
       const rows = entries.filter(({ task }) => task.status === 'finished');

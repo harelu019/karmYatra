@@ -4,8 +4,9 @@ import { activityDateId } from '../src/utils/activityDay';
 import { parseDateToken } from '../src/utils/captureParser';
 import { nextProgressiveCount } from '../src/hooks/useProgressiveRenderCount';
 import { projectRecurringTasks } from '../src/utils/taskRecurrence';
-import { taskMoveFields } from '../src/utils/taskCommandRules';
+import { taskMoveFields, planPriorityPromotionOrder, wouldNestCreateCycle } from '../src/utils/taskCommandRules';
 import {
+  collectTaskHierarchy,
   formatTaskDate, indexTaskSearch, matchesTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
   sortTasksWithTopPriorities, taskDateWindow, taskListHref, UNCATEGORIZED_FILTER, visibleTaskSelection, type TaskListRoute,
 } from '../src/utils/taskLists';
@@ -383,7 +384,7 @@ test('sort directions, new sort modes, tags, due status, and custom estimate ran
   assert.deepEqual(parseTaskListRoute(taskListHref(route).split('?')[1]), route);
 });
 
-test('sortTasksWithTopPriorities floats chosen priority pending tasks to the top without mutating manual order when disabled', () => {
+test('priority promotion updates persisted order once without overriding manual order at render time, and parentTaskId subtasks group cleanly', () => {
   const items = [
     task('a', { order: 1 }),
     task('b', { order: 2 }),
@@ -399,6 +400,23 @@ test('sortTasksWithTopPriorities floats chosen priority pending tasks to the top
     ['a', 'b', 'c', 'done'],
   );
 
+  // One-time priority promotion moves `c` ahead of `a`/`b`, while finished items stay excluded.
+  const promoted = planPriorityPromotionOrder(items, ['c', 'done']);
+  assert.deepEqual(
+    promoted.get('c'),
+    { order: 1 },
+  );
+  assert.deepEqual(
+    promoted.get('a'),
+    { order: 2 },
+  );
+  assert.deepEqual(
+    promoted.get('b'),
+    { order: 3 },
+  );
+  assert.equal(promoted.has('done'), false);
+
+  // Even when a task is in topPrioritiesByDate, render-time section sorting respects manual `order` so users stay free to drag anywhere.
   const todayAndTomorrow = [
     task('t1', { order: 1, dateId: today }),
     task('t2', { order: 2, dateId: today }),
@@ -417,13 +435,35 @@ test('sortTasksWithTopPriorities floats chosen priority pending tasks to the top
     dayTasks: todayAndTomorrow.filter((t) => t.dateId === tomorrow),
     dateWindow: [tomorrow],
     searchIndex: indexTaskSearch(todayAndTomorrow),
-    prioritizeTopTasksOnTop: true,
     topPrioritiesByDate: prioritiesByDate,
   });
   assert.deepEqual(
     upcomingSections[0].entries.map(({ task }) => task.id),
-    ['tm2', 'tm1'],
+    ['tm1', 'tm2'],
   );
+
+  // Subtask hierarchy deduplicates children sharing a bucket, reveals orphans when parent is filtered out, and blocks cycles.
+  const parent = task('p1', { order: 1, title: 'Ship launch' });
+  const child = task('c1', { order: 2, title: 'Write changelog', parentTaskId: 'p1', dateId: today });
+  const filteredChild = task('c2', { order: 3, title: 'QA edge cases', parentTaskId: 'missing-parent', dateId: today });
+  const hierarchy = collectTaskHierarchy([parent, child, filteredChild]);
+  assert.deepEqual(hierarchy.childrenByParentId.get('p1')?.map((t) => t.id), ['c1']);
+  assert.equal(hierarchy.childSearchTextByParentId.get('p1')?.includes('write changelog'), true);
+
+  const groupedSections = makeTaskListSections({
+    route: parseTaskListRoute('view=today'),
+    todayId: today,
+    savedTasks: [parent, child, filteredChild],
+    savedIds: new Set(['p1', 'c1', 'c2']),
+    dayTasks: [parent, child, filteredChild],
+    dateWindow: [],
+    searchIndex: indexTaskSearch([parent, child, filteredChild]),
+    childSearchTextByParentId: hierarchy.childSearchTextByParentId,
+  });
+  assert.deepEqual(groupedSections[0].entries.map(({ task }) => task.id), ['p1', 'c2']);
+  assert.equal(wouldNestCreateCycle([parent, child], 'p1', 'c1'), true);
+  assert.equal(wouldNestCreateCycle([parent, child], 'p1', 'p1'), true);
+  assert.equal(wouldNestCreateCycle([parent, child, filteredChild], 'c2', 'p1'), false);
 });
 
 

@@ -15,7 +15,8 @@ import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { RecurringTaskList } from '@/components/tasks/RecurringTaskList';
 import { TaskWeeklyGrid, TaskWeekNavigation } from '@/components/tasks/TaskWeeklyGrid';
 import { TaskBulkDrawer } from '@/components/tasks/TaskBulkDrawer';
-import { TaskSection, type TaskRowAction } from '@/components/tasks/TaskListRows';
+import { PowerballActionIsland } from '@/components/tasks/PowerballActionIsland';
+import { TaskSection, type PowerballSectionHandlers, type TaskRowAction } from '@/components/tasks/TaskListRows';
 import { TaskDateNavigation, TaskListToolbar } from '@/components/tasks/TaskListToolbar';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
 import { useActivityDay } from '@/hooks/useActivityDay';
@@ -23,7 +24,8 @@ import { useDayCycle } from '@/hooks/useDayCycle';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
-import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
+import { usePowerballTaskActions } from '@/hooks/usePowerballTaskActions';
+import { useRecordedMinutesByTaskId, useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { focusTaskTarget } from '@/utils/focusQueue';
 import { useTasks } from '@/hooks/useTasks';
 import { useSettings } from '@/context/SettingsContext';
@@ -35,7 +37,9 @@ import { COMPLETION_SETTLE_MS } from '@/lib/smoothCompletion';
 import { toast } from '@/lib/toast';
 import type { NewSegmentTask, RecurrenceEditScope, SegmentTask } from '@/types/tasks';
 import type { BulkTaskEdits } from '@/utils/taskCommandRules';
+import { mergeUnnestedOrder, type PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
 import {
+  collectTaskHierarchy,
   formatTaskDate, indexTaskSearch, isRepeatingTask, limitTaskListSections, makeTaskListSections, matchesTaskListFilters,
   overdueTaskReason, parseTaskListRoute, placeTaskStatusOverlays, selectTaskRange, shiftTaskDate, taskDateWindow, taskListHref,
   TASK_LIST_PAGE_SIZE, TASK_LIST_WINDOW, TASK_SELECTION_LIMIT, visibleTaskSelection,
@@ -70,6 +74,7 @@ export default function TasksPage() {
   const { goals } = useGoals();
   const { toggleFocusTask } = useFocusTimer();
   const taskFocusProgress = useTaskFocusProgress();
+  const recordedMinutesByTaskId = useRecordedMinutesByTaskId();
   const { settings } = useSettings();
   const showShortcutHints = useShortcutHints(settings);
   const [, navigate] = useLocation();
@@ -107,6 +112,7 @@ export default function TasksPage() {
   const statusScope = useRef(0);
   const [slowWrites, setSlowWrites] = useState(0);
   const [bulkMode, setBulkMode] = useState(false);
+  const [bulkExpanded, setBulkExpanded] = useState(false);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(closedSections);
@@ -121,6 +127,10 @@ export default function TasksPage() {
   const [gridWeekDate, setGridWeekDate] = useState(() => new Date(`${todayId}T12:00:00`));
   const [gridInfiniteScroll, setGridInfiniteScroll] = useState(false);
   const [gridSelectedDay, setGridSelectedDay] = useState(() => todayId);
+  const [powerballDrag, setPowerballDrag] = useState<{
+    activeId?: string;
+    hoveredAction: PowerballActionIslandZone | null;
+  }>({ hoveredAction: null });
 
   const displayedDate = route.view === 'today' ? todayId : route.view === 'day' ? route.date : '';
   const tomorrow = shiftTaskDate(todayId, 1);
@@ -142,6 +152,7 @@ export default function TasksPage() {
   const hasSearchQuery = deferredSearch.trim().length > 0;
   const searchIndex = useMemo(() => (hasSearchQuery ? indexTaskSearch(tasks.allTasks) : EMPTY_SEARCH_INDEX), [hasSearchQuery, tasks.allTasks]);
   const categoryById = useMemo(() => new Map(categories.map((category) => [category.id, category])), [categories]);
+  const categoryNameById = useMemo(() => new Map(categories.map((category) => [category.id, category.name])), [categories]);
   const goalById = useMemo(() => new Map(goals.map((goal) => [goal.id, goal])), [goals]);
   const availableTags = useMemo(() => {
     const map = new Map<string, string>();
@@ -169,6 +180,7 @@ export default function TasksPage() {
     return map;
   }, [dayRecords, todayRecord]);
   const listKey = [route.view, displayedDate, upcoming ? windowStart : '', route.scope].join(':');
+  const taskHierarchy = useMemo(() => collectTaskHierarchy(tasks.allTasks), [tasks.allTasks]);
   const sections = useMemo(() => makeTaskListSections({
     route: filterRoute,
     todayId,
@@ -177,9 +189,11 @@ export default function TasksPage() {
     dayTasks,
     dateWindow,
     searchIndex,
-    prioritizeTopTasksOnTop: settings.prioritizeTopTasksOnTop,
     topPrioritiesByDate,
-  }), [filterRoute, todayId, tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex, settings.prioritizeTopTasksOnTop, topPrioritiesByDate]);
+    recordedMinutesByTaskId,
+    categoryNameById,
+    childSearchTextByParentId: taskHierarchy.childSearchTextByParentId,
+  }), [filterRoute, todayId, tasks.allTasks, savedIds, dayTasks, dateWindow, searchIndex, topPrioritiesByDate, recordedMinutesByTaskId, categoryNameById, taskHierarchy.childSearchTextByParentId]);
   const openCount = sections.reduce((total, section) => total + (collapsed.has(section.id) ? 0 : section.entries.length), 0);
   const offset = Math.min(pageOffset, Math.max(0, Math.floor((openCount - 1) / TASK_LIST_PAGE_SIZE) * TASK_LIST_PAGE_SIZE));
   const sectionsPageIndependently = (Boolean(displayedDate) || route.view === 'all') && route.scope === 'view';
@@ -200,12 +214,13 @@ export default function TasksPage() {
   const pendingSection = visible.find((section) => section.id === 'pending');
   const pendingRows = pendingSection?.entries ?? [];
   const manualOrder = (route.view === 'today' || (route.view === 'day' && Boolean(route.date))) && route.scope === 'view' && route.sort === 'default' && route.sortDir === 'asc' && !filtering;
+  const upcomingManualOrder = upcoming && route.sort === 'default' && route.sortDir === 'asc' && !filtering;
   const count = sections.reduce((total, section) => total + section.entries.length, 0);
   const inspectorTask = route.taskId ? tasks.getTaskById(route.taskId) ?? null : null;
   const presentation = useMemo(() => placeTaskStatusOverlays(visible, statusOverlays, collapsed), [collapsed, statusOverlays, visible]);
 
-  const current = useRef({ route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, navigate, settings });
-  current.current = { route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, navigate, settings };
+  const current = useRef({ route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, upcomingManualOrder, navigate, settings, sections });
+  current.current = { route, tasks, todayId, visibleIds, visible, pendingRows, manualOrder, upcomingManualOrder, navigate, settings, sections };
 
   useEffect(() => {
     selectionAnchor.current = undefined;
@@ -330,6 +345,7 @@ export default function TasksPage() {
     if (!settings.enableShortcuts) return;
     const searchKey = shortcutBinding(settings.keyboardBindings, 'tasks:search');
     const filterKey = shortcutBinding(settings.keyboardBindings, 'tasks:filter');
+    const bulkEditKey = shortcutBinding(settings.keyboardBindings, 'tasks:bulkEdit');
     function onKeyDown(event: KeyboardEvent) {
       if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')) return;
       if (event.key === 'Escape' && document.activeElement === searchInputRef.current) {
@@ -347,6 +363,21 @@ export default function TasksPage() {
       } else if (shortcutPermitted(filterKey, settings.enableCharacterShortcuts) && shortcutMatches(event, filterKey)) {
         event.preventDefault();
         setFiltersOpen((previous) => !previous);
+      } else if (
+        !openDialog
+        && current.current.route.view !== 'recurring'
+        && current.current.route.view !== 'grid'
+        && shortcutPermitted(bulkEditKey, settings.enableCharacterShortcuts)
+        && shortcutMatches(event, bulkEditKey)
+      ) {
+        event.preventDefault();
+        if (bulkMode || visibleSelection.size > 0) {
+          closeSelection(false);
+        } else if (current.current.visibleIds.size > 0) {
+          setBulkMode(true);
+        } else {
+          setNotice('No tasks in this view to bulk edit.');
+        }
       }
     }
     function onClearFilters() {
@@ -370,7 +401,7 @@ export default function TasksPage() {
       window.removeEventListener('karmyatra:clear-filters', onClearFilters);
       window.removeEventListener('karmyatra:new-item', onNewItem);
     };
-  }, [filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, updateRoute]);
+  }, [bulkMode, closeSelection, filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, updateRoute, visibleSelection.size]);
 
   const run = useCallback(async (
     ids: string[], action: TaskRowAction, write: () => Promise<unknown>, failure: (message: string) => void = toast.error,
@@ -404,14 +435,81 @@ export default function TasksPage() {
   }, []);
 
   const persistOrder = useCallback(async (ids: string[], baseline: string[]) => {
-    const { pendingRows: rows, tasks: api } = current.current;
-    const byId = new Map(rows.map(({ task }) => [task.id, task]));
+    const { visible: sectionsList, pendingRows: rows, tasks: api } = current.current;
+    const idSet = new Set(ids);
+    const matchingSection = sectionsList.find((section) =>
+      section.entries.some(({ task }) => idSet.has(task.id)),
+    );
+    const sourceRows = matchingSection?.entries ?? rows;
+    const byId = new Map(sourceRows.map(({ task }) => [task.id, task]));
     const ordered = ids.map((id) => byId.get(id)).filter((task): task is SegmentTask => Boolean(task));
     if (!ordered.length) return false;
     let changed = false;
     const saved = await run(ordered.map((task) => task.id), 'earlier', async () => { changed = await api.reorderTasks(ordered, baseline); });
     return saved && changed;
   }, [run]);
+
+  const { executeIslandAction } = usePowerballTaskActions({
+    fallbackDateId: displayedDate || todayId,
+    onNotice: setNotice,
+  });
+
+  const handleNestAsSubtask = useCallback(async (childId: string, parentId: string) => {
+    await run([childId], 'earlier', async () => {
+      const ok = await current.current.tasks.nestTaskAsSubtask(childId, parentId);
+      if (ok) setNotice('Added as subtask.');
+    });
+  }, [run]);
+
+  const handleUnnestToGap = useCallback(async (taskId: string, orderedVisibleIds: string[]) => {
+    const { sections: allSections, tasks: api, route: activeRoute, upcomingManualOrder: canUpcomingOrder, manualOrder: canDayOrder } = current.current;
+    const matchingSection = allSections.find((section) =>
+      section.entries.some(({ task }) => orderedVisibleIds.includes(task.id)),
+    );
+    const sectionTasks = (matchingSection?.entries ?? []).map(({ task }) => task);
+    const child = api.getTaskById(taskId);
+    const isManualSection = Boolean(
+      matchingSection
+      && ((canDayOrder && matchingSection.id === 'pending')
+        || canUpcomingOrder
+        || (activeRoute.view === 'all' && activeRoute.scope === 'view' && activeRoute.sort === 'default' && activeRoute.sortDir === 'asc' && matchingSection.id === 'unscheduled')),
+    );
+    const merged = isManualSection
+      ? mergeUnnestedOrder(sectionTasks.map((item) => item.id), orderedVisibleIds, taskId)
+      : undefined;
+    const targetDateId = isManualSection
+      ? (sectionTasks[0]?.dateId ?? (child?.isInbox ? 'inbox' : child?.dateId))
+      : undefined;
+    await run([taskId], 'earlier', async () => {
+      const ok = await api.unnestAndReorderTask(taskId, merged, targetDateId);
+      if (ok) setNotice('Moved subtask to main list.');
+    });
+  }, [run]);
+
+  const handlePowerballDragStateChange = useCallback((state: { activeId?: string; hoveredAction: PowerballActionIslandZone | null }) => {
+    setPowerballDrag((prev) =>
+      prev.activeId === state.activeId && prev.hoveredAction === state.hoveredAction
+        ? prev
+        : state,
+    );
+  }, []);
+
+  const powerballHandlers = useMemo<PowerballSectionHandlers>(() => ({
+    enabled: !selecting && !filtering && !isRecurringView && !isGridView,
+    onNestAsSubtask: handleNestAsSubtask,
+    onUnnestToGap: handleUnnestToGap,
+    onIslandAction: executeIslandAction,
+    onDragStateChange: handlePowerballDragStateChange,
+  }), [
+    executeIslandAction,
+    filtering,
+    handleNestAsSubtask,
+    handlePowerballDragStateChange,
+    handleUnnestToGap,
+    isGridView,
+    isRecurringView,
+    selecting,
+  ]);
 
   const restoreTaskActionFocus = useCallback((id: string) => {
     if (document.activeElement !== document.body) return;
@@ -600,7 +698,8 @@ export default function TasksPage() {
 
   const recurringFilter = useCallback((task: SegmentTask) => matchesTaskListFilters(
     task, filterRoute, searchIndex, filterRoute.search.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean), todayId,
-  ), [filterRoute, searchIndex, todayId]);
+    { todayId, topPrioritiesByDate, recordedMinutesByTaskId, categoryNameById },
+  ), [filterRoute, searchIndex, todayId, topPrioritiesByDate, recordedMinutesByTaskId, categoryNameById]);
   const heading = route.view === 'day' ? displayedDate === tomorrow ? 'Tomorrow' : formatTaskDate(displayedDate, true) : titles[route.view];
   const captureDate = route.view === 'all' ? 'inbox' : (displayedDate || todayId);
   const captureLabel = captureDate === 'inbox' ? 'Plan later' : captureDate === todayId ? 'Today' : captureDate === tomorrow ? 'Tomorrow' : formatTaskDate(captureDate);
@@ -675,7 +774,11 @@ export default function TasksPage() {
   const history = { canUndo: tasks.canUndoTaskAction, canRedo: tasks.canRedoTaskAction, onUndo: () => travelHistory('undo'), onRedo: () => travelHistory('redo') };
 
   return (
-    <div className="tasks-workspace app-glass-canvas min-h-full" data-bulk-open={selectedIds.length > 0 || undefined}>
+    <div
+      className="tasks-workspace app-glass-canvas min-h-full"
+      data-bulk-open={selectedIds.length > 0 || undefined}
+      data-bulk-expanded={bulkExpanded && selectedIds.length > 0 ? 'true' : undefined}
+    >
       <div className="workspace-page space-y-4">
         <TaskTrash open={trashOpen} onOpenChange={setTrashOpen} />
         <TaskListToolbar route={route} todayId={todayId} date={displayedDate} categories={categories} goals={goals}
@@ -689,6 +792,7 @@ export default function TasksPage() {
           onFiltersOpenChange={setFiltersOpen}
           searchShortcutHint={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'tasks:search') : ''}
           filterShortcutHint={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'tasks:filter') : ''}
+          bulkShortcutHint={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'tasks:bulkEdit') : ''}
           onToggleBulkMode={toggleBulkMode}
           onChange={updateRoute} onDate={openDate} onTemplates={trigger => openModal({ kind: 'templates' }, trigger)}
           onTrash={() => setTrashOpen(true)} trashOpen={trashOpen} />
@@ -755,10 +859,17 @@ export default function TasksPage() {
                 ) : route.view === 'recurring' ? <RecurringTaskList storedTasks={tasks.storedTasks} todayId={todayId} filter={hasFilters ? recurringFilter : undefined}
                   onOpenTask={(id) => updateRoute({ taskId: id })} onOpenDate={openDate} />
                   : <>
-                    {count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => (
+                    {count > 0 || presentation.some((section) => section.entries.length) ? presentation.map((section) => {
+                      const sectionManual =
+                        (manualOrder && section.id === 'pending')
+                        || upcomingManualOrder
+                        || (route.view === 'all' && route.scope === 'view' && !hasFilters && route.sort === 'default' && route.sortDir === 'asc' && !filtering && section.id === 'unscheduled');
+                      return (
                       <div key={section.id} className="ui-enter-surface">
                         <TaskSection section={section} collapsed={collapsed.has(section.id)}
-                          manual={manualOrder && section.id === 'pending'} onToggle={toggleSection} onReorder={persistOrder}
+                          manual={sectionManual}
+                          powerball={powerballHandlers}
+                          onToggle={toggleSection} onReorder={persistOrder}
                           scope={`${JSON.stringify(filterRoute)}:${sectionOffset(section.id, section.total)}:${collapsed.has(section.id)}`}
                           paging={sectionsPageIndependently && section.total > TASK_LIST_PAGE_SIZE ? {
                             offset: sectionOffset(section.id, section.total), size: TASK_LIST_PAGE_SIZE,
@@ -771,12 +882,17 @@ export default function TasksPage() {
                             pending: statusOverlays.get(entry.task.id)?.action ?? rowActions.get(entry.task.id),
                             selected: visibleSelection.has(entry.task.id), selecting,
                             inspecting: route.taskId === entry.task.id, showDate, showCompletedAt: route.view === 'history' || section.id === 'finished',
-                            moveUp: manualOrder && section.id === 'pending' && index > 0,
-                            moveDown: manualOrder && section.id === 'pending' && index < section.entries.length - 1,
+                            moveUp: sectionManual && index > 0,
+                            moveDown: sectionManual && index < section.entries.length - 1,
+                            childTasks: taskHierarchy.childrenByParentId.get(entry.task.id),
+                            childFocusMinutes: (childId) => taskFocusProgress(childId).totalSeconds / 60,
+                            onToggleChildTask: (childId) => void run([childId], 'complete', () => tasks.toggleTaskStatus(childId)),
+                            onToggleChecklistItem: (parentId, subId) => void tasks.toggleSubtask(parentId, subId),
                             onInspect: inspectRow, onAction: handleRowAction, onSelect: toggleSelected,
                           }))} />
                       </div>
-                    ))
+                      );
+                    })
                     : <div key="empty" className="app-panel flex min-h-32 items-center justify-center gap-2 p-5 text-sm text-muted-foreground">
                       <ListChecks aria-hidden="true" className="size-4 shrink-0" />
                       <span>{hasFilters || route.scope === 'all' ? 'No tasks match these filters.' : emptyMessages[route.view]}</span>
@@ -805,7 +921,8 @@ export default function TasksPage() {
               ready={canBulkAct}
               slow={slowWrites > 0}
               history={history}
-              onClose={closeSelection}
+              onExpandedChange={setBulkExpanded}
+              onClose={() => closeSelection(true)}
               onApply={editSelection}
               moveReplacesOccurrence={(day) => moveReplacesOccurrence(selectedIds, day)}
               onQuickAction={(action, trigger) => {
@@ -815,6 +932,20 @@ export default function TasksPage() {
             />
           )}
         </CssPresence>
+        <PowerballActionIsland
+          open={Boolean(powerballDrag.activeId)}
+          isTodayPriority={Boolean(
+            powerballDrag.activeId
+            && (() => {
+              const target = tasks.getTaskById(powerballDrag.activeId);
+              return target ? topPrioritiesByDate.get(target.dateId)?.includes(target.id) : false;
+            })(),
+          )}
+          currentPriority={powerballDrag.activeId ? tasks.getTaskById(powerballDrag.activeId)?.priority : undefined}
+          currentCategoryId={powerballDrag.activeId ? tasks.getTaskById(powerballDrag.activeId)?.categoryId : undefined}
+          categories={categories}
+          hoveredAction={powerballDrag.hoveredAction}
+        />
       </div>
       <Dialog open={Boolean(modal)} onOpenChange={(open) => { if (!open && !modalBusy) openModal(null); }}>
         {renderedModal && <DialogContent contextual={renderedModal.kind !== 'trash'} anchorElement={modalOpenerRef.current} className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto" onCloseAutoFocus={(event) => {

@@ -1,7 +1,7 @@
-// Renders a task's main content and priority cues inside Today and Tasks rows.
+// Renders a task's main content, priority cues, expandable notes, and expandable subtasks inside Today and Tasks rows.
 
 import { useId, useState, type MouseEventHandler, type ReactNode } from 'react';
-import { Bell, Check, FileText, Pause, Play, Repeat, Target } from 'lucide-react';
+import { Bell, Check, FileText, GripVertical, ListTree, Pause, Play, Repeat, Target } from 'lucide-react';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { taskReminderEnabled } from '@/utils/taskReminders';
@@ -23,6 +23,11 @@ interface TaskRowBodyProps {
   checkbox?: ReactNode;
   metadata?: ReactNode;
   trailing?: ReactNode;
+  childTasks?: readonly SegmentTask[];
+  childFocusMinutes?: (childId: string) => number;
+  onToggleChildTask?: (childId: string) => void;
+  onInspectChildTask?: (child: SegmentTask, source: HTMLButtonElement) => void;
+  onToggleChecklistItem?: (subtaskId: string) => void;
   onComplete: MouseEventHandler<HTMLButtonElement>;
   onFocus: MouseEventHandler<HTMLButtonElement>;
 }
@@ -35,8 +40,27 @@ function duration(minutes?: number) {
 }
 
 /** The same task presentation in Today and the extended task lists. */
-export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinutes, completed, disabled, selecting, title, checkbox,
-  todayPriority = false, metadata, trailing, onComplete, onFocus }: TaskRowBodyProps) {
+export function TaskRowBody({
+  task,
+  category,
+  goal: resolvedGoal,
+  recordedMinutes,
+  completed,
+  disabled,
+  selecting,
+  title,
+  checkbox,
+  todayPriority = false,
+  metadata,
+  trailing,
+  childTasks = [],
+  childFocusMinutes,
+  onToggleChildTask,
+  onInspectChildTask,
+  onToggleChecklistItem,
+  onComplete,
+  onFocus,
+}: TaskRowBodyProps) {
   const { settings } = useSettings();
   const { goals } = useGoals();
   const { activeSession } = useFocusTimer();
@@ -44,8 +68,17 @@ export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinute
     ? resolvedGoal ?? undefined
     : task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
   const [notesOpen, setNotesOpen] = useState(false);
+  const [subtasksOpen, setSubtasksOpen] = useState(false);
   const notesId = useId();
-  const subtasks = task.subtasks ?? [];
+  const subtasksId = useId();
+
+  const checklistItems = task.subtasks ?? [];
+  const totalSubtaskCount = childTasks.length + checklistItems.length;
+  const completedSubtaskCount =
+    childTasks.filter((item) => item.status === 'finished').length
+    + checklistItems.filter((item) => item.completed).length;
+  const hasSubtasks = totalSubtaskCount > 0;
+
   const trimmedNotes = task.notes?.trim() ?? '';
   const hasNotes = trimmedNotes.length > 0;
   const isThisTaskRunning = activeSession?.taskId === task.id && activeSession?.phase === 'focus' && activeSession?.status === 'running';
@@ -69,7 +102,7 @@ export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinute
               {task.priority === 1 && <span className="rounded border border-rose-500/25 bg-rose-500/10 px-1.5 py-0.5 font-bold text-rose-700 dark:text-rose-300">P1 High</span>}
               {task.priority === 2 && <span className="rounded border border-amber-500/25 bg-amber-500/10 px-1.5 py-0.5 font-bold text-amber-800 dark:text-amber-300">P2 Med</span>}
               {task.priority === 3 && <span className="rounded border border-sky-500/25 bg-sky-500/10 px-1.5 py-0.5 font-bold text-sky-800 dark:text-sky-300">P3 Low</span>}
-              {subtasks.length > 0 && <span className="tabular-nums">[{subtasks.filter(item => item.completed).length}/{subtasks.length}]</span>}
+              {hasSubtasks && <span className="font-medium tabular-nums">{completedSubtaskCount}/{totalSubtaskCount} subtasks</span>}
               {metadata}
               {task.scheduledTime && taskReminderEnabled(task) && <span className="inline-flex items-center gap-1 rounded-full bg-muted px-1.5 py-0.5" title="Start reminder"><Bell className="size-2.5" aria-hidden="true" /><span>{task.reminderMinutesBefore ?? settings.taskReminderMinutesBefore}m before</span></span>}
               {goal && <span className="inline-flex min-w-0 max-w-full items-center gap-1 rounded-full bg-violet-500/10 px-1.5 py-0.5 text-violet-800 dark:text-violet-300" title={goal.title}><Target className="size-2.5 shrink-0" aria-hidden="true" /><span className="truncate">{goal.title}</span></span>}
@@ -78,6 +111,28 @@ export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinute
         </div>
         <div className="flex shrink-0 items-center gap-1.5 sm:gap-2">
           <span className="hidden w-4 items-center justify-center sm:flex" title={task.recurrence || task.recurrenceSeriesId ? 'Recurring task' : undefined}>{(task.recurrence || task.recurrenceSeriesId) && <Repeat className="h-3.5 w-3.5 text-primary/80" />}</span>
+          {hasSubtasks && (
+            <button
+              type="button"
+              onClick={(event) => {
+                event.stopPropagation();
+                setSubtasksOpen((open) => !open);
+              }}
+              onPointerDown={(event) => event.stopPropagation()}
+              aria-expanded={subtasksOpen}
+              aria-controls={subtasksOpen ? subtasksId : undefined}
+              aria-label={subtasksOpen ? `Hide subtasks for ${task.title}` : `Show subtasks for ${task.title}`}
+              title={subtasksOpen ? 'Hide subtasks' : 'Show subtasks'}
+              className={`inline-flex h-8 min-w-8 items-center justify-center gap-1 rounded-lg px-2 text-xs font-semibold tabular-nums transition-[background-color,color,transform] duration-150 active:scale-95 ${
+                subtasksOpen
+                  ? 'bg-primary/15 text-primary'
+                  : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
+              }`}
+            >
+              <ListTree className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              <span>{completedSubtaskCount}/{totalSubtaskCount}</span>
+            </button>
+          )}
           {hasNotes ? (
             <button
               type="button"
@@ -90,7 +145,7 @@ export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinute
               aria-controls={notesOpen ? notesId : undefined}
               aria-label={notesOpen ? `Hide notes for ${task.title}` : `Show notes for ${task.title}`}
               title={notesOpen ? 'Hide notes' : 'Show notes'}
-              className={`flex h-7 w-7 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 ${
+              className={`flex h-8 w-8 items-center justify-center rounded-lg transition-[background-color,color,transform] duration-150 active:scale-95 ${
                 notesOpen
                   ? 'bg-primary/15 text-primary'
                   : 'text-muted-foreground hover:bg-muted/70 hover:text-foreground'
@@ -123,6 +178,7 @@ export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinute
           {trailing}
         </div>
       </div>
+
       {hasNotes && (
         <CssCollapse open={notesOpen}>
           <div
@@ -133,6 +189,149 @@ export function TaskRowBody({ task, category, goal: resolvedGoal, recordedMinute
           >
             <div className="mt-2.5 ml-[2.375rem] mr-1 rounded-xl border border-border/50 bg-muted/25 px-3 py-2 text-xs leading-relaxed text-muted-foreground whitespace-pre-wrap break-words select-text sm:ml-10">
               {trimmedNotes}
+            </div>
+          </div>
+        </CssCollapse>
+      )}
+
+      {hasSubtasks && (
+        <CssCollapse open={subtasksOpen}>
+          <div
+            id={subtasksId}
+            data-task-subtasks
+            onClick={(event) => event.stopPropagation()}
+          >
+            <div className="mt-2.5 ml-[1.5rem] sm:ml-10 mr-1 rounded-xl border border-border/60 bg-muted/25 p-2 sm:p-2.5 space-y-1.5">
+              <div className="flex items-center justify-between px-1 text-[11px] font-semibold text-muted-foreground">
+                <span>Subtasks</span>
+                <span className="font-mono tabular-nums">{completedSubtaskCount} of {totalSubtaskCount} done</span>
+              </div>
+
+              {childTasks.length > 0 && (
+                <ul className="space-y-1.5" aria-label={`Linked subtasks for ${task.title}`}>
+                  {childTasks.map((child) => {
+                    const childDone = child.status === 'finished';
+                    const childDropped = child.status === 'dropped';
+                    const childFocusMins = childFocusMinutes ? childFocusMinutes(child.id) : 0;
+                    return (
+                      <li
+                        key={child.id}
+                        data-subtask-drag-id={child.id}
+                        data-subtask-parent-id={task.id}
+                        data-reorder-label={child.title}
+                        className="flex min-h-[2.75rem] items-center gap-2.5 rounded-xl border border-border/50 bg-background/70 px-2.5 py-2 transition-colors hover:border-primary/35"
+                      >
+                        <span
+                          data-task-drag-immediate
+                          aria-hidden="true"
+                          title="Drag out into gaps to promote as standalone task"
+                          className="flex h-7 w-5 shrink-0 cursor-grab items-center justify-center rounded text-muted-foreground/60 hover:text-primary active:cursor-grabbing touch-none"
+                        >
+                          <GripVertical className="size-3.5" />
+                        </span>
+
+                        {onToggleChildTask ? (
+                          <button
+                            type="button"
+                            role="checkbox"
+                            aria-checked={childDone}
+                            aria-label={`${childDone || childDropped ? 'Reopen' : 'Complete'} subtask ${child.title}`}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onToggleChildTask(child.id);
+                            }}
+                            className="completion-checkbox task-completion-checkbox task-status-control relative size-6 shrink-0"
+                          >
+                            <Check aria-hidden="true" />
+                          </button>
+                        ) : (
+                          <span
+                            aria-hidden="true"
+                            data-checked={childDone}
+                            className="task-completion-checkbox size-5 shrink-0"
+                          >
+                            <Check />
+                          </span>
+                        )}
+
+                        <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+                          <button
+                            type="button"
+                            data-subtask-open
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              onInspectChildTask?.(child, event.currentTarget);
+                            }}
+                            className={`text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary transition-colors ${
+                              childDone || childDropped ? 'text-muted-foreground line-through' : 'text-foreground'
+                            }`}
+                          >
+                            {child.title}
+                          </button>
+                          {(child.priority || child.notes?.trim() || childFocusMins > 0 || child.estimatedMinutes) && (
+                            <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[11px] text-muted-foreground tabular-nums">
+                              {child.priority === 1 && <span className="font-semibold text-rose-700 dark:text-rose-300">P1</span>}
+                              {child.priority === 2 && <span className="font-semibold text-amber-800 dark:text-amber-300">P2</span>}
+                              {child.priority === 3 && <span className="font-semibold text-sky-800 dark:text-sky-300">P3</span>}
+                              {childFocusMins > 0 && <span>{Math.round(childFocusMins)}m logged</span>}
+                              {child.estimatedMinutes ? <span>~{child.estimatedMinutes}m est</span> : null}
+                            </div>
+                          )}
+                        </div>
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+
+              {checklistItems.length > 0 && (
+                <ul className="space-y-1" aria-label={`Checklist for ${task.title}`}>
+                  {checklistItems.map((item) => (
+                    <li
+                      key={item.id}
+                      className="flex min-h-[2.5rem] items-center gap-2.5 rounded-lg border border-border/40 bg-background/50 px-2.5 py-1.5"
+                    >
+                      {onToggleChecklistItem ? (
+                        <button
+                          type="button"
+                          role="checkbox"
+                          aria-checked={item.completed}
+                          aria-label={`${item.completed ? 'Uncheck' : 'Complete'} ${item.title}`}
+                          onClick={(event) => {
+                            event.stopPropagation();
+                            onToggleChecklistItem(item.id);
+                          }}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
+                        >
+                          <span
+                            aria-hidden="true"
+                            data-checked={item.completed}
+                            className="task-completion-checkbox size-5 shrink-0"
+                          >
+                            <Check />
+                          </span>
+                          <span className={`min-w-0 break-words text-xs sm:text-sm ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+                            {item.title}
+                          </span>
+                        </button>
+                      ) : (
+                        <div className="flex min-w-0 flex-1 items-center gap-2.5">
+                          <span
+                            aria-hidden="true"
+                            data-checked={item.completed}
+                            className="task-completion-checkbox size-5 shrink-0"
+                          >
+                            <Check />
+                          </span>
+                          <span className={`min-w-0 break-words text-xs sm:text-sm ${item.completed ? 'text-muted-foreground line-through' : 'text-foreground'}`}>
+                            {item.title}
+                          </span>
+                        </div>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+              )}
             </div>
           </div>
         </CssCollapse>

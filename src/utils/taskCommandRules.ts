@@ -12,7 +12,7 @@ export type TaskEdits = {
     'segmentId' | 'segmentName' | 'reminderEnabled' | 'reminderMinutesBefore' | 'alertPolicy']?: SegmentTask[K];
 } & {
   [K in 'estimatedMinutes' | 'notes' | 'categoryId' | 'priority' | 'dueDate' | 'goalId' |
-    'recurrence' | 'matrixQuadrant' | 'attributedDayId' | 'scheduledTime']?: SegmentTask[K] | null;
+    'parentTaskId' | 'recurrence' | 'matrixQuadrant' | 'attributedDayId' | 'scheduledTime']?: SegmentTask[K] | null;
 };
 
 export type BulkTaskEdits = Pick<TaskEdits, 'categoryId' | 'priority' | 'goalId' | 'dateId' |
@@ -190,4 +190,57 @@ export function reconcileTaskOrder(
     if (task.order !== order) patches.set(task.id, { order });
   });
   return patches;
+}
+
+/**
+ * Computes one-time persisted `order` updates that bring newly marked priority
+ * tasks to the top of their day's pending root tasks while leaving subsequent
+ * manual drags unrestricted.
+ */
+export function planPriorityPromotionOrder(
+  tasks: readonly SegmentTask[],
+  priorityIds: readonly string[],
+): Map<string, TaskPatch> {
+  if (!priorityIds.length || tasks.length < 2) return new Map();
+  const pendingRoots = tasks
+    .filter((task) => task.status === 'pending' && !task.deletedAt && !task.parentTaskId)
+    .sort(compareTaskManualOrder);
+  if (pendingRoots.length < 2) return new Map();
+
+  const rootById = new Map(pendingRoots.map((task) => [task.id, task]));
+  const promoted: string[] = [];
+  const seen = new Set<string>();
+  for (const id of priorityIds) {
+    if (!seen.has(id) && rootById.has(id)) {
+      seen.add(id);
+      promoted.push(id);
+    }
+  }
+  if (!promoted.length) return new Map();
+
+  const remaining = pendingRoots
+    .filter((task) => !seen.has(task.id))
+    .map((task) => task.id);
+  return reconcileTaskOrder(pendingRoots, [...promoted, ...remaining]);
+}
+
+/**
+ * Returns true if attaching `childId` under `targetParentId` would reference
+ * itself or create a parent cycle across saved tasks.
+ */
+export function wouldNestCreateCycle(
+  tasks: readonly Pick<SegmentTask, 'id' | 'parentTaskId' | 'deletedAt'>[],
+  childId: string,
+  targetParentId: string,
+): boolean {
+  if (!childId || !targetParentId || childId === targetParentId) return true;
+  const byId = new Map(tasks.filter((task) => !task.deletedAt).map((task) => [task.id, task]));
+  const visited = new Set<string>([childId]);
+  let cursor: string | undefined = targetParentId;
+  while (cursor) {
+    if (visited.has(cursor)) return true;
+    visited.add(cursor);
+    cursor = byId.get(cursor)?.parentTaskId;
+  }
+  return false;
 }

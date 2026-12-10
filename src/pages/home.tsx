@@ -19,6 +19,9 @@ import { format, subDays } from 'date-fns';
 import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
+import { usePowerballTaskActions } from '@/hooks/usePowerballTaskActions';
+import { PowerballActionIsland } from '@/components/tasks/PowerballActionIsland';
+import { mergeUnnestedOrder } from '@/utils/taskPowerballDrag';
 import { toast } from '@/lib/toast';
 import {
   MoonStar,
@@ -66,7 +69,7 @@ import { currentDailyBlock, isScheduledTaskActiveNow } from '@/utils/dailyBlockT
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { formatShortClock, resolveDayBoundaryTimes } from '@/utils/dayWindow';
 import { isClockPassedForDate } from '@/utils/dayScheduleTiming';
-import { sortTasksWithTopPriorities } from '@/utils/taskLists';
+import { collectTaskHierarchy } from '@/utils/taskLists';
 
 function formatMinutesToHours(mins: number): string {
   if (mins <= 0) return '0m';
@@ -202,14 +205,19 @@ export default function HomePage() {
   const otherDateBlockTaskIds = new Set(sameBlockDay ? [] : visibleBlockTasks.map(task => task.id));
   const habitDateId = currentBlock?.dateId ?? todayId;
   const currentBlockDone = currentBlockHabits.filter(habit => historyLogs[habit.id]?.[habitDateId]?.status === 'finished').length;
-  // Split tasks into active vs completed, floating daily top priorities on top when enabled.
+  const todayHierarchy = useMemo(() => collectTaskHierarchy(todayTasks), [todayTasks]);
+
+  // Keep manual order authoritative after initial priority promotion, and render linked subtasks inside their parent drawer.
   const activeTasks = useMemo(() => {
     const pending = todayTasks.filter((t) => t.status === 'pending');
-    return sortTasksWithTopPriorities(pending, todayRecord?.topPriorities, settings.prioritizeTopTasksOnTop);
-  }, [todayTasks, todayRecord?.topPriorities, settings.prioritizeTopTasksOnTop]);
+    const pendingIds = new Set(pending.map((t) => t.id));
+    return pending.filter((t) => !t.parentTaskId || !pendingIds.has(t.parentTaskId));
+  }, [todayTasks]);
 
   const completedTasks = useMemo(() => {
-    return todayTasks.filter((t) => t.status === 'finished');
+    const finished = todayTasks.filter((t) => t.status === 'finished');
+    const allIds = new Set(todayTasks.filter((t) => t.status !== 'dropped').map((t) => t.id));
+    return finished.filter((t) => !t.parentTaskId || !allIds.has(t.parentTaskId));
   }, [todayTasks]);
 
   const filteredCompletedTasks = selectedCategoryId
@@ -230,16 +238,23 @@ export default function HomePage() {
     return dayRecords.find((record) => record.dateId === blockDateId)?.topPriorities;
   }, [sameBlockDay, todayRecord?.topPriorities, dayRecords, blockDateId]);
 
+  const blockSourceTasks = useMemo(
+    () => (sameBlockDay ? todayTasks : getTasksForDate(blockDateId)),
+    [sameBlockDay, todayTasks, blockDateId, getTasksForDate],
+  );
+  const blockHierarchy = useMemo(() => collectTaskHierarchy(blockSourceTasks), [blockSourceTasks]);
+
   const remoteBlockTasks = useMemo(() => {
     if (sameBlockDay) return [];
-    const pending = getTasksForDate(blockDateId).filter(task => task.status === 'pending');
-    return sortTasksWithTopPriorities(pending, blockDayPriorities, settings.prioritizeTopTasksOnTop);
-  }, [sameBlockDay, blockDateId, getTasksForDate, blockDayPriorities, settings.prioritizeTopTasksOnTop]);
+    const pending = blockSourceTasks.filter(task => task.status === 'pending');
+    const pendingIds = new Set(pending.map(task => task.id));
+    return pending.filter(task => !task.parentTaskId || !pendingIds.has(task.parentTaskId));
+  }, [sameBlockDay, blockSourceTasks]);
   const remoteBlockOrder = useTaskReorder(remoteBlockTasks, blockDateId);
   const blockOrder = sameBlockDay ? taskOrder : remoteBlockOrder;
   const visibleBlockIds = new Set(visibleBlockTasks.map(task => task.id));
   const pendingBlockTasks = blockOrder.items.filter(task => visibleBlockIds.has(task.id));
-  const completedBlockTasks = visibleBlockTasks.filter(task => task.status === 'finished');
+  const completedBlockTasks = visibleBlockTasks.filter(task => task.status === 'finished' && (!task.parentTaskId || !visibleBlockIds.has(task.parentTaskId)));
 
   // Task focus progress (saved + active/paused elapsed) updates automatically via effectiveDurationNow.
 
@@ -473,20 +488,66 @@ export default function HomePage() {
     }).catch((error) => toast.error(error instanceof Error ? error.message : 'Could not save task order. Please try again.'));
   };
 
+  const { executeIslandAction } = usePowerballTaskActions({ fallbackDateId: todayId });
+
+  const handleNestAsSubtask = (childId: string, parentId: string) => {
+    void taskApi.nestTaskAsSubtask(childId, parentId)
+      .then((ok) => { if (ok) toast('Marked as subtask.'); })
+      .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not link subtask.'));
+  };
+
+  const handleUnnestToGap = (
+    taskId: string,
+    visibleOrderedIds: string[],
+    fullRootTasks: readonly SegmentTask[],
+    targetDateId: string,
+  ) => {
+    const mergedOrder = mergeUnnestedOrder(
+      fullRootTasks.map((item) => item.id),
+      visibleOrderedIds,
+      taskId,
+    );
+    void taskApi.unnestAndReorderTask(taskId, mergedOrder, targetDateId)
+      .then((ok) => { if (ok) toast('Moved subtask to main list.'); })
+      .catch((error) => toast.error(error instanceof Error ? error.message : 'Could not promote subtask.'));
+  };
+
   const taskReorder = useTaskReorderGesture({
-    ids: filteredActiveTasks.map(task => task.id), busy: taskOrder.busy,
-    scope: `${todayId}:${selectedCategoryId ?? ''}`, scheduleInTodayAgenda: true,
+    ids: filteredActiveTasks.map(task => task.id),
+    busy: taskOrder.busy,
+    scope: `${todayId}:${selectedCategoryId ?? ''}`,
+    mode: 'powerball',
+    allowGapReorder: true,
+    allowNesting: true,
+    scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(taskOrder, filteredActiveTasks, ids),
-    onCommit: () => commitOrder(taskOrder, activeTasks), onCancel: taskOrder.cancel,
+    onCommit: () => commitOrder(taskOrder, activeTasks),
+    onCancel: taskOrder.cancel,
+    onNestAsSubtask: handleNestAsSubtask,
+    onUnnestToGap: (taskId, orderedIds) => handleUnnestToGap(taskId, orderedIds, activeTasks, todayId),
+    onIslandAction: executeIslandAction,
   });
 
   const blockReorder = useTaskReorderGesture({
-    ids: pendingBlockTasks.map(task => task.id), busy: blockOrder.busy,
-    scope: `${blockDateId}:${currentBlock?.segment.id ?? ''}:${selectedCategoryId ?? ''}`, scheduleInTodayAgenda: true,
+    ids: pendingBlockTasks.map(task => task.id),
+    busy: blockOrder.busy,
+    scope: `${blockDateId}:${currentBlock?.segment.id ?? ''}:${selectedCategoryId ?? ''}`,
+    mode: 'powerball',
+    allowGapReorder: true,
+    allowNesting: true,
+    scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(blockOrder, pendingBlockTasks, ids),
     onCommit: () => commitOrder(blockOrder, sameBlockDay ? activeTasks : remoteBlockTasks),
     onCancel: blockOrder.cancel,
+    onNestAsSubtask: handleNestAsSubtask,
+    onUnnestToGap: (taskId, orderedIds) =>
+      handleUnnestToGap(taskId, orderedIds, sameBlockDay ? activeTasks : remoteBlockTasks, blockDateId),
+    onIslandAction: executeIslandAction,
   });
+
+  const powerballActiveId = taskReorder.activeId ?? blockReorder.activeId;
+  const powerballActiveTask = powerballActiveId ? taskApi.getTaskById(powerballActiveId) : undefined;
+  const powerballHoveredAction = taskReorder.hoveredIslandAction ?? blockReorder.hoveredIslandAction;
 
   const handleStartFocus = (task: SegmentTask) => {
     toggleFocusTask(focusTaskTarget(task));
@@ -877,6 +938,10 @@ export default function HomePage() {
                       activeBlockName={currentBlock.segment.name}
                       scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
                       recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
+                      childTasks={blockHierarchy.childrenByParentId.get(task.id)}
+                      childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
+                      onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
+                      onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
                       onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                       isDragging={blockReorder.activeId === task.id} />
                   ))}
@@ -908,6 +973,10 @@ export default function HomePage() {
                     activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                     scheduledNow={isScheduledTaskActiveNow(task, now.getTime(), settings.defaultTaskDuration)}
                     recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
+                    childTasks={todayHierarchy.childrenByParentId.get(task.id)}
+                    childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
+                    onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
+                    onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
                     onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
                     isDragging={taskReorder.activeId === task.id} />
                 ))}
@@ -947,6 +1016,10 @@ export default function HomePage() {
                           category={category}
                           activeBlockName={currentBlockTaskIds.has(task.id) ? currentBlock?.segment.name : undefined}
                           recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
+                          childTasks={todayHierarchy.childrenByParentId.get(task.id)}
+                          childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
+                          onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
+                          onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
                           onToggleStatus={toggleTaskStatus}
                           onStartFocus={handleStartFocus}
                           onInspect={setInspectingTask}
@@ -1078,6 +1151,15 @@ export default function HomePage() {
         journalLoaded={journalLoaded}
         draft={journalDraft}
         onSave={saveReflection}
+      />
+
+      <PowerballActionIsland
+        open={Boolean(powerballActiveId)}
+        categories={categories}
+        hoveredAction={powerballHoveredAction}
+        isTodayPriority={Boolean(powerballActiveId && todayRecord?.topPriorities?.includes(powerballActiveId))}
+        currentPriority={powerballActiveTask?.priority}
+        currentCategoryId={powerballActiveTask?.categoryId}
       />
     </div>
   );

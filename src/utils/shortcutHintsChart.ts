@@ -91,6 +91,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('list:delete', 'Trash focused task'),
       resolve('tasks:search', 'Toggle search (// for /)'),
       resolve('tasks:filter', 'Toggle filters'),
+      resolve('tasks:bulkEdit', 'Toggle bulk edit'),
       resolve('view:clearFilters', 'Clear filters'),
       resolve('view:new', 'New task'),
       { id: 'tabs:arrows', label: 'Switch sub-tab', binding: 'ArrowLeft / ArrowRight' },

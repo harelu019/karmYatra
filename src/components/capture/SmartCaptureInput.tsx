@@ -1,11 +1,14 @@
 import { DateField } from '@/components/ui/date-field';
 import { CssCollapse } from '@/components/ui/css-motion';
+import { FloatingSyntaxGuide } from '@/components/ui/FloatingSyntaxGuide';
+import { insertTextIntoInput } from '@/components/ui/workspace-search-input';
 import { useSettings } from '@/context/SettingsContext';
 import { toast } from '@/lib/toast';
 import { useAuth } from '@/context/AuthContext';
 import { captureDraftSignature, captureDraftKey, captureDefaultsKey, readCaptureDraft, readCaptureDefaults, reusableCaptureFields, type CaptureFields } from '@/lib/taskCaptureStorage';
 import { useActivityDay } from '@/hooks/useActivityDay';
 import { formatTaskDate } from '@/utils/taskLists';
+import { TASK_CAPTURE_SYNTAX_GROUPS } from '@/utils/taskSearchQuery';
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useId } from "react";
 import {
   Calendar,
@@ -88,6 +91,7 @@ export function SmartCaptureInput({
 }: SmartCaptureInputProps) {
   const inline = appearance === 'inline';
   const [captureFocused, setCaptureFocused] = useState(false);
+  const [entryHovered, setEntryHovered] = useState(false);
   const { user } = useAuth();
   const { settings } = useSettings();
   const { todayId: activityTodayId } = useActivityDay();
@@ -350,19 +354,29 @@ export function SmartCaptureInput({
       : "No Priority";
 
   const showLiveFeedback = captureFocused || rawText !== defaultSeed || Object.keys(fields).length > 0;
+  const trimmedDefaultSeed = defaultSeed.trim();
+  const userTypedLength = rawText === defaultSeed
+    ? 0
+    : trimmedDefaultSeed && rawText.endsWith(trimmedDefaultSeed)
+      ? rawText.slice(0, rawText.length - trimmedDefaultSeed.length).trim().length
+      : rawText.trim().length;
 
   return (
     <>
       {saveError && <p role="alert" className="mb-2 text-xs text-destructive">{saveError}</p>}
       <div
         className={`${inline ? 'capture-inline' : 'app-glass-surface rounded-2xl border border-border/70 bg-card/90 surface-tint p-3 shadow-xl transition-all'} ${className}`}
-        onFocusCapture={inline ? () => setCaptureFocused(true) : undefined}
-        onBlurCapture={inline ? (event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCaptureFocused(false); } : undefined}
+        onFocusCapture={() => setCaptureFocused(true)}
+        onBlurCapture={(event) => { if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setCaptureFocused(false); }}
       >
         <CssCollapse open={draftRestored}><div className="mb-2 flex items-center justify-between gap-2 text-[11px] text-muted-foreground"><span>Draft restored · continue where you left off</span><button type="button" onClick={() => { setRawText(defaultSeed); setFields({}); setShowDetails(false); setDraftRestored(false); inputRef.current?.focus(); requestAnimationFrame(() => placeCaretAtPromptStart()); }} className="rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground">Discard draft</button></div></CssCollapse>
         {!inline && inheritedLabels.length > 0 && <div className="mb-2 flex flex-wrap items-center gap-1.5 text-[11px] text-muted-foreground"><span className="font-semibold">Last used attributes</span>{inheritedLabels.map((label, index) => <span key={index} className="rounded-md border border-primary/20 bg-primary/5 px-1.5 py-1 text-primary">{label}</span>)}<button type="button" onClick={() => remember({})} title="Stop applying last used attributes to new tasks" aria-label="Reset last used task attributes" className="ml-auto inline-flex items-center gap-1 rounded-lg px-2 py-1 font-semibold hover:bg-muted hover:text-foreground"><X className="h-3 w-3" />Reset</button></div>}
         <form onSubmit={handleSave} className={compact ? 'space-y-1.5' : 'space-y-2.5'}>
-          <div className="capture-entry relative flex items-center">
+          <div
+            className="capture-entry relative flex items-center"
+            onMouseEnter={() => setEntryHovered(true)}
+            onMouseLeave={() => setEntryHovered(false)}
+          >
             <div
               ref={highlightRef}
               aria-hidden="true"
@@ -414,6 +428,27 @@ export function SmartCaptureInput({
                 {compact ? <span className="px-2 text-xs font-semibold">Add</span> : <ArrowRight className="w-4 h-4" />}
               </button>
             )}
+            <FloatingSyntaxGuide
+              title="Task Capture Shortcuts"
+              subtitle="Type tokens anywhere in the title or click one to insert it cleanly."
+              groups={TASK_CAPTURE_SYNTAX_GROUPS}
+              typedLength={userTypedLength}
+              active={entryHovered || captureFocused}
+              badgeLabel="Capture syntax"
+              align="right"
+              onInsertToken={(token) => {
+                const input = inputRef.current;
+                if (input) {
+                  input.focus({ preventScroll: true });
+                  const start = input.selectionStart ?? rawText.length;
+                  const beforeChar = start > 0 ? rawText[start - 1] : '';
+                  const prefix = beforeChar && !/\s/.test(beforeChar) ? ' ' : '';
+                  insertTextIntoInput(input, `${prefix}${token}`);
+                } else {
+                  setRawText((prev) => `${prev}${prev && !prev.endsWith(' ') ? ' ' : ''}${token}`);
+                }
+              }}
+            />
           </div>
 
           <CssCollapse open={Boolean(inline && inheritedAttributes.length > 0 && showLiveFeedback)}>

@@ -19,8 +19,7 @@ import { Kbd } from '@/components/ui/kbd';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import { fireConfettiBurst } from '@/lib/confetti';
 import { useSearch } from 'wouter';
-import { compareTaskManualOrder, sortTasksWithTopPriorities } from '@/utils/taskLists';
-import { useDayCycle } from '@/hooks/useDayCycle';
+import { compareTaskManualOrder } from '@/utils/taskLists';
 import {
   appendFocusQueueRange, FOCUS_QUEUE_LIMIT, focusTaskTarget, mergeFocusQueueDraft, nextFocusTarget,
   normalizeFocusQueue, orderFocusQueue, previousFocusTarget, toggleSelectAllFocusTargets,
@@ -87,15 +86,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const next = session?.focusQueueAtEnd ? undefined : nextFocusTarget(queue, session?.taskId, eligible);
   const previous = previousFocusTarget(queue, session?.taskId, session?.focusQueueAtEnd, eligible);
   const { todayId: activityTodayId } = useActivityDay();
-  const { dayRecords } = useDayCycle();
   const today = activityTodayId;
-  const topPrioritiesByDate = React.useMemo(() => {
-    const map = new Map<string, readonly string[]>();
-    for (const record of dayRecords) {
-      if (record.topPriorities?.length) map.set(record.dateId, record.topPriorities);
-    }
-    return map;
-  }, [dayRecords]);
   const classify = React.useCallback(
     (item: SegmentTask) => item.status === 'finished' ? 'Completed' : item.isInbox || !item.dateId || item.dateId === 'inbox' ? 'Unscheduled' : item.dateId < today ? 'Overdue' : item.dateId === today ? 'Today' : 'Upcoming',
     [today],
@@ -103,32 +94,14 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const normalizedSearch = deferredSearch.trim().toLowerCase();
   const tasks = React.useMemo(() => {
     if (!open || kind !== 'Tasks') return [];
-    const base = allTasks
+    return allTasks
       .filter((item) =>
         item.status !== 'dropped' &&
         (bucket === 'All' || classify(item) === bucket) &&
         (!normalizedSearch || `${item.title} ${item.segmentName}`.toLowerCase().includes(normalizedSearch)),
       )
       .sort((a, b) => a.dateId.localeCompare(b.dateId) || compareTaskManualOrder(a, b));
-    if (!settings.prioritizeTopTasksOnTop || !topPrioritiesByDate.size) return base;
-    if (bucket === 'Today') {
-      return sortTasksWithTopPriorities(base, topPrioritiesByDate.get(today), true);
-    }
-    // Preserve chronological date grouping while floating top priorities within each date.
-    const result = [...base];
-    let i = 0;
-    while (i < result.length) {
-      const dateId = result[i].dateId;
-      let end = i + 1;
-      while (end < result.length && result[end].dateId === dateId) end += 1;
-      const priorities = topPrioritiesByDate.get(dateId);
-      if (priorities?.length && end - i > 1) {
-        result.splice(i, end - i, ...sortTasksWithTopPriorities(result.slice(i, end), priorities, true));
-      }
-      i = end;
-    }
-    return result;
-  }, [allTasks, bucket, classify, kind, normalizedSearch, open, settings.prioritizeTopTasksOnTop, topPrioritiesByDate, today]);
+  }, [allTasks, bucket, classify, kind, normalizedSearch, open]);
   const visibleTaskLimit = useProgressiveRenderCount(tasks.length, `${open}:${bucket}:${normalizedSearch}`, 30, 35);
   const draftIds = React.useMemo(() => new Set(draft.map((target) => target.taskId)), [draft]);
   const matchingHabits = React.useMemo(() => {

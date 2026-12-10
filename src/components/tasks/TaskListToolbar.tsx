@@ -1,8 +1,10 @@
 import { CalendarDays, ChevronLeft, ChevronRight, SlidersHorizontal, SquareCheckBig, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { FloatingSyntaxGuide } from '@/components/ui/FloatingSyntaxGuide';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
-import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
+import { WorkspaceSearchInput, insertTextIntoInput } from '@/components/ui/workspace-search-input';
+import { TASK_SEARCH_SYNTAX_GROUPS } from '@/utils/taskSearchQuery';
 import type { Category } from '@/types/categories';
 import type { TaskPriority } from '@/types/tasks';
 import {
@@ -66,6 +68,7 @@ interface TaskListToolbarProps {
   onFiltersOpenChange?: (open: boolean) => void;
   searchShortcutHint?: string;
   filterShortcutHint?: string;
+  bulkShortcutHint?: string;
   onToggleBulkMode: () => void;
   onChange: (patch: Partial<TaskListRoute>, replace?: boolean) => void;
   onDate: (dateId: string) => void;
@@ -97,16 +100,35 @@ export function TaskListToolbar({
   route, todayId, date, categories, goals, availableTags = [], matchCount, overdueCount: _overdueCount, templateCount,
   canBulkEdit, bulkMode, bulkDisabled, selectedCount,
   searchInputRef, filtersOpen: controlledFiltersOpen, onFiltersOpenChange,
-  searchShortcutHint: _searchShortcutHint = '/', filterShortcutHint = 'F',
+  searchShortcutHint: _searchShortcutHint = '/', filterShortcutHint = 'F', bulkShortcutHint = 'B',
   onToggleBulkMode,
   onChange, onDate, onTemplates,
   onTrash, trashOpen,
 }: TaskListToolbarProps) {
   const [uncontrolledFiltersOpen, setUncontrolledFiltersOpen] = useState(false);
+  const [searchHovered, setSearchHovered] = useState(false);
+  const [searchFocused, setSearchFocused] = useState(false);
+  const localSearchRef = useRef<HTMLInputElement | null>(null);
   const filtersOpen = controlledFiltersOpen ?? uncontrolledFiltersOpen;
   const setFiltersOpen = onFiltersOpenChange ?? setUncontrolledFiltersOpen;
   const filtersTriggerRef = useRef<HTMLButtonElement>(null);
   const tomorrow = shiftTaskDate(todayId, 1);
+  const isAllView = route.view === 'all';
+  const isRecurring = route.view === 'recurring';
+  const isGrid = route.view === 'grid';
+  const searchPlaceholder = isRecurring
+    ? 'Search recurring tasks…'
+    : isGrid
+      ? 'Search weekly grid…'
+      : route.view === 'all' || route.scope === 'all'
+        ? 'Search all tasks…'
+        : route.view === 'today'
+          ? 'Search today…'
+          : route.view === 'day' && date === tomorrow
+            ? 'Search tomorrow…'
+            : route.view === 'day' && date
+              ? `Search ${formatTaskDate(date)}…`
+              : `Search ${route.view}…`;
   const selectedCategoryIds = route.categoryIds.length ? route.categoryIds : route.categoryId ? [route.categoryId] : [];
   const selectedPriorities = route.priorities.length ? route.priorities : route.priority ? [route.priority] : [];
   const allPrioritiesSelected = selectedPriorities.length === 3;
@@ -123,9 +145,6 @@ export function TaskListToolbar({
     + Number(Boolean(route.duration) || hasCustomEstimate)
     + Number(Boolean(route.status && route.view !== 'history' && route.view !== 'recurring'))
     + Number(hasNonDefaultSort);
-  const isAllView = route.view === 'all';
-  const isRecurring = route.view === 'recurring';
-  const isGrid = route.view === 'grid';
   const hasScopeControl = !isAllView && (route.search.trim() || route.goalId || route.scope === 'all');
 
   const toggleCategory = (id: string) => {
@@ -205,16 +224,53 @@ export function TaskListToolbar({
         )}
       </nav>
       <div className="tasks-toolbar-tools">
-        <WorkspaceSearchInput
-          ref={searchInputRef}
-          aria-label={isRecurring ? 'Search recurring tasks' : isGrid ? 'Search weekly grid' : 'Search tasks'}
-          placeholder={isRecurring ? 'Search recurring tasks' : isGrid ? 'Search grid tasks' : 'Search tasks'}
-          value={route.search}
-          variant="compact"
-          containerClassName="tasks-search"
-          onChange={(event) => onChange({ search: event.target.value }, true)}
-          onClear={() => onChange({ search: '' }, true)}
-        />
+        <div
+          className="relative min-w-0"
+          onMouseEnter={() => setSearchHovered(true)}
+          onMouseLeave={() => setSearchHovered(false)}
+          onFocusCapture={() => setSearchFocused(true)}
+          onBlurCapture={(event) => {
+            if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+              setSearchFocused(false);
+            }
+          }}
+        >
+          <WorkspaceSearchInput
+            ref={(el) => {
+              localSearchRef.current = el;
+              if (searchInputRef && 'current' in searchInputRef) {
+                (searchInputRef as React.MutableRefObject<HTMLInputElement | null>).current = el;
+              }
+            }}
+            aria-label={searchPlaceholder}
+            placeholder={searchPlaceholder}
+            value={route.search}
+            variant="compact"
+            containerClassName="tasks-search"
+            onChange={(event) => onChange({ search: event.target.value }, true)}
+            onClear={() => onChange({ search: '' }, true)}
+          />
+          <FloatingSyntaxGuide
+            title="Smart Search Palette"
+            subtitle="Combine priority, duration (~50m>, ~50m~>, ~50m.>), #categories, and @dates."
+            groups={TASK_SEARCH_SYNTAX_GROUPS}
+            typedLength={route.search.length}
+            active={searchHovered || searchFocused}
+            badgeLabel="Search syntax"
+            align="right"
+            onInsertToken={(token) => {
+              const input = localSearchRef.current;
+              const prefix = route.search && !route.search.endsWith(' ') ? ' ' : '';
+              const nextValue = `${route.search}${prefix}${token}`;
+              if (input) {
+                input.focus({ preventScroll: true });
+                insertTextIntoInput(input, `${prefix}${token}`);
+              } else {
+                onChange({ search: nextValue }, true);
+              }
+            }}
+          />
+        </div>
         {!isRecurring && !isGrid && hasScopeControl && <label className="shrink-0">
           <span className="sr-only">Search scope</span>
           <select className={filterClass} value={route.scope} onChange={(event) => onChange({ scope: event.target.value === 'all' ? 'all' : 'view' })}>
@@ -260,22 +316,34 @@ export function TaskListToolbar({
           onClearAll={clearAllFilters}
         />
         {canBulkEdit && (
-          <Button
-            type="button"
-            variant={bulkMode ? 'secondary' : 'outline'}
-            size="sm"
-            disabled={bulkDisabled && !bulkMode}
-            aria-pressed={bulkMode}
-            aria-label={bulkMode ? 'Exit bulk edit mode' : 'Bulk edit tasks'}
-            title={bulkMode ? 'Exit bulk edit mode' : 'Select tasks for bulk editing'}
-            onClick={onToggleBulkMode}
-            className={`tasks-toolbar-bulk-btn h-8 shrink-0 whitespace-nowrap gap-1.5 px-2.5 text-xs font-medium ${
-              bulkMode ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15' : 'border-border/60 text-muted-foreground hover:text-foreground'
-            }`}
-          >
-            <SquareCheckBig aria-hidden="true" className="size-3.5 shrink-0" />
-            <span>{bulkMode ? (selectedCount > 0 ? `Done (${selectedCount})` : 'Done') : 'Bulk edit'}</span>
-          </Button>
+          <Tooltip delayDuration={250}>
+            <TooltipTrigger asChild>
+              <Button
+                type="button"
+                variant={bulkMode ? 'secondary' : 'outline'}
+                size="sm"
+                disabled={bulkDisabled && !bulkMode}
+                aria-pressed={bulkMode}
+                aria-label={bulkMode ? 'Exit bulk edit mode' : 'Bulk edit tasks'}
+                aria-keyshortcuts={bulkShortcutHint || undefined}
+                onClick={onToggleBulkMode}
+                className={`tasks-toolbar-bulk-btn h-8 shrink-0 whitespace-nowrap gap-1.5 px-2.5 text-xs font-medium ${
+                  bulkMode ? 'border-primary/40 bg-primary/10 text-primary hover:bg-primary/15' : 'border-border/60 text-muted-foreground hover:text-foreground'
+                }`}
+              >
+                <SquareCheckBig aria-hidden="true" className="size-3.5 shrink-0" />
+                <span>{bulkMode ? (selectedCount > 0 ? `Done (${selectedCount})` : 'Done') : 'Bulk edit'}</span>
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="flex items-center gap-1.5 text-xs">
+              <span>{bulkMode ? 'Exit bulk edit mode' : 'Select tasks for bulk editing'}</span>
+              {bulkShortcutHint && (
+                <kbd className="rounded border border-border/60 bg-background/70 px-1 py-0.5 font-mono text-[10px]">
+                  {bulkShortcutHint}
+                </kbd>
+              )}
+            </TooltipContent>
+          </Tooltip>
         )}
         {templateCount > 0 && <Button variant="ghost" size="sm" onClick={event => onTemplates(event.currentTarget)}>Templates</Button>}
       </div>
