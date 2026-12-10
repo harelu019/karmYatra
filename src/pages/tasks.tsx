@@ -38,11 +38,20 @@ import { toast } from '@/lib/toast';
 import type { NewSegmentTask, RecurrenceEditScope, SegmentTask } from '@/types/tasks';
 import type { BulkTaskEdits } from '@/utils/taskCommandRules';
 import { mergeUnnestedOrder, type PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
+import { wouldNestCreateCycle } from '@/utils/taskCommandRules';
+import {
+  FOCUS_TODAY_TASKS_EVENT,
+  consumePendingFocusTodayTasks,
+  focusKeyboardElement,
+  focusTopmostWorkspaceItem,
+  hasPendingFocusTodayTasks,
+  markKeyboardNavigation,
+} from '@/utils/workspaceKeyboardFocus';
 import {
   collectTaskHierarchy,
-  formatTaskDate, indexTaskSearch, isRepeatingTask, limitTaskListSections, makeTaskListSections, matchesTaskListFilters,
+  formatTaskDate, indexTaskSearch, invertTaskSelectionStep, isRepeatingTask, limitTaskListSections, makeTaskListSections, matchesTaskListFilters,
   overdueTaskReason, parseTaskListRoute, placeTaskStatusOverlays, selectTaskRange, shiftTaskDate, taskDateWindow, taskListHref,
-  TASK_LIST_PAGE_SIZE, TASK_LIST_WINDOW, TASK_SELECTION_LIMIT, visibleTaskSelection,
+  toggleSingleTaskSelection, TASK_LIST_PAGE_SIZE, TASK_LIST_WINDOW, TASK_SELECTION_LIMIT, visibleTaskSelection,
   type TaskListRoute, type TaskStatusOverlay,
 } from '@/utils/taskLists';
 import { getTaskSeriesId } from '@/utils/taskRecurrence';
@@ -77,7 +86,8 @@ export default function TasksPage() {
   const recordedMinutesByTaskId = useRecordedMinutesByTaskId();
   const { settings } = useSettings();
   const showShortcutHints = useShortcutHints(settings);
-  const [, navigate] = useLocation();
+  const [location, navigate] = useLocation();
+  const onTasksTab = location === '/tasks';
   const search = useSearch();
   const [trashOpen, setTrashOpen] = useState(false);
   const route = useMemo(() => parseTaskListRoute(search), [search]);
@@ -98,6 +108,7 @@ export default function TasksPage() {
     }
   }, [acquireTaskHistory, trashOpen, route.view, route.scope, route.date, deferredSearch]);
   const filtering = route.search !== deferredSearch;
+  const tasksRef = useRef<HTMLDivElement>(null);
   const titleRef = useRef<HTMLHeadingElement>(null);
   const openerRef = useRef<HTMLButtonElement | null>(null);
   const modalOpenerRef = useRef<HTMLElement | null>(null);
@@ -116,6 +127,8 @@ export default function TasksPage() {
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
   const [collapsed, setCollapsed] = useState<ReadonlySet<string>>(closedSections);
+  const [focusTodayTick, setFocusTodayTick] = useState(0);
+  const [subtaskPick, setSubtaskPick] = useState<{ childId: string; title: string } | null>(null);
   const [pageOffset, setPageOffset] = useState(0);
   const [sectionOffsets, setSectionOffsets] = useState<ReadonlyMap<string, number>>(new Map());
   const [modal, setModal] = useState<TaskModal | null>(null);
@@ -227,11 +240,13 @@ export default function TasksPage() {
     setBulkMode(false);
     setSelected(new Set());
     setCollapsed(closedSections);
+    setSubtaskPick(null);
     setPageOffset(0);
   }, [listKey]);
   useEffect(() => {
     setPageOffset(0);
     setSectionOffsets(new Map());
+    setSubtaskPick(null);
     statusOverlaysRef.current.clear();
     setStatusOverlays(new Map());
     const timers = statusTimers.current;
@@ -247,6 +262,47 @@ export default function TasksPage() {
       return next.size === selection.size ? selection : next;
     });
   }, [visibleIds]);
+  useEffect(() => {
+    if (selecting || isGridView || isRecurringView || route.taskId) {
+      setSubtaskPick(null);
+    }
+  }, [isGridView, isRecurringView, route.taskId, selecting]);
+
+  useEffect(() => {
+    const onFocusToday = () => setFocusTodayTick((t) => t + 1);
+    window.addEventListener(FOCUS_TODAY_TASKS_EVENT, onFocusToday);
+    return () => window.removeEventListener(FOCUS_TODAY_TASKS_EVENT, onFocusToday);
+  }, []);
+
+  useEffect(() => {
+    if (!onTasksTab || tasks.loading || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
+    if (!hasPendingFocusTodayTasks()) return;
+    if (route.view !== 'today') {
+      navigate('/tasks?view=today');
+      return;
+    }
+    if (collapsed.has('pending')) {
+      setCollapsed((prev) => {
+        const next = new Set(prev);
+        next.delete('pending');
+        return next;
+      });
+      return;
+    }
+    if (!consumePendingFocusTodayTasks()) return;
+    let raf2 = 0;
+    const raf1 = requestAnimationFrame(() => {
+      raf2 = requestAnimationFrame(() => {
+        if (tasksRef.current && !tasksRef.current.closest('[inert], [data-route-inactive]')) {
+          focusTopmostWorkspaceItem(tasksRef.current);
+        }
+      });
+    });
+    return () => {
+      cancelAnimationFrame(raf1);
+      cancelAnimationFrame(raf2);
+    };
+  }, [collapsed, focusTodayTick, navigate, onTasksTab, route.view, tasks.loading]);
 
   const updateRoute = useCallback((patch: Partial<TaskListRoute>, replace = false) => {
     const { route: previous, navigate: go } = current.current;
@@ -258,16 +314,25 @@ export default function TasksPage() {
     updateRoute({ view: 'day', date: dateId, start: '', scope: 'view', status: null, taskId: '' });
   }, [updateRoute]);
 
+  const lastInspectedId = useRef('');
   const inspectRow = useCallback((id: string, source: HTMLButtonElement) => {
     openerRef.current = source;
+    lastInspectedId.current = id;
     updateRoute({ taskId: id });
   }, [updateRoute]);
 
   const restoreFocus = useCallback(() => {
+    const fallbackId = lastInspectedId.current;
     requestAnimationFrame(() => {
       const target = openerRef.current;
-      if (target?.isConnected) target.focus({ preventScroll: true });
-      else titleRef.current?.focus({ preventScroll: true });
+      if (target?.isConnected) {
+        target.focus({ preventScroll: true });
+      } else if (fallbackId) {
+        const rowTarget = tasksRef.current?.querySelector<HTMLElement>(`[data-task-open][data-keyboard-item="${CSS.escape(fallbackId)}"]`);
+        (rowTarget ?? titleRef.current)?.focus({ preventScroll: true });
+      } else {
+        titleRef.current?.focus({ preventScroll: true });
+      }
       openerRef.current = null;
     });
   }, []);
@@ -298,20 +363,51 @@ export default function TasksPage() {
   }, []);
 
   useEffect(() => {
-    const extendSelection = (event: Event) => {
-      const target = event.target as HTMLElement;
-      const anchor = (event as CustomEvent<string>).detail;
-      const id = target.dataset.keyboardItem;
-      if (!anchor || !id || current.current.route.view === 'recurring') return;
-      if (!selectionAnchor.current || !current.current.visibleIds.has(selectionAnchor.current)) {
-        toggleSelected(anchor, true);
-      }
-      toggleSelected(id, true);
+    const node = tasksRef.current;
+    if (!node) return;
+    const toggleSelection = (event: Event) => {
+      if (!onTasksTab || node.closest('[inert], [data-route-inactive]')) return;
+      const taskId = (event as CustomEvent<string>).detail;
+      const { visibleIds: currentVisibleIds, route: activeRoute } = current.current;
+      if (!taskId || activeRoute.view === 'recurring' || activeRoute.view === 'grid') return;
+      if (bulkEditBusy.current || !currentVisibleIds.has(taskId) || actionsRef.current.has(taskId) || statusOverlaysRef.current.has(taskId)) return;
+      selectionAnchor.current = undefined;
+      setSelected((previous) => toggleSingleTaskSelection(visibleTaskSelection(previous, currentVisibleIds), taskId));
     };
-    const main = document.getElementById('workspace-main');
-    main?.addEventListener('karmyatra:extend-selection', extendSelection);
-    return () => main?.removeEventListener('karmyatra:extend-selection', extendSelection);
-  }, [toggleSelected]);
+    const extendSelection = (event: Event) => {
+      if (!onTasksTab || node.closest('[inert], [data-route-inactive]')) return;
+      const { visibleIds: currentVisibleIds, route: activeRoute } = current.current;
+      if (activeRoute.view === 'recurring' || activeRoute.view === 'grid' || bulkEditBusy.current) return;
+      const target = event.target as HTMLElement | null;
+      const fromId = (event as CustomEvent<string>).detail;
+      const toId = target?.dataset.taskId || target?.dataset.focusedDeleteTask || target?.dataset.keyboardItem;
+      if (!fromId || !toId) return;
+      const visibleOrder = [...currentVisibleIds].filter((key) => !actionsRef.current.has(key) && !statusOverlaysRef.current.has(key));
+      setSelected((previous) => {
+        const result = invertTaskSelectionStep(
+          visibleOrder,
+          selectionAnchor.current,
+          fromId,
+          toId,
+          visibleTaskSelection(previous, currentVisibleIds),
+        );
+        if (!result) return previous;
+        selectionAnchor.current = result.anchor;
+        return result.selected;
+      });
+    };
+    const sweepEnd = () => {
+      selectionAnchor.current = undefined;
+    };
+    node.addEventListener('karmyatra:toggle-selection', toggleSelection);
+    node.addEventListener('karmyatra:extend-selection', extendSelection);
+    window.addEventListener('karmyatra:selection-sweep-end', sweepEnd);
+    return () => {
+      node.removeEventListener('karmyatra:toggle-selection', toggleSelection);
+      node.removeEventListener('karmyatra:extend-selection', extendSelection);
+      window.removeEventListener('karmyatra:selection-sweep-end', sweepEnd);
+    };
+  }, [onTasksTab]);
 
   const closeSelection = useCallback((restore = true) => {
     if (bulkEditBusy.current) return;
@@ -331,22 +427,33 @@ export default function TasksPage() {
   }, [bulkMode, closeSelection, visibleSelection.size]);
 
   useEffect(() => {
-    if (!selecting || modal || route.taskId) return;
+    if (!onTasksTab || (!selecting && !subtaskPick) || modal || route.taskId) return;
     function closeOnEscape(event: KeyboardEvent) {
-      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="menu"]')) return;
+      if (!onTasksTab || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
       event.preventDefault();
+      if (subtaskPick) {
+        const childId = subtaskPick.childId;
+        setSubtaskPick(null);
+        requestAnimationFrame(() => {
+          const source = tasksRef.current?.querySelector<HTMLElement>(`[data-task-open][data-keyboard-item="${CSS.escape(childId)}"]`);
+          if (source) focusKeyboardElement(source);
+        });
+        return;
+      }
       closeSelection(Boolean(document.activeElement?.closest('.tasks-bulk-drawer')));
     }
     window.addEventListener('keydown', closeOnEscape);
     return () => window.removeEventListener('keydown', closeOnEscape);
-  }, [closeSelection, modal, route.taskId, selecting]);
+  }, [closeSelection, modal, onTasksTab, route.taskId, selecting, subtaskPick]);
 
   useEffect(() => {
-    if (!settings.enableShortcuts) return;
+    if (!onTasksTab || !settings.enableShortcuts) return;
     const searchKey = shortcutBinding(settings.keyboardBindings, 'tasks:search');
     const filterKey = shortcutBinding(settings.keyboardBindings, 'tasks:filter');
     const bulkEditKey = shortcutBinding(settings.keyboardBindings, 'tasks:bulkEdit');
     function onKeyDown(event: KeyboardEvent) {
+      if (!onTasksTab || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
       if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')) return;
       if (event.key === 'Escape' && document.activeElement === searchInputRef.current) {
         searchInputRef.current?.blur();
@@ -381,6 +488,7 @@ export default function TasksPage() {
       }
     }
     function onClearFilters() {
+      if (!onTasksTab || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
       setFiltersOpen(false);
       updateRoute({
         search: '', categoryId: '', categoryIds: [], goalId: '',
@@ -391,6 +499,7 @@ export default function TasksPage() {
       setNotice('Filters cleared.');
     }
     function onNewItem() {
+      if (!onTasksTab || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
       window.dispatchEvent(new Event('lumina_open_quick_add'));
     }
     window.addEventListener('keydown', onKeyDown);
@@ -401,7 +510,7 @@ export default function TasksPage() {
       window.removeEventListener('karmyatra:clear-filters', onClearFilters);
       window.removeEventListener('karmyatra:new-item', onNewItem);
     };
-  }, [bulkMode, closeSelection, filtersOpen, modal, route.taskId, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, updateRoute, visibleSelection.size]);
+  }, [bulkMode, closeSelection, filtersOpen, modal, onTasksTab, route.taskId, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, updateRoute, visibleSelection.size]);
 
   const run = useCallback(async (
     ids: string[], action: TaskRowAction, write: () => Promise<unknown>, failure: (message: string) => void = toast.error,
@@ -485,6 +594,71 @@ export default function TasksPage() {
       if (ok) setNotice('Moved subtask to main list.');
     });
   }, [run]);
+
+  const handleArrowLeftTask = useCallback((task: SegmentTask) => {
+    if (task.status !== 'pending' || selecting || filtering || isRecurringView || isGridView) return;
+    if (!subtaskPick) {
+      setSubtaskPick({ childId: task.id, title: task.title });
+      return;
+    }
+    if (task.id === subtaskPick.childId) {
+      setNotice('Arrow up or down to pick a parent task, press ← on it to nest, or Esc to cancel.');
+      return;
+    }
+    if (wouldNestCreateCycle(tasks.allTasks, subtaskPick.childId, task.id)) {
+      setNotice('Cannot nest a parent inside one of its own subtasks.');
+      return;
+    }
+    const childId = subtaskPick.childId;
+    setSubtaskPick(null);
+    void handleNestAsSubtask(childId, task.id).then(() => {
+      requestAnimationFrame(() => {
+        const parentButton = tasksRef.current?.querySelector<HTMLElement>(`[data-task-open][data-keyboard-item="${CSS.escape(task.id)}"]`);
+        if (parentButton) focusKeyboardElement(parentButton);
+      });
+    });
+  }, [filtering, handleNestAsSubtask, isGridView, isRecurringView, selecting, subtaskPick, tasks.allTasks]);
+
+  const handleUnnestChildTask = useCallback((child: SegmentTask) => {
+    if (selecting || filtering || isRecurringView || isGridView) return;
+    setSubtaskPick(null);
+    const { sections: allSections, tasks: api, route: activeRoute, upcomingManualOrder: canUpcomingOrder, manualOrder: canDayOrder } = current.current;
+    const matchingSection = allSections.find((section) =>
+      section.entries.some(({ task }) => task.id === child.parentTaskId),
+    );
+    const sectionTasks = (matchingSection?.entries ?? []).map(({ task }) => task);
+    const isManualSection = Boolean(
+      matchingSection
+      && ((canDayOrder && matchingSection.id === 'pending')
+        || canUpcomingOrder
+        || (activeRoute.view === 'all' && activeRoute.scope === 'view' && activeRoute.sort === 'default' && activeRoute.sortDir === 'asc' && matchingSection.id === 'unscheduled')),
+    );
+    let merged: string[] | undefined;
+    if (isManualSection && child.parentTaskId) {
+      const rootIds = sectionTasks.map((item) => item.id).filter((id) => id !== child.id);
+      const parentIndex = rootIds.indexOf(child.parentTaskId);
+      if (parentIndex >= 0) {
+        rootIds.splice(parentIndex + 1, 0, child.id);
+        merged = rootIds;
+      }
+    }
+    const targetDateId = isManualSection
+      ? (sectionTasks[0]?.dateId ?? (child.isInbox ? 'inbox' : child.dateId))
+      : undefined;
+    void run([child.id], 'earlier', async () => {
+      const ok = await api.unnestAndReorderTask(child.id, merged, targetDateId);
+      if (ok) {
+        setNotice('Moved subtask to main list.');
+        markKeyboardNavigation();
+        requestAnimationFrame(() => {
+          requestAnimationFrame(() => {
+            const promoted = tasksRef.current?.querySelector<HTMLElement>(`[data-task-open][data-keyboard-item="${CSS.escape(child.id)}"]`);
+            if (promoted) focusKeyboardElement(promoted);
+          });
+        });
+      }
+    });
+  }, [filtering, isGridView, isRecurringView, run, selecting]);
 
   const handlePowerballDragStateChange = useCallback((state: { activeId?: string; hoveredAction: PowerballActionIslandZone | null }) => {
     setPowerballDrag((prev) =>
@@ -729,18 +903,18 @@ export default function TasksPage() {
   );
 
   useEffect(() => {
-    if (!canBulkAct || modal || route.taskId) return;
+    if (!onTasksTab || !canBulkAct || modal || route.taskId) return;
     const deleteBinding = shortcutBinding(settings.keyboardBindings, 'list:delete');
     if (!settings.enableShortcuts || !shortcutPermitted(deleteBinding, settings.enableCharacterShortcuts)) return;
 
     function onBulkDeleteKeyDown(event: KeyboardEvent) {
+      if (!onTasksTab || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
       if (event.defaultPrevented || event.isComposing || event.repeat || event.getModifierState('AltGraph')) return;
       if (openKeyboardOverlay() || isTypingTarget(event.target)) return;
       if (document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
       if (!shortcutMatches(event, deleteBinding)) return;
       const target = event.target instanceof HTMLElement ? event.target : null;
-      const main = document.getElementById('workspace-main');
-      if (target && main && !main.contains(target) && target !== document.body) return;
+      if (target && tasksRef.current && !tasksRef.current.contains(target) && target !== document.body) return;
       event.preventDefault();
       event.stopPropagation();
       openModal({ kind: 'trash', ids: selectedIds, fromSelection: true }, target);
@@ -748,7 +922,7 @@ export default function TasksPage() {
 
     window.addEventListener('keydown', onBulkDeleteKeyDown, true);
     return () => window.removeEventListener('keydown', onBulkDeleteKeyDown, true);
-  }, [canBulkAct, modal, openModal, route.taskId, selectedIds, settings.enableCharacterShortcuts, settings.enableShortcuts, settings.keyboardBindings]);
+  }, [canBulkAct, modal, onTasksTab, openModal, route.taskId, selectedIds, settings.enableCharacterShortcuts, settings.enableShortcuts, settings.keyboardBindings]);
 
   async function editSelection(edits: BulkTaskEdits, repeatScope?: RecurrenceEditScope) {
     if (!canBulkAct || bulkEditBusy.current) throw new Error('Wait for the current task changes to finish.');
@@ -775,6 +949,7 @@ export default function TasksPage() {
 
   return (
     <div
+      ref={tasksRef}
       className="tasks-workspace app-glass-canvas min-h-full"
       data-bulk-open={selectedIds.length > 0 || undefined}
       data-bulk-expanded={bulkExpanded && selectedIds.length > 0 ? 'true' : undefined}
@@ -844,6 +1019,35 @@ export default function TasksPage() {
               <Button variant={route.status === 'dropped' ? 'secondary' : 'ghost'} size="sm" aria-pressed={route.status === 'dropped'} onClick={() => updateRoute({ status: 'dropped' })}>Dropped</Button>
             </div>}
             <div key={listKey} className="tasks-view-enter space-y-3" aria-busy={tasks.loading || filtering}>
+              {subtaskPick && (
+                <div role="status" aria-live="polite" className="tasks-subtask-pick-bar">
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate text-xs font-semibold text-foreground sm:text-sm">
+                      Pick parent for “{subtaskPick.title}”
+                    </p>
+                    <p className="text-[11px] text-muted-foreground">
+                      Move with ↑ / ↓ and press ← on a pending parent task · Esc to cancel
+                    </p>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="sm"
+                    onClick={() => {
+                      const childId = subtaskPick.childId;
+                      setSubtaskPick(null);
+                      requestAnimationFrame(() => {
+                        const source = tasksRef.current?.querySelector<HTMLElement>(
+                          `[data-task-open][data-keyboard-item="${CSS.escape(childId)}"]`,
+                        );
+                        if (source) focusKeyboardElement(source);
+                      });
+                    }}
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              )}
               {tasks.loading ? <div className="space-y-2" aria-label="Loading tasks">{[0, 1, 2].map((id) => <Skeleton key={id} className="h-12" />)}</div>
                 : isGridView && route.scope === 'view' ? (
                   <TaskWeeklyGrid
@@ -868,6 +1072,7 @@ export default function TasksPage() {
                       <div key={section.id} className="ui-enter-surface">
                         <TaskSection section={section} collapsed={collapsed.has(section.id)}
                           manual={sectionManual}
+                          subtaskPickMode={Boolean(subtaskPick)}
                           powerball={powerballHandlers}
                           onToggle={toggleSection} onReorder={persistOrder}
                           scope={`${JSON.stringify(filterRoute)}:${sectionOffset(section.id, section.total)}:${collapsed.has(section.id)}`}
@@ -887,7 +1092,11 @@ export default function TasksPage() {
                             childTasks: taskHierarchy.childrenByParentId.get(entry.task.id),
                             childFocusMinutes: (childId) => taskFocusProgress(childId).totalSeconds / 60,
                             onToggleChildTask: (childId) => void run([childId], 'complete', () => tasks.toggleTaskStatus(childId)),
+                            onUnnestChildTask: handleUnnestChildTask,
                             onToggleChecklistItem: (parentId, subId) => void tasks.toggleSubtask(parentId, subId),
+                            subtaskPickSource: subtaskPick?.childId === entry.task.id,
+                            subtaskPickCandidate: Boolean(subtaskPick && subtaskPick.childId !== entry.task.id && entry.task.status === 'pending'),
+                            onArrowLeftTask: handleArrowLeftTask,
                             onInspect: inspectRow, onAction: handleRowAction, onSelect: toggleSelected,
                           }))} />
                       </div>
@@ -933,7 +1142,7 @@ export default function TasksPage() {
           )}
         </CssPresence>
         <PowerballActionIsland
-          open={Boolean(powerballDrag.activeId)}
+          open={!selecting && Boolean(powerballDrag.activeId)}
           isTodayPriority={Boolean(
             powerballDrag.activeId
             && (() => {

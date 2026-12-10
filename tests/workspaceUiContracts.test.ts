@@ -132,3 +132,53 @@ test('TodayJournalModal auto-saves with debouncing without a manual Save button 
   assert.match(todayModal, /visibilitychange/);
   assert.match(drilldown, /handleSaveJournal/);
 });
+
+test('EndDayModal runs hooks unconditionally above early returns and renders a two-column desktop split', () => {
+  const endDay = read('src/components/day/EndDayModal.tsx');
+  const firstReturnIndex = endDay.indexOf('if (!isOpen) return null');
+  assert.ok(firstReturnIndex > 0);
+  const afterEarlyReturn = endDay.slice(firstReturnIndex);
+  assert.doesNotMatch(afterEarlyReturn, /\buseMemo\(/);
+  assert.doesNotMatch(afterEarlyReturn, /\buseEffect\(/);
+  assert.match(endDay, /partitionDayReviewSections/);
+  assert.match(endDay, /lg:grid-cols-\[minmax\(0,1\.25fr\)_minmax\(320px,0\.95fr\)\]/);
+});
+
+test('Goal Calendar uses rounded-square cells without inline event text inside day tiles', () => {
+  const calendar = read('src/components/kaalchakra/ContinuousCalendar.tsx');
+  const css = read('src/index.css');
+  assert.doesNotMatch(calendar, /kc-day-event/);
+  assert.match(css, /\.kc-day[\s\S]*border-radius:\s*11px/);
+  assert.match(css, /\.kc-day[\s\S]*aspect-ratio:\s*1/);
+});
+
+test('Global W focuses Today tasks list, Shift toggles/inverts bulk selection on Today and Tasks, ArrowRight inspects, and ArrowLeft reassigns subtasks', () => {
+  const gs = read('src/components/GlobalShortcuts.tsx');
+  const home = read('src/pages/home.tsx');
+  const tasks = read('src/pages/tasks.tsx');
+  const todayItem = read('src/components/today/TodayTaskItem.tsx');
+  const listRows = read('src/components/tasks/TaskListRows.tsx');
+  const rowBody = read('src/components/tasks/TaskRowBody.tsx');
+
+  assert.match(gs, /requestFocusTodayTasks\(\)/);
+  assert.match(gs, /navigate\('\/tasks\?view=today'\)/);
+  assert.match(gs, /karmyatra:toggle-selection/);
+  assert.match(gs, /\[data-subtask-open\]/);
+
+  for (const src of [todayItem, listRows]) {
+    assert.match(src, /event\.key === 'Enter'[\s\S]*event\.preventDefault\(\)/);
+    assert.match(src, /event\.key === 'ArrowRight'[\s\S]*onInspect/);
+  }
+  assert.match(rowBody, /onFocusCapture/);
+  assert.match(rowBody, /onUnnestChildTask/);
+
+  for (const page of [home, tasks]) {
+    assert.match(page, /<TaskBulkDrawer/);
+    assert.match(page, /invertTaskSelectionStep/);
+    assert.match(page, /toggleSingleTaskSelection/);
+    assert.match(page, /<PowerballActionIsland[\s\S]*open=\{!selecting &&/);
+  }
+  assert.match(tasks, /FOCUS_TODAY_TASKS_EVENT/);
+  assert.match(tasks, /handleArrowLeftTask/);
+  assert.match(tasks, /handleUnnestChildTask/);
+});

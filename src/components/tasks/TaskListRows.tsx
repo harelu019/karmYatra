@@ -40,7 +40,11 @@ export interface TaskRowProps {
   childTasks?: readonly SegmentTask[];
   childFocusMinutes?: (childId: string) => number;
   onToggleChildTask?: (childId: string) => void;
+  onUnnestChildTask?: (child: SegmentTask) => void;
   onToggleChecklistItem?: (parentId: string, subtaskId: string) => void;
+  subtaskPickSource?: boolean;
+  subtaskPickCandidate?: boolean;
+  onArrowLeftTask?: (task: SegmentTask) => void;
   onInspect: (id: string, source: HTMLButtonElement) => void;
   onAction: (id: string, action: TaskRowAction, source?: Element) => void;
   onSelect: (id: string, extend?: boolean) => void;
@@ -64,7 +68,11 @@ const TaskRow = memo(function TaskRow({
   childTasks,
   childFocusMinutes,
   onToggleChildTask,
+  onUnnestChildTask,
   onToggleChecklistItem,
+  subtaskPickSource,
+  subtaskPickCandidate,
+  onArrowLeftTask,
   onInspect,
   onAction,
   onSelect,
@@ -89,6 +97,8 @@ const TaskRow = memo(function TaskRow({
   return (
     <div ref={row} className="tasks-row app-row group" data-task-reorder-content data-task-priority={task.priority ?? undefined} data-today-priority={todayPriority || undefined} data-selected={selected || undefined} data-inspecting={inspecting || undefined}
       data-active-scheduled={scheduledNow || undefined}
+      data-subtask-pick-source={subtaskPickSource || undefined}
+      data-subtask-pick-candidate={subtaskPickCandidate || undefined}
       onClick={(event) => {
         if ((event.target as HTMLElement).closest('button, input, label, a, [role="menuitem"]')) return;
         if (selecting) onSelect(task.id, event.shiftKey);
@@ -107,6 +117,7 @@ const TaskRow = memo(function TaskRow({
         childFocusMinutes={childFocusMinutes}
         onToggleChildTask={onToggleChildTask}
         onInspectChildTask={(child, source) => onInspect(child.id, source)}
+        onUnnestChildTask={onUnnestChildTask}
         onToggleChecklistItem={onToggleChecklistItem ? (subId) => onToggleChecklistItem(task.id, subId) : undefined}
         onComplete={(event) => onAction(task.id, task.status === 'pending' ? 'complete' : 'reopen', event.currentTarget)}
         onFocus={() => onAction(task.id, 'focus')}
@@ -114,9 +125,27 @@ const TaskRow = memo(function TaskRow({
           className="tasks-select-hit task-status-control" aria-label={`Select ${task.title}`} onClick={(event) => {
             onSelect(task.id, event.shiftKey);
           }}>{selected && <Check aria-hidden="true" className="size-[17px] stroke-[2.75]" />}</button> : undefined}
-        title={<button ref={titleButton} type="button" data-focused-delete-task={task.id} data-task-title={task.id} data-keyboard-item={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
+        title={<button ref={titleButton} type="button" data-focused-delete-task={task.id} data-task-id={task.id} data-task-title={task.id} data-keyboard-item={task.id} data-task-open aria-current={inspecting ? 'true' : undefined}
           aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:actions', 'list:startFocus', 'list:delete', ...(moveUp || moveDown ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
           className={`tasks-row-title task-title task-detail-trigger completion-title self-start text-xs font-medium tracking-tight sm:text-sm ${complete || dropped ? 'text-muted-foreground line-through' : 'text-foreground'}`}
+          onKeyDown={(event) => {
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              return;
+            }
+            if (event.key === 'ArrowRight') {
+              event.preventDefault();
+              event.stopPropagation();
+              onInspect(task.id, event.currentTarget);
+              return;
+            }
+            if (event.key === 'ArrowLeft' && onArrowLeftTask) {
+              event.preventDefault();
+              event.stopPropagation();
+              onArrowLeftTask(task);
+            }
+          }}
           onClick={(event) => selecting ? onSelect(task.id, event.shiftKey) : onInspect(task.id, event.currentTarget)}>{task.title}{scheduledNow && <span className="sr-only"> · Scheduled now</span>}</button>}
         metadata={<>
           {showDate && <span>{formatTaskDate(task.dateId)}</span>}
@@ -212,12 +241,14 @@ function PowerballRows({
   onReorder,
   scope,
   powerball,
+  subtaskPickMode,
 }: {
   rows: TaskRowProps[];
   manual: boolean;
   onReorder: (ids: string[], baseline: string[]) => Promise<boolean>;
   scope?: string;
   powerball: PowerballSectionHandlers;
+  subtaskPickMode?: boolean;
 }) {
   const order = useTaskReorder(rows.map((row) => ({ ...row, id: row.entry.task.id })), scope);
   const values = order.items.map((row) => row.id);
@@ -267,7 +298,7 @@ function PowerballRows({
     <>
       {manual && <ReorderInstructions announcement={gesture.announcement} enabled={!selecting && values.length > 1} />}
       {!manual && <div className="sr-only" role="status">{gesture.announcement}</div>}
-      <ul {...gesture.handlers} className="tasks-rows task-reorder-list">
+      <ul {...gesture.handlers} data-subtask-pick-mode={subtaskPickMode ? 'true' : undefined} className="tasks-rows task-reorder-list">
         {order.items.map((row, index) => (
           <li
             key={row.id}
@@ -292,6 +323,7 @@ interface TaskSectionProps {
   rows: TaskRowProps[];
   collapsed: boolean;
   manual: boolean;
+  subtaskPickMode?: boolean;
   powerball?: PowerballSectionHandlers;
   onToggle: (id: string) => void;
   onReorder: (ids: string[], baseline: string[]) => Promise<boolean>;
@@ -299,7 +331,7 @@ interface TaskSectionProps {
   paging?: { offset: number; size: number; onChange: (offset: number) => void };
 }
 
-export function TaskSection({ section, rows, collapsed, manual, powerball, onToggle, onReorder, scope, paging }: TaskSectionProps) {
+export function TaskSection({ section, rows, collapsed, manual, subtaskPickMode, powerball, onToggle, onReorder, scope, paging }: TaskSectionProps) {
   const lastOpenRows = useRef(rows);
   if (!collapsed) lastOpenRows.current = rows;
   // Keep the outgoing content until Radix finishes its exit animation.
@@ -318,8 +350,8 @@ export function TaskSection({ section, rows, collapsed, manual, powerball, onTog
   );
   const displayRows = manual || interactivePowerball ? renderedRows : renderedRows.slice(0, progressiveLimit);
   const list = interactivePowerball && powerball
-    ? <PowerballRows rows={renderedRows} manual={manual} onReorder={onReorder} scope={scope} powerball={powerball} />
-    : <ul className="tasks-rows">{displayRows.map((row) => <li key={row.entry.task.id}><TaskRow {...row} /></li>)}</ul>;
+    ? <PowerballRows rows={renderedRows} manual={manual} onReorder={onReorder} scope={scope} powerball={powerball} subtaskPickMode={subtaskPickMode} />
+    : <ul data-subtask-pick-mode={subtaskPickMode ? 'true' : undefined} className="tasks-rows">{displayRows.map((row) => <li key={row.entry.task.id}><TaskRow {...row} /></li>)}</ul>;
   const heading = <><span>{section.title}</span>{section.id !== 'overdue' && <span className="tasks-section-count">{section.total}</span>}</>;
   const pageControls = paging && <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border px-2 py-1.5">
     <Button variant="ghost" size="sm" disabled={!paging.offset} onClick={() => paging.onChange(paging.offset - paging.size)} aria-label={'Previous ' + section.title.toLowerCase() + ' tasks'}>Previous</Button>

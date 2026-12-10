@@ -4,6 +4,46 @@ const item = '[data-keyboard-item]';
 type Position = { key: string; index: number };
 const positions = new Map<string, Position>();
 
+export const FOCUS_TODAY_TASKS_EVENT = 'karmyatra:focus-tasks-today';
+
+let keyboardModalityActive = false;
+let modalityListenersInstalled = false;
+let pendingFocusTodayTasks = false;
+
+export function installKeyboardModalityTracker() {
+  if (modalityListenersInstalled || typeof window === 'undefined') return;
+  modalityListenersInstalled = true;
+  window.addEventListener('pointerdown', () => { keyboardModalityActive = false; }, true);
+  window.addEventListener('keydown', (event) => {
+    if (event.metaKey || event.ctrlKey || event.altKey) return;
+    if (event.key === 'Tab' || event.key.startsWith('Arrow') || event.key === 'W' || event.key === 'w') {
+      keyboardModalityActive = true;
+    }
+  }, true);
+}
+
+export function markKeyboardNavigation() {
+  keyboardModalityActive = true;
+}
+
+export function isKeyboardNavigation() {
+  return keyboardModalityActive;
+}
+
+export function requestFocusTodayTasks() {
+  pendingFocusTodayTasks = true;
+}
+
+export function hasPendingFocusTodayTasks() {
+  return pendingFocusTodayTasks;
+}
+
+export function consumePendingFocusTodayTasks() {
+  const active = pendingFocusTodayTasks;
+  pendingFocusTodayTasks = false;
+  return active;
+}
+
 export function workspaceFocusRoute() {
   return window.location.pathname;
 }
@@ -15,9 +55,21 @@ export function visibleKeyboardElements(root: ParentNode, selector: string): HTM
 
 export function focusKeyboardElement(element: HTMLElement | undefined | null) {
   if (!element) return false;
+  markKeyboardNavigation();
   if (!element.matches('button, a[href], input, select, textarea, [tabindex]')) element.tabIndex = -1;
   element.focus();
   return document.activeElement === element;
+}
+
+export function focusTopmostWorkspaceItem(root: ParentNode | null): boolean {
+  if (!root) return false;
+  const primary = visibleKeyboardElements(root, '[data-keyboard-primary]')[0] ?? root;
+  const firstItem = activeKeyboardItems(primary)[0] ?? activeKeyboardItems(root)[0];
+  if (firstItem) return focusKeyboardElement(firstItem);
+  const fallback = visibleKeyboardElements(primary, '[data-keyboard-fallback]')[0]
+    ?? visibleKeyboardElements(primary, 'h1, h2, button, a[href]')[0]
+    ?? (primary instanceof HTMLElement ? primary : null);
+  return focusKeyboardElement(fallback);
 }
 
 export function activeKeyboardItems(root: ParentNode) {
@@ -110,4 +162,3 @@ export function focusWorkspaceShell(): HTMLElement | null {
   target?.focus({ preventScroll: true });
   return target;
 }
-

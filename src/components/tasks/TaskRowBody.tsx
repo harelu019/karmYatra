@@ -7,6 +7,7 @@ import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { taskReminderEnabled } from '@/utils/taskReminders';
 import { useSettings } from '@/context/SettingsContext';
 import { CssCollapse } from '@/components/ui/css-motion';
+import { isKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
 import type { SegmentTask } from '@/types/tasks';
 import type { Category } from '@/types/categories';
 
@@ -27,6 +28,7 @@ interface TaskRowBodyProps {
   childFocusMinutes?: (childId: string) => number;
   onToggleChildTask?: (childId: string) => void;
   onInspectChildTask?: (child: SegmentTask, source: HTMLButtonElement) => void;
+  onUnnestChildTask?: (child: SegmentTask) => void;
   onToggleChecklistItem?: (subtaskId: string) => void;
   onComplete: MouseEventHandler<HTMLButtonElement>;
   onFocus: MouseEventHandler<HTMLButtonElement>;
@@ -57,6 +59,7 @@ export function TaskRowBody({
   childFocusMinutes,
   onToggleChildTask,
   onInspectChildTask,
+  onUnnestChildTask,
   onToggleChecklistItem,
   onComplete,
   onFocus,
@@ -86,7 +89,18 @@ export function TaskRowBody({
     && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.hasStarted));
 
   return (
-    <div className="flex w-full min-w-0 flex-col">
+    <div
+      className="flex w-full min-w-0 flex-col"
+      onFocusCapture={(event) => {
+        if (!hasSubtasks || subtasksOpen) return;
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (!target?.matches('[data-task-open]')) return;
+        // Expand subtasks automatically on keyboard traversal without altering pointer clicks.
+        if (isKeyboardNavigation() || target.matches(':focus-visible')) {
+          setSubtasksOpen(true);
+        }
+      }}
+    >
       <div className="flex w-full min-w-0 items-center justify-between gap-2 sm:gap-3">
         <div className="flex min-w-0 flex-1 items-center gap-[1.15rem] sm:gap-[1.4375rem]">
           {checkbox ?? <button type="button" role="checkbox" data-keyboard-complete aria-checked={completed}
@@ -219,7 +233,7 @@ export function TaskRowBody({
                         data-subtask-drag-id={child.id}
                         data-subtask-parent-id={task.id}
                         data-reorder-label={child.title}
-                        className="flex min-h-[2.75rem] items-center gap-2.5 rounded-xl border border-border/50 bg-background/70 px-2.5 py-2 transition-colors hover:border-primary/35"
+                        className="flex min-h-[2.75rem] items-center gap-2.5 rounded-xl border border-border/50 bg-background/70 px-2.5 py-2 transition-colors hover:border-primary/35 has-[[data-subtask-open]:focus-visible]:border-primary/50 has-[[data-subtask-open]:focus-visible]:bg-primary/[0.06]"
                       >
                         <span
                           data-task-drag-immediate
@@ -258,11 +272,31 @@ export function TaskRowBody({
                           <button
                             type="button"
                             data-subtask-open
+                            data-subtask-parent-id={task.id}
+                            data-keyboard-item={subtasksOpen ? child.id : undefined}
+                            onKeyDown={(event) => {
+                              if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                              if (event.key === 'Enter') {
+                                event.preventDefault();
+                                return;
+                              }
+                              if (event.key === 'ArrowRight') {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onInspectChildTask?.(child, event.currentTarget);
+                                return;
+                              }
+                              if (event.key === 'ArrowLeft' && onUnnestChildTask) {
+                                event.preventDefault();
+                                event.stopPropagation();
+                                onUnnestChildTask(child);
+                              }
+                            }}
                             onClick={(event) => {
                               event.stopPropagation();
                               onInspectChildTask?.(child, event.currentTarget);
                             }}
-                            className={`text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary transition-colors ${
+                            className={`task-detail-trigger text-left text-xs sm:text-sm font-medium leading-snug break-words hover:text-primary focus-visible:text-primary focus-visible:outline-none transition-colors ${
                               childDone || childDropped ? 'text-muted-foreground line-through' : 'text-foreground'
                             }`}
                           >

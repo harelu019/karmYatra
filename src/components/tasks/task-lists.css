@@ -133,8 +133,8 @@
 .tasks-row:has(.tasks-select-hit) [data-task-open] { cursor: pointer; }
 .tasks-workspace :is(button:not([data-task-open]), input):focus-visible { outline: 2px solid hsl(var(--ring)); outline-offset: 2px; }
 
-.tasks-workspace[data-bulk-open] { padding-bottom: 5.5rem; }
-.tasks-workspace[data-bulk-open][data-bulk-expanded="true"] { padding-bottom: calc(min(48dvh, 24rem) + 4.5rem); }
+.tasks-workspace[data-bulk-open], .home-workspace[data-bulk-open] { padding-bottom: 5.5rem; }
+.tasks-workspace[data-bulk-open][data-bulk-expanded="true"], .home-workspace[data-bulk-open][data-bulk-expanded="true"] { padding-bottom: calc(min(48dvh, 24rem) + 4.5rem); }
 .tasks-bulk-drawer {
   position: fixed; z-index: 45; left: var(--navigation-sidebar-width, 0px); right: 0; bottom: 0; width: auto;
   border: 1px solid var(--app-surface-edge); border-bottom: 0; border-right: 0; border-radius: var(--app-radius-panel) var(--app-radius-panel) 0 0;
@@ -184,7 +184,8 @@
   .tasks-bulk-tools button { min-height: 2.5rem; }
 }
 @keyframes tasks-view-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: translateY(0); } }
-html.reduce-motion .tasks-workspace *, html.reduce-motion .tasks-workspace *::before { animation: none !important; transition: none !important; }
+html.reduce-motion .tasks-workspace *, html.reduce-motion .tasks-workspace *::before,
+html.performance-mode .tasks-workspace *, html.performance-mode .tasks-workspace *::before { animation: none !important; transition: none !important; }
 @media (prefers-reduced-motion: reduce) { .tasks-workspace *, .tasks-workspace *::before { animation: none !important; transition: none !important; } }
 
 /* Match the actual header material in normal mode. Nested controls stay clear

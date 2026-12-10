@@ -19,6 +19,7 @@ import { formatTaskDate, formatTaskTime } from '@/utils/taskLists';
 import { getRecurrenceLabel } from '@/utils/taskRecurrence';
 import { taskValuesEqual } from '@/utils/taskRecovery';
 import { taskReminderEnabled } from '@/utils/taskReminders';
+import './task-lists.css';
 
 const fields = {
   categoryId: 'Category',

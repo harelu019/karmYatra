@@ -2,7 +2,7 @@
 
 import { requestFocusedDelete } from '@/components/FocusedDelete';
 import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
-import { useShortcutHints, shortcutBinding } from '@/hooks/useKeyboardShortcuts';
+import { isTypingTarget, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
 import { journalFields } from '@/utils/journalMethods';
 import { Coffee } from 'lucide-react';
 import { useChillSessions } from '@/hooks/useChillSessions';
@@ -14,15 +14,20 @@ import { useSettings } from '@/context/SettingsContext';
 import { workHoursPercent } from '@/utils/timeLeftInDay';
 import { useWallClock } from "@/hooks/useWallClock";
 import * as React from 'react';
-import { useEffect, useState, useMemo } from 'react';
+import { useCallback, useEffect, useState, useMemo, useRef } from 'react';
 import { format, subDays } from 'date-fns';
 import { CssCollapse, CssPresence } from '@/components/ui/css-motion';
 import { useTaskReorder } from '@/hooks/useTaskReorder';
 import { useTaskReorderGesture } from '@/hooks/useTaskReorderGesture';
 import { usePowerballTaskActions } from '@/hooks/usePowerballTaskActions';
 import { PowerballActionIsland } from '@/components/tasks/PowerballActionIsland';
+import { TaskBulkDrawer } from '@/components/tasks/TaskBulkDrawer';
+import { TaskDateOptions } from '@/components/tasks/TaskDateOptions';
 import { mergeUnnestedOrder } from '@/utils/taskPowerballDrag';
+import { observePendingWrite } from '@/lib/pendingWrite';
 import { toast } from '@/lib/toast';
+import { Button } from '@/components/ui/button';
+import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import {
   MoonStar,
   CheckCircle2,
@@ -38,12 +43,14 @@ import {
 } from 'lucide-react';
 import { useTasks } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
+import { useGoals } from '@/hooks/useGoals';
 import { useFocusSessions } from '@/hooks/useFocusSessions';
 import { availablePlanningMinutes, computeHistoricalPlanningInsights } from '@/utils/planningFeedback';
 import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { focusTaskTarget } from '@/utils/focusQueue';
 import { useDayCycle } from '@/hooks/useDayCycle';
-import { SegmentTask } from '@/types/tasks';
+import type { RecurrenceEditScope, SegmentTask } from '@/types/tasks';
+import type { BulkTaskEdits } from '@/utils/taskCommandRules';
 import { YesterdayReflectionBanner } from '@/components/today/YesterdayReflectionBanner';
 import { WeeklyReviewNudge } from '@/components/analysis/WeeklyReviewNudge';
 import { SubjectFilterBar } from '@/components/today/SubjectFilterBar';
@@ -69,7 +76,17 @@ import { currentDailyBlock, isScheduledTaskActiveNow } from '@/utils/dailyBlockT
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { formatShortClock, resolveDayBoundaryTimes } from '@/utils/dayWindow';
 import { isClockPassedForDate } from '@/utils/dayScheduleTiming';
-import { collectTaskHierarchy } from '@/utils/taskLists';
+import { getTaskSeriesId } from '@/utils/taskRecurrence';
+import {
+  collectTaskHierarchy,
+  formatTaskDate,
+  invertTaskSelectionStep,
+  isRepeatingTask,
+  selectTaskRange,
+  TASK_SELECTION_LIMIT,
+  toggleSingleTaskSelection,
+  visibleTaskSelection,
+} from '@/utils/taskLists';
 
 function formatMinutesToHours(mins: number): string {
   if (mins <= 0) return '0m';
@@ -88,6 +105,8 @@ export default function HomePage() {
   const taskApi = useTasks();
   const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, getTasksForDate } = taskApi;
   const { categories } = useCategories();
+  const { goals } = useGoals();
+  const homeRef = useRef<HTMLDivElement>(null);
   const { sessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill, toggleFocusTask } = useFocusTimer();
@@ -102,6 +121,17 @@ export default function HomePage() {
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
   const [showCompleted, setShowCompleted] = useState<boolean>(false);
+  const [bulkMode, setBulkMode] = useState(false);
+  const [bulkExpanded, setBulkExpanded] = useState(false);
+  const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
+  const selectionAnchorRef = useRef<string>();
+  const bulkEditBusyRef = useRef(false);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const [bulkSlowWrites, setBulkSlowWrites] = useState(0);
+  const [bulkModal, setBulkModal] = useState<{ kind: 'move' | 'trash'; ids: string[] } | null>(null);
+  const [bulkModalBusy, setBulkModalBusy] = useState(false);
+  const [bulkModalError, setBulkModalError] = useState('');
+  const [moveConfirmation, setMoveConfirmation] = useState('');
   const [startDayModalOpen, setStartDayModalOpen] = useState(false);
   const [endDayModalOpen, setEndDayModalOpen] = useState(false);
   const [endDayTargetDateId, setEndDayTargetDateId] = useState<string | null>(null);
@@ -279,6 +309,297 @@ export default function HomePage() {
   const onTodayTab = location === '/';
   const [liveDurationNow, setLiveDurationNow] = useState<number>(() => Date.now());
   const effectiveDurationNow = Math.max(now.getTime(), liveDurationNow);
+
+  // Maintain Shift bulk-selection parity with Tasks List across Today's visible task rows.
+  const visibleTaskIdsOrder = useMemo(() => {
+    const seen = new Set<string>();
+    const ordered: string[] = [];
+    const push = (list: readonly SegmentTask[]) => {
+      for (const item of list) {
+        if (seen.has(item.id)) continue;
+        seen.add(item.id);
+        ordered.push(item.id);
+      }
+    };
+    if (currentBlock) {
+      push(pendingBlockTasks);
+      push(completedBlockTasks);
+    }
+    push(filteredActiveTasks);
+    if (showCompleted) push(filteredCompletedTasks);
+    return ordered;
+  }, [currentBlock, pendingBlockTasks, completedBlockTasks, filteredActiveTasks, showCompleted, filteredCompletedTasks]);
+
+  const visibleIdSet = useMemo(() => new Set(visibleTaskIdsOrder), [visibleTaskIdsOrder]);
+  const visibleSelection = useMemo(() => visibleTaskSelection(selected, visibleIdSet), [selected, visibleIdSet]);
+  const selecting = !isNotStartedView && !isTodayClosedView && (bulkMode || visibleSelection.size > 0);
+  const selectedIds = useMemo(() => [...visibleSelection], [visibleSelection]);
+
+  const visibleTasksById = useMemo(() => {
+    const map = new Map<string, SegmentTask>();
+    for (const item of [...pendingBlockTasks, ...completedBlockTasks, ...filteredActiveTasks, ...filteredCompletedTasks]) {
+      if (!map.has(item.id)) map.set(item.id, item);
+    }
+    return map;
+  }, [pendingBlockTasks, completedBlockTasks, filteredActiveTasks, filteredCompletedTasks]);
+
+  const selectedTasks = useMemo(
+    () => selectedIds.map((id) => visibleTasksById.get(id)).filter((task): task is SegmentTask => Boolean(task)),
+    [selectedIds, visibleTasksById],
+  );
+  const canBulkAct = selectedIds.length > 0 && !bulkBusy;
+
+  useEffect(() => {
+    selectionAnchorRef.current = undefined;
+    setBulkMode(false);
+    setBulkExpanded(false);
+    setSelected(new Set());
+    setBulkModal(null);
+  }, [isNotStartedView, isTodayClosedView, todayId]);
+
+  useEffect(() => {
+    setSelected((prev) => {
+      const next = visibleTaskSelection(prev, visibleIdSet);
+      return next.size === prev.size ? prev : next;
+    });
+  }, [visibleIdSet]);
+
+  const toggleSelected = useCallback((id: string, extend = false) => {
+    if (bulkEditBusyRef.current || !visibleIdSet.has(id)) return;
+    const anchor = selectionAnchorRef.current;
+    const range = extend && anchor && visibleTaskIdsOrder.includes(anchor);
+    selectionAnchorRef.current = id;
+    setSelected((prev) => {
+      const next = visibleTaskSelection(prev, visibleIdSet);
+      if (range && anchor && next.has(anchor)) {
+        return selectTaskRange(visibleTaskIdsOrder, anchor, id, next) ?? next;
+      }
+      if (extend) {
+        if (next.size < TASK_SELECTION_LIMIT) next.add(id);
+      } else if (!next.delete(id) && next.size < TASK_SELECTION_LIMIT) {
+        next.add(id);
+      }
+      return next;
+    });
+  }, [visibleIdSet, visibleTaskIdsOrder]);
+
+  const closeSelection = useCallback((restoreFocus = false) => {
+    if (bulkEditBusyRef.current) return;
+    selectionAnchorRef.current = undefined;
+    setBulkMode(false);
+    setBulkExpanded(false);
+    setSelected(new Set());
+    if (restoreFocus && document.activeElement?.closest('.tasks-bulk-drawer')) {
+      homeRef.current?.querySelector<HTMLElement>('[data-keyboard-item][data-task-open]')?.focus({ preventScroll: true });
+    }
+  }, []);
+
+  useEffect(() => {
+    const node = homeRef.current;
+    if (!node) return;
+    const handleToggleSelection = (event: Event) => {
+      if (!onTodayTab || node.closest('[inert], [data-route-inactive]')) return;
+      if (isNotStartedView || isTodayClosedView) return;
+      const taskId = (event as CustomEvent<string>).detail;
+      if (!taskId || !visibleIdSet.has(taskId) || bulkEditBusyRef.current) return;
+      selectionAnchorRef.current = undefined;
+      setSelected((prev) => toggleSingleTaskSelection(visibleTaskSelection(prev, visibleIdSet), taskId));
+    };
+    const handleExtendSelection = (event: Event) => {
+      if (!onTodayTab || node.closest('[inert], [data-route-inactive]')) return;
+      if (isNotStartedView || isTodayClosedView || bulkEditBusyRef.current) return;
+      const target = event.target as HTMLElement | null;
+      const fromId = (event as CustomEvent<string>).detail;
+      const toId = target?.dataset.taskId || target?.dataset.focusedDeleteTask || target?.dataset.keyboardItem;
+      if (!fromId || !toId) return;
+      setSelected((prev) => {
+        const result = invertTaskSelectionStep(
+          visibleTaskIdsOrder,
+          selectionAnchorRef.current,
+          fromId,
+          toId,
+          visibleTaskSelection(prev, visibleIdSet),
+        );
+        if (!result) return prev;
+        selectionAnchorRef.current = result.anchor;
+        return result.selected;
+      });
+    };
+    const handleSweepEnd = () => {
+      selectionAnchorRef.current = undefined;
+    };
+    node.addEventListener('karmyatra:toggle-selection', handleToggleSelection);
+    node.addEventListener('karmyatra:extend-selection', handleExtendSelection);
+    window.addEventListener('karmyatra:selection-sweep-end', handleSweepEnd);
+    return () => {
+      node.removeEventListener('karmyatra:toggle-selection', handleToggleSelection);
+      node.removeEventListener('karmyatra:extend-selection', handleExtendSelection);
+      window.removeEventListener('karmyatra:selection-sweep-end', handleSweepEnd);
+    };
+  }, [isNotStartedView, isTodayClosedView, onTodayTab, visibleIdSet, visibleTaskIdsOrder]);
+
+  useEffect(() => {
+    if (!onTodayTab || !selecting || bulkModal || inspectingTask || startDayModalOpen || endDayModalOpen || daySummaryOpen || journalDate || challengesOpen) {
+      return;
+    }
+    const onEscape = (event: KeyboardEvent) => {
+      if (!onTodayTab || homeRef.current?.closest('[inert], [data-route-inactive]')) return;
+      if (event.key !== 'Escape' || event.defaultPrevented || document.querySelector('[role="dialog"], [role="alertdialog"], [role="menu"]')) return;
+      event.preventDefault();
+      closeSelection(true);
+    };
+    window.addEventListener('keydown', onEscape);
+    return () => window.removeEventListener('keydown', onEscape);
+  }, [bulkModal, challengesOpen, closeSelection, daySummaryOpen, endDayModalOpen, inspectingTask, journalDate, onTodayTab, selecting, startDayModalOpen]);
+
+  useEffect(() => {
+    if (!onTodayTab || !settings.enableShortcuts || isNotStartedView || isTodayClosedView) return;
+    const bulkEditKey = shortcutBinding(settings.keyboardBindings, 'tasks:bulkEdit');
+    const deleteBinding = shortcutBinding(settings.keyboardBindings, 'list:delete');
+
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!onTodayTab || homeRef.current?.closest('[inert], [data-route-inactive]')) return;
+      if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')) return;
+      if (isTypingTarget(event.target)) return;
+      if (bulkModal || inspectingTask || startDayModalOpen || endDayModalOpen || daySummaryOpen || journalDate || challengesOpen) return;
+      if (openKeyboardOverlay() || document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
+
+      if (shortcutPermitted(bulkEditKey, settings.enableCharacterShortcuts) && shortcutMatches(event, bulkEditKey)) {
+        event.preventDefault();
+        if (bulkMode || visibleSelection.size > 0) {
+          closeSelection(false);
+        } else if (visibleTaskIdsOrder.length > 0) {
+          setBulkMode(true);
+        } else {
+          toast.info('No tasks on Today to select.');
+        }
+        return;
+      }
+      if (canBulkAct && !event.repeat && shortcutPermitted(deleteBinding, settings.enableCharacterShortcuts) && shortcutMatches(event, deleteBinding)) {
+        const target = event.target instanceof HTMLElement ? event.target : null;
+        if (target && homeRef.current && !homeRef.current.contains(target) && target !== document.body) return;
+        event.preventDefault();
+        event.stopPropagation();
+        setBulkModalError('');
+        setMoveConfirmation('');
+        setBulkModal({ kind: 'trash', ids: selectedIds });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown, true);
+    return () => window.removeEventListener('keydown', onKeyDown, true);
+  }, [
+    bulkMode,
+    bulkModal,
+    canBulkAct,
+    challengesOpen,
+    closeSelection,
+    daySummaryOpen,
+    endDayModalOpen,
+    inspectingTask,
+    isNotStartedView,
+    isTodayClosedView,
+    journalDate,
+    onTodayTab,
+    selectedIds,
+    settings.enableCharacterShortcuts,
+    settings.enableShortcuts,
+    settings.keyboardBindings,
+    startDayModalOpen,
+    visibleSelection.size,
+    visibleTaskIdsOrder.length,
+  ]);
+
+  const moveReplacesOccurrence = React.useCallback((ids: string[], dateId: string) => {
+    const moving = ids.map((id) => taskApi.getTaskById(id)).filter((task): task is SegmentTask => Boolean(task));
+    const series = new Set(moving.filter((task) => task.status === 'pending' && task.dateId !== dateId && (task.recurrence || task.recurrenceSeriesId)).map(getTaskSeriesId));
+    return series.size > 0 && taskApi.getTasksForDates([dateId]).some((task) => !ids.includes(task.id) && task.status === 'pending' && series.has(getTaskSeriesId(task)));
+  }, [taskApi]);
+
+  async function runBulkWrite(write: () => Promise<unknown>, onError?: (msg: string) => void): Promise<boolean> {
+    setBulkBusy(true);
+    let slow = false;
+    try {
+      await observePendingWrite(Promise.resolve().then(write), () => {
+        slow = true;
+        setBulkSlowWrites((c) => c + 1);
+      }, 1400);
+      return true;
+    } catch (error) {
+      const msg = error instanceof Error ? error.message : 'The change could not be saved.';
+      if (onError) onError(msg);
+      else toast.error(msg);
+      return false;
+    } finally {
+      if (slow) setBulkSlowWrites((c) => Math.max(0, c - 1));
+      setBulkBusy(false);
+    }
+  }
+
+  async function moveSelection(dateId: string, confirmed = false) {
+    if (!bulkModal || bulkModal.kind !== 'move') return;
+    const ids = bulkModal.ids.filter((id) => Boolean(taskApi.getTaskById(id)));
+    if (!ids.length || ids.length !== bulkModal.ids.length) {
+      setBulkModalError('A selected task changed or was removed. Reopen reschedule to continue.');
+      return;
+    }
+    if (!confirmed && dateId !== 'inbox' && moveReplacesOccurrence(ids, dateId)) {
+      setMoveConfirmation(dateId);
+      return;
+    }
+    setBulkModalError('');
+    setBulkModalBusy(true);
+    const done = await runBulkWrite(
+      () => (ids.length === 1 ? taskApi.moveTaskDate(ids[0], dateId) : taskApi.bulkMoveDate(ids, dateId)),
+      setBulkModalError,
+    );
+    setBulkModalBusy(false);
+    if (done) {
+      setBulkModal(null);
+      closeSelection(false);
+      toast.success(`Moved to ${formatTaskDate(dateId)}.`);
+    }
+  }
+
+  async function applyBulk(action: 'complete' | 'drop' | 'reopen' | 'delete') {
+    const ids = action === 'delete' && bulkModal?.kind === 'trash' ? bulkModal.ids : selectedIds;
+    if (!ids.length) return;
+    if (action === 'delete') setBulkModalBusy(true);
+    const done = await runBulkWrite(
+      () => (action === 'delete'
+        ? taskApi.bulkDelete(ids)
+        : taskApi.bulkSetStatus(ids, action === 'complete' ? 'finished' : action === 'drop' ? 'dropped' : 'pending')),
+      action === 'delete' ? setBulkModalError : undefined,
+    );
+    if (action === 'delete') setBulkModalBusy(false);
+    if (!done) return;
+    if (action === 'delete') setBulkModal(null);
+    closeSelection(false);
+    toast.success(action === 'delete' ? 'Moved to Trash.' : action === 'reopen' ? 'Selected tasks are pending.' : 'Tasks updated.');
+  }
+
+  async function editSelection(edits: BulkTaskEdits, repeatScope?: RecurrenceEditScope) {
+    if (!canBulkAct || bulkEditBusyRef.current) throw new Error('Wait for the current task changes to finish.');
+    let changed = 0;
+    let failure = '';
+    bulkEditBusyRef.current = true;
+    try {
+      const saved = await runBulkWrite(async () => {
+        changed = await taskApi.bulkEditTasks(selectedIds, edits, repeatScope);
+      }, (msg) => { failure = msg; });
+      if (!saved) throw new Error(failure || 'The changes could not be saved.');
+      if (changed) toast.success(`Updated ${changed} ${changed === 1 ? 'task record' : 'task records'}.`);
+      return changed;
+    } finally {
+      bulkEditBusyRef.current = false;
+    }
+  }
+
+  const bulkHistory = {
+    canUndo: taskApi.canUndoTaskAction,
+    canRedo: taskApi.canRedoTaskAction,
+    onUndo: () => { void taskApi.undoLastTaskAction().then(() => toast.success('Task action undone.')).catch((e) => toast.error(e instanceof Error ? e.message : 'Undo failed')); },
+    onRedo: () => { void taskApi.redoLastTaskAction().then(() => toast.success('Task action redone.')).catch((e) => toast.error(e instanceof Error ? e.message : 'Redo failed')); },
+  };
 
   const focusSummary = useMemo(
     () =>
@@ -514,11 +835,11 @@ export default function HomePage() {
 
   const taskReorder = useTaskReorderGesture({
     ids: filteredActiveTasks.map(task => task.id),
-    busy: taskOrder.busy,
+    busy: taskOrder.busy || selecting,
     scope: `${todayId}:${selectedCategoryId ?? ''}`,
     mode: 'powerball',
     allowGapReorder: true,
-    allowNesting: true,
+    allowNesting: !selecting,
     scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(taskOrder, filteredActiveTasks, ids),
     onCommit: () => commitOrder(taskOrder, activeTasks),
@@ -530,11 +851,11 @@ export default function HomePage() {
 
   const blockReorder = useTaskReorderGesture({
     ids: pendingBlockTasks.map(task => task.id),
-    busy: blockOrder.busy,
+    busy: blockOrder.busy || selecting,
     scope: `${blockDateId}:${currentBlock?.segment.id ?? ''}:${selectedCategoryId ?? ''}`,
     mode: 'powerball',
     allowGapReorder: true,
-    allowNesting: true,
+    allowNesting: !selecting,
     scheduleInTodayAgenda: true,
     onReorder: ids => reorderVisible(blockOrder, pendingBlockTasks, ids),
     onCommit: () => commitOrder(blockOrder, sameBlockDay ? activeTasks : remoteBlockTasks),
@@ -545,16 +866,21 @@ export default function HomePage() {
     onIslandAction: executeIslandAction,
   });
 
-  const powerballActiveId = taskReorder.activeId ?? blockReorder.activeId;
+  const powerballActiveId = selecting ? undefined : (taskReorder.activeId ?? blockReorder.activeId);
   const powerballActiveTask = powerballActiveId ? taskApi.getTaskById(powerballActiveId) : undefined;
-  const powerballHoveredAction = taskReorder.hoveredIslandAction ?? blockReorder.hoveredIslandAction;
+  const powerballHoveredAction = selecting ? null : (taskReorder.hoveredIslandAction ?? blockReorder.hoveredIslandAction);
 
   const handleStartFocus = (task: SegmentTask) => {
     toggleFocusTask(focusTaskTarget(task));
   };
 
   return (
-    <div className="workspace-page flex min-h-full w-full flex-col gap-5">
+    <div
+      ref={homeRef}
+      className="workspace-page home-workspace flex min-h-full w-full flex-col gap-5"
+      data-bulk-open={selectedTasks.length > 0 || undefined}
+      data-bulk-expanded={bulkExpanded && selectedTasks.length > 0 ? 'true' : undefined}
+    >
       {/* Forgotten Day Banner if night boundary passed without closing */}
       <ForgottenDayBanner onOpenEndDay={(dateId) => { setEndDayTargetDateId(dateId); setEndDayModalOpen(true); }} />
 
@@ -943,6 +1269,9 @@ export default function HomePage() {
                       onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
                       onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
                       onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                      selecting={selecting}
+                      selected={visibleSelection.has(task.id)}
+                      onSelect={toggleSelected}
                       isDragging={blockReorder.activeId === task.id} />
                   ))}
                 </ul>
@@ -978,6 +1307,9 @@ export default function HomePage() {
                     onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
                     onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
                     onToggleStatus={toggleTaskStatus} onStartFocus={handleStartFocus} onInspect={setInspectingTask}
+                    selecting={selecting}
+                    selected={visibleSelection.has(task.id)}
+                    onSelect={toggleSelected}
                     isDragging={taskReorder.activeId === task.id} />
                 ))}
               </ul>
@@ -1023,6 +1355,9 @@ export default function HomePage() {
                           onToggleStatus={toggleTaskStatus}
                           onStartFocus={handleStartFocus}
                           onInspect={setInspectingTask}
+                          selecting={selecting}
+                          selected={visibleSelection.has(task.id)}
+                          onSelect={toggleSelected}
                           isDraggable={false}
                         />
                       );
@@ -1153,8 +1488,82 @@ export default function HomePage() {
         onSave={saveReflection}
       />
 
+      <CssPresence open={selectedTasks.length > 0}>
+        {(state) => selectedTasks.length > 0 && (
+          <TaskBulkDrawer
+            presenceState={state}
+            tasks={selectedTasks}
+            categories={categories}
+            goals={goals}
+            ready={canBulkAct}
+            slow={bulkSlowWrites > 0}
+            history={bulkHistory}
+            onExpandedChange={setBulkExpanded}
+            onClose={() => closeSelection(true)}
+            onApply={editSelection}
+            moveReplacesOccurrence={(day) => moveReplacesOccurrence(selectedIds, day)}
+            onQuickAction={(action) => {
+              if (action === 'move' || action === 'trash') {
+                setBulkModalError('');
+                setMoveConfirmation('');
+                setBulkModal({ kind: action, ids: selectedIds });
+              } else {
+                void applyBulk(action);
+              }
+            }}
+          />
+        )}
+      </CssPresence>
+
+      <Dialog open={Boolean(bulkModal)} onOpenChange={(open) => { if (!open && !bulkModalBusy) setBulkModal(null); }}>
+        {bulkModal && (
+          <DialogContent className="max-h-[90dvh] w-[calc(100%-2rem)] overflow-y-auto">
+            <DialogHeader>
+              <DialogTitle>{bulkModal.kind === 'move' ? 'Reschedule tasks' : 'Move to Trash?'}</DialogTitle>
+              <DialogDescription>
+                {bulkModal.kind === 'move'
+                  ? 'Choose a planned day. Start times and deadlines are preserved.'
+                  : `You can restore ${bulkModal.ids.length === 1 ? 'this task' : `these ${bulkModal.ids.length} tasks`} from Data & Storage.`}
+              </DialogDescription>
+            </DialogHeader>
+            {bulkModalError && <p role="alert" className="text-sm text-destructive">{bulkModalError}</p>}
+            {bulkModalBusy && bulkSlowWrites > 0 && (
+              <p role="status" className="text-sm text-muted-foreground">Waiting for storage to confirm this change.</p>
+            )}
+            {bulkModal.kind === 'move' && (
+              moveConfirmation ? (
+                <>
+                  <p role="status" className="text-sm">
+                    This series already has an occurrence on {formatTaskDate(moveConfirmation)}. The moved task takes its place on that day.
+                  </p>
+                  <DialogFooter>
+                    <Button variant="outline" disabled={bulkModalBusy} onClick={() => setMoveConfirmation('')}>Choose another date</Button>
+                    <Button disabled={bulkModalBusy} onClick={() => void moveSelection(moveConfirmation, true)}>Move occurrence</Button>
+                  </DialogFooter>
+                </>
+              ) : (
+                <TaskDateOptions
+                  todayId={todayId}
+                  initialDateId={todayId}
+                  allowUnscheduled={!bulkModal.ids.some((id) => { const item = taskApi.getTaskById(id); return Boolean(item && isRepeatingTask(item)); })}
+                  submitLabel="Move tasks"
+                  disabled={bulkModalBusy}
+                  onSelect={(date) => void moveSelection(date)}
+                />
+              )
+            )}
+            {bulkModal.kind === 'trash' && (
+              <DialogFooter>
+                <Button variant="outline" disabled={bulkModalBusy} onClick={() => setBulkModal(null)}>Cancel</Button>
+                <Button variant="destructive" disabled={bulkModalBusy} onClick={() => void applyBulk('delete')}>Move to Trash</Button>
+              </DialogFooter>
+            )}
+          </DialogContent>
+        )}
+      </Dialog>
+
       <PowerballActionIsland
-        open={Boolean(powerballActiveId)}
+        open={!selecting && Boolean(powerballActiveId)}
         categories={categories}
         hoveredAction={powerballHoveredAction}
         isTodayPriority={Boolean(powerballActiveId && todayRecord?.topPriorities?.includes(powerballActiveId))}

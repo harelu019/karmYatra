@@ -13,7 +13,7 @@ import { DayReviewGoals, DayReviewPromises } from './DayReviewCommitments';
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible';
 import { shiftTaskDate, formatTaskTime } from '@/utils/taskLists';
 import { getOccurrenceDate, getTaskSeriesId } from '@/utils/taskRecurrence';
-import type { DayReviewSection } from '@/utils/dayReviewSections';
+import { partitionDayReviewSections, type DayReviewSection } from '@/utils/dayReviewSections';
 import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
 import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
 import { Check, ChevronDown, Coffee, Hourglass, Sunrise, Timer, type LucideIcon } from 'lucide-react';
@@ -274,6 +274,20 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     triageEdited.current = true;
     setTriageActions(update);
   };
+  // Keep every hook unconditional above the early !isOpen / blocksDayReview returns so toggling Day Closure never trips React hook-order checks (#310).
+  const { carried, planned } = useMemo(
+    () => (isOpen ? planTaskTriage(pendingTasks, tomorrowTasks, effectiveTriage) : { carried: [], planned: [] }),
+    [isOpen, pendingTasks, tomorrowTasks, effectiveTriage],
+  );
+  const carriedTaskIdSet = useMemo(() => new Set(carried.map((task) => task.id)), [carried]);
+  const tomorrowPriorityCandidates = useMemo(() => {
+    const seen = new Set<string>();
+    return [...planned, ...carried].filter((task) => {
+      if (seen.has(task.id)) return false;
+      seen.add(task.id);
+      return true;
+    });
+  }, [planned, carried]);
 
   useEffect(() => {
     if (!isOpen || !user?.uid) return;
@@ -409,7 +423,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
   const statsLoading = chillLoading || tasksLoading || sessionsLoading || habitsLoading || templatesLoading || savedHabitsLoading || !reflectionsLoaded || targetDay.dateId !== targetDateId || !targetDay.loaded;
   const statsError = chillError || tasksError || sessionsError || habitsError || savedHabitsError || reflectionsError || targetDay.error;
 
-  const { carried, planned } = planTaskTriage(pendingTasks, tomorrowTasks, effectiveTriage);
   const seriesKeepingBoth = new Set(carried.filter(task => effectiveTriage[task.id] === 'carry-both').map(getTaskSeriesId));
   const regularTasksTomorrow = new Map(tomorrowTasks.filter(task => getOccurrenceDate(task) === tomorrowId).map(task => [getTaskSeriesId(task), task]));
   const collisionOwner = new Map<string, string>();
@@ -430,15 +443,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
 
   const recommendedPrioritiesLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
   const selectedTomorrowPriorities = optimisticTomorrowPriorities ?? tomorrowRecord?.topPriorities ?? [];
-  const carriedTaskIdSet = useMemo(() => new Set(carried.map((task) => task.id)), [carried]);
-  const tomorrowPriorityCandidates = useMemo(() => {
-    const seen = new Set<string>();
-    return [...planned, ...carried].filter((task) => {
-      if (seen.has(task.id)) return false;
-      seen.add(task.id);
-      return true;
-    });
-  }, [planned, carried]);
 
   const handleToggleTomorrowPriority = async (taskId: string) => {
     if (!tomorrowId || tomorrowPrioritiesSaving) return;
@@ -552,7 +556,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             </div>
 
             {/* These cards reuse Today’s simple labels and timer colors for quick scanning. */}
-            <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 xl:grid-cols-5">
+            <div className="end-day-metrics-grid grid grid-cols-2 gap-2.5 sm:grid-cols-3">
               <DayReviewMetric icon={Timer} tone="focus" label="Focus" value={sessionsLoading ? '…' : sessionsError ? '—' : formatDurationSeconds(totalFocusSeconds)}
                 detail={sessionsError ? 'Focus sessions unavailable' : `${snapshot.sessionsCount} ${snapshot.sessionsCount === 1 ? 'session' : 'sessions'}`} />
               <DayReviewMetric icon={Coffee} tone="break" label="Break" value={chillLoading ? '…' : chillError ? '—' : formatDurationSeconds(totalChillSeconds ?? 0)}
@@ -612,7 +616,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           </div>
     ),
     unfinished: (
-      <div className="space-y-3 pt-3 border-t border-border/50">
+      <div className="space-y-3">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
                 <Target aria-hidden="true" className="size-4 shrink-0 text-amber-500" />
@@ -625,7 +629,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
                 <button
                   type="button"
                   onClick={handleCarryAll}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-all"
+                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-primary/10 text-primary hover:bg-primary/20 text-xs font-bold transition-colors"
                 >
                   <Sun className="w-3.5 h-3.5" />
                   <span>Carry All to Tomorrow</span>
@@ -718,13 +722,13 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       </section>
     ),
     calendar: (
-      <section className="border-t border-border/50 pt-5" aria-label="Goal Calendar">
+      <section aria-label="Goal Calendar">
         <KaalchakraDayReview>
           <KaalchakraExperience key={targetDateId} compact reviewDate={targetDateId} preparedDate={ritualDate === todayId ? ritualDate : null} onPrepare={date => { if (date === targetDateId) setRitualDate(date); }} onReset={() => setRitualDate(null)} />
         </KaalchakraDayReview>
       </section>
     ),
-    tomorrow: <Collapsible open={tomorrowExpanded} onOpenChange={setTomorrowExpanded} className="border-t border-border/50 pt-3">
+    tomorrow: <Collapsible open={tomorrowExpanded} onOpenChange={setTomorrowExpanded}>
       <CollapsibleTrigger className="group flex w-full items-center justify-between gap-2 rounded-xl px-2 py-2 text-left text-sm font-semibold hover:bg-muted/40 focus-visible:outline-ring">
         <span>Tomorrow’s tasks <span className="ml-1 text-xs font-normal text-muted-foreground">{tomorrowRows.length}</span></span>
         <ChevronDown aria-hidden="true" className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
@@ -737,19 +741,17 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       </CollapsibleContent>
     </Collapsible>,
     tomorrowPriorities: tomorrowId ? (
-      <div className="border-t border-border/50 pt-4">
-        <TomorrowPrioritiesPicker
-          tomorrowDateId={tomorrowId}
-          tasks={tomorrowPriorityCandidates}
-          carriedTaskIds={carriedTaskIdSet}
-          selectedPriorities={selectedTomorrowPriorities}
-          onTogglePriority={handleToggleTomorrowPriority}
-          onQuickAddTask={handleQuickAddTomorrowTask}
-          categories={allCategories}
-          recommendedLimit={recommendedPrioritiesLimit}
-          saving={tomorrowPrioritiesSaving}
-        />
-      </div>
+      <TomorrowPrioritiesPicker
+        tomorrowDateId={tomorrowId}
+        tasks={tomorrowPriorityCandidates}
+        carriedTaskIds={carriedTaskIdSet}
+        selectedPriorities={selectedTomorrowPriorities}
+        onTogglePriority={handleToggleTomorrowPriority}
+        onQuickAddTask={handleQuickAddTomorrowTask}
+        categories={allCategories}
+        recommendedLimit={recommendedPrioritiesLimit}
+        saving={tomorrowPrioritiesSaving}
+      />
     ) : null,
     goals: <DayReviewGoals />,
     challenges: <DayReviewChallenges key={targetDateId} dateId={targetDateId} todayId={todayId} onBusyChange={setChallengeSaving} />,
@@ -758,12 +760,17 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       history={historyLogs} dateId={targetDateId} todayId={todayId} loading={habitsLoading || templatesLoading || savedHabitsLoading} error={habitsError || savedHabitsError} onUpdate={updateHistoryState} onBusyChange={setHabitSaving} />,
   };
 
+  const { left: leftSectionIds, right: rightSectionIds } = partitionDayReviewSections(settings.dayReviewSections);
+  const renderedLeftSections = leftSectionIds.filter((id) => Boolean(sections[id]));
+  const renderedRightSections = rightSectionIds.filter((id) => Boolean(sections[id]));
+  const twoColumnDesktop = renderedLeftSections.length > 0 && renderedRightSections.length > 0;
+
   return (
     <EveningReviewShell open={isOpen} onClose={closeReview} busy={isSubmitting || reviewItemSaving} closing={isClosing}>
-      <div className="app-popup-surface end-day-panel relative w-full max-w-5xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
+      <div className="app-popup-surface end-day-panel relative w-full max-w-6xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
 
         {/* ── Sticky Header ── */}
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
+        <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-indigo-500/15 text-indigo-400 shadow-xs">
               <MoonStar className="w-5 h-5" />
@@ -801,18 +808,46 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           </button>
         </div>
 
-        {/* ── Scrollable Single Ultimate Column Body ── */}
-        <div ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="min-h-0 flex-1 space-y-7 overflow-y-auto p-4 sm:p-7">
-          {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
-            <span>Break is running <strong className="ml-1 font-mono"><ChillClock session={chill} /></strong></span>
-            <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => { if (chill) stopChill(Date.now(), chill.id); }}>End Break</button>
-          </div>}
-          {runningChillInReview && !chill && remoteChill && <p role="status" className="rounded-xl border border-teal-600/25 px-4 py-3 text-sm">Break is running on another device. Stop it there to include it in this review.</p>}
-          {pausedFocusToSave && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
-            Your paused {formatDurationSeconds(pausedFocusToSave.durationSeconds)} focus session is included below. Completing this review will log it and clear the paused timer.
-          </p>}
+        {/* ── Scrollable Responsive Two-Column Body ── */}
+        <div ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+          {(runningChillInReview || pausedFocusToSave) && (
+            <div className="mb-5 space-y-2.5">
+              {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
+                <span>Break is running <strong className="ml-1 font-mono"><ChillClock session={chill} /></strong></span>
+                <button type="button" className="rounded-lg bg-teal-700 px-3 py-2 font-semibold text-white hover:bg-teal-800" onClick={() => { if (chill) stopChill(Date.now(), chill.id); }}>End Break</button>
+              </div>}
+              {runningChillInReview && !chill && remoteChill && <p role="status" className="rounded-xl border border-teal-600/25 px-4 py-3 text-sm">Break is running on another device. Stop it there to include it in this review.</p>}
+              {pausedFocusToSave && <p role="status" className="rounded-xl border border-primary/20 bg-primary/5 px-4 py-3 text-xs leading-relaxed text-muted-foreground">
+                Your paused {formatDurationSeconds(pausedFocusToSave.durationSeconds)} focus session is included below. Completing this review will log it and clear the paused timer.
+              </p>}
+            </div>
+          )}
 
-          {settings.dayReviewSections.map((section) => <React.Fragment key={section}>{sections[section]}</React.Fragment>)}
+          <div
+            data-day-closure-columns={twoColumnDesktop ? '2' : '1'}
+            className={twoColumnDesktop
+              ? 'grid grid-cols-1 gap-6 items-start lg:grid-cols-[minmax(0,1.25fr)_minmax(320px,0.95fr)]'
+              : 'grid grid-cols-1 gap-6 items-start'}
+          >
+            {renderedLeftSections.length > 0 && (
+              <div className="day-review-column min-w-0 space-y-5">
+                {renderedLeftSections.map((sectionId, idx) => (
+                  <div key={sectionId} className={idx > 0 ? 'border-t border-border/50 pt-5' : undefined}>
+                    {sections[sectionId]}
+                  </div>
+                ))}
+              </div>
+            )}
+            {renderedRightSections.length > 0 && (
+              <div className="day-review-column min-w-0 space-y-5">
+                {renderedRightSections.map((sectionId, idx) => (
+                  <div key={sectionId} className={idx > 0 ? 'border-t border-border/50 pt-5' : undefined}>
+                    {sections[sectionId]}
+                  </div>
+                ))}
+              </div>
+            )}
+          </div>
         </div>
 
         {statsLoading && <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">Loading the saved records for this day…</p>}

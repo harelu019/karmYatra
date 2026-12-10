@@ -1,5 +1,6 @@
-// Renders a task in the Today agenda with the shared priority, subtask drawer, and timer cues.
+// Renders a task in the Today agenda with the shared priority, subtask drawer, selection, and timer cues.
 
+import { Check } from 'lucide-react';
 import { shortcutHint } from '@/hooks/useKeyboardShortcuts';
 import { useSettings } from '@/context/SettingsContext';
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
@@ -19,6 +20,9 @@ interface TodayTaskItemProps {
   onToggleStatus: (id: string) => void | Promise<void>;
   onStartFocus: (task: SegmentTask) => void;
   onInspect: (task: SegmentTask) => void;
+  selected?: boolean;
+  selecting?: boolean;
+  onSelect?: (id: string, extend?: boolean) => void;
   activeBlockName?: string;
   todayPriority?: boolean;
   scheduledNow?: boolean;
@@ -39,6 +43,9 @@ export function TodayTaskItem({
   onToggleStatus,
   onStartFocus,
   onInspect,
+  selected = false,
+  selecting = false,
+  onSelect,
   activeBlockName,
   todayPriority = false,
   scheduledNow = false,
@@ -51,7 +58,7 @@ export function TodayTaskItem({
   const rowId = listInstance ? `${listInstance}-${task.id}` : task.id;
   const settling = completion.isCompleting(task.id);
   const isCompleted = (task.status === 'finished' && !completion.isReopening(task.id)) || settling;
-  const canDrag = isDraggable && task.status !== 'finished';
+  const canDrag = !selecting && isDraggable && task.status !== 'finished';
 
   const handleCheckboxClick = (e: React.MouseEvent) => {
     e.stopPropagation();
@@ -64,6 +71,10 @@ export function TodayTaskItem({
   };
 
   const itemClassName = `group relative flex items-center justify-between gap-3 app-row p-3 sm:px-4 transition-[background-color,box-shadow,opacity] duration-200 ${
+    selecting ? 'cursor-pointer' : ''
+  } ${
+    selected ? 'bg-primary/[0.07] shadow-[inset_2px_0_hsl(var(--primary))]' : ''
+  } ${
     isCompleted
       ? 'opacity-60'
       : ''
@@ -77,6 +88,7 @@ export function TodayTaskItem({
       todayPriority={todayPriority}
       completed={isCompleted}
       disabled={completion.isSaving(task.id)}
+      selecting={selecting}
       childTasks={childTasks}
       childFocusMinutes={childFocusMinutes}
       onToggleChildTask={onToggleChildTask}
@@ -84,20 +96,53 @@ export function TodayTaskItem({
       onToggleChecklistItem={onToggleChecklistItem}
       onComplete={handleCheckboxClick}
       onFocus={handlePlayClick}
+      checkbox={selecting ? (
+        <button
+          type="button"
+          role="checkbox"
+          aria-checked={selected}
+          data-selection-toggle
+          className="tasks-select-hit task-status-control"
+          aria-label={`Select ${task.title}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            onSelect?.(task.id, event.shiftKey);
+          }}
+        >
+          {selected && <Check aria-hidden="true" className="size-[17px] stroke-[2.75]" />}
+        </button>
+      ) : undefined}
       title={(
         <button
           type="button"
           data-focused-delete-task={task.id}
+          data-task-id={task.id}
           data-task-open
           data-keyboard-item={rowId}
           aria-keyshortcuts={shortcutHint(settings, 'list:complete', 'list:startFocus', 'list:delete', ...(canDrag ? ['list:moveUp', 'list:moveDown'] : [])) || undefined}
           onKeyDown={event => {
-            if (!canDrag || !event.altKey || event.key !== 'ArrowRight') return;
-            event.preventDefault();
-            window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } }));
+            if (canDrag && event.altKey && event.key === 'ArrowRight') {
+              event.preventDefault();
+              window.dispatchEvent(new CustomEvent('karmyatra:open-today-agenda', { detail: { taskId: task.id } }));
+              return;
+            }
+            if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              return;
+            }
+            if (event.key === 'ArrowRight') {
+              event.preventDefault();
+              event.stopPropagation();
+              onInspect(task);
+            }
           }}
-          className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
-          onClick={(event) => { event.stopPropagation(); onInspect(task); }}
+          className={`task-title task-detail-trigger completion-title self-start max-w-full text-left text-xs font-medium tracking-tight sm:text-sm ${selecting ? 'cursor-pointer' : ''} ${isCompleted ? 'line-through text-muted-foreground' : 'text-foreground'}`}
+          onClick={(event) => {
+            event.stopPropagation();
+            if (selecting) onSelect?.(task.id, event.shiftKey);
+            else onInspect(task);
+          }}
         >
           {task.title}
           {activeBlockName && <span className="sr-only"> · Active block: {activeBlockName}</span>}
@@ -112,9 +157,14 @@ export function TodayTaskItem({
       className={itemClassName}
       data-task-priority={task.priority ?? undefined}
       data-today-priority={todayPriority || undefined}
+      data-selected={selected || undefined}
       data-active-block={Boolean(activeBlockName) || undefined}
       data-active-scheduled={(scheduledNow && !isCompleted) || undefined}
       data-task-reorder-content
+      onClick={(event) => {
+        if ((event.target as HTMLElement).closest('button, input, label, a, [role="menuitem"]')) return;
+        if (selecting) onSelect?.(task.id, event.shiftKey);
+      }}
     >
       {innerContent}
     </div>

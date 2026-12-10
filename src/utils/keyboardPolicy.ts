@@ -1,4 +1,4 @@
-export const KEYBOARD_LAYOUT_VERSION = '3';
+export const KEYBOARD_LAYOUT_VERSION = '4';
 export const splitBinding = (binding: string) => binding.trim().split(/\s+then\s+/i);
 export const WORKSPACE_ACTION_EVENT = 'karmyatra:workspace-keyboard-action';
 export type WorkspaceAction = 'start-day' | 'close-day' | 'challenges';
@@ -13,6 +13,9 @@ const v2LegacyDefaults: Record<string, string> = {
   'tab:previous': 'Alt+PageUp',
   'tab:next': 'Alt+PageDown',
 };
+const v3LegacyDefaults: Record<string, string> = {
+  'schedule:week': 'W',
+};
 export function migrateKeyboardBindings(defaults: Record<string, string>, saved: Record<string, unknown>) {
   const next: Record<string, string> = { ...defaults, __version: KEYBOARD_LAYOUT_VERSION };
   const fromV1 = !saved.__version || saved.__version === '1';
@@ -23,6 +26,7 @@ export function migrateKeyboardBindings(defaults: Record<string, string>, saved:
     const lower = binding.toLowerCase();
     if (fromV1 && v1LegacyDefaults[id]?.toLowerCase() === lower) continue;
     if (fromOlderVersion && v2LegacyDefaults[id]?.toLowerCase() === lower) continue;
+    if (fromOlderVersion && v3LegacyDefaults[id]?.toLowerCase() === lower) continue;
     next[id] = binding;
   }
   if (fromOlderVersion && next['nav:,'] === defaults['nav:,'] &&
@@ -62,7 +66,7 @@ function variants(chord: string): string[] {
 }
 
 export function shortcutScope(id: string): string {
-  if (id === 'nav:list') return 'list';
+  if (id === 'nav:list') return 'workspace';
   if (id === 'tasks:filter') return 'workspace';
   if (id === 'view:new') return 'create';
   if (id === 'view:search') return 'view-search';

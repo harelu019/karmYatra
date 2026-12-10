@@ -17,9 +17,11 @@ import {
   isTypingTarget, shortcutMatches, shortcutBinding, shortcutPermitted, useShortcutHints,
 } from '@/hooks/useKeyboardShortcuts';
 import { nextWorkspaceTab, splitBinding } from '@/utils/keyboardPolicy';
-import { activeKeyboardItems, focusKeyboardElement, focusPrimaryWorkspace, focusWorkspaceShell,
-  isOrphanedKeyboardFocus, isTrappedKeyboardFocus, openWorkspaceAction, rememberKeyboardFocus,
-  visibleKeyboardElements } from '@/utils/workspaceKeyboardFocus';
+import {
+  activeKeyboardItems, FOCUS_TODAY_TASKS_EVENT, focusKeyboardElement, focusPrimaryWorkspace, focusWorkspaceShell,
+  installKeyboardModalityTracker, isOrphanedKeyboardFocus, isTrappedKeyboardFocus, openWorkspaceAction,
+  rememberKeyboardFocus, requestFocusTodayTasks, visibleKeyboardElements,
+} from '@/utils/workspaceKeyboardFocus';
 
 const gridKey = (key: string) => ['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(key);
 const ownsArrows = (target: HTMLElement) => target.closest('[role="listbox"], [role="tablist"], [role="radiogroup"], [role="menu"], [role="grid"], [role="tree"], select');
@@ -152,6 +154,81 @@ export function GlobalShortcuts() {
   }, [clearHoldHints, helpOpen, hints, location]);
 
   React.useEffect(() => {
+    if (!settings.enableShortcuts) return;
+    let shiftTap: { target: HTMLElement; taskId: string } | null = null;
+    const clearShiftTap = () => { shiftTap = null; };
+    const onShiftDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Shift') {
+        shiftTap = null;
+        return;
+      }
+      if (
+        event.repeat ||
+        event.defaultPrevented ||
+        event.isComposing ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        event.getModifierState('AltGraph') ||
+        openKeyboardOverlay() ||
+        isTypingTarget(event.target)
+      ) {
+        shiftTap = null;
+        return;
+      }
+      const target = event.target instanceof HTMLElement ? event.target : null;
+      if (!target?.matches('[data-keyboard-item][data-task-open]') || target.closest('[data-route-inactive], [inert]')) {
+        shiftTap = null;
+        return;
+      }
+      const taskId = target.dataset.taskId || target.dataset.focusedDeleteTask || target.dataset.keyboardItem || '';
+      shiftTap = taskId ? { target, taskId } : null;
+    };
+    const onShiftUp = (event: KeyboardEvent) => {
+      if (event.key !== 'Shift') return;
+      window.dispatchEvent(new Event('karmyatra:selection-sweep-end'));
+      const candidate = shiftTap;
+      shiftTap = null;
+      if (
+        !candidate ||
+        event.ctrlKey ||
+        event.metaKey ||
+        event.altKey ||
+        openKeyboardOverlay() ||
+        candidate.target !== document.activeElement ||
+        !candidate.target.isConnected ||
+        candidate.target.closest('[data-route-inactive], [inert]')
+      ) {
+        return;
+      }
+      event.preventDefault();
+      candidate.target.dispatchEvent(new CustomEvent('karmyatra:toggle-selection', {
+        bubbles: true,
+        detail: candidate.taskId,
+      }));
+    };
+    const onFocusIn = (event: FocusEvent) => {
+      if (shiftTap && event.target !== shiftTap.target) shiftTap = null;
+    };
+    window.addEventListener('keydown', onShiftDown, true);
+    window.addEventListener('keyup', onShiftUp, true);
+    window.addEventListener('pointerdown', clearShiftTap, true);
+    window.addEventListener('blur', clearShiftTap);
+    document.addEventListener('visibilitychange', clearShiftTap);
+    document.addEventListener('focusin', onFocusIn, true);
+    return () => {
+      window.removeEventListener('keydown', onShiftDown, true);
+      window.removeEventListener('keyup', onShiftUp, true);
+      window.removeEventListener('pointerdown', clearShiftTap, true);
+      window.removeEventListener('blur', clearShiftTap);
+      document.removeEventListener('visibilitychange', clearShiftTap);
+      document.removeEventListener('focusin', onFocusIn, true);
+      shiftTap = null;
+    };
+  }, [settings.enableShortcuts]);
+
+  React.useEffect(() => {
+    installKeyboardModalityTracker();
     disarm();
     taskAnchor.current = null;
     const main = document.getElementById('workspace-main');
@@ -209,7 +286,14 @@ export function GlobalShortcuts() {
   React.useEffect(() => {
     function jump(id: string) {
       if (id === 'nav:list') {
-        focusPrimaryWorkspace(location, true, true);
+        const overlay = openKeyboardOverlay();
+        if (overlay?.hasAttribute('data-keyboard-primary-overlay')) {
+          focusPrimaryWorkspace(location, true, true);
+          return;
+        }
+        requestFocusTodayTasks();
+        navigate('/tasks?view=today');
+        window.dispatchEvent(new CustomEvent(FOCUS_TODAY_TASKS_EVENT));
         return;
       }
       const destination = NAV_SHORTCUTS.find(item => `nav:${item.key}` === id);
@@ -352,7 +436,7 @@ export function GlobalShortcuts() {
       const focusArrow = inlineTabBar && !inlineTabBar.hasAttribute('data-keyboard-radix-tabs') ? arrowDir : 0;
       const workspaceArrow = !inlineTabBar && arrowDir && !overlay &&
         !location.startsWith('/schedule') && !location.startsWith('/daily-blocks') &&
-        !target?.closest('[data-keyboard-filter-bar], [data-keyboard-calendar], [data-keyboard-grid-2d], [data-keyboard-item], [role="slider"], [role="spinbutton"], [role="separator"], [data-goal-id], [contenteditable]')
+        !target?.closest('[data-keyboard-filter-bar], [data-keyboard-calendar], [data-keyboard-grid-2d], [data-keyboard-item], [data-subtask-open], [role="slider"], [role="spinbutton"], [role="separator"], [data-goal-id], [contenteditable]')
         ? arrowDir : 0;
       if (tabDirection || focusArrow || workspaceArrow) {
         const root = overlay ?? document.getElementById('workspace-main');
@@ -414,16 +498,33 @@ export function GlobalShortcuts() {
 
       const focusedItem = target?.hasAttribute('data-keyboard-item') ? target : null;
       if (focusedItem && !ownsArrows(focusedItem) && !focusedItem.closest('[data-keyboard-calendar], [data-keyboard-grid-2d]')) {
+        const selectingStep = matches('list:selectNext') || matches('list:selectPrevious');
         const previous = matches('list:previous') || matches('list:selectPrevious');
         if (previous || matches('list:next') || matches('list:selectNext')) {
           const section = focusedItem.closest('[data-keyboard-primary]') ?? focusedItem.closest('[data-keyboard-list]') ?? overlay ?? document.getElementById('workspace-main');
+          if (selectingStep && section) {
+            // Bulk selection operates on root task rows; skip expanded child subtasks when sweeping Shift+Arrow.
+            const selectableItems = visibleKeyboardElements(section, '[data-keyboard-item][data-task-open]');
+            const parentRowItem = focusedItem.matches('[data-task-open]')
+              ? focusedItem
+              : focusedItem.closest('[data-task-reorder-content]')?.querySelector<HTMLElement>('[data-keyboard-item][data-task-open]') ?? null;
+            const currentIndex = parentRowItem ? selectableItems.indexOf(parentRowItem) : -1;
+            const nextSelectable = currentIndex >= 0 ? selectableItems[currentIndex + (previous ? -1 : 1)] : undefined;
+            if (nextSelectable && parentRowItem) {
+              event.preventDefault();
+              nextSelectable.dispatchEvent(new CustomEvent('karmyatra:extend-selection', {
+                bubbles: true,
+                detail: parentRowItem.dataset.taskId || parentRowItem.dataset.focusedDeleteTask || parentRowItem.dataset.keyboardItem,
+              }));
+              focusKeyboardElement(nextSelectable);
+            }
+            return;
+          }
           const items = section ? activeKeyboardItems(section) : [];
           const next = items[items.indexOf(focusedItem) + (previous ? -1 : 1)];
           if (next) {
             event.preventDefault();
-            if (matches('list:selectNext') || matches('list:selectPrevious')) {
-              next.dispatchEvent(new CustomEvent('karmyatra:extend-selection', { bubbles: true, detail: focusedItem.dataset.keyboardItem }));
-            }
+            window.dispatchEvent(new Event('karmyatra:selection-sweep-end'));
             focusKeyboardElement(next);
           }
           return;
@@ -437,14 +538,8 @@ export function GlobalShortcuts() {
         if (matches('list:startFocus') && focus) return trigger(() => focus.click());
       }
       const focusListBinding = shortcutBinding(bindings, 'nav:list');
-      const weekViewBinding = shortcutBinding(bindings, 'schedule:week');
-      const blockedByScheduleWeek =
-        location.startsWith('/schedule') &&
-        !overlay &&
-        shortcutPermitted(weekViewBinding, settings.enableCharacterShortcuts) &&
-        shortcutMatches(event, weekViewBinding);
-      if (!blockedByScheduleWeek && splitBinding(focusListBinding).length === 1 && matches('nav:list')) {
-        return trigger(() => focusPrimaryWorkspace(location, true, true));
+      if (splitBinding(focusListBinding).length === 1 && matches('nav:list')) {
+        return trigger(() => jump('nav:list'));
       }
       if (overlay) return;
       if (!location.startsWith('/tasks') && matches('tasks:filter')) {

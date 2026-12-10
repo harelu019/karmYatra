@@ -7,8 +7,8 @@ import { projectRecurringTasks } from '../src/utils/taskRecurrence';
 import { taskMoveFields, planPriorityPromotionOrder, wouldNestCreateCycle } from '../src/utils/taskCommandRules';
 import {
   collectTaskHierarchy,
-  formatTaskDate, indexTaskSearch, matchesTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
-  sortTasksWithTopPriorities, taskDateWindow, taskListHref, UNCATEGORIZED_FILTER, visibleTaskSelection, type TaskListRoute,
+  formatTaskDate, indexTaskSearch, invertTaskSelectionStep, matchesTaskSearch, limitTaskListSections, makeTaskListSections, parseTaskListRoute, placeTaskStatusOverlays, shiftTaskDate,
+  sortTasksWithTopPriorities, taskDateWindow, taskListHref, toggleSingleTaskSelection, UNCATEGORIZED_FILTER, visibleTaskSelection, type TaskListRoute,
 } from '../src/utils/taskLists';
 import type { SegmentTask } from '../src/types/tasks';
 
@@ -464,6 +464,45 @@ test('priority promotion updates persisted order once without overriding manual 
   assert.equal(wouldNestCreateCycle([parent, child], 'p1', 'c1'), true);
   assert.equal(wouldNestCreateCycle([parent, child], 'p1', 'p1'), true);
   assert.equal(wouldNestCreateCycle([parent, child, filteredChild], 'c2', 'p1'), false);
+});
+
+test('Shift tap toggle and Shift+Arrow selection sweep invert states cleanly and reverse on overshoot', () => {
+  const s1 = toggleSingleTaskSelection(new Set(), 'a', 2);
+  assert.deepEqual([...s1], ['a']);
+  const s2 = toggleSingleTaskSelection(s1, 'b', 2);
+  assert.deepEqual([...s2], ['a', 'b']);
+  const capped = toggleSingleTaskSelection(s2, 'c', 2);
+  assert.deepEqual([...capped], ['a', 'b']);
+  const toggledOff = toggleSingleTaskSelection(s2, 'a', 2);
+  assert.deepEqual([...toggledOff], ['b']);
+
+  const order = ['a', 'b', 'c', 'd'];
+  // Start sweep from unselected 'a' -> 'b' (adds both 'a' and 'b', anchor stays 'a')
+  const step1 = invertTaskSelectionStep(order, undefined, 'a', 'b', new Set());
+  assert.ok(step1);
+  assert.equal(step1.anchor, 'a');
+  assert.deepEqual([...step1.selected], ['a', 'b']);
+
+  // Continue forward to 'c' -> selects 'c'
+  const step2 = invertTaskSelectionStep(order, step1.anchor, 'b', 'c', step1.selected);
+  assert.ok(step2);
+  assert.equal(step2.anchor, 'a');
+  assert.deepEqual([...step2.selected], ['a', 'b', 'c']);
+
+  // Overshoot reversal back to 'b' -> deselects 'c' cleanly
+  const reverse = invertTaskSelectionStep(order, step2.anchor, 'c', 'b', step2.selected);
+  assert.ok(reverse);
+  assert.equal(reverse.anchor, 'a');
+  assert.deepEqual([...reverse.selected], ['a', 'b']);
+
+  // Sweep crossing an already-selected item inverts its state
+  const mixed = invertTaskSelectionStep(order, undefined, 'a', 'b', new Set(['b']));
+  assert.ok(mixed);
+  assert.deepEqual([...mixed.selected], ['a']);
+
+  // Identical or unknown bounds are ignored
+  assert.equal(invertTaskSelectionStep(order, undefined, 'missing', 'c', new Set()), undefined);
+  assert.equal(invertTaskSelectionStep(order, undefined, 'a', 'a', new Set()), undefined);
 });
 
 

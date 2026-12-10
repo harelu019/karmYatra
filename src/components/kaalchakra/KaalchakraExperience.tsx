@@ -93,6 +93,11 @@ function KaalchakraView(props: ViewProps) {
   const contributions = React.useMemo(() => new Set(allTasks.filter(task => task.status === 'finished' && task.goalId && goalIds.has(task.goalId)).map(task => task.dateId)), [allTasks, goalIds]);
   const pending = pendingReviews.find(review => review.dateId === todayId);
   const state = reviewDate && reviewDate !== todayId ? 'unavailable' : hasKaalchakraCross(todayRecord) ? 'closed' : pending ? 'pending' : preparedDate === todayId ? 'prepared' : 'ready';
+  const [compactDetailsOpen, setCompactDetailsOpen] = React.useState(false);
+  const handleSelectDay = (dateId: string) => {
+    props.setSelectedDate(dateId);
+    if (compact) setCompactDetailsOpen(true);
+  };
   const returnToday = () => { const date = reviewDate && reviewDate !== todayId ? reviewDate : todayId; props.setSelectedDate(date); setJump(current => ({ date, sequence: current.sequence + 1 })); };
   return <div className={`kc-view ${compact ? 'kc-view-compact' : ''}`}>
     <div className="kc-content-grid"><div className="kc-calendar-column min-w-0">
@@ -105,7 +110,7 @@ function KaalchakraView(props: ViewProps) {
           {props.onExpand && <button type="button" className="kc-secondary gap-1.5" onClick={props.onExpand} aria-label="Expand Goal Calendar"><Maximize2 className="h-3.5 w-3.5" /><span className="hidden sm:inline">Expand</span></button>}
         </div>
       </div>
-      <ContinuousCalendar compact={compact} baseDate={reviewDate ?? todayId} todayId={todayId} selectedDate={props.selectedDate} onSelect={props.setSelectedDate} preparedDate={preparedDate} hover={hover} todayRef={todayRef} eventsByDate={eventsByDate} deadlines={deadlines} contributions={contributions} jump={jump} scroll={props.scroll}
+      <ContinuousCalendar compact={compact} baseDate={reviewDate ?? todayId} todayId={todayId} selectedDate={props.selectedDate} onSelect={handleSelectDay} preparedDate={preparedDate} hover={hover} todayRef={todayRef} eventsByDate={eventsByDate} deadlines={deadlines} contributions={contributions} jump={jump} scroll={props.scroll}
         monthHeaderActions={reviewDate && <RitualDock todayId={todayId} state={state} targetRef={todayRef} onPrepare={onPrepare} onReset={onReset} onHover={setHover} />} />
       <div className="kc-legend"><span><Flag className="h-3 w-3" />Deadline</span></div>
     </div>
@@ -116,7 +121,7 @@ function KaalchakraView(props: ViewProps) {
     </div>
     {calendar.eventError && <p role="alert" className="mt-2 text-xs text-destructive">{calendar.eventError}</p>}
     {compact && <GoalOverview onManage={props.onManage} onCountdown={props.onCountdown} />}
-    {compact && <details className="kc-compact-details"><summary>Events & reflection · {format(parseLocalDateId(props.selectedDate)!, 'd MMM')}</summary><DayDetails dateId={props.selectedDate} onEvent={props.onEvent} /></details>}
+    {compact && <details open={compactDetailsOpen} onToggle={event => setCompactDetailsOpen(event.currentTarget.open)} className="kc-compact-details"><summary>Events & reflection · {format(parseLocalDateId(props.selectedDate)!, 'd MMM')}</summary><DayDetails dateId={props.selectedDate} onEvent={props.onEvent} /></details>}
   </div>;
 }
 

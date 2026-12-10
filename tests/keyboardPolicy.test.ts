@@ -28,7 +28,7 @@ test('migration applies redesigned defaults once and preserves custom and cleare
   assert.equal(v3.inspiration, '\\');
   assert.equal(v3['tab:previous'], '<');
   assert.equal(v3['tab:next'], '>');
-  assert.equal(v3.__version, '3');
+  assert.equal(v3.__version, '4');
   const v3Custom = migrateKeyboardBindings(defaults, {
     __version: '2',
     inspiration: 'Alt+I',
@@ -38,6 +38,21 @@ test('migration applies redesigned defaults once and preserves custom and cleare
   assert.equal(v3Custom.inspiration, 'Alt+I');
   assert.equal(v3Custom['tab:previous'], 'Alt+Left');
   assert.equal(v3Custom['tab:next'], 'Alt+Right');
+
+  const v4 = migrateKeyboardBindings(defaults, {
+    __version: '3',
+    'nav:list': 'W',
+    'schedule:week': 'W',
+  });
+  assert.equal(v4.__version, '4');
+  assert.equal(v4['nav:list'], 'W');
+  assert.equal(v4['schedule:week'], 'Shift+W');
+  const v4Custom = migrateKeyboardBindings(defaults, {
+    __version: '3',
+    'nav:list': 'W',
+    'schedule:week': 'Alt+W',
+  });
+  assert.equal(v4Custom['schedule:week'], 'Alt+W');
 });
 
 test('a custom shortcut wins if a new default consumes the same input', () => {
@@ -56,7 +71,7 @@ test('conflict validation recognizes equivalent modifiers, shared prefixes and d
   assert.equal(bindingsConflict('G then C', 'G then E'), false);
   assert.equal(shortcutScopesOverlap('focus:toggle', 'tasks:search'), false);
   assert.equal(shortcutScopesOverlap('focus:toggle', 'quickAdd'), true);
-  assert.equal(shortcutScopesOverlap('nav:list', 'schedule:week'), false);
+  assert.equal(shortcutScopesOverlap('nav:list', 'schedule:week'), true);
   assert.equal(shortcutScopesOverlap('nav:list', 'quickAdd'), true);
   assert.equal(shortcutScopesOverlap('view:new', 'schedule:next'), false);
   assert.equal(shortcutScopesOverlap('view:new', 'quickAdd'), true);

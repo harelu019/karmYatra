@@ -59,7 +59,6 @@ function MonthCard({ month, ...props }: Omit<Props, 'jump' | 'scroll'> & { month
           <span className="kc-day-number">{day}</span>{today && <span className="kc-today-label">Today</span>}
           {(crossed || prepared || queuedCross) && <svg viewBox="0 0 60 60" className="kc-day-cross" data-prepared={prepared} data-pending={queuedCross && !crossed} aria-hidden="true"><path d="M15 13 45 47" /><path d="M46 14 14 46" /></svg>}
           <span className="kc-day-marks">{goals.length > 0 && <Flag key={goals.map(goal => goal.id).join(',')} className="kc-deadline-marker h-3 w-3 text-amber-600 dark:text-amber-300" aria-hidden="true" />}{props.contributions.has(id) && <span className="kc-work-dot" title="Linked task completed" />}{events.length > 0 && <span className="kc-event-dot" />}</span>
-          {!props.compact && events.length > 0 && <span className="kc-day-event"><span className="truncate">{events[0].title}</span>{events.length > 1 && <span className="shrink-0">+{events.length - 1}</span>}</span>}
         </button>;
       })}
     </div>
@@ -68,7 +67,7 @@ function MonthCard({ month, ...props }: Omit<Props, 'jump' | 'scroll'> & { month
   </section>;
 }
 
-/** Fixed month geometry makes scrolling stable; only nearby months own listeners. */
+/** Uniform square-grid month geometry keeps virtual scrolling accurate across responsive widths. */
 export function ContinuousCalendar(props: Props) {
   const viewport = React.useRef<HTMLDivElement>(null);
   const initialMonth = monthId(props.scroll.current?.month ?? props.jump.date);
@@ -77,30 +76,41 @@ export function ContinuousCalendar(props: Props) {
   const future = [...props.deadlines.keys()].filter(id => id >= props.todayId).sort().slice(-1)[0];
   const last = props.compact ? first : [moveMonth(currentMonth, 11), future ? monthId(future) : currentMonth, initialMonth, monthId(props.jump.date)].sort().slice(-1)[0]!;
   const total = monthOffset(first, last) + 1;
-  const [geometry, setGeometry] = React.useState({ height: 600, monthHeight: 500, start: 0 });
+  const [geometry, setGeometry] = React.useState({ height: 600, monthHeight: 560, start: 0 });
   const frame = React.useRef<number>();
+  const measureMonthHeight = React.useCallback((element: HTMLElement) => {
+    const sample = element.querySelector<HTMLElement>('.kc-month');
+    const measured = sample ? Math.ceil(sample.getBoundingClientRect().height) : 0;
+    return measured > 120
+      ? measured
+      : parseFloat(getComputedStyle(element).getPropertyValue('--kc-month-height')) || 560;
+  }, []);
   React.useLayoutEffect(() => {
     const element = viewport.current;
     if (!element || props.compact) return;
     const resize = () => {
-      const monthHeight = parseFloat(getComputedStyle(element).getPropertyValue('--kc-month-height')) || 500;
+      const monthHeight = measureMonthHeight(element);
       const saved = props.scroll.current;
       if (saved) element.scrollTop = Math.max(0, monthOffset(first, saved.month) + saved.fraction) * monthHeight;
       setGeometry({ height: element.clientHeight, monthHeight, start: Math.floor(element.scrollTop / monthHeight) });
     };
-    resize(); const observer = new ResizeObserver(resize); observer.observe(element);
+    resize();
+    const observer = new ResizeObserver(resize);
+    observer.observe(element);
+    const sample = element.querySelector<HTMLElement>('.kc-month');
+    if (sample) observer.observe(sample);
     return () => observer.disconnect();
-  }, [first, props.compact, props.scroll]);
+  }, [first, measureMonthHeight, props.compact, props.scroll]);
   React.useLayoutEffect(() => {
     const element = viewport.current;
     if (!element || props.compact) return;
-    const h = parseFloat(getComputedStyle(element).getPropertyValue('--kc-month-height')) || 500;
+    const h = measureMonthHeight(element);
     const previous = props.scroll.current;
     const month = props.jump.sequence === 0 && previous ? previous.month : monthId(props.jump.date);
     const fraction = props.jump.sequence === 0 && previous ? previous.fraction : 0;
     element.scrollTop = Math.max(0, monthOffset(first, month) + fraction) * h;
     setGeometry(g => ({ ...g, monthHeight: h, start: Math.floor(element.scrollTop / h) }));
-  }, [props.jump.date, props.jump.sequence, first, props.compact]);
+  }, [props.jump.date, props.jump.sequence, first, measureMonthHeight, props.compact]);
   React.useEffect(() => () => { if (frame.current !== undefined) cancelAnimationFrame(frame.current); }, []);
   const updateScroll = () => {
     if (frame.current !== undefined) return;

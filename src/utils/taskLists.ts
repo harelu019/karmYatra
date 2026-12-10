@@ -42,6 +42,59 @@ export function selectTaskRange(ids: readonly string[], anchor: string, end: str
   }
 }
 
+export function toggleSingleTaskSelection(
+  selected: ReadonlySet<string>,
+  taskId: string,
+  limit = TASK_SELECTION_LIMIT,
+): Set<string> {
+  const next = new Set(selected);
+  if (!taskId) return next;
+  if (!next.delete(taskId)) {
+    if (next.size >= limit) return next;
+    next.add(taskId);
+  }
+  return next;
+}
+
+/**
+ * Inverts the selection state of each row crossed during a Shift+Arrow step
+ * relative to the active sweep anchor so accidental overshoots reverse back cleanly.
+ */
+export function invertTaskSelectionStep(
+  ids: readonly string[],
+  anchorId: string | undefined,
+  fromId: string,
+  toId: string,
+  selected: ReadonlySet<string>,
+  limit = TASK_SELECTION_LIMIT,
+): { selected: Set<string>; anchor: string } | undefined {
+  const fromIndex = ids.indexOf(fromId);
+  const toIndex = ids.indexOf(toId);
+  if (fromIndex < 0 || toIndex < 0 || fromIndex === toIndex) return undefined;
+
+  const hasAnchor = Boolean(anchorId && ids.includes(anchorId));
+  const anchor = hasAnchor ? (anchorId as string) : fromId;
+  const anchorIndex = ids.indexOf(anchor);
+  const next = new Set(selected);
+
+  // Starting a fresh Shift+Arrow sweep from an unselected row anchors and selects it first.
+  if (!hasAnchor && !next.has(fromId)) {
+    if (next.size >= limit) return undefined;
+    next.add(fromId);
+  }
+
+  const step = toIndex > fromIndex ? 1 : -1;
+  for (let i = fromIndex; i !== toIndex; i += step) {
+    const movingAway = (step > 0 && i >= anchorIndex) || (step < 0 && i <= anchorIndex);
+    const crossedId = movingAway ? ids[i + step] : ids[i];
+    if (!next.delete(crossedId) && next.size < limit) {
+      next.add(crossedId);
+    }
+  }
+
+  return { selected: next, anchor };
+}
+
 export interface TaskListRoute {
   view: typeof views[number];
   date: string;

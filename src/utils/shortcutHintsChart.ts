@@ -76,7 +76,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
 
   if (cleanRoute === '/') {
     screenItems = compact([
-      resolve('nav:list', 'Focus block or tasks'),
+      resolve('nav:list', 'Today tasks list'),
       resolve('list:delete', 'Trash focused task'),
       resolve('tasks:filter', 'Category filters'),
       resolve('view:clearFilters', 'Clear filter'),
@@ -87,7 +87,7 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
     ]);
   } else if (cleanRoute === '/tasks') {
     screenItems = compact([
-      resolve('nav:list', 'Focus task list'),
+      resolve('nav:list', 'Focus Today tasks list'),
       resolve('list:delete', 'Trash focused task'),
       resolve('tasks:search', 'Toggle search (// for /)'),
       resolve('tasks:filter', 'Toggle filters'),
@@ -257,7 +257,14 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
         resolve('list:startFocus', 'Start Focus'),
         ...(cleanRoute === '/boards'
           ? []
-          : [resolve('list:moveUp', 'Move up'), resolve('list:moveDown', 'Move down'), resolve('list:actions', 'Actions menu')]),
+          : [
+              resolve('list:moveUp', 'Move up'),
+              resolve('list:moveDown', 'Move down'),
+              { id: 'task:details', label: 'Task details', binding: 'ArrowRight' },
+              { id: 'task:select', label: 'Select task', binding: 'Shift' },
+              ...(cleanRoute === '/tasks' ? [{ id: 'task:subtask', label: 'Nest / un-nest subtask', binding: 'ArrowLeft' }] : []),
+              resolve('list:actions', 'Actions menu'),
+            ]),
         resolve('list:previous', 'Previous item'),
         resolve('list:next', 'Next item'),
       ]);

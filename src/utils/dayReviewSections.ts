@@ -23,3 +23,29 @@ export function normalizeDayReviewSections(value: unknown): DayReviewSection[] {
     : [];
   return items.length >= MIN_DAY_REVIEW_SECTIONS ? items : [...DEFAULT_DAY_REVIEW_SECTIONS];
 }
+
+const LEFT_COLUMN_SECTIONS = new Set<DayReviewSection>([
+  'summary',
+  'unfinished',
+  'tomorrow',
+  'tomorrowPriorities',
+]);
+
+/**
+ * Splits visible Day Closure sections into a desktop two-column grid:
+ * left focuses on execution & tomorrow planning, right focuses on calendar,
+ * goals, rating, reflection, and habit/challenge/promise accountability.
+ */
+export function partitionDayReviewSections(sections: readonly DayReviewSection[]): {
+  left: DayReviewSection[];
+  right: DayReviewSection[];
+} {
+  const left: DayReviewSection[] = [];
+  const right: DayReviewSection[] = [];
+  for (const section of sections) {
+    if (LEFT_COLUMN_SECTIONS.has(section)) left.push(section);
+    else right.push(section);
+  }
+  return { left, right };
+}
+
