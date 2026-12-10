@@ -2,14 +2,19 @@
 
 import { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { CalendarPlus, Play, Star, Tag, Trash2, X } from 'lucide-react';
+import { CalendarPlus, Pause, Play, Star, Tag, X, XCircle } from 'lucide-react';
 import { CssPresence } from '@/components/ui/css-motion';
+import { useFocusTimer } from '@/hooks/useFocusTimer';
 import type { Category } from '@/types/categories';
 import type { TaskPriority } from '@/types/tasks';
 import type { PowerballActionIslandZone } from '@/utils/taskPowerballDrag';
 
+const DRAWER_OPEN_DELAY_MS = 190;
+const DRAWER_CLOSE_LINGER_MS = 1150;
+
 export interface PowerballActionIslandProps {
   open: boolean;
+  activeTaskId?: string;
   categories: readonly Category[];
   hoveredAction: PowerballActionIslandZone | null;
   isTodayPriority?: boolean;
@@ -62,7 +67,7 @@ export function hitTestPowerballIsland(x: number, y: number): PowerballActionIsl
   const zoneEl = el.closest<HTMLElement>('[data-action-island-zone]');
   if (!zoneEl) return null;
   const zone = zoneEl.dataset.actionIslandZone;
-  if (zone === 'trash' || zone === 'tomorrow' || zone === 'priority' || zone === 'focus' || zone === 'category') {
+  if (zone === 'drop' || zone === 'tomorrow' || zone === 'priority' || zone === 'focus' || zone === 'category') {
     return { zone };
   }
   return null;
@@ -70,13 +75,29 @@ export function hitTestPowerballIsland(x: number, y: number): PowerballActionIsl
 
 export function PowerballActionIsland({
   open,
+  activeTaskId,
   categories,
   hoveredAction,
   isTodayPriority = false,
   currentPriority,
   currentCategoryId,
 }: PowerballActionIslandProps) {
+  const { activeSession } = useFocusTimer();
   const [expandedDrawer, setExpandedDrawer] = useState<'priority' | 'category' | null>(null);
+
+  const isFocusing = Boolean(
+    activeTaskId
+    && activeSession?.taskId === activeTaskId
+    && activeSession?.phase === 'focus'
+    && activeSession?.status === 'running',
+  );
+  const isFocusPaused = Boolean(
+    activeTaskId
+    && activeSession?.taskId === activeTaskId
+    && activeSession?.phase === 'focus'
+    && activeSession?.status === 'paused'
+    && (activeSession.elapsedSeconds > 0 || Boolean(activeSession.hasStarted)),
+  );
 
   useEffect(() => {
     if (!open) {
@@ -84,23 +105,33 @@ export function PowerballActionIsland({
       return;
     }
     if (hoveredAction?.zone === 'priority') {
-      if (hoveredAction.level !== undefined) {
+      if (hoveredAction.level !== undefined || expandedDrawer === 'priority') {
         setExpandedDrawer('priority');
         return;
       }
-      const timer = window.setTimeout(() => setExpandedDrawer('priority'), 190);
+      const timer = window.setTimeout(() => setExpandedDrawer('priority'), DRAWER_OPEN_DELAY_MS);
       return () => window.clearTimeout(timer);
     }
     if (hoveredAction?.zone === 'category') {
-      if (hoveredAction.categoryId !== undefined) {
+      if (hoveredAction.categoryId !== undefined || expandedDrawer === 'category') {
         setExpandedDrawer('category');
         return;
       }
-      const timer = window.setTimeout(() => setExpandedDrawer('category'), 190);
+      const timer = window.setTimeout(() => setExpandedDrawer('category'), DRAWER_OPEN_DELAY_MS);
       return () => window.clearTimeout(timer);
     }
-    setExpandedDrawer(null);
-  }, [open, hoveredAction?.zone, hoveredAction && 'level' in hoveredAction ? hoveredAction.level : undefined, hoveredAction && 'categoryId' in hoveredAction ? hoveredAction.categoryId : undefined]);
+    if (expandedDrawer !== null) {
+      // Linger briefly before closing so the user can move steadily from the island pill into the popup chips.
+      const timer = window.setTimeout(() => setExpandedDrawer(null), DRAWER_CLOSE_LINGER_MS);
+      return () => window.clearTimeout(timer);
+    }
+  }, [
+    open,
+    expandedDrawer,
+    hoveredAction?.zone,
+    hoveredAction && 'level' in hoveredAction ? hoveredAction.level : undefined,
+    hoveredAction && 'categoryId' in hoveredAction ? hoveredAction.categoryId : undefined,
+  ]);
 
   const portalTarget = typeof document === 'undefined'
     ? null
@@ -194,12 +225,21 @@ export function PowerballActionIsland({
 
             <div className="powerball-action-island app-popup-surface">
               <div
-                data-action-island-zone="trash"
-                data-active={activeZone === 'trash' || undefined}
-                className="powerball-island-zone powerball-island-zone--danger"
+                data-action-island-zone="priority"
+                data-active={activeZone === 'priority' || undefined}
+                className="powerball-island-zone"
               >
-                <Trash2 className="size-4 shrink-0" />
-                <span>Trash</span>
+                <Star className="size-4 shrink-0" />
+                <span>Priority</span>
+              </div>
+
+              <div
+                data-action-island-zone="category"
+                data-active={activeZone === 'category' || undefined}
+                className="powerball-island-zone"
+              >
+                <Tag className="size-4 shrink-0" />
+                <span>Category</span>
               </div>
 
               <div
@@ -212,30 +252,33 @@ export function PowerballActionIsland({
               </div>
 
               <div
-                data-action-island-zone="priority"
-                data-active={activeZone === 'priority' || undefined}
-                className="powerball-island-zone"
+                data-action-island-zone="drop"
+                data-active={activeZone === 'drop' || undefined}
+                className="powerball-island-zone powerball-island-zone--drop"
               >
-                <Star className="size-4 shrink-0" />
-                <span>Priority</span>
+                <XCircle className="size-4 shrink-0" />
+                <span>Drop</span>
               </div>
 
               <div
                 data-action-island-zone="focus"
                 data-active={activeZone === 'focus' || undefined}
-                className="powerball-island-zone powerball-island-zone--focus"
+                data-focus-running={isFocusing || undefined}
+                className={`powerball-island-zone ${
+                  isFocusing ? 'powerball-island-zone--focus-pause' : 'powerball-island-zone--focus'
+                }`}
               >
-                <Play className="size-4 shrink-0 fill-current" />
-                <span>Focus</span>
-              </div>
-
-              <div
-                data-action-island-zone="category"
-                data-active={activeZone === 'category' || undefined}
-                className="powerball-island-zone"
-              >
-                <Tag className="size-4 shrink-0" />
-                <span>Category</span>
+                {isFocusing ? (
+                  <>
+                    <Pause className="size-4 shrink-0 fill-current" />
+                    <span>Pause</span>
+                  </>
+                ) : (
+                  <>
+                    <Play className="size-4 shrink-0 fill-current" />
+                    <span>{isFocusPaused ? 'Resume' : 'Focus'}</span>
+                  </>
+                )}
               </div>
             </div>
           </div>

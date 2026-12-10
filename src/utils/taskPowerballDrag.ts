@@ -15,7 +15,7 @@ export interface PowerballRowBox {
 }
 
 export type PowerballActionIslandZone =
-  | { zone: 'trash' }
+  | { zone: 'drop' }
   | { zone: 'tomorrow' }
   | { zone: 'priority'; level?: 'today' | 1 | 2 | 3 | 'clear' }
   | { zone: 'focus' }

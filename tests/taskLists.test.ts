@@ -242,6 +242,9 @@ test('unscheduled capture tokens, date formatting, and inbox move rules support 
   assert.equal(formatTaskDate('inbox'), 'Unscheduled');
   assert.deepEqual(parseDateToken('@later', new Date(2026, 10, 11)), { dateId: 'inbox', display: 'Plan later' });
   assert.deepEqual(parseDateToken('@inbox', new Date(2026, 10, 11)), { dateId: 'inbox', display: 'Plan later' });
+  assert.equal(parseDateToken('@10-12-26', new Date(2026, 10, 11))?.dateId, '2026-12-10');
+  assert.equal(parseDateToken('@10-12-2026', new Date(2026, 10, 11))?.dateId, '2026-12-10');
+  assert.equal(parseDateToken('@31-02-26', new Date(2026, 10, 11)), null);
 
   const scheduled = task('scheduled-1', { dateId: today, scheduledTime: '10:00', segmentId: 'seg-1', segmentName: 'Morning' });
   const toInboxPatch = taskMoveFields(scheduled, 'inbox', [], [], false, true);

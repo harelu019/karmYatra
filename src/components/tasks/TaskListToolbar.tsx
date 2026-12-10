@@ -1,5 +1,6 @@
-import { CalendarDays, ChevronLeft, ChevronRight, SlidersHorizontal, SquareCheckBig, X } from 'lucide-react';
+import { CalendarDays, Check, ChevronLeft, ChevronRight, MoreVertical, SlidersHorizontal, SquareCheckBig, X } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from '@/components/ui/dropdown-menu';
 import { FloatingSyntaxGuide } from '@/components/ui/FloatingSyntaxGuide';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip';
@@ -34,6 +35,9 @@ const views = [
   { id: 'all', title: 'All' },
   { id: 'today', title: 'Today' },
   { id: 'grid', title: 'Grid' },
+] as const;
+
+const overflowViews = [
   { id: 'upcoming', title: 'Upcoming' },
   { id: 'overdue', title: 'Overdue' },
   { id: 'recurring', title: 'Recurring' },
@@ -193,35 +197,87 @@ export function TaskListToolbar({
     ? 'Uncategorized'
     : (categories.find((category) => category.id === id)?.name ?? 'Linked category');
 
+  const activeOverflowTitle = trashOpen
+    ? 'Trash'
+    : route.view === 'day' && date === tomorrow
+      ? 'Tomorrow'
+      : overflowViews.find((view) => view.id === route.view)?.title ?? '';
+
   return (
     <div className="tasks-toolbar">
       <div className="tasks-toolbar-controls">
       <nav aria-label="Task lists" data-keyboard-tabs data-keyboard-tabs-primary className="tasks-view-tabs">
-        {views.flatMap((view) => {
-          const active = route.view === view.id;
-          const tab = <Button key={view.id} size="sm" variant="ghost" className="tasks-view-tab" aria-current={active ? 'page' : undefined}
-            onClick={() => onChange({ view: view.id, date: '', start: '', status: null, scope: 'view', taskId: '' })}>
-            {active && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
-            <span className="relative">{view.title}</span>
-          </Button>;
-          return view.id === 'today' ? [tab, <Button key="tomorrow" variant="ghost" className="tasks-view-tab" size="sm"
-            disabled={!tomorrow} aria-current={route.view === 'day' && date === tomorrow ? 'date' : undefined} onClick={() => onDate(tomorrow)}>
-              {route.view === 'day' && date === tomorrow && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
-              <span className="relative">Tomorrow</span></Button>] : [tab];
+        {views.map((view) => {
+          const active = !trashOpen && route.view === view.id;
+          return (
+            <Button key={view.id} size="sm" variant="ghost" className="tasks-view-tab" aria-current={active ? 'page' : undefined}
+              onClick={() => onChange({ view: view.id, date: '', start: '', status: null, scope: 'view', taskId: '' })}>
+              {active && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
+              <span className="relative">{view.title}</span>
+            </Button>
+          );
         })}
-        {onTrash && (
-          <Button
-            key="trash"
-            size="sm"
-            variant="ghost"
-            className="tasks-view-tab"
-            aria-current={trashOpen ? 'page' : undefined}
-            onClick={onTrash}
-          >
-            {trashOpen && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
-            <span className="relative">Trash</span>
-          </Button>
-        )}
+        <DropdownMenu>
+          <Tooltip delayDuration={250}>
+            <TooltipTrigger asChild>
+              <DropdownMenuTrigger asChild>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  data-keyboard-tab-skip
+                  className="tasks-view-tab gap-1"
+                  aria-current={activeOverflowTitle ? 'page' : undefined}
+                  aria-label={activeOverflowTitle ? `More task views, active: ${activeOverflowTitle}` : 'More task views'}
+                >
+                  {activeOverflowTitle && <span aria-hidden="true" className="ui-enter-fade tasks-tab-indicator" />}
+                  <MoreVertical aria-hidden="true" className="relative size-4 shrink-0" />
+                  {activeOverflowTitle && <span className="relative">{activeOverflowTitle}</span>}
+                </Button>
+              </DropdownMenuTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="bottom" className="text-xs">
+              More views (Tomorrow, Upcoming, Overdue, Recurring, History, Trash)
+            </TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="start" className="min-w-[10.5rem]">
+            <DropdownMenuItem
+              disabled={!tomorrow}
+              onSelect={() => onDate(tomorrow)}
+              className="flex items-center justify-between gap-2"
+            >
+              <span>Tomorrow</span>
+              {!trashOpen && route.view === 'day' && date === tomorrow && (
+                <Check aria-hidden="true" className="size-3.5 text-primary" />
+              )}
+            </DropdownMenuItem>
+            {overflowViews.map((view) => {
+              const itemActive = !trashOpen && route.view === view.id;
+              return (
+                <DropdownMenuItem
+                  key={view.id}
+                  onSelect={() => onChange({ view: view.id, date: '', start: '', status: null, scope: 'view', taskId: '' })}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span>{view.title}</span>
+                  {itemActive && <Check aria-hidden="true" className="size-3.5 text-primary" />}
+                </DropdownMenuItem>
+              );
+            })}
+            {onTrash && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem
+                  onSelect={onTrash}
+                  className="flex items-center justify-between gap-2"
+                >
+                  <span>Trash</span>
+                  {trashOpen && <Check aria-hidden="true" className="size-3.5 text-primary" />}
+                </DropdownMenuItem>
+              </>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </nav>
       <div className="tasks-toolbar-tools">
         <div

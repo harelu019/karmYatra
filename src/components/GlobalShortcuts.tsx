@@ -445,7 +445,10 @@ export function GlobalShortcuts() {
             ?? (tabDirection ? visibleKeyboardElements(root, '[data-keyboard-tabs], [role="tablist"]')[0] : undefined)
           : undefined);
         if (bar) {
-          const tabs = visibleKeyboardElements(bar, 'button, [role="tab"], a[href]');
+          const tabs = visibleKeyboardElements(
+            bar,
+            'button:not([data-keyboard-tab-skip]), [role="tab"]:not([data-keyboard-tab-skip]), a[href]:not([data-keyboard-tab-skip])',
+          );
           const current = tabs.findIndex(tab => tab === target || tab.contains(target));
           const selected = tabs.findIndex(tab => tab.matches('[aria-selected="true"], [aria-pressed="true"], [aria-current]:not([aria-current="false"]), [data-state="active"]'));
           const index = nextWorkspaceTab(tabs.length, current, selected, tabDirection || focusArrow || workspaceArrow);

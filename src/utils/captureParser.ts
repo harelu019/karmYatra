@@ -66,8 +66,8 @@ export function parseDurationToken(raw: string): number | null {
 }
 
 /**
- * Parses date tokens like @today, @tmrw, @tomorrow, @mon, @25dec, @2026-10-28
- * Returns "YYYY-MM-DD" or null.
+ * Parses date tokens like @today, @tmrw, @tomorrow, @yesterday, @mon, @25dec, @10-12-26, @2026-10-28
+ * Returns "YYYY-MM-DD" (or "inbox" for unscheduled aliases) or null.
  */
 export function parseDateToken(raw: string, refDate = new Date()): { dateId: string; display: string } | null {
   const clean = raw.replace(/^@/, '').trim().toLowerCase();
@@ -125,6 +125,26 @@ export function parseDateToken(raw: string, refDate = new Date()): { dateId: str
       return {
         dateId: formatDateId(date),
         display: date.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+      };
+    }
+  }
+
+  // Format: @dd-mm-yy or @dd-mm-yyyy (1- or 2-digit day/month supported)
+  const dmyMatch = clean.match(/^(\d{1,2})-(\d{1,2})-(\d{2}|\d{4})$/);
+  if (dmyMatch) {
+    const d = parseInt(dmyMatch[1], 10);
+    const m = parseInt(dmyMatch[2], 10);
+    const rawYear = dmyMatch[3];
+    const y = rawYear.length === 2 ? 2000 + parseInt(rawYear, 10) : parseInt(rawYear, 10);
+    const date = new Date(y, m - 1, d);
+    if (date.getFullYear() === y && date.getMonth() === m - 1 && date.getDate() === d) {
+      return {
+        dateId: formatDateId(date),
+        display: date.toLocaleDateString(undefined, {
+          month: 'short',
+          day: 'numeric',
+          year: rawYear.length === 4 || y !== ref.getFullYear() ? 'numeric' : undefined,
+        }),
       };
     }
   }

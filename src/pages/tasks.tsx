@@ -1143,6 +1143,7 @@ export default function TasksPage() {
         </CssPresence>
         <PowerballActionIsland
           open={!selecting && Boolean(powerballDrag.activeId)}
+          activeTaskId={powerballDrag.activeId}
           isTodayPriority={Boolean(
             powerballDrag.activeId
             && (() => {

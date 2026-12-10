@@ -1564,6 +1564,7 @@ export default function HomePage() {
 
       <PowerballActionIsland
         open={!selecting && Boolean(powerballActiveId)}
+        activeTaskId={powerballActiveId}
         categories={categories}
         hoveredAction={powerballHoveredAction}
         isTodayPriority={Boolean(powerballActiveId && todayRecord?.topPriorities?.includes(powerballActiveId))}

@@ -1,4 +1,5 @@
 import type { SegmentTask, TaskPriority } from '@/types/tasks';
+import { parseDateToken } from './captureParser';
 import { parseLocalDateId, toLocalDateId } from './localDate';
 
 export type DurationTargetScope = 'both' | 'estimate' | 'actual';
@@ -20,7 +21,8 @@ export interface ParsedPrioritySearchFilter {
 }
 
 export interface ParsedScheduleSearchFilter {
-  kind: 'today' | 'tomorrow' | 'unscheduled' | 'overdue' | 'timed' | 'untimed' | 'repeating' | 'hasNotes' | 'hasSubtasks';
+  kind: 'dateToken' | 'overdue' | 'timed' | 'untimed' | 'repeating' | 'hasNotes' | 'hasSubtasks';
+  token?: string;
   negated?: boolean;
 }
 
@@ -79,7 +81,7 @@ export const TASK_SEARCH_SYNTAX_GROUPS: readonly SyntaxGuideGroup[] = [
     title: 'Context, Tags & Exact Words',
     items: [
       { token: '#category', insertText: '#', description: 'Category name or tag match' },
-      { token: '@today / @overdue', insertText: '@today ', description: 'Today, tomorrow, overdue, unscheduled' },
+      { token: '@today / @tmrw / @dd-mm-yy', insertText: '@today ', description: 'Dates (@mon, @25dec, @overdue, @later)' },
       { token: '^repeat', insertText: '^repeat ', description: 'Repeating tasks only' },
       { token: '"exact phrase"', insertText: '""', description: 'Force literal word/phrase match' },
     ],
@@ -90,7 +92,7 @@ export const TASK_CAPTURE_SYNTAX_GROUPS: readonly SyntaxGuideGroup[] = [
   {
     title: 'Schedule & Duration',
     items: [
-      { token: '@today / @tmrw', insertText: '@today ', description: 'Planned day (@mon, @25dec, @later)' },
+      { token: '@today / @tmrw', insertText: '@today ', description: 'Planned day (@mon, @25dec, @dd-mm-yy, @later)' },
       { token: '@14:30', insertText: '@14:30 ', description: 'Scheduled wall-clock start time' },
       { token: '~45m / ~1h30m', insertText: '~45m ', description: 'Estimated duration' },
     ],
@@ -264,19 +266,7 @@ export function parseTaskSearchQuery(rawQuery: string): ParsedTaskSearchQuery {
       continue;
     }
 
-    // 4. Date / Schedule / Structure shorthands
-    if (clean === '@today') {
-      parsed.scheduleFilters.push({ kind: 'today', negated });
-      continue;
-    }
-    if (clean === '@tomorrow' || clean === '@tmrw') {
-      parsed.scheduleFilters.push({ kind: 'tomorrow', negated });
-      continue;
-    }
-    if (clean === '@unscheduled' || clean === '@later' || clean === '@inbox') {
-      parsed.scheduleFilters.push({ kind: 'unscheduled', negated });
-      continue;
-    }
+    // 4. Date / Schedule / Structure shorthands (sharing captureParser date tokens + search-only operators)
     if (clean === '@overdue') {
       parsed.scheduleFilters.push({ kind: 'overdue', negated });
       continue;
@@ -287,6 +277,10 @@ export function parseTaskSearchQuery(rawQuery: string): ParsedTaskSearchQuery {
     }
     if (clean === '@untimed') {
       parsed.scheduleFilters.push({ kind: 'untimed', negated });
+      continue;
+    }
+    if (clean.startsWith('@') && parseDateToken(clean, new Date(2024, 0, 1)) !== null) {
+      parsed.scheduleFilters.push({ kind: 'dateToken', token: clean, negated });
       continue;
     }
     if (clean === '^repeat' || clean === '^recurring') {
@@ -371,13 +365,6 @@ function isUnscheduled(task: Pick<SegmentTask, 'isInbox' | 'dateId'>): boolean {
   return Boolean(task.isInbox || !task.dateId || task.dateId === 'inbox');
 }
 
-function shiftDateLocal(dateId: string, days: number): string {
-  const parsed = parseLocalDateId(dateId);
-  if (!parsed) return '';
-  parsed.setDate(parsed.getDate() + days);
-  return toLocalDateId(parsed);
-}
-
 export function matchesSmartTaskSearch(
   task: SegmentTask,
   parsed: ParsedTaskSearchQuery,
@@ -385,6 +372,7 @@ export function matchesSmartTaskSearch(
   context: TaskSearchMatchContext = {},
 ): boolean {
   const todayId = context.todayId || toLocalDateId(new Date());
+  const refDate = parseLocalDateId(todayId) ?? new Date();
   const isTopPriority = Boolean(
     !isUnscheduled(task)
     && context.topPrioritiesByDate?.get(task.dateId)?.includes(task.id),
@@ -415,13 +403,13 @@ export function matchesSmartTaskSearch(
 
   for (const sf of parsed.scheduleFilters) {
     let matched = false;
-    if (sf.kind === 'today') {
-      matched = !isUnscheduled(task) && task.dateId === todayId;
-    } else if (sf.kind === 'tomorrow') {
-      const tomorrowId = shiftDateLocal(todayId, 1);
-      matched = Boolean(tomorrowId) && !isUnscheduled(task) && task.dateId === tomorrowId;
-    } else if (sf.kind === 'unscheduled') {
-      matched = isUnscheduled(task);
+    if (sf.kind === 'dateToken' && sf.token) {
+      const resolved = parseDateToken(sf.token, refDate);
+      if (resolved) {
+        matched = resolved.dateId === 'inbox'
+          ? isUnscheduled(task)
+          : !isUnscheduled(task) && task.dateId === resolved.dateId;
+      }
     } else if (sf.kind === 'overdue') {
       matched =
         task.status === 'pending'

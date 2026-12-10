@@ -182,3 +182,36 @@ test('Global W focuses Today tasks list, Shift toggles/inverts bulk selection on
   assert.match(tasks, /handleArrowLeftTask/);
   assert.match(tasks, /handleUnnestChildTask/);
 });
+
+test('Tasks sub-tabs keep All, Today, Grid visible with a 4th MoreVertical overflow menu skipped by tab cycling', () => {
+  const toolbar = read('src/components/tasks/TaskListToolbar.tsx');
+  const gs = read('src/components/GlobalShortcuts.tsx');
+
+  assert.match(toolbar, /MoreVertical/);
+  assert.match(toolbar, /data-keyboard-tab-skip/);
+  assert.match(toolbar, /overflowViews\s*=\s*\[[\s\S]*upcoming[\s\S]*overdue[\s\S]*recurring[\s\S]*history/);
+  assert.match(gs, /:not\(\[data-keyboard-tab-skip\]\)/);
+});
+
+test('Powerball drop line, Action Island layout/Drop/Pause state, keyboard reorder scroll, and 404 wording stay aligned', () => {
+  const gesture = read('src/hooks/useTaskReorderGesture.ts');
+  const island = read('src/components/tasks/PowerballActionIsland.tsx');
+  const islandActions = read('src/hooks/usePowerballTaskActions.ts');
+  const notFound = read('src/pages/not-found.tsx');
+
+  assert.match(gesture, /pendingKeyboardScroll/);
+  assert.match(gesture, /data-powerball-gap|dataset\.powerballGap/);
+  assert.doesNotMatch(gesture, /computeGapOffsets/);
+
+  assert.match(island, /DRAWER_CLOSE_LINGER_MS\s*=\s*1150/);
+  assert.match(
+    island,
+    /data-action-island-zone="priority"[\s\S]*data-action-island-zone="category"[\s\S]*data-action-island-zone="tomorrow"[\s\S]*data-action-island-zone="drop"[\s\S]*data-action-island-zone="focus"/,
+  );
+  assert.match(island, /isFocusing[\s\S]*Pause/);
+  assert.doesNotMatch(island, /data-action-island-zone="trash"/);
+  assert.match(islandActions, /action\.zone === 'drop'/);
+
+  assert.doesNotMatch(notFound, /Did you forget to add the page to the router\?/);
+  assert.match(notFound, /Page not found/);
+});

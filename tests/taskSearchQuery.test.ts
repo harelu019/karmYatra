@@ -132,5 +132,13 @@ test('smart search composes categories, dates, repeat flags, exact phrases, nega
   assert.deepEqual(filter('@unscheduled catering'), ['backlog']);
   assert.deepEqual(filter('@overdue'), ['overdue']);
   assert.deepEqual(filter('@tomorrow'), ['tmr']);
+  assert.deepEqual(filter('@tmrw'), ['tmr']);
+  assert.deepEqual(filter('@someday'), ['backlog']);
+  assert.deepEqual(filter('@backlog'), ['backlog']);
+  assert.deepEqual(filter('@12-11-26'), ['tmr']);
+  assert.deepEqual(filter('@09-11-2026'), ['overdue']);
+  assert.deepEqual(filter('@thu'), ['tmr']);
+  assert.deepEqual(filter('@12nov'), ['tmr']);
   assert.deepEqual(filter('-@unscheduled -@overdue'), ['deep', 'tmr']);
+  assert.deepEqual(filter('-@12-11-26 -@later'), ['deep', 'overdue']);
 });

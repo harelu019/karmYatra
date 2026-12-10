@@ -12,7 +12,6 @@ import {
 } from '@/utils/taskReorderGesture';
 import {
   buildOrderedIdsForGap,
-  computeGapOffsets,
   resolvePowerballHover,
   type PowerballActionIslandZone,
   type PowerballDropResolution,
@@ -172,6 +171,12 @@ export function useTaskReorderGesture(options: ReorderOptions) {
   const [activeId, setActiveId] = useState<string>();
   const [hoveredIslandAction, setHoveredIslandAction] = useState<PowerballActionIslandZone | null>(null);
   const [announcement, setAnnouncement] = useState('');
+  const pendingKeyboardScroll = useRef<{
+    list: HTMLElement;
+    id: string;
+    expectedIndex: number;
+    refocusOpen: boolean;
+  } | null>(null);
 
   function updateIslandHover(next: PowerballActionIslandZone | null) {
     if (!islandActionEquals(lastIslandZone.current, next)) {
@@ -207,6 +212,7 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       row.style.removeProperty('transform');
       delete row.dataset.powerballNestTarget;
       delete row.dataset.powerballSource;
+      delete row.dataset.powerballGap;
     }
     if (active.subtaskEl) {
       delete active.subtaskEl.dataset.taskSubtaskDragging;
@@ -272,11 +278,23 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       islandZone,
     });
 
-    const offsets = computeGapOffsets(boxes, hover.gapIndex);
+    const topRowIndex =
+      hover.gapIndex !== null && hover.gapIndex < active.rows.length ? hover.gapIndex : -1;
+    const bottomRowIndex =
+      hover.gapIndex !== null && hover.gapIndex === active.rows.length && active.rows.length > 0
+        ? active.rows.length - 1
+        : -1;
+
     active.rows.forEach((row, index) => {
-      const offset = offsets[index] ?? 0;
-      if (offset) row.style.transform = `translate3d(0, ${offset}px, 0)`;
-      else row.style.removeProperty('transform');
+      row.style.removeProperty('transform');
+
+      if (index === topRowIndex) {
+        row.dataset.powerballGap = 'top';
+      } else if (index === bottomRowIndex) {
+        row.dataset.powerballGap = 'bottom';
+      } else {
+        delete row.dataset.powerballGap;
+      }
 
       const rowId = row.dataset.taskReorderRow ?? '';
       if (hover.nestParentId && rowId === hover.nestParentId) {
@@ -292,7 +310,7 @@ export function useTaskReorderGesture(options: ReorderOptions) {
       if (hover.resolution.kind === 'nest') active.powerball.dataset.tone = 'nest';
       else if (hover.resolution.kind === 'gap') active.powerball.dataset.tone = 'gap';
       else if (hover.resolution.kind === 'island') {
-        active.powerball.dataset.tone = hover.resolution.action.zone === 'trash' ? 'trash' : 'action';
+        active.powerball.dataset.tone = hover.resolution.action.zone === 'drop' ? 'drop' : 'action';
       } else {
         active.powerball.dataset.tone = 'neutral';
       }
@@ -453,6 +471,42 @@ export function useTaskReorderGesture(options: ReorderOptions) {
   }
 
   useLayoutEffect(() => {
+    const pendingScroll = pendingKeyboardScroll.current;
+    if (pendingScroll && options.ids.indexOf(pendingScroll.id) === pendingScroll.expectedIndex) {
+      pendingKeyboardScroll.current = null;
+      const movedRow = Array.from(pendingScroll.list.children).find(
+        (child): child is HTMLElement =>
+          child instanceof HTMLElement && child.dataset.taskReorderRow === pendingScroll.id,
+      );
+      if (movedRow) {
+        if (pendingScroll.refocusOpen) {
+          const openBtn = movedRow.querySelector<HTMLElement>(OPEN);
+          if (openBtn && document.activeElement !== openBtn) {
+            openBtn.focus({ preventScroll: true });
+          }
+        }
+        const scroll = pendingScroll.list.closest<HTMLElement>(options.scrollContainer ?? '#workspace-main');
+        if (scroll && scroll.scrollHeight > scroll.clientHeight + 1) {
+          const viewport = scroll.getBoundingClientRect();
+          const bottomObstacle = options.scrollContainer
+            ? null
+            : document.querySelector<HTMLElement>('[data-workspace-bottom-nav]')?.getBoundingClientRect();
+          const visibleTop = viewport.top + 12;
+          const visibleBottom = (bottomObstacle?.height ? Math.min(viewport.bottom, bottomObstacle.top) : viewport.bottom) - 12;
+          const rowRect = movedRow.getBoundingClientRect();
+          const rowHeight = rowRect.bottom - rowRect.top;
+          const viewHeight = visibleBottom - visibleTop;
+          if (rowRect.top < visibleTop || rowHeight > viewHeight) {
+            scroll.scrollTop += rowRect.top - visibleTop;
+          } else if (rowRect.bottom > visibleBottom) {
+            scroll.scrollTop += rowRect.bottom - visibleBottom;
+          }
+        } else {
+          movedRow.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+        }
+      }
+    }
+
     const active = drag.current;
     if (!active) return;
     syncRows(active);
@@ -748,6 +802,13 @@ export function useTaskReorderGesture(options: ReorderOptions) {
     }
     event.preventDefault();
     clearTap();
+    const movedId = options.ids[from];
+    pendingKeyboardScroll.current = {
+      list: event.currentTarget,
+      id: movedId,
+      expectedIndex: to,
+      refocusOpen: event.target instanceof HTMLElement && event.target.matches(OPEN),
+    };
     options.onReorder(moveId(options.ids, from, to));
     options.onCommit();
     announce(row.dataset.reorderLabel ?? row.querySelector(OPEN)?.textContent ?? 'Task', to, options.ids.length);

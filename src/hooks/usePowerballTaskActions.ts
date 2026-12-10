@@ -70,9 +70,13 @@ export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions 
     }
 
     try {
-      if (action.zone === 'trash') {
-        await api.deleteTask(taskId);
-        notify('Task moved to Trash.');
+      if (action.zone === 'drop') {
+        if (task.status === 'dropped') {
+          notify('Task is already dropped.');
+          return;
+        }
+        await api.setTaskStatus(taskId, 'dropped');
+        notify('Task dropped.');
         return;
       }
 
