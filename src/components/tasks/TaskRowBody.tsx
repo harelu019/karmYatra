@@ -1,6 +1,6 @@
 // Renders a task's main content, priority cues, expandable notes, and expandable subtasks inside Today and Tasks rows.
 
-import { useId, useState, type MouseEventHandler, type ReactNode } from 'react';
+import { useEffect, useId, useRef, useState, type MouseEventHandler, type ReactNode } from 'react';
 import { Bell, Check, FileText, GripVertical, ListTree, Pause, Play, Repeat, Target } from 'lucide-react';
 import { useGoals } from '@/hooks/useGoals';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
@@ -8,6 +8,7 @@ import { taskReminderEnabled } from '@/utils/taskReminders';
 import { useSettings } from '@/context/SettingsContext';
 import { CssCollapse } from '@/components/ui/css-motion';
 import { isKeyboardNavigation } from '@/utils/workspaceKeyboardFocus';
+import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
 import type { SegmentTask } from '@/types/tasks';
 import type { Category } from '@/types/categories';
 
@@ -26,10 +27,10 @@ interface TaskRowBodyProps {
   trailing?: ReactNode;
   childTasks?: readonly SegmentTask[];
   childFocusMinutes?: (childId: string) => number;
-  onToggleChildTask?: (childId: string) => void;
+  onToggleChildTask?: (childId: string) => void | Promise<unknown>;
   onInspectChildTask?: (child: SegmentTask, source: HTMLButtonElement) => void;
   onUnnestChildTask?: (child: SegmentTask) => void;
-  onToggleChecklistItem?: (subtaskId: string) => void;
+  onToggleChecklistItem?: (subtaskId: string) => void | Promise<unknown>;
   onComplete: MouseEventHandler<HTMLButtonElement>;
   onFocus: MouseEventHandler<HTMLButtonElement>;
 }
@@ -72,15 +73,106 @@ export function TaskRowBody({
     : task.goalId ? goals.find((item) => item.id === task.goalId) : undefined;
   const [notesOpen, setNotesOpen] = useState(false);
   const [subtasksOpen, setSubtasksOpen] = useState(true);
+  const drawerInteractionVersion = useRef(0);
+  const completionAttempts = useRef(new Set<string>());
+  const successfulCompletions = useRef(new Set<string>());
+  const pendingReopens = useRef(new Set<string>());
   const notesId = useId();
   const subtasksId = useId();
 
   const checklistItems = task.subtasks ?? [];
+  const subtaskSnapshot = { linkedChildren: childTasks, checklistItems };
+  const latestSubtaskSnapshot = useRef(subtaskSnapshot);
+  latestSubtaskSnapshot.current = subtaskSnapshot;
   const totalSubtaskCount = childTasks.length + checklistItems.length;
   const completedSubtaskCount =
     childTasks.filter((item) => item.status === 'finished').length
     + checklistItems.filter((item) => item.completed).length;
   const hasSubtasks = totalSubtaskCount > 0;
+
+  useEffect(() => {
+    const currentKeys = new Set([
+      ...childTasks.map((child) => subtaskCompletionKey({ kind: 'linked', id: child.id })),
+      ...checklistItems.map((item) => subtaskCompletionKey({ kind: 'checklist', id: item.id })),
+    ]);
+    for (const key of completionAttempts.current) {
+      if (!currentKeys.has(key)) completionAttempts.current.delete(key);
+    }
+    for (const key of successfulCompletions.current) {
+      if (!currentKeys.has(key)) successfulCompletions.current.delete(key);
+    }
+  }, [childTasks, checklistItems]);
+
+  const toggleSubtask = (target: SubtaskCompletionTarget, completing: boolean, toggle: () => void | Promise<unknown>) => {
+    const key = subtaskCompletionKey(target);
+    if (!completing) {
+      successfulCompletions.current.delete(key);
+      if (completionAttempts.current.has(key)) return;
+      completionAttempts.current.add(key);
+      pendingReopens.current.add(key);
+      const finishReopen = () => {
+        completionAttempts.current.delete(key);
+        pendingReopens.current.delete(key);
+      };
+      try {
+        const result = toggle();
+        if (result && typeof result.then === 'function') {
+          void result.then(finishReopen, (error: unknown) => {
+            finishReopen();
+            throw error;
+          });
+        } else {
+          finishReopen();
+        }
+      } catch (error) {
+        finishReopen();
+        throw error;
+      }
+      return;
+    }
+    if (completionAttempts.current.has(key)) return;
+
+    completionAttempts.current.add(key);
+    const interactionVersion = drawerInteractionVersion.current;
+    const finish = (result: unknown) => {
+      completionAttempts.current.delete(key);
+      if (result === false) return;
+
+      const current = latestSubtaskSnapshot.current;
+      const stillExists = target.kind === 'linked'
+        ? current.linkedChildren.some((child) => child.id === target.id)
+        : current.checklistItems.some((item) => item.id === target.id);
+      if (!stillExists) return;
+
+      successfulCompletions.current.add(key);
+      if (
+        interactionVersion === drawerInteractionVersion.current
+        && shouldCollapseSubtaskDrawer(
+          current,
+          { type: 'complete', target },
+          successfulCompletions.current,
+          pendingReopens.current,
+        )
+      ) {
+        setSubtasksOpen(false);
+      }
+    };
+
+    try {
+      const result = toggle();
+      if (result && typeof result.then === 'function') {
+        void result.then(finish, (error: unknown) => {
+          completionAttempts.current.delete(key);
+          throw error;
+        });
+      } else {
+        finish(result);
+      }
+    } catch (error) {
+      completionAttempts.current.delete(key);
+      throw error;
+    }
+  };
 
   const trimmedNotes = task.notes?.trim() ?? '';
   const hasNotes = trimmedNotes.length > 0;
@@ -130,6 +222,7 @@ export function TaskRowBody({
               type="button"
               onClick={(event) => {
                 event.stopPropagation();
+                drawerInteractionVersion.current += 1;
                 setSubtasksOpen((open) => !open);
               }}
               onPointerDown={(event) => event.stopPropagation()}
@@ -252,7 +345,8 @@ export function TaskRowBody({
                             aria-label={`${childDone || childDropped ? 'Reopen' : 'Complete'} subtask ${child.title}`}
                             onClick={(event) => {
                               event.stopPropagation();
-                              onToggleChildTask(child.id);
+                              toggleSubtask({ kind: 'linked', id: child.id }, child.status === 'pending',
+                                () => onToggleChildTask(child.id));
                             }}
                             className="completion-checkbox task-completion-checkbox task-status-control relative size-6 shrink-0"
                           >
@@ -333,7 +427,8 @@ export function TaskRowBody({
                           aria-label={`${item.completed ? 'Uncheck' : 'Complete'} ${item.title}`}
                           onClick={(event) => {
                             event.stopPropagation();
-                            onToggleChecklistItem(item.id);
+                            toggleSubtask({ kind: 'checklist', id: item.id }, !item.completed,
+                              () => onToggleChecklistItem(item.id));
                           }}
                           className="flex min-w-0 flex-1 items-center gap-2.5 text-left"
                         >

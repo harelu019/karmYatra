@@ -1339,9 +1339,9 @@ export default function HomePage() {
                       recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
                       childTasks={blockHierarchy.childrenByParentId.get(task.id)}
                       childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
-                      onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
+                      onToggleChildTask={(childId) => toggleTaskStatus(childId)}
                       onUnnestChildTask={handleUnnestChildTask}
-                      onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
+                      onToggleChecklistItem={(subId) => taskApi.toggleSubtask(task.id, subId)}
                       subtaskPickSource={subtaskPick?.childId === task.id}
                       subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
                       onArrowLeftTask={handleArrowLeftTask}
@@ -1381,9 +1381,9 @@ export default function HomePage() {
                     recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
                     childTasks={todayHierarchy.childrenByParentId.get(task.id)}
                     childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
-                    onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
+                    onToggleChildTask={(childId) => toggleTaskStatus(childId)}
                     onUnnestChildTask={handleUnnestChildTask}
-                    onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
+                    onToggleChecklistItem={(subId) => taskApi.toggleSubtask(task.id, subId)}
                     subtaskPickSource={subtaskPick?.childId === task.id}
                     subtaskPickCandidate={Boolean(subtaskPick && subtaskPick.childId !== task.id && task.status === 'pending')}
                     onArrowLeftTask={handleArrowLeftTask}
@@ -1431,8 +1431,8 @@ export default function HomePage() {
                           recordedMinutes={taskFocusProgress(task.id, effectiveDurationNow).totalSeconds / 60}
                           childTasks={todayHierarchy.childrenByParentId.get(task.id)}
                           childFocusMinutes={(childId) => taskFocusProgress(childId, effectiveDurationNow).totalSeconds / 60}
-                          onToggleChildTask={(childId) => void toggleTaskStatus(childId)}
-                          onToggleChecklistItem={(subId) => void taskApi.toggleSubtask(task.id, subId)}
+                          onToggleChildTask={(childId) => toggleTaskStatus(childId)}
+                          onToggleChecklistItem={(subId) => taskApi.toggleSubtask(task.id, subId)}
                           onToggleStatus={toggleTaskStatus}
                           onStartFocus={handleStartFocus}
                           onInspect={setInspectingTask}

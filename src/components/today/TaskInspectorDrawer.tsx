@@ -15,6 +15,7 @@ import { parseLocalDateId } from '@/utils/localDate';
 import { formatTaskDate } from '@/utils/taskLists';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { taskEditFields } from '@/utils/taskCommandRules';
+import { shouldCollapseSubtaskDrawer, subtaskCompletionKey, type SubtaskCompletionTarget } from '@/utils/subtaskCollapse';
 import { DurationDialModal } from '@/components/modals/DurationDialModal';
 import { CategoryManagerModal } from '@/components/modals/CategoryManagerModal';
 import { RecurrencePickerModal } from '@/components/modals/RecurrencePickerModal';
@@ -107,6 +108,7 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     () => (task ? allTasks.filter((item) => !item.deletedAt && item.parentTaskId === task.id) : []),
     [allTasks, task],
   );
+  const subtasks = currentTask?.subtasks ?? [];
   const { categories } = useCategories();
   const { goals } = useGoals();
   const { sessions } = useFocusSessions();
@@ -132,6 +134,13 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const [repeatScope, setRepeatScope] = useState<RecurrenceEditScope>('future');
   const [confirmAction, setConfirmAction] = useState<'discard' | 'trash' | null>(null);
   const savingRef = useRef(false);
+  const completionAttempts = useRef(new Set<string>());
+  const successfulCompletions = useRef(new Set<string>());
+  const pendingReopens = useRef(new Set<string>());
+  const isOpenRef = useRef(isOpen);
+  const subtaskSnapshotRef = useRef({ linkedChildren: linkedChildTasks, checklistItems: subtasks });
+  isOpenRef.current = isOpen;
+  subtaskSnapshotRef.current = { linkedChildren: linkedChildTasks, checklistItems: subtasks };
   const openingControl = useRef<HTMLElement | null>(null);
   const titleInput = useRef<HTMLInputElement | null>(null);
   const rescheduleButton = useRef<HTMLButtonElement | null>(null);
@@ -179,6 +188,19 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     for (const field of fields) if (!dirtyRef.current.has(field)) Object.assign(updated, { [field]: task[field] });
     baseline.current = updated;
   }, [task, settings.taskReminderMinutesBefore]);
+
+  useEffect(() => {
+    const currentKeys = new Set([
+      ...linkedChildTasks.map((child) => subtaskCompletionKey({ kind: 'linked', id: child.id })),
+      ...subtasks.map((item) => subtaskCompletionKey({ kind: 'checklist', id: item.id })),
+    ]);
+    for (const key of completionAttempts.current) {
+      if (!currentKeys.has(key)) completionAttempts.current.delete(key);
+    }
+    for (const key of successfulCompletions.current) {
+      if (!currentKeys.has(key)) successfulCompletions.current.delete(key);
+    }
+  }, [linkedChildTasks, subtasks]);
 
   if (!task || !draft || baseline.current?.id !== task.id || inline && !isOpen) return null;
 
@@ -288,7 +310,57 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     catch (err) { toast.error(err instanceof Error ? err.message : 'Could not duplicate task.'); }
     finally { setDuplicating(false); }
   };
-  const run = (action: Promise<unknown>, message: string) => { void action.catch((err) => toast.error(err instanceof Error ? err.message : message)); };
+  const run = async (action: Promise<unknown>, message: string) => {
+    try {
+      await action;
+      return true;
+    } catch (err) {
+      toast.error(err instanceof Error ? err.message : message);
+      return false;
+    }
+  };
+  const toggleInspectorSubtask = async (
+    target: SubtaskCompletionTarget,
+    completing: boolean,
+    action: () => Promise<unknown>,
+    message: string,
+  ) => {
+    const key = subtaskCompletionKey(target);
+    if (!completing) {
+      if (completionAttempts.current.has(key)) return;
+      completionAttempts.current.add(key);
+      pendingReopens.current.add(key);
+      successfulCompletions.current.delete(key);
+      await run(action(), message);
+      completionAttempts.current.delete(key);
+      pendingReopens.current.delete(key);
+      return;
+    }
+    if (completionAttempts.current.has(key)) return;
+    completionAttempts.current.add(key);
+    const succeeded = await run(action(), message);
+    completionAttempts.current.delete(key);
+    if (!succeeded) return;
+
+    const current = subtaskSnapshotRef.current;
+    const targetStillExists = target.kind === 'linked'
+      ? current.linkedChildren.some((child) => child.id === target.id)
+      : current.checklistItems.some((item) => item.id === target.id);
+    if (!targetStillExists) return;
+
+    successfulCompletions.current.add(key);
+    if (
+      isOpenRef.current
+      && shouldCollapseSubtaskDrawer(
+        current,
+        { type: 'complete', target },
+        successfulCompletions.current,
+        pendingReopens.current,
+      )
+    ) {
+      close();
+    }
+  };
   const startFocus = async () => {
     if (dirty.size) { setError('Save or discard your changes before starting Focus.'); return; }
     try {
@@ -305,7 +377,6 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
     try { await deleteTask(task.id); onClose(); if (inline) onRestoreFocus?.(); }
     catch (err) { setError(err instanceof Error ? err.message : 'Could not delete this task.'); }
   };
-  const subtasks = task.subtasks ?? [];
   const completedSubtasks = subtasks.filter((item) => item.completed).length;
   const focusSeconds = focusHistory.reduce((total, session) => total + session.seconds, 0) || (task.actualMinutes ?? 0) * 60;
   const plannedDate = formatTaskDate(task.dateId) || 'Unscheduled';
@@ -482,7 +553,12 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
                   <li key={child.id} className="flex items-center gap-2 py-2">
                     <button
                       type="button"
-                      onClick={() => run(toggleTaskStatus(child.id), 'Could not update subtask')}
+                      onClick={() => void toggleInspectorSubtask(
+                        { kind: 'linked', id: child.id },
+                        child.status === 'pending',
+                        () => toggleTaskStatus(child.id),
+                        'Could not update subtask',
+                      )}
                       aria-pressed={done}
                       className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm"
                     >
@@ -505,7 +581,12 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
           )}
           {subtasks.length > 0 && <ul className="divide-y divide-border/50">
             {subtasks.map((item) => <li key={item.id} className="flex items-center gap-2 py-1.5">
-              <button type="button" onClick={() => run(toggleSubtask(task.id, item.id), 'Could not update subtask')}
+              <button type="button" onClick={() => void toggleInspectorSubtask(
+                { kind: 'checklist', id: item.id },
+                !item.completed,
+                () => toggleSubtask(task.id, item.id),
+                'Could not update subtask',
+              )}
                 aria-pressed={item.completed} className="flex min-w-0 flex-1 items-center gap-2 text-left text-sm">
                 <span aria-hidden="true" data-checked={item.completed} className="task-completion-checkbox size-4">
                   <Check />
