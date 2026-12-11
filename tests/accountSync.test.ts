@@ -6,6 +6,8 @@ import { getAuth } from 'firebase/auth';
 import { getFirestore } from 'firebase/firestore';
 import { activateAccountSync, collection, doc, getDoc, getDocs, setDoc, updateDoc, deleteDoc, writeBatch, getCloudWriteHealth, flushBufferedCloudWrites, runTransaction, onSnapshot } from '../src/lib/dataStore';
 import { readAccountOutbox } from '../src/lib/storage/localDatabase';
+import { applyJournalOp, type JournalOp } from '../src/lib/accountJournal';
+import { decodeFirestoreFieldNames, setFirestoreDocument } from '../src/lib/firestoreFieldNames';
 
 Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
 const app = initializeApp({ projectId: 'account-sync-test', apiKey: 'test' }, 'account-sync-test');
@@ -32,6 +34,28 @@ test('offline account writes resolve after durable docs and outbox commit, survi
   await select('a');
   assert.deepEqual((await getDoc(ref)).data(), { title: 'Offline task', completed: true });
   assert.equal(getCloudWriteHealth().bufferedWrites, 2);
+});
+
+test('legacy-shaped reserved category keys survive offline queue reopen and encode on transaction set', async () => {
+  const uid = 'reserved-category-key';
+  await select(uid);
+  const ref = doc(db, `users/${uid}/dayRecords/2026-12-07`);
+  const saved = { summarySnapshot: { focusTimePerCategory: { __uncategorized__: 900 } } };
+  await setDoc(ref, saved);
+
+  await select(null);
+  await select(uid);
+  assert.deepEqual((await getDoc(ref)).data(), saved);
+  const record = (await readAccountOutbox(uid)).find(item => item.ops.some(op => op.path === ref.path));
+  assert.ok(record);
+  const op = record.ops.find(item => item.path === ref.path) as JournalOp;
+  const replayed = applyJournalOp(op.baseline, op)!;
+
+  let transactionData: unknown;
+  setFirestoreDocument(data => { transactionData = data; }, replayed);
+  assert.notDeepEqual(transactionData, saved);
+  assert.deepEqual(decodeFirestoreFieldNames(transactionData), replayed);
+  await select(null);
 });
 
 test('repeated saves with equivalent content do not add journal entries', async () => {

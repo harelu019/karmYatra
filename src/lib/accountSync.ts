@@ -6,6 +6,7 @@ import { getFirestoreNetworkPaused, isTransientNetworkError, reportFirestoreNetw
 import { commitAccountMutations, transactAccountDocuments, readAccountOutbox, rewriteAccountOutbox, updateAccountOutbox, type AccountOutboxRecord } from './storage/localDatabase';
 import { migrateWorkspaceCache } from './storage/workspaceMigration';
 import type { LocalTransform } from './storage/localValues';
+import { setFirestoreDocument } from './firestoreFieldNames';
 
 export type AccountSyncHealth = { bufferedWrites: number; pendingWrites: number; nextSyncAt: number | null; lastWriteError: string | null; lastSuccessfulWriteAt: number | null };
 const listeners = new Set<(health: AccountSyncHealth) => void>();
@@ -236,7 +237,7 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
             const next = documents.get(ref.path);
             if (sameDocumentValue(next, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined)) continue;
             if (next === undefined) transaction.delete(ref);
-            else transaction.set(ref, revive(next));
+            else setFirestoreDocument(data => transaction.set(ref, data), revive(next));
           }
           return documents;
         });
