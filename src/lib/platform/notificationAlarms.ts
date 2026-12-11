@@ -8,7 +8,13 @@ let workerUnavailable = false;
 
 /** Replaces the web runtime's local alarms; they work offline while this app runtime is open. */
 export function replaceWebNotificationAlarms(alarms: NotificationAlarm[]): boolean {
-  if (typeof window === 'undefined' || typeof Worker === 'undefined' || workerUnavailable) return false;
+  if (typeof window === 'undefined' || typeof Worker === 'undefined') return false;
+  if (alarms.length === 0) {
+    alarmWorker?.terminate();
+    alarmWorker = null;
+    return true;
+  }
+  if (workerUnavailable) return false;
   try {
     alarmWorker ??= new Worker(new URL('./notificationAlarm.worker.ts', import.meta.url), { type: 'module' });
     alarmWorker.onerror = () => {

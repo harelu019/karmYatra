@@ -4,6 +4,7 @@ import { Minimize2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useSettings } from '@/context/SettingsContext';
 import { beginImmersiveActivity } from '@/utils/immersiveActivity';
+import { installZenBlackoutActivityListeners, ZEN_BLACKOUT_INACTIVITY_MS } from '@/utils/zenBlackout';
 
 export type ImmersionMode = 'focus' | 'cycle-break' | 'standalone-break';
 
@@ -46,6 +47,26 @@ export function ImmersionDialog({
   const { resolvedTheme } = useTheme();
   const { settings } = useSettings();
   const immersionTheme = settings.immersionAppearance !== 'dark' && resolvedTheme === 'light' ? 'light' : 'dark';
+  const [zenBlackout, setZenBlackout] = React.useState(false);
+  React.useEffect(() => {
+    if (!open || !settings.zenBlackoutEnabled) {
+      setZenBlackout(false);
+      return;
+    }
+    let timeout: ReturnType<typeof setTimeout> | undefined;
+    const reset = () => {
+      setZenBlackout(false);
+      if (timeout) clearTimeout(timeout);
+      timeout = setTimeout(() => setZenBlackout(true), ZEN_BLACKOUT_INACTIVITY_MS);
+    };
+    reset();
+    const removeListeners = installZenBlackoutActivityListeners(document, document, reset);
+    return () => {
+      if (timeout) clearTimeout(timeout);
+      removeListeners();
+      setZenBlackout(false);
+    };
+  }, [open, settings.zenBlackoutEnabled]);
   const lastOpenScene = React.useRef({ mode, children });
   React.useLayoutEffect(() => {
     if (open) lastOpenScene.current = { mode, children };
@@ -84,6 +105,13 @@ export function ImmersionDialog({
           }}
           className="focus-immersion fixed inset-0 z-[10001] h-screen h-[100dvh] min-h-0 overflow-hidden outline-none"
         >
+          {zenBlackout && (
+            <div
+              data-zen-blackout="true"
+              aria-hidden="true"
+              className="fixed inset-0 z-[10010] bg-black"
+            />
+          )}
           <ImmersionScene onExitComplete={() => {
             if (!open) {
               requestAnimationFrame(() => {

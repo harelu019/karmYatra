@@ -100,6 +100,7 @@ export interface LuminaSettings {
   minSessionDurationSeconds: number;
   breakInspirationEnabled: boolean;
   breakInspirationMode: "shared" | "separate";
+  zenBlackoutEnabled: boolean;
   // Tasks & Commitments
   prioritizeTopTasksOnTop: boolean;
   defaultTaskDuration: number;

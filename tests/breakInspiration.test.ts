@@ -41,6 +41,7 @@ test('sanitizeSettings preserves breakInspirationEnabled and validates breakInsp
   const defaults = sanitizeSettings(undefined);
   assert.equal(defaults.breakInspirationEnabled, true);
   assert.equal(defaults.breakInspirationMode, 'shared');
+  assert.equal(defaults.zenBlackoutEnabled, true);
 
   const customized = sanitizeSettings({
     breakInspirationEnabled: false,
@@ -53,4 +54,7 @@ test('sanitizeSettings preserves breakInspirationEnabled and validates breakInsp
     breakInspirationMode: 'invalid' as 'shared',
   });
   assert.equal(invalid.breakInspirationMode, 'shared');
+
+  const zenDisabled = sanitizeSettings({ zenBlackoutEnabled: false });
+  assert.equal(zenDisabled.zenBlackoutEnabled, false);
 });

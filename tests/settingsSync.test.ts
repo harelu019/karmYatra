@@ -10,6 +10,11 @@ test('device settings and unchanged arrays do not produce account writes', () =>
     () => null,
   ), {});
   assert.deepEqual(accountSettingsPatch(
+    { zenBlackoutEnabled: true },
+    { zenBlackoutEnabled: false },
+    () => null,
+  ), {});
+  assert.deepEqual(accountSettingsPatch(
     { unloadInactiveTabs: false },
     { unloadInactiveTabs: true },
     () => null,

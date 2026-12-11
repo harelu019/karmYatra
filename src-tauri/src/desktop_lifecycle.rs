@@ -674,6 +674,11 @@ fn create_attention_window(handle: &AppHandle, activate: bool) {
 mod tests {
     use super::*;
     #[test]
+    fn saved_options_normalize_missing_close_to_tray_to_enabled() {
+        let options: SavedOptions = serde_json::from_str("{}").unwrap();
+        assert!(options.close_to_background);
+    }
+    #[test]
     fn attention_actions_reject_empty_oversized_and_control_character_identities() {
         assert!(validate_identity("account:workspace", "occurrence:1").is_ok());
         assert!(validate_identity("", "alarm").is_err());

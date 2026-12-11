@@ -108,6 +108,7 @@ export function DesktopBridge() {
           if (current.getChill()) current.stopChill();
           else if (!current.activeSession) current.startTimer();
           else if (current.activeSession.status === 'running') current.pauseTimer();
+          else if (current.activeSession.status === 'idle') current.startTimer();
           else current.resumeTimer();
         }),
         listen('desktop:focus-end', () => {
