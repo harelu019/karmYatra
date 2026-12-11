@@ -1,6 +1,6 @@
 import * as React from "react";
 import { Star, X, Check, Coffee } from "lucide-react";
-import * as Dialog from "@radix-ui/react-dialog";
+import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { formatDurationSeconds } from "@/utils/focusTime";
 import type { ChillSession } from "@/types/chill";
 
@@ -37,12 +37,12 @@ export function BreakRatingModal({
     <Dialog.Root open onOpenChange={(open) => { if (!open) handleSkip(); }}>
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[11000] bg-black/60 surface-tint data-[state=open]:animate-in data-[state=open]:fade-in-0" />
-        <Dialog.Content className="fixed left-1/2 top-1/2 z-[11001] max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-md -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-2xl app-popup-surface outline-none">
+        <Dialog.Content popupLayout="standard" className="z-[11001] max-w-md overflow-hidden rounded-2xl app-popup-surface outline-none">
           <div
-            className="ui-enter-surface rounded-2xl border border-border/60 bg-card p-6 shadow-2xl"
+            className="ui-enter-surface flex min-h-0 max-h-full flex-1 flex-col overflow-hidden rounded-2xl border border-border/60 bg-card shadow-2xl"
           >
             {/* Header */}
-            <div className="flex items-center justify-between pb-3 border-b border-border/50">
+            <Dialog.Header className="flex items-center justify-between border-b border-border/50 p-5 pb-3 sm:p-6 sm:pb-3">
               <div className="flex items-center gap-2.5">
                 <div className="w-8 h-8 rounded-xl bg-teal-500/15 text-teal-700 dark:text-teal-300 flex items-center justify-center">
                   <Coffee className="w-4 h-4" />
@@ -66,8 +66,9 @@ export function BreakRatingModal({
               >
                 <X className="w-4 h-4" />
               </button>
-            </div>
+            </Dialog.Header>
 
+            <Dialog.Body className="px-5 sm:px-6">
             {/* Rating stars */}
             <div className="py-5 text-center">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider mb-2">
@@ -120,9 +121,10 @@ export function BreakRatingModal({
                 className="w-full px-3 py-2 rounded-xl border border-border/60 bg-muted/30 text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-primary/60 resize-y"
               />
             </div>
+            </Dialog.Body>
 
             {/* Action buttons */}
-            <div className="mt-6 flex items-center justify-end gap-2.5">
+            <Dialog.Footer className="mt-6 flex items-center justify-end gap-2.5 border-t border-border/50 px-5 py-4 sm:px-6">
               <button
                 type="button"
                 onClick={handleSkip}
@@ -138,7 +140,7 @@ export function BreakRatingModal({
                 <Check className="w-3.5 h-3.5" />
                 Save Record
               </button>
-            </div>
+            </Dialog.Footer>
           </div>
         </Dialog.Content>
       </Dialog.Portal>

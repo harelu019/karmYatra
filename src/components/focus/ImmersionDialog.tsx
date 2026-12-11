@@ -1,5 +1,5 @@
 import * as React from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { Minimize2 } from 'lucide-react';
 import { useTheme } from 'next-themes';
 import { useSettings } from '@/context/SettingsContext';
@@ -66,6 +66,7 @@ export function ImmersionDialog({
           <div className="focus-immersion-cloud focus-immersion-clouds" aria-hidden="true" />
         </Dialog.Overlay>
         <Dialog.Content
+          popupLayout="fullscreen"
           ref={content}
           tabIndex={-1}
           data-break-immersive-overlay="true"

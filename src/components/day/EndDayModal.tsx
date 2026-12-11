@@ -20,6 +20,7 @@ import { Check, ChevronDown, Coffee, Hourglass, Sunrise, Timer, type LucideIcon 
 import { KaalchakraExperience } from '@/components/kaalchakra/KaalchakraExperience';
 import { KaalchakraDayReview } from '@/context/KaalchakraContext';
 import { EveningReviewShell } from './EveningReviewShell';
+import { ResponsivePopup } from '@/components/ui/ResponsivePopup';
 import { activityDateId } from '@/utils/activityDay';
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from "react";
 import {
@@ -767,7 +768,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
       <div className="app-popup-surface end-day-panel relative w-full max-w-4xl max-h-[92dvh] flex flex-col rounded-3xl border border-border/80 bg-card shadow-2xl overflow-hidden select-none">
 
         {/* ── Sticky Header ── */}
-        <div className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
+        <ResponsivePopup.Header className="shrink-0 flex items-center justify-between px-5 sm:px-6 py-4 border-b border-border/50 bg-card/95 surface-tint">
           <div className="flex items-center gap-3">
             <div className="p-2.5 rounded-2xl bg-indigo-500/15 text-indigo-400 shadow-xs">
               <MoonStar className="w-5 h-5" />
@@ -803,10 +804,10 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
+        </ResponsivePopup.Header>
 
         {/* ── Scrollable Responsive Two-Column Body ── */}
-        <div ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
+        <ResponsivePopup.Body ref={node => { if (node) node.inert = isSubmitting || draftReadyKey !== `${user?.uid ?? ""}:${targetDateId}`; }} className="min-h-0 flex-1 overflow-y-auto overscroll-contain p-4 sm:p-6">
           {(runningChillInReview || pausedFocusToSave) && (
             <div className="mb-5 space-y-2.5">
               {runningChillInReview && chill && <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-teal-600/25 px-4 py-3 text-sm">
@@ -827,7 +828,6 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
               </div>
             ))}
           </div>
-        </div>
 
         {statsLoading && <p role="status" className="px-6 pb-3 text-xs text-muted-foreground">Loading the saved records for this day…</p>}
         {conflicts.length > 0 && <div role="alert" className="space-y-2 px-6 pb-3 text-xs text-amber-600">
@@ -839,8 +839,9 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
           <div className="flex gap-2"><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('saved')}>Use journal</button><button type="button" className="rounded-lg border px-3 py-2" onClick={() => resolveConflicts('review')}>Keep Day Closure edits</button></div>
         </div>}
         {(submitError || statsError) && <p role="alert" className="px-6 pb-3 text-xs text-rose-500">{submitError || statsError} Your review stays open so you can retry.</p>}
+        </ResponsivePopup.Body>
         {/* ── Sticky Footer ── */}
-        <div className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
+        <ResponsivePopup.Footer className="shrink-0 flex items-center justify-between px-6 py-4 border-t border-border/50 bg-card/95 surface-tint">
           <button
             type="button"
             onClick={closeReview}
@@ -859,7 +860,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
             <MoonStar className="w-4 h-4" />
             <span>{isSubmitting ? "Saving…" : "Close day"}</span>
           </button>
-        </div>
+        </ResponsivePopup.Footer>
 
       </div>
     </EveningReviewShell>
