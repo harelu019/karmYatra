@@ -8,6 +8,7 @@ import { mergeLocalValues, updateLocalFields, type LocalTransform } from './stor
 import { getFirestoreNetworkPaused, subscribeFirestoreNetwork, isTransientNetworkError, reportFirestoreNetworkFailure, reportFirestoreNetworkHealthy } from './firebaseNetwork';
 import { activateAccountSync as selectAccountSync, configureAccountSync, flushAccountWrites, isActiveAccount, isSelectedAccount, prepareAccountStorage, saveAccountWrites, transactAccountWrites, subscribeAccountSyncHealth } from './accountSync';
 import { createCloudWriteBuffer, CLOUD_SYNC_DEBOUNCE_MS, type BufferedCloudOp } from './cloudWriteBuffer';
+import { decodeFirestoreFieldNames, encodeFirestoreFieldKey, encodeFirestoreFieldNames, setFirestoreDocument } from './firestoreFieldNames';
 export { Timestamp } from 'firebase/firestore';
 export type { DocumentReference } from 'firebase/firestore';
 export { collection, doc } from 'firebase/firestore';
@@ -234,7 +235,7 @@ function documentSnapshot(ref: cloud.DocumentReference, data: Record<string, unk
 }
 function normalizeCloudRecord(value: Record<string, unknown> | undefined): Record<string, unknown> | undefined {
   if (!value) return undefined;
-  return mergeLocalValues({}, value, decode, true);
+  return decodeFirestoreFieldNames(mergeLocalValues({}, value, decode, true)) as Record<string, unknown>;
 }
 
 function comparableValue(value: unknown): any {
@@ -386,14 +387,9 @@ const cloudWriteBuffer = createCloudWriteBuffer({
           if (op.kind === 'delete') {
             batch.delete(op.ref);
           } else if (op.kind === 'set') {
-            if (op.options) batch.set(op.ref, op.data as cloud.DocumentData, op.options);
-            else batch.set(op.ref, op.data as cloud.DocumentData);
+            setFirestoreDocument((data, options) => options ? batch.set(op.ref, data, options) : batch.set(op.ref, data), op.data, op.options);
           } else if (op.fields.length > 0) {
-            const args: unknown[] = [];
-            for (const [segs, val] of op.fields) {
-              args.push(segs.length === 1 ? segs[0] : new cloud.FieldPath(...segs), val);
-            }
-            (batch.update as (...params: unknown[]) => unknown)(op.ref, ...args);
+            (batch.update as (...params: unknown[]) => unknown)(op.ref, ...firestoreUpdateArgs(op.fields));
           }
         }
         await trackCloudWrite(batch.commit(), true);
@@ -770,6 +766,14 @@ function updateArgs(args: unknown[]): Array<[string[], unknown]> {
   }
   return result;
 }
+function firestoreUpdateArgs(updates: Array<[string[], unknown]>): unknown[] {
+  const args: unknown[] = [];
+  for (const [segments, value] of updates) {
+    const safeSegments = segments.map(encodeFirestoreFieldKey);
+    args.push(safeSegments.length === 1 ? safeSegments[0] : new cloud.FieldPath(...safeSegments), encodeFirestoreFieldNames(value));
+  }
+  return args;
+}
 export const updateDoc = (async (ref: cloud.DocumentReference, ...args: unknown[]) => {
   if (localPath(ref.path)) return commit([mutation(ref, 'update', updateArgs(args))]);
   if (accountUid(ref.path)) return saveAccountWrites([{ kind: 'update', ref, fields: updateArgs(args) }], decode);
@@ -890,12 +894,12 @@ export async function runTransaction<T>(
         },
         set(ref: cloud.DocumentReference, data: cloud.DocumentData, setOptions?: cloud.SetOptions) {
           validate(ref, false); writing = true;
-          if (setOptions) native.set(ref, data, setOptions); else native.set(ref, data);
+          setFirestoreDocument((safeData, options) => options ? native.set(ref, safeData, options) : native.set(ref, safeData), data, setOptions);
           return transaction;
         },
         update(ref: cloud.DocumentReference, ...args: unknown[]) {
           validate(ref, false); writing = true;
-          (native.update as (...values: any[]) => unknown)(ref, ...args);
+          (native.update as (...values: unknown[]) => unknown)(ref, ...firestoreUpdateArgs(updateArgs(args)));
           return transaction;
         },
         delete(ref: cloud.DocumentReference) { validate(ref, false); writing = true; native.delete(ref); return transaction; },

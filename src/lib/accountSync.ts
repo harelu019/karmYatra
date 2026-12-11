@@ -6,8 +6,10 @@ import { getFirestoreNetworkPaused, isTransientNetworkError, reportFirestoreNetw
 import { commitAccountMutations, transactAccountDocuments, readAccountOutbox, rewriteAccountOutbox, updateAccountOutbox, type AccountOutboxRecord } from './storage/localDatabase';
 import { migrateWorkspaceCache } from './storage/workspaceMigration';
 import type { LocalTransform } from './storage/localValues';
+import { setFirestoreDocument } from './firestoreFieldNames';
 
 export type AccountSyncHealth = { bufferedWrites: number; pendingWrites: number; nextSyncAt: number | null; lastWriteError: string | null; lastSuccessfulWriteAt: number | null };
+const RESERVED_FIELD_NAME_ERROR = 'Document fields cannot begin and end with "__"';
 const listeners = new Set<(health: AccountSyncHealth) => void>();
 let health: AccountSyncHealth = { bufferedWrites: 0, pendingWrites: 0, nextSyncAt: null, lastWriteError: null, lastSuccessfulWriteAt: null };
 let current: { uid: string; db: cloud.Firestore; generation: number } | null = null;
@@ -45,6 +47,10 @@ export function isSelectedAccount(uid: string): boolean {
 }
 export function isActiveAccount(uid: string): boolean {
   return Boolean(current && current.uid === uid && getAuth(current.db.app).currentUser?.uid === uid);
+}
+export function retryReservedFieldNameFailure(record: AccountOutboxRecord): AccountOutboxRecord {
+  if (record.state !== 'failed' || !record.lastError?.includes(RESERVED_FIELD_NAME_ERROR)) return record;
+  return { ...record, state: 'pending', lastError: undefined };
 }
 export async function refreshAccountSync(): Promise<void> {
   const selected = current;
@@ -186,7 +192,9 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
     // saved by an older app version after the session has already expired.
     const obsoleteLeasePath = `users/${selected.uid}/focusActive/current`;
     await rewriteAccountOutbox(selected.uid, records => ({
-      records: records.map(record => ({ ...record, ops: record.ops.filter(op => op.path !== obsoleteLeasePath) })).filter(record => record.ops.length), mutations: [],
+      records: records
+        .map(record => retryReservedFieldNameFailure({ ...record, ops: record.ops.filter(op => op.path !== obsoleteLeasePath) }))
+        .filter(record => record.ops.length), mutations: [],
     }));
     let records = await readAccountOutbox(selected.uid);
     for (let index = 0; index < records.length;) {
@@ -236,7 +244,7 @@ export async function flushAccountWrites(): Promise<{ flushed: number; failed: n
             const next = documents.get(ref.path);
             if (sameDocumentValue(next, snapshots[i].exists() ? normalize(snapshots[i].data()) : undefined)) continue;
             if (next === undefined) transaction.delete(ref);
-            else transaction.set(ref, revive(next));
+            else setFirestoreDocument(data => transaction.set(ref, data), revive(next));
           }
           return documents;
         });

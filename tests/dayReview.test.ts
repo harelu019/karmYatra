@@ -192,6 +192,14 @@ test('historical summaries use target-day habits and priorities without duplicat
   assert.equal(summary.topPrioritiesTotal, 1);
 });
 
+test('historical summary preserves the uncategorized sentinel used by focus sessions', () => {
+  const summary = buildDayReviewSummary({
+    dateId: '2026-11-02', dayBoundaryHour: 4, sessions: [session({ categoryId: null })],
+    tasks: [], habits: [], history: {}, priorities: [], rating: 0,
+  });
+  assert.equal(summary.focusTimePerCategory.__uncategorized__, 900);
+});
+
 test('Goal Calendar closure metadata and reflection survive queue persistence and replay together', async () => {
   const intent = makeIntent('2029-01-13');
   const day = intent.writes.find(write => write.collection === 'dayRecords')!;
