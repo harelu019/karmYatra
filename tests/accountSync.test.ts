@@ -8,6 +8,7 @@ import { activateAccountSync, collection, doc, getDoc, getDocs, setDoc, updateDo
 import { readAccountOutbox } from '../src/lib/storage/localDatabase';
 import { applyJournalOp, type JournalOp } from '../src/lib/accountJournal';
 import { decodeFirestoreFieldNames, setFirestoreDocument } from '../src/lib/firestoreFieldNames';
+import { retryReservedFieldNameFailure } from '../src/lib/accountSync';
 
 Object.defineProperty(globalThis, 'BroadcastChannel', { value: undefined, configurable: true });
 const app = initializeApp({ projectId: 'account-sync-test', apiKey: 'test' }, 'account-sync-test');
@@ -55,6 +56,11 @@ test('legacy-shaped reserved category keys survive offline queue reopen and enco
   setFirestoreDocument(data => { transactionData = data; }, replayed);
   assert.notDeepEqual(transactionData, saved);
   assert.deepEqual(decodeFirestoreFieldNames(transactionData), replayed);
+  const failed = { ...record, state: 'failed' as const, lastError: 'Function Transaction.set() called with invalid data. Document fields cannot begin and end with "__" (found in field summarySnapshot.focusTimePerCategory.__uncategorized__)' };
+  assert.equal(retryReservedFieldNameFailure(failed).state, 'pending');
+  assert.equal(retryReservedFieldNameFailure(failed).lastError, undefined);
+  const unrelatedFailure = { ...failed, lastError: 'permission denied' };
+  assert.equal(retryReservedFieldNameFailure(unrelatedFailure), unrelatedFailure);
   await select(null);
 });
 
