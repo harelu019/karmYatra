@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { calendarLaneMinimumWidth, layoutCalendarColumns } from '../src/utils/timelineLayout';
 import { clockLabel, scheduleGestureSlot } from '../src/utils/schedulePlacement';
-import { normalizeEventInput } from '../src/utils/kaalchakra';
+import { normalizeEventInput } from '../src/utils/goalCalendar';
 
 const slot = { dateId: '2026-11-23', start: 600, end: 645 };
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { bakeRadialTexture, buildCssRadialBackground, resolveCssColorVars } from '../src/utils/bakedGradient';
-import { NAV_SHORTCUTS } from '../src/hooks/useKeyboardShortcuts';
+import { NAV_SHORTCUTS, shortcutBinding } from '../src/hooks/useKeyboardShortcuts';
 import { getPracticeMeta } from '../src/utils/shortcutPractice';
 
 const fakeStyles = {
@@ -37,9 +37,12 @@ assert.equal(
 );
 
 // User-facing Goal Calendar naming remains consistent in shortcuts and practice drills.
-const goalCalNav = NAV_SHORTCUTS.find((item) => item.key === 'kaalchakra');
+const goalCalNav = NAV_SHORTCUTS.find((item) => item.key === 'goal-calendar');
 assert.equal(goalCalNav?.label, 'Goal Calendar');
-const goalCalDrill = getPracticeMeta('nav:kaalchakra');
+assert.equal(goalCalNav?.href, '/goal-calendar');
+const goalCalDrill = getPracticeMeta('nav:goal-calendar');
 assert.ok(!/kaalchakra/i.test(goalCalDrill.prompt) && !/kaalchakra/i.test(goalCalDrill.outcome));
+assert.equal(shortcutBinding({ 'nav:kaalchakra': 'Alt+G' }, 'nav:goal-calendar'), 'Alt+G');
+assert.equal(getPracticeMeta('nav:kaalchakra').id, 'nav:goal-calendar');
 
 console.log('Baked gradient and Goal Calendar label checks passed.');

@@ -300,7 +300,7 @@ html[data-translucent-popups] { --app-popup-alpha: .87; }
 .app-glass-surface :is([class~="text-muted-foreground/60"], [class~="text-muted-foreground/70"]) {
   color: hsl(var(--foreground) / .74);
 }
-/* Kaalchakra uses bespoke surfaces rather than utility background classes. */
+/* Goal Calendar uses bespoke surfaces rather than utility background classes. */
 .lumina-app-frame[data-transparent-surfaces="true"] #workspace-main
 :is(.kc-experience, .kc-calendar, .kc-goal-overview, .kc-day-details, .kc-countdown-detail) {
   background: transparent;

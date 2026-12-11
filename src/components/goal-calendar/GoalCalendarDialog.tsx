@@ -2,7 +2,7 @@ import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import { X } from 'lucide-react';
 
-export function KaalchakraDialog({ open, onClose, title, description, children }: {
+export function GoalCalendarDialog({ open, onClose, title, description, children }: {
   open: boolean; onClose: () => void; title: string; description: string; children: React.ReactNode;
 }) {
   const opener = React.useRef<HTMLElement | null>(null);

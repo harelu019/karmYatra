@@ -1,5 +1,5 @@
 import { validScheduleColor } from '@/components/schedule/calendarColors';
-import { normalizeEventInput } from '@/utils/kaalchakra';
+import { normalizeEventInput } from '@/utils/goalCalendar';
 import { applyDeviceGoogleCalendarSync, clearDeviceGoogleCalendar, readGoogleCalendarCache, setDeviceGoogleCalendarInterval, subscribeGoogleCalendarCache, type GoogleCalendarCache } from '@/lib/storage/googleCalendarCache';
 import { migrateLegacyGoogleCalendar } from '@/lib/storage/googleCalendarMigration';
 import { useCallback, useEffect, useRef, useState } from 'react';

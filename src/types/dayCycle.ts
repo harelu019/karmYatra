@@ -24,7 +24,7 @@ export interface DayRecord {
   status: DayState;
   startedAt?: string; // ISO
   endedAt?: string;
-  closureRitual?: { kind: 'kaalchakra'; acknowledgedAt: string } | null; // ISO; null explicitly opts out
+  closureRitual?: { kind: 'kaalchakra'; acknowledgedAt: string } | null; // Legacy stored kind; null explicitly opts out.
   reopenedAt?: string; // ISO
   expectedStartTime?: string; // HH:mm snapshot at start
   expectedEndTime?: string; // HH:mm snapshot at close

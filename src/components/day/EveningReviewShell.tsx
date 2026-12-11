@@ -1,7 +1,7 @@
 import * as React from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 
-/** The review owns its focus scope; nested Kaalchakra dialogs close independently. */
+/** The review owns its focus scope; nested Goal Calendar dialogs close independently. */
 export function EveningReviewShell({ open, onClose, busy = false, closing = false, dismissible = true, title = 'Day Closure', children }: {
   open: boolean; onClose: () => void; busy?: boolean; closing?: boolean; dismissible?: boolean; title?: string; children: React.ReactNode;
 }) {

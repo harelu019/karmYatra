@@ -53,7 +53,7 @@ export const ROUTE_PRELOADS: Record<string, () => Promise<any>> = {
   '/habit-tracker': () => import('@/pages/habit-tracker'),
   '/analysis': () => import('@/pages/analysis'),
   '/settings': () => import('@/pages/settings'),
-  '/kaalchakra': () => import('@/pages/kaalchakra'),
+  '/goal-calendar': () => import('@/pages/goal-calendar'),
   '/goals': () => import('@/pages/goals'),
   '/promises': () => import('@/pages/promises'),
   '/flashback': () => import('@/pages/flashback'),

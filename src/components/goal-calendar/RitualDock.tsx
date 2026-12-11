@@ -1,7 +1,7 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
 import * as React from 'react';
 import { RotateCcw, X } from 'lucide-react';
-import { assertTodayRitual } from '@/utils/kaalchakra';
+import { assertTodayRitual } from '@/utils/goalCalendar';
 
 export function RitualDock({ todayId, state, targetRef, onPrepare, onReset, onHover }: {
   todayId: string; state: 'ready' | 'prepared' | 'closed' | 'pending' | 'unavailable'; targetRef: React.RefObject<HTMLButtonElement>;

@@ -135,7 +135,7 @@ test('TodayJournalModal auto-saves with debouncing without a manual Save button 
 
 test('EndDayModal runs hooks unconditionally above early returns, renders sections sequentially, and Goal Calendar compact view uses side-by-side columns', () => {
   const endDay = read('src/components/day/EndDayModal.tsx');
-  const kaalchakra = read('src/components/kaalchakra/KaalchakraExperience.tsx');
+  const goalCalendar = read('src/components/goal-calendar/GoalCalendarExperience.tsx');
   const firstReturnIndex = endDay.indexOf('if (!isOpen) return null');
   assert.ok(firstReturnIndex > 0);
   const afterEarlyReturn = endDay.slice(firstReturnIndex);
@@ -143,15 +143,21 @@ test('EndDayModal runs hooks unconditionally above early returns, renders sectio
   assert.doesNotMatch(afterEarlyReturn, /\buseEffect\(/);
   assert.match(endDay, /settings\.dayReviewSections\.filter/);
   assert.doesNotMatch(endDay, /partitionDayReviewSections/);
-  assert.match(kaalchakra, /<aside className="kc-aside"[\s\S]*<GoalOverview[\s\S]*kc-compact-details/);
+  assert.match(goalCalendar, /<aside className="kc-aside"[\s\S]*<GoalOverview[\s\S]*kc-compact-details/);
 });
 
 test('Goal Calendar uses rounded-square cells without inline event text inside day tiles', () => {
-  const calendar = read('src/components/kaalchakra/ContinuousCalendar.tsx');
+  const calendar = read('src/components/goal-calendar/ContinuousCalendar.tsx');
   const css = read('src/index.css');
   assert.doesNotMatch(calendar, /kc-day-event/);
   assert.match(css, /\.kc-day[\s\S]*border-radius:\s*11px/);
   assert.match(css, /\.kc-day[\s\S]*aspect-ratio:\s*1/);
+});
+
+test('Goal Calendar route keeps the old bookmark path as a redirect alias', () => {
+  const workspace = read('src/WorkspaceApp.tsx');
+  assert.match(workspace, /<Route path="\/goal-calendar"\s+component={GoalCalendar} \/>/);
+  assert.match(workspace, /<Route path="\/kaalchakra"><Redirect to="\/goal-calendar" \/><\/Route>/);
 });
 
 test('Global W focuses Today tasks list, Shift toggles/inverts bulk selection on Today and Tasks, ArrowRight inspects, and ArrowLeft reassigns subtasks', () => {

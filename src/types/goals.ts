@@ -31,9 +31,9 @@ export interface Goal {
   horizon: GoalHorizon;
   term: GoalTerm;
   showInHeader?: boolean;
-  showInKaalchakra?: boolean;
+  showInGoalCalendar?: boolean;
   /** Latest explicit pin wins; deadlines remain on the existing goal. */
-  kaalchakraPinnedAt?: string;
+  goalCalendarPinnedAt?: string;
   wallColumn?: number;
   workHistory?: Record<string, GoalWorkTrace>;
   title: string;

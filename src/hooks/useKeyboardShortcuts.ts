@@ -30,7 +30,7 @@ export const NAV_SHORTCUTS: NavShortcut[] = [
   { key: 'f', chord: 'V', href: '/flashback', label: 'Flashback' },
   { key: 'y', href: '/trophies', label: 'Trophies' },
   { key: 'b', chord: 'M', href: '/boards', label: 'Task Matrix' },
-  { key: 'kaalchakra', chord: 'W', href: '/kaalchakra', label: 'Goal Calendar' },
+  { key: 'goal-calendar', chord: 'W', href: '/goal-calendar', label: 'Goal Calendar' },
   { key: ',', href: '/settings', label: 'Settings' },
 ];
 
@@ -207,7 +207,10 @@ export function shortcutMatches(event: KeyboardEvent, binding: string): boolean 
 }
 
 export function shortcutBinding(bindings: Record<string, string>, id: string): string {
-  return bindings[id] ?? REMAPPABLE_SHORTCUTS.find((item) => item.id === id)?.key ?? '';
+  const legacyId = id === 'nav:goal-calendar' ? 'nav:kaalchakra' : null;
+  if (Object.prototype.hasOwnProperty.call(bindings, id)) return bindings[id];
+  if (legacyId && Object.prototype.hasOwnProperty.call(bindings, legacyId)) return bindings[legacyId];
+  return REMAPPABLE_SHORTCUTS.find((item) => item.id === id)?.key ?? '';
 }
 
 export function shortcutHint(settings: { enableShortcuts: boolean; enableCharacterShortcuts: boolean; keyboardBindings: Record<string, string> }, ...ids: string[]) {
