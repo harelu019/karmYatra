@@ -1559,7 +1559,7 @@ html.performance-mode .kc-experience, html.performance-mode .kc-goal-pill, html.
 .kc-countdown-trigger svg { opacity: .5; flex-shrink: 0; }
 .kc-countdown-trigger:hover svg { opacity: 1; }
 .kc-countdown-detail { border: 1px solid hsl(var(--border)); border-radius: 20px; padding: 20px; background: hsl(var(--background)/.5); }
-.kc-countdown-metrics { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.kc-countdown-metrics { display: grid; gap: 12px; }
 .kc-countdown-metrics dd { font-family: Georgia,serif; font-size: clamp(26px,5vw,42px); font-variant-numeric: tabular-nums; }
 .kc-countdown-metrics dt { margin-top: 5px; font-size: 10px; color: hsl(var(--muted-foreground)); }
 @media (max-width: 400px) { .kc-countdown-detail { padding: 14px; } }

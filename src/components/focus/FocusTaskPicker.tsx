@@ -4,7 +4,7 @@ import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
 import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { formatDigitalTimer, formatDurationSeconds } from '@/utils/focusTime';
 import * as React from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { Check, CheckCircle2, Clock, GripVertical, Layers, Plus, Search, SkipBack, SkipForward, X } from 'lucide-react';
 import { toast } from '@/lib/toast';
 import { useTasks } from '@/hooks/useTasks';
@@ -64,6 +64,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const [announcement, setAnnouncement] = React.useState('');
   const completedInFlight = React.useRef(false);
   const optionsTrigger = React.useRef<HTMLButtonElement>(null);
+  const createTaskTrigger = React.useRef<HTMLElement | null>(null);
   const progress = useTaskFocusProgress();
   const { allTasks, getTaskById, setTaskStatus, addTask } = useTasks();
   const { savedHabits } = useHabits();
@@ -167,11 +168,16 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     if (currentTask?.status === 'pending' && existing.length < FOCUS_QUEUE_LIMIT && !existing.some(target => target.taskId === currentTask.id)) existing.unshift(focusTaskTarget(currentTask));
     setKind(current?.focusHabit && !current.taskId ? 'Habits' : 'Tasks'); setBucket('Today'); setSearch(''); setDraft(existing); setOpen(true);
   };
+  const openCreateTask = (trigger: HTMLElement) => {
+    createTaskTrigger.current = trigger;
+    setCreating(true);
+  };
   const closePicker = () => { setOpen(false); timer.closeFocusQueue(owner); };
   const openPickerRef = React.useRef(openPicker);
   openPickerRef.current = openPicker;
   React.useEffect(() => {
     const chooseTask = () => {
+      if (optionsTrigger.current?.closest('[inert], [data-route-inactive]')) return;
       const immersionOpen = Boolean(document.querySelector('[data-break-immersive-overlay][data-state="open"]'));
       if (immersive === immersionOpen) void openPickerRef.current();
     };
@@ -240,6 +246,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
     const nextKey = shortcutBinding(bindings, 'focus:nextTask');
     const doneKey = shortcutBinding(bindings, 'focus:markDone');
     const onKeyDown = (event: KeyboardEvent) => {
+      if (optionsTrigger.current?.closest('[inert], [data-route-inactive]')) return;
       if (open || creating) return;
       if (!canHandleFocusShortcut(event, immersive)) return;
       const overlay = openKeyboardOverlay();
@@ -369,12 +376,13 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
         {previous && <button type="button" title={`Previous: ${previous.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(previous.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipBack className="h-3 w-3" />Previous item</button>}
         {next && <button type="button" title={`Next: ${next.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(next.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipForward className="h-3 w-3" />Next item</button>}
         {task && <button ref={markDoneButton} type="button" disabled={savingDone || task.status !== 'pending'} onClick={event => void markDone(event.currentTarget)} className={`${plain} inline-flex items-center gap-1`}><CheckCircle2 className="h-3 w-3" />{savingDone ? 'Saving…' : task.status === 'finished' ? 'Done' : 'Mark done'}</button>}
-        <button type="button" onClick={() => setCreating(true)} className={plain}>New task</button>
+        <button type="button" onClick={event => openCreateTask(event.currentTarget)} className={plain}>New task</button>
       </div>
     </div>
     <Dialog.Root open={open} onOpenChange={nextOpen => { if (!nextOpen) closePicker(); }}><Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10020] bg-black/75" />
       <Dialog.Content
+        popupLayout="stage"
         data-popup-frame="true"
         data-keyboard-primary-overlay
         onKeyDown={event => {
@@ -398,7 +406,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
       >
         {/* Main Picker Modal Card */}
         <div className="pointer-events-auto flex min-h-[240px] w-full flex-1 flex-col overflow-hidden app-popup-surface rounded-[24px] sm:rounded-[28px] border border-border/80 shadow-2xl lg:flex-none lg:w-[min(680px,58vw)] lg:max-h-[min(86dvh,760px)]">
-          <header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-6 sm:py-4">
+          <Dialog.Header className="flex shrink-0 items-center justify-between gap-3 border-b border-border/60 bg-muted/20 px-4 py-3.5 sm:px-6 sm:py-4">
             <div className="flex min-w-0 items-center gap-3">
               <div className="flex h-9 w-9 sm:h-10 sm:w-10 shrink-0 items-center justify-center rounded-xl sm:rounded-2xl bg-primary/15 text-primary shadow-xs">
                 <Layers className="h-4 w-4 sm:h-5 sm:w-5" />
@@ -409,10 +417,10 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
               </div>
             </div>
             <Dialog.Close aria-label="Close focus queue" className="inline-flex min-h-10 min-w-10 shrink-0 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"><X className="h-5 w-5" /></Dialog.Close>
-          </header>
+          </Dialog.Header>
 
           {/* Main Picker Body (fixed controls + single scroll list) */}
-          <div className="flex min-h-0 flex-1 flex-col gap-3.5 px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
+          <Dialog.Body scrollable={false} className="flex min-h-0 flex-1 flex-col gap-3.5 px-4 pt-4 pb-3 sm:px-6 sm:pt-5 sm:pb-4">
             <p role="status" className="sr-only">{announcement || gesture.announcement}</p>
 
             {/* Search + New Task */}
@@ -428,7 +436,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
               />
               <button
                 type="button"
-                onClick={() => { setCreating(true); }}
+                onClick={event => openCreateTask(event.currentTarget)}
                 className="inline-flex h-11 shrink-0 items-center justify-center gap-1.5 whitespace-nowrap rounded-2xl bg-primary px-3.5 sm:px-4 text-xs font-semibold text-primary-foreground shadow-sm hover:opacity-90 transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
               >
                 <Plus className="h-4 w-4 shrink-0" />
@@ -572,9 +580,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 </div>
               )}
             </div>
-          </div>
+          </Dialog.Body>
 
-          <footer className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-border/60 bg-muted/20 px-4 py-3 sm:px-6 sm:py-4">
+          <Dialog.Footer className="flex shrink-0 flex-wrap items-center justify-between gap-2.5 border-t border-border/60 bg-muted/20 px-4 py-3 sm:px-6 sm:py-4">
             <span className="min-w-0 truncate text-xs font-medium text-muted-foreground tabular-nums">
               {kind === 'Habits' ? session?.focusHabit ? `Tracking ${session.focusHabit.name}` : 'No habit selected' : `${draft.length} ${draft.length === 1 ? 'item' : 'items'} in focus queue`}
             </span>
@@ -584,7 +592,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
                 {kind === 'Habits' ? 'Done' : `Save queue · ${draft.length}`}
               </button>
             </div>
-          </footer>
+          </Dialog.Footer>
         </div>
 
         {/* Independent Floating Right-Hand Active Queue Side-Car (appears once >= 1 item is added) */}
@@ -730,12 +738,23 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
 
     <Dialog.Root open={creating} onOpenChange={setCreating}><Dialog.Portal>
       <Dialog.Overlay className="fixed inset-0 z-[10030] bg-black/70" />
-      <Dialog.Content className="fixed left-1/2 top-1/2 z-[10031] max-h-[90dvh] w-[min(94vw,680px)] -translate-x-1/2 -translate-y-1/2 overflow-y-auto app-popup-surface rounded-[24px] sm:rounded-[28px] border border-border/80 p-4 sm:p-6 text-foreground shadow-2xl">
-        <div className="mb-3 sm:mb-4 flex items-center justify-between gap-2">
+      <Dialog.Content
+        popupLayout="standard"
+        returnFocusTo={createTaskTrigger.current}
+        onCloseAutoFocus={event => {
+          event.preventDefault();
+          const target = createTaskTrigger.current;
+          if (target?.isConnected) target.focus({ preventScroll: true });
+          else document.getElementById('workspace-main')?.focus({ preventScroll: true });
+        }}
+        className="z-[10031] max-w-[42.5rem] overflow-hidden app-popup-surface rounded-[24px] sm:rounded-[28px] border border-border/80 p-4 sm:p-6 text-foreground shadow-2xl"
+      >
+        <Dialog.Header className="mb-3 sm:mb-4 flex items-center justify-between gap-2">
           <Dialog.Title className="text-lg font-semibold tracking-tight">New focus task</Dialog.Title>
           <Dialog.Close aria-label="Close" className="inline-flex min-h-9 min-w-9 items-center justify-center rounded-xl text-muted-foreground hover:bg-muted hover:text-foreground transition"><X className="h-4 w-4" /></Dialog.Close>
-        </div>
-        <Dialog.Description className="mb-4 text-xs text-muted-foreground">Create a task and add it directly to your focus queue.</Dialog.Description>
+        </Dialog.Header>
+        <Dialog.Body className="space-y-4">
+          <Dialog.Description className="text-xs text-muted-foreground">Create a task and add it directly to your focus queue.</Dialog.Description>
         <SmartCaptureInput captureScope="focus-task" autoFocus defaultDateId={today} onClose={() => setCreating(false)} onAddTask={async input => {
           const created = await addTask(input);
           if (created) {
@@ -746,6 +765,7 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
           }
           setCreating(false);
         }} />
+        </Dialog.Body>
       </Dialog.Content>
     </Dialog.Portal></Dialog.Root>
   </>;

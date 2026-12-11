@@ -1,5 +1,5 @@
 import { useState, useEffect, useRef } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { X, Lock, ShieldCheck, AlertTriangle, RefreshCw, Key } from 'lucide-react';
 import { doc, getDoc, setDoc } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
@@ -234,8 +234,9 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
 
   // Listen to physical keyboard events
   useEffect(() => {
+    if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (!isOpen || lockedUntil || showForgotConfirm || e.defaultPrevented) return;
+      if (lockedUntil || showForgotConfirm || e.defaultPrevented) return;
 
       if (e.key >= '0' && e.key <= '9') {
         e.preventDefault();
@@ -311,7 +312,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
 
   const content = <>
           {/* Header */}
-          <div className="flex items-center justify-between pb-4 border-b border-border/50">
+          <Dialog.Header className="flex items-center justify-between border-b border-border/50 px-5 pb-4 pt-5 sm:px-6">
             <div className="flex items-center gap-2">
               <Lock className="w-4 h-4 text-primary" aria-hidden="true" />
               <Dialog.Title className="text-sm font-semibold text-foreground">
@@ -329,8 +330,9 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
                 <X className="w-4 h-4" />
               </button>
             )}
-          </div>
+          </Dialog.Header>
 
+          <Dialog.Body className="px-5 pb-5 sm:px-6 sm:pb-6">
           {/* Locked out state */}
           {lockedUntil ? (
             <div className="flex flex-col items-center justify-center py-10 text-center gap-4">
@@ -493,6 +495,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
               )}
             </div>
           )}
+          </Dialog.Body>
   </>;
 
   return (
@@ -500,6 +503,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
       <Dialog.Portal>
         <Dialog.Overlay className="fixed inset-0 z-[220] bg-black/65 surface-tint motion-safe:animate-in motion-safe:fade-in" />
         <Dialog.Content
+          popupLayout="standard"
           ref={dialogContentRef}
           tabIndex={-1}
           aria-describedby={undefined}
@@ -515,7 +519,7 @@ export function PINModal({ isOpen, mode, onSuccess, onClose, onVerifiedForView }
               opener.current.focus({ preventScroll: true });
             }
           }}
-          className="app-popup-surface fixed left-1/2 top-1/2 z-[221] max-h-[90dvh] w-[min(28rem,calc(100vw-2rem))] -translate-x-1/2 -translate-y-1/2 overflow-y-auto overscroll-contain rounded-3xl border border-border bg-card p-5 sm:p-6 shadow-2xl outline-none motion-safe:animate-in motion-safe:fade-in"
+          className="app-popup-surface z-[221] max-w-md overflow-hidden rounded-3xl border border-border bg-card shadow-2xl motion-safe:animate-in motion-safe:fade-in"
         >
           {content}
         </Dialog.Content>

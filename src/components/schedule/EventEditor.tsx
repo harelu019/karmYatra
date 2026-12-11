@@ -2,7 +2,7 @@ import { scheduleColors, validScheduleColor } from './calendarColors';
 import {AlertControl} from '@/components/alerts/AlertControl';
 import { DateField } from '@/components/ui/date-field';
 import { useEffect, useRef, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { CalendarClock, Trash2, X } from 'lucide-react';
 import type { CalendarEvent, NewCalendarEvent } from '@/hooks/useCalendarEvents';
 import type { Goal } from '@/types/goals';
@@ -53,17 +53,20 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
   const field = 'kc-field';
   return <Dialog.Root open={open} onOpenChange={next => { if (!next && !busy.current) onClose(); }}><Dialog.Portal>
     <Dialog.Overlay className="kc-dialog-shade fixed inset-0 z-[220] bg-black/60" />
-    <Dialog.Content aria-describedby="kc-event-description" className="kc-modal-frame fixed inset-0 z-[221] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget && !busy.current) onClose(); }}
+    <Dialog.Content popupLayout="stage" aria-describedby="kc-event-description" className="kc-modal-frame fixed inset-0 z-[221] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget && !busy.current) onClose(); }}
       onOpenAutoFocus={() => { opener.current = document.activeElement instanceof HTMLElement ? document.activeElement : null; }}
       onCloseAutoFocus={e => { e.preventDefault(); if (opener.current?.isConnected) opener.current.focus({ preventScroll: true }); }}
       onEscapeKeyDown={e => { if (busy.current) e.preventDefault(); }} onPointerDownOutside={e => { if (busy.current) e.preventDefault(); }}>
-      <div className="app-popup-surface kc-small-dialog max-h-[90dvh] w-[min(94vw,560px)] overflow-y-auto rounded-3xl border border-border p-5 shadow-2xl sm:p-6">
-      <form className="space-y-4" onSubmit={e => { e.preventDefault(); void save(); }}>
-        <div className="flex items-center gap-3"><div className="rounded-xl bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><Dialog.Title className="font-serif text-xl font-semibold">{event ? 'Event details' : 'New event'}</Dialog.Title><Dialog.Description id="kc-event-description" className="mt-1 text-xs text-muted-foreground">{readOnly ? event?.source === 'google' ? 'From Google Calendar. Edit this event in Google Calendar.' : 'From an imported calendar. Reimport the source to update event details.' : 'Set the date, time and optional reminder.'}</Dialog.Description></div><Dialog.Close disabled={saving} aria-label="Close event" className="kc-icon-button"><X className="h-4 w-4" /></Dialog.Close></div>
+      <div className="app-popup-surface kc-small-dialog flex max-h-[90dvh] w-[min(94vw,560px)] flex-col overflow-hidden rounded-3xl border border-border shadow-2xl">
+      <form className="flex min-h-0 flex-1 flex-col" onSubmit={e => { e.preventDefault(); void save(); }}>
+        <Dialog.Header className="flex shrink-0 items-center gap-3 border-b border-border/60 p-5 sm:p-6">
+          <div className="rounded-xl bg-amber-500/10 p-2 text-amber-600 dark:text-amber-300"><CalendarClock className="h-5 w-5" /></div><div className="flex-1"><Dialog.Title className="font-serif text-xl font-semibold">{event ? 'Event details' : 'New event'}</Dialog.Title><Dialog.Description id="kc-event-description" className="mt-1 text-xs text-muted-foreground">{readOnly ? event?.source === 'google' ? 'From Google Calendar. Edit this event in Google Calendar.' : 'From an imported calendar. Reimport the source to update event details.' : 'Set the date, time and optional reminder.'}</Dialog.Description></div><Dialog.Close disabled={saving} aria-label="Close event" className="kc-icon-button"><X className="h-4 w-4" /></Dialog.Close>
+        </Dialog.Header>
+        <Dialog.Body className="space-y-4 p-5 sm:p-6">
         <fieldset disabled={saving || readOnly} className="space-y-4 disabled:opacity-70">
           <label className="kc-label">Title<input required maxLength={240} className={field} value={draft.title} onChange={e => setDraft(d => ({ ...d, title: e.target.value }))} placeholder="What would you like to remember?" /></label>
           <div className="grid grid-cols-[1fr_auto] items-end gap-3"><label className="kc-label">Day<DateField required min="1000-01-01" max="9998-12-31" className={field} value={draft.dateId} onChange={e => setDraft(d => ({ ...d, dateId: e.target.value }))} /></label><label className="flex min-h-10 items-center gap-2 text-xs font-medium"><input type="checkbox" checked={draft.isAllDay === true} onChange={e => setDraft(d => ({ ...d, isAllDay: e.target.checked }))} />All day</label></div>
-          {!draft.isAllDay && <div className="grid grid-cols-2 gap-3"><label className="kc-label">Starts<input type="time" required className={field} value={draft.startTime} onChange={e => setDraft(d => ({ ...d, startTime: e.target.value }))} /></label><label className="kc-label">Ends<input type="time" required={draft.endTime !== '24:00'} disabled={draft.endTime === '24:00'} className={field} value={draft.endTime === '24:00' ? '00:00' : draft.endTime} onChange={e => setDraft(d => ({ ...d, endTime: e.target.value }))} /></label></div>}
+          {!draft.isAllDay && <div className="responsive-popup-two-column gap-3"><label className="kc-label">Starts<input type="time" required className={field} value={draft.startTime} onChange={e => setDraft(d => ({ ...d, startTime: e.target.value }))} /></label><label className="kc-label">Ends<input type="time" required={draft.endTime !== '24:00'} disabled={draft.endTime === '24:00'} className={field} value={draft.endTime === '24:00' ? '00:00' : draft.endTime} onChange={e => setDraft(d => ({ ...d, endTime: e.target.value }))} /></label></div>}
           {!draft.isAllDay && <label className="flex items-center gap-2 text-xs text-muted-foreground">
             <input type="checkbox" checked={draft.endTime === '24:00'} onChange={event => setDraft(current => ({
               ...current, endTime: event.target.checked ? '24:00' : '23:59',
@@ -100,8 +103,12 @@ export function EventEditor({ open, initial, event, goals = [], onClose, onSave,
           {reminder?.enabled && <AlertControl category="calendar" label="This event alert" override={reminder.alertPolicy} onOverrideChange={alertPolicy => setReminder(previous => previous ? {...previous,alertPolicy} : previous)} />}
           {draft.isAllDay && !reminder?.enabled && <p className="text-xs text-muted-foreground">All-day events are silent until you choose Custom reminder and a local reminder time.</p>}
         </fieldset>
-        {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-4">{!readOnly && event && onDelete ? confirmDelete ? <span className="flex items-center gap-2 text-xs"><button type="button" disabled={saving} className="text-destructive underline" onClick={() => void remove()}>Delete this event</button><button type="button" onClick={() => setConfirmDelete(false)}>Keep it</button></span> : <button type="button" disabled={saving} onClick={() => setConfirmDelete(true)} className="flex items-center gap-1 text-xs text-destructive"><Trash2 className="h-3.5 w-3.5" />Delete</button> : <span />}<button disabled={saving || calendar.alertPreferencesLoading || !draft.title.trim()} type="submit" className="kc-primary">{saving ? 'Saving…' : readOnly ? 'Save reminder' : event ? 'Save changes' : 'Add event'}</button></div>
+        </Dialog.Body>
+        <Dialog.Footer className="flex shrink-0 flex-wrap justify-between gap-3 border-t border-border p-5 sm:p-6">
+          {error && <p role="alert" className="w-full text-sm text-destructive">{error}</p>}
+          {!readOnly && event && onDelete ? confirmDelete ? <span className="flex items-center gap-2 text-xs"><button type="button" disabled={saving} className="text-destructive underline" onClick={() => void remove()}>Delete this event</button><button type="button" onClick={() => setConfirmDelete(false)}>Keep it</button></span> : <button type="button" disabled={saving} onClick={() => setConfirmDelete(true)} className="flex items-center gap-1 text-xs text-destructive"><Trash2 className="h-3.5 w-3.5" />Delete</button> : <span />}
+          <button disabled={saving || calendar.alertPreferencesLoading || !draft.title.trim()} type="submit" className="kc-primary">{saving ? 'Saving…' : readOnly ? 'Save reminder' : event ? 'Save changes' : 'Add event'}</button>
+        </Dialog.Footer>
       </form>
       </div>
     </Dialog.Content>

@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { invoke } from '@tauri-apps/api/core';
 import { listen } from '@tauri-apps/api/event';
 import { BellRing, ChevronDown } from 'lucide-react';
@@ -82,11 +82,12 @@ export function AlarmPanel() {
         <Dialog.Portal>
           <Dialog.Overlay className="ui-scrim fixed inset-0 z-[11400] bg-black/55" />
           <Dialog.Content
+            popupLayout="stage"
             data-snooze-portal-host="true"
             className="ui-dialog app-popup-surface ky-alarm-surface fixed left-1/2 top-1/2 z-[11401] max-h-[calc(100dvh-1.5rem)] w-[min(34rem,calc(100vw-1.5rem))] -translate-x-1/2 -translate-y-1/2 overflow-visible rounded-[var(--app-radius-panel)] border border-border bg-popover shadow-xl"
           >
             <div className="grid max-h-[calc(100dvh-1.5rem)] grid-rows-[auto_minmax(0,1fr)_auto] overflow-hidden rounded-[var(--app-radius-panel)]">
-              <header className="relative flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4 sm:px-6">
+              <Dialog.Header className="relative flex items-start justify-between gap-2 border-b border-border/60 px-5 py-4 sm:px-6">
                 <BrandIcon className="pointer-events-none absolute -right-3 -top-6 size-40 text-primary opacity-[.055]" />
                 <div className="relative flex min-w-0 items-center gap-2">
                   <span className="grid size-9 shrink-0 place-items-center rounded-xl border border-primary/20 bg-primary/10 text-primary">
@@ -98,15 +99,15 @@ export function AlarmPanel() {
                   </div>
                 </div>
                 <AlarmClock />
-              </header>
-              <div className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-4 sm:p-5">
+              </Dialog.Header>
+              <Dialog.Body className="min-h-0 space-y-2 overflow-y-auto overscroll-contain p-4 sm:p-5">
                 {active.map((row) => (
                   <div key={row.id} className="ui-enter-surface">
                     <AlertCard row={row} spotlight onOpen={minimize} />
                   </div>
                 ))}
-              </div>
-              <footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-5 py-3">
+              </Dialog.Body>
+              <Dialog.Footer className="flex flex-wrap items-center justify-between gap-2 border-t border-border/60 px-5 py-3">
                 <Dialog.Description className="text-xs text-muted-foreground">Stopping the alarm keeps the timer running.</Dialog.Description>
                 <div className="flex flex-wrap gap-1">
                   {active.length > 1 && (
@@ -120,7 +121,7 @@ export function AlarmPanel() {
                     </Button>
                   </Dialog.Close>
                 </div>
-              </footer>
+              </Dialog.Footer>
             </div>
           </Dialog.Content>
         </Dialog.Portal>

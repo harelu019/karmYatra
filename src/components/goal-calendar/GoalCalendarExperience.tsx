@@ -1,6 +1,6 @@
 import { journalFields } from '@/utils/journalMethods';
 import * as React from 'react';
-import * as Dialog from '@radix-ui/react-dialog';
+import { ResponsivePopup as Dialog } from '@/components/ui/ResponsivePopup';
 import { ArrowUpRight, CalendarDays, CalendarPlus, Check, CircleHelp, Flag, Maximize2, Minimize2, Plus } from 'lucide-react';
 import { format } from 'date-fns';
 import { Link } from 'wouter';
@@ -149,10 +149,10 @@ export function GoalCalendarExperience(props: Props) {
     </section>
     <Dialog.Root open={expanded} onOpenChange={setExpanded}><Dialog.Portal>
       <Dialog.Overlay className="ui-scrim kc-spotlight-shade fixed inset-0 z-[180] bg-black/65" />
-      <Dialog.Content aria-describedby="kc-spotlight-description" onCloseAutoFocus={event => { event.preventDefault(); if (expandButton.current?.isConnected) expandButton.current.focus({ preventScroll: true }); }} className="fixed inset-0 z-[181] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
-        <div className="ui-enter-surface app-glass-surface app-popup-surface kc-spotlight max-h-[94dvh] w-[min(96vw,1240px)] overflow-y-auto rounded-[28px] border border-border bg-card text-foreground shadow-2xl">
-          <header className="kc-spotlight-header"><div><Dialog.Title className="font-serif text-xl font-semibold">Goal Calendar</Dialog.Title><Dialog.Description id="kc-spotlight-description" className="mt-1 text-[11px] text-muted-foreground">Your reflection stays right where you left it.</Dialog.Description></div><Dialog.Close type="button" className="kc-secondary inline-flex items-center gap-2"><Minimize2 className="h-3.5 w-3.5" />Return to Day Closure</Dialog.Close></header>
-          <GoalCalendarView {...shared} compact={false} scroll={fullScroll} />
+      <Dialog.Content popupLayout="stage" aria-describedby="kc-spotlight-description" onCloseAutoFocus={event => { event.preventDefault(); if (expandButton.current?.isConnected) expandButton.current.focus({ preventScroll: true }); }} className="fixed inset-0 z-[181] flex items-center justify-center p-3 outline-none" onPointerDown={event => { if (event.target === event.currentTarget) setExpanded(false); }}>
+        <div className="ui-enter-surface app-glass-surface app-popup-surface kc-spotlight flex max-h-[94dvh] w-[min(96vw,1240px)] flex-col overflow-hidden rounded-[28px] border border-border bg-card text-foreground shadow-2xl">
+          <Dialog.Header className="kc-spotlight-header"><div><Dialog.Title className="font-serif text-xl font-semibold">Goal Calendar</Dialog.Title><Dialog.Description id="kc-spotlight-description" className="mt-1 text-[11px] text-muted-foreground">Your reflection stays right where you left it.</Dialog.Description></div><Dialog.Close type="button" className="kc-secondary inline-flex items-center gap-2"><Minimize2 className="h-3.5 w-3.5" />Return to Day Closure</Dialog.Close></Dialog.Header>
+          <Dialog.Body className="min-h-0 flex-1"><GoalCalendarView {...shared} compact={false} scroll={fullScroll} /></Dialog.Body>
         </div>
       </Dialog.Content>
     </Dialog.Portal></Dialog.Root>

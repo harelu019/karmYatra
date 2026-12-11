@@ -23,7 +23,7 @@ export function GoalCountdownDialog({ open, initialGoalId, onClose, onManage, on
         <p className="kc-eyebrow flex items-center gap-2">{goal?.goalCalendarPinnedAt && <Pin className="h-3 w-3" />}{active ? 'Until your deadline' : 'Commitment status'}</p>
         <h3 className="mt-3 break-words font-serif text-2xl font-medium">{goal?.title}</h3>
         <p className="mt-2 text-sm text-muted-foreground">{goal ? countdownLabel(goal, calendarId) : ''}{future ? ' remaining' : ''}</p>
-        {future && <dl className="kc-countdown-metrics mt-6">
+        {future && <dl className="responsive-popup-grid kc-countdown-metrics mt-6">
           <div><dd>{distance.months.toLocaleString()}</dd><dt>calendar months</dt></div>
           <div><dd>{distance.remainder.toLocaleString()}</dd><dt>additional days</dt></div>
           <div><dd>{distance.days.toLocaleString()}</dd><dt>total days left</dt></div>
