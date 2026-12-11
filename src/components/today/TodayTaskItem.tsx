@@ -15,9 +15,9 @@ interface TodayTaskItemProps {
   recordedMinutes: number;
   childTasks?: readonly SegmentTask[];
   childFocusMinutes?: (childId: string) => number;
-  onToggleChildTask?: (childId: string) => void;
+  onToggleChildTask?: (childId: string) => void | Promise<unknown>;
   onUnnestChildTask?: (child: SegmentTask) => void;
-  onToggleChecklistItem?: (subtaskId: string) => void;
+  onToggleChecklistItem?: (subtaskId: string) => void | Promise<unknown>;
   subtaskPickSource?: boolean;
   subtaskPickCandidate?: boolean;
   onArrowLeftTask?: (task: SegmentTask) => void;

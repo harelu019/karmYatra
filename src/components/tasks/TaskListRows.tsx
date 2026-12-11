@@ -39,9 +39,9 @@ export interface TaskRowProps {
   moveDown?: boolean;
   childTasks?: readonly SegmentTask[];
   childFocusMinutes?: (childId: string) => number;
-  onToggleChildTask?: (childId: string) => void;
+  onToggleChildTask?: (childId: string) => void | Promise<unknown>;
   onUnnestChildTask?: (child: SegmentTask) => void;
-  onToggleChecklistItem?: (parentId: string, subtaskId: string) => void;
+  onToggleChecklistItem?: (parentId: string, subtaskId: string) => void | Promise<unknown>;
   subtaskPickSource?: boolean;
   subtaskPickCandidate?: boolean;
   onArrowLeftTask?: (task: SegmentTask) => void;
