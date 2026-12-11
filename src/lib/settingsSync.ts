@@ -4,6 +4,7 @@ export const deviceSettingKeys = [
   'reduceMotion', 'performanceMode', 'unloadInactiveTabs', 'colorfulBackgroundMode', 'transparentSurfaces',
   'neumorphism', 'preloadCommonScreens', 'launchAtStartup', 'startMinimized',
   'showSystemTray', 'closeToTray', 'globalQuickCaptureShortcut', 'backupReminderEnabled',
+  'zenBlackoutEnabled',
 ] as const satisfies ReadonlyArray<keyof LuminaSettings>;
 
 const deviceKeys = new Set<string>(deviceSettingKeys);

@@ -574,18 +574,31 @@ mod desktop {
 
     /// `OutputStream` is deliberately thread-bound on some platforms. This
     /// controller gives Tauri a Send + Sync handle while one dedicated worker
-    /// owns the stream for the duration of playback.
+    /// owns the stream for the duration of playback. The worker is created
+    /// lazily because an idle desktop app does not need an audio thread.
     pub(super) struct NativeAudioController {
-        sender: mpsc::Sender<NativeAudioCommand>,
+        sender: Mutex<Option<mpsc::Sender<NativeAudioCommand>>>,
         generation: Arc<AtomicU64>,
     }
 
     impl Default for NativeAudioController {
         fn default() -> Self {
+            Self {
+                sender: Mutex::new(None),
+                generation: Arc::new(AtomicU64::new(0)),
+            }
+        }
+    }
+
+    impl NativeAudioController {
+        fn ensure_sender(&self) -> Result<mpsc::Sender<NativeAudioCommand>, String> {
+            let mut slot = self.sender.lock().map_err(|_| "Desktop audio worker state is unavailable".to_owned())?;
+            if let Some(sender) = slot.as_ref() {
+                return Ok(sender.clone());
+            }
             let (sender, receiver) = mpsc::channel::<NativeAudioCommand>();
-            let generation = Arc::new(AtomicU64::new(0));
-            let worker_generation = generation.clone();
-            let _ = thread::Builder::new()
+            let worker_generation = self.generation.clone();
+            thread::Builder::new()
                 .name("karmyatra-ambient-audio".into())
                 .spawn(move || {
                     let mut engine = NativeAudioEngine::default();
@@ -609,11 +622,7 @@ mod desktop {
                             }
                         };
                         match command {
-                            NativeAudioCommand::Start {
-                                layers,
-                                volume,
-                                reply,
-                            } => {
+                            NativeAudioCommand::Start { layers, volume, reply } => {
                                 let result = engine.start_with_recovery(layers, volume);
                                 let _ = reply.send(result);
                             }
@@ -631,7 +640,10 @@ mod desktop {
                             NativeAudioCommand::StopPreview => {
                                 if engine.preview { engine.stop_alarm(); }
                             }
-                            NativeAudioCommand::StopAlarm { reply } => { engine.stop_alarm(); let _ = reply.send(Ok(())); }
+                            NativeAudioCommand::StopAlarm { reply } => {
+                                engine.stop_alarm();
+                                let _ = reply.send(Ok(()));
+                            }
                             NativeAudioCommand::PlayAlarmChime {
                                 generation,
                                 continuous,
@@ -641,7 +653,10 @@ mod desktop {
                                 repeat_count,
                                 reply,
                             } => {
-                                if generation != worker_generation.load(Ordering::Acquire) { let _ = reply.send(Err("Alarm start was cancelled".into())); continue; }
+                                if generation != worker_generation.load(Ordering::Acquire) {
+                                    let _ = reply.send(Err("Alarm start was cancelled".into()));
+                                    continue;
+                                }
                                 let _ = reply.send(engine.play_alarm_chime(
                                     &preset,
                                     volume,
@@ -655,14 +670,14 @@ mod desktop {
                         }
                     }
                     engine.force_stop();
-                });
-            Self { sender, generation }
+                })
+                .map_err(|error| format!("Desktop audio worker could not start: {error}"))?;
+            *slot = Some(sender.clone());
+            Ok(sender)
         }
-    }
 
-    impl NativeAudioController {
         fn request(&self, command: NativeAudioCommand) -> Result<(), String> {
-            self.sender
+            self.ensure_sender()?
                 .send(command)
                 .map_err(|_| "Desktop audio worker is unavailable".to_owned())
         }
@@ -1673,6 +1688,7 @@ mod desktop {
         let separator_one = PredefinedMenuItem::separator(app)?;
         let separator_two = PredefinedMenuItem::separator(app)?;
         let separator_three = PredefinedMenuItem::separator(app)?;
+        let separator_four = PredefinedMenuItem::separator(app)?;
         let menu = Menu::with_items(
             app,
             &[
@@ -1689,6 +1705,7 @@ mod desktop {
                 &separator_three,
                 &focus_action,
                 &end_focus_action,
+                &separator_four,
                 &stop_alerts,
                 &quit,
             ],
@@ -1872,19 +1889,23 @@ mod desktop {
         Ok(())
     }
 
+    pub(super) fn tray_focus_menu_state(status: &str) -> (&'static str, bool) {
+        match status {
+            "chill" => ("End Break", true),
+            "running" => ("Pause focus session", true),
+            "paused" => ("Resume focus session", true),
+            "idle" => ("Start focus session", false),
+            _ => ("Start focus session", false),
+        }
+    }
+
     #[tauri::command]
     pub fn update_tray_focus_state(
         state: State<'_, DesktopState>,
         status: String,
         countdown: Option<String>,
     ) -> Result<(), String> {
-        let has_session = status == "running" || status == "paused";
-        let label = match status.as_str() {
-            "chill" => "End Break",
-            "running" => "Pause focus session",
-            "paused" => "Resume focus session",
-            _ => "Start focus session",
-        };
+        let (label, has_session) = tray_focus_menu_state(status.as_str());
         if let Some(item) = state
             .focus_action
             .lock()
@@ -1934,6 +1955,12 @@ mod desktop {
     #[cfg(test)]
     mod audio_tests {
         use super::*;
+
+        #[test]
+        fn audio_controller_stays_unstarted_until_audio_is_requested() {
+            let controller = NativeAudioController::default();
+            assert!(controller.sender.lock().unwrap().is_none());
+        }
 
         #[test]
         fn lazy_alarm_ramp_preserves_the_original_pcm_envelope() {
@@ -2076,8 +2103,31 @@ mod desktop {
     }
 }
 
+pub const DESKTOP_APPLICATION_NAME: &str = "karmyatra.";
+
+#[cfg(target_os = "linux")]
+fn set_desktop_process_identity() {
+    // /proc/<pid>/comm and Linux task surfaces derive the main thread name from
+    // prctl. This is a task-name hint, not a GTK session-bus identity override.
+    extern "C" {
+        fn prctl(option: i32, arg2: usize, arg3: usize, arg4: usize, arg5: usize) -> i32;
+    }
+    const PR_SET_NAME: i32 = 15;
+    let bytes = DESKTOP_APPLICATION_NAME.as_bytes();
+    let mut name = [0u8; 16];
+    let len = bytes.len().min(name.len() - 1);
+    name[..len].copy_from_slice(&bytes[..len]);
+    unsafe {
+        let _ = prctl(PR_SET_NAME, name.as_ptr() as usize, 0, 0, 0);
+    }
+}
+
+#[cfg(not(target_os = "linux"))]
+fn set_desktop_process_identity() {}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
+    set_desktop_process_identity();
     let builder = tauri::Builder::default()
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
@@ -2171,4 +2221,23 @@ pub fn run() {
     builder
         .run(tauri::generate_context!())
         .expect("karmyatra. desktop runtime failed");
+}
+
+#[cfg(all(test, desktop))]
+mod desktop_tray_tests {
+    use super::desktop::tray_focus_menu_state;
+    use super::DESKTOP_APPLICATION_NAME;
+
+    #[test]
+    fn desktop_application_name_is_exact() {
+        assert_eq!(DESKTOP_APPLICATION_NAME, "karmyatra.");
+    }
+
+    #[test]
+    fn tray_focus_menu_state_matches_timer_status() {
+        assert_eq!(tray_focus_menu_state("chill"), ("End Break", true));
+        assert_eq!(tray_focus_menu_state("running"), ("Pause focus session", true));
+        assert_eq!(tray_focus_menu_state("paused"), ("Resume focus session", true));
+        assert_eq!(tray_focus_menu_state("idle"), ("Start focus session", false));
+    }
 }

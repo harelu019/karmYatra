@@ -57,6 +57,20 @@ test('service-worker delivery failure falls back to the page notification API', 
   assert.equal(pages.length, before + 1);
 });
 
+test('empty alarm replacement terminates an idle alarm worker', () => {
+  let worker: any;
+  class FakeWorker {
+    stopped = false;
+    constructor() { worker = this; }
+    postMessage() {}
+    terminate() { this.stopped = true; }
+  }
+  Object.defineProperty(globalThis, 'Worker', { value: FakeWorker, configurable: true });
+  assert.equal(replaceWebNotificationAlarms([{ id: 'task', fireAt: Date.now() + 1000 }]), true);
+  assert.equal(replaceWebNotificationAlarms([]), true);
+  assert.equal(worker.stopped, true);
+});
+
 test('asynchronous alarm-worker failure releases the worker and permits clock fallback', () => {
   let worker: any;
   class FakeWorker {

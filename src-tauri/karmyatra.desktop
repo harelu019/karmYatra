@@ -1,0 +1,9 @@
+[Desktop Entry]
+Name={{name}}
+Comment={{comment}}
+Exec={{exec}}{{exec_arg}}
+Terminal=false
+Type=Application
+Icon={{icon}}
+Categories={{categories}}
+StartupWMClass=app.karmyatra.desktop
