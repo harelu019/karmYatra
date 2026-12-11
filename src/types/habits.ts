@@ -51,6 +51,8 @@ export interface HabitDefinition {
   targetAtMost?: number;
   targetOperator?: HabitTargetOperator;
   icon?: string;
+  /** Manual position in the habit list, ahead of the day-plan default order. */
+  sortOrder?: number;
   /** Whether this habit appears as a quick-edit shortcut in the global app header. */
   showInHeader?: boolean;
   /** Streak calculations are enabled by default for existing habits. */

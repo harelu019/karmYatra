@@ -2,7 +2,7 @@
 
 import { useDraftJournal } from '@/hooks/useDraftJournal';
 import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
-import { journalPatch, journalRatingOutOfFive } from '@/utils/journalMethods';
+import { journalPatch, journalRatingOutOfFive, journalRatingScale } from '@/utils/journalMethods';
 import { mergeBreakSessions } from '@/utils/cycleBreaks';
 import { useChillSessions } from '@/hooks/useChillSessions';
 import { ChillClock } from '@/components/chill/ChillClock';
@@ -416,6 +416,7 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     dateId: targetDateId, todayId, dayBoundaryHour: settings.dayBoundaryHour, sessions: reviewSessions, chillSessions: mergeBreakSessions(chillSessions, activeSession),
     tasks: todayTasks, habits: scheduledHabits,
     history: historyLogs, priorities: targetDayRecord?.topPriorities || [], rating: journalRatingOutOfFive(reviewedJournal) ?? 0,
+    ratingScale: journalRatingScale(reviewedJournal),
     categories: allCategories,
   });
   const { totalFocusSeconds, totalChillSeconds, tasksPlanned, tasksCompleted, habitsTotal, habitsCompleted,

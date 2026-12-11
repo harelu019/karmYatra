@@ -33,6 +33,7 @@ export function coerceHabitDefinition(habit: unknown): HabitDefinition | null {
     expectedMinutes: typeof candidate.expectedMinutes === 'number' && Number.isFinite(candidate.expectedMinutes) && candidate.expectedMinutes > 0 ? candidate.expectedMinutes : undefined,
     notes: typeof candidate.notes === 'string' ? candidate.notes.trim().slice(0, 2000) : undefined,
     icon: typeof candidate.icon === 'string' ? candidate.icon : undefined,
+    sortOrder: typeof candidate.sortOrder === 'number' && Number.isFinite(candidate.sortOrder) ? candidate.sortOrder : undefined,
     categoryId: typeof candidate.categoryId === 'string' ? candidate.categoryId : undefined,
     minimumTarget: typeof candidate.minimumTarget === 'number' ? candidate.minimumTarget : undefined,
     showInHeader: Boolean(candidate.showInHeader),

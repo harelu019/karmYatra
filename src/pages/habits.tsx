@@ -75,9 +75,12 @@ export default function Habits() {
       if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'day:today'))) {
         e.preventDefault();
         setDayOffset(0);
-      } else if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'day:tomorrow'))) {
+      } else if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'day:previous'))) {
         e.preventDefault();
-        setDayOffset(1);
+        setDayOffset((offset) => Math.max(-1, offset - 1));
+      } else if (shortcutMatches(e, shortcutBinding(settings.keyboardBindings, 'day:next'))) {
+        e.preventDefault();
+        setDayOffset((offset) => Math.min(1, offset + 1));
       }
     }
     window.addEventListener('keydown', onKeyDown);

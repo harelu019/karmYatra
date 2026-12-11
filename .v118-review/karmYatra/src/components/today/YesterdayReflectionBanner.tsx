@@ -1,0 +1,133 @@
+import { JournalPrompts, JournalRatingRow } from '@/components/JournalPrompts';
+import { journalForEntry, journalRatingScale } from '@/utils/journalMethods';
+import { useId, useState, useMemo } from 'react';
+import { CssCollapse } from '@/components/ui/css-motion';
+import { format, subDays, parseISO } from 'date-fns';
+import {
+  BookOpen,
+  ChevronDown,
+  ChevronUp,
+  Star,
+} from 'lucide-react';
+import { useReflections, ReflectionEntry } from '@/hooks/useReflections';
+import { useActivityDay } from '@/hooks/useActivityDay';
+
+const STORAGE_COLLAPSED_KEY = 'lumina_yesterday_collapsed';
+
+export function YesterdayReflectionBanner() {
+  const briefId = useId();
+  const { reflections, isLoaded } = useReflections();
+  const { todayId } = useActivityDay();
+
+  // Remember collapsed/expanded state in localStorage. Default is EXPANDED (false) on first login.
+  const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    try {
+      const stored = localStorage.getItem(STORAGE_COLLAPSED_KEY);
+      return stored === 'true'; // false if not set (meaning expanded on first open)
+    } catch {
+      return false;
+    }
+  });
+
+  const toggleCollapse = () => {
+    setIsCollapsed((prev) => {
+      const next = !prev;
+      try { localStorage.setItem(STORAGE_COLLAPSED_KEY, String(next)); } catch {}
+      return next;
+    });
+  };
+
+  const yesterdayDateId = format(subDays(new Date(`${todayId}T12:00:00`), 1), 'yyyy-MM-dd');
+  const yesterdayEntry: ReflectionEntry | undefined = useMemo(() => reflections
+    .filter(entry => /^\d{4}-\d{2}-\d{2}$/.test(entry.date) && entry.date < todayId)
+    .sort((a, b) => b.date.localeCompare(a.date))[0], [reflections, todayId]);
+  const ratingScale = journalRatingScale(yesterdayEntry);
+  const isYesterday = yesterdayEntry?.date === yesterdayDateId;
+
+  const journal = yesterdayEntry ? journalForEntry(yesterdayEntry) : null;
+  const preview = journal?.answers.find(answer => answer.trim());
+
+  if (!isLoaded && !yesterdayEntry) return null;
+
+  const formattedDate = yesterdayEntry
+    ? (() => {
+        try {
+          return format(parseISO(yesterdayEntry.date), 'EEEE, MMMM d');
+        } catch {
+          return yesterdayEntry.date;
+        }
+      })()
+    : format(subDays(new Date(), 1), 'EEEE, MMMM d');
+
+  const rating = yesterdayEntry?.rating || 0;
+
+  return (
+    <div className="w-full mb-6">
+      <div className="rounded-2xl border border-border/70 app-panel-fill shadow-sm overflow-hidden transition-all">
+        {/* Header Ribbon (always visible) */}
+        <button type="button" aria-expanded={!isCollapsed} aria-controls={briefId}
+          onClick={toggleCollapse}
+          className="flex w-full items-center justify-between text-left px-4 sm:px-6 py-3 cursor-pointer hover:bg-muted/30 transition-colors select-none"
+        >
+          <span className="flex items-center gap-2.5 overflow-hidden">
+            <span className="w-7 h-7 rounded-xl bg-primary/15 text-primary flex items-center justify-center shrink-0">
+              <BookOpen className="w-4 h-4" />
+            </span>
+            <span className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-bold uppercase tracking-wider text-muted-foreground">
+                {isYesterday ? "Yesterday's Brief" : 'Last Brief'}
+              </span>
+              <span className="text-xs text-muted-foreground hidden sm:inline">•</span>
+              <span className="text-xs font-semibold text-foreground truncate hidden sm:inline">
+                {formattedDate}
+              </span>
+              {isCollapsed && rating > 0 && (
+                <span className="flex items-center gap-0.5 ml-1">
+                  {Array.from({ length: ratingScale }).map((_, i) => (
+                    <Star
+                      key={i}
+                      className={`w-3 h-3 ${
+                        i < rating
+                          ? 'fill-amber-400 text-amber-400'
+                          : 'text-muted-foreground/30'
+                      }`}
+                    />
+                  ))}
+                </span>
+              )}
+            </span>
+          </span>
+
+          <span className="flex items-center gap-2">
+            {isCollapsed && preview && (
+              <span className="text-xs text-muted-foreground truncate max-w-[200px] sm:max-w-xs hidden md:inline italic">
+                "{preview}"
+              </span>
+            )}
+            <span className="flex items-center gap-1 text-xs font-semibold text-primary/90">
+              <span>{isCollapsed ? 'Expand' : 'Collapse'}</span>
+              {isCollapsed ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
+            </span>
+          </span>
+        </button>
+
+        {/* Collapsible Content */}
+        <CssCollapse open={!isCollapsed}>
+          <div id={briefId} className="border-t border-border/50">
+            {journal ? (
+              <div className="space-y-3 p-4 sm:p-6">
+                <JournalPrompts content={journal} />
+                {rating > 0 && ratingScale !== 0 && <JournalRatingRow value={rating} max={ratingScale} />}
+              </div>
+            ) : (
+              <div className="p-6 text-center text-xs text-muted-foreground">
+                No earlier journal entries yet. Your latest previous brief will appear here.
+              </div>
+            )}
+          </div>
+        </CssCollapse>
+      </div>
+    </div>
+  );
+}

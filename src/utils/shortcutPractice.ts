@@ -131,7 +131,7 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'schedule:month', track: 'schedule', guided: true, order: 3, prompt: 'Switch the schedule grid to Month overview.', outcome: 'Switched to Month view.' },
   { id: 'schedule:next', track: 'schedule', guided: true, order: 4, prompt: 'Step forward to the next schedule range.', outcome: 'Moved to next date range.' },
   { id: 'schedule:previous', track: 'schedule', guided: true, order: 5, prompt: 'Step back to the previous schedule range.', outcome: 'Moved to previous date range.' },
-  { id: 'schedule:today', track: 'schedule', guided: true, order: 6, prompt: 'Jump the schedule cursor back to Today.', outcome: 'Returned to Today.' },
+  { id: 'day:today', track: 'schedule', guided: true, order: 6, prompt: 'Jump the schedule cursor back to Today.', outcome: 'Returned to Today.' },
   { id: 'schedule:now', track: 'schedule', guided: true, order: 7, prompt: 'Scroll the day timeline straight to the current time.', outcome: 'Scrolled timeline to Now.' },
   { id: 'schedule:newEvent', track: 'schedule', guided: true, order: 8, prompt: 'Open a new calendar event draft.', outcome: 'New schedule event drafted.' },
   { id: 'schedule:earlier', track: 'schedule', guided: true, order: 9, prompt: 'Nudge the selected calendar block earlier.', outcome: 'Calendar item moved earlier.' },
@@ -146,10 +146,8 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'schedule:dock', track: 'schedule', guided: false, order: 29, prompt: 'Switch the open Day’s Tasks or Reusable Plans panel between the row above the timeline and the right column in Day view.', outcome: 'Panel row / column layout switched.' },
   { id: 'schedule:dayEarlier', track: 'schedule', guided: false, order: 20, prompt: 'Move the selected calendar item one day earlier.', outcome: 'Moved item one day earlier.' },
   { id: 'schedule:dayLater', track: 'schedule', guided: false, order: 21, prompt: 'Move the selected calendar item one day later.', outcome: 'Moved item one day later.' },
-  { id: 'schedule:previousDay', track: 'schedule', guided: false, order: 22, prompt: 'Move calendar selection to the previous day.', outcome: 'Selected previous day.' },
-  { id: 'schedule:nextDay', track: 'schedule', guided: false, order: 23, prompt: 'Move calendar selection to the next day.', outcome: 'Selected next day.' },
-  { id: 'day:today', track: 'schedule', guided: false, order: 24, prompt: 'Focus Daily Blocks on Today.', outcome: 'Daily Blocks switched to Today.' },
-  { id: 'day:tomorrow', track: 'schedule', guided: false, order: 25, prompt: 'Focus Daily Blocks on Tomorrow.', outcome: 'Daily Blocks switched to Tomorrow.' },
+  { id: 'day:previous', track: 'schedule', guided: false, order: 22, prompt: 'Move to the previous day in Schedule or Daily blocks.', outcome: 'Selected previous day.' },
+  { id: 'day:next', track: 'schedule', guided: false, order: 23, prompt: 'Move to the next day in Schedule or Daily blocks.', outcome: 'Selected next day.' },
 ];
 
 export const PRACTICE_SHORTCUT_CATALOG: Record<string, PracticeShortcutMeta> = Object.fromEntries(

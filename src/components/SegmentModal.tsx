@@ -645,7 +645,7 @@ export function SegmentModal({
                             className="group inline-flex max-w-full items-center gap-1.5 rounded-full border border-border/60 bg-background/70 px-2.5 py-1 text-[11px] font-bold text-foreground transition-colors hover:border-rose-500/35 hover:bg-rose-500/10 hover:text-rose-500"
                             aria-label={`Remove ${habit.name} from this block`}
                           >
-                            <HabitIcon name={habit.icon} className="h-3.5 w-3.5 shrink-0 text-primary" />
+                            <HabitIcon name={habit.icon} className="h-3.5 w-3.5 shrink-0" />
                             <span className="truncate">{habit.name}</span>
                             {habit.type === 'numerical' && habit.unit && (
                               <span className="shrink-0 text-muted-foreground group-hover:text-rose-500">

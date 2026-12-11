@@ -1,9 +1,12 @@
 import * as React from 'react';
 import * as DialogPrimitive from '@radix-ui/react-dialog';
 import { cn } from '@/lib/utils';
+import { useViewportWidth } from '@/hooks/useViewportWidth';
+import { keepFloatingLayersInside } from '@/utils/floatingLayer';
+import { resolvePopupLayout, type PopupColumns } from '@/utils/popupLayout';
 import './responsive-popup.css';
 
-type PopupLayout = 'stage' | 'standard' | 'wide' | 'fullscreen';
+type PopupLayout = 'stage' | 'standard' | 'wide' | 'fullscreen' | 'drawer';
 
 const Root = DialogPrimitive.Root;
 const Portal = DialogPrimitive.Portal;
@@ -26,18 +29,36 @@ Overlay.displayName = DialogPrimitive.Overlay.displayName;
 
 type ContentProps = React.ComponentPropsWithoutRef<typeof DialogPrimitive.Content> & {
   popupLayout?: PopupLayout;
+  /** Requested body grid width; the shell reduces it to fit the viewport. */
+  popupColumns?: PopupColumns;
   returnFocusTo?: HTMLElement | null;
 };
 
 const Content = React.forwardRef<React.ElementRef<typeof DialogPrimitive.Content>, ContentProps>(
-  ({ className, popupLayout = 'stage', returnFocusTo, onOpenAutoFocus, onCloseAutoFocus, ...props }, ref) => {
+  ({ className, popupLayout = 'stage', popupColumns, returnFocusTo, onOpenAutoFocus, onCloseAutoFocus, onPointerDownOutside, onFocusOutside, ...props }, ref) => {
     const opener = React.useRef<HTMLElement | null>(null);
+    const viewportWidth = useViewportWidth();
+    const resolvedLayout = resolvePopupLayout({
+      viewportWidth,
+      layout: popupLayout === 'drawer' ? 'drawer' : 'dialog',
+      columns: popupColumns ?? 1,
+    });
     return (
       <DialogPrimitive.Content
         ref={ref}
         data-responsive-popup-content=""
         data-responsive-popup-layout={popupLayout}
+        data-responsive-popup-presentation={resolvedLayout.presentation}
+        data-responsive-popup-columns={popupColumns ? resolvedLayout.columns : undefined}
         className={cn('responsive-popup-content', className)}
+        onPointerDownOutside={event => {
+          onPointerDownOutside?.(event);
+          if (!event.defaultPrevented) keepFloatingLayersInside(event);
+        }}
+        onFocusOutside={event => {
+          onFocusOutside?.(event);
+          if (!event.defaultPrevented) keepFloatingLayersInside(event);
+        }}
         onOpenAutoFocus={event => {
           opener.current = returnFocusTo ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
           onOpenAutoFocus?.(event);

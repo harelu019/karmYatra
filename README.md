@@ -2,7 +2,7 @@
 
 **karmyatra.** is an offline-first personal workspace for planning a day, managing tasks and habits, focusing, tracking goals, and reflecting on completed work. It runs as a web app/PWA and as a desktop app built with Tauri 2.
 
-The project is at [github.com/nmn-programmer/karmYatra](https://github.com/nmn-programmer/karmYatra). Current application version: **1.17.0**.
+The project is at [github.com/nmn-programmer/karmYatra](https://github.com/nmn-programmer/karmYatra). Current application version: **1.19.0**.
 
 ## Screenshots
 
@@ -82,6 +82,10 @@ docs/                Architecture, platform, feature, and historical release not
 ```
 
 See [AGENTS.md](AGENTS.md) for contributor instructions and [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the current boot, routing, storage, and synchronization flows. Before a public release, use [the release validation checklist](docs/RELEASE_VALIDATION.md) for real-device audio, resource, and responsive checks that automated builds cannot reproduce.
+
+## Contributing and AI coding agents
+
+Start with [AGENTS.md](AGENTS.md); it is the canonical guide for maintainers, contributors, and coding agents. The short `CLAUDE.md`, `GEMINI.md`, and `.cursorrules` files point back to it. New agents should check the existing working tree before editing, trace a feature through its page, shared hook, and storage boundary, then make a focused change and run the relevant checks. See [docs/CONTRIBUTING.md](docs/CONTRIBUTING.md) for a first-change walkthrough and review checklist.
 
 ## Low-resource mode behavior
 

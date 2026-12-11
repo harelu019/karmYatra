@@ -28,6 +28,20 @@
   translate: 0;
 }
 
+/* Detail drawers fill phones and become a full-height side panel on larger screens. */
+.responsive-popup-content[data-responsive-popup-layout='drawer'] {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  width: auto;
+  height: 100dvh;
+  max-height: none;
+  overflow: hidden;
+  border-radius: 0;
+  translate: 0;
+}
+
 .responsive-popup-body--contained {
   overflow: hidden;
 }
@@ -56,6 +70,11 @@
 }
 
 @media (min-width: 640px) {
+  .responsive-popup-content[data-responsive-popup-layout='drawer'] {
+    inset: 0 0 0 auto;
+    width: min(44rem, 100vw);
+  }
+
   .responsive-popup-content[data-responsive-popup-layout='standard'] {
     left: 50%;
     top: 50%;
@@ -81,6 +100,15 @@
   .responsive-popup-two-column {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .responsive-popup-content[data-responsive-popup-columns='1'] .responsive-popup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .responsive-popup-content[data-responsive-popup-columns='2'] .responsive-popup-grid,
+  .responsive-popup-content[data-responsive-popup-columns='3'] .responsive-popup-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (min-width: 960px) {
@@ -93,6 +121,18 @@
   }
 
   .responsive-popup-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .responsive-popup-content[data-responsive-popup-columns='1'] .responsive-popup-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .responsive-popup-content[data-responsive-popup-columns='2'] .responsive-popup-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .responsive-popup-content[data-responsive-popup-columns='3'] .responsive-popup-grid {
     grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }

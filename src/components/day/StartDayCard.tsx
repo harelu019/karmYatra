@@ -25,6 +25,7 @@ import { computeDayTimingStatus, formatVarianceLabel } from '@/utils/daySchedule
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { formatShortClock } from '@/utils/dayWindow';
 import { journalForEntry, journalRatingScale } from '@/utils/journalMethods';
+import { dayRatingLabel } from '@/utils/dayRating';
 import {
   classifyStartDayPriority,
   START_DAY_RECOMMENDED_PRIORITIES,
@@ -257,12 +258,12 @@ export function StartDayCard() {
                     </span>
                   </>
                 )}
-                {yesterdayRecord?.summarySnapshot?.rating ? (
+                {dayRatingLabel(yesterdayRecord?.summarySnapshot) ? (
                   <>
                     <span aria-hidden="true">·</span>
                     <span className="inline-flex items-center gap-1 font-medium text-amber-600 dark:text-amber-400">
                       <Star className="h-3 w-3 fill-current" aria-hidden="true" />
-                      {yesterdayRecord.summarySnapshot.rating.toFixed(1)}/5.0 yesterday
+                      {dayRatingLabel(yesterdayRecord?.summarySnapshot)} yesterday
                     </span>
                   </>
                 ) : null}

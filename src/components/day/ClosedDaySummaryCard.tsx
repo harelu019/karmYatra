@@ -25,7 +25,8 @@ import { useTasks } from '@/hooks/useTasks';
 import { buildDayReviewSummary } from '@/utils/dayReviewSummary';
 import { formatDurationSeconds } from '@/utils/focusTime';
 import { formatVarianceLabel } from '@/utils/dayScheduleTiming';
-import { journalFields, journalRatingScale } from '@/utils/journalMethods';
+import { journalFields, journalRatingOutOfFive, journalRatingScale } from '@/utils/journalMethods';
+import { dayRatingLabel } from '@/utils/dayRating';
 import { formatShortClock } from '@/utils/dayWindow';
 import { shiftTaskDate } from '@/utils/taskLists';
 import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
@@ -135,7 +136,8 @@ export function ClosedDaySummaryCard({
       habits,
       history: historyLogs,
       priorities: dayRecord.topPriorities ?? [],
-      rating: reflection?.rating ?? 0,
+      rating: journalRatingOutOfFive(reflection) ?? 0,
+      ratingScale: journalRatingScale(reflection),
       categories: allCategories,
     });
   }, [
@@ -165,7 +167,7 @@ export function ClosedDaySummaryCard({
     return first?.text.trim() ?? '';
   }, [reflection]);
 
-  const ratingScale = journalRatingScale(reflection);
+  const ratingLabel = dayRatingLabel(snapshot);
   const formattedDate = useMemo(() => {
     try {
       return format(parseISO(dayRecord.dateId), 'EEEE, MMMM d, yyyy');
@@ -209,11 +211,11 @@ export function ClosedDaySummaryCard({
               <h2 className="font-serif text-lg font-bold tracking-tight text-foreground">
                 Day Closed
               </h2>
-              {typeof snapshot.rating === 'number' && snapshot.rating > 0 && ratingScale > 0 && (
+              {ratingLabel && (
                 <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-600 dark:text-amber-400 tabular-nums">
                   <span aria-hidden="true">·</span>
                   <Star className="h-3.5 w-3.5 fill-current" aria-hidden="true" />
-                  {snapshot.rating}/{ratingScale}
+                  {ratingLabel}
                 </span>
               )}
             </div>

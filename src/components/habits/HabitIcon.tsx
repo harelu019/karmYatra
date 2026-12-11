@@ -1,4 +1,5 @@
 import { useRef } from 'react';
+import { cn } from '@/lib/utils';
 import {
   ChevronLeft, ChevronRight, GraduationCap, Coffee, Bike, Utensils, Bath, BedDouble, Languages, Calculator, FlaskConical, Palette, Camera, MonitorOff, Sunrise, Flower2, Target,
   Apple,
@@ -17,58 +18,70 @@ import {
   Sparkles,
   Sun,
   Timer,
-  Smile,
   Sprout,
   Trophy,
   Activity,
-  SmilePlus,
   Compass,
   type LucideIcon,
 } from 'lucide-react';
 
-const HABIT_ICONS: { name: string; label: string; Icon: LucideIcon }[] = [
-  { name: 'Sparkles', label: 'Sparkles', Icon: Sparkles },
-  { name: 'BookOpen', label: 'Reading', Icon: BookOpen },
-  { name: 'Brain', label: 'Learning', Icon: Brain },
-  { name: 'Dumbbell', label: 'Strength', Icon: Dumbbell },
-  { name: 'Footprints', label: 'Walking', Icon: Footprints },
-  { name: 'Droplets', label: 'Water', Icon: Droplets },
-  { name: 'Apple', label: 'Nutrition', Icon: Apple },
-  { name: 'Heart', label: 'Wellbeing', Icon: Heart },
-  { name: 'Moon', label: 'Sleep', Icon: Moon },
-  { name: 'Sun', label: 'Sunlight', Icon: Sun },
-  { name: 'Flame', label: 'Streak', Icon: Flame },
-  { name: 'Timer', label: 'Focus', Icon: Timer },
-  { name: 'Code2', label: 'Coding', Icon: Code2 },
-  { name: 'PenLine', label: 'Writing', Icon: PenLine },
-  { name: 'Music2', label: 'Music', Icon: Music2 },
-  { name: 'Leaf', label: 'Nature', Icon: Leaf },
-  { name: 'GraduationCap', label: 'Study', Icon: GraduationCap },
-  { name: 'Coffee', label: 'Mindful break', Icon: Coffee },
-  { name: 'Bike', label: 'Cycling', Icon: Bike },
-  { name: 'Utensils', label: 'Meals', Icon: Utensils },
-  { name: 'Bath', label: 'Self care', Icon: Bath },
-  { name: 'BedDouble', label: 'Bedtime', Icon: BedDouble },
-  { name: 'Languages', label: 'Language practice', Icon: Languages },
-  { name: 'Calculator', label: 'Mathematics', Icon: Calculator },
-  { name: 'FlaskConical', label: 'Science', Icon: FlaskConical },
-  { name: 'Palette', label: 'Art', Icon: Palette },
-  { name: 'Camera', label: 'Photography', Icon: Camera },
-  { name: 'MonitorOff', label: 'Screen break', Icon: MonitorOff },
-  { name: 'Sunrise', label: 'Morning routine', Icon: Sunrise },
-  { name: 'Flower2', label: 'Meditation', Icon: Flower2 },
-  { name: 'Target', label: 'Daily goal', Icon: Target },
-  { name: 'Activity', label: 'Yoga & stretching', Icon: Activity },
-  { name: 'SmilePlus', label: 'Meditation & calm', Icon: SmilePlus },
-  { name: 'Trophy', label: 'Win', Icon: Trophy },
-  { name: 'Sprout', label: 'Growth', Icon: Sprout },
-  { name: 'Smile', label: 'Happy', Icon: Smile },
-  { name: 'Compass', label: 'Mindset', Icon: Compass },
+interface HabitIconOption {
+  name: string;
+  label: string;
+  Icon: LucideIcon;
+  /** Tailwind colour classes. Every habit icon is coloured so habit lists are easy to scan. */
+  tone: string;
+}
+
+const HABIT_ICONS: HabitIconOption[] = [
+  { name: 'Sparkles', label: 'Sparkles', Icon: Sparkles, tone: 'text-violet-500' },
+  { name: 'BookOpen', label: 'Reading', Icon: BookOpen, tone: 'text-sky-500' },
+  { name: 'Brain', label: 'Learning', Icon: Brain, tone: 'text-fuchsia-500' },
+  { name: 'Dumbbell', label: 'Strength', Icon: Dumbbell, tone: 'text-orange-500' },
+  { name: 'Footprints', label: 'Walking', Icon: Footprints, tone: 'text-lime-600 dark:text-lime-400' },
+  { name: 'Droplets', label: 'Water', Icon: Droplets, tone: 'text-cyan-500' },
+  { name: 'Apple', label: 'Nutrition', Icon: Apple, tone: 'text-red-500' },
+  { name: 'Heart', label: 'Wellbeing', Icon: Heart, tone: 'text-rose-500' },
+  { name: 'Moon', label: 'Sleep', Icon: Moon, tone: 'text-indigo-400' },
+  { name: 'Sun', label: 'Sunlight', Icon: Sun, tone: 'text-amber-500' },
+  { name: 'Flame', label: 'Streak', Icon: Flame, tone: 'text-orange-600 dark:text-orange-400' },
+  { name: 'Timer', label: 'Focus', Icon: Timer, tone: 'text-teal-500' },
+  { name: 'Code2', label: 'Coding', Icon: Code2, tone: 'text-emerald-500' },
+  { name: 'PenLine', label: 'Writing', Icon: PenLine, tone: 'text-stone-500 dark:text-stone-300' },
+  { name: 'Music2', label: 'Music', Icon: Music2, tone: 'text-pink-500' },
+  { name: 'Leaf', label: 'Nature', Icon: Leaf, tone: 'text-green-600 dark:text-green-400' },
+  { name: 'GraduationCap', label: 'Study', Icon: GraduationCap, tone: 'text-blue-600 dark:text-blue-400' },
+  { name: 'Coffee', label: 'Mindful break', Icon: Coffee, tone: 'text-amber-700 dark:text-amber-400' },
+  { name: 'Bike', label: 'Cycling', Icon: Bike, tone: 'text-yellow-600 dark:text-yellow-400' },
+  { name: 'Utensils', label: 'Meals', Icon: Utensils, tone: 'text-orange-500' },
+  { name: 'Bath', label: 'Self care', Icon: Bath, tone: 'text-sky-400' },
+  { name: 'BedDouble', label: 'Bedtime', Icon: BedDouble, tone: 'text-indigo-500' },
+  { name: 'Languages', label: 'Language practice', Icon: Languages, tone: 'text-violet-600 dark:text-violet-400' },
+  { name: 'Calculator', label: 'Mathematics', Icon: Calculator, tone: 'text-slate-600 dark:text-slate-300' },
+  { name: 'FlaskConical', label: 'Science', Icon: FlaskConical, tone: 'text-emerald-600 dark:text-emerald-400' },
+  { name: 'Palette', label: 'Art', Icon: Palette, tone: 'text-fuchsia-600 dark:text-fuchsia-400' },
+  { name: 'Camera', label: 'Photography', Icon: Camera, tone: 'text-zinc-600 dark:text-zinc-300' },
+  { name: 'MonitorOff', label: 'Screen break', Icon: MonitorOff, tone: 'text-slate-500' },
+  { name: 'Sunrise', label: 'Morning routine', Icon: Sunrise, tone: 'text-amber-400' },
+  { name: 'Flower2', label: 'Meditation', Icon: Flower2, tone: 'text-pink-400' },
+  { name: 'Target', label: 'Daily goal', Icon: Target, tone: 'text-red-600 dark:text-red-400' },
+  { name: 'Activity', label: 'Yoga & stretching', Icon: Activity, tone: 'text-teal-600 dark:text-teal-400' },
+  { name: 'Trophy', label: 'Win', Icon: Trophy, tone: 'text-yellow-500' },
+  { name: 'Sprout', label: 'Growth', Icon: Sprout, tone: 'text-green-500' },
+  { name: 'Compass', label: 'Mindset', Icon: Compass, tone: 'text-blue-500' },
 ];
 
+/** Older habits saved icons that were later removed. Map them to their replacement so they keep a matching icon. */
+const LEGACY_HABIT_ICON_ALIASES: Record<string, string> = { SmilePlus: 'Flower2', Smile: 'Sparkles' };
+
+function resolveHabitIcon(name?: string): HabitIconOption {
+  const key = name && LEGACY_HABIT_ICON_ALIASES[name] ? LEGACY_HABIT_ICON_ALIASES[name] : name;
+  return HABIT_ICONS.find((option) => option.name === key) ?? HABIT_ICONS[0];
+}
+
 export function HabitIcon({ name, className = 'h-4 w-4' }: { name?: string; className?: string }) {
-  const Icon = HABIT_ICONS.find((option) => option.name === name)?.Icon ?? Sparkles;
-  return <Icon aria-hidden="true" className={className} />;
+  const { Icon, tone } = resolveHabitIcon(name);
+  return <Icon aria-hidden="true" className={cn(tone, className)} />;
 }
 
 export function HabitIconPicker({ value, onChange }: { value: string; onChange: (value: string) => void }) {
@@ -78,7 +91,7 @@ export function HabitIconPicker({ value, onChange }: { value: string; onChange: 
     <div className="flex min-w-0 items-center gap-1.5">
       <button type="button" aria-label="Previous habit icons" onClick={() => scroll(-1)} className="shrink-0 rounded-lg border border-border p-2 text-muted-foreground hover:bg-muted"><ChevronLeft className="h-4 w-4" /></button>
       <div ref={strip} className="grid grid-flow-col grid-rows-2 min-w-0 flex-1 snap-x gap-1.5 overflow-x-auto overscroll-x-contain px-1 py-1 scrollbar-none" role="group" aria-label="Choose a habit icon · scroll for more">
-        {HABIT_ICONS.map(({ name, label, Icon }) => {
+        {HABIT_ICONS.map(({ name, label, Icon, tone }) => {
           const selected = value === name;
           return (
             <button
@@ -95,7 +108,7 @@ export function HabitIconPicker({ value, onChange }: { value: string; onChange: 
                   : 'border-border/60 bg-background/45 text-muted-foreground hover:border-primary/35 hover:bg-primary/5 hover:text-foreground'
               }`}
             >
-              <Icon aria-hidden="true" className="h-4 w-4" />
+              <Icon aria-hidden="true" className={cn('h-4 w-4', tone)} />
             </button>
           );
         })}

@@ -116,7 +116,9 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
       resolve('schedule:day', 'Day view'),
       resolve('schedule:week', 'Week view'),
       resolve('schedule:month', 'Month view'),
-      resolve('schedule:today', 'Jump to Today'),
+      resolve('day:today', 'Jump to Today'),
+      resolve('day:previous', 'Previous day'),
+      resolve('day:next', 'Next day'),
       resolve('schedule:now', 'Scroll to Now'),
       resolve('schedule:previous', 'Previous range'),
       resolve('schedule:next', 'Next range'),
@@ -132,7 +134,8 @@ export function buildContextualHintsChart(options: ContextualHintsOptions): Shor
   } else if (cleanRoute === '/daily-blocks') {
     screenItems = compact([
       resolve('day:today', 'Today'),
-      resolve('day:tomorrow', 'Tomorrow'),
+      resolve('day:previous', 'Previous day'),
+      resolve('day:next', 'Next day'),
       resolve('view:new', 'Add block'),
       resolve('nav:list', 'Focus blocks'),
       resolve('list:delete', 'Delete focused block'),

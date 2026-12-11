@@ -28,7 +28,7 @@ test('migration applies redesigned defaults once and preserves custom and cleare
   assert.equal(v3.inspiration, '\\');
   assert.equal(v3['tab:previous'], '<');
   assert.equal(v3['tab:next'], '>');
-  assert.equal(v3.__version, '4');
+  assert.equal(v3.__version, '5');
   const v3Custom = migrateKeyboardBindings(defaults, {
     __version: '2',
     inspiration: 'Alt+I',
@@ -44,7 +44,7 @@ test('migration applies redesigned defaults once and preserves custom and cleare
     'nav:list': 'W',
     'schedule:week': 'W',
   });
-  assert.equal(v4.__version, '4');
+  assert.equal(v4.__version, '5');
   assert.equal(v4['nav:list'], 'W');
   assert.equal(v4['schedule:week'], 'Shift+W');
   const v4Custom = migrateKeyboardBindings(defaults, {
@@ -53,6 +53,28 @@ test('migration applies redesigned defaults once and preserves custom and cleare
     'schedule:week': 'Alt+W',
   });
   assert.equal(v4Custom['schedule:week'], 'Alt+W');
+});
+
+test('layout version 5 unifies day navigation and keeps custom bindings from older ids', () => {
+  const migrated = migrateKeyboardBindings(defaults, {
+    __version: '4',
+    'schedule:previousDay': 'J',
+    'schedule:nextDay': 'K',
+    'schedule:today': 'Y',
+    'day:today': 'ArrowLeft',
+    'day:tomorrow': 'ArrowRight',
+  });
+  assert.equal(migrated['day:previous'], 'J');
+  assert.equal(migrated['day:next'], 'K');
+  assert.equal(migrated['day:today'], 'Y');
+  assert.equal(migrated.__version, '5');
+
+  const customTodayWins = migrateKeyboardBindings(defaults, {
+    __version: '4',
+    'schedule:today': 'Y',
+    'day:today': 'Z',
+  });
+  assert.equal(customTodayWins['day:today'], 'Z');
 });
 
 test('a custom shortcut wins if a new default consumes the same input', () => {

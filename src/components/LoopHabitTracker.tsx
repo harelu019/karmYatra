@@ -1,5 +1,5 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { CssPresence } from "@/components/ui/css-motion";
 import { useExitRetainedValue } from "@/components/ui/use-exit-retained-value";
@@ -13,6 +13,7 @@ import {
   Check,
   ChevronDown,
   Download,
+  GripVertical,
   LineChart,
   Minus,
   Search,
@@ -38,6 +39,8 @@ import { useSmoothCompletion } from "@/hooks/useSmoothCompletion";
 import { getHabitTargetBounds, getHabitTargetLabel, isHabitTargetMet } from "../utils/habitTargets";
 import { isSystemHabit } from "../utils/dayScheduleTiming";
 import { HabitIcon } from "./habits/HabitIcon";
+import { HabitAnalyticsPanel } from "./habits/HabitAnalyticsPanel";
+import { moveHabitId, reorderHabitIds } from "../utils/habitOrder";
 import { WorkspaceSearchInput } from "@/components/ui/workspace-search-input";
 import { readTextFileFromUser, saveTextFile } from "@/lib/platform/files";
 
@@ -52,6 +55,8 @@ interface LoopHabitTrackerProps {
     state: HabitState,
   ) => Promise<void>;
   onArchive?: (habitId: string) => Promise<void>;
+  /** Saves a full manual order, top to bottom, as habit ids. */
+  onReorder?: (orderedIds: string[]) => Promise<void>;
   onDelete?: (habitId: string) => Promise<void>;
   onEdit?: (habit: HabitDefinition) => void;
   onCreate?: (anchor: HTMLButtonElement) => void;
@@ -223,7 +228,7 @@ function SearchResultsQuickMark({
                 ) : null}
               </span>
               <span className="flex min-w-0 items-center gap-1.5 text-foreground">
-                <HabitIcon name={habit.icon} className="h-3.5 w-3.5 shrink-0 text-primary" />
+                <HabitIcon name={habit.icon} className="h-3.5 w-3.5 shrink-0" />
                 <span className="max-w-[9rem] truncate">{habit.name}</span>
               </span>
             </button>
@@ -459,6 +464,7 @@ function BarSeriesChart({ series }: { series: SeriesPoint[] }) {
 }
 
 export function LoopHabitTracker({
+  onReorder,
   habits,
   plannedHabitOrder = [],
   historyLogs,
@@ -629,6 +635,10 @@ export function LoopHabitTracker({
       plannedHabitOrder.map((key, index) => [key, index]),
     );
     return [...deduped].sort((a, b) => {
+      // A manual order takes priority; unranked habits still follow the day plan.
+      if (a.sortOrder !== undefined && b.sortOrder !== undefined) return a.sortOrder - b.sortOrder;
+      if (a.sortOrder !== undefined) return -1;
+      if (b.sortOrder !== undefined) return 1;
       const aKey = a.name.trim().toLowerCase();
       const bKey = b.name.trim().toLowerCase();
       const aIndex = planIndex.get(aKey);
@@ -649,6 +659,113 @@ export function LoopHabitTracker({
       habit.name.toLowerCase().includes(normalizedQuery),
     );
   }, [orderedHabits, normalizedQuery]);
+
+  // Reorder by dragging the name cell, long-pressing on touch, or using Alt+Arrow keys.
+  const reorderable = Boolean(onReorder) && !normalizedQuery;
+  const [reorderDrag, setReorderDrag] = useState<{ id: string; overId: string | null; before: boolean } | null>(null);
+  const reorderDragRef = useRef<typeof reorderDrag>(null);
+  const reorderGesture = useRef<{ id: string; pointerId: number; startY: number; touch: boolean; active: boolean; timer?: ReturnType<typeof setTimeout> } | null>(null);
+  const suppressReorderClick = useRef(false);
+  // Global pointer listeners are installed once, so refs keep them in sync with rendered rows and current save callbacks.
+  const orderedIdsRef = useRef<string[]>([]);
+  orderedIdsRef.current = visibleHabits.map((habit) => habit.id);
+  const onReorderRef = useRef(onReorder);
+  onReorderRef.current = onReorder;
+
+  const setDrag = (next: typeof reorderDrag) => {
+    reorderDragRef.current = next;
+    setReorderDrag(next);
+  };
+
+  const commitReorder = (nextIds: string[]) => {
+    if (!onReorderRef.current) return;
+    void onReorderRef.current(nextIds).catch(() => toast.error("Could not save habit order"));
+  };
+
+  const beginReorderPointer = (event: ReactPointerEvent<HTMLButtonElement>, id: string) => {
+    if (!reorderable || event.button !== 0) return;
+    const touch = event.pointerType === "touch";
+    const gesture = { id, pointerId: event.pointerId, startY: event.clientY, touch, active: false, timer: undefined as ReturnType<typeof setTimeout> | undefined };
+    if (touch) {
+      // Give a short press time to become a drag; ordinary touch movement stays available for scrolling.
+      gesture.timer = setTimeout(() => {
+        gesture.active = true;
+        setDrag({ id, overId: null, before: true });
+      }, 260);
+    }
+    reorderGesture.current = gesture;
+  };
+
+  useEffect(() => {
+    const finish = () => {
+      const gesture = reorderGesture.current;
+      if (gesture?.timer) clearTimeout(gesture.timer);
+      reorderGesture.current = null;
+      const drag = reorderDragRef.current;
+      if (gesture?.active) suppressReorderClick.current = true;
+      if (drag?.overId) {
+        // Persist only after release so pointer movement never causes a stream of writes.
+        const next = reorderHabitIds(orderedIdsRef.current, drag.id, drag.overId, drag.before);
+        if (next) commitReorder(next);
+      }
+      setDrag(null);
+    };
+    const move = (event: PointerEvent) => {
+      const gesture = reorderGesture.current;
+      if (!gesture || event.pointerId !== gesture.pointerId) return;
+      if (!gesture.active) {
+        if (gesture.touch) {
+          // Movement before the press completes means the person is scrolling, so cancel.
+          if (Math.abs(event.clientY - gesture.startY) > 8) {
+            if (gesture.timer) clearTimeout(gesture.timer);
+            reorderGesture.current = null;
+          }
+          return;
+        }
+        if (Math.abs(event.clientY - gesture.startY) < 5) return;
+        gesture.active = true;
+      }
+      event.preventDefault();
+      let overId: string | null = null;
+      let before = true;
+      const rows = Array.from(document.querySelectorAll<HTMLElement>("[data-habit-reorder-id]"));
+      for (const row of rows) {
+        const rect = row.getBoundingClientRect();
+        overId = row.dataset.habitReorderId ?? null;
+        before = event.clientY < rect.top + rect.height / 2;
+        if (event.clientY < rect.bottom) break;
+      }
+      setDrag({ id: gesture.id, overId, before });
+    };
+    window.addEventListener("pointermove", move, { passive: false });
+    window.addEventListener("pointerup", finish);
+    window.addEventListener("pointercancel", finish);
+    return () => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", finish);
+      window.removeEventListener("pointercancel", finish);
+    };
+  }, []);
+
+  const reorderStyle = (id: string): CSSProperties | undefined => {
+    if (!reorderDrag) return undefined;
+    if (reorderDrag.id === id) return { opacity: 0.55, touchAction: "none" };
+    if (reorderDrag.overId === id) {
+      return { boxShadow: reorderDrag.before ? "inset 0 2px 0 0 hsl(var(--primary))" : "inset 0 -2px 0 0 hsl(var(--primary))" };
+    }
+    return undefined;
+  };
+
+  const handleReorderKey = (event: ReactKeyboardEvent<HTMLButtonElement>, id: string) => {
+    if (!reorderable || !event.altKey || (event.key !== "ArrowUp" && event.key !== "ArrowDown")) return;
+    event.preventDefault();
+    const ids = orderedIdsRef.current;
+    const from = ids.indexOf(id);
+    const to = from + (event.key === "ArrowUp" ? -1 : 1);
+    if (from < 0 || to < 0 || to >= ids.length) return;
+    // Reuse the exact order save path used by pointer dragging.
+    commitReorder(moveHabitId(ids, from, to));
+  };
 
   const habitRowStatsMap = useMemo(() => {
     const map = new Map<
@@ -787,7 +904,9 @@ export function LoopHabitTracker({
             Habit Tracker
           </p>
           <p className="truncate text-xs text-muted-foreground">
-            Loop-style history with inline editing
+            {reorderable
+              ? 'Loop-style history · drag ☰ or use Alt+↑/↓ to reorder'
+              : 'Loop-style history with inline editing'}
           </p>
         </div>
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-2 sm:flex-1">
@@ -940,11 +1059,16 @@ export function LoopHabitTracker({
                   <button
                     type="button"
                     data-keyboard-item={habit.id}
-                    onClick={() => setSelectedHabit(habit)}
+                    data-habit-reorder-id={habit.id}
+                    onPointerDown={(event) => beginReorderPointer(event, habit.id)}
+                    onKeyDown={(event) => handleReorderKey(event, habit.id)}
+                    onClick={() => { if (suppressReorderClick.current) { suppressReorderClick.current = false; return; } setSelectedHabit(habit); }}
+                    style={reorderStyle(habit.id)}
                     className="sticky left-[68px] z-20 flex min-h-11 min-w-0 items-center gap-2 border-b border-r border-border bg-card/95 px-3 text-left surface-tint ui-control hover:bg-muted"
-                    title={`Open ${habit.name} details`}
+                    title={reorderable ? `Drag to reorder ${habit.name}; Alt+Arrow keys also work` : `Open ${habit.name} details`}
                   >
-                    <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0 text-primary" />
+                    {reorderable && <GripVertical aria-hidden="true" className="h-4 w-3 shrink-0 cursor-grab text-muted-foreground/70 active:cursor-grabbing" />}
+                    <HabitIcon name={habit.icon} className="h-4 w-4 shrink-0" />
                     <span className="min-w-0 flex-1 truncate text-sm font-bold text-foreground">
                       {habit.name}
                     </span>
@@ -1147,7 +1271,7 @@ export function LoopHabitTracker({
           document.body,
         )}
 
-      <CssPresence open={Boolean(selectedHabit)}>
+      {typeof document !== "undefined" && createPortal(<CssPresence open={Boolean(selectedHabit)}>
         {(state) => renderedSelectedHabit ? (
           <div
             data-state={state}
@@ -1156,11 +1280,13 @@ export function LoopHabitTracker({
           >
             <aside
               data-state={state}
+              data-responsive-popup-content=""
+              data-responsive-popup-layout="drawer"
               role="dialog" aria-modal="true" aria-label="Habit analytics"
-              className="ui-presence-slide-right app-popup-surface ml-auto flex h-full w-full max-w-xl flex-col overflow-y-auto border-l border-border bg-popover shadow-2xl"
+              className="responsive-popup-content ui-presence-slide-right app-popup-surface ml-auto flex h-full flex-col overflow-hidden border-l border-border bg-popover shadow-2xl"
               onClick={(event) => event.stopPropagation()}
             >
-            <div className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 surface-tint">
+            <div data-responsive-popup-header="" className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-border bg-popover/95 px-4 py-4 surface-tint">
               <div className="min-w-0">
                 <p className="text-[11px] font-bold uppercase tracking-[0.16em] text-primary/80">
                   Analytics
@@ -1230,7 +1356,7 @@ export function LoopHabitTracker({
               </div>
             </div>
 
-            <div className="space-y-4 px-4 py-4">
+            <div data-responsive-popup-body="" className="responsive-popup-body space-y-4 px-4 py-4">
               {confirmingDelete && (
                 <div className="rounded-xl border border-red-500/30 bg-red-500/10 p-4 text-xs">
                   <p className="font-bold text-red-200">Delete Habit & History?</p>
@@ -1413,27 +1539,7 @@ export function LoopHabitTracker({
                 </div>
               </section>}
 
-              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 text-xs font-bold text-foreground">
-                    <LineChart className="h-4 w-4 text-primary" />
-                    Score
-                  </div>
-                  <RangeDropdown value={scoreRange} onChange={setScoreRange} />
-                </div>
-                <ScoreLineChart series={scoreSeries} />
-              </section>
-
-              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
-                <div className="mb-3 flex items-center justify-between gap-2">
-                  <p className="text-xs font-bold text-foreground">History</p>
-                  <RangeDropdown
-                    value={historyRange}
-                    onChange={setHistoryRange}
-                  />
-                </div>
-                <BarSeriesChart series={historySeries} />
-              </section>
+              <HabitAnalyticsPanel habit={renderedSelectedHabit} historyLogs={historyLogs} todayId={todayId} />
 
               <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
                 <div className="mb-3 flex items-center gap-2 text-xs font-bold text-foreground">
@@ -1513,65 +1619,11 @@ export function LoopHabitTracker({
                 </div>
               </section>
 
-              <section className="app-glass-surface rounded-xl border border-border bg-background/45 p-3">
-                <p className="mb-3 text-xs font-bold text-foreground">
-                  Frequency
-                </p>
-                <div className="grid grid-cols-7 items-end gap-1">
-                  {Array.from({ length: 7 }, (_, day) => {
-                    const dayDates = frequencyDates.filter(
-                      (date) => new Date(`${date}T00:00:00`).getDay() === day,
-                    );
-                    const value =
-                      completionPercent(renderedSelectedHabit, historyLogs, dayDates) /
-                      100;
-                    return (
-                      <div
-                        key={day}
-                        className="flex flex-col items-center gap-1"
-                      >
-                        <div
-                          className="w-full rounded-t-lg bg-primary/70"
-                          style={{ height: 12 + value * 72 }}
-                        />
-                        <span className="text-[9px] font-bold text-muted-foreground">
-                          {format(
-                            addDays(startOfWeek(new Date()), day),
-                            "EEEEE",
-                          )}
-                        </span>
-                      </div>
-                    );
-                  })}
-                </div>
-                <p className="mb-1.5 mt-4 text-[9px] font-bold uppercase tracking-[0.12em] text-muted-foreground">
-                  Since{" "}
-                  {frequencySinceMonths === 0
-                    ? "this month"
-                    : `${frequencySinceMonths}mo ago`}
-                </p>
-                <div className="flex gap-1 overflow-x-auto pb-1">
-                  {frequencyMonthChips.map(({ monthsBack, label }) => (
-                    <button
-                      key={monthsBack}
-                      type="button"
-                      onClick={() => setFrequencySinceMonths(monthsBack)}
-                      className={`shrink-0 rounded-full px-2.5 py-1 text-[9px] font-bold ${
-                        monthsBack === frequencySinceMonths
-                          ? "bg-primary text-primary-foreground"
-                          : "bg-background/60 text-muted-foreground"
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  ))}
-                </div>
-              </section>
             </div>
           </aside>
         </div>
         ) : null}
-      </CssPresence>
+      </CssPresence>, document.body)}
 
       <CssPresence open={Boolean(overrideEditor)}>
         {(state) => renderedOverrideEditor ? (

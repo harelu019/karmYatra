@@ -1,0 +1,15 @@
+{
+  "$schema": "../gen/schemas/desktop-schema.json",
+  "identifier": "focus-overlay-capability",
+  "description": "Timer snapshot events, timer control events, and dragging for the compact focus window.",
+  "windows": ["focus-overlay"],
+  "permissions": [
+    "core:event:allow-listen",
+    "core:event:allow-unlisten",
+    "core:event:allow-emit-to",
+    "core:window:allow-start-dragging",
+    "allow-get-focus-overlay-status",
+    "allow-set-focus-overlay-pinned",
+    "allow-hide-focus-overlay"
+  ]
+}

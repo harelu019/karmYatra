@@ -74,6 +74,7 @@ interface UseHabitsReturn {
   addAllDayHabit: (habit: HabitDefinition) => Promise<void>;
   removeAllDayHabit: (habitId: string) => Promise<void>;
   editHabit: (habitId: string, updates: Omit<Partial<HabitDefinition>, 'id' | 'type'>) => Promise<void>;
+  reorderHabits: (orderedIds: string[]) => Promise<void>;
   archiveHabit: (habitId: string) => Promise<void>;
   unarchiveHabit: (habitId: string) => Promise<void>;
   deleteHabit: (habitId: string) => Promise<void>;
@@ -226,6 +227,7 @@ function normalizeHabit(habit: unknown): HabitDefinition | null {
     expectedMinutes: typeof source.expectedMinutes === 'number' && Number.isFinite(source.expectedMinutes) && source.expectedMinutes > 0 ? source.expectedMinutes : undefined,
     notes: typeof source.notes === 'string' ? source.notes.trim().slice(0, 2000) : undefined,
     icon: typeof source.icon === 'string' ? source.icon : undefined,
+    sortOrder: typeof source.sortOrder === 'number' && Number.isFinite(source.sortOrder) ? source.sortOrder : undefined,
     categoryId: typeof source.categoryId === 'string' ? source.categoryId : undefined,
     minimumTarget: typeof source.minimumTarget === 'number' ? source.minimumTarget : undefined,
     showInHeader: Boolean(source.showInHeader),
@@ -317,6 +319,7 @@ function cleanHabitDefinitionForFirestore(habit: HabitDefinition): Record<string
     showInHeader: Boolean(habit.showInHeader),
     trackStreaks: habit.trackStreaks !== false,
   };
+  if (typeof habit.sortOrder === 'number' && Number.isFinite(habit.sortOrder)) nextHabit.sortOrder = habit.sortOrder;
   if (habit.expectedMinutes && habit.expectedMinutes > 0) nextHabit.expectedMinutes = habit.expectedMinutes;
   if (habit.notes?.trim()) nextHabit.notes = habit.notes.trim().slice(0, 2000);
   if (typeof habit.unit === 'string' && habit.unit.trim()) nextHabit.unit = habit.unit.trim();
@@ -1106,6 +1109,15 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
     );
   };
 
+  /** Save the manual order across saved, scheduled, and template copies of each habit. */
+  const reorderHabits: UseHabitsReturn['reorderHabits'] = async (orderedIds) => {
+    for (const [index, habitId] of orderedIds.entries()) {
+      await updateHabitEverywhere(habitId, (habit) =>
+        habit.sortOrder === index ? habit : { ...habit, sortOrder: index, updatedAt: Timestamp.now() },
+      );
+    }
+  };
+
   const archiveHabit = async (habitId: string): Promise<void> => {
     await updateHabitEverywhere(habitId, (habit) => ({
       ...habit,
@@ -1450,6 +1462,7 @@ export function useHabits(selectedDateId?: string, enabled = true): UseHabitsRet
     addAllDayHabit,
     removeAllDayHabit,
     editHabit,
+    reorderHabits,
     archiveHabit,
     unarchiveHabit,
     deleteHabit,

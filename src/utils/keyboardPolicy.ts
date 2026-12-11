@@ -1,4 +1,4 @@
-export const KEYBOARD_LAYOUT_VERSION = '4';
+export const KEYBOARD_LAYOUT_VERSION = '5';
 export const splitBinding = (binding: string) => binding.trim().split(/\s+then\s+/i);
 export const WORKSPACE_ACTION_EVENT = 'karmyatra:workspace-keyboard-action';
 export type WorkspaceAction = 'start-day' | 'close-day' | 'challenges';
@@ -16,18 +16,37 @@ const v2LegacyDefaults: Record<string, string> = {
 const v3LegacyDefaults: Record<string, string> = {
   'schedule:week': 'W',
 };
+// Before v5, Schedule and Daily blocks had separate day-navigation shortcuts.
+const v4LegacyDefaults: Record<string, string> = {
+  'day:today': 'ArrowLeft',
+  'day:tomorrow': 'ArrowRight',
+  'schedule:previousDay': 'ArrowLeft',
+  'schedule:nextDay': 'ArrowRight',
+};
+const renamedInV5: Record<string, string> = {
+  'schedule:previousDay': 'day:previous',
+  'schedule:nextDay': 'day:next',
+  'day:tomorrow': 'day:next',
+  'schedule:today': 'day:today',
+};
 export function migrateKeyboardBindings(defaults: Record<string, string>, saved: Record<string, unknown>) {
   const next: Record<string, string> = { ...defaults, __version: KEYBOARD_LAYOUT_VERSION };
   const fromV1 = !saved.__version || saved.__version === '1';
   const fromOlderVersion = saved.__version !== KEYBOARD_LAYOUT_VERSION;
   for (const [id, binding] of Object.entries(saved)) {
-    if (!Object.prototype.hasOwnProperty.call(defaults, id) || id === '__version' ||
-      typeof binding !== 'string' || binding.length > 80) continue;
+    if (id === '__version' || typeof binding !== 'string' || binding.length > 80) continue;
+    const target = renamedInV5[id] ?? id;
+    if (!Object.prototype.hasOwnProperty.call(defaults, target)) continue;
     const lower = binding.toLowerCase();
     if (fromV1 && v1LegacyDefaults[id]?.toLowerCase() === lower) continue;
     if (fromOlderVersion && v2LegacyDefaults[id]?.toLowerCase() === lower) continue;
     if (fromOlderVersion && v3LegacyDefaults[id]?.toLowerCase() === lower) continue;
-    next[id] = binding;
+    if (fromOlderVersion && v4LegacyDefaults[id]?.toLowerCase() === lower) continue;
+    // The old Schedule and Daily blocks actions could both have custom Today keys.
+    // Prefer Daily blocks' explicit `day:today` binding when both were saved.
+    if (id === 'schedule:today' && typeof saved['day:today'] === 'string' &&
+        saved['day:today'].toLowerCase() !== v4LegacyDefaults['day:today']) continue;
+    next[target] = binding;
   }
   if (fromOlderVersion && next['nav:,'] === defaults['nav:,'] &&
       typeof saved['nav:s'] === 'string' && saved['nav:s'].length <= 80 && saved['nav:s'].toLowerCase() !== 'g then s') {

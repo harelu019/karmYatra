@@ -326,16 +326,14 @@ export function ShortcutPracticeStudio({
         setScheduleView('Month');
         break;
       case 'schedule:previous':
-      case 'schedule:previousDay':
-      case 'day:today':
-        setScheduleDayOffset(prev => (id === 'day:today' ? 0 : prev - 1));
+      case 'day:previous':
+        setScheduleDayOffset(prev => prev - 1);
         break;
       case 'schedule:next':
-      case 'schedule:nextDay':
-      case 'day:tomorrow':
-        setScheduleDayOffset(prev => (id === 'day:tomorrow' ? 1 : prev + 1));
+      case 'day:next':
+        setScheduleDayOffset(prev => prev + 1);
         break;
-      case 'schedule:today':
+      case 'day:today':
         setScheduleDayOffset(0);
         break;
       case 'schedule:now':

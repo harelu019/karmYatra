@@ -29,6 +29,7 @@ export default function HabitTrackerPage() {
     historyLogs,
     updateHistoryState,
     editHabit,
+    reorderHabits,
     archiveHabit,
     unarchiveHabit,
     deleteHabit,
@@ -100,6 +101,7 @@ export default function HabitTrackerPage() {
             historyLogs={historyLogs}
             onUpdateHistory={updateHistoryState}
             onArchive={archiveHabit}
+            onReorder={reorderHabits}
             onDelete={deleteHabit}
             onEdit={setEditingHabit}
             onCreate={anchor => { setHabitOpener(anchor); setIsCreatingHabit(true); }}

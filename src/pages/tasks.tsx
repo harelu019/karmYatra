@@ -436,6 +436,33 @@ export default function TasksPage() {
     return () => window.removeEventListener('keydown', closeOnEscape);
   }, [closeSelection, modal, onTasksTab, route.taskId, selecting]);
 
+  // Keep day stepping consistent with Schedule and Daily blocks. Grid and recurring views
+  // use their own arrow navigation, and text fields or open dialogs take precedence.
+  useEffect(() => {
+    if (!onTasksTab || !settings.enableShortcuts) return;
+    const previousKey = shortcutBinding(settings.keyboardBindings, 'day:previous');
+    const nextKey = shortcutBinding(settings.keyboardBindings, 'day:next');
+    function onDayKey(event: KeyboardEvent) {
+      if (!onTasksTab || tasksRef.current?.closest('[inert], [data-route-inactive]')) return;
+      if (event.defaultPrevented || event.isComposing || event.getModifierState('AltGraph')) return;
+      if (isTypingTarget(event.target) || modal || route.taskId || openKeyboardOverlay()) return;
+      if (document.querySelector('[role="alertdialog"], [role="menu"], [data-shortcuts-help]')) return;
+      const currentRoute = current.current.route;
+      if (currentRoute.view === 'grid' || currentRoute.view === 'recurring') return;
+      const step = shortcutPermitted(previousKey, settings.enableCharacterShortcuts) && shortcutMatches(event, previousKey)
+        ? -1
+        : shortcutPermitted(nextKey, settings.enableCharacterShortcuts) && shortcutMatches(event, nextKey)
+          ? 1
+          : 0;
+      if (!step) return;
+      event.preventDefault();
+      const base = currentRoute.view === 'day' ? currentRoute.date : todayId;
+      openDate(shiftTaskDate(base, step));
+    }
+    window.addEventListener('keydown', onDayKey);
+    return () => window.removeEventListener('keydown', onDayKey);
+  }, [onTasksTab, settings.enableShortcuts, settings.enableCharacterShortcuts, settings.keyboardBindings, modal, route.taskId, todayId, openDate]);
+
   useEffect(() => {
     if (!onTasksTab || !settings.enableShortcuts) return;
     const searchKey = shortcutBinding(settings.keyboardBindings, 'tasks:search');

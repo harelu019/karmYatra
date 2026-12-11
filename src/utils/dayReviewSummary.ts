@@ -37,6 +37,7 @@ export function focusSecondsWithin(session: FocusSession, start: number, end: nu
 export function buildDayReviewSummary(input: {
   dateId: string; todayId?: string; dayBoundaryHour: number; sessions: FocusSession[]; tasks: SegmentTask[];
   chillSessions?: ChillSession[]; habits: HabitDefinition[]; history: HabitHistory; priorities: string[]; rating: number;
+  ratingScale?: number;
   categories?: readonly Category[];
 }): DaySummarySnapshot {
   const [start, end] = getReviewDayBounds(input.dateId, input.dayBoundaryHour);
@@ -70,5 +71,6 @@ export function buildDayReviewSummary(input: {
     topPrioritiesTotal: priorities.length,
     topPrioritiesCompleted: tasks.filter(task => task.status === 'finished' && priorities.includes(task.id)).length,
     rating: input.rating,
+    ...(input.ratingScale ? { ratingScale: input.ratingScale } : {}),
   };
 }

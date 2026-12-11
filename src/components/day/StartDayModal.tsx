@@ -15,6 +15,7 @@ import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useSettings } from "../../context/SettingsContext";
 import { computeDayTimingStatus, formatVarianceLabel } from "../../utils/dayScheduleTiming";
 import { formatDurationSeconds } from "../../utils/focusTime";
+import { dayRatingLabel } from "../../utils/dayRating";
 import { classifyStartDayPriority, START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from "../../utils/startDayPriorities";
 import { toast } from "@/lib/toast";
 
@@ -153,11 +154,11 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
                 <Clock className="w-3.5 h-3.5 text-primary" /> Yesterday at a
                 glance
               </h3>
-              {yesterdayRecord.summarySnapshot?.rating && (
+              {dayRatingLabel(yesterdayRecord.summarySnapshot) && (
                 <div className="flex items-center gap-1 text-xs font-semibold text-amber-400">
                   <Star className="w-3.5 h-3.5 fill-current" />
                   <span>
-                    {yesterdayRecord.summarySnapshot.rating.toFixed(1)} / 5.0
+                    {dayRatingLabel(yesterdayRecord.summarySnapshot)}
                   </span>
                 </div>
               )}

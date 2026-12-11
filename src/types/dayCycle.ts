@@ -14,6 +14,8 @@ export interface DaySummarySnapshot {
   topPrioritiesCompleted: number;
   topPrioritiesTotal: number;
   rating?: number | null;
+  /** Journal rating scale at closure; absent on older snapshots that used 0–5 only. */
+  ratingScale?: number | null;
 }
 
 export type DayTimingStatus = 'on_time' | 'late';

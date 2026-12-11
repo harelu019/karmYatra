@@ -363,10 +363,10 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
       const bindings = settings.keyboardBindings;
       const actions: Array<[string, () => void]> = [
         ['schedule:day', () => setViewMode('day')], ['schedule:week', () => setViewMode('week')],
-        ['schedule:month', () => setViewMode('month')], ['schedule:today', () => setSelectedDate(new Date())],
+        ['schedule:month', () => setViewMode('month')], ['day:today', () => setSelectedDate(new Date())],
         ['schedule:previous', () => stepRange(-1)], ['schedule:next', () => stepRange(1)],
-        ['schedule:previousDay', () => setSelectedDate(date => addDays(date, -1))],
-        ['schedule:nextDay', () => setSelectedDate(date => addDays(date, 1))],
+        ['day:previous', () => setSelectedDate(date => addDays(date, -1))],
+        ['day:next', () => setSelectedDate(date => addDays(date, 1))],
         ['schedule:add', () => { addTrigger.current?.focus({ preventScroll: true }); setAddOpen(true); }],
         ['schedule:tasks', toggleTasksPanel], ['schedule:plans', togglePlansPanel], ['schedule:dock', togglePanelDock],
         ['view:search', focusTaskSearch],
@@ -1212,7 +1212,7 @@ export function ScheduleWorkspace({ quickDateId, taskRequest, onQuickNavigate }:
         <div className="schedule-toolbar-heading">
           <h1>{headerLabel}</h1>
           {selectedDateId !== todayId && <Button variant="outline" size="sm" type="button"
-            title={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'schedule:today') : undefined}
+            title={showShortcutHints ? shortcutBinding(settings.keyboardBindings, 'day:today') : undefined}
             onClick={() => setSelectedDate(new Date())}>Today</Button>}
         </div>
         <div className="schedule-date-controls" role="group" aria-label="Choose schedule date">
