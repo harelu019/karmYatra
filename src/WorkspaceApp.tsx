@@ -25,7 +25,7 @@ import { useImmersiveActive } from "@/hooks/useImmersiveActive";
 import {
   activateWorkspaceRoute,
   isRetainableWorkspaceRoute, pruneInactiveWorkspaceRoutes, shouldPreloadWorkspaceRoutes,
-  workspaceRouteRetentionMs, type RetainedWorkspaceRoute,
+  workspaceRouteKey, workspaceRouteRetentionMs, type RetainedWorkspaceRoute,
 } from "@/lib/workspaceRouteCache";
 
 const GlobalQuickAddModal = lazy(() => import("@/components/capture/GlobalQuickAddModal").then((module) => ({ default: module.GlobalQuickAddModal })));
@@ -57,22 +57,15 @@ function SessionReviewsHost() {
   const timer = useFocusTimer();
   const hasFocusReview = Boolean(timer.pendingRatingSession);
   const hasChillReview = Boolean(timer.pendingRatingChill);
-  const [focusMounted, setFocusMounted] = useState(hasFocusReview);
-  const [chillMounted, setChillMounted] = useState(hasChillReview);
-
-  useEffect(() => {
-    if (hasFocusReview) setFocusMounted(true);
-  }, [hasFocusReview]);
-
-  useEffect(() => {
-    if (hasChillReview) setChillMounted(true);
-  }, [hasChillReview]);
+  const [focusWritePending, setFocusWritePending] = useState(false);
+  const focusMounted = hasFocusReview || focusWritePending;
+  const chillMounted = hasChillReview;
 
   return (
     <>
       {focusMounted && (
         <Suspense fallback={null}>
-          <LazyFocusSessionReview />
+          <LazyFocusSessionReview onPendingWriteChange={setFocusWritePending} />
         </Suspense>
       )}
       {chillMounted && (
@@ -198,7 +191,7 @@ const Home            = trackedLazyPage("Today", () => import("@/pages/home"));
 const Boards          = trackedLazyPage("Matrix", () => import("@/pages/boards"));
 const Schedule        = trackedLazyPage("Schedule", () => import("@/pages/schedule"));
 const Accomplishments = trackedLazyPage("Archive", () => import("@/pages/accomplishments"));
-const Kaalchakra      = trackedLazyPage("Goal Calendar", () => import("@/pages/kaalchakra"));
+const GoalCalendar    = trackedLazyPage("Goal Calendar", () => import("@/pages/goal-calendar"));
 const Goals           = trackedLazyPage("Goals", () => import("@/pages/goals"));
 const Promises        = trackedLazyPage("Promises", () => import("@/pages/promises"));
 const Habits          = trackedLazyPage("Daily blocks", () => import("@/pages/habits"));
@@ -217,11 +210,11 @@ function PageLoader({ route }: { route: string }) {
   if (startupStatus === 'loading') return null;
   const pageName = ({
     '/': 'Today', '/tasks': 'Tasks', '/boards': 'Matrix', '/schedule': 'Schedule',
-    '/kaalchakra': 'Goal Calendar', '/accomplishments': 'Archive', '/goals': 'Goals',
+    '/goal-calendar': 'Goal Calendar', '/accomplishments': 'Archive', '/goals': 'Goals',
     '/promises': 'Promises', '/daily-blocks': 'Daily blocks', '/habit-tracker': 'Habit tracker',
     '/analysis': 'Analysis', '/flashback': 'Flashback', '/trophies': 'Trophies',
     '/focus': 'Focus', '/settings': 'Settings', '/guide': 'Guide',
-  } as Record<string, string>)[route] ?? 'this page';
+  } as Record<string, string>)[workspaceRouteKey(route)] ?? 'this page';
   return (
     <div role="status" aria-label={`Loading ${pageName}`} className="flex min-h-[min(40vh,20rem)] items-center justify-center gap-2.5 py-8 text-sm font-medium text-muted-foreground">
       <span aria-hidden="true" className="h-4 w-4 animate-spin rounded-full border-2 border-primary/25 border-t-primary" />
@@ -248,10 +241,11 @@ function Router() {
   useEffect(() => {
     const previous = previousLocation.current;
     const now = Date.now();
-    const reactivatedTimer = routeTimers.current.get(location);
+    const locationKey = workspaceRouteKey(location);
+    const reactivatedTimer = routeTimers.current.get(locationKey);
     if (reactivatedTimer !== undefined) {
       window.clearTimeout(reactivatedTimer);
-      routeTimers.current.delete(location);
+      routeTimers.current.delete(locationKey);
     }
 
     setRetainedRoutes(routes => activateWorkspaceRoute(
@@ -272,7 +266,8 @@ function Router() {
     if (retentionMs === null) return;
     const now = Date.now();
     for (const route of retainedRoutes) {
-      if (route.location === location || route.inactiveSince === null) continue;
+      const routeKey = workspaceRouteKey(route.location);
+      if (routeKey === workspaceRouteKey(location) || route.inactiveSince === null) continue;
       const remainingMs = retentionMs - (now - route.inactiveSince);
       if (remainingMs <= 0) {
         setRetainedRoutes(routes => pruneInactiveWorkspaceRoutes(
@@ -280,8 +275,8 @@ function Router() {
         ));
         continue;
       }
-      routeTimers.current.set(route.location, window.setTimeout(() => {
-        routeTimers.current.delete(route.location);
+      routeTimers.current.set(routeKey, window.setTimeout(() => {
+        routeTimers.current.delete(routeKey);
         setRetainedRoutes(routes => pruneInactiveWorkspaceRoutes(
           routes, previousLocation.current, Date.now(), canRetainRoute, getRouteRetentionMs(),
         ));
@@ -365,31 +360,38 @@ function Router() {
     };
   }, [settings.preloadCommonScreens, settings.performanceMode]);
 
+  const activeRouteKey = workspaceRouteKey(location);
+  const routesByKey = new Map(retainedRoutes.map(route => [workspaceRouteKey(route.location), route.location]));
+  routesByKey.set(activeRouteKey, location);
+  const focusRoute = activeRouteKey.startsWith("/focus");
+
   return (
-    <div data-fit-viewport={location.startsWith("/focus")} data-screen-suspended={immersiveActive || undefined}
-      className={"workspace-route-frame w-full min-w-0 " + (location.startsWith("/focus") ? "h-full min-h-0" : "")}>
-      {[...new Set([...retainedRoutes.map(route => route.location), location])].map(route => {
-        const active = route === location;
-        return <div key={route} aria-hidden={!active} ref={node => {
+    <div data-fit-viewport={focusRoute} data-screen-suspended={immersiveActive || undefined}
+      className={"workspace-route-frame w-full min-w-0 " + (focusRoute ? "h-full min-h-0" : "")}>
+      {[...routesByKey].map(([routeKey, route]) => {
+        const active = routeKey === activeRouteKey;
+        const renderedLocation = active ? location : route;
+        return <div key={routeKey} aria-hidden={!active} ref={node => {
           // Set inert on the real element so background screens cannot receive keyboard focus.
           if (node) (node as HTMLDivElement & { inert: boolean }).inert = !active;
         }} data-route-active={active || undefined}
           data-route-inactive={!active || undefined}
-          className={"workspace-route-panel min-w-0 " + (route.startsWith("/focus") ? "h-full min-h-0" : "")}>
-          <Suspense fallback={<PageLoader route={route} />}>
-            <ErrorBoundary key={route} fallbackTitle="This tab could not load" fallbackAction="reload" onError={() => {
+          className={"workspace-route-panel min-w-0 " + (routeKey.startsWith("/focus") ? "h-full min-h-0" : "")}>
+          <Suspense fallback={<PageLoader route={routeKey} />}>
+            <ErrorBoundary key={routeKey} fallbackTitle="This tab could not load" fallbackAction="reload" onError={() => {
               const current = getStartupProgress();
               reportStartupStep('route', 'fallback', 'This screen could not open.', current.runId);
               reportStartupStep('interactive', 'fallback', 'A recovery screen is available.', current.runId);
             }}>
-              <Switch location={route}>
+              <Switch location={renderedLocation}>
                 <Route path="/"                component={Home} />
                 <Route path="/inbox"><Redirect to="/tasks" /></Route>
                 <Route path="/boards">{FEATURES.taskBoards && settings.showMatrixTab ? <Boards /> : <Redirect to="/tasks" />}</Route>
                 <Route path="/schedule"        component={Schedule} />
                 <Route path="/planner"><Redirect to="/tasks?view=grid" /></Route>
                 <Route path="/accomplishments" component={Accomplishments} />
-                <Route path="/kaalchakra"      component={Kaalchakra} />
+                <Route path="/goal-calendar"  component={GoalCalendar} />
+                <Route path="/kaalchakra"><Redirect to="/goal-calendar" /></Route>
                 <Route path="/goals"           component={Goals} />
                 <Route path="/promises"        component={Promises} />
                 <Route path="/habits"><Redirect to="/habit-tracker" /></Route>

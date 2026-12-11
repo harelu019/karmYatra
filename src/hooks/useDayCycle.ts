@@ -1,4 +1,4 @@
-import { assertTodayRitual } from '@/utils/kaalchakra';
+import { assertTodayRitual } from '@/utils/goalCalendar';
 import { useActivityDay } from "./useActivityDay";
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useState, useEffect, useMemo, useCallback, useRef } from "react";

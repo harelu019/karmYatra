@@ -3,10 +3,10 @@ import { format, getDaysInMonth } from 'date-fns';
 import { Flag } from 'lucide-react';
 import type { CalendarEvent } from '@/hooks/useCalendarEvents';
 import type { Goal } from '@/types/goals';
-import { useKaalchakraMonth } from '@/hooks/useKaalchakraMonth';
+import { useGoalCalendarMonth } from '@/hooks/useGoalCalendarMonth';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { useSettings } from '@/context/SettingsContext';
-import { hasKaalchakraCross, hasPendingKaalchakraCross, monthId, monthOffset, moveMonth } from '@/utils/kaalchakra';
+import { hasGoalCalendarCross, hasPendingGoalCalendarCross, monthId, monthOffset, moveMonth } from '@/utils/goalCalendar';
 import { parseLocalDateId } from '@/utils/localDate';
 
 export type CalendarScroll = { month: string; fraction: number } | null;
@@ -19,7 +19,7 @@ interface Props {
 }
 
 function MonthCard({ month, ...props }: Omit<Props, 'jump' | 'scroll'> & { month: string }) {
-  const history = useKaalchakraMonth(month);
+  const history = useGoalCalendarMonth(month);
   const { dayRecords, pendingReviews } = useDayCycle();
   const { settings } = useSettings();
   const date = parseLocalDateId(month)!;
@@ -50,8 +50,8 @@ function MonthCard({ month, ...props }: Omit<Props, 'jump' | 'scroll'> & { month
         const id = `${month.slice(0, 7)}-${String(day).padStart(2, '0')}`;
         const today = id === props.todayId, closed = records.get(id)?.status === 'closed';
         const queued = pending.get(id);
-        const crossed = hasKaalchakraCross(records.get(id));
-        const queuedCross = hasPendingKaalchakraCross(queued);
+        const crossed = hasGoalCalendarCross(records.get(id));
+        const queuedCross = hasPendingGoalCalendarCross(queued);
         const prepared = props.preparedDate === id && today && !crossed && !queued;
         const events = props.eventsByDate.get(id) ?? [], goals = props.deadlines.get(id) ?? [];
         const label = `${format(new Date(date.getFullYear(), date.getMonth(), day), 'EEEE, MMMM d, yyyy')}${today ? ', today' : ''}${crossed ? ', chosen cross saved' : prepared ? ', cross prepared, not yet saved' : queued ? `, review ${queued.state}` : closed ? ', review saved without a cross' : ''}${goals.length ? `, ${goals.length} goal deadlines` : ''}${events.length ? `, ${events.length} events` : ''}`;

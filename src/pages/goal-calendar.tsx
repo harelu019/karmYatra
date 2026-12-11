@@ -1,5 +1,5 @@
 import { Redirect } from 'wouter';
 
-export default function Kaalchakra() {
+export default function GoalCalendarRoute() {
   return <Redirect to="/goals?tab=calendar" replace />;
 }

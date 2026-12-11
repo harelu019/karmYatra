@@ -17,8 +17,8 @@ import { type DayReviewSection } from '@/utils/dayReviewSections';
 import { TomorrowPrioritiesPicker } from './TomorrowPrioritiesPicker';
 import { START_DAY_RECOMMENDED_PRIORITIES, toggleStartDayPriority } from '@/utils/startDayPriorities';
 import { Check, ChevronDown, Coffee, Hourglass, Sunrise, Timer, type LucideIcon } from 'lucide-react';
-import { KaalchakraExperience } from '@/components/kaalchakra/KaalchakraExperience';
-import { KaalchakraDayReview } from '@/context/KaalchakraContext';
+import { GoalCalendarExperience } from '@/components/goal-calendar/GoalCalendarExperience';
+import { GoalCalendarDayReview } from '@/context/GoalCalendarContext';
 import { EveningReviewShell } from './EveningReviewShell';
 import { activityDateId } from '@/utils/activityDay';
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect } from "react";
@@ -723,9 +723,9 @@ export function EndDayModal({ isOpen, onClose, dateId }: EndDayModalProps) {
     ),
     calendar: (
       <section aria-label="Goal Calendar">
-        <KaalchakraDayReview>
-          <KaalchakraExperience key={targetDateId} compact reviewDate={targetDateId} preparedDate={ritualDate === todayId ? ritualDate : null} onPrepare={date => { if (date === targetDateId) setRitualDate(date); }} onReset={() => setRitualDate(null)} />
-        </KaalchakraDayReview>
+        <GoalCalendarDayReview>
+          <GoalCalendarExperience key={targetDateId} compact reviewDate={targetDateId} preparedDate={ritualDate === todayId ? ritualDate : null} onPrepare={date => { if (date === targetDateId) setRitualDate(date); }} onReset={() => setRitualDate(null)} />
+        </GoalCalendarDayReview>
       </section>
     ),
     tomorrow: <Collapsible open={tomorrowExpanded} onOpenChange={setTomorrowExpanded}>

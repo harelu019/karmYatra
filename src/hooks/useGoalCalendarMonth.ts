@@ -3,13 +3,13 @@ import { collection, onSnapshot, query, where } from '@/lib/dataStore';
 import { db } from '@/lib/firebase';
 import { useAuth } from '@/context/AuthContext';
 import type { DayRecord } from '@/types/dayCycle';
-import { moveMonth } from '@/utils/kaalchakra';
+import { moveMonth } from '@/utils/goalCalendar';
 
 type State = { records: DayRecord[]; loaded: boolean; error: string | null; fromCache: boolean };
 type Entry = { state: State; listeners: Set<() => void>; stop?: () => void; used: number };
 const months = new Map<string, Entry>();
 /** One listener per mounted workspace/month; only 24 detached snapshots stay in memory. */
-export function useKaalchakraMonth(month: string) {
+export function useGoalCalendarMonth(month: string) {
   const [attempt, setAttempt] = useState(0);
   const uid = useAuth().user?.uid ?? '';
   const key = `${uid}:${month}`;

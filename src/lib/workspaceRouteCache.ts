@@ -11,6 +11,11 @@ export interface RetainedWorkspaceRoute {
   inactiveSince: number | null;
 }
 
+/** Use one retained screen per path while allowing its query string to change. */
+export function workspaceRouteKey(location: string): string {
+  return new URL(location, 'https://karmyatra.local').pathname;
+}
+
 /** Mark the visited screen active and start the unload clock for the old one. */
 export function activateWorkspaceRoute(
   routes: RetainedWorkspaceRoute[],
@@ -19,15 +24,17 @@ export function activateWorkspaceRoute(
   now: number,
   canRetain: (location: string) => boolean = isRetainableWorkspaceRoute,
 ): RetainedWorkspaceRoute[] {
-  const known = new Map(routes.filter(route => canRetain(route.location)).map(route => [route.location, route]));
-  if (previousLocation !== nextLocation && canRetain(previousLocation) && known.has(previousLocation)) {
-    const previous = known.get(previousLocation)!;
-    known.set(previousLocation, { ...previous, inactiveSince: previous.inactiveSince ?? now });
+  const known = new Map(routes.filter(route => canRetain(route.location)).map(route => [workspaceRouteKey(route.location), route]));
+  const previousKey = workspaceRouteKey(previousLocation);
+  const nextKey = workspaceRouteKey(nextLocation);
+  if (previousKey !== nextKey && canRetain(previousLocation) && known.has(previousKey)) {
+    const previous = known.get(previousKey)!;
+    known.set(previousKey, { ...previous, inactiveSince: previous.inactiveSince ?? now });
   }
   if (canRetain(nextLocation)) {
-    const next = known.get(nextLocation);
-    known.set(nextLocation, next
-      ? { ...next, inactiveSince: null }
+    const next = known.get(nextKey);
+    known.set(nextKey, next
+      ? { ...next, location: nextLocation, inactiveSince: null }
       : { location: nextLocation, inactiveSince: null });
   }
   return [...known.values()];
@@ -41,8 +48,9 @@ export function pruneInactiveWorkspaceRoutes(
   canRetain: (location: string) => boolean = isRetainableWorkspaceRoute,
   retentionMs: number | null = INACTIVE_WORKSPACE_UNMOUNT_MS,
 ): RetainedWorkspaceRoute[] {
+  const activeKey = workspaceRouteKey(activeLocation);
   return routes.filter(route =>
-    canRetain(route.location) && (route.location === activeLocation ||
+    canRetain(route.location) && (workspaceRouteKey(route.location) === activeKey ||
     retentionMs === null ||
     route.inactiveSince === null ||
     now - route.inactiveSince < retentionMs)
@@ -54,9 +62,10 @@ export function isRetainableWorkspaceRoute(
   location: string,
   visibleTabs?: { matrix: boolean; trophies: boolean },
 ): boolean {
-  if (['/inbox', '/planner', '/habits', '/habit-templates'].includes(location)) return false;
-  if (location === '/boards' && visibleTabs?.matrix === false) return false;
-  if (location === '/trophies' && visibleTabs?.trophies === false) return false;
+  const routeKey = workspaceRouteKey(location);
+  if (['/inbox', '/planner', '/habits', '/habit-templates', '/kaalchakra'].includes(routeKey)) return false;
+  if (routeKey === '/boards' && visibleTabs?.matrix === false) return false;
+  if (routeKey === '/trophies' && visibleTabs?.trophies === false) return false;
   return true;
 }
 

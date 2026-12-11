@@ -1391,7 +1391,7 @@ html.performance-mode .sidebar-glass {
 html.reduce-motion .focus-immersion button, html.reduce-motion .focus-immersive-controls button { transform: none !important; }
 @media (prefers-reduced-motion: reduce) { .focus-immersion button, .focus-immersive-controls button { transform: none !important; } }
 
-/* Kaalchakra: quiet calendar surfaces with finite, purposeful motion. */
+/* Goal Calendar: quiet calendar surfaces with finite, purposeful motion. */
 .kc-page, .kc-view { --kc-amber: 36 85% 44%; --kc-ease: cubic-bezier(.22,1,.36,1); }
 .dark .kc-page, .dark .kc-view { --kc-amber: 38 80% 70%; }
 .kc-eyebrow { font-size: 9px; font-weight: 700; letter-spacing: .17em; text-transform: uppercase; color: hsl(var(--muted-foreground)); line-height: 1.6; }

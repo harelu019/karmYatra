@@ -1,4 +1,4 @@
-import { assertTodayRitual } from '@/utils/kaalchakra';
+import { assertTodayRitual } from '@/utils/goalCalendar';
 import { computeDayTimingStatus } from '@/utils/dayScheduleTiming';
 import type { Firestore } from 'firebase/firestore';
 import { startBackgroundActivity } from './backgroundActivities';
@@ -155,6 +155,7 @@ export async function prepareDayClosure(uid: string, input: DayReviewInput, isCu
       endStatus: endTiming.status,
       ...(!daySnapshot.exists() ? { createdAt: now } : {}),
       // Clear an earlier gesture when a reopened review is saved without opting in.
+      // Keep the stored discriminator stable so older app versions still render saved crosses.
       closureRitual: input.ritual ? { kind: 'kaalchakra', acknowledgedAt: now } : null,
       intentionsForTomorrow: input.reflection.improve, summarySnapshot: closureData(input.snapshot), lastClosureId: id,
       keptTaskIds: input.tasks.filter(task => input.triage[task.id] === 'keep').map(task => task.id),

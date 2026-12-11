@@ -6,7 +6,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import { CalendarClock, Trash2, X } from 'lucide-react';
 import type { CalendarEvent, NewCalendarEvent } from '@/hooks/useCalendarEvents';
 import type { Goal } from '@/types/goals';
-import { normalizeEventInput } from '@/utils/kaalchakra';
+import { normalizeEventInput } from '@/utils/goalCalendar';
 import { useCalendarIntegration } from '@/context/CalendarIntegrationContext';
 import { calendarOccurrenceKey, calendarReminderIssue, type CalendarReminderOverride } from '@/lib/alerts/sources/calendar';
 

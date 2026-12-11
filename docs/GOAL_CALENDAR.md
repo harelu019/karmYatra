@@ -1,6 +1,6 @@
-# Kaalchakra
+# Goal Calendar
 
-Kaalchakra (the wheel of time) connects existing goals to a continuous calendar and an evening closure ritual. The route is `/kaalchakra`, also available next to Goals in the sidebar and through command search. Press **G then L** to open it. The shortcut appears in keyboard help and can be remapped in Settings. On mobile it is in More navigation.
+Goal Calendar connects existing goals to a continuous calendar and an evening closure ritual. The route is `/goal-calendar`, also available next to Goals in the sidebar and through command search. The former `/kaalchakra` route redirects to the new route so existing bookmarks continue to work. Press **G then L** to open it. The shortcut appears in keyboard help and can be remapped in Settings. On mobile it is in More navigation.
 
 ## Product behaviour
 
@@ -17,9 +17,9 @@ Kaalchakra (the wheel of time) connects existing goals to a continuous calendar 
 
 ## Implementation
 
-Existing collections remain the source of truth. Optional goal fields `showInKaalchakra` and `kaalchakraPinnedAt` are additive; optional `calendarEvents.goalIds` connects events to existing goals. `dayRecords.closureRitual` records the gesture's acknowledgement timestamp when it accompanies a saved review; null explicitly records a review saved without a cross. Existing backups already preserve these fields; no new persistent collection or backup format is introduced.
+Existing collections remain the source of truth. Goal Calendar uses optional goal fields `showInGoalCalendar` and `goalCalendarPinnedAt`; optional `calendarEvents.goalIds` connects events to existing goals. The goal adapter also reads and writes legacy `showInKaalchakra` and `kaalchakraPinnedAt` fields for compatibility with existing devices and older app versions. `dayRecords.closureRitual` records the gesture's acknowledgement timestamp when it accompanies a saved review; null explicitly records a review saved without a cross. Its stored `kind: "kaalchakra"` discriminator and the `kaalchakraSelection` device-cache key remain stable for backward compatibility. Existing backups already preserve these fields; no new persistent collection or backup format is introduced.
 
-KaalchakraContext shares goal perspective across the route, review card and spotlight. Selection is cached per workspace. Existing Goals and Calendar providers supply shared data.
+`GoalCalendarContext` shares goal perspective across the route, review card and spotlight. Selection is cached per workspace. Existing Goals and Calendar providers supply shared data.
 
 ContinuousCalendar uses fixed six-week month geometry and a small overscan window. It renders nearby months rather than every day until a distant deadline. Month history readers share one subscription per workspace/month, release it after the last consumer leaves, and retain at most 24 detached snapshots. Recent day history keeps its existing 60-record limit. Request errors offer retry; cached history is identified in the UI.
 
@@ -39,12 +39,12 @@ Type checking, the existing automated suite, and a production build passed durin
 
 ## Acceptance checks for the owner
 
-1. Open Kaalchakra, link two existing goals, change a deadline and pin one. Confirm Goals reflects the date change and all-goal/single-goal perspectives stay consistent.
+1. Open Goal Calendar, link two existing goals, change a deadline and pin one. Confirm Goals reflects the date change and all-goal/single-goal perspectives stay consistent.
 2. Scroll through several months, jump to a far year, return to Today, and resize the window. Check weekday alignment, no duplicated off-month dates, and a bounded number of mounted months.
 3. Drag to yesterday/tomorrow and cancel a drag. Then place the cross on today, complete a journal, expand, scroll, minimize and return. Confirm the draft and selections survive and cancellation never permanently crosses today.
 4. Complete the day and inspect all goal views. Close/reopen the app while a review is waiting to save. Check pending/conflict presentation and that retry never repeats task triage.
 5. Leave a review open across midnight. Confirm only the new local date accepts a new gesture while the historical review text remains intact.
-6. Create all-day and timed events in Kaalchakra. Edit them from Schedule and confirm the event stays an event, retains its identity, and appears in the correct goal view. Check Google details are read-only.
+6. Create all-day and timed events in Goal Calendar. Edit them from Schedule and confirm the event stays an event, retains its identity, and appears in the correct goal view. Check Google details are read-only.
 7. Delete or unlink a goal and confirm other event links and the event itself survive. Check local device workspace and signed-in workspace independently.
 8. Navigate dialogs by keyboard, close nested layers with Escape, and check focus returns to their openers. Review a narrow phone layout, light/dark themes, reduced motion and performance mode.
 9. Export and restore a backup and confirm goal visibility/pin, event links and closure metadata survive.

@@ -40,9 +40,9 @@ A full audit of the codebase, production build artifacts (`dist-web/assets/`), `
    - **Alternative:** CSS grid-row collapse or CSS transition on exit (`useExitRetainedValue` already exists in `src/components/ui/use-exit-retained-value.ts`!). Avoid `layout="position"` on long lists, which measures every sibling's layout box on add/remove.
 4. **Drag-to-Reorder (`DayReviewSectionsEditor.tsx`) & Draggable Floating Pill (`GlobalFloatingTimer.tsx`)**:
    - **Alternative:** `DayReviewSectionsEditor` only reorders ~5–7 settings items (`Reorder.Group` + `useDragControls`); `GlobalFloatingTimer` only drags one fixed card (`useDragControls` + `dragConstraints`). Both can use a **~40-line PointerEvents hook** (`setPointerCapture`, `translate3d`, viewport clamping—just like `useTaskReorderGesture` already used elsewhere in the app!).
-5. **Truly Complex Spring / Spatial Components (`KaalchakraExperience.tsx`, `GoalWallBoard.tsx`, `FocusTimerView.tsx`, `AppSidebar.tsx`)**:
+5. **Truly Complex Spring / Spatial Components (`GoalCalendarExperience.tsx`, `GoalWallBoard.tsx`, `FocusTimerView.tsx`, `AppSidebar.tsx`)**:
    - **Option A (Zero `framer-motion`):** Migrate the remaining 3–4 shared-element (`layoutId`) indicators (`AppSidebar` selection marker, `TaskListToolbar`, `FocusTimerView` tabs) to CSS transitions / View Transitions API / CSS `transform`, and **uninstall `framer-motion` completely (`-118 KB` min)**.
-   - **Option B (Hybrid LazyMotion):** Remove `MotionConfig` from `src/App.tsx`, migrate 70+ trivial files to CSS, and use `<LazyMotion features={domAnimation}>` (`~15 KB` async) ONLY inside `GoalWallBoard` / `Kaalchakra` if bespoke physics are kept.
+   - **Option B (Hybrid LazyMotion):** Remove `MotionConfig` from `src/App.tsx`, migrate 70+ trivial files to CSS, and use `<LazyMotion features={domAnimation}>` (`~15 KB` async) ONLY inside `GoalWallBoard` / `Goal Calendar` if bespoke physics are kept.
 
 ### 2.2 Replacing `recharts` (`440 KB` min `vendor-charts`) with Bespoke SVG/CSS Charts
 `recharts` + `victory-vendor` + `d3-*` accounts for **`440 KB`** of minified JS (`dist-web/assets/vendor-charts-*.js`)—almost as large as React + Radix combined—yet is imported in **only two files**:
@@ -73,7 +73,7 @@ Verified import counts across `src/`:
   - `react-resizable-panels` (only imported in unused `src/components/ui/resizable.tsx`)
   - `src/components/ui/chart.tsx` (`0` consumers)
 - **Single-consumer heavy UI packages worth reviewing**:
-  - `react-day-picker` (`~96 KB` combined with `date-fns` in `vendor-dates`): only used in `src/components/ui/calendar.tsx` -> `src/components/tasks/TaskDateOptions.tsx`. Worth evaluating if `TaskDateOptions` needs full `react-day-picker` or a sleek 40-line month grid (we already use custom calendar grids in `kaalchakra`!).
+  - `react-day-picker` (`~96 KB` combined with `date-fns` in `vendor-dates`): only used in `src/components/ui/calendar.tsx` -> `src/components/tasks/TaskDateOptions.tsx`. Worth evaluating if `TaskDateOptions` needs full `react-day-picker` or a sleek 40-line month grid (we already use custom calendar grids in Goal Calendar!).
   - `cmdk`: only used in `src/components/capture/CommandPalette.tsx` (reasonable to keep or replace with a tiny ARIA `role="listbox"` filter if purging `vendor-misc`).
 
 ### 2.4 GPU Compositing, Blur Filters & Paint Layers
@@ -106,8 +106,8 @@ Verified import counts across `src/`:
 
 ### 3.2 Unbounded Firestore Subscriptions & Synchronous `localStorage` Serialization
 1. **9 Global Eager Providers (`src/components/AppDataProviders.tsx:88`)**:
-   - Every authenticated launch mounts `CalendarIntegration`, `Tasks`, `FocusSessions`, `ChillSessions`, `Categories`, `Goals`, `DayCycle`, `Reflections`, and `Kaalchakra` simultaneously, blocking initial `dataReady` readiness and subscribing to full collections.
-   - `Kaalchakra` and `AnalysisReports` / historical `Reflections` & `FocusSessions` don't need full multi-year histories on initial `/` Today boot.
+   - Every authenticated launch mounts `CalendarIntegration`, `Tasks`, `FocusSessions`, `ChillSessions`, `Categories`, `Goals`, `DayCycle`, `Reflections`, and `Goal Calendar` simultaneously, blocking initial `dataReady` readiness and subscribing to full collections.
+   - Goal Calendar and `AnalysisReports` / historical `Reflections` & `FocusSessions` don't need full multi-year histories on initial `/` Today boot.
 2. **Unbounded `onSnapshot` Queries**:
    - `src/hooks/useFocusSessions.ts:113`: `query(colRef, orderBy("startedAt", "desc"))` — fetches **all lifetime sessions** in realtime.
    - `src/hooks/useReflections.ts:69`: `query(reflectionsRef, orderBy("date", "desc"))` — fetches **all lifetime journals** in realtime.
@@ -155,8 +155,8 @@ Verified import counts across `src/`:
 Before making any code edits, let's align on 4 key engineering trade-offs:
 
 1. **Motion Strategy (`framer-motion`, `118 KB`, 75 files):**
-   - *Option A (Purge completely):* Migrate all 75 files to CSS transitions/keyframes (`ui-system.css`) + tiny PointerEvents drag (`~40 lines`). `GoalWallBoard` / `Kaalchakra` lose complex spring physics but keep smooth CSS transitions. Saves **`118 KB` JS** + zero runtime dependency.
-   - *Option B (`LazyMotion` hybrid):* Convert ~70 simple files to CSS, keep `<LazyMotion features={domAnimation}>` (`~15 KB`, loaded async) strictly for `GoalWallBoard`, `Kaalchakra`, and `AppSidebar` shared-element tabs.
+   - *Option A (Purge completely):* Migrate all 75 files to CSS transitions/keyframes (`ui-system.css`) + tiny PointerEvents drag (`~40 lines`). `GoalWallBoard` / Goal Calendar lose complex spring physics but keep smooth CSS transitions. Saves **`118 KB` JS** + zero runtime dependency.
+   - *Option B (`LazyMotion` hybrid):* Convert ~70 simple files to CSS, keep `<LazyMotion features={domAnimation}>` (`~15 KB`, loaded async) strictly for `GoalWallBoard`, Goal Calendar, and `AppSidebar` shared-element tabs.
 2. **Chart Strategy (`recharts`, `440 KB`, 2 files):**
    - *Option A (Full custom SVG/CSS primitives):* Remove `recharts` + `victory-vendor` + `d3-*` completely (`-440 KB`), building bespoke accessible SVG/Flex bars, SVG donut, and SVG dual-line trend chart matching the exact current colors & tooltips.
    - *Option B (Keep Recharts):* Keep as-is (it's already lazy-loaded inside `analysis` and `focus`), only fixing `<ResponsiveContainer>` resize churn.

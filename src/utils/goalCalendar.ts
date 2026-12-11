@@ -7,15 +7,35 @@ import { parseLocalDateId, toLocalDateId } from './localDate';
 import { isArchivedCommitment } from './commitmentStatus';
 
 /** Closing a review and deliberately crossing a calendar day are separate choices. */
-export function hasKaalchakraCross(record?: Pick<DayRecord, 'status' | 'closureRitual'>): boolean {
+export function hasGoalCalendarCross(record?: Pick<DayRecord, 'status' | 'closureRitual'>): boolean {
+  // The stored discriminator remains legacy so older app versions keep recognizing the ritual.
   return record?.status === 'closed' && record.closureRitual?.kind === 'kaalchakra';
 }
 
-export function hasPendingKaalchakraCross(review?: PendingDayClosure): boolean {
+export function hasPendingGoalCalendarCross(review?: PendingDayClosure): boolean {
   return Boolean(review?.writes.some(write => {
     const ritual = write.patch.closureRitual as DayRecord['closureRitual'];
     return write.collection === 'dayRecords' && write.id === review.dateId && ritual?.kind === 'kaalchakra';
   }));
+}
+
+export interface GoalCalendarFieldData {
+  showInGoalCalendar?: unknown;
+  goalCalendarPinnedAt?: unknown;
+  showInKaalchakra?: unknown;
+  kaalchakraPinnedAt?: unknown;
+}
+
+/** Read both names while older goal documents and device caches are still in use. */
+export function normalizeGoalCalendarFields(data: GoalCalendarFieldData) {
+  return {
+    showInGoalCalendar: typeof data.showInGoalCalendar === 'boolean'
+      ? data.showInGoalCalendar
+      : data.showInKaalchakra === true,
+    goalCalendarPinnedAt: typeof data.goalCalendarPinnedAt === 'string'
+      ? data.goalCalendarPinnedAt
+      : typeof data.kaalchakraPinnedAt === 'string' ? data.kaalchakraPinnedAt : undefined,
+  };
 }
 
 export function goalDeadlineId(value?: string): string | null {
@@ -45,18 +65,18 @@ export function countdownLabel(goal: Goal, todayId: string): string {
   return distance.months ? `${distance.months} ${distance.months === 1 ? 'month' : 'months'}${distance.remainder ? ` · ${distance.remainder} ${distance.remainder === 1 ? 'day' : 'days'}` : ''}` : `${distance.days} ${distance.days === 1 ? 'day' : 'days'}`;
 }
 
-export function primaryKaalchakraGoal(goals: Goal[], todayId: string): Goal | undefined {
+export function primaryGoalCalendarGoal(goals: Goal[], todayId: string): Goal | undefined {
   const active = goals.filter(goal => goal.status === 'active' && goalDeadlineId(goal.deadline));
-  const pinned = active.filter(goal => goal.kaalchakraPinnedAt).sort((a, b) => b.kaalchakraPinnedAt!.localeCompare(a.kaalchakraPinnedAt!) || a.id.localeCompare(b.id));
+  const pinned = active.filter(goal => goal.goalCalendarPinnedAt).sort((a, b) => b.goalCalendarPinnedAt!.localeCompare(a.goalCalendarPinnedAt!) || a.id.localeCompare(b.id));
   return pinned[0] ?? active.filter(goal => goalDeadlineId(goal.deadline)! >= todayId).sort((a, b) => goalDeadlineId(a.deadline)!.localeCompare(goalDeadlineId(b.deadline)!))[0] ?? active[0];
 }
 
-export function getKaalchakraGoalSelection(goals: Goal[], selection: string, calendarId: string, { excludeArchived = false } = {}) {
+export function getGoalCalendarSelection(goals: Goal[], selection: string, calendarId: string, { excludeArchived = false } = {}) {
   const availableGoals = excludeArchived ? goals.filter(goal => !isArchivedCommitment(goal)) : goals;
-  const linkedGoals = availableGoals.filter(goal => goal.showInKaalchakra);
+  const linkedGoals = availableGoals.filter(goal => goal.showInGoalCalendar);
   const selectedId = linkedGoals.some(goal => goal.id === selection) ? selection : 'all';
   const selectedGoals = selectedId === 'all' ? linkedGoals : linkedGoals.filter(goal => goal.id === selectedId);
-  const primary = selectedId === 'all' ? primaryKaalchakraGoal(linkedGoals, calendarId) : selectedGoals[0];
+  const primary = selectedId === 'all' ? primaryGoalCalendarGoal(linkedGoals, calendarId) : selectedGoals[0];
   return { goals: availableGoals, linkedGoals, selectedGoals, selectedId, primary };
 }
 

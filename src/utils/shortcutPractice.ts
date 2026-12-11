@@ -79,7 +79,7 @@ const METADATA_LIST: PracticeShortcutMeta[] = [
   { id: 'nav:f', track: 'navigation', guided: false, order: 35, prompt: 'Use the chord to open Flashback.', outcome: 'Navigated to Flashback.' },
   { id: 'nav:y', track: 'navigation', guided: false, order: 36, prompt: 'Use the chord to open Trophies.', outcome: 'Navigated to Trophies.' },
   { id: 'nav:b', track: 'navigation', guided: false, order: 37, prompt: 'Use the chord to open Task Matrix.', outcome: 'Navigated to Task Matrix.' },
-  { id: 'nav:kaalchakra', track: 'navigation', guided: false, order: 38, prompt: 'Use the chord to open Goal Calendar.', outcome: 'Navigated to Goal Calendar.' },
+  { id: 'nav:goal-calendar', track: 'navigation', guided: false, order: 38, prompt: 'Use the chord to open Goal Calendar.', outcome: 'Navigated to Goal Calendar.' },
   { id: 'nav:,', track: 'navigation', guided: false, order: 39, prompt: 'Use the chord to open Settings.', outcome: 'Navigated to Settings.' },
   { id: 'nav:challenges', track: 'navigation', guided: false, order: 40, prompt: 'Use the chord to open Today’s Challenges.', outcome: 'Opened Today’s Challenges.' },
   { id: 'nav:start-day', track: 'navigation', guided: false, order: 41, prompt: 'Use the chord to open Start Day planning.', outcome: 'Opened Start Day.' },
@@ -157,9 +157,10 @@ export const PRACTICE_SHORTCUT_CATALOG: Record<string, PracticeShortcutMeta> = O
 );
 
 export function getPracticeMeta(id: string): PracticeShortcutMeta {
+  const canonicalId = id === 'nav:kaalchakra' ? 'nav:goal-calendar' : id;
   return (
-    PRACTICE_SHORTCUT_CATALOG[id] ?? {
-      id,
+    PRACTICE_SHORTCUT_CATALOG[canonicalId] ?? {
+      id: canonicalId,
       track: id.startsWith('focus:')
         ? 'focus'
         : id.startsWith('schedule:') || id.startsWith('day:')

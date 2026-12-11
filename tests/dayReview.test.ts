@@ -10,7 +10,7 @@ import { closureData, planTaskTriage, restoreTaskTriage, taskTriagePatch, valida
 import { buildDayReviewSummary, focusSecondsWithin, getReviewDayBounds } from '../src/utils/dayReviewSummary';
 import type { SegmentTask } from '../src/types/tasks';
 import type { FocusSession } from '../src/types/focus';
-import { hasKaalchakraCross } from '../src/utils/kaalchakra';
+import { hasGoalCalendarCross } from '../src/utils/goalCalendar';
 import type { DayRecord } from '../src/types/dayCycle';
 import { projectRecurringTasks } from '../src/utils/taskRecurrence';
 
@@ -40,7 +40,7 @@ test('closure creates projected occurrences, reflection and day in one atomic tr
   assert.equal('scheduledTime' in saved, false);
   assert.equal((await getDoc(ref('reflections', intent.dateId))).data()?.good, 'Kept going');
   assert.equal((await getDoc(ref('dayRecords', intent.dateId))).data()?.status, 'closed');
-  assert.equal(hasKaalchakraCross((await getDoc(ref('dayRecords', intent.dateId))).data() as DayRecord), false);
+  assert.equal(hasGoalCalendarCross((await getDoc(ref('dayRecords', intent.dateId))).data() as DayRecord), false);
 });
 
 test('a reopened review saved without the ritual clears the earlier cross on replay', async () => {
@@ -56,7 +56,7 @@ test('a reopened review saved without the ritual clears the earlier cross on rep
   const day = (await getDoc(ref('dayRecords', intent.dateId))).data() as DayRecord;
   assert.equal(day.status, 'closed');
   assert.equal(day.closureRitual, null);
-  assert.equal(hasKaalchakraCross(day), false);
+  assert.equal(hasGoalCalendarCross(day), false);
 });
 
 test('paused focus commits with day closure, remains idempotent, and rejects later edits', async () => {
@@ -192,7 +192,7 @@ test('historical summaries use target-day habits and priorities without duplicat
   assert.equal(summary.topPrioritiesTotal, 1);
 });
 
-test('Kaalchakra closure metadata and reflection survive queue persistence and replay together', async () => {
+test('Goal Calendar closure metadata and reflection survive queue persistence and replay together', async () => {
   const intent = makeIntent('2029-01-13');
   const day = intent.writes.find(write => write.collection === 'dayRecords')!;
   day.patch.closureRitual = { kind: 'kaalchakra', acknowledgedAt: '2029-01-13T20:00:00Z' };

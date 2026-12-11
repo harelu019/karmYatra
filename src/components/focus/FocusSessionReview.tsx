@@ -10,6 +10,7 @@ import { habitCompletionSuggestions } from '@/utils/focusHabitWork';
 const LazyFocusRatingModal = React.lazy(() => import('./FocusRatingModal').then((module) => ({ default: module.FocusRatingModal })));
 
 type Submit = (rating?: number, note?: string, completedHabitIds?: string[]) => void;
+type FocusSessionReviewProps = { onPendingWriteChange?: (pending: boolean) => void };
 
 function PendingFocusReview({ session, onSubmit }: { session: NewFocusSessionInput; onSubmit: Submit }) {
   const { savedHabits, historyLogs } = useHabits();
@@ -26,7 +27,7 @@ function PendingFocusReview({ session, onSubmit }: { session: NewFocusSessionInp
   );
 }
 
-export function FocusSessionReview() {
+export function FocusSessionReview({ onPendingWriteChange }: FocusSessionReviewProps) {
   const { isLocalWorkspace } = useAuth();
   const { addSession } = useFocusSessions();
   const timer = useFocusTimer();
@@ -49,6 +50,10 @@ export function FocusSessionReview() {
     return () => window.clearTimeout(timeout);
   }, [sessionSync]);
 
+  React.useEffect(() => {
+    if (!sessionSync) onPendingWriteChange?.(false);
+  }, [sessionSync, onPendingWriteChange]);
+
   const pendingSession = timer.pendingRatingSession;
   const persistSessionInBackground = React.useCallback((session: NonNullable<typeof pendingSession>) => {
     const sessionId = session.recordId ?? `${session.startedAt}:${session.endedAt}`;
@@ -59,7 +64,10 @@ export function FocusSessionReview() {
     currentSyncId.current = sessionId;
     const report = (status: NonNullable<typeof sessionSync>['status'], attempt: number) => {
       // An older queued write can settle after a more recent focus session.
-      if (currentSyncId.current === sessionId) setSessionSync({ id: sessionId, status, attempt });
+      if (currentSyncId.current === sessionId) {
+        setSessionSync({ id: sessionId, status, attempt });
+        onPendingWriteChange?.(true);
+      }
     };
     const save = (async () => {
       let lastError: unknown;
@@ -82,7 +90,7 @@ export function FocusSessionReview() {
     });
     inFlightSessionSaves.current.set(sessionId, save);
     return save;
-  }, [addSession]);
+  }, [addSession, onPendingWriteChange]);
 
   const handleRatingSubmit = (rating?: number, note?: string, completedHabitIds?: string[]) => {
     const session = timer.pendingRatingSession;

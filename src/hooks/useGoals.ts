@@ -17,14 +17,15 @@ import { useAuth } from '../context/AuthContext';
 import { localCache } from '../lib/localCache';
 import type { Goal, GoalTerm, NewGoal } from '../types/goals';
 import { normalizeGoalHealth, termFromHorizon } from '../types/goals';
+import { normalizeGoalCalendarFields } from '@/utils/goalCalendar';
 
 export interface GoalUpdate {
   images?: CommitmentImage[];
   title?: string;
   term?: GoalTerm;
   showInHeader?: boolean;
-  showInKaalchakra?: boolean;
-  kaalchakraPinnedAt?: string | null;
+  showInGoalCalendar?: boolean;
+  goalCalendarPinnedAt?: string | null;
   wallColumn?: number;
   health?: Goal['health'];
   status?: Goal['status'];
@@ -49,7 +50,7 @@ function normalizeCachedGoals(cached: Goal[] | null): Goal[] | null {
     term: goal.term === 'short' || goal.term === 'long' ? goal.term : termFromHorizon(goal.horizon),
     health: normalizeGoalHealth(goal.health),
     showInHeader: goal.showInHeader === true,
-    showInKaalchakra: goal.showInKaalchakra === true,
+    ...normalizeGoalCalendarFields(goal),
   })).sort((a, b) => (Number.isFinite(a.order) ? a.order : 0) - (Number.isFinite(b.order) ? b.order : 0) || a.createdAt.localeCompare(b.createdAt));
 }
 
@@ -124,8 +125,7 @@ function useGoalsState() {
             horizon: data.horizon || 'weekly',
             term: data.term === 'short' || data.term === 'long' ? data.term : termFromHorizon(data.horizon),
             showInHeader: data.showInHeader === true,
-            showInKaalchakra: data.showInKaalchakra === true,
-            kaalchakraPinnedAt: typeof data.kaalchakraPinnedAt === "string" ? data.kaalchakraPinnedAt : undefined,
+            ...normalizeGoalCalendarFields(data),
             wallColumn: typeof data.wallColumn === 'number' ? data.wallColumn : undefined,
             workHistory: data.workHistory ?? undefined,
             deadline: data.deadline || undefined,
@@ -201,8 +201,15 @@ function useGoalsState() {
       payload.term = updates.term;
       payload.horizon = updates.term === 'long' ? 'ultimate' : 'weekly';
     }
-    if (updates.showInKaalchakra !== undefined) payload.showInKaalchakra = updates.showInKaalchakra;
-    if (updates.kaalchakraPinnedAt !== undefined) payload.kaalchakraPinnedAt = updates.kaalchakraPinnedAt || deleteField();
+    if (updates.showInGoalCalendar !== undefined) {
+      payload.showInGoalCalendar = updates.showInGoalCalendar;
+      // Keep older app versions in sync while they still read the original field.
+      payload.showInKaalchakra = updates.showInGoalCalendar;
+    }
+    if (updates.goalCalendarPinnedAt !== undefined) {
+      payload.goalCalendarPinnedAt = updates.goalCalendarPinnedAt || deleteField();
+      payload.kaalchakraPinnedAt = updates.goalCalendarPinnedAt || deleteField();
+    }
     if (updates.showInHeader !== undefined) payload.showInHeader = updates.showInHeader;
     if (updates.wallColumn !== undefined) payload.wallColumn = updates.wallColumn;
     if (updates.health !== undefined) payload.health = updates.health;

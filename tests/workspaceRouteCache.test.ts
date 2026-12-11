@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { DEFAULT_SETTINGS } from '../src/lib/settingsRegistry';
 import {
   activateWorkspaceRoute, INACTIVE_WORKSPACE_UNMOUNT_MS, isRetainableWorkspaceRoute,
-  pruneInactiveWorkspaceRoutes, shouldPreloadWorkspaceRoutes, workspaceRouteRetentionMs,
+  pruneInactiveWorkspaceRoutes, shouldPreloadWorkspaceRoutes, workspaceRouteKey, workspaceRouteRetentionMs,
 } from '../src/lib/workspaceRouteCache';
 
 test('inactive workspace screens keep a ten-second return window, then unmount', () => {
@@ -36,6 +36,15 @@ test('returning before the timeout cancels unloading and restarts the old screen
   assert.deepEqual(pruneInactiveWorkspaceRoutes(today, '/', 10_500), [
     { location: '/', inactiveSince: null },
   ]);
+});
+
+test('query-string navigation reuses the same retained screen and keeps its active route current', () => {
+  const allTasks = [{ location: '/tasks?view=all', inactiveSince: null }];
+  const todayTasks = activateWorkspaceRoute(allTasks, '/tasks?view=all', '/tasks?view=today', 100);
+
+  assert.equal(workspaceRouteKey('/tasks?view=today#top'), '/tasks');
+  assert.deepEqual(todayTasks, [{ location: '/tasks?view=today', inactiveSince: null }]);
+  assert.deepEqual(pruneInactiveWorkspaceRoutes(todayTasks, '/tasks?view=today', 60_000), todayTasks);
 });
 
 test('low resource mode skips optional route preloading', () => {
@@ -70,6 +79,9 @@ test('workspace shell wires retention to timeouts, focus recovery, and shared pr
   assert.match(shell, /document\.addEventListener\('visibilitychange', pruneExpiredScreens\)/);
   assert.match(shell, /window\.addEventListener\('focus', pruneExpiredScreens\)/);
   assert.match(shell, /data-route-inactive=\{!active \|\| undefined\}/);
+  assert.match(shell, /routesByKey\.set\(activeRouteKey, location\)/);
+  assert.match(shell, /const renderedLocation = active \? location : route/);
+  assert.match(shell, /key=\{routeKey\}/);
 
   // Shared data and the single focus timer stay outside route panels that the separate setting unloads.
   assert.match(shell, /<AppDataProviders key=\{uid\}>[\s\S]*?<FocusTimerProvider>[\s\S]*?<MainLayout[\s\S]*?<Router \/>[\s\S]*?<\/FocusTimerProvider>[\s\S]*?<\/AppDataProviders>/);
@@ -78,7 +90,10 @@ test('workspace shell wires retention to timeouts, focus recovery, and shared pr
 test('redirect-only URLs are not held as hidden workspace screens', () => {
   assert.equal(isRetainableWorkspaceRoute('/tasks'), true);
   assert.equal(isRetainableWorkspaceRoute('/inbox'), false);
+  assert.equal(isRetainableWorkspaceRoute('/inbox?source=legacy'), false);
   assert.equal(isRetainableWorkspaceRoute('/planner'), false);
+  assert.equal(isRetainableWorkspaceRoute('/planner?view=grid'), false);
+  assert.equal(isRetainableWorkspaceRoute('/kaalchakra?year=2025'), false);
   assert.equal(isRetainableWorkspaceRoute('/boards', { matrix: false, trophies: true }), false);
   assert.equal(isRetainableWorkspaceRoute('/boards', { matrix: true, trophies: true }), true);
   assert.equal(isRetainableWorkspaceRoute('/trophies', { matrix: true, trophies: false }), false);
