@@ -2,6 +2,7 @@ import { CalendarClock, X } from 'lucide-react';
 import { lazy, Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useSettings } from '@/context/SettingsContext';
 import { openKeyboardOverlay, shortcutHint, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
 import { TODAY_AGENDA_CLOSED } from '@/utils/todayAgendaDrop';
@@ -14,7 +15,9 @@ export function TodayAgenda() {
   const [request, setRequest] = useState<{ id: string }>();
   const panel = useRef<HTMLElement>(null);
   const trigger = useRef<HTMLButtonElement>(null);
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const { settings } = useSettings();
   const showHints = useShortcutHints(settings);
   const hint = showHints ? shortcutHint(settings, 'quickSchedule') : '';

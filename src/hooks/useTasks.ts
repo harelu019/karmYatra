@@ -8,6 +8,7 @@ import { normalizeTaskTitle } from "@/utils/taskTitle";
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
 import { blockTaskLinkPatch, type BlockTaskLinkChange } from '@/utils/blockTaskLinks';
 import { useActivityDay } from "./useActivityDay";
+import { useOptionalDayCycle } from "./useDayCycle";
 import { createContext, createElement, useContext, type ReactNode } from "react";
 import { useEffect, useMemo, useState, useCallback, useRef } from 'react';
 import {
@@ -188,7 +189,9 @@ function useTasksState(): UseTasksReturn {
   const [redoCount, setRedoCount] = useState(0);
   const historyBusy = useRef(false);
   const bulkEditInProgress = useRef(false);
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const commandContext: TaskCommandContext = {
     database: db, workspaceUid: uid, todayId,
     isCurrentWorkspace: () => activeUid.current === uid,
@@ -851,6 +854,14 @@ function useTasksState(): UseTasksReturn {
     if (options?.recordUndo !== false) rememberUndo(action);
     return action.changes.length > 0 || Boolean(options?.sideEffect);
   };
+  const promoteTasksToTopRef = useRef(promoteTasksToTopForDate);
+  promoteTasksToTopRef.current = promoteTasksToTopForDate;
+  const registerTaskPriorityPromoter = dayCycle?.registerTaskPriorityPromoter;
+  useEffect(() => {
+    if (!registerTaskPriorityPromoter) return;
+    return registerTaskPriorityPromoter((dateId, priorityIds, options) =>
+      promoteTasksToTopRef.current(dateId, priorityIds, options));
+  }, [registerTaskPriorityPromoter]);
 
   const setTaskQuadrant = async (taskId: string, quadrant: SegmentTask['matrixQuadrant'] | null) => {
     await editTask(taskId, { matrixQuadrant: quadrant });

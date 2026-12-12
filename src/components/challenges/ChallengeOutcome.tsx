@@ -27,18 +27,21 @@ export function ChallengeOutcome({ status }: { status: ChallengeStatus }) {
   </span>;
 }
 
-export function ChallengeOutcomeControls({ title, status, busy, onChange }: {
+export function ChallengeOutcomeControls({ title, status, busy, disabled, disabledReason, onChange }: {
   title: string;
   status: ChallengeStatus;
   busy?: boolean;
+  disabled?: boolean;
+  disabledReason?: string;
   onChange: (status: ChallengeStatus) => Promise<boolean | undefined>;
 }) {
-  return <div role="group" aria-label={`Outcome for ${title}`} className="flex flex-wrap gap-1">
+  const locked = Boolean(busy || disabled);
+  return <div role="group" aria-label={`Outcome for ${title}`} className="flex flex-wrap items-center gap-1">
     {CHALLENGE_STATUSES.map(option => (
-      <Button key={option} type="button" size="sm" variant="outline" disabled={busy} aria-pressed={status === option}
+      <Button key={option} type="button" size="sm" variant="outline" disabled={locked} title={disabled ? disabledReason : undefined} aria-pressed={status === option}
         className={cn('min-h-8 px-2.5 shadow-none', status === option && selectedStatusButtonColors[option])}
         onClick={event => {
-          if (status === option) return;
+          if (locked || status === option) return;
           const button = event.currentTarget;
           void onChange(option).then(saved => {
             if (saved && option === 'met' && button.isConnected) fireConfettiAtElement(button, 34);

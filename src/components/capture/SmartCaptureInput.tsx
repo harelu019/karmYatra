@@ -7,6 +7,7 @@ import { toast } from '@/lib/toast';
 import { useAuth } from '@/context/AuthContext';
 import { captureDraftSignature, captureDraftKey, captureDefaultsKey, readCaptureDraft, readCaptureDefaults, reusableCaptureFields, type CaptureFields } from '@/lib/taskCaptureStorage';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { formatTaskDate } from '@/utils/taskLists';
 import { TASK_CAPTURE_SYNTAX_GROUPS } from '@/utils/taskSearchQuery';
 import React, { useState, useMemo, useRef, useEffect, useLayoutEffect, useId } from "react";
@@ -94,7 +95,9 @@ export function SmartCaptureInput({
   const [entryHovered, setEntryHovered] = useState(false);
   const { user } = useAuth();
   const { settings } = useSettings();
-  const { todayId: activityTodayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const activityTodayId = dayCycle?.activeDayId ?? clockTodayId;
   const defaultSeed = useMemo(
     () =>
       buildDefaultCaptureSeed({

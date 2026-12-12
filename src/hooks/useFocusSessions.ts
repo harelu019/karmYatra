@@ -29,6 +29,7 @@ import { toast } from "@/lib/toast";
 import { HOT_DATA_WINDOW_DAYS } from '@/utils/analysisHistoryWindow';
 import { getGoalFocusSeconds } from '@/utils/goalFocusTotals';
 import { acquireHistoryLease, createHistoryLeaseScope, type HistoryLease, type HistoryLeaseScope } from '@/utils/historyLease';
+import { useOptionalDayCycle } from './useDayCycle';
 
 export interface NewFocusSessionInput {
   recordId?: string;
@@ -521,7 +522,8 @@ function useFocusSessionsState() {
   /** Totals explicit goal-linked focus logs without inferring work from task completion. */
   const getFocusSecondsForGoal = (goalId: string): number => getGoalFocusSeconds(sessions, goalId);
 
-  const todayFocusDateId = getFocusDateId(new Date(), settings.dayBoundaryHour);
+  const dayCycle = useOptionalDayCycle();
+  const todayFocusDateId = dayCycle?.activeDayId ?? getFocusDateId(new Date(), settings.dayBoundaryHour);
   const todayFocusSeconds = useMemo(() => {
     return sessions
       .filter(

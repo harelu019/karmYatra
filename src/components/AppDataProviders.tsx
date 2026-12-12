@@ -85,7 +85,7 @@ function StartupReadinessTracker() {
 
 /** One owner per shared dataset; navigation never tears down these subscriptions. */
 export function AppDataProviders({ children }: { children: ReactNode }) {
-  return <CalendarIntegrationProvider><TasksProvider><FocusSessionsProvider><ChillSessionsProvider><CategoriesProvider><GoalsProvider><DayCycleProvider><ReflectionsProvider>
+  return <CalendarIntegrationProvider><DayCycleProvider><TasksProvider><FocusSessionsProvider><ChillSessionsProvider><CategoriesProvider><GoalsProvider><ReflectionsProvider>
     <GoalCalendarProvider><StartupReadinessTracker />{children}</GoalCalendarProvider>
-  </ReflectionsProvider></DayCycleProvider></GoalsProvider></CategoriesProvider></ChillSessionsProvider></FocusSessionsProvider></TasksProvider></CalendarIntegrationProvider>;
+  </ReflectionsProvider></GoalsProvider></CategoriesProvider></ChillSessionsProvider></FocusSessionsProvider></TasksProvider></DayCycleProvider></CalendarIntegrationProvider>;
 }

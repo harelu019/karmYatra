@@ -2,6 +2,7 @@ import { isScheduledOnDate } from '@/utils/habitSchedule';
 import { dailyBlockGradient } from '@/components/DailyBlockAppearance';
 import { Skeleton } from '@/components/ui/skeleton';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useLocation, useSearch } from 'wouter';
 import { addDays, differenceInCalendarDays, format } from 'date-fns';
@@ -54,7 +55,9 @@ function wishlistHabitDefinition(name: string): HabitDefinition {
 }
 
 export default function Habits() {
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const search = useSearch();
   const requestedDate = parseLocalDateId(new URLSearchParams(search).get('date') ?? '');
   const [dayOffset, setDayOffset] = useState(() => requestedDate

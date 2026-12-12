@@ -1,19 +1,52 @@
 export type ViewportPosition = { x: number; y: number };
 
-/** Clamp a bottom-right anchored floating control so its handle stays reachable. */
+export type ClampFloatingOptions = {
+  /** Minimum margin in px kept inside the viewport edges. */
+  edgePadding?: number;
+  /** CSS bottom/right anchor offset in px (e.g., 20 for `bottom-5 right-5`). */
+  anchorOffset?: number;
+};
+
+/**
+ * Clamp a bottom-right anchored floating control (`fixed bottom-5 right-5`)
+ * across both X and Y axes so its whole box stays reachable inside the viewport.
+ * Moving left or up yields negative `x` / `y` offsets from `(0, 0)`.
+ */
 export function clampFloatingPosition(
   position: ViewportPosition,
   viewportWidth: number,
   viewportHeight: number,
-  visibleWidth = 96,
-  visibleHeight = 72,
+  elementWidth = 96,
+  elementHeight = 72,
+  options: ClampFloatingOptions = {},
 ): ViewportPosition {
-  if (![position.x, position.y, viewportWidth, viewportHeight, visibleWidth, visibleHeight].every(Number.isFinite)) {
+  const { edgePadding = 0, anchorOffset = 0 } = options;
+  if (
+    ![
+      position.x,
+      position.y,
+      viewportWidth,
+      viewportHeight,
+      elementWidth,
+      elementHeight,
+      edgePadding,
+      anchorOffset,
+    ].every(Number.isFinite)
+  ) {
     return { x: 0, y: 0 };
   }
-  const x = Math.max(-Math.max(0, viewportWidth - visibleWidth), Math.min(0, position.x));
+
+  const minX = -Math.max(0, viewportWidth - elementWidth - anchorOffset - edgePadding);
+  const minY = -Math.max(0, viewportHeight - elementHeight - anchorOffset - edgePadding);
+  const maxX = Math.max(0, anchorOffset - edgePadding);
+  const maxY = Math.max(0, anchorOffset - edgePadding);
+
+  const clampedX = Math.max(minX, Math.min(maxX, position.x));
+  const clampedY = Math.max(minY, Math.min(maxY, position.y));
+
   return {
-    x: x === 0 ? 0 : x,
-    y: Math.max(0, Math.min(Math.max(0, viewportHeight - visibleHeight), position.y)),
+    x: clampedX === 0 ? 0 : clampedX,
+    y: clampedY === 0 ? 0 : clampedY,
   };
 }
+

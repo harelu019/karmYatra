@@ -2,7 +2,7 @@
 
 import { useCallback, useRef, useState } from 'react';
 import { useActivityDay } from '@/hooks/useActivityDay';
-import { useDayCycle } from '@/hooks/useDayCycle';
+import { useDayCycle, useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useTasks } from '@/hooks/useTasks';
 import { focusTaskTarget } from '@/utils/focusQueue';
@@ -16,7 +16,9 @@ export interface UsePowerballTaskActionsOptions {
 }
 
 export function usePowerballTaskActions(options: UsePowerballTaskActionsOptions = {}) {
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const { dayRecords, todayRecord, setTopPrioritiesForDate } = useDayCycle();
   const { toggleFocusTask } = useFocusTimer();
   const tasksApi = useTasks();

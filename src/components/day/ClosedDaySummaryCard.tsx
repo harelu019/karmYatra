@@ -10,6 +10,7 @@ import {
   RotateCcw,
   Sparkles,
   Star,
+  Sunrise,
   Target,
 } from 'lucide-react';
 import type { DayRecord } from '@/types/dayCycle';
@@ -45,6 +46,8 @@ interface ClosedDaySummaryCardProps {
   chillSessions: ChillSession[];
   onReopen: () => Promise<void>;
   onInspectFullSummary: () => void;
+  canStartNewDayEarly?: boolean;
+  onStartNewDayEarly?: () => void;
 }
 
 function formatIsoClock(iso?: string, timeFormat: '12h' | '24h' = '12h'): string {
@@ -68,6 +71,8 @@ export function ClosedDaySummaryCard({
   chillSessions,
   onReopen,
   onInspectFullSummary,
+  canStartNewDayEarly = false,
+  onStartNewDayEarly,
 }: ClosedDaySummaryCardProps) {
   const { settings } = useSettings();
   const { allCategories } = useCategories();
@@ -227,6 +232,16 @@ export function ClosedDaySummaryCard({
         </div>
 
         <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {canStartNewDayEarly && onStartNewDayEarly && (
+            <button
+              type="button"
+              onClick={onStartNewDayEarly}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/12 px-3.5 py-2 text-xs font-semibold text-amber-800 transition-colors hover:bg-amber-500/20 dark:text-amber-300 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Sunrise className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Start New Day Early</span>
+            </button>
+          )}
           <button
             type="button"
             onClick={onInspectFullSummary}

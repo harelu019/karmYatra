@@ -107,9 +107,9 @@ test('HomePage keeps the closed-day surface until configured start time, then sh
   const startCard = read('src/components/day/StartDayCard.tsx');
   const pastModal = read('src/components/day/PastJournalsModal.tsx');
 
-  assert.match(home, /\{!isNotStartedView && <YesterdayReflectionBanner \/>\}/);
-  assert.match(home, /const shouldShowStartDayCard = isNotStartedView && configuredStartHasPassed/);
-  assert.match(home, /\{shouldShowStartDayCard \? \(\s*<div key="start-day-card"[\s\S]*<StartDayCard \/>/);
+  assert.match(home, /\{!isNotStartedView && !isTodayClosedView && <YesterdayReflectionBanner todayId=\{displayDateId\} \/>\}/);
+  assert.match(home, /const shouldShowStartDayCard = phase === 'not_started_ready'/);
+  assert.match(home, /\{shouldShowStartDayCard \? \(\s*<div key="start-day-card"[\s\S]*<StartDayCard/);
   assert.doesNotMatch(home, /key="start-day-banner"/);
   assert.match(home, /if \(shouldShowStartDayCard\) return;/);
 

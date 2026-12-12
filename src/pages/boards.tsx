@@ -1,5 +1,6 @@
 import { useSmoothCompletion } from '@/hooks/useSmoothCompletion';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import * as React from 'react';
 import { useState, useMemo } from 'react';
 import {
@@ -86,7 +87,9 @@ export default function BoardsPage() {
   const { allTasks, editTask, addTask, toggleTaskStatus, setTaskQuadrant } = useTasks();
   const { categories } = useCategories();
 
-  const { todayId: activityTodayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const activityTodayId = dayCycle?.activeDayId ?? clockTodayId;
   const [viewMode, setViewMode] = useState<BoardViewMode>('eisenhower');
   const [autoSort, setAutoSort] = useState<boolean>(true);
   const [range, setRange] = useState<MatrixRange>('week');

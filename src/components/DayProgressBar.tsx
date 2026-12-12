@@ -1,4 +1,5 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { getReviewDayBounds } from '@/utils/dayReviewSummary';
 import { useWallClock } from '@/hooks/useWallClock';
 
@@ -8,7 +9,9 @@ import { useWallClock } from '@/hooks/useWallClock';
  */
 export function DayProgressBar() {
   const now = new Date(useWallClock());
-  const { todayId, boundaryHour } = useActivityDay();
+  const { todayId: clockTodayId, boundaryHour } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const [start, end] = getReviewDayBounds(todayId, boundaryHour);
   const progress = Math.max(0, Math.min(1, (now.getTime() - start) / (end - start)));
 

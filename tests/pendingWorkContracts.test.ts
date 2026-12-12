@@ -17,10 +17,11 @@ test('Focus queue picker restores its previous focus target and exposes keyboard
 
 test('Start Day waits for the configured time and requires a priority or explicit skip confirmation', () => {
   const home = read('src/pages/home.tsx');
+  const lifecycle = read('src/utils/dayLifecycle.ts');
   const card = read('src/components/day/StartDayCard.tsx');
   const modal = read('src/components/day/StartDayModal.tsx');
-  assert.match(home, /const shouldShowStartDayCard = isNotStartedView && configuredStartHasPassed/);
-  assert.match(home, /currentDayState === 'not_started' && !configuredStartHasPassed && yesterdayRecord\?\.status === 'closed'/);
+  assert.match(home, /const shouldShowStartDayCard = phase === 'not_started_ready'/);
+  assert.match(lifecycle, /\(!clockTodayRecord \|\| clockTodayRecord\.status === 'not_started'\) &&\s*!configuredStartHasPassed &&\s*!earlyStartUnlocked &&\s*yesterdayRecord\?\.status === 'closed'/);
   for (const source of [card, modal]) {
     assert.match(source, /selectedPriorities\.length === 0/);
     assert.match(source, /<ConfirmDialog/);

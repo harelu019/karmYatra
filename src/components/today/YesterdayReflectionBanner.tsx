@@ -11,13 +11,16 @@ import {
 } from 'lucide-react';
 import { useReflections, ReflectionEntry } from '@/hooks/useReflections';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 
 const STORAGE_COLLAPSED_KEY = 'lumina_yesterday_collapsed';
 
-export function YesterdayReflectionBanner() {
+export function YesterdayReflectionBanner({ todayId: requestedTodayId }: { todayId?: string } = {}) {
   const briefId = useId();
   const { reflections, isLoaded } = useReflections();
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = requestedTodayId ?? dayCycle?.activeDayId ?? clockTodayId;
 
   // Remember collapsed/expanded state in localStorage. Default is EXPANDED (false) on first login.
   const [isCollapsed, setIsCollapsed] = useState<boolean>(() => {

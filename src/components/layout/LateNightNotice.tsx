@@ -2,12 +2,15 @@ import { useState } from 'react';
 import { format } from 'date-fns';
 import { Moon } from 'lucide-react';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useLocation } from 'wouter';
 import { Button } from '@/components/ui/button';
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 
 export function LateNightNotice() {
-  const { todayId, boundaryHour, isLateNight } = useActivityDay();
+  const { todayId: clockTodayId, boundaryHour, isLateNight } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const [, navigate] = useLocation();
   const [open, setOpen] = useState(false);
   if (!isLateNight) return null;

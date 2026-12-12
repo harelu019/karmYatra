@@ -31,7 +31,7 @@ export function TodayCockpit({
   onEndDay,
   onOpenFocus,
 }: TodayCockpitProps) {
-  const { currentDayState, todayId, todayRecord, reopenDay } = useDayCycle();
+  const { currentDayState, activeDayId: todayId, activeDayRecord: todayRecord, reopenDay } = useDayCycle();
   const completion = useSmoothCompletion();
   const { todayTasks, toggleTaskStatus, addTask } = useTasks();
   const { sessions } = useFocusSessions();

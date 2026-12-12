@@ -19,7 +19,6 @@ import { PowerballActionIsland } from '@/components/tasks/PowerballActionIsland'
 import { TaskSection, type PowerballSectionHandlers, type TaskRowAction } from '@/components/tasks/TaskListRows';
 import { TaskDateNavigation, TaskListToolbar } from '@/components/tasks/TaskListToolbar';
 import { TaskInspectorDrawer } from '@/components/today/TaskInspectorDrawer';
-import { useActivityDay } from '@/hooks/useActivityDay';
 import { useDayCycle } from '@/hooks/useDayCycle';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
@@ -77,8 +76,7 @@ function errorMessage(error: unknown) {
 }
 
 export default function TasksPage() {
-  const { todayId } = useActivityDay();
-  const { todayRecord, dayRecords } = useDayCycle();
+  const { activeDayId: todayId, activeDayRecord: todayRecord, dayRecords, isYesterdayOpen, openDay } = useDayCycle();
   const tasks = useTasks();
   const { categories } = useCategories();
   const { goals } = useGoals();
@@ -140,6 +138,14 @@ export default function TasksPage() {
   const [gridWeekDate, setGridWeekDate] = useState(() => new Date(`${todayId}T12:00:00`));
   const [gridInfiniteScroll, setGridInfiniteScroll] = useState(false);
   const [gridSelectedDay, setGridSelectedDay] = useState(() => todayId);
+  const prevTodayIdRef = useRef(todayId);
+  useEffect(() => {
+    const previous = prevTodayIdRef.current;
+    if (previous === todayId) return;
+    prevTodayIdRef.current = todayId;
+    setGridSelectedDay((currentDay) => (currentDay === previous ? todayId : currentDay));
+    setGridWeekDate(new Date(`${todayId}T12:00:00`));
+  }, [todayId]);
   const [powerballDrag, setPowerballDrag] = useState<{
     activeId?: string;
     hoveredAction: PowerballActionIslandZone | null;
@@ -999,6 +1005,11 @@ export default function TasksPage() {
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex min-w-0 flex-wrap items-baseline gap-x-3 gap-y-1">
                 <h1 ref={titleRef} tabIndex={-1} className="font-serif text-2xl font-bold tracking-tight text-foreground focus-visible:outline-ring sm:text-3xl"><span key={listKey} className="tasks-view-enter inline-block">{route.scope === 'all' && route.view !== 'recurring' ? 'All tasks' : heading}</span></h1>
+                {isYesterdayOpen && openDay && (
+                  <span className="text-xs font-medium text-amber-700 dark:text-amber-300">
+                    Active day pinned to {formatTaskDate(openDay.dateId)} until closed
+                  </span>
+                )}
                 {displayedDate && route.scope === 'view' && <div key={displayedDate} className="tasks-view-enter"><PlanningFeedback tasks={dayTasks} dateId={displayedDate} compact inline /></div>}
               </div>
               <div className="flex flex-wrap items-center gap-2">

@@ -1,5 +1,6 @@
 import { focusHabitTarget } from '@/utils/focusHabitWork';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useProgressiveRenderCount } from '@/hooks/useProgressiveRenderCount';
 import { useTaskFocusProgress } from '@/hooks/useTaskFocusProgress';
 import { formatDigitalTimer, formatDurationSeconds } from '@/utils/focusTime';
@@ -87,8 +88,9 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const eligible = (target: FocusTaskTarget) => target.taskId.startsWith('goal:') || getTaskById(target.taskId)?.status === 'pending';
   const next = session?.focusQueueAtEnd ? undefined : nextFocusTarget(queue, session?.taskId, eligible);
   const previous = previousFocusTarget(queue, session?.taskId, session?.focusQueueAtEnd, eligible);
-  const { todayId: activityTodayId } = useActivityDay();
-  const today = activityTodayId;
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const today = dayCycle?.activeDayId ?? clockTodayId;
   const classify = React.useCallback(
     (item: SegmentTask) => item.status === 'finished' ? 'Completed' : item.isInbox || !item.dateId || item.dateId === 'inbox' ? 'Unscheduled' : item.dateId < today ? 'Overdue' : item.dateId === today ? 'Today' : 'Upcoming',
     [today],

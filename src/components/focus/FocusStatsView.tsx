@@ -13,6 +13,7 @@ import {
 } from "@/utils/focusTime";
 import { FocusMode, FocusSession } from "@/types/focus";
 import { useCategories } from "@/hooks/useCategories";
+import { useOptionalDayCycle } from "@/hooks/useDayCycle";
 import { useSettings } from "@/context/SettingsContext";
 import {
   buildCategoryLookupIndex,
@@ -59,9 +60,11 @@ export function FocusStatsView({
 }: FocusStatsViewProps) {
   const { settings } = useSettings();
   const { categories: activeCategories, allCategories } = useCategories();
+  const dayCycle = useOptionalDayCycle();
+  const activeFocusDayId = dayCycle?.activeDayId ?? getFocusDateId(new Date(), settings.dayBoundaryHour);
 
   const [granularity, setGranularity] = React.useState<"day" | "week" | "month" | "year" | "all">("day");
-  const [anchorDate, setAnchorDate] = React.useState<Date>(() => parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
+  const [anchorDate, setAnchorDate] = React.useState<Date>(() => parseISO(activeFocusDayId));
   const [reassignOpen, setReassignOpen] = React.useState(false);
   const [reassigning, setReassigning] = React.useState(false);
   const reassignRef = React.useRef<HTMLDivElement>(null);
@@ -141,7 +144,7 @@ export function FocusStatsView({
   };
 
   const handleResetToday = () => {
-    setAnchorDate(parseISO(getFocusDateId(new Date(), settings.dayBoundaryHour)));
+    setAnchorDate(parseISO(activeFocusDayId));
   };
 
   // Daily goal progress

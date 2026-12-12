@@ -17,6 +17,7 @@ import {
   ListChecks,
   MessageSquareText,
   PencilLine,
+  RotateCcw,
   Save,
   Star,
   Sunrise,
@@ -43,6 +44,8 @@ import { CHALLENGE_STATUS_LABELS } from '@/utils/dayChallenges';
 interface DayDrilldownModalProps {
   dateId: string | null;
   onClose: () => void;
+  readOnly?: boolean;
+  onReopenDay?: () => Promise<void> | void;
 }
 
 function formatClockRange(fromMs: number, toMs: number): string {
@@ -56,21 +59,28 @@ function formatIsoClock(iso?: string): string | null {
   return format(new Date(ms), 'HH:mm');
 }
 
-export function DayDrilldownModal({ dateId, onClose }: DayDrilldownModalProps) {
+export function DayDrilldownModal({ dateId, onClose, readOnly = false, onReopenDay }: DayDrilldownModalProps) {
   const renderedDate = useExitRetainedValue(dateId);
-  return renderedDate && <DayDrilldownDialog dateId={renderedDate} open={Boolean(dateId)} onClose={onClose} />;
+  return renderedDate && <DayDrilldownDialog dateId={renderedDate} open={Boolean(dateId)} onClose={onClose} readOnly={readOnly} onReopenDay={onReopenDay} />;
 }
 
-function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: boolean; onClose: () => void }) {
+function DayDrilldownDialog({ dateId, open, onClose, readOnly = false, onReopenDay }: {
+  dateId: string;
+  open: boolean;
+  onClose: () => void;
+  readOnly?: boolean;
+  onReopenDay?: () => Promise<void> | void;
+}) {
   const opener = useRef<HTMLElement | null>(null);
-  const { boundaryHour, todayId } = useActivityDay();
+  const { boundaryHour, todayId: clockTodayId } = useActivityDay();
   const { reflections, saveReflection } = useReflections();
   const { sessions: recentFocusSessions } = useFocusSessions();
   const { sessions: chillSessions } = useChillSessions();
   const { allTasks, trashedTasks } = useTasks();
   const historicalDay = useHistoricalDayActivity(dateId, open, boundaryHour);
   const { savedHabits, allHabitRecords, segments: daySegments, allDayHabits, historyLogs } = useHabits(dateId);
-  const { dayRecords } = useDayCycle();
+  const { dayRecords, activeDayId } = useDayCycle();
+  const todayId = activeDayId ?? clockTodayId;
   const challengeResults = useDayChallenges(dateId, dateId, open);
   const { categories } = useCategories();
 
@@ -80,6 +90,7 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
   const [draftRating, setDraftRating] = useState(0);
   const [savingReflection, setSavingReflection] = useState(false);
   const [savingFavorite, setSavingFavorite] = useState(false);
+  const [reopening, setReopening] = useState(false);
 
   const dayRecord = useMemo(
     () => (dateId ? dayRecords.find((r) => r.dateId === dateId) ?? historicalDay.dayRecord : historicalDay.dayRecord),
@@ -317,14 +328,35 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                 )}
               </div>
 
-              <button
-                type="button"
-                onClick={onClose}
-                aria-label="Close day detail"
-                className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <X className="h-4 w-4" />
-              </button>
+              <div className="flex shrink-0 items-center gap-2">
+                {readOnly && onReopenDay && (
+                  <button
+                    type="button"
+                    disabled={reopening}
+                    onClick={async () => {
+                      setReopening(true);
+                      try {
+                        await onReopenDay();
+                        onClose();
+                      } finally {
+                        setReopening(false);
+                      }
+                    }}
+                    className="inline-flex min-h-8 items-center gap-1.5 rounded-lg border border-border bg-background/70 px-3 py-1 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                  >
+                    <RotateCcw className="h-3.5 w-3.5" />
+                    <span>{reopening ? 'Reopening…' : 'Reopen Day'}</span>
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={onClose}
+                  aria-label="Close day detail"
+                  className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
             </div>
 
             {/* Side-by-Side Body */}
@@ -349,21 +381,25 @@ function DayDrilldownDialog({ dateId, open, onClose }: { dateId: string; open: b
                         <span>Daily Reflection</span>
                       </h3>
                       <div className="flex items-center gap-1">
-                        {reflection && <button type="button" disabled={savingFavorite} onClick={() => void handleToggleFavorite()} aria-pressed={Boolean(reflection.favorite)} aria-label={reflection.favorite ? 'Remove day from favourites' : 'Add day to favourites'} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-amber-600 hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300">
+                        {!readOnly && reflection && <button type="button" disabled={savingFavorite} onClick={() => void handleToggleFavorite()} aria-pressed={Boolean(reflection.favorite)} aria-label={reflection.favorite ? 'Remove day from favourites' : 'Add day to favourites'} className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-amber-600 hover:bg-amber-500/10 disabled:opacity-50 dark:text-amber-300">
                           <Star className={`h-3.5 w-3.5 ${reflection.favorite ? 'fill-current' : ''}`} />
                         </button>}
-                        <button
-                          type="button"
-                          onClick={() => setEditing((v) => !v)}
-                          className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
-                        >
-                          <PencilLine className="h-3 w-3" />
-                          <span>{editing ? 'Cancel' : reflection ? 'Edit' : 'Write'}</span>
-                        </button>
+                        {readOnly ? (
+                          <span className="text-[11px] text-muted-foreground">Read-only</span>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={() => setEditing((v) => !v)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2 py-1 text-[11px] font-semibold text-primary hover:bg-primary/10"
+                          >
+                            <PencilLine className="h-3 w-3" />
+                            <span>{editing ? 'Cancel' : reflection ? 'Edit' : 'Write'}</span>
+                          </button>
+                        )}
                       </div>
                     </div>
 
-                    {editing ? (
+                    {editing && !readOnly ? (
                       <div className="space-y-3">
                         {draftContent.method.stars !== 0 && <DayRating size="sm" value={draftRating} max={draftContent.method.stars} onChange={setDraftRating} />}
                         <JournalPrompts content={draftContent} onChange={setDraftContent} />

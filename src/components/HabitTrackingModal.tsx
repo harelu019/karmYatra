@@ -4,6 +4,7 @@ import { useCategories } from '@/hooks/useCategories';
 import { validScheduleColor } from '@/components/schedule/calendarColors';
 import { toast } from '@/lib/toast';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useEffect, useRef, useState } from 'react';
 import { CssPresence } from '@/components/ui/css-motion';
 import { Check, Hash, Minus, NotebookPen, SkipForward, Timer, X } from 'lucide-react';
@@ -186,7 +187,9 @@ export function HabitTrackingModal({
   tasks,
   onUpdateTaskStatus,
 }: HabitTrackingModalProps) {
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const dateId = requestedDateId ?? todayId;
   const completion = useSmoothCompletion(`${dateId}-${isOpen}`);
   const activeHabits = habits.filter((habit) => !habit.archivedAt);

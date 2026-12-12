@@ -23,7 +23,18 @@ import { localCache } from "../lib/localCache";
 import { DayRecord, DayState, DaySummarySnapshot } from "../types/dayCycle";
 import { getPendingDayClosures, persistDayClosure, prepareDayClosure, retryDayClosure, subscribeDayClosureQueue, type DayReviewInput, type PendingDayClosure } from '@/lib/dayClosure';
 import { computeDayTimingStatus, SYS_HABIT_END_ON_TIME_ID, SYS_HABIT_START_ON_TIME_ID } from '@/utils/dayScheduleTiming';
-import { useTasks } from './useTasks';
+import {
+  isOpenDayOverdue,
+  resolveStickyActiveDayId,
+  selectActiveOpenDay,
+  shiftCalendarDateId,
+} from '@/utils/dayLifecycle';
+
+export type TaskPriorityPromoter = (
+  dateId: string,
+  priorityIds: readonly string[],
+  options?: { label?: string; recordUndo?: boolean },
+) => Promise<boolean>;
 
 function sanitizeFirestorePayload<T>(obj: T): T {
   if (obj === undefined) return null as unknown as T;
@@ -46,9 +57,12 @@ function useDayCycleState() {
   const activeUid = useRef(uid);
   activeUid.current = uid;
   useEffect(() => { activeUid.current = uid; return () => { activeUid.current = ''; }; }, [uid]);
-  const { todayId, boundaryHour } = useActivityDay();
+  const { todayId: clockTodayId, boundaryHour } = useActivityDay();
   const { settings } = useSettings();
-  const { promoteTasksToTopForDate } = useTasks();
+  const taskPriorityPromoterRef = useRef<TaskPriorityPromoter | null>(null);
+  const registerTaskPriorityPromoter = useCallback((promoter: TaskPriorityPromoter | null) => {
+    taskPriorityPromoterRef.current = promoter;
+  }, []);
   const [pendingReviews, setPendingReviews] = useState<PendingDayClosure[]>([]);
   const [reviewRecoveryError, setReviewRecoveryError] = useState<string | null>(null);
 
@@ -185,34 +199,37 @@ function useDayCycleState() {
 
   // Find currently open day record (if any)
   const openDay = useMemo(() => {
-    return dayRecords.find((r) => r.status === "open");
-  }, [dayRecords]);
+    return selectActiveOpenDay(dayRecords, clockTodayId);
+  }, [dayRecords, clockTodayId]);
 
-  // Find yesterday's dateId
-  const yesterdayId = useMemo(() => {
-    const [y, m, d] = todayId.split("-").map(Number);
-    const date = new Date(y, m - 1, d);
-    date.setDate(date.getDate() - 1);
-    const yStr = date.getFullYear();
-    const mStr = String(date.getMonth() + 1).padStart(2, "0");
-    const dStr = String(date.getDate()).padStart(2, "0");
-    return `${yStr}-${mStr}-${dStr}`;
-  }, [todayId]);
+  // Keep the active workspace pinned to the open day until it is manually closed.
+  const activeDayId = useMemo(
+    () => resolveStickyActiveDayId(clockTodayId, openDay),
+    [clockTodayId, openDay],
+  );
 
-  // Today's record
+  // Find yesterday's dateId relative to the wall-clock activity day.
+  const yesterdayId = useMemo(() => shiftCalendarDateId(clockTodayId, -1), [clockTodayId]);
+
+  // Wall-clock Today's record
   const todayRecord = useMemo(() => {
-    return dayRecords.find((r) => r.dateId === todayId);
-  }, [dayRecords, todayId]);
+    return dayRecords.find((r) => r.dateId === clockTodayId);
+  }, [dayRecords, clockTodayId]);
+
+  // Sticky active day's record
+  const activeDayRecord = useMemo(() => {
+    return openDay ?? dayRecords.find((r) => r.dateId === activeDayId);
+  }, [openDay, dayRecords, activeDayId]);
 
   // Yesterday's record
   const yesterdayRecord = useMemo(() => {
     return dayRecords.find((r) => r.dateId === yesterdayId);
   }, [dayRecords, yesterdayId]);
 
-  // Check if yesterday is still open (forgot to end yesterday!)
+  // True when an earlier day is still open past the wall-clock day boundary.
   const isYesterdayOpen = useMemo(() => {
-    return openDay && openDay.dateId < todayId;
-  }, [openDay, todayId]);
+    return isOpenDayOverdue(clockTodayId, openDay);
+  }, [openDay, clockTodayId]);
 
   // Current day state
   const currentDayState: DayState = useMemo(() => {
@@ -229,8 +246,8 @@ function useDayCycleState() {
   const getAttributedDayId = useCallback((): string => {
     if (openDay) return openDay.dateId;
     if (todayRecord && todayRecord.status === "open") return todayRecord.dateId;
-    return todayId;
-  }, [openDay, todayRecord, todayId]);
+    return clockTodayId;
+  }, [openDay, todayRecord, clockTodayId]);
 
   // Start Day
   const startDay = async (options?: {
@@ -238,7 +255,7 @@ function useDayCycleState() {
     topPriorities?: string[];
   }): Promise<DayRecord> => {
     if (!uid) throw new Error('Open a workspace before starting your day.');
-    const targetDateId = options?.dateId || todayId;
+    const targetDateId = options?.dateId || clockTodayId;
     const now = new Date().toISOString();
     const startTiming = computeDayTimingStatus({
       dateId: targetDateId,
@@ -265,8 +282,8 @@ function useDayCycleState() {
     };
 
     await setDoc(doc(db, "users", uid, "dayRecords", targetDateId), sanitizeFirestorePayload(newRecord), { merge: true });
-    if (settings.prioritizeTopTasksOnTop && newRecord.topPriorities?.length) {
-      void promoteTasksToTopForDate(targetDateId, newRecord.topPriorities, { recordUndo: false }).catch(() => {});
+    if (settings.prioritizeTopTasksOnTop && newRecord.topPriorities?.length && taskPriorityPromoterRef.current) {
+      void taskPriorityPromoterRef.current(targetDateId, newRecord.topPriorities, { recordUndo: false }).catch(() => {});
     }
     void autoLogSystemHabit(
       SYS_HABIT_START_ON_TIME_ID,
@@ -285,7 +302,7 @@ function useDayCycleState() {
     snapshot?: DaySummarySnapshot;
   }): Promise<void> => {
     if (!uid) throw new Error('Open a workspace before closing your day.');
-    const targetDateId = options?.dateId || openDay?.dateId || todayId;
+    const targetDateId = options?.dateId || openDay?.dateId || clockTodayId;
     const now = new Date().toISOString();
     const endTiming = computeDayTimingStatus({
       dateId: targetDateId,
@@ -355,7 +372,7 @@ function useDayCycleState() {
     options?: { skipAutoPromote?: boolean },
   ): Promise<void> => {
     if (!uid) throw new Error('Open a workspace before saving priorities.');
-    const targetDateId = dateId || todayId;
+    const targetDateId = dateId || clockTodayId;
     const now = new Date().toISOString();
     const existing = dayRecords.find((r) => r.dateId === targetDateId);
 
@@ -376,24 +393,27 @@ function useDayCycleState() {
 
     const previous = new Set(existing?.topPriorities ?? []);
     const newlyAdded = priorities.filter((id) => !previous.has(id));
-    if (!options?.skipAutoPromote && settings.prioritizeTopTasksOnTop && newlyAdded.length) {
+    if (!options?.skipAutoPromote && settings.prioritizeTopTasksOnTop && newlyAdded.length && taskPriorityPromoterRef.current) {
       // Bump newly prioritized tasks once so subsequent manual reordering stays free.
-      void promoteTasksToTopForDate(targetDateId, newlyAdded, { recordUndo: false }).catch(() => {});
+      void taskPriorityPromoterRef.current(targetDateId, newlyAdded, { recordUndo: false }).catch(() => {});
     }
   };
 
-  // Set Top Priorities for today
+  // Set Top Priorities for active day
   const setTopPriorities = async (priorities: string[]): Promise<void> => {
-    await setTopPrioritiesForDate(openDay?.dateId || todayId, priorities);
+    await setTopPrioritiesForDate(openDay?.dateId || clockTodayId, priorities);
   };
 
   return {
     dayRecords,
     loading,
-    todayId,
+    clockTodayId,
+    activeDayId,
+    todayId: clockTodayId,
     yesterdayId,
     openDay,
     todayRecord,
+    activeDayRecord,
     yesterdayRecord,
     isYesterdayOpen,
     currentDayState,
@@ -404,6 +424,7 @@ function useDayCycleState() {
     quickCloseDay,
     setTopPriorities,
     setTopPrioritiesForDate,
+    registerTaskPriorityPromoter,
     pendingReviews,
     reviewRecoveryError,
     queueDayReview,
@@ -420,4 +441,7 @@ export function useDayCycle() {
   const value = useContext(DayCycleContext);
   if (!value) throw new Error("useDayCycle requires DayCycleProvider");
   return value;
+}
+export function useOptionalDayCycle() {
+  return useContext(DayCycleContext);
 }

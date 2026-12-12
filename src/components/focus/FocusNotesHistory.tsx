@@ -3,6 +3,7 @@ import { WorkspaceSearchInput } from '@/components/ui/workspace-search-input';
 import * as React from 'react';
 import type { FocusSession } from '@/types/focus';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useCategories } from '@/hooks/useCategories';
 import { shiftTaskDate } from '@/utils/taskLists';
 import { useTasks } from '@/hooks/useTasks';
@@ -22,7 +23,9 @@ export function FocusNotesHistory({ sessions, editSession }: {
   const { addTask } = useTasks();
   const { allCategories } = useCategories();
   const { settings } = useSettings();
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const earliest = shiftTaskDate(todayId, -2);
   const [showAll, setShowAll] = React.useState(false);
   const [date, setDate] = React.useState('');

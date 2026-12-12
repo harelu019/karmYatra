@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'rea
 import { CalendarClock, Check, ChevronDown, ClipboardList, Copy, FileText, Layers3, Play, Repeat, Timer, Trash2, X, type LucideIcon } from 'lucide-react';
 import { useLocation } from 'wouter';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useTasks, type TaskEdits } from '@/hooks/useTasks';
 import { useCategories } from '@/hooks/useCategories';
 import { useGoals } from '@/hooks/useGoals';
@@ -113,7 +114,9 @@ export function TaskInspectorDrawer({ task: initialTask, isOpen, onClose, inline
   const { goals } = useGoals();
   const { sessions } = useFocusSessions();
   const { settings } = useSettings();
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const [, setLocation] = useLocation();
   const [draft, setDraft] = useState<Draft | null>(null);
   const [dirty, setDirty] = useState<Set<Field>>(new Set());

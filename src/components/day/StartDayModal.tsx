@@ -7,9 +7,11 @@ import {
   ArrowRight,
   Target,
   AlertTriangle,
+  Flag,
   Star,
 } from "lucide-react";
 import { useDayCycle } from "../../hooks/useDayCycle";
+import { useDayChallenges } from "../../hooks/useDayChallenges";
 import { useTasks } from "../../hooks/useTasks";
 import { useReflections, ReflectionEntry } from "../../hooks/useReflections";
 import { useSettings } from "../../context/SettingsContext";
@@ -28,6 +30,7 @@ interface StartDayModalProps {
 export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
   const { yesterdayRecord, todayRecord, startDay, todayId } = useDayCycle();
   const { todayTasks, overdueTasks } = useTasks();
+  const { challenges: todayChallenges } = useDayChallenges(todayId, undefined, isOpen);
   const { reflections } = useReflections();
   const { settings } = useSettings();
   const recommendedLimit = settings.topPrioritiesCount || START_DAY_RECOMMENDED_PRIORITIES;
@@ -234,6 +237,26 @@ export function StartDayModal({ isOpen, onClose }: StartDayModalProps) {
                 </div>
               ))}
             </div>
+          </div>
+        )}
+
+        {/* Pre-day Planned Challenges */}
+        {todayChallenges.length > 0 && (
+          <div className="rounded-2xl border border-primary/20 bg-primary/[0.04] p-3.5 space-y-1.5">
+            <div className="flex items-center justify-between text-xs font-bold text-foreground">
+              <span className="flex items-center gap-1.5">
+                <Flag className="w-3.5 h-3.5 text-primary" aria-hidden="true" />
+                Planned Challenges ({todayChallenges.length})
+              </span>
+              <span className="text-[11px] font-normal text-muted-foreground">Outcomes unlock after starting</span>
+            </div>
+            <ul className="space-y-1">
+              {todayChallenges.slice(0, 4).map((challenge) => (
+                <li key={challenge.id} className="truncate text-xs text-foreground/90">
+                  · {challenge.title}
+                </li>
+              ))}
+            </ul>
           </div>
         )}
 

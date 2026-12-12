@@ -1,5 +1,6 @@
 import { DateField } from '@/components/ui/date-field';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import type { HabitSchedule, HabitScheduleType } from '../types/habits';
 import { getTodayId } from '../hooks/useHabits';
 
@@ -19,7 +20,9 @@ interface SchedulePickerProps {
 }
 
 export function SchedulePicker({ schedule, onChange }: SchedulePickerProps) {
-  const { todayId: activityTodayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const activityTodayId = dayCycle?.activeDayId ?? clockTodayId;
   function handleTypeChange(type: HabitScheduleType) {
     const base: HabitSchedule = { type };
     if (type === 'weekly_frequency') base.targetCount = 3;

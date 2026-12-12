@@ -1,4 +1,5 @@
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent as ReactKeyboardEvent, type PointerEvent as ReactPointerEvent } from "react";
 import { createPortal } from "react-dom";
 import { CssPresence } from "@/components/ui/css-motion";
@@ -478,7 +479,9 @@ export function LoopHabitTracker({
   exportBackup,
   restoreBackup,
 }: LoopHabitTrackerProps) {
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const activityAnchor = new Date(`${todayId}T12:00:00`);
   const [dayCount, setDayCount] = useState(45);
   const [searchQuery, setSearchQuery] = useState("");

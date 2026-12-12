@@ -7,6 +7,7 @@ import { manualHabitState, mergeHabitFocusHistory } from '@/utils/focusHabitWork
 import { useHistoricalHabits } from './useHistoricalHabits';
 import { resolveHabitLibrary, resolveHabitsForDate, type HabitLibraryRecords } from '@/utils/habitLibrary';
 import { useActivityDay } from './useActivityDay';
+import { useOptionalDayCycle } from './useDayCycle';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Timestamp, arrayUnion, doc, getDoc, getDocs, collection, FieldPath, onSnapshot, setDoc, writeBatch } from '@/lib/dataStore';
 import { db } from '../lib/firebase';
@@ -522,7 +523,9 @@ function templateToSegment(template: SegmentTemplate, seenIds: Set<string>): Tim
 /** Set enabled to false when a closed screen should release habit listeners. */
 export function useHabits(selectedDateId?: string, enabled = true): UseHabitsReturn {
   const { saveBlockWithTaskLinks, getTasksForDate } = useTasks();
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const dateId = selectedDateId ?? todayId;
   const { user } = useAuth();
   const uid = user?.uid ?? '';

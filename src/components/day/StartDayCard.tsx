@@ -7,7 +7,9 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Flag,
   Maximize2,
+  MoonStar,
   Star,
   Sunrise,
   Target,
@@ -45,7 +47,19 @@ function formatBriefDate(dateId: string): string {
   }
 }
 
-export function StartDayCard() {
+interface StartDayCardProps {
+  canReturnToClosedSummary?: boolean;
+  onReturnToClosedSummary?: () => void;
+  plannedChallengesCount?: number;
+  onOpenChallenges?: () => void;
+}
+
+export function StartDayCard({
+  canReturnToClosedSummary = false,
+  onReturnToClosedSummary,
+  plannedChallengesCount = 0,
+  onOpenChallenges,
+}: StartDayCardProps = {}) {
   const briefPanelId = useId();
   const { yesterdayRecord, todayRecord, startDay, todayId } = useDayCycle();
   const { todayTasks, overdueTasks } = useTasks();
@@ -224,6 +238,16 @@ export function StartDayCard() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2 shrink-0">
+            {canReturnToClosedSummary && onReturnToClosedSummary && (
+              <button
+                type="button"
+                onClick={onReturnToClosedSummary}
+                className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background/60 px-3 py-2 text-xs font-semibold text-muted-foreground transition-colors hover:bg-muted hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+              >
+                <MoonStar className="h-3.5 w-3.5" aria-hidden="true" />
+                <span>Closed Summary</span>
+              </button>
+            )}
             <button
               type="button"
               disabled={starting}
@@ -253,6 +277,23 @@ export function StartDayCard() {
               </p>
               <p className="flex flex-wrap items-center gap-x-2 text-xs text-muted-foreground tabular-nums">
                 <span>{pendingTodayTasks.length} scheduled today</span>
+                {onOpenChallenges && (
+                  <>
+                    <span aria-hidden="true">·</span>
+                    <button
+                      type="button"
+                      onClick={onOpenChallenges}
+                      className="inline-flex items-center gap-1 font-semibold text-primary hover:underline focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                    >
+                      <Flag className="h-3 w-3" aria-hidden="true" />
+                      <span>
+                        {plannedChallengesCount > 0
+                          ? `${plannedChallengesCount} ${plannedChallengesCount === 1 ? 'challenge' : 'challenges'} planned`
+                          : 'Plan challenges'}
+                      </span>
+                    </button>
+                  </>
+                )}
                 {overdueTasks.length > 0 && (
                   <>
                     <span aria-hidden="true">·</span>

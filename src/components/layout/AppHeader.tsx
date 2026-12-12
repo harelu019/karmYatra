@@ -2,6 +2,7 @@ import { Tooltip, TooltipTrigger, TooltipContent } from '@/components/ui/tooltip
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover';
 import { LateNightNotice } from './LateNightNotice';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { FocusLabel } from '@/components/FocusLabel';
 import { useMemo, useState, type MouseEvent } from 'react';
 import { useLocation } from 'wouter';
@@ -45,7 +46,9 @@ interface AppHeaderProps {
 }
 
 export function AppHeader({ onOpenMobileMenu }: AppHeaderProps) {
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const [location] = useLocation();
   const { goals, addGoal, updateGoal, archiveGoal } = useGoals();
   const { allTasks } = useTasks();

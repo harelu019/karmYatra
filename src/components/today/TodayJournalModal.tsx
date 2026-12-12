@@ -1,7 +1,7 @@
 import { useDayCycle } from '@/hooks/useDayCycle';
 import * as React from "react";
 import { CssPresence } from "@/components/ui/css-motion";
-import { ArrowLeft, BookOpen, Check, CloudOff, LoaderCircle, SlidersHorizontal, X } from "lucide-react";
+import { ArrowLeft, BookOpen, Check, CloudOff, LoaderCircle, RotateCcw, SlidersHorizontal, X } from "lucide-react";
 import { toast } from "@/lib/toast";
 import type { ReflectionEntry } from "@/hooks/useReflections";
 import type { UseDraftJournalReturn } from "@/hooks/useDraftJournal";
@@ -34,6 +34,9 @@ interface TodayJournalModalProps {
   journalLoaded: boolean;
   draft: UseDraftJournalReturn;
   onSave: (entry: ReflectionEntry) => Promise<void>;
+  readOnly?: boolean;
+  preStart?: boolean;
+  onReopenDay?: () => Promise<void> | void;
 }
 
 interface PendingSnapshot {
@@ -52,6 +55,9 @@ export function TodayJournalModal({
   journalLoaded,
   draft,
   onSave,
+  readOnly = false,
+  preStart = false,
+  onReopenDay,
 }: TodayJournalModalProps) {
   const { settings, updateSetting } = useSettings();
   const { user } = useAuth();
@@ -64,6 +70,7 @@ export function TodayJournalModal({
   } | null>(null);
   const [rating, setRating] = React.useState(0);
   const [isApplyingMethod, setIsApplyingMethod] = React.useState(false);
+  const [reopening, setReopening] = React.useState(false);
   const [autoSaveState, setAutoSaveState] = React.useState<AutoSaveState>('idle');
 
   const initializedForDate = React.useRef<string | null>(null);
@@ -96,6 +103,7 @@ export function TodayJournalModal({
   }, []);
 
   const persistSnapshot = React.useCallback(async (snapshot: PendingSnapshot) => {
+    if (readOnly) return;
     const hasMeaningful = snapshot.content.answers.some((value) => value.trim()) || snapshot.rating > 0;
     if (!hasMeaningful && !snapshot.existing) {
       if (revisionRef.current === snapshot.revision) {
@@ -150,7 +158,9 @@ export function TodayJournalModal({
     }
     if (!journalLoaded || !draft.isReady || initializedForDate.current === dateId) return;
 
-    const restored = draft.hasDraft ? readJournalDraft(draft.draft) : existingReflection;
+    const restored = readOnly
+      ? (existingReflection ?? (draft.hasDraft ? readJournalDraft(draft.draft) : undefined))
+      : (draft.hasDraft ? readJournalDraft(draft.draft) : existingReflection);
     const initialContent = journalForEntry(restored, settings.journalMethod);
     const initialRating = restored?.rating ?? 0;
     setContent(initialContent);
@@ -158,7 +168,7 @@ export function TodayJournalModal({
     initializedForDate.current = dateId;
     revisionRef.current = 0;
     committedRevisionRef.current = 0;
-    dirtyRef.current = Boolean(draft.hasDraft);
+    dirtyRef.current = !readOnly && Boolean(draft.hasDraft);
     const initialSnapshot: PendingSnapshot = {
       dateId,
       content: initialContent,
@@ -169,24 +179,25 @@ export function TodayJournalModal({
     latestSnapshotRef.current = initialSnapshot;
     setAutoSaveState(existingReflection && !draft.hasDraft ? 'saved' : 'idle');
 
-    // Sync any recovered local draft cleanly into the store right after restore.
-    if (draft.hasDraft) {
+    // Sync any recovered local draft cleanly into the store right after restore when editable.
+    if (!readOnly && draft.hasDraft) {
       clearAutoSaveTimer();
       debounceTimerRef.current = window.setTimeout(() => {
         debounceTimerRef.current = null;
         void persistSnapshot(latestSnapshotRef.current);
       }, AUTO_SAVE_DELAY_MS);
     }
-  }, [clearAutoSaveTimer, dateId, draft.draft, draft.hasDraft, draft.isReady, existingReflection, isOpen, persistSnapshot, settings.journalMethod, journalLoaded]);
+  }, [clearAutoSaveTimer, dateId, draft.draft, draft.hasDraft, draft.isReady, existingReflection, isOpen, persistSnapshot, readOnly, settings.journalMethod, journalLoaded]);
 
   const flushAutoSave = React.useCallback(() => {
     clearAutoSaveTimer();
-    if (!dirtyRef.current) return;
+    if (readOnly || !dirtyRef.current) return;
     if (latestSnapshotRef.current.revision <= committedRevisionRef.current && !draft.hasDraft) return;
     void persistSnapshot(latestSnapshotRef.current);
-  }, [clearAutoSaveTimer, draft.hasDraft, persistSnapshot]);
+  }, [clearAutoSaveTimer, draft.hasDraft, persistSnapshot, readOnly]);
 
   const scheduleAutoSave = React.useCallback((nextContent: JournalContent, nextRating: number) => {
+    if (readOnly) return;
     const nextRevision = revisionRef.current + 1;
     revisionRef.current = nextRevision;
     dirtyRef.current = true;
@@ -211,11 +222,11 @@ export function TodayJournalModal({
       debounceTimerRef.current = null;
       void persistSnapshot(latestSnapshotRef.current);
     }, AUTO_SAVE_DELAY_MS);
-  }, [clearAutoSaveTimer, dateId, draft, existingReflection, persistSnapshot]);
+  }, [clearAutoSaveTimer, dateId, draft, existingReflection, persistSnapshot, readOnly]);
 
   // Flush any pending auto-save on tab hide or browser unload while modal is open.
   React.useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || readOnly) return;
     const handlePageLeave = () => {
       draft.flushDraft();
       flushAutoSave();
@@ -234,13 +245,15 @@ export function TodayJournalModal({
         savedBadgeTimerRef.current = null;
       }
     };
-  }, [clearAutoSaveTimer, draft, flushAutoSave, isOpen]);
+  }, [clearAutoSaveTimer, draft, flushAutoSave, isOpen, readOnly]);
 
   const closeJournal = React.useCallback(() => {
-    draft.flushDraft();
-    flushAutoSave();
+    if (!readOnly) {
+      draft.flushDraft();
+      flushAutoSave();
+    }
     onClose();
-  }, [draft, flushAutoSave, onClose]);
+  }, [draft, flushAutoSave, onClose, readOnly]);
 
   React.useEffect(() => {
     if (!isOpen) return;
@@ -438,15 +451,25 @@ export function TodayJournalModal({
                 )}
                 <div>
                   <p className="text-[10px] font-bold uppercase tracking-[.18em] text-primary">
-                    {viewMode === 'method' ? 'Journal structure' : 'A moment for today'}
+                    {readOnly
+                      ? `Ended day · ${dateId} · Read-only`
+                      : viewMode === 'method'
+                        ? 'Journal structure'
+                        : preStart
+                          ? 'Pre-day planning'
+                          : 'A moment for today'}
                   </p>
                   <h2 id="today-journal-title" className="mt-1 font-serif text-2xl font-semibold text-foreground">
-                    {viewMode === 'method' ? 'Choose & customize method' : 'Today’s journal'}
+                    {readOnly ? 'Closed day journal' : viewMode === 'method' ? 'Choose & customize method' : 'Today’s journal'}
                   </h2>
                   <p className="mt-1 text-sm text-muted-foreground">
-                    {viewMode === 'method'
-                      ? 'Safe changes preserve your writing automatically.'
-                      : 'Capture a few thoughts while they’re still fresh.'}
+                    {readOnly
+                      ? 'This day has been closed. Reopen the day if you want to edit this reflection.'
+                      : viewMode === 'method'
+                        ? 'Safe changes preserve your writing automatically.'
+                        : preStart
+                          ? 'Capture intentions or thoughts before starting today.'
+                          : 'Capture a few thoughts while they’re still fresh.'}
                   </p>
                 </div>
               </div>
@@ -462,7 +485,7 @@ export function TodayJournalModal({
             </div>
 
             {/* Body */}
-            {viewMode === 'method' ? (
+            {!readOnly && viewMode === 'method' ? (
               <div key="method-view" className="ui-enter-surface p-5 sm:p-7">
                 <JournalMethodEditor
                   mode="modal"
@@ -496,56 +519,100 @@ export function TodayJournalModal({
                       {promptCountLabel} · {content.method.stars === 0 ? 'No rating' : `${content.method.stars}-star rating`}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
-                    onClick={() => {
-                      clearAutoSaveTimer();
-                      setPendingMigration(null);
-                      setViewMode('method');
-                    }}
-                    className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50"
-                  >
-                    <SlidersHorizontal className="h-3.5 w-3.5" />
-                    <span>Change method</span>
-                  </button>
+                  {!readOnly && (
+                    <button
+                      type="button"
+                      disabled={!journalLoaded || !draft.isReady || isApplyingMethod}
+                      onClick={() => {
+                        clearAutoSaveTimer();
+                        setPendingMigration(null);
+                        setViewMode('method');
+                      }}
+                      className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-xl border border-border/70 bg-background/80 px-3 py-1.5 text-xs font-semibold text-foreground transition-colors hover:border-primary/45 hover:text-primary disabled:opacity-50"
+                    >
+                      <SlidersHorizontal className="h-3.5 w-3.5" />
+                      <span>Change method</span>
+                    </button>
+                  )}
                 </div>
 
-                <fieldset className="space-y-4" disabled={!journalLoaded || !draft.isReady || isApplyingMethod}>
-                  <JournalPrompts
-                    content={content}
-                    onChange={next => {
-                      setContent(next);
-                      scheduleAutoSave(next, rating);
-                    }}
-                  />
-                  {content.method.stars !== 0 && (
-                    <JournalRatingRow
-                      value={rating}
-                      max={content.method.stars}
-                      onChange={value => {
-                        setRating(value);
-                        scheduleAutoSave(content, value);
+                {readOnly ? (
+                  <div className="space-y-4">
+                    {!existingReflection && content.answers.every((answer) => !answer.trim()) && rating === 0 ? (
+                      <p className="rounded-xl border border-dashed border-border/70 px-4 py-6 text-center text-sm text-muted-foreground">
+                        No journal entry was recorded on {dateId}.
+                      </p>
+                    ) : (
+                      <>
+                        <JournalPrompts content={content} />
+                        {content.method.stars !== 0 && rating > 0 && (
+                          <JournalRatingRow value={rating} max={content.method.stars} />
+                        )}
+                      </>
+                    )}
+                  </div>
+                ) : (
+                  <fieldset className="space-y-4" disabled={!journalLoaded || !draft.isReady || isApplyingMethod}>
+                    <JournalPrompts
+                      content={content}
+                      onChange={next => {
+                        setContent(next);
+                        scheduleAutoSave(next, rating);
                       }}
                     />
-                  )}
-                </fieldset>
+                    {content.method.stars !== 0 && (
+                      <JournalRatingRow
+                        value={rating}
+                        max={content.method.stars}
+                        onChange={value => {
+                          setRating(value);
+                          scheduleAutoSave(content, value);
+                        }}
+                      />
+                    )}
+                  </fieldset>
+                )}
 
                 <div className="flex flex-col-reverse gap-3 border-t border-border/50 pt-4 sm:flex-row sm:items-center sm:justify-between">
                   <p className="flex items-center gap-1.5 text-xs text-muted-foreground" aria-live="polite">
-                    {statusInfo.icon === 'spin' && <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />}
-                    {statusInfo.icon === 'saved' && <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />}
-                    {statusInfo.icon === 'offline' && <CloudOff className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
-                    <span>{statusInfo.label}</span>
+                    {readOnly ? (
+                      <span>Read-only · Closed day</span>
+                    ) : (
+                      <>
+                        {statusInfo.icon === 'spin' && <LoaderCircle className="h-3.5 w-3.5 animate-spin text-primary" aria-hidden="true" />}
+                        {statusInfo.icon === 'saved' && <Check className="h-3.5 w-3.5 text-emerald-500" aria-hidden="true" />}
+                        {statusInfo.icon === 'offline' && <CloudOff className="h-3.5 w-3.5 text-amber-500" aria-hidden="true" />}
+                        <span>{statusInfo.label}</span>
+                      </>
+                    )}
                   </p>
-                  <div className="flex justify-end">
+                  <div className="flex flex-wrap justify-end gap-2">
+                    {readOnly && onReopenDay && (
+                      <button
+                        type="button"
+                        disabled={reopening}
+                        onClick={async () => {
+                          setReopening(true);
+                          try {
+                            await onReopenDay();
+                            onClose();
+                          } finally {
+                            if (mountedRef.current) setReopening(false);
+                          }
+                        }}
+                        className="inline-flex min-h-10 items-center gap-1.5 rounded-xl border border-border bg-background/70 px-4 py-2 text-xs font-semibold text-foreground transition-colors hover:bg-muted disabled:opacity-50"
+                      >
+                        <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
+                        <span>{reopening ? 'Reopening…' : 'Reopen Day'}</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={closeJournal}
-                      disabled={isApplyingMethod}
+                      disabled={isApplyingMethod || reopening}
                       className="min-h-10 rounded-xl bg-primary px-5 py-2 text-sm font-semibold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 disabled:opacity-50"
                     >
-                      Done
+                      {readOnly ? 'Close' : 'Done'}
                     </button>
                   </div>
                 </div>

@@ -2,6 +2,7 @@
 
 import { requestFocusedDelete } from '@/components/FocusedDelete';
 import { DayDrilldownModal } from '@/components/analysis/DayDrilldownModal';
+import { resolveHomeDayPresentation } from '@/utils/dayLifecycle';
 import { isTypingTarget, openKeyboardOverlay, shortcutBinding, shortcutMatches, shortcutPermitted, useShortcutHints } from '@/hooks/useKeyboardShortcuts';
 import { journalFields } from '@/utils/journalMethods';
 import { Coffee } from 'lucide-react';
@@ -103,10 +104,61 @@ function formatMinutesToHours(mins: number): string {
 export default function HomePage() {
   const [location, setLocation] = useLocation();
   const search = useSearch();
-  const { todayId, yesterdayRecord, currentDayState, loading: dayLoading, todayRecord, dayRecords, openDay, isYesterdayOpen, reopenDay } = useDayCycle();
+  const {
+    todayId: clockTodayId,
+    activeDayId,
+    yesterdayRecord,
+    loading: dayLoading,
+    todayRecord,
+    dayRecords,
+    openDay,
+    isYesterdayOpen,
+    reopenDay,
+  } = useDayCycle();
+  const now = new Date(useWallClock());
+  const { settings } = useSettings();
+  const showKeyboardHints = useShortcutHints(settings);
+  const [earlyStartUnlocked, setEarlyStartUnlocked] = useState(false);
+  useEffect(() => {
+    setEarlyStartUnlocked(false);
+  }, [clockTodayId]);
+  useEffect(() => {
+    if (openDay?.dateId === clockTodayId) setEarlyStartUnlocked(false);
+  }, [openDay?.dateId, clockTodayId]);
+
+  const dayPresentation = useMemo(
+    () =>
+      resolveHomeDayPresentation({
+        clockTodayId,
+        dayRecords,
+        dayStartTime: settings.dayStartTime,
+        nowMs: now.getTime(),
+        dayLoading,
+        earlyStartUnlocked,
+      }),
+    [clockTodayId, dayRecords, settings.dayStartTime, now, dayLoading, earlyStartUnlocked],
+  );
+  const {
+    phase,
+    displayDateId,
+    displayDayRecord,
+    closedSummaryRecord,
+    canStartNewDayEarly,
+    permissions,
+  } = dayPresentation;
+  const todayId = activeDayId;
+  const isTodayClosedView = phase === 'closed';
+  const isNotStartedView = phase === 'not_started_ready' || phase === 'not_started_waiting';
+  const shouldShowStartDayCard = phase === 'not_started_ready';
+  const isWaitingForStartTime = phase === 'not_started_waiting';
+
   const completion = useSmoothCompletion();
   const taskApi = useTasks();
   const { allTasks, todayTasks, toggleTaskStatus, reorderTasks, getTasksForDate } = taskApi;
+  const displayTasks = useMemo(
+    () => (displayDateId === todayId ? todayTasks : getTasksForDate(displayDateId)),
+    [displayDateId, todayId, todayTasks, getTasksForDate],
+  );
   const { categories } = useCategories();
   const { goals } = useGoals();
   const homeRef = useRef<HTMLDivElement>(null);
@@ -114,12 +166,13 @@ export default function HomePage() {
   const { sessions: chillSessions } = useChillSessions();
   const { chill, activeSession, pendingFocusRecords, remoteConflict, remoteChill, toggleFocusTask } = useFocusTimer();
   const taskFocusProgress = useTaskFocusProgress();
-  const { segments, previousDaySegments, scheduledHabits, historyLogs, updateHistoryState, deleteSegmentOnDate } = useHabits(todayId);
+  const { segments, previousDaySegments, scheduledHabits, historyLogs, updateHistoryState, deleteSegmentOnDate } = useHabits(displayDateId);
   const { user } = useAuth();
   const { reflections, saveReflection, isLoaded: journalLoaded } = useReflections();
   const [journalDate, setJournalDate] = useState<string | null>(null);
-  const journalDraft = useDraftJournal(user?.uid ?? '', journalDate ?? todayId);
-  const todayHasJournalDraft = (!journalDate || journalDate === todayId) && journalDraft.isReady && journalDraft.hasDraft;
+  const effectiveJournalDate = journalDate ?? displayDateId;
+  const journalDraft = useDraftJournal(user?.uid ?? '', effectiveJournalDate);
+  const todayHasJournalDraft = (!journalDate || journalDate === displayDateId) && journalDraft.isReady && journalDraft.hasDraft;
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null);
   const [inspectingTask, setInspectingTask] = useState<SegmentTask | null>(null);
@@ -140,29 +193,31 @@ export default function HomePage() {
   const [endDayTargetDateId, setEndDayTargetDateId] = useState<string | null>(null);
   const [daySummaryOpen, setDaySummaryOpen] = useState(false);
   const [challengesDate, setChallengesDate] = useState<string | null>(null);
-  const challengesOpen = challengesDate === todayId;
+  const challengesOpen = challengesDate === displayDateId;
   const desktopChallengeTrigger = React.useRef<HTMLDivElement>(null);
   const mobileChallengeTrigger = React.useRef<HTMLDivElement>(null);
-  const todayChallenges = useDayChallenges(todayId);
+  const displayChallenges = useDayChallenges(displayDateId);
   const challengeActions = useChallengeActions();
-  const challengesEntry = <TodayChallengesEntry completed={todayChallenges.challenges.filter(challenge => challenge.status === 'met').length}
-    count={todayChallenges.challenges.length} open={challengesOpen} onClick={() => setChallengesDate(todayId)} />;
-  const now = new Date(useWallClock());
-  const { settings } = useSettings();
-  const showKeyboardHints = useShortcutHints(settings);
-  const configuredStartHasPassed = isClockPassedForDate(todayId, settings.dayStartTime, 'start', undefined, now.getTime());
-  // After the activity date rolls over, keep yesterday's closure card visible until today's configured start.
-  const closedSummaryRecord = todayRecord?.status === 'closed' && !isYesterdayOpen
-    ? todayRecord
-    : currentDayState === 'not_started' && !configuredStartHasPassed && yesterdayRecord?.status === 'closed'
-      ? yesterdayRecord
-      : null;
-  const isTodayClosedView = Boolean(closedSummaryRecord);
-  const isNotStartedView = Boolean(currentDayState === 'not_started' && !isYesterdayOpen && !dayLoading);
-  const shouldShowStartDayCard = isNotStartedView && configuredStartHasPassed;
-  const isWaitingForStartTime = isNotStartedView && !configuredStartHasPassed && !closedSummaryRecord;
+  const challengesWonCount = displayChallenges.challenges.filter((challenge) => challenge.status === 'met').length;
+  const challengesTotalCount = displayChallenges.challenges.length;
+  const challengesEntry = (
+    <TodayChallengesEntry
+      completed={challengesWonCount}
+      count={challengesTotalCount}
+      open={challengesOpen}
+      statusHint={isTodayClosedView ? 'Read-only' : isNotStartedView ? 'Pre-day plan' : undefined}
+      subtitle={
+        isTodayClosedView
+          ? (challengesTotalCount ? `Ended day · ${challengesWonCount} of ${challengesTotalCount} won` : 'Ended day · No challenges recorded')
+          : isNotStartedView
+            ? (challengesTotalCount ? `${challengesTotalCount} planned · outcomes unlock at start` : 'Plan challenges before starting')
+            : undefined
+      }
+      onClick={() => setChallengesDate(displayDateId)}
+    />
+  );
   const isBedtimeReached = Boolean(
-    todayRecord?.status === 'open'
+    openDay?.status === 'open'
     && !isYesterdayOpen
     && isClockPassedForDate(todayId, settings.dayEndTime, 'end', settings.dayStartTime, now.getTime())
   );
@@ -170,14 +225,19 @@ export default function HomePage() {
     if (isTodayClosedView) setDaySummaryOpen(true);
     else setEndDayModalOpen(true);
   };
+  const handleReopenClosedDay = async (targetDateId: string) => {
+    await reopenDay(targetDateId);
+    setEarlyStartUnlocked(false);
+    toast.success('Day reopened — active workspace restored.');
+  };
   useEffect(() => {
     // When Today shows the inline StartDayCard, do not cover it with a redundant modal popup on arrival.
     if (shouldShowStartDayCard) return;
-    if (!user?.uid || dayLoading || currentDayState !== 'not_started' || isYesterdayOpen) return;
+    if (!user?.uid || dayLoading || !isNotStartedView || isYesterdayOpen) return;
     if (!settings.autoPromptStartDay) return;
-    if (!configuredStartHasPassed) return;
+    if (!dayPresentation.configuredStartHasPassed) return;
     if (endDayModalOpen || journalDate || inspectingTask) return;
-    const key = `karmyatra:start-prompted:${user.uid}:${todayId}`;
+    const key = `karmyatra:start-prompted:${user.uid}:${clockTodayId}`;
     try {
       if (sessionStorage.getItem(key)) return;
       sessionStorage.setItem(key, '1');
@@ -187,11 +247,11 @@ export default function HomePage() {
     shouldShowStartDayCard,
     user?.uid,
     dayLoading,
-    currentDayState,
+    isNotStartedView,
     isYesterdayOpen,
     settings.autoPromptStartDay,
-    configuredStartHasPassed,
-    todayId,
+    dayPresentation.configuredStartHasPassed,
+    clockTodayId,
     now,
     endDayModalOpen,
     journalDate,
@@ -211,31 +271,38 @@ export default function HomePage() {
     if (consumedAction.current === action) return;
     if (!['challenges', 'start-day', 'close-day'].includes(action)) return;
     consumedAction.current = action;
-    if (action === 'challenges') setChallengesDate(todayId);
+    if (action === 'challenges') setChallengesDate(displayDateId);
     if (action === 'start-day') {
-      if (currentDayState === 'not_started') setStartDayModalOpen(true);
-      else if (currentDayState === 'closed') setDaySummaryOpen(true);
-      else toast.info('Your day is already open.');
+      if (isNotStartedView) {
+        setStartDayModalOpen(true);
+      } else if (isTodayClosedView && canStartNewDayEarly) {
+        setEarlyStartUnlocked(true);
+        setStartDayModalOpen(true);
+      } else if (isTodayClosedView) {
+        setDaySummaryOpen(true);
+      } else {
+        toast.info('Your day is already open.');
+      }
     }
     if (action === 'close-day') {
-      if (currentDayState === 'closed') setDaySummaryOpen(true);
+      if (isTodayClosedView) setDaySummaryOpen(true);
       else setEndDayModalOpen(true);
     }
     params.delete('keyboardAction');
     setLocation(params.size ? `/?${params}` : '/', { replace: true });
-  }, [search, todayId, currentDayState, dayLoading, setLocation]);
+  }, [search, displayDateId, isNotStartedView, isTodayClosedView, canStartNewDayEarly, dayLoading, setLocation]);
   const calendarDateId = format(now, 'yyyy-MM-dd');
   const previousDateId = format(subDays(now, 1), 'yyyy-MM-dd');
-  const calendarBlocks = useScheduleSegments(calendarDateId === todayId ? [] : [calendarDateId]);
+  const calendarBlocks = useScheduleSegments(calendarDateId === displayDateId ? [] : [calendarDateId]);
   const { endTime } = resolveDayBoundaryTimes(settings);
-  const [activityStart, activityEnd] = getReviewDayBounds(todayId, settings.dayBoundaryHour);
+  const [activityStart, activityEnd] = getReviewDayBounds(displayDateId, settings.dayBoundaryHour);
   const dayMinutesLeft = Math.ceil(Math.max(0, activityEnd - now.getTime()) / 60000);
-  const availableMinutes = availablePlanningMinutes(todayId, settings, activityStart);
-  const awakeMinutesLeft = availablePlanningMinutes(todayId, settings, now.getTime());
+  const availableMinutes = availablePlanningMinutes(displayDateId, settings, activityStart);
+  const awakeMinutesLeft = availablePlanningMinutes(displayDateId, settings, now.getTime());
 
   const currentBlock = currentDailyBlock(now, calendarDateId, previousDateId, {
-    [previousDateId]: calendarDateId === todayId ? previousDaySegments : segments,
-    [calendarDateId]: calendarDateId === todayId ? segments : calendarBlocks[calendarDateId] ?? [],
+    [previousDateId]: calendarDateId === displayDateId ? previousDaySegments : segments,
+    [calendarDateId]: calendarDateId === displayDateId ? segments : calendarBlocks[calendarDateId] ?? [],
   });
   const currentBlockHabits = currentBlock?.segment.habits?.filter(habit => !habit.archivedAt) ?? [];
   const currentBlockTasks = currentBlock ? getTasksForDate(currentBlock.dateId).filter(task =>
@@ -245,7 +312,7 @@ export default function HomePage() {
   const sameBlockDay = blockDateId === todayId;
   const visibleBlockTasks = currentBlockTasks.filter(task => !selectedCategoryId || task.categoryId === selectedCategoryId);
   const otherDateBlockTaskIds = new Set(sameBlockDay ? [] : visibleBlockTasks.map(task => task.id));
-  const habitDateId = currentBlock?.dateId ?? todayId;
+  const habitDateId = currentBlock?.dateId ?? displayDateId;
   const currentBlockDone = currentBlockHabits.filter(habit => historyLogs[habit.id]?.[habitDateId]?.status === 'finished').length;
   const todayHierarchy = useMemo(() => collectTaskHierarchy(todayTasks), [todayTasks]);
 
@@ -304,18 +371,29 @@ export default function HomePage() {
     () =>
       computeHistoricalPlanningInsights({
         allTasks,
-        dayTasks: todayTasks,
+        dayTasks: displayTasks,
         sessions,
-        todayId,
+        todayId: displayDateId,
         settings,
         now: now.getTime(),
       }),
-    [allTasks, todayTasks, sessions, todayId, settings, now],
+    [allTasks, displayTasks, sessions, displayDateId, settings, now],
   );
 
   const totalEstimateRemaining = historicalInsights.remainingMinutes;
-  const todayReflection = useMemo(() => reflections.find((entry) => entry.date === todayId), [reflections, todayId]);
-  const journalPreview = (todayReflection ? journalFields(todayReflection).map(field => field.text) : [])
+  const displayActiveTasksCount = useMemo(
+    () => displayTasks.filter((task) => task.status === 'pending' && !task.parentTaskId).length,
+    [displayTasks],
+  );
+  const displayCompletedTasksCount = useMemo(
+    () => displayTasks.filter((task) => task.status === 'finished' && !task.parentTaskId).length,
+    [displayTasks],
+  );
+  const displayReflection = useMemo(
+    () => reflections.find((entry) => entry.date === displayDateId),
+    [reflections, displayDateId],
+  );
+  const journalPreview = (displayReflection ? journalFields(displayReflection).map(field => field.text) : [])
     .find((value) => value?.trim())?.trim();
 
   const onTodayTab = location === '/';
@@ -621,11 +699,11 @@ export default function HomePage() {
         activeSession,
         chill,
         remoteConflict,
-        todayId,
+        todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: effectiveDurationNow,
       }),
-    [sessions, pendingFocusRecords, activeSession, chill, remoteConflict, todayId, settings.dayBoundaryHour, effectiveDurationNow],
+    [sessions, pendingFocusRecords, activeSession, chill, remoteConflict, displayDateId, settings.dayBoundaryHour, effectiveDurationNow],
   );
 
   const breakSummary = useMemo(
@@ -636,14 +714,14 @@ export default function HomePage() {
         chill,
         remoteChill,
         remoteConflict,
-        todayId,
+        todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: effectiveDurationNow,
       }),
-    [chillSessions, activeSession, chill, remoteChill, remoteConflict, todayId, settings.dayBoundaryHour, effectiveDurationNow],
+    [chillSessions, activeSession, chill, remoteChill, remoteConflict, displayDateId, settings.dayBoundaryHour, effectiveDurationNow],
   );
 
-  const isDayNotStarted = currentDayState === 'not_started' && !todayRecord?.startedAt;
+  const isDayNotStarted = isNotStartedView && !displayDayRecord?.startedAt;
 
   const wakingTimelineSummary = useMemo(
     () =>
@@ -655,11 +733,11 @@ export default function HomePage() {
         chill,
         remoteChill,
         remoteConflict,
-        todayId,
+        todayId: displayDateId,
         settings,
         now: effectiveDurationNow,
-        actualStartTime: todayRecord?.startedAt,
-        actualEndTime: todayRecord?.endedAt,
+        actualStartTime: displayDayRecord?.startedAt,
+        actualEndTime: displayDayRecord?.endedAt,
         isDayNotStarted,
       }),
     [
@@ -670,11 +748,11 @@ export default function HomePage() {
       chill,
       remoteChill,
       remoteConflict,
-      todayId,
+      displayDateId,
       settings,
       effectiveDurationNow,
-      todayRecord?.startedAt,
-      todayRecord?.endedAt,
+      displayDayRecord?.startedAt,
+      displayDayRecord?.endedAt,
       isDayNotStarted,
     ],
   );
@@ -685,12 +763,12 @@ export default function HomePage() {
   );
   const wakingEndLabel = useMemo(
     () => {
-      if (todayRecord?.endedAt) {
-        return format(new Date(todayRecord.endedAt), settings.timeFormat === '24h' ? 'HH:mm' : 'h:mm a');
+      if (displayDayRecord?.endedAt) {
+        return format(new Date(displayDayRecord.endedAt), settings.timeFormat === '24h' ? 'HH:mm' : 'h:mm a');
       }
       return formatShortClock(endTime, settings.timeFormat);
     },
-    [todayRecord?.endedAt, endTime, settings.timeFormat],
+    [displayDayRecord?.endedAt, endTime, settings.timeFormat],
   );
 
   const metricsTrackRef = React.useRef<HTMLDivElement>(null);
@@ -752,7 +830,7 @@ export default function HomePage() {
         activeSession,
         chill,
         remoteConflict,
-        todayId,
+        todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: currentNow,
       });
@@ -762,7 +840,7 @@ export default function HomePage() {
         chill,
         remoteChill,
         remoteConflict,
-        todayId,
+        todayId: displayDateId,
         dayBoundaryHour: settings.dayBoundaryHour,
         now: currentNow,
       });
@@ -799,7 +877,7 @@ export default function HomePage() {
     chill,
     remoteChill,
     remoteConflict,
-    todayId,
+    displayDateId,
     settings.dayBoundaryHour,
   ]);
 
@@ -950,10 +1028,10 @@ export default function HomePage() {
       <div className="flex min-w-0 flex-col gap-5">
 
       {/* ── 1. Top Section: Yesterday's Reflection & Weekly Review Nudge ── */}
-      {!isNotStartedView && <YesterdayReflectionBanner />}
+      {!isNotStartedView && !isTodayClosedView && <YesterdayReflectionBanner todayId={displayDateId} />}
       <WeeklyReviewNudge />
       <div ref={mobileChallengeTrigger} className="xl:hidden">{challengesEntry}</div>
-      <PinnedChallenges challenges={todayChallenges.challenges} />
+      <PinnedChallenges challenges={displayChallenges.challenges} />
 
       {/* ── Gentle Bedtime Indicator when expected Day End time arrives ── */}
       <CssPresence open={isBedtimeReached}>
@@ -995,21 +1073,29 @@ export default function HomePage() {
           <div className="flex items-center justify-between gap-3 shrink-0 px-1 py-0.5 xl:justify-start">
             <div className="min-w-0">
               <span className="font-serif text-sm sm:text-base font-bold tracking-tight text-foreground whitespace-nowrap">
-                {format(new Date(`${todayId}T12:00:00`), 'EEEE, MMMM d')}
+                {format(new Date(`${displayDateId}T12:00:00`), 'EEEE, MMMM d')}
               </span>
               <div className="flex flex-wrap items-center gap-1.5 text-xs text-muted-foreground">
                 <span className="font-medium text-foreground/80">
-                  {activeTasks.length} active {activeTasks.length === 1 ? 'task' : 'tasks'}
+                  {displayActiveTasksCount} active {displayActiveTasksCount === 1 ? 'task' : 'tasks'}
                 </span>
                 <span className="text-muted-foreground/40">·</span>
                 <span className="font-mono text-[11px]">
-                  {completedTasks.length}/{todayTasks.length} done
+                  {displayCompletedTasksCount}/{displayTasks.length} done
                 </span>
                 {isYesterdayOpen && openDay && (
                   <>
                     <span className="text-muted-foreground/40">·</span>
                     <span className="text-[11px] font-medium text-amber-600 dark:text-amber-400">
                       Open track: {openDay.dateId}
+                    </span>
+                  </>
+                )}
+                {isTodayClosedView && closedSummaryRecord && (
+                  <>
+                    <span className="text-muted-foreground/40">·</span>
+                    <span className="text-[11px] font-medium text-indigo-600 dark:text-indigo-400">
+                      Closed summary ({closedSummaryRecord.dateId})
                     </span>
                   </>
                 )}
@@ -1197,11 +1283,11 @@ export default function HomePage() {
                 </div>
                 <div className="mt-1 flex items-baseline gap-1">
                   <span className="font-mono text-sm sm:text-base font-bold tabular-nums text-foreground">
-                    {completedTasks.length}/{todayTasks.length}
+                    {displayCompletedTasksCount}/{displayTasks.length}
                   </span>
                 </div>
                 <span className="text-[10px] text-muted-foreground truncate">
-                  {todayTasks.length > 0 ? `${Math.round((completedTasks.length / todayTasks.length) * 100)}% complete` : 'all clear'}
+                  {displayTasks.length > 0 ? `${Math.round((displayCompletedTasksCount / displayTasks.length) * 100)}% complete` : 'all clear'}
                 </span>
               </button>
 
@@ -1240,7 +1326,7 @@ export default function HomePage() {
                 title={
                   isDayNotStarted
                     ? 'Day has not been started yet. Start your day to begin tracking day spent.'
-                    : todayRecord?.endedAt
+                    : displayDayRecord?.endedAt
                     ? `Day closed at ${wakingEndLabel}. Time spent between ${wakingStartLabel} and close.`
                     : `Waking time spent since actual day start (${wakingStartLabel}) within ${wakingStartLabel}–${wakingEndLabel}`
                 }
@@ -1259,7 +1345,7 @@ export default function HomePage() {
                     ? 'day not started'
                     : wakingTimelineSummary.beforeWakeWindow
                     ? `wake ${wakingStartLabel}`
-                    : todayRecord?.endedAt
+                    : displayDayRecord?.endedAt
                     ? `closed at ${wakingEndLabel}`
                     : `${workHoursPercent(wakingTimelineSummary.elapsedWakingMinutes, Math.max(1, wakingTimelineSummary.availableWakingMinutes))} · from ${wakingStartLabel}`}
                 </span>
@@ -1281,31 +1367,51 @@ export default function HomePage() {
 
       {shouldShowStartDayCard ? (
         <div key="start-day-card" className="ui-enter-surface">
-          <StartDayCard />
+          <StartDayCard
+            canReturnToClosedSummary={Boolean(
+              earlyStartUnlocked
+              && !dayPresentation.configuredStartHasPassed
+              && yesterdayRecord?.status === 'closed',
+            )}
+            onReturnToClosedSummary={() => setEarlyStartUnlocked(false)}
+            plannedChallengesCount={challengesTotalCount}
+            onOpenChallenges={() => setChallengesDate(displayDateId)}
+          />
         </div>
       ) : isTodayClosedView && closedSummaryRecord ? (
         <div key="closed-day-summary" className="ui-enter-surface">
           <ClosedDaySummaryCard
             dayRecord={closedSummaryRecord}
-            todayId={todayId}
-            tasks={todayTasks}
+            todayId={displayDateId}
+            tasks={displayTasks}
             habits={scheduledHabits}
             historyLogs={historyLogs}
             segments={segments}
-            reflection={todayReflection}
+            reflection={displayReflection}
             sessions={sessions}
             chillSessions={chillSessions}
-            onReopen={async () => {
-              await reopenDay(closedSummaryRecord.dateId);
-              toast.success('Day reopened — active workspace restored.');
-            }}
+            canStartNewDayEarly={canStartNewDayEarly}
+            onStartNewDayEarly={() => setEarlyStartUnlocked(true)}
+            onReopen={() => handleReopenClosedDay(closedSummaryRecord.dateId)}
             onInspectFullSummary={() => setDaySummaryOpen(true)}
           />
         </div>
       ) : isWaitingForStartTime ? (
         <section key="waiting-for-start" aria-live="polite" className="app-panel rounded-3xl border border-border/80 bg-card/85 px-5 py-8 text-center shadow-sm sm:px-8">
           <p className="font-serif text-lg font-bold text-foreground">Your day setup opens at {settings.dayStartTime}</p>
-          <p className="mt-2 text-sm text-muted-foreground">The day has not started yet. You can still review your closed-day summary or return when your configured start time arrives.</p>
+          <p className="mx-auto mt-2 max-w-md text-sm text-muted-foreground">
+            The day has not started yet. You can plan your journal or challenges in the sidebar, or unlock today’s start setup early if you’re ready now.
+          </p>
+          <div className="mt-5 flex justify-center">
+            <button
+              type="button"
+              onClick={() => setEarlyStartUnlocked(true)}
+              className="inline-flex min-h-10 items-center gap-1.5 rounded-xl bg-primary px-4 py-2 text-xs font-bold text-primary-foreground shadow-sm transition-colors hover:bg-primary/90 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+            >
+              <Sunrise className="h-3.5 w-3.5" aria-hidden="true" />
+              <span>Start New Day Early</span>
+            </button>
+          </div>
         </section>
       ) : (
         <div key="active-day-workspace" className="ui-enter-surface flex flex-col gap-5">
@@ -1499,14 +1605,31 @@ export default function HomePage() {
                 {currentBlockHabits.map((habit) => {
                   const state = historyLogs[habit.id]?.[currentBlock.dateId];
                   const done = state?.status === 'finished' || completion.isCompleting(habit.id);
+                  const canToggleBlockHabit = permissions.canToggleBlockHabits;
                   return <div key={habit.id} className="flex w-full items-center gap-2 app-row px-2.5 py-2">
-                    <button type="button" onClick={(event) => { completion.toggleCompletion(habit.id, state?.status === 'finished', event.currentTarget, () => updateHistoryState(habit.id, currentBlock.dateId, { status: state?.status === 'finished' ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) })); }} aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`} aria-pressed={done} className={`completion-checkbox flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/60 text-transparent hover:border-primary'}`}>✓</button>
+                    <button
+                      type="button"
+                      disabled={!canToggleBlockHabit}
+                      title={!canToggleBlockHabit ? (isTodayClosedView ? 'Day closed — reopen day to log habits' : 'Start your day first to log habits') : undefined}
+                      onClick={(event) => {
+                        if (!canToggleBlockHabit) return;
+                        completion.toggleCompletion(habit.id, state?.status === 'finished', event.currentTarget, () => updateHistoryState(habit.id, currentBlock.dateId, { status: state?.status === 'finished' ? 'pending' : 'finished', ...(state?.value !== undefined ? { value: state.value } : {}) }));
+                      }}
+                      aria-label={`${done ? 'Unmark' : 'Complete'} ${habit.name}`}
+                      aria-pressed={done}
+                      className={`completion-checkbox flex h-6 w-6 shrink-0 items-center justify-center rounded-full border-2 text-xs transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-primary disabled:cursor-not-allowed disabled:opacity-45 ${done ? 'border-emerald-400 bg-emerald-400 text-background' : 'border-muted-foreground/60 text-transparent hover:border-primary'}`}
+                    >✓</button>
                     <button type="button" onClick={() => setLocation('/habit-tracker')} className={`min-w-0 flex-1 truncate text-left text-xs font-medium ${done ? 'text-muted-foreground line-through' : 'text-foreground'}`}>{habit.name}</button>
                     <span className="shrink-0 text-[9px] font-bold uppercase tracking-wide text-primary/75">Habit</span>
                   </div>;
                 })}
                 {currentBlockTasks.length + currentBlockHabits.length === 0 && <p className="rounded-xl border border-dashed border-border/60 px-3 py-4 text-xs text-muted-foreground">No tasks or habits linked to this block.</p>}
               </div>
+              {!permissions.canToggleBlockHabits && currentBlockHabits.length > 0 && (
+                <p className="mt-2 text-[11px] text-muted-foreground">
+                  {isTodayClosedView ? 'Day closed · Reopen day to log block habits.' : 'Start your day first to log block habits.'}
+                </p>
+              )}
               {currentBlockTasks.length > 0 && <p className="mt-2 text-xs text-muted-foreground">{currentBlockTasks.length} linked {currentBlockTasks.length === 1 ? 'task' : 'tasks'} in the task list</p>}
               <button type="button"
                 onKeyDown={event => requestFocusedDelete(event, settings, {
@@ -1527,30 +1650,43 @@ export default function HomePage() {
           <div className="mb-3 flex items-center justify-between gap-3">
             <div className="flex items-center gap-2.5">
               <span className="flex h-8 w-8 items-center justify-center rounded-xl bg-muted/40 text-muted-foreground"><BookOpen className="h-4 w-4" /></span>
-              <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">Today’s journal</p>
+              <p className="text-[10px] font-medium uppercase tracking-[.18em] text-muted-foreground">
+                {isTodayClosedView ? 'Closed day journal' : 'Today’s journal'}
+              </p>
             </div>
-            <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${todayReflection ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : todayHasJournalDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
-              {todayReflection ? 'Saved' : todayHasJournalDraft ? 'Draft' : 'Open'}
+            <span className={`shrink-0 rounded-md px-2 py-0.5 text-[10px] font-semibold ${isTodayClosedView ? 'bg-indigo-500/12 text-indigo-600 dark:text-indigo-300' : displayReflection ? 'bg-emerald-500/10 text-emerald-600 dark:text-emerald-400' : todayHasJournalDraft ? 'bg-primary/10 text-primary' : 'bg-muted/60 text-muted-foreground'}`}>
+              {isTodayClosedView ? 'Ended day' : displayReflection ? 'Saved' : todayHasJournalDraft ? 'Draft' : isNotStartedView ? 'Pre-day' : 'Open'}
             </span>
           </div>
           <p className="min-h-10 text-sm leading-relaxed text-muted-foreground line-clamp-2">
-            {journalPreview || (todayHasJournalDraft ? 'Your unfinished notes are saved on this device.' : 'Save a thought from today while it is still fresh.')}
+            {journalPreview || (isTodayClosedView ? `No journal reflection recorded on ${displayDateId}.` : todayHasJournalDraft ? 'Your unfinished notes are saved on this device.' : isNotStartedView ? 'Jot down morning intentions or pre-day reflections anytime.' : 'Save a thought from today while it is still fresh.')}
           </p>
-          <button type="button" onClick={() => setJournalDate(todayId)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition hover:border-primary/35 hover:bg-primary/15">
+          <button type="button" onClick={() => setJournalDate(displayDateId)} className="mt-4 flex w-full items-center justify-center gap-2 rounded-xl border border-primary/20 bg-primary/10 px-3 py-2.5 text-xs font-semibold text-primary transition hover:border-primary/35 hover:bg-primary/15">
             <BookOpen className="h-3.5 w-3.5" />
-            {todayReflection ? 'Edit journal' : todayHasJournalDraft ? 'Continue draft' : 'Write today’s journal'}
+            {isTodayClosedView ? 'View ended day’s journal' : displayReflection ? 'Edit journal' : todayHasJournalDraft ? 'Continue draft' : 'Write today’s journal'}
           </button>
         </section>
-        <TodayFocusNotes sessions={sessions} dateId={todayId} />
+        <TodayFocusNotes sessions={sessions} dateId={displayDateId} />
       </aside>
       </div>
 
       {/* ── Modals & Drawers ── */}
-      <TodayChallengesPanel key={todayId} todayId={todayId} open={challengesOpen} results={todayChallenges} actions={challengeActions}
-        onOpenChange={open => setChallengesDate(open ? todayId : null)} returnFocus={() => {
+      <TodayChallengesPanel
+        key={displayDateId}
+        todayId={displayDateId}
+        open={challengesOpen}
+        results={displayChallenges}
+        actions={challengeActions}
+        readOnly={permissions.isReadOnlyClosed}
+        outcomesLocked={!permissions.canScoreChallenges}
+        onStartDay={() => setStartDayModalOpen(true)}
+        onReopenDay={closedSummaryRecord ? () => handleReopenClosedDay(closedSummaryRecord.dateId) : undefined}
+        onOpenChange={open => setChallengesDate(open ? displayDateId : null)}
+        returnFocus={() => {
           const trigger = [desktopChallengeTrigger.current, mobileChallengeTrigger.current].find(node => node?.getClientRects().length);
           trigger?.querySelector('button')?.focus({ preventScroll: true });
-        }} />
+        }}
+      />
       <TaskInspectorDrawer
         task={inspectingTask}
         isOpen={Boolean(inspectingTask)}
@@ -1562,7 +1698,12 @@ export default function HomePage() {
         onClose={() => setStartDayModalOpen(false)}
       />
 
-      {daySummaryOpen && <DayDrilldownModal dateId={todayId} onClose={() => setDaySummaryOpen(false)} />}
+      <DayDrilldownModal
+        dateId={daySummaryOpen ? (closedSummaryRecord?.dateId ?? displayDateId) : null}
+        readOnly={isTodayClosedView}
+        onReopenDay={closedSummaryRecord ? () => handleReopenClosedDay(closedSummaryRecord.dateId) : undefined}
+        onClose={() => setDaySummaryOpen(false)}
+      />
       <EndDayModal
         isOpen={endDayModalOpen}
         onClose={() => {
@@ -1575,11 +1716,14 @@ export default function HomePage() {
       <TodayJournalModal
         isOpen={Boolean(journalDate)}
         onClose={() => setJournalDate(null)}
-        dateId={journalDate ?? todayId}
-        existingReflection={journalDate && journalDate !== todayId
-          ? reflections.find(entry => entry.date === journalDate) : todayReflection}
+        dateId={effectiveJournalDate}
+        existingReflection={journalDate && journalDate !== displayDateId
+          ? reflections.find(entry => entry.date === journalDate) : displayReflection}
         journalLoaded={journalLoaded}
         draft={journalDraft}
+        readOnly={permissions.isReadOnlyClosed}
+        preStart={isNotStartedView}
+        onReopenDay={closedSummaryRecord ? () => handleReopenClosedDay(closedSummaryRecord.dateId) : undefined}
         onSave={saveReflection}
       />
 

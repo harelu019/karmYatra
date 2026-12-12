@@ -11,6 +11,7 @@ import { useLocation } from 'wouter';
 import { useTheme } from 'next-themes';
 import { CommandDialog, CommandInput, CommandList, CommandGroup, CommandItem } from '@/components/ui/command';
 import { useActivityDay } from '@/hooks/useActivityDay';
+import { useOptionalDayCycle } from '@/hooks/useDayCycle';
 import { useFocusTimer } from '@/hooks/useFocusTimer';
 import { useTasks } from '@/hooks/useTasks';
 import { useGoals } from '@/hooks/useGoals';
@@ -53,7 +54,9 @@ export function CommandPaletteDialog({
   const { settings, updateSetting } = useSettings();
   const { theme, resolvedTheme, setTheme } = useTheme();
   const [location, navigate] = useLocation();
-  const { todayId } = useActivityDay();
+  const { todayId: clockTodayId } = useActivityDay();
+  const dayCycle = useOptionalDayCycle();
+  const todayId = dayCycle?.activeDayId ?? clockTodayId;
   const timer = useFocusTimer();
   const tasks = useTasks();
   const { goals, loading: goalsLoading, updateGoal } = useGoals();

@@ -23,10 +23,12 @@ type ChallengeResults = ReturnType<typeof useDayChallenges>;
 type ChallengeActions = ReturnType<typeof useChallengeActions>;
 type ChallengeDraft = { source?: DayChallenge; text: ChallengeText };
 
-export function TodayChallengesEntry({ completed, count, open, onClick }: {
+export function TodayChallengesEntry({ completed, count, open, subtitle, statusHint, onClick }: {
   completed: number;
   count: number;
   open: boolean;
+  subtitle?: string;
+  statusHint?: string;
   onClick: () => void;
 }) {
   return <button type="button" aria-haspopup="dialog" aria-expanded={open} onClick={onClick}
@@ -35,8 +37,11 @@ export function TodayChallengesEntry({ completed, count, open, onClick }: {
       <Flag className="size-4" aria-hidden="true" />
     </span>
     <span className="min-w-0 flex-1">
-      <span className="block text-sm font-semibold text-foreground">Today’s Challenges</span>
-      <span className="mt-0.5 block text-xs text-muted-foreground">{count ? `${completed} of ${count} won` : 'Set a challenge for today'}</span>
+      <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+        <span className="text-sm font-semibold text-foreground">Today’s Challenges</span>
+        {statusHint && <span className="text-[11px] font-medium text-muted-foreground">· {statusHint}</span>}
+      </span>
+      <span className="mt-0.5 block text-xs text-muted-foreground">{subtitle ?? (count ? `${completed} of ${count} won` : 'Set a challenge for today')}</span>
     </span>
     <ChevronRight className="ui-chevron size-4 shrink-0 text-muted-foreground group-hover:translate-x-0.5" aria-hidden="true" />
   </button>;
@@ -90,11 +95,12 @@ function ChallengeLoadState({ results }: { results: ChallengeResults }) {
   </>;
 }
 
-function ChallengeHistory({ todayId, onReuse, reusing, active }: {
+function ChallengeHistory({ todayId, onReuse, reusing, active, readOnly = false }: {
   todayId: string;
   onReuse: (challenge: DayChallenge) => void;
   reusing?: string;
   active: boolean;
+  readOnly?: boolean;
 }) {
   const yesterdayId = shiftTaskDate(todayId, -1);
   const currentMonth = yesterdayId.slice(0, 7);
@@ -132,20 +138,37 @@ function ChallengeHistory({ todayId, onReuse, reusing, active }: {
             <ChallengeOutcome status={challenge.status} />
           </div>
           {challenge.notes && <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">{challenge.notes}</p>}
-          <Button type="button" size="sm" variant="outline" disabled={Boolean(reusing)} onClick={() => onReuse(challenge)} aria-label={`Use ${challenge.title} today`}>
-            <RotateCcw aria-hidden="true" />{reusing === challenge.id ? 'Adding…' : 'Use today'}
-          </Button>
+          {!readOnly && (
+            <Button type="button" size="sm" variant="outline" disabled={Boolean(reusing)} onClick={() => onReuse(challenge)} aria-label={`Use ${challenge.title} today`}>
+              <RotateCcw aria-hidden="true" />{reusing === challenge.id ? 'Adding…' : 'Use today'}
+            </Button>
+          )}
         </li>)}
       </ul>
     </section>)}
   </div>;
 }
 
-export function TodayChallengesPanel({ todayId, open, results, actions, onOpenChange, returnFocus }: {
+export function TodayChallengesPanel({
+  todayId,
+  open,
+  results,
+  actions,
+  readOnly = false,
+  outcomesLocked = false,
+  onReopenDay,
+  onStartDay,
+  onOpenChange,
+  returnFocus,
+}: {
   todayId: string;
   open: boolean;
   results: ChallengeResults;
   actions: ChallengeActions;
+  readOnly?: boolean;
+  outcomesLocked?: boolean;
+  onReopenDay?: () => Promise<void> | void;
+  onStartDay?: () => void;
   onOpenChange: (open: boolean) => void;
   returnFocus: () => void;
 }) {
@@ -154,12 +177,13 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
   const [error, setError] = useState('');
   const [feedback, setFeedback] = useState('');
   const [pending, setPending] = useState<Set<string>>(() => new Set());
+  const [reopening, setReopening] = useState(false);
   const inFlight = useRef(new Set<string>());
   const [reusing, setReusing] = useState<string>();
   const titleRef = useRef<HTMLInputElement>(null);
   const addRef = useRef<HTMLButtonElement>(null);
   const sectionRef = useRef<HTMLHeadingElement>(null);
-  const shownForm = Boolean(draft) && !history;
+  const shownForm = Boolean(draft) && !history && !readOnly;
   const titleId = useId();
   const notesId = useId();
 
@@ -189,22 +213,33 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
     sectionRef.current?.focus();
   };
   const beginEditing = (source?: DayChallenge) => {
+    if (readOnly) return;
     setDraft({ source, text: { title: source?.title ?? '', notes: source?.notes ?? '' } });
     setError('');
   };
   const submit = async (event: FormEvent) => {
     event.preventDefault();
-    if (!draft) return;
+    if (!draft || readOnly) return;
     setError('');
     if (await run('draft', () => draft.source ? actions.edit(draft.source, draft.text) : actions.add(todayId, draft.text), setError)) clearDraft();
   };
   const reuse = async (challenge: DayChallenge) => {
+    if (readOnly) return;
     setReusing(challenge.id);
     if (await run('reuse', () => actions.add(todayId, challenge), () => toast.error('Could not reuse this challenge. Please retry.'))) {
       setHistory(false);
       setFeedback('Challenge added to today.');
     }
     setReusing(undefined);
+  };
+  const handleReopen = async () => {
+    if (!onReopenDay || reopening) return;
+    setReopening(true);
+    try {
+      await onReopenDay();
+    } finally {
+      setReopening(false);
+    }
   };
 
   return <Sheet open={open} onOpenChange={nextOpen => {
@@ -217,24 +252,48 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
         <div className="flex items-center gap-3 pr-6">
           <span className="flex size-10 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary"><Flag className="size-5" aria-hidden="true" /></span>
           <div>
-            <SheetTitle>Today’s Challenges</SheetTitle>
-            <SheetDescription><time dateTime={todayId}>{formatTaskDate(todayId, true)}</time></SheetDescription>
+            <SheetTitle>{readOnly ? 'Closed Day Challenges' : 'Today’s Challenges'}</SheetTitle>
+            <SheetDescription>
+              <time dateTime={todayId}>{formatTaskDate(todayId, true)}</time>
+              {readOnly ? ' · Read-only ended day' : outcomesLocked ? ' · Pre-day planning' : ''}
+            </SheetDescription>
           </div>
         </div>
         <Button type="button" variant="ghost" size="sm" aria-pressed={history} onClick={() => setHistory(value => !value)} className="-ml-2">
-          {history ? <ArrowLeft aria-hidden="true" /> : <History aria-hidden="true" />}{history ? 'Back to today' : 'Past challenges'}
+          {history ? <ArrowLeft aria-hidden="true" /> : <History aria-hidden="true" />}{history ? (readOnly ? 'Back to ended day' : 'Back to today') : 'Past challenges'}
         </Button>
       </header>
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-5 pb-[max(1.25rem,env(safe-area-inset-bottom))] pt-4 sm:px-6">
         {history ? <div className="ui-tab-content" data-state="active" key="history">
-          <ChallengeHistory todayId={todayId} onReuse={challenge => { void reuse(challenge); }} reusing={reusing} active={open} />
+          <ChallengeHistory todayId={todayId} onReuse={challenge => { void reuse(challenge); }} reusing={reusing} active={open} readOnly={readOnly} />
         </div> : <div className="ui-tab-content space-y-3" data-state="active" key="today">
+          {readOnly && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-indigo-500/30 bg-indigo-500/[0.06] px-3.5 py-2.5 text-xs">
+              <span className="text-foreground/90">This day is closed — challenges and outcomes are read-only.</span>
+              {onReopenDay && (
+                <Button type="button" size="sm" variant="outline" disabled={reopening} onClick={() => void handleReopen()}>
+                  <RotateCcw className="size-3.5" aria-hidden="true" />
+                  {reopening ? 'Reopening…' : 'Reopen Day'}
+                </Button>
+              )}
+            </div>
+          )}
+          {!readOnly && outcomesLocked && (
+            <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-3.5 py-2.5 text-xs">
+              <span className="text-foreground/90">Pre-day planning: add or adjust challenges now. Outcome tracking unlocks after starting your day.</span>
+              {onStartDay && (
+                <Button type="button" size="sm" variant="outline" onClick={() => { onOpenChange(false); onStartDay(); }}>
+                  Start Today
+                </Button>
+              )}
+            </div>
+          )}
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 ref={sectionRef} tabIndex={-1} className="text-sm font-semibold">Today{results.challenges.length ? ` · ${results.challenges.length}` : ''}</h3>
-            <Button type="button" ref={addRef} size="sm" disabled={Boolean(draft)} onClick={() => beginEditing()}><Plus aria-hidden="true" />Add challenge</Button>
+            <h3 ref={sectionRef} tabIndex={-1} className="text-sm font-semibold">{readOnly ? formatTaskDate(todayId, true) : 'Today'}{results.challenges.length ? ` · ${results.challenges.length}` : ''}</h3>
+            {!readOnly && <Button type="button" ref={addRef} size="sm" disabled={Boolean(draft)} onClick={() => beginEditing()}><Plus aria-hidden="true" />Add challenge</Button>}
           </div>
           <p role="status" className={feedback ? 'text-xs font-medium text-primary' : 'sr-only'}>{feedback}</p>
-          {draft && <form onSubmit={submit} className="ui-tab-content space-y-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3" data-state="active">
+          {!readOnly && draft && <form onSubmit={submit} className="ui-tab-content space-y-2.5 rounded-xl border border-primary/25 bg-primary/5 p-3" data-state="active">
             <div className="space-y-1">
               <Label htmlFor={titleId}>{draft.source ? 'Edit challenge' : 'What will you challenge yourself to do?'}</Label>
               <Input ref={titleRef} id={titleId} value={draft.text.title} maxLength={CHALLENGE_TITLE_LIMIT} required disabled={pending.has('draft')}
@@ -252,7 +311,7 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
             </div>
           </form>}
           <ChallengeLoadState results={results} />
-          {!draft && !results.loading && !results.error && !results.challenges.length && <p className="rounded-xl border border-dashed border-border/75 px-4 py-5 text-sm text-muted-foreground">Give yourself a specific challenge, such as keeping the first study block phone-free.</p>}
+          {!draft && !results.loading && !results.error && !results.challenges.length && <p className="rounded-xl border border-dashed border-border/75 px-4 py-5 text-sm text-muted-foreground">{readOnly ? 'No challenges were recorded on this closed day.' : 'Give yourself a specific challenge, such as keeping the first study block phone-free.'}</p>}
           <ul className="space-y-2.5" data-keyboard-primary tabIndex={-1} aria-label="Today’s challenge list">
             {results.challenges.map(challenge => {
               const busy = pending.has(challenge.id);
@@ -264,47 +323,65 @@ export function TodayChallengesPanel({ todayId, open, results, actions, onOpenCh
                   <ChallengeOutcome status={challenge.status} />
                 </div>
                 {challenge.notes && <p className="whitespace-pre-wrap break-words text-xs leading-relaxed text-muted-foreground">{challenge.notes}</p>}
-                <ChallengeOutcomeControls title={challenge.title} status={challenge.status} busy={busy} onChange={status => update(() => actions.setStatus(challenge.id, status))} />
-                <ChallengeDateActions challenge={challenge} isToday busy={busy || draft?.source?.id === challenge.id}
-                  onKeep={() => setFeedback(`Kept “${challenge.title}” for today.`)}
-                  onMove={dateId => {
-                    setFeedback('');
-                    void run(challenge.id, () => actions.reschedule(challenge, dateId), message => toast.error(message))
-                      .then(saved => {
-                        if (!saved) return;
-                        setFeedback(`Challenge scheduled for ${formatTaskDate(dateId)}.`);
-                        if (challenge.status === 'open') addRef.current?.focus();
-                      });
-                  }} />
-                <div className="flex flex-wrap gap-1 border-t border-border/55 pt-1.5">
-                  <Button type="button" size="sm" variant="ghost" aria-pressed={challenge.pinned} disabled={busy}
-                    onClick={() => update(() => actions.pin(challenge.id, !challenge.pinned))}>
-                    <Pin aria-hidden="true" className={cn(challenge.pinned && 'fill-current text-primary')} />{challenge.pinned ? 'Unpin' : 'Pin to Today'}
-                  </Button>
-                  <Button type="button" size="sm" variant="ghost" disabled={busy || Boolean(draft)} onClick={() => beginEditing(challenge)} data-keyboard-item={challenge.id} aria-label={`Edit ${challenge.title}`}>
-                    <Pencil aria-hidden="true" />Edit
-                  </Button>
-                  <AlertDialog>
-                    <AlertDialogTrigger asChild>
-                      <Button type="button" size="sm" variant="ghost" disabled={busy || draft?.source?.id === challenge.id} aria-label={`Delete ${challenge.title}`}>
-                        <Trash2 aria-hidden="true" />Delete
+                {!readOnly && (
+                  <>
+                    <div className="space-y-1">
+                      <ChallengeOutcomeControls
+                        title={challenge.title}
+                        status={challenge.status}
+                        busy={busy}
+                        disabled={outcomesLocked}
+                        disabledReason="Start your day first to mark challenge outcomes"
+                        onChange={status => update(() => actions.setStatus(challenge.id, status))}
+                      />
+                      {outcomesLocked && (
+                        <p className="text-[11px] text-amber-700 dark:text-amber-300">
+                          Start your day first to mark challenge outcomes.
+                        </p>
+                      )}
+                    </div>
+                    <ChallengeDateActions challenge={challenge} isToday busy={busy || draft?.source?.id === challenge.id}
+                      onKeep={() => setFeedback(`Kept “${challenge.title}” for today.`)}
+                      onMove={dateId => {
+                        setFeedback('');
+                        void run(challenge.id, () => actions.reschedule(challenge, dateId), message => toast.error(message))
+                          .then(saved => {
+                            if (!saved) return;
+                            setFeedback(`Challenge scheduled for ${formatTaskDate(dateId)}.`);
+                            if (challenge.status === 'open') addRef.current?.focus();
+                          });
+                      }} />
+                    <div className="flex flex-wrap gap-1 border-t border-border/55 pt-1.5">
+                      <Button type="button" size="sm" variant="ghost" aria-pressed={challenge.pinned} disabled={busy}
+                        onClick={() => update(() => actions.pin(challenge.id, !challenge.pinned))}>
+                        <Pin aria-hidden="true" className={cn(challenge.pinned && 'fill-current text-primary')} />{challenge.pinned ? 'Unpin' : 'Pin to Today'}
                       </Button>
-                    </AlertDialogTrigger>
-                    <AlertDialogContent className="w-[calc(100%_-_2rem)]">
-                      <AlertDialogHeader>
-                        <AlertDialogTitle>Delete this challenge?</AlertDialogTitle>
-                        <AlertDialogDescription className="break-words">“{challenge.title}” will be removed from Today and challenge history.</AlertDialogDescription>
-                      </AlertDialogHeader>
-                      <AlertDialogFooter>
-                        <AlertDialogCancel>Cancel</AlertDialogCancel>
-                        <AlertDialogAction onClick={() => {
-                          void run(challenge.id, () => actions.remove(challenge.id), () => toast.error('Could not delete this challenge. Please retry.'))
-                            .then(removed => { if (removed) addRef.current?.focus(); });
-                        }}>Delete challenge</AlertDialogAction>
-                      </AlertDialogFooter>
-                    </AlertDialogContent>
-                  </AlertDialog>
-                </div>
+                      <Button type="button" size="sm" variant="ghost" disabled={busy || Boolean(draft)} onClick={() => beginEditing(challenge)} data-keyboard-item={challenge.id} aria-label={`Edit ${challenge.title}`}>
+                        <Pencil aria-hidden="true" />Edit
+                      </Button>
+                      <AlertDialog>
+                        <AlertDialogTrigger asChild>
+                          <Button type="button" size="sm" variant="ghost" disabled={busy || draft?.source?.id === challenge.id} aria-label={`Delete ${challenge.title}`}>
+                            <Trash2 aria-hidden="true" />Delete
+                          </Button>
+                        </AlertDialogTrigger>
+                        <AlertDialogContent className="w-[calc(100%_-_2rem)]">
+                          <AlertDialogHeader>
+                            <AlertDialogTitle>Delete this challenge?</AlertDialogTitle>
+                            <AlertDialogDescription className="break-words">“{challenge.title}” will be removed from Today and challenge history.</AlertDialogDescription>
+                          </AlertDialogHeader>
+                          <AlertDialogFooter>
+                            <AlertDialogCancel>Cancel</AlertDialogCancel>
+                            <AlertDialogAction onClick={() => {
+                              void run(challenge.id, () => actions.remove(challenge.id), () => toast.error('Could not delete this challenge. Please retry.'))
+                                .then(removed => { if (removed) addRef.current?.focus(); });
+                            }}>Delete challenge</AlertDialogAction>
+                          </AlertDialogFooter>
+                        </AlertDialogContent>
+                      </AlertDialog>
+                    </div>
+                  </>
+                )}
               </li>;
             })}
           </ul>

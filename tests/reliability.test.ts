@@ -20,10 +20,11 @@ test('wall clock accounts for suspended time, paused time and rollback', () => {
   assert.equal(getElapsedSeconds({ elapsedSeconds: 10, lastTickAt: 2000, status: 'running' }, 1000), 10);
 });
 test('floating timer position remains reachable after corrupt or undersized viewport data', () => {
-  assert.deepEqual(clampFloatingPosition({ x: -2000, y: 900 }, 800, 600), { x: -704, y: 528 });
-  assert.deepEqual(clampFloatingPosition({ x: 30, y: -50 }, 800, 600), { x: 0, y: 0 });
-  assert.deepEqual(clampFloatingPosition({ x: Number.NaN, y: 40 }, 800, 600), { x: 0, y: 0 });
-  assert.deepEqual(clampFloatingPosition({ x: -80, y: 90 }, 40, 50), { x: 0, y: 0 });
+  assert.deepEqual(clampFloatingPosition({ x: -2000, y: -900 }, 800, 600), { x: -704, y: -528 });
+  assert.deepEqual(clampFloatingPosition({ x: 30, y: 50 }, 800, 600), { x: 0, y: 0 });
+  assert.deepEqual(clampFloatingPosition({ x: -120, y: -240 }, 800, 600), { x: -120, y: -240 });
+  assert.deepEqual(clampFloatingPosition({ x: Number.NaN, y: -40 }, 800, 600), { x: 0, y: 0 });
+  assert.deepEqual(clampFloatingPosition({ x: -80, y: -90 }, 40, 50), { x: 0, y: 0 });
 });
 test('recurrence occurrence IDs are stable and safe for document paths', () => {
   const occurrenceId = getRecurrenceOccurrenceId('series/with slash', '2026-10-29');
