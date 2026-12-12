@@ -94,7 +94,15 @@ export function FocusStage({ timer, immersive = false }: { timer: FocusTimer; im
       {!resting && <FocusTaskPicker minimal immersive={immersive} />}
       <div className="w-full max-w-md">
         <FocusClockReadout flow={flow} resting={resting} targetSeconds={session?.targetDurationSeconds || settings.pomodoroFocusDuration * 60} immersive={immersive} />
-        <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{running ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.' : idle ? 'Ready when you are.' : resting ? 'Break paused' : 'Focus paused'}</p>
+        <p className="focus-stage-hint mt-3 text-[11px] opacity-55">{
+          running
+            ? resting ? 'Let your attention recover.' : 'Your attention is here. That is enough.'
+            : idle
+              ? (settings.allowUnlinkedFocus && !session?.taskId && !session?.focusHabit ? 'Unattached focus enabled · counts under Uncategorized.' : 'Ready when you are.')
+              : resting
+                ? 'Break paused'
+                : (settings.allowUnlinkedFocus && !session?.taskId && !session?.focusHabit ? 'Focus paused · unattached under Uncategorized.' : 'Focus paused')
+        }</p>
       </div>
       <FocusStageControls timer={timer} idle={idle} running={running} resting={resting} flow={flow} chillRunning={chillRunning} reviewHold={Boolean(session?.reviewHold)} immersive={immersive} />
       {!idle && <div className="focus-stage-extra flex items-center justify-center gap-4 text-[11px] opacity-65">

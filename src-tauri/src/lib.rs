@@ -1795,7 +1795,30 @@ mod desktop {
         pub autostart_enabled: bool,
         pub start_minimized: bool,
         pub shortcut_supported: bool,
+        pub updater_configured: bool,
         pub notes: Vec<String>,
+    }
+
+    /// Resolve the updater signing public key from either build-time env or `tauri.conf.json`.
+    /// Returning `None` keeps unsigned local/CI builds from crashing at plugin initialization.
+    pub(super) fn resolve_updater_pubkey(app: &AppHandle) -> Option<(String, bool)> {
+        let compiled = option_env!("TAURI_UPDATER_PUBKEY").unwrap_or("").trim();
+        if !compiled.is_empty() && !compiled.starts_with("REPLACE_WITH_") {
+            return Some((compiled.to_owned(), true));
+        }
+        let configured = app
+            .config()
+            .plugins
+            .0
+            .get("updater")
+            .and_then(|value| value.get("pubkey"))
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim();
+        if !configured.is_empty() && !configured.starts_with("REPLACE_WITH_") {
+            return Some((configured.to_owned(), false));
+        }
+        None
     }
 
     #[tauri::command]
@@ -1819,6 +1842,7 @@ mod desktop {
             }
         }
         let shortcut_supported = !is_wayland || platform != "linux";
+        let updater_configured = resolve_updater_pubkey(&app).is_some();
 
         Ok(DesktopDiagnostics {
             platform,
@@ -1828,6 +1852,7 @@ mod desktop {
             autostart_enabled: options.launch_at_startup,
             start_minimized: options.start_minimized,
             shortcut_supported,
+            updater_configured,
             notes,
         })
     }
@@ -2132,7 +2157,8 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_fs::init())
         .plugin(tauri_plugin_notification::init())
-        .plugin(tauri_plugin_opener::init());
+        .plugin(tauri_plugin_opener::init())
+        .plugin(tauri_plugin_process::init());
 
     #[cfg(desktop)]
     use tauri::Manager;
@@ -2178,6 +2204,15 @@ pub fn run() {
         ])
         .setup(|app| {
             if !desktop_lifecycle::ensure_single_instance(app.handle()).map_err(std::io::Error::other)? { app.handle().exit(0); return Ok(()); }
+            if let Some((pubkey, from_env)) = desktop::resolve_updater_pubkey(app.handle()) {
+                let mut updater = tauri_plugin_updater::Builder::new();
+                if from_env {
+                    updater = updater.pubkey(pubkey);
+                }
+                if let Err(error) = app.handle().plugin(updater.build()) {
+                    eprintln!("[updater] Desktop updater unavailable: {error}");
+                }
+            }
             desktop_lifecycle::initialize(app.handle(), desktop_lifecycle::AttentionBackend { read_active: desktop::attention_read, acknowledge: desktop::attention_ack, snooze: Some(desktop::attention_snooze), stop_all: desktop::attention_stop_all }).map_err(std::io::Error::other)?;
             if let Err(error) = desktop::setup_banner_actions(app.handle()) { eprintln!("[alerts] Banner actions unavailable: {error}"); }
 

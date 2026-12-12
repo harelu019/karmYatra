@@ -38,5 +38,16 @@
     "category": "Productivity",
     "shortDescription": "Offline-first planning, focus, and reflection",
     "longDescription": "karmyatra. is a private productivity workspace for tasks, focus sessions, habits, goals, and daily reflection."
+  },
+  "plugins": {
+    "updater": {
+      "pubkey": "",
+      "endpoints": [
+        "https://github.com/nmn-programmer/karmYatra/releases/latest/download/latest.json"
+      ],
+      "windows": {
+        "installMode": "passive"
+      }
+    }
   }
 }

@@ -97,6 +97,7 @@ export interface LuminaSettings {
   dailyFocusGoalMinutes: number;
   weeklyFocusGoalMinutes: number;
   defaultSubject: string;
+  allowUnlinkedFocus: boolean;
   minSessionDurationSeconds: number;
   breakInspirationEnabled: boolean;
   breakInspirationMode: "shared" | "separate";

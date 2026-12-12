@@ -91,7 +91,7 @@ export function FocusOverlayWindow({ uid }: { uid: string }) {
   };
 
   return (
-    <FocusTimerPill label={chill ? "Pinned Break timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "BREAK" : phase} task={chill ? undefined : activeSession?.taskTitle} time={chill ? <ChillClock session={chill} keepRunningDuringImmersion /> : <PinnedFocusClock session={activeSession} />} stopInstead={Boolean(chill)} toggleDisabled={!chill && (focusBlocked || Boolean(activeSession?.reviewHold))}
+    <FocusTimerPill label={chill ? "Pinned Break timer" : "Pinned focus timer"} className="focus-overlay-window h-screen w-screen" onPointerDown={event => { void startDragging(event); }} running={Boolean(chill) || isRunning} phase={chill ? "BREAK" : phase} task={chill ? undefined : activeSession?.taskTitle ?? activeSession?.focusHabit?.name ?? (activeSession?.phase === "focus" && activeSession?.status === "running" ? "Unattached focus · Uncategorized" : undefined)} time={chill ? <ChillClock session={chill} keepRunningDuringImmersion /> : <PinnedFocusClock session={activeSession} />} stopInstead={Boolean(chill)} toggleDisabled={!chill && (focusBlocked || Boolean(activeSession?.reviewHold))}
       onToggle={() => {
         if (!chill) { sendAction("toggle"); return; }
         void emitTo("main", "desktop:focus-overlay-end-break", { uid, id: chill.id }).catch(() => {

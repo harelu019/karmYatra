@@ -2,10 +2,13 @@
 
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, holdCycleBreakForReview, pauseFocusClock,
-  releaseCycleBreakReview, resumeFocusQueueClock, shouldAutoStartAmbientInFocus, shouldStartAmbient } from '../src/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, hasFocusTarget,
+  holdCycleBreakForReview, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable,
+  releaseCycleBreakReview, resumeFocusQueueClock, shouldAutoStartAmbientInFocus, shouldStartAmbient,
+  unlinkedFocusCategoryFields } from '../src/utils/focusTimerRules';
 import { getElapsedSeconds, readActiveSession } from '../src/utils/activeFocusSession';
 import { cycleBreakRecords } from '../src/utils/cycleBreaks';
+import { DEFAULT_SETTINGS, SETTINGS_REGISTRY } from '../src/lib/settingsRegistry';
 import type { ActiveFocusSession } from '../src/types/focus';
 
 const initial = { status: 'paused', elapsedSeconds: 0, phase: 'focus', completedFocusCycles: 0, completedBreakCycles: 0 } as ActiveFocusSession;
@@ -72,3 +75,95 @@ test('saved ambient mixes never autoplay after launch; Focus phase changes only 
   assert.equal(shouldAutoStartAmbientInFocus('mix', true, true, runningFocus, true), false);
   assert.equal(shouldAutoStartAmbientInFocus('none', true, false, runningFocus, true), false);
 });
+
+test('allowUnlinkedFocus defaults to false and belongs to Focus & Sound → Goals & Session Controls', () => {
+  assert.equal(DEFAULT_SETTINGS.allowUnlinkedFocus, false);
+  const def = SETTINGS_REGISTRY.find((item) => item.id === 'allowUnlinkedFocus');
+  assert.ok(def);
+  assert.equal(def.category, 'focusSound');
+  assert.equal(def.section, 'Goals & Session Controls');
+  assert.equal(def.defaultValue, false);
+});
+
+test('unattached focus requirement and Uncategorized attribution rules', () => {
+  assert.deepEqual(unlinkedFocusCategoryFields(), { categoryId: null, subject: null });
+  assert.equal(hasFocusTarget(run), false);
+  assert.equal(hasFocusTarget({ ...run, taskId: 'task-1' }), true);
+  assert.equal(hasFocusTarget({ ...run, focusHabit: { habitId: 'h1', name: 'Read', trackMinutes: true } }), true);
+
+  assert.equal(canRunFocusWithoutTarget(run, false), false);
+  assert.equal(canRunFocusWithoutTarget(run, true), true);
+  assert.equal(canRunFocusWithoutTarget({ ...run, phase: 'shortBreak' }, false), true);
+  assert.equal(canRunFocusWithoutTarget({ ...run, taskId: 'task-1' }, false), true);
+});
+
+test('completing the active task with an empty queue pauses focus and prompts picker unless allowUnlinkedFocus or habit is active', () => {
+  const linkedRun: ActiveFocusSession = {
+    ...run,
+    taskId: 't1',
+    taskTitle: 'Write spec',
+    categoryId: 'cat-work',
+    subject: 'Work',
+    focusQueue: [{ taskId: 't1', taskTitle: 'Write spec', categoryId: 'cat-work' }],
+  };
+
+  // Strict mode (allowUnlinkedFocus = false): timer pauses at completion and prompts picker.
+  const paused = planActiveTaskUnavailable(linkedRun, undefined, [], false, 21_000);
+  assert.equal(paused.pausedForTarget, true);
+  assert.equal(paused.shouldPromptPicker, true);
+  assert.equal(paused.nextSession.status, 'paused');
+  assert.equal(paused.nextSession.taskId, null);
+  assert.equal(paused.nextSession.categoryId, null);
+  assert.equal(paused.nextSession.subject, null);
+  assert.equal(paused.nextSession.focusQueueAtEnd, true);
+  assert.equal(getElapsedSeconds(paused.nextSession, 90_000), 20);
+
+  // Unattached mode (allowUnlinkedFocus = true): continues running under Uncategorized.
+  const continued = planActiveTaskUnavailable(linkedRun, undefined, [], true, 21_000);
+  assert.equal(continued.pausedForTarget, false);
+  assert.equal(continued.shouldPromptPicker, false);
+  assert.equal(continued.nextSession.status, 'running');
+  assert.equal(continued.nextSession.taskId, null);
+  assert.equal(continued.nextSession.categoryId, null);
+  assert.equal(continued.nextSession.subject, null);
+
+  // Queued next item: promotes immediately and keeps running.
+  const promoted = planActiveTaskUnavailable(
+    linkedRun,
+    { taskId: 't2', taskTitle: 'Review PR', categoryId: 'cat-eng' },
+    [{ taskId: 't2', taskTitle: 'Review PR', categoryId: 'cat-eng' }],
+    false,
+    21_000,
+    'Engineering',
+  );
+  assert.equal(promoted.pausedForTarget, false);
+  assert.equal(promoted.nextSession.status, 'running');
+  assert.equal(promoted.nextSession.taskId, 't2');
+  assert.equal(promoted.nextSession.categoryId, 'cat-eng');
+  assert.equal(promoted.nextSession.subject, 'Engineering');
+  assert.equal(promoted.nextSession.focusQueueAtEnd, false);
+
+  // Habit attached: clearing the finished task keeps the habit session running.
+  const withHabit: ActiveFocusSession = {
+    ...linkedRun,
+    focusHabit: { habitId: 'h1', name: 'Deep Work', trackMinutes: true },
+  };
+  const habitTransition = planActiveTaskUnavailable(withHabit, undefined, [], false, 21_000);
+  assert.equal(habitTransition.pausedForTarget, false);
+  assert.equal(habitTransition.nextSession.status, 'running');
+  assert.equal(habitTransition.nextSession.focusHabit?.habitId, 'h1');
+  assert.equal(habitTransition.nextSession.taskId, null);
+});
+
+test('turning off allowUnlinkedFocus while focusing unattached pauses immediately', () => {
+  const paused = pauseUnlinkedFocusIfDisallowed(run, false, 16_000);
+  assert.ok(paused);
+  assert.equal(paused.status, 'paused');
+  assert.equal(getElapsedSeconds(paused, 60_000), 15);
+
+  assert.equal(pauseUnlinkedFocusIfDisallowed(run, true, 16_000), null);
+  assert.equal(pauseUnlinkedFocusIfDisallowed({ ...run, taskId: 't1' }, false, 16_000), null);
+  assert.equal(pauseUnlinkedFocusIfDisallowed({ ...run, phase: 'shortBreak' }, false, 16_000), null);
+  assert.equal(pauseUnlinkedFocusIfDisallowed({ ...run, status: 'paused' }, false, 16_000), null);
+});
+

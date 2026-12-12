@@ -41,13 +41,17 @@
     "allow-load-workspace-snapshot",
     "allow-get-workspace-snapshot-meta",
     "allow-delete-workspace-snapshot",
+    "updater:default",
+    "process:default",
+    "process:allow-restart",
     {
       "identifier": "opener:allow-open-url",
       "allow": [
         { "url": "https://claude.ai/*" },
         { "url": "https://chatgpt.com/*" },
         { "url": "https://gemini.google.com/*" },
-        { "url": "https://www.perplexity.ai/*" }
+        { "url": "https://www.perplexity.ai/*" },
+        { "url": "https://github.com/nmn-programmer/karmYatra/releases*" }
       ]
     }
   ]

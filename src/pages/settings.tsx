@@ -2,6 +2,7 @@ import * as React from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { Link, useSearch } from "wouter";
 import {
+  ArrowDownToLine,
   Bell,
   CalendarCheck,
   Clock,
@@ -13,6 +14,7 @@ import {
   LogOut,
   Monitor,
   Palette,
+  RefreshCw,
   RotateCcw,
   Shield,
   Timer,
@@ -23,6 +25,7 @@ import {
 
 import { useSettings } from "@/context/SettingsContext";
 import { useAuth } from "@/context/AuthContext";
+import { useDesktopUpdater } from "@/context/DesktopUpdaterContext";
 import { useCategories } from "@/hooks/useCategories";
 import { REMAPPABLE_SHORTCUTS, shortcutBinding, openKeyboardHelp } from "@/hooks/useKeyboardShortcuts";
 import {
@@ -413,6 +416,7 @@ export default function SettingsPage() {
   } = useSettings();
 
   const { user, isLocalWorkspace, openDeviceWorkspace, switchToAccountWorkspace, signOut } = useAuth();
+  const desktopUpdater = useDesktopUpdater();
   const { categories: userActiveCategories } = useCategories();
   const uid = user?.uid ?? "";
 
@@ -1219,15 +1223,48 @@ export default function SettingsPage() {
                             <p className="text-xs text-muted-foreground">
                               Version <span className="font-mono tabular-nums">{__APP_VERSION__}</span> · Distraction-free planner &amp; daily review
                             </p>
+                            {desktopUpdater.supported && desktopUpdater.lastCheckedAt && (
+                              <p className="mt-0.5 text-[11px] text-muted-foreground">
+                                {desktopUpdater.updateMeta
+                                  ? `Update v${desktopUpdater.updateMeta.version} available`
+                                  : desktopUpdater.phase === "upToDate"
+                                    ? `Up to date · checked ${new Date(desktopUpdater.lastCheckedAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}`
+                                    : `Last update check ${new Date(desktopUpdater.lastCheckedAt).toLocaleDateString([], { month: "short", day: "numeric" })}`}
+                              </p>
+                            )}
                           </div>
                         </div>
-                        <Link
-                          href="/guide"
-                          className="inline-flex items-center gap-1.5 rounded-xl bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
-                        >
-                          <ExternalLink className="h-3.5 w-3.5" />
-                          <span>Explore Full Guide</span>
-                        </Link>
+                        <div className="flex flex-wrap items-center gap-2">
+                          {desktopUpdater.supported && (
+                            desktopUpdater.updateMeta ? (
+                              <button
+                                type="button"
+                                onClick={desktopUpdater.openUpdateModal}
+                                className="inline-flex items-center gap-1.5 rounded-xl bg-primary px-3.5 py-2 text-xs font-semibold text-primary-foreground shadow-sm transition-opacity hover:opacity-90"
+                              >
+                                <ArrowDownToLine className="h-3.5 w-3.5" />
+                                <span>Update to v{desktopUpdater.updateMeta.version}</span>
+                              </button>
+                            ) : (
+                              <button
+                                type="button"
+                                disabled={desktopUpdater.phase === "checking" || desktopUpdater.phase === "downloading" || desktopUpdater.phase === "installing"}
+                                onClick={() => void desktopUpdater.checkForUpdates({ manual: true, openIfAvailable: true })}
+                                className="app-button-secondary inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold text-foreground transition-colors disabled:opacity-50"
+                              >
+                                <RefreshCw className={`h-3.5 w-3.5 ${desktopUpdater.phase === "checking" ? "animate-spin" : ""}`} />
+                                <span>{desktopUpdater.phase === "checking" ? "Checking…" : "Check for updates"}</span>
+                              </button>
+                            )
+                          )}
+                          <Link
+                            href="/guide"
+                            className="inline-flex items-center gap-1.5 rounded-xl bg-primary/10 px-3.5 py-2 text-xs font-semibold text-primary transition-colors hover:bg-primary/20"
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                            <span>Explore Full Guide</span>
+                          </Link>
+                        </div>
                       </section>
 
                       <section className="rounded-3xl border border-rose-500/30 bg-rose-500/5 p-5 flex flex-wrap items-center justify-between gap-4">

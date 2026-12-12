@@ -1,0 +1,119 @@
+name: Desktop Release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      tag_name:
+        description: 'Release tag to publish (defaults to v<package.json version>)'
+        required: false
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  preflight:
+    runs-on: ubuntu-24.04
+    outputs:
+      tag_name: ${{ steps.meta.outputs.tag_name }}
+      release_title: ${{ steps.meta.outputs.release_title }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - name: Validate release metadata and signing configuration
+        id: meta
+        env:
+          INPUT_TAG: ${{ inputs.tag_name }}
+          HAS_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY != '' }}
+          ENV_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY || vars.TAURI_UPDATER_PUBKEY }}
+        run: |
+          node -e '
+            const fs = require("node:fs");
+            const pkg = JSON.parse(fs.readFileSync("package.json", "utf8"));
+            const tauri = JSON.parse(fs.readFileSync("src-tauri/tauri.conf.json", "utf8"));
+            const defaultTag = `v${pkg.version}`;
+            const tag = (process.env.GITHUB_REF_TYPE === "tag" ? process.env.GITHUB_REF_NAME : process.env.INPUT_TAG) || defaultTag;
+            if (!/^v\d+\.\d+\.\d+/.test(tag)) {
+              console.error(`Invalid release tag "${tag}". Expected format vX.Y.Z.`);
+              process.exit(1);
+            }
+            if (tag.replace(/^v/, "") !== pkg.version) {
+              console.warn(`Note: tag ${tag} differs from package.json version ${pkg.version}.`);
+            }
+            if (process.env.HAS_PRIVATE_KEY !== "true") {
+              console.error("Missing repository secret TAURI_SIGNING_PRIVATE_KEY. Generate one with `npx tauri signer generate` and add it to GitHub Secrets.");
+              process.exit(1);
+            }
+            const confPub = (tauri.plugins?.updater?.pubkey || "").trim();
+            const envPub = (process.env.ENV_PUBKEY || "").trim();
+            if (!confPub && !envPub) {
+              console.error("Missing updater public key. Set plugins.updater.pubkey in src-tauri/tauri.conf.json or TAURI_UPDATER_PUBKEY in repository Secrets/Variables.");
+              process.exit(1);
+            }
+            fs.appendFileSync(process.env.GITHUB_OUTPUT, `tag_name=${tag}\nrelease_title=karmyatra. ${tag}\n`);
+          '
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - name: Ensure GitHub Release exists
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ steps.meta.outputs.tag_name }}
+          RELEASE_TITLE: ${{ steps.meta.outputs.release_title }}
+        run: |
+          if ! gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release create "$TAG_NAME" \
+              --title "$RELEASE_TITLE" \
+              --notes "Desktop release $TAG_NAME. Existing installations update automatically via Check for Updates." \
+              --target "${{ github.sha }}"
+          fi
+
+  publish:
+    needs: preflight
+    strategy:
+      # Serialize OS uploads so tauri-action merges latest.json cleanly across platforms without racing.
+      max-parallel: 1
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-2022
+            bundle: nsis,msi
+          - runner: ubuntu-24.04
+            bundle: appimage,deb
+          - runner: macos-14
+            bundle: app,dmg
+    runs-on: ${{ matrix.runner }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+      - if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libwebkit2gtk-4.1-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev libasound2-dev
+      - uses: dtolnay/rust-toolchain@stable
+      - run: npm ci
+      - run: npm run test:native
+      - uses: tauri-apps/tauri-action@v0
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          TAURI_UPDATER_PUBKEY: ${{ secrets.TAURI_UPDATER_PUBKEY || vars.TAURI_UPDATER_PUBKEY }}
+          APPIMAGE_EXTRACT_AND_RUN: '1'
+        with:
+          tagName: ${{ needs.preflight.outputs.tag_name }}
+          releaseName: ${{ needs.preflight.outputs.release_title }}
+          releaseDraft: false
+          prerelease: false
+          uploadUpdaterJson: true
+          updaterJsonPreferNsis: true
+          args: --config src-tauri/tauri.release.conf.json --bundles ${{ matrix.bundle }}

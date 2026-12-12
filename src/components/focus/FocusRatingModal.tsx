@@ -65,7 +65,7 @@ export function FocusRatingModal({
                 <Dialog.Description asChild>
                   <p className="text-xs text-muted-foreground">
                     {formatDurationSeconds(session.durationSeconds)} focused
-                    {session.taskTitle ? ` on "${session.taskTitle}"` : ""}
+                    {session.taskTitle ? ` on "${session.taskTitle}"` : !session.categoryId ? " · Uncategorized" : ""}
                   </p>
                 </Dialog.Description>
               </div>

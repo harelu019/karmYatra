@@ -36,7 +36,7 @@ import { readActiveSession, getElapsedSeconds, createPreparedFocusSession } from
 import { useDayCycle } from "./useDayCycle";
 import { useCategories } from "./useCategories";
 import { useTasks } from './useTasks';
-import { resolveDefaultFocusCategory } from '@/utils/categoryResolution';
+import { useGoals } from './useGoals';
 import { requestFocusNotificationPermission } from "@/lib/platform/notifications";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { webAlertAudio } from "@/lib/alerts/web/audio";
@@ -44,7 +44,7 @@ import { samePausedTimer } from '@/utils/dayReviewTimer';
 import { createFocusClockStore, type FocusClockStore } from '@/utils/focusClockStore';
 import { useImmersiveActive } from './useImmersiveActive';
 import { createLatestActionMap } from '@/utils/focusLatestActions';
-import { adjustedPhaseTarget, canChangeFocusMode, focusPhaseIdentity, focusStartDay, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldAutoStartAmbientInFocus, shouldStartAmbient } from '@/utils/focusTimerRules';
+import { adjustedPhaseTarget, canChangeFocusMode, canRunFocusWithoutTarget, focusPhaseIdentity, focusStartDay, hasFocusTarget, hasStartedFocus, holdCycleBreakForReview, ownsCloudTimer, pauseFocusClock, pauseUnlinkedFocusIfDisallowed, planActiveTaskUnavailable, releaseCycleBreakReview, resumeFocusQueueClock, END_BREAK_BEFORE_FOCUS, shouldAutoStartAmbientInFocus, shouldStartAmbient, unlinkedFocusCategoryFields } from '@/utils/focusTimerRules';
 import { acknowledgeAlert } from '@/lib/alerts/service';
 
 function cycleBreakEndAlertId(session: Pick<ActiveFocusSession, 'sessionId' | 'phase' | 'startedAt' | 'targetDurationSeconds'>): string {
@@ -89,16 +89,21 @@ function useFocusTimerEngine() {
   activeCategoriesRef.current = activeCategories;
   const allCategoriesRef = useRef(allCategories);
   allCategoriesRef.current = allCategories;
-  const defaultCategoryFields = useCallback(() => {
-    const cat = resolveDefaultFocusCategory(settings.defaultSubject, activeCategoriesRef.current);
-    return {
-      categoryId: cat?.id ?? null,
-      subject: (cat?.name ?? null) as FocusSubject | null,
-    };
-  }, [settings.defaultSubject]);
+  const resolveCategoryName = useCallback((categoryId: string | null | undefined): FocusSubject | null => {
+    if (!categoryId) return null;
+    const matched = allCategoriesRef.current.find((c) => c.id === categoryId)
+      ?? activeCategoriesRef.current.find((c) => c.id === categoryId);
+    return (matched?.name ?? null) as FocusSubject | null;
+  }, []);
   const { getTaskById, loading: tasksLoading } = useTasks();
-  const isPendingFocusTarget = useCallback((target: FocusTaskTarget) => target.taskId.startsWith('goal:') ||
-    getTaskById(target.taskId)?.status === 'pending', [getTaskById]);
+  const { goals, loading: goalsLoading } = useGoals();
+  const isPendingFocusTarget = useCallback((target: FocusTaskTarget) => {
+    if (target.taskId.startsWith('goal:')) {
+      const goalId = target.taskId.slice(5);
+      return goals.some((goal) => goal.id === goalId && goal.status === 'active');
+    }
+    return getTaskById(target.taskId)?.status === 'pending';
+  }, [getTaskById, goals]);
   const chillTimer = useChillTimer(uid);
   const { save: saveBreakSession } = useChillSessions();
   const { chill, getChill, withTimerOwnership, ...breakTimer } = chillTimer;
@@ -798,7 +803,9 @@ function useFocusTimerEngine() {
     }
 
     const shouldRun = automatic ? settings.autoAdvanceTimer : activeSession.status === 'running';
-    const nextStatus = shouldRun && (nextPhase !== 'focus' || activeSession.taskId || activeSession.focusHabit) ? "running" : "paused";
+    const canContinueFocus = canRunFocusWithoutTarget(activeSession, settings.allowUnlinkedFocus);
+    const nextStatus = shouldRun && (nextPhase !== 'focus' || canContinueFocus) ? "running" : "paused";
+    const isUnlinkedNextFocus = nextPhase === 'focus' && !hasFocusTarget(activeSession);
     const nextSession: ActiveFocusSession = {
       ...activeSession,
       taskRunTotals: accumulateTaskRun(activeSession, actualSeconds),
@@ -817,10 +824,15 @@ function useFocusTimerEngine() {
       completedFocusCycles,
       completedBreakCycles,
       durationOverride: false,
+      ...(isUnlinkedNextFocus ? unlinkedFocusCategoryFields() : {}),
     };
 
     if (!wasFocus) void acknowledgeAlert(cycleBreakEndAlertId(activeSession));
     if (!persistActiveSession(holdCycleBreakForReview(nextSession, reviewId), now)) return false;
+    if (nextPhase === 'focus' && shouldRun && !canContinueFocus && typeof window !== "undefined") {
+      toast.info('Break finished — choose an item to start your next focus round.');
+      window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
+    }
     if (automatic && typeof window !== "undefined") {
       window.dispatchEvent(new CustomEvent("karmyatra:focus-phase-complete", {
         detail: {
@@ -863,7 +875,8 @@ function useFocusTimerEngine() {
     if (hasStartedFocus(activeSession)) { resumeTimer(); return; }
     const queuedTarget = !activeSession?.taskId && !activeSession?.focusHabit && !activeSession?.focusQueueAtEnd
       ? activeSession?.focusQueue?.find(isPendingFocusTarget) : undefined;
-    if (!activeSession?.taskId && !activeSession?.focusHabit && !queuedTarget) {
+    const hasTarget = Boolean(activeSession?.taskId || activeSession?.focusHabit || queuedTarget);
+    if (!hasTarget && !settings.allowUnlinkedFocus) {
       toast.warning('Choose something to focus on first.');
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
       return;
@@ -879,6 +892,13 @@ function useFocusTimerEngine() {
       : configuredSeconds || focusCycleSeconds({ mode: selectedMode, round: 1 }, settings);
 
     const now = Date.now();
+    const resolvedQueuedFields = queuedTarget
+      ? {
+          ...focusTaskFields(queuedTarget),
+          subject: resolveCategoryName(queuedTarget.categoryId),
+        }
+      : {};
+    const unlinkedAttribution = !hasTarget ? unlinkedFocusCategoryFields() : {};
     const newSession: ActiveFocusSession = {
       schemaVersion: 1,
       sessionId: `sess_${now}_${Math.random().toString(36).substring(2, 7)}`,
@@ -908,9 +928,10 @@ function useFocusTimerEngine() {
       taskTitle: activeSession?.taskTitle ?? null,
       segmentId: activeSession?.segmentId ?? null,
       segmentName: activeSession?.segmentName ?? null,
-      subject: activeSession ? (activeSession.subject ?? null) : defaultCategoryFields().subject,
-      categoryId: activeSession ? (activeSession.categoryId ?? null) : defaultCategoryFields().categoryId,
-      ...(queuedTarget ? focusTaskFields(queuedTarget) : {}),
+      subject: activeSession ? (activeSession.subject ?? null) : null,
+      categoryId: activeSession ? (activeSession.categoryId ?? null) : null,
+      ...resolvedQueuedFields,
+      ...unlinkedAttribution,
       attributedDayId: focusStartDay(activeSession, getAttributedDayId()),
       notes: activeSession?.notes || "",
       distractions: activeSession?.distractions || [],
@@ -1028,7 +1049,7 @@ function useFocusTimerEngine() {
     const activeSession = getActiveSession();
     if (!activeSession || activeSession.status === "running" || activeSession.reviewHold) return;
     if (!hasStartedFocus(activeSession)) { startTimer(); return; }
-    if (activeSession.phase === 'focus' && !activeSession.taskId && !activeSession.focusHabit) {
+    if (!canRunFocusWithoutTarget(activeSession, settings.allowUnlinkedFocus)) {
       toast.warning('Choose something to focus on first.');
       window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
       return;
@@ -1040,8 +1061,10 @@ function useFocusTimerEngine() {
     }
     const now = Date.now();
     const prepared = !hasStartedFocus(activeSession);
+    const isUnlinkedFocus = activeSession.phase === 'focus' && !hasFocusTarget(activeSession);
     const updated: ActiveFocusSession = {
       ...activeSession,
+      ...(isUnlinkedFocus ? unlinkedFocusCategoryFields() : {}),
       status: "running",
       startedAt: prepared ? now : activeSession.startedAt,
       phaseStartedAt: prepared ? now : (activeSession.phaseStartedAt ?? activeSession.startedAt),
@@ -1078,8 +1101,7 @@ function useFocusTimerEngine() {
       taskTitle: null,
       segmentId: null,
       segmentName: null,
-      categoryId: defaultCategoryFields().categoryId,
-      subject: defaultCategoryFields().subject,
+      ...unlinkedFocusCategoryFields(),
       notes: "",
       distractions: [],
       deviceId: CLIENT_DEVICE_ID,
@@ -1244,8 +1266,7 @@ function useFocusTimerEngine() {
         taskTitle: null,
         segmentId: null,
         segmentName: null,
-        subject: defaultCategoryFields().subject,
-        categoryId: defaultCategoryFields().categoryId,
+        ...unlinkedFocusCategoryFields(),
         attributedDayId: getAttributedDayId(),
         notes: "",
         distractions: [],
@@ -1337,9 +1358,9 @@ function useFocusTimerEngine() {
     focusQueue?: FocusTaskTarget[]
   ) => {
     const activeSession = getActiveSession();
-    if (!taskId && activeSession?.phase === 'focus' && activeSession.status === 'running') {
+    if (!taskId && activeSession?.phase === 'focus' && activeSession.status === 'running' && !activeSession.focusHabit && !settings.allowUnlinkedFocus) {
       toast.warning('Choose another task before continuing focus.');
-      return;
+      return false;
     }
     const base: ActiveFocusSession = activeSession ?? {
       schemaVersion: 1,
@@ -1363,8 +1384,7 @@ function useFocusTimerEngine() {
       taskTitle: null,
       segmentId: null,
       segmentName: null,
-      subject: defaultCategoryFields().subject,
-      categoryId: defaultCategoryFields().categoryId,
+      ...unlinkedFocusCategoryFields(),
       attributedDayId: getAttributedDayId(),
       notes: "",
       distractions: [],
@@ -1376,6 +1396,7 @@ function useFocusTimerEngine() {
     const linkedCategory = categoryId
       ? (allCategoriesRef.current.find((c) => c.id === categoryId) ?? activeCategoriesRef.current.find((c) => c.id === categoryId) ?? null)
       : null;
+    const unlinkingToUncategorized = !taskId && !base.focusHabit;
     const updated: ActiveFocusSession = {
       ...base,
       ...(base.taskId !== taskId && base.phase === 'focus' ? { ...rebaseTaskSwitch(base, getElapsedSeconds(base, now), now), activeIntervals: activeFocusIntervals(base, now) } : {}),
@@ -1385,7 +1406,11 @@ function useFocusTimerEngine() {
       taskTitle,
       segmentId,
       segmentName,
-      ...(categoryId !== undefined ? { categoryId, subject: (linkedCategory?.name ?? null) as FocusSubject | null } : {}),
+      ...(unlinkingToUncategorized
+        ? unlinkedFocusCategoryFields()
+        : categoryId !== undefined
+          ? { categoryId, subject: (linkedCategory?.name ?? null) as FocusSubject | null }
+          : {}),
     };
     if (!persistActiveSession(updated)) return false;
     toast.success(taskId ? `Linked to "${taskTitle}"` : "Task unlinked");
@@ -1482,22 +1507,76 @@ function useFocusTimerEngine() {
   });
 
   const taskId = activeSession?.taskId;
-  const taskFinished = !tasksLoading && Boolean(taskId && getTaskById(taskId)?.status === 'finished');
+  const isGoalTarget = Boolean(taskId?.startsWith('goal:'));
+  const linkedTask = taskId && !isGoalTarget && !taskId.startsWith('habit:') ? getTaskById(taskId) : undefined;
+  const linkedGoal = isGoalTarget ? goals.find((goal) => goal.id === taskId!.slice(5)) : undefined;
+  const targetUnavailable = Boolean(
+    taskId && (
+      isGoalTarget
+        ? (!goalsLoading && (!linkedGoal || linkedGoal.status !== 'active'))
+        : (!tasksLoading && !taskId.startsWith('habit:') && (
+            linkedTask?.status === 'finished' ||
+            linkedTask?.status === 'dropped' ||
+            (!linkedTask && activeSession?.status === 'running')
+          ))
+    )
+  );
   useEffect(() => {
-    if (!taskId || !taskFinished) return;
+    if (!taskId || !targetUnavailable) return;
     runTimerAction(() => {
       const session = getActiveSession();
-      if (session?.taskId !== taskId || remoteFocusRef.current || getTaskById(taskId)?.status !== 'finished') return;
+      if (session?.taskId !== taskId || remoteFocusRef.current) return;
+      const isGoal = taskId.startsWith('goal:');
+      const currentTask = !isGoal && !taskId.startsWith('habit:') ? getTaskById(taskId) : undefined;
+      const currentGoal = isGoal ? goals.find((goal) => goal.id === taskId.slice(5)) : undefined;
+      const stillActive = isGoal
+        ? Boolean(currentGoal && currentGoal.status === 'active')
+        : Boolean(currentTask && currentTask.status === 'pending');
+      if (stillActive) return;
+
       const { queue, next } = completeFocusQueueTarget(normalizeFocusQueue(session.focusQueue), taskId, isPendingFocusTarget);
       const now = Date.now();
-      const clock = session.phase === 'focus'
-        ? { ...rebaseTaskSwitch(session, getElapsedSeconds(session, now), now), activeIntervals: activeFocusIntervals(session, now) }
-        : {};
-      if (persistActiveSession({ ...session, ...clock, ...focusTaskFields(next), focusQueue: queue, focusQueueAtEnd: !next }, now)) {
-        toast.info(next ? `Up next: ${next.taskTitle}` : 'No later tasks in the Focus queue.');
+      const transition = planActiveTaskUnavailable(
+        session,
+        next,
+        queue,
+        settings.allowUnlinkedFocus,
+        now,
+        resolveCategoryName(next?.categoryId),
+      );
+      if (persistActiveSession(transition.nextSession, now)) {
+        if (next) {
+          toast.info(`Up next: ${next.taskTitle}`);
+        } else if (transition.pausedForTarget) {
+          toast.info('Task completed. Focus paused — choose another item to continue.');
+          window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
+        } else if (session.phase === 'focus' && settings.allowUnlinkedFocus && !session.focusHabit) {
+          toast.info('Task completed. Continuing unattached focus under Uncategorized.');
+        } else {
+          toast.info('No later tasks in the Focus queue.');
+        }
       }
     });
-  }, [taskId, taskFinished, getActiveSession, getTaskById, isPendingFocusTarget, persistActiveSession, remoteConflict]);
+  }, [taskId, targetUnavailable, getActiveSession, getTaskById, goals, isPendingFocusTarget, persistActiveSession, remoteConflict, resolveCategoryName, settings.allowUnlinkedFocus]);
+
+  // If unattached focus is turned off while a running focus timer has no linked item,
+  // pause immediately so unlinked work cannot keep ticking past the policy change.
+  const runningUnlinkedFocus = Boolean(
+    activeSession?.phase === 'focus' &&
+    activeSession.status === 'running' &&
+    !hasFocusTarget(activeSession),
+  );
+  useEffect(() => {
+    if (settings.allowUnlinkedFocus || !runningUnlinkedFocus || remoteFocusRef.current) return;
+    runTimerAction(() => {
+      const session = getActiveSession();
+      const paused = pauseUnlinkedFocusIfDisallowed(session, settings.allowUnlinkedFocus, Date.now());
+      if (paused && persistActiveSession(paused, paused.lastTickAt)) {
+        toast.info('Unattached focus is off. Focus paused — choose an item to continue.');
+        window.dispatchEvent(new Event('karmyatra:choose-focus-task'));
+      }
+    });
+  }, [settings.allowUnlinkedFocus, runningUnlinkedFocus, getActiveSession, persistActiveSession]);
 
   const setCategory = (categoryId: string | null) => {
     if (!activeSession) return;
@@ -1525,14 +1604,12 @@ function useFocusTimerEngine() {
     const stored = fresh ? null : getActiveSession();
     if (stored) return stored;
     const now = Date.now();
-    const defaults = defaultCategoryFields();
     return createPreparedFocusSession({
       now,
       sessionId: `sess_${now}_${Math.random().toString(36).substring(2, 7)}`,
       mode: lastFocusMode,
       durationSeconds: lastFocusMode === 'flow' ? 0 : (lastFocusMode === 'ultradian' ? settings.ultradianFocusDuration : settings.pomodoroFocusDuration) * 60,
-      subject: defaults.subject,
-      categoryId: defaults.categoryId,
+      ...unlinkedFocusCategoryFields(),
       attributedDayId: getAttributedDayId(),
       deviceId: CLIENT_DEVICE_ID,
       deviceLabel: typeof navigator !== "undefined" ? navigator.userAgent : "Browser",

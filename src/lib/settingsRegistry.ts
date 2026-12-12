@@ -121,6 +121,7 @@ export const DEFAULT_SETTINGS: LuminaSettings = {
   dailyFocusGoalMinutes: 120,
   weeklyFocusGoalMinutes: 600,
   defaultSubject: "other",
+  allowUnlinkedFocus: false,
   minSessionDurationSeconds: 60,
   breakInspirationEnabled: true,
   breakInspirationMode: "shared",
@@ -580,6 +581,15 @@ export const SETTINGS_REGISTRY: SettingDefinition[] = [
     description: "Show the floating focus launcher and timer. Turning this off hides the floating control during active sessions too.",
     type: "boolean",
     defaultValue: true,
+  },
+  {
+    id: "allowUnlinkedFocus",
+    category: "focusSound",
+    section: "Goals & Session Controls",
+    label: "Allow focus without an item",
+    description: "Start or continue focus sessions without attaching a task, habit, or goal. Time tracked without an item always counts under Uncategorized.",
+    type: "boolean",
+    defaultValue: false,
   },
   {
     id: "minSessionDurationSeconds",

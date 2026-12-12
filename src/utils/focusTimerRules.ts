@@ -1,8 +1,9 @@
 // Holds pure timer transition rules shared by focus UI, persistence, and alert handling.
 
-import type { ActiveFocusSession } from '../types/focus';
+import type { ActiveFocusSession, FocusSubject, FocusTaskTarget } from '../types/focus';
 import { getElapsedSeconds } from './activeFocusSession';
 import { activeFocusIntervals } from './focusIntervals';
+import { focusTaskFields, rebaseTaskSwitch } from './focusQueue';
 
 export function pauseFocusClock(session: ActiveFocusSession, at: number): ActiveFocusSession {
   if (session.status !== 'running') return session;
@@ -46,6 +47,99 @@ export function hasStartedFocus(session: ActiveFocusSession | null): boolean {
   return session.status === 'running' || session.hasStarted === true || session.elapsedSeconds > 0 ||
     session.phase !== 'focus' || (session.completedFocusCycles ?? 0) > 0 || (session.completedBreakCycles ?? 0) > 0 ||
     Boolean(session.activeIntervals?.length) || Object.values(session.taskRunTotals ?? {}).some(seconds => seconds > 0);
+}
+
+export function hasFocusTarget(session: Pick<ActiveFocusSession, 'taskId' | 'focusHabit'> | null | undefined): boolean {
+  return Boolean(session?.taskId || session?.focusHabit);
+}
+
+/**
+ * Unattached focus without a task, habit, or goal is allowed only when
+ * `allowUnlinkedFocus` is enabled; breaks never require an attached item.
+ */
+export function canRunFocusWithoutTarget(
+  session: Pick<ActiveFocusSession, 'phase' | 'taskId' | 'focusHabit'> | null | undefined,
+  allowUnlinkedFocus: boolean,
+): boolean {
+  if (session?.phase && session.phase !== 'focus') return true;
+  return allowUnlinkedFocus || hasFocusTarget(session);
+}
+
+/** Unattached focus always attributes time strictly to Uncategorized. */
+export function unlinkedFocusCategoryFields(): { categoryId: null; subject: FocusSubject | null } {
+  return { categoryId: null, subject: null };
+}
+
+/**
+ * Plans the exact state transition when the currently linked task finishes, is
+ * dropped, or is removed from the workspace.
+ * - If another eligible task is waiting in the queue, promotes it seamlessly.
+ * - Otherwise clears task fields and resets category to Uncategorized (unless a habit is linked).
+ * - If a focus phase was running and unattached focus is disallowed (and no habit is linked),
+ *   pauses the timer at `now` and signals the UI to prompt for a new item.
+ */
+export function planActiveTaskUnavailable(
+  session: ActiveFocusSession,
+  nextTarget: FocusTaskTarget | undefined,
+  remainingQueue: FocusTaskTarget[],
+  allowUnlinkedFocus: boolean,
+  now: number,
+  nextSubject: FocusSubject | null = null,
+): {
+  nextSession: ActiveFocusSession;
+  pausedForTarget: boolean;
+  shouldPromptPicker: boolean;
+} {
+  const safeNow = Math.max(now, session.lastTickAt);
+  const clock = session.phase === 'focus'
+    ? { ...rebaseTaskSwitch(session, getElapsedSeconds(session, safeNow), safeNow), activeIntervals: activeFocusIntervals(session, safeNow) }
+    : {};
+
+  if (nextTarget) {
+    return {
+      nextSession: {
+        ...session,
+        ...clock,
+        ...focusTaskFields(nextTarget),
+        subject: nextTarget.categoryId ? nextSubject : null,
+        focusQueue: remainingQueue,
+        focusQueueAtEnd: false,
+      },
+      pausedForTarget: false,
+      shouldPromptPicker: false,
+    };
+  }
+
+  const canContinueWithoutTask = session.phase !== 'focus' || Boolean(session.focusHabit) || allowUnlinkedFocus;
+  const pausedForTarget = session.phase === 'focus' && session.status === 'running' && !canContinueWithoutTask;
+
+  return {
+    nextSession: {
+      ...session,
+      ...clock,
+      ...focusTaskFields(undefined),
+      ...(!session.focusHabit ? unlinkedFocusCategoryFields() : {}),
+      status: pausedForTarget ? 'paused' : session.status,
+      focusQueue: remainingQueue,
+      focusQueueAtEnd: true,
+    },
+    pausedForTarget,
+    shouldPromptPicker: pausedForTarget,
+  };
+}
+
+/**
+ * If a running focus session has no linked item and the user turns off
+ * `allowUnlinkedFocus`, pause immediately so unattached time stops accruing.
+ */
+export function pauseUnlinkedFocusIfDisallowed(
+  session: ActiveFocusSession | null,
+  allowUnlinkedFocus: boolean,
+  now: number,
+): ActiveFocusSession | null {
+  if (!session || session.phase !== 'focus' || session.status !== 'running') return null;
+  if (hasFocusTarget(session) || allowUnlinkedFocus) return null;
+  return pauseFocusClock(session, now);
 }
 
 export const END_FOCUS_BEFORE_BREAK = 'End your focus session before starting a standalone Break.';

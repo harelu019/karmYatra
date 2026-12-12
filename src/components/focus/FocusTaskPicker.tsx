@@ -371,18 +371,27 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
   const nextHint = shortcutBinding(settings.keyboardBindings, 'focus:nextTask');
   const doneHint = shortcutBinding(settings.keyboardBindings, 'focus:markDone');
   const hintKbdClass = 'ml-1 hidden h-4 min-w-4 px-1 text-[9px] leading-none sm:inline-flex';
+  const detachCurrentItem = () => {
+    if (session?.focusHabit) timer.setFocusHabit(null);
+    if (session?.taskId) timer.setLinkedTask(null, null, null, null, null);
+  };
+  const unattachedLabel = settings.allowUnlinkedFocus ? 'Unattached focus · Uncategorized' : 'No focus item linked';
+  const activeFocusLabel = task?.title ?? session?.taskTitle ?? session?.focusHabit?.name ?? unattachedLabel;
   return <>
     <div data-focus-task-picker="true" className={`focus-task-reveal group relative z-20 mx-auto w-full max-w-lg ${minimal ? 'min-h-[44px]' : ''}`}>
-      {minimal ? <p title={task?.title ?? session?.taskTitle ?? session?.focusHabit?.name ?? 'No focus item linked'} className="min-h-5 truncate text-sm font-bold opacity-45">{task?.title ?? session?.taskTitle ?? session?.focusHabit?.name ?? 'No focus item linked'}</p> : null}
+      {minimal ? <p title={activeFocusLabel} className="min-h-5 truncate text-sm font-bold opacity-45">{activeFocusLabel}</p> : null}
       {session?.focusHabit && session.taskId && session.taskId !== `habit:${session.focusHabit.habitId}` && <p className="truncate text-[11px] font-medium opacity-80" title={session.focusHabit.name}>Tracking {session.focusHabit.name}</p>}
       {session?.taskId && <TaskProgressText taskId={session.taskId} progress={progress} live={live} target={currentTarget} compact keepRunningDuringImmersion={immersive} />}
       <div className={`${minimal ? 'focus-task-options flex flex-wrap items-center justify-center transition-opacity' : 'flex flex-wrap items-center gap-2'}`}>
         <button ref={optionsTrigger} type="button" onClick={openPicker} className={`${plain} inline-flex items-center`}>
-          {minimal ? session?.taskId ? 'Change focus item' : 'Choose an item to focus' : 'Choose focus items & order'}
+          {minimal ? session?.taskId ? 'Change focus item' : settings.allowUnlinkedFocus ? 'Link an item' : 'Choose an item to focus' : 'Choose focus items & order'}
         </button>
         {previous && <button type="button" title={`Previous: ${previous.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(previous.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipBack className="h-3 w-3" />Previous item</button>}
         {next && <button type="button" title={`Next: ${next.taskTitle}`} onClick={() => timer.selectFocusQueueTarget(next.taskId)} className={`${plain} inline-flex items-center gap-1`}><SkipForward className="h-3 w-3" />Next item</button>}
         {task && <button ref={markDoneButton} type="button" disabled={savingDone || task.status !== 'pending'} onClick={event => void markDone(event.currentTarget)} className={`${plain} inline-flex items-center gap-1`}><CheckCircle2 className="h-3 w-3" />{savingDone ? 'Saving…' : task.status === 'finished' ? 'Done' : 'Mark done'}</button>}
+        {settings.allowUnlinkedFocus && (session?.taskId || session?.focusHabit) && (
+          <button type="button" onClick={detachCurrentItem} className={plain}>Detach item</button>
+        )}
         <button type="button" onClick={event => openCreateTask(event.currentTarget)} className={plain}>New task</button>
       </div>
     </div>
@@ -654,6 +663,15 @@ export function FocusTaskPicker({ minimal = false, immersive = false }: { minima
               {kind === 'Habits' ? session?.focusHabit ? `Tracking ${session.focusHabit.name}` : 'No habit selected' : `${draft.length} ${draft.length === 1 ? 'item' : 'items'} in focus queue`}
             </span>
             <div className="ml-auto flex shrink-0 items-center gap-2">
+              {settings.allowUnlinkedFocus && (session?.taskId || session?.focusHabit) && (
+                <button
+                  type="button"
+                  onClick={() => { detachCurrentItem(); closePicker(); }}
+                  className="min-h-10 sm:min-h-9 whitespace-nowrap rounded-xl border border-border/70 px-3 py-2 text-xs font-medium text-muted-foreground hover:bg-muted hover:text-foreground transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                >
+                  Focus unattached
+                </button>
+              )}
               <Dialog.Close className="min-h-10 sm:min-h-9 whitespace-nowrap rounded-xl border border-border px-4 py-2 text-xs font-semibold hover:bg-muted transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">Cancel</Dialog.Close>
               <button type="button" disabled={savingQueue || Boolean(keyboardDrag || gesture.activeId)} onClick={() => { if (kind === 'Habits') closePicker(); else void saveDraft(); }} className="min-h-10 sm:min-h-9 whitespace-nowrap rounded-xl bg-primary px-4 sm:px-5 py-2 text-xs font-semibold text-primary-foreground tabular-nums shadow-sm hover:opacity-90 transition disabled:cursor-not-allowed disabled:opacity-40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
                 {kind === 'Habits' ? 'Done' : `Save queue · ${draft.length}`}

@@ -7,6 +7,7 @@ import { preloadRoutes } from "@/lib/routePreload";
 import { isDesktopApp } from "@/lib/platform/runtime";
 import { AppDataProviders } from "@/components/AppDataProviders";
 import { FocusTimerProvider, useFocusTimer } from "@/hooks/useFocusTimer";
+import { DesktopUpdaterProvider, useDesktopUpdater } from "@/context/DesktopUpdaterContext";
 import { useDayCycle } from "@/hooks/useDayCycle";
 import { GlobalShortcuts } from "@/components/GlobalShortcuts";
 import { ErrorBoundary } from "@/components/ErrorBoundary";
@@ -36,6 +37,7 @@ const LazyNotificationScheduler = lazy(() => import("@/components/NotificationSc
 const LazyAlarmPanel = lazy(() => import("@/components/alerts/AlarmPanel").then((module) => ({ default: module.AlarmPanel })));
 const LazyUntrackedTimeReminder = lazy(() => import("@/components/today/UntrackedTimeReminder").then((module) => ({ default: module.UntrackedTimeReminder })));
 const LazyDesktopBridge = lazy(() => import("@/components/desktop/DesktopBridge").then((module) => ({ default: module.DesktopBridge })));
+const LazyDesktopUpdateModal = lazy(() => import("@/components/desktop/DesktopUpdateModal").then((module) => ({ default: module.DesktopUpdateModal })));
 const LazyGlobalFloatingTimer = lazy(() => import("@/components/focus/GlobalFloatingTimer").then((module) => ({ default: module.GlobalFloatingTimer })));
 
 function DayClosureRecoveryHost() {
@@ -74,6 +76,16 @@ function SessionReviewsHost() {
         </Suspense>
       )}
     </>
+  );
+}
+
+function DesktopUpdateModalHost() {
+  const updater = useDesktopUpdater();
+  if (!updater.supported || (!updater.modalOpen && updater.phase === 'idle')) return null;
+  return (
+    <Suspense fallback={null}>
+      <LazyDesktopUpdateModal />
+    </Suspense>
   );
 }
 
@@ -451,20 +463,23 @@ export default function WorkspaceApp({ uid }: { uid: string }) {
     }}>
       <AppDataProviders key={uid}>
         <FocusTimerProvider>
-          <DayClosureRecoveryHost />
-          <TaskRecoveryControls />
-          <BreakImmersiveHost />
-          <BreakInspirationDialogHost />
-          <SessionReviewsHost />
-          <WorkspaceBackgroundHosts />
-          <GlobalShortcuts />
-          <CommandPalette onOpenQuickAdd={handleOpenQuickAdd} />
-          {quickAddOpen && (
-            <Suspense fallback={null}>
-              <GlobalQuickAddModal isOpen onClose={() => setQuickAddOpen(false)} initialText={quickAddInitialText} defaultDateId={quickAddDateId} />
-            </Suspense>
-          )}
-          <MainLayout onOpenQuickAdd={handleOpenQuickAdd}><Router /></MainLayout>
+          <DesktopUpdaterProvider>
+            <DayClosureRecoveryHost />
+            <TaskRecoveryControls />
+            <BreakImmersiveHost />
+            <BreakInspirationDialogHost />
+            <SessionReviewsHost />
+            <DesktopUpdateModalHost />
+            <WorkspaceBackgroundHosts />
+            <GlobalShortcuts />
+            <CommandPalette onOpenQuickAdd={handleOpenQuickAdd} />
+            {quickAddOpen && (
+              <Suspense fallback={null}>
+                <GlobalQuickAddModal isOpen onClose={() => setQuickAddOpen(false)} initialText={quickAddInitialText} defaultDateId={quickAddDateId} />
+              </Suspense>
+            )}
+            <MainLayout onOpenQuickAdd={handleOpenQuickAdd}><Router /></MainLayout>
+          </DesktopUpdaterProvider>
         </FocusTimerProvider>
       </AppDataProviders>
     </ErrorBoundary>
